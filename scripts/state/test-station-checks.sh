@@ -163,6 +163,10 @@ STUB_STALL_RC=1 run; STUB_STALL_RC=1 run; STUB_STALL_RC=1 run
 check "an unreadable pull request list is a finding" 'last | grep -q "stuck pull request check could not be read 3 times"'
 before="$(sent)"; run; rc=$?
 check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = $((before + 1)) ] && last | grep -q "^This is over.*could not be read"'
+reset; printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
+check "a pull request with a failed check is named as such" 'grep -q "Pull request 8 is stuck: a check failed on its last push" "$TMP/sent"'
+reset; printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none\nSTALL 9 unknown - GitHub did not hand out all its checks head=abc123456 action=none also=idle\n' >"$TMP/stalls"; run
+check "checks GitHub did not hand out are no finding, a second class still is" '! grep -q "Pull request 8 " "$TMP/sent" && grep -q "Pull request 9 is stuck: nothing has happened" "$TMP/sent"'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
 run
 check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'

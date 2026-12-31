@@ -1124,6 +1124,19 @@ contains 'a date-suffixed -RESUME doc still counts its live session' "$dated_res
 dated_burn_out="$(PATH="$W/bin-dated:$PATH" bash "$SUT" --burn --workers "$KP-555-N41-thing-2026-09-18")"
 contains 'a date-suffixed worker doc still resolves its --burn transcript' "$dated_burn_out" 'burn=N41:60.0k/90.0k'
 
+parts_out="$(TICK_PROGRESS=1 bash "$SUT" --emit-fp --workers "$KP-111-legN61")"
+parts_names="$(printf '%s\n' "$parts_out" | awk '$1 == "#" && $2 == "tick-part" { printf "%s ", $4 }')"
+case "$parts_names" in
+    'workers prs pool checks usage fleet rest output ') pass 'a tick asked for progress names each part in order' ;;
+    *) fail "tick parts not named in order (got '$parts_names')" ;;
+esac
+contains 'a tick asked for progress still prints its line' "$parts_out" 'TICK '
+parts_heads="$(printf '%s\n' "$parts_out" | grep -c '^# queue-head')"
+case "$parts_heads" in
+    1) pass 'a tick asked for progress prints the queue head once' ;;
+    *) fail "queue head printed $parts_heads times" ;;
+esac
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick.sh'
     exit 0

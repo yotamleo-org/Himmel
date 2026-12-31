@@ -11,7 +11,7 @@
 // diffing the file itself. "Changed" compares the freshness signatures (below) against what the
 // board file on disk carried before this write.
 //
-// Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s); the line says so and no board is written.
+// Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s) with no part finished; no board is written.
 //
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
@@ -212,24 +212,44 @@ const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(pro
 let tickLine = '';
 let fp = '';
 const queueLines = [];
-try {
-    const cmd = tickBin.endsWith('.sh') ? ['bash', [tickBin, ...tickArgs]] : [tickBin, tickArgs];
-    const out = execFileSync(cmd[0], cmd[1], { encoding: 'utf8', env: tickEnv, timeout: tickTimeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
+tickEnv.TICK_PROGRESS = '1';
+const parts = [];
+const readTick = (out) => {
     for (const l of out.split('\n')) {
+        const part = /^# tick-part (\d+) ([a-z]+)(?: (.*))?$/.exec(l);
+        if (part) parts.push({ ms: Number(part[1]), name: part[2], fields: part[3] || '' });
         if (l.startsWith('TICK ') && !tickLine) tickLine = l;
         const m = /^board-fp=([0-9a-f]{16})$/.exec(l);
         if (m) fp = m[1];
         if (/^# queue(-head)?\t/.test(l)) queueLines.push(l.split('\t'));
     }
+};
+let timedOut = false;
+try {
+    const cmd = tickBin.endsWith('.sh') ? ['bash', [tickBin, ...tickArgs]] : [tickBin, tickArgs];
+    readTick(execFileSync(cmd[0], cmd[1], { encoding: 'utf8', env: tickEnv, timeout: tickTimeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] }));
 } catch (e) {
     if (e && e.code === 'ETIMEDOUT') {
-        console.error(`board: tick.sh did not finish within ${Math.round(tickTimeoutMs / 1000)}s (stalled); the board was not refreshed`);
+        timedOut = true;
+        readTick(String(e.stdout || ''));
+    }
+}
+const stoppedAt = timedOut && parts.length ? parts[parts.length - 1].name : '';
+if (parts.length) {
+    const times = parts.slice(1).map((p, i) => `${parts[i].name}=${p.ms - parts[i].ms}ms`);
+    console.error(`board: tick parts ${[...times, ...(stoppedAt ? [`stalled=${stoppedAt}`] : [])].join(' ')}`);
+}
+if (timedOut) {
+    const late = `board: tick.sh did not finish within ${Math.round(tickTimeoutMs / 1000)}s (stalled)`;
+    if (parts.length < 2) {
+        console.error(`${late}; the board was not refreshed`);
         process.exit(3);
     }
+    console.error(`${late}; the board holds the parts that finished, not ${stoppedAt} or later`);
 }
 if (!tickLine) fp = '';
 const field = {};
-for (const m of tickLine.matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
+for (const m of [...parts.map((p) => p.fields), tickLine].join(' ').matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
 const pairs = (v) => new Map((v || '').split(',').map((p) => p.split(':')).filter((p) => /^N\d+[a-z]*$/.test(p[0] || '')).map((p) => [p[0], p.slice(1).join(':')]));
 const locks = pairs(field.workers);
 const usage = field.usage;
@@ -896,6 +916,7 @@ const legTimeToday = legRows.map(({ m }) => m).concat(doneLegs.map((l) => legMod
 const boardModel = {
     schema: 'himmel.board/1',
     generated_at: isoOf(now.getTime()),
+    ...(stoppedAt ? { tick_stopped_at: stoppedAt } : {}),
     console: { name: consoleName, archive_legs: doneLegs.length },
     headline: { live: fleetOk ? fleetLive : liveLegs.length, cap: fleetOk ? fleetCap : null, merged_today: mergedToday, needs_you: needsYou.length, blocked: countState('blocked') },
     pool,

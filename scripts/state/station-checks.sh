@@ -202,11 +202,14 @@ read_stall() {
         [ "$tag" = STALL ] || continue
         case "$num" in '' | *[!0-9]*) return 1 ;; esac
         case "$detail" in *" also="*) classes="$classes,${detail##* also=}" ;; esac
-        [[ "$classes" =~ ^(conflict|no-ci|ci-slow|idle)(,(conflict|no-ci|ci-slow|idle))*$ ]] || classes=other
+        classes=",$classes,"; classes="${classes/,unknown,/,}"; classes="${classes#,}"; classes="${classes%,}"
+        [ -n "$classes" ] || continue
+        [[ "$classes" =~ ^(conflict|failing|no-ci|ci-slow|idle)(,(conflict|failing|no-ci|ci-slow|idle))*$ ]] || classes=other
         head=""; case "$detail" in *head=*) head="${detail#*head=}"; head="${head%% *}" ;; esac
         [[ "$head" =~ ^[0-9a-f]{1,40}$ ]] || head=""
         case "${classes%%,*}" in
             conflict) what="it conflicts with main. Have its worker merge main into the branch" ;;
+            failing) what="a check failed on its last push. Read the failed job log, then fix it or re-run the job" ;;
             no-ci) what="CI never started on its last push. Push again or re-run the workflow" ;;
             ci-slow) what="its checks have been running for a long time. Look at the CI queue" ;;
             idle) what="nothing has happened on it for hours. Ask who owns it, then push it on or close it" ;;

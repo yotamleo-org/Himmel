@@ -154,7 +154,7 @@
 #
 # Overlap sources: a candidate's scope (see Scope above) is compared with (a) the files in the live workers' docs (the
 # manifest's `workers[].doc`, their `> **Writes:**` line through holds.py parse), (b) the diff of every open PR (gh), and
-# (c) --held FILE (one path per line). A directory a ticket names is context and overlaps
+# (c) --held FILE (one path per line, optionally a tab and its holder). A directory a ticket names is context and overlaps
 # nothing. Any other path overlaps an equal held path; a concrete
 # file (one the repo holds, or a new one with a dotted basename) also overlaps a
 # directory a worker's write scope or --held names above it; an open PR's diff is files,
@@ -433,7 +433,7 @@ if why_key:
 top = int(os.environ['ND_TOP']); mirror = os.environ['ND_MIRROR']
 repo = os.environ['ND_REPO']
 sys.path.insert(0, os.path.join(repo, 'scripts', 'lib'))
-from fleet_runtime import owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
+from fleet_runtime import KEY_PATTERN, owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
 worker_state = WorkerStates()  # one run: each doc's worker state is asked once, and each directory's manifests are read once for all of them
 
 RATE_LIMIT_RE = re.compile(r'rate limit|RATE_LIMIT|abuse detection|secondary rate', re.I)
@@ -787,10 +787,12 @@ def family_keys(doc, lines, seeds, who):
             keys += got
     return keys
 
+FIELD_LINE_RE = re.compile(r'^> \*\*(?:Ticket|Owns)(?: tickets)?:\*\*')
+
 def owned_keys(doc, lines, who, scopeless):
     keys = title_keys(lines)
     if not scopeless:
-        return keys
+        return keys + [k for l in above_results(lines) if FIELD_LINE_RE.match(l) for k in re.findall(KEY_PATTERN, l)]
     try:
         gkeys = gate_keys(doc)
     except UnicodeDecodeError:
@@ -2182,7 +2184,7 @@ if cloud_tsv and os.path.isfile(cloud_tsv):
     cloud_own()
 hf = os.environ.get('ND_HELD', '')
 if hf and os.path.isfile(hf):
-    held += [(l.strip(), 'held list', True) for l in open(hf) if l.strip()]
+    held += [(f.strip(), who.strip() or 'held list', True) for f, _, who in (l.partition('\t') for l in open(hf)) if f.strip()]
 # The remainder of a merged partial PR's body, read by the ONE reader every partial-merge site shares
 # (scripts/lib/pr_remainder.py): a `Remaining:` line, or the `deferred -> <KEY>` lines under `## Ticket coverage`.
 # The listing asks the reader for --full-units: one JSON answer carrying every owed unit, checked by full_answer below. A body

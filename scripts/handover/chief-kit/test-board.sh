@@ -315,6 +315,10 @@ contains 'and stores no fingerprint that would read ok' "$(cat "$W/fail-board.js
 cat > "$W/bin/tick-stub-stall" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "${TICK_DEADLINE_SEC:-unset}" > "$TICK_ARGV_LOG"
+if [ "${STALL_AFTER_POOL:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then
+    printf '%s\n' '# tick-part 50 pool workers=N1:FRESH tails=N1:LIVE' '# tick-part 90 usage pool=8/3/2/6'
+    printf '# queue-head\tunavailable\tpaused\n'
+fi
 exec sleep 30
 STUB
 chmod +x "$W/bin/tick-stub-stall"
@@ -332,6 +336,18 @@ contains 'the failure line names the cause' "$(cat "$W/stall.err")" 'stalled'
 same 'a stalled tick prints no CHANGED/UNCHANGED line' "$(cat "$W/stall.out")" ''
 if [ ! -e "$W/stall-board.json" ]; then pass 'a stalled tick leaves the previous board alone (it reads STALE)'; else fail 'a stalled tick wrote a board'; fi
 same 'the tick is told its own deadline, inside the board bound' "$(cat "$W/argv-stall.log")" '30'
+
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-partial.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/partial.json" >"$W/partial.out" 2>"$W/partial.err"
+same 'a slow usage read still publishes completed parts' "$?" 0
+partial="$(cat "$W/partial.json")"
+contains 'the board keeps the pool counts' "$partial" '"pool": "8/3/2/6"'
+contains 'the board keeps the queue response' "$partial" '"reason": "paused"'
+contains 'the board names the interrupted part' "$partial" '"tick_stopped_at": "usage"'
+contains 'a partial board has no fresh fingerprint' "$partial" '"board_fp": null'
+contains 'the log times the completed pool read' "$(cat "$W/partial.err")" 'pool=40ms'
+contains 'the log names the stalled part' "$(cat "$W/partial.err")" 'stalled=usage'
 
 cat > "$W/bin/tick-stub-slow-full" <<'STUB'
 #!/usr/bin/env bash

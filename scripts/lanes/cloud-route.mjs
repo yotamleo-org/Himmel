@@ -437,6 +437,13 @@ function keySearch(run) {
   };
 }
 
+export function parseHeld(text) {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [file, who] = l.split('\t');
+    return { file: file.trim(), why: who?.trim() || 'chief held list' };
+  });
+}
+
 function main(argv) {
   const opt = { bucket: null, chief: null, held: null, spec: null, classifyOnly: false };
   const keys = [];
@@ -457,7 +464,7 @@ function main(argv) {
     return 2;
   }
   const spec = opt.spec ? JSON.parse(readFileSync(opt.spec, 'utf8')) : {};
-  const held = opt.held ? readFileSync(opt.held, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((file) => ({ file, why: 'chief held list' })) : [];
+  const held = opt.held ? parseHeld(readFileSync(opt.held, 'utf8')) : [];
   let merged = [];
   let mergedUnknown = false;
   const run = ghMerged();

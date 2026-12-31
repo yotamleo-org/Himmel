@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { classifyTicket, buildBrief, launchLine, parseJiraGet } from '../cloud-route.mjs';
+import { classifyTicket, buildBrief, launchLine, parseJiraGet, parseHeld } from '../cloud-route.mjs';
 
 process.env.CLOUD_ROUTE_SEARCH_TTL = '0';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +118,10 @@ test('a held file (open PR or chief list) is an overlap, never BLOCKED: the reas
   const d = classifyTicket(tk(), ctx({ held: [{ file: 'scripts/lanes/', why: 'live worker' }] }));
   assert.notEqual(d.class, 'BLOCKED');
   assert.match(d.reason, /overlaps/);
+});
+
+test('a held line may name its holder; a plain path line reads as the chief list', () => {
+  assert.deepEqual(parseHeld('a.sh\tleg 7\n\n b.sh \n'), [{ file: 'a.sh', why: 'leg 7' }, { file: 'b.sh', why: 'chief held list' }]);
 });
 
 test('an overlap does not change the class: a hook path stays HOOK-BYPASS and says it overlaps', () => {
