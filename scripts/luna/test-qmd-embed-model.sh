@@ -414,6 +414,42 @@ make_index "$slashed" 1024 "$QWEN"
 rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "/$slashed" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
 assert_rc "a copy path that starts with two slashes resumes" 0 "$rc"
 
+echo "== swap cleanly closed WAL copy"
+new_home '11c %23?#'
+make_index "$(IDX)" 768 "$GEMMA"
+printf 'models:\n  embed: %s\n' "$GEMMA" >"$(CFG)"
+copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
+make_index "$copy" 1024 "$QWEN" "$QWEN"
+if [ "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')" = wal ]; then pass "the swap WAL fixture uses WAL"; else fail "the swap WAL fixture uses WAL"; fi
+sqlite3 "$copy" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy-wal" "$copy-shm"
+mkdir "$H/bin"
+cat >"$H/bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+db="${@: -2:1}"
+if [ "$1" = -readonly ] && [ ! -e "$db-wal" ] && [ ! -e "$db-shm" ]; then
+    echo "unable to open database file (14)" >&2
+    exit 1
+fi
+exec "$REAL_SQLITE" "$@"
+EOF
+chmod +x "$H/bin/sqlite3"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy" 2>&1) || rc=$?
+assert_rc "swap succeeds on a cleanly closed WAL copy" 0 "$rc"
+assert_contains "swap reads the closed WAL copy and flips the config" "embed: $QWEN" "$(cat "$(CFG)")"
+assert_contains "the swapped live index holds qwen" "$QWEN" "$(sqlite3 "$(IDX)" 'select distinct model from content_vectors')"
+
+copy_rel="$H/.cache/qmd/index.reembed-gemma.sqlite"
+make_index "$copy_rel" 768 "$GEMMA" "$GEMMA"
+sqlite3 "$copy_rel" 'PRAGMA journal_mode=WAL;' >/dev/null
+sqlite3 "$copy_rel" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy_rel-wal" "$copy_rel-shm"
+rc=0; out=$(cd "$H/.cache/qmd" && run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$(basename "$copy_rel")" 2>&1) || rc=$?
+assert_rc "swap succeeds with a relative --copy path on a cleanly closed WAL copy" 0 "$rc"
+assert_contains "relative-copy swap flips the config to gemma" "embed: $GEMMA" "$(cat "$(CFG)")"
+
 echo "== swap lock"
 new_home 12
 make_index "$(IDX)" 768 "$GEMMA"

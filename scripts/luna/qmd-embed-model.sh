@@ -180,8 +180,10 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
-    if [ "${2:-}" = reembed ]; then
-        local uri_path="${1//%/%25}"
+    if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
+        local abs_path="$1"
+        case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
+        local uri_path="${abs_path//%/%25}"
         uri_path="${uri_path//\?/%3F}"
         uri_path="${uri_path//\#/%23}"
         sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql"
@@ -462,7 +464,7 @@ cmd_swap() {
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
-    models="$(index_models "$copy")" || die 4 "cannot read $copy"
+    models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
     n="$(printf '%s\n' "$models" | grep -c . || true)"
     [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
     uri="$models"
@@ -494,7 +496,7 @@ cmd_swap() {
     write_yml_embed "$cfg" "$uri" \
         || die 5 "the index was swapped but the config write failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     local rc=0
-    compare_index "$live" "$uri" || rc=$?
+    compare_index "$live" "$uri" rw || rc=$?
     if [ "$rc" -ne 0 ]; then
         die 5 "post-swap check failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     fi
