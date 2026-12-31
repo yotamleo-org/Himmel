@@ -1083,6 +1083,24 @@ check_both "11798 ctl bash -c 'cp a b' from primary denies" block \
 check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block \
     "$(_j11798 "bash -c 'TIMEFORMAT=x; echo hi > $FIX/primary/f'" "$FIX/wt")"
 
+echo "== 11884: the body of a -c call is the first word after its options =="
+_w11884="touch $FIX/primary/f"
+for c in "bash -c -e '$_w11884'" "sh -c -e '$_w11884'" "zsh -c -e '$_w11884'" "bash -c -e -u '$_w11884'" \
+    "bash -c +e '$_w11884'" "bash -c -- '$_w11884'" "bash -c - '$_w11884'" "bash -c -- '-x; $_w11884'" \
+    "bash -c -o pipefail '$_w11884'" "bash -c -O extglob '$_w11884'" "bash -ceo pipefail '$_w11884'" \
+    "bash -oc pipefail '$_w11884'" "bash -cooo noglob nounset noclobber '$_w11884'" "zsh -c --no-rcs '$_w11884'" \
+    "bash -c 2>/dev/null -e '$_w11884'" "bash -c -- 2>/dev/null '$_w11884'" \
+    "nice -n 5 bash -c -e '$_w11884'" "flock /outside/l bash -c -e '$_w11884'" \
+    "bash -c -e 'echo x > $FIX/primary/f'" "bash -c -e 'git -C $FIX/primary commit -m x'" \
+    "bash -c '$_w11884'" "zsh -coerrexit '$_w11884'" "bash -c '-x; $_w11884'"; do
+    check_both "11884 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
+done
+for c in "bash -c -e 'echo hi'" "bash -c -o pipefail 'echo hi'" "bash -c -e 'touch $FIX/wt/f'" \
+    "bash -c -e 'cat \"\$1\"' _ $FIX/primary/README.md" "bash -c 'echo hi' -e '$_w11884'" \
+    "bash -c -o pipefail 'echo hi' '$_w11884'" "bash -c -e"; do
+    check_both "11884 ctl $c from a worktree allows" allow "$(_j11798 "$c" "$FIX/wt")"
+done
+
 echo "== 13979: the check and its helpers have a language =="
 _LG_DIR="$FIX/lang-git"; _LG_LOG="$_LG_DIR/seen"; mkdir -p "$_LG_DIR"
 # shellcheck disable=SC2016

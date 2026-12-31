@@ -3519,10 +3519,19 @@ def go($st):
               (optloop($rest; ["-E","-w","--conflict-exit-code","--timeout"]) as $i | after($i + 1))
             else keep([]) end
         elif any(shells[]; . == $n) then
+          def cbody($j; $v):
+            if $j >= ($rest | length) then null
+            else ($t[$j]) as $x
+            | if $rest[$j].k != "lit" then $rest[$j]
+              elif $x == "-" or $x == "--" then $rest[$j + 1]
+              elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then
+                cbody($j + 1; $v + (if ($x | startswith("--")) then 0 else ($x | gsub("[^oO]"; "") | length) end))
+              elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then cbody($j + 1; $v - 1)
+              else $rest[$j] end end;
           def sh($i):
             if $i >= ($rest | length) then {k: "stdin"}
             else ($t[$i]) as $x
-            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: $rest[$i + 1]}
+            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: cbody($i + 1; ($x | gsub("[^oO]"; "") | length))}
               elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2)
               elif $x == "--" then {k: "file"}
               elif ($x | test("^[-+]")) and $rest[$i].k == "lit" then sh($i + 1)
@@ -3737,6 +3746,33 @@ _bwimc_is_shc_cflag() {
     return 1
 }
 
+_bwimc_shc_body_idx() {
+    local idx="$1" w vals ended=0
+    local -a words=("${@:2}")
+    _bwimc_unqv "${words[$idx]}"
+    vals="${_BWIMC_UNQ//[!oO]/}"
+    idx=$((idx+1))
+    while [ "$idx" -lt "${#words[@]}" ]; do
+        if _bwimc_redirect_op_of "${words[$idx]}"; then
+            idx=$(_bwimc_skip_redirect_at "$idx")
+            continue
+        fi
+        [ "$ended" = 0 ] || break
+        _bwimc_unqv "${words[$idx]}"; w=$_BWIMC_UNQ
+        if [ "$w" = - ] || [ "$w" = -- ]; then
+            ended=1
+        elif [[ $w =~ ^[-+][A-Za-z0-9_-]+$ ]]; then
+            case "$w" in --*) ;; *) vals="$vals${w//[!oO]/}" ;; esac
+        elif [ -n "$vals" ] && [[ $w =~ ^[A-Za-z][A-Za-z0-9_]*$ ]]; then
+            vals="${vals#?}"
+        else
+            break
+        fi
+        idx=$((idx+1))
+    done
+    printf '%s' "$idx"
+}
+
 _bwimc_ib_note_quote() {
     local v=$1 LC_ALL=C
     case "$v" in
@@ -3834,7 +3870,7 @@ _bwimc_check_interp_body() {
         cidx=-1
         i=$j0
         while [ "$i" -lt "$n" ]; do
-            _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$((i+1)); break; }
+            _bwimc_is_shc_cflag "$(_bwimc_unq "${toks[$i]}")" && { cidx=$(_bwimc_shc_body_idx "$i" "${toks[@]}"); break; }
             i=$((i+1))
         done
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then

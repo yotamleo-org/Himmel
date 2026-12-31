@@ -555,10 +555,19 @@ def go($st):
               (optloop($rest; ["-E","-w","--conflict-exit-code","--timeout"]) as $i | after($i + 1))
             else keep([]) end
         elif any(shells[]; . == $n) then
+          def cbody($j; $v):
+            if $j >= ($rest | length) then null
+            else ($t[$j]) as $x
+            | if $rest[$j].k != "lit" then $rest[$j]
+              elif $x == "-" or $x == "--" then $rest[$j + 1]
+              elif ($x | test("^[-+][A-Za-z0-9_-]+$")) then
+                cbody($j + 1; $v + (if ($x | startswith("--")) then 0 else ($x | gsub("[^oO]"; "") | length) end))
+              elif $v > 0 and ($x | test("^[A-Za-z][A-Za-z0-9_]*$")) then cbody($j + 1; $v - 1)
+              else $rest[$j] end end;
           def sh($i):
             if $i >= ($rest | length) then {k: "stdin"}
             else ($t[$i]) as $x
-            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: $rest[$i + 1]}
+            | if ($x | test("^-[a-zA-Z]*c[a-zA-Z]*$")) then {k: "c", b: cbody($i + 1; ($x | gsub("[^oO]"; "") | length))}
               elif $x == "-o" or $x == "+o" or $x == "-O" or $x == "+O" then sh($i + 2)
               elif $x == "--" then {k: "file"}
               elif ($x | test("^[-+]")) and $rest[$i].k == "lit" then sh($i + 1)
