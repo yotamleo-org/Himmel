@@ -409,8 +409,11 @@ user `himmel`:
   go in `vm.registry` (name → object with a non-empty `os` and an integer
   `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
   comes from the shipped entry of the same name, else from `ubuntu_new`.
-  The clones still log in with the user and password of the `ubuntu_new`
-  registry entry, so that VM's guest account must match them.
+  The clones log in with the user and password of the source VM's registry
+  entry, so a VM with another name needs its own entry. For another account,
+  add that entry with a literal `user` to `scripts/lib/vms.json`: the clone
+  scripts read only that file, not `vm.registry`. `vm.pool.source` does not
+  reach the `himmel-bvl-N` clones; they follow `HIMMEL_VM_AR_SOURCE_VM`.
 - The desktop provisioner requires `--vm-name <name>`. Never point it at
   the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`

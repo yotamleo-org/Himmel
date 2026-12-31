@@ -800,12 +800,14 @@ class TestCloneToken(unittest.TestCase):
 
 
 class TestAfterReportClones(unittest.TestCase):
-    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from ubuntu_new."""
+    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from the source VM."""
 
     SHOWVMINFO_AR2 = 'name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -823,6 +825,52 @@ class TestAfterReportClones(unittest.TestCase):
         self.assertEqual(vm.os, "ubuntu")
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
+
+    def _source_registry(self, source):
+        reg = json.loads(vmsdk._REGISTRY.read_text())
+        reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299,
+                            "user_env": "custom_vm_user", "pass_env": "custom_vm_pass"}
+        env = {"HIMMEL_VM_AR_SOURCE_VM": source, "custom_vm_user": "builder", "custom_vm_pass": "pw2"}
+        for p in (mock.patch.object(vmsdk, "_load_registry", return_value=reg),
+                  mock.patch.dict(os.environ, env, clear=False)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_its_source_vm(self):
+        self._source_registry("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+
+    def _pool_source_config(self, source):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"pool": {"source": source}}}))
+        p = mock.patch.dict(os.environ, {"HIMMEL_VM_MODE_CONFIG": str(cfg)}, clear=False)
+        p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_the_configured_pool_source(self):
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+        os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "ubuntu_new"
+        self.assertEqual(self._ar().user, "himmel")
+
+    def test_bvl_clone_takes_the_environment_source_not_the_pool_source(self):
+        info = 'name="himmel-bvl-1"\nForwarding(0)="ssh,tcp,127.0.0.1,2244,,22"\n'
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        with mock.patch.dict(os.environ, {"HIMMEL_VM_BVL_MAX": "2"}, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value=info):
+            self.assertEqual(vmsdk.VM("himmel-bvl-1").user, "himmel")
+            os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "customsrc"
+            vm = vmsdk.VM("himmel-bvl-1")
+            self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2244))
+
+    def test_ar_clone_of_an_unregistered_source_vm_is_unknown(self):
+        self._source_registry("nosuchvm")
+        with self.assertRaises(vmsdk.VMError) as cm:
+            self._ar()
+        self.assertIn("unknown VM", str(cm.exception))
 
     def test_ar_clone_beyond_max_is_unknown(self):
         with self.assertRaises(vmsdk.VMError):
@@ -848,7 +896,9 @@ class TestBuilderLoopClones(unittest.TestCase):
     """himmel-bvl-<n> resolve like himmel-ar-<n>, each name with its own maximum."""
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
