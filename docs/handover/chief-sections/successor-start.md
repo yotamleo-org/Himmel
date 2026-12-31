@@ -26,7 +26,7 @@ the relays below follow in the very next turn.
    n counts only the batch's own deliveries, so n below m names nobody: the
    workers the predecessor's `RELAYED` message names as still unrelayed are yours to relay;
    a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: nothing wakes you for a named thread, so look at it.
-   A relay MAY carry a fresh token from `--fresh <label>`; rotation is not a precondition of succession,
+   A relay carries no fresh token; rotation is not a precondition of succession,
    and the token chain always rotates. `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    The predecessor has already wrapped, so send each the token-chain form yourself.
    Take the current token from `worker-token.sh current <doc>` and the fresh one from

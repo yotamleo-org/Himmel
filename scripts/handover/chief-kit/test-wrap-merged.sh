@@ -158,7 +158,7 @@ printf -- '- 10:50 LIVE resumed\n' >> "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "5: a worker that is not WRAPPED: rc 4" "$rc" 4
 contains "5: names the step" "$out" "step retire failed"
-lacks "5: no pull" "$calls" "pull"
+lacks "5: no pull" "$calls" "fetch origin"
 check "5: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 contains "5: a failed step after a merged PR still re-renders the board" "$calls" "board --doc $CHIEF --changed"
 
@@ -184,7 +184,7 @@ printf 'not json' > "$MANIFEST"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "9: manifest remove failure rc 1" "$rc" 1
 contains "9: names the manual step" "$out" "fleet-manifest.sh remove"
-lacks "9: no pull" "$calls" "pull"
+lacks "9: no pull" "$calls" "fetch origin"
 check "9: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 
 fixture
@@ -211,7 +211,7 @@ token="$(printf '%s' "$lock_out" | sed -n "s/.*release-token: \`\([^\`]*\)\`.*/\
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "11: a held queue lock: rc 3" "$rc" 3
 contains "11: names the step" "$out" "step retire failed"
-lacks "11: no pull" "$calls" "pull"
+lacks "11: no pull" "$calls" "fetch origin"
 check "11: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 bash "$HERE/../queue-lock.sh" release "$WORKER" "$token" >/dev/null 2>&1 || { echo "FAIL: fixture lock release" >&2; exit 1; }
 
@@ -671,7 +671,15 @@ printf -- '- 10:50 HALTED fleet pause\n' >> "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "31: a HALTED tail with a free lock retires" "$rc" 0
 fixture
-printf -- '\n## Notes\n\n- 11:00 LIVE not the tail\n\n## Chief Rulings\n\n- 11:05 LIVE resumed by ruling\n' >> "$WORKER"
+printf -- '\n## Notes\n\n- 11:00 LIVE not the tail\n' >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "31: a later LIVE outside Results and Rulings is no marker" "$rc" 0
+fixture
+printf -- '\n```text\n## a heading in a code block\n```\n- 11:00 LIVE still going\n' >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "31: a LIVE after a code block with a heading line in it refuses" "$rc" 4
+fixture
+printf -- '\n## Chief Rulings\n\n- 11:05 LIVE resumed by ruling\n' >> "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "31: a later LIVE in a Rulings section refuses" "$rc" 4
 
@@ -685,7 +693,7 @@ printf -- '- 10:50 WRAPPED fork clone: `%s`.\n' "$SCR/forkclone" >> "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "32: a scratchpad clone with unpushed commits: rc 8" "$rc" 8
 contains "32: names the clone" "$out" "$SCR/forkclone"
-lacks "32: no pull" "$calls" "pull"
+lacks "32: no pull" "$calls" "fetch origin"
 check "32: the worker stays on the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST" | grep -c .)" 1
 git -C "$SCR/forkclone" remote add origin "$W/scr-remote.git"
 git -C "$SCR/forkclone" push -q origin main 2>/dev/null
