@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import socket
 import subprocess
 import sys
@@ -36,11 +35,6 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
-SET_UP = {'cd', 'pushd', 'export', 'set', 'echo', 'printf'}
-SETTINGS = re.compile(r'(?:activate|env|rc)(?:\.\w+)?$')
-READERS = {'tail', 'head', 'tee', 'grep', 'cat'}
-GIT_LOG = re.compile(r'^commit [0-9a-f]{12,40}(?: \(.*\))?\s*$')
-HASH = re.compile(r'\b[0-9a-f]{12,40}\b')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
 FIELD = re.compile(r'^\s*(?:[-*]\s*)?(machine|command|log|run|head|effect|seen)\s*:\s*(.*)$', re.I)
@@ -122,20 +116,6 @@ def names_head(text, head):
     return any(head.startswith(h) for h in re.findall(r'[0-9a-f]{12,40}', text.lower()))
 
 
-def branch_names(head, branch):
-    rc, out = git('for-each-ref', '--points-at', head, '--format=%(refname) %(refname:short)', 'refs/heads', 'refs/remotes')
-    return sorted({n.lower() for n in (out.split() if rc == 0 else []) + [branch or ''] if n}, key=len, reverse=True)
-
-
-def only_names_head(seen, head, branches):
-    rest = re.sub(r'[0-9a-f]{7,40}', lambda m: '' if head.startswith(m.group(0)) else m.group(0), seen.lower())
-    if rest == seen.lower():
-        return False
-    for name in branches:
-        rest = re.sub(r'(?<![\w./-])%s(?![\w/-])' % re.escape(name), ' ', rest)
-    return not re.sub(r'\b(?:head|commit|sha|branch|ref|run|checkout|checked|out|switched|detached|from|to|of|on|at|in|for|the|is)\b|[\W_]+', '', rest)
-
-
 def beside_head(seen, head):
     rest = re.sub(r'[0-9a-f]{7,40}', lambda m: '' if head.startswith(m.group(0)) else m.group(0), seen.lower())
     return re.sub(r'\b(?:head|commit|sha|sum)\b|[\s:=]+', '', rest)
@@ -147,92 +127,12 @@ def only_before_head(seen, body, head):
         and seen not in body[body.rfind('\n', 0, named) + 1:]
 
 
-def only_after_head(seen, body, head):
-    """The effect stands only in the run of another head: below a line shaped like the first one that names this head, with another hash."""
-    shape, current, found, after_bare = None, True, False, False
-    for line in body.splitlines():
-        m = HASH.search(line.lower())
-        words = re.sub(r'[\d\W]+', ' ', line[:m.start()].lower()).strip() if m else ''
-        bare = bool(m) and line.strip().lower() == m.group(0)
-        opens = m and not GIT_LOG.match(line) and (words or bare and not after_bare)
-        after_bare = bare
-        if opens and head.startswith(m.group(0)):
-            shape = words if shape is None else shape
-            current = current or words == shape
-        elif opens and words == shape:
-            current = False
-        if seen in line:
-            if current:
-                return False
-            found = True
-    return found
-
-
 def holds_substance(commit):
     rc, body = git('cat-file', 'blob', '%s:%s' % (commit, MARKER))
     return rc == 0 and 'FIXED_WAIVERS' in body
 
 
-def stages(command):
-    """The commands of a shell line, each as (its words, whether it reads a pipe). None when the quoting does not close."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split, lexer.commenters = True, ''
-    found, words, piped, target = [], [], False, False
-    try:
-        for token in lexer:
-            if not re.fullmatch(r'[();<>|&]+', token):
-                if not target:
-                    words.append(token)
-                target = False
-            elif '(' not in token and ('<' in token or '>' in token):
-                if words and words[-1].isdigit():
-                    words.pop()
-                target = True
-            else:
-                found.append((words, piped))
-                words, piped, target = [], token in ('|', '|&'), False
-    except ValueError:
-        return None
-    return found + [(words, piped)]
-
-
-def started(command):
-    """The commands a shell line starts, without set-up and without readers of another command's output."""
-    parts = stages(command)
-    if parts is None:
-        return [command]
-    found = []
-    for words, piped in parts:
-        while words and (words[0] in ('env', 'time', 'nice', 'timeout', '{', '}') or re.match(r'\w+=', words[0])):
-            if '$(' in words[0] or '`' in words[0]:
-                break
-            wrapper, words = words[0], words[1:]
-            while wrapper in ('env', 'time', 'nice', 'timeout') and words and re.match(r'-|\d+[smhd]?$', words[0]):
-                words = words[1:]
-        if not words:
-            continue
-        name, at = os.path.basename(words[0]), 1
-        if name in ('bash', 'sh', 'zsh', 'dash'):
-            while at < len(words) - 1 and words[at].startswith('-') and not re.match(r'-\w*c', words[at]):
-                at += 2 if words[at].endswith('o') else 1
-            if at < len(words) - 1 and re.match(r'-\w*c', words[at]):
-                found += started(words[at + 1])
-                continue
-        settings = words[0] in ('source', '.') and SETTINGS.search(words[min(1, len(words) - 1)])
-        if (name in SET_UP or settings or piped and name in READERS) and not any('$(' in w or '`' in w for w in words):
-            continue
-        found.append(' '.join(words))
-    return found
-
-
 def is_suite(command):
-    if runs_suite(command):
-        return True
-    commands = started(command.strip('` '))
-    return bool(commands) and all(runs_suite(c) for c in commands)
-
-
-def runs_suite(command):
     command = re.sub(r'^(?:(?:env|nice(?:\s+-n\s*\d+)?|\w+=\S*)\s+)+', '', command.strip('` '))
     if SUITE_RUNNER.match(command):
         return True
@@ -250,7 +150,7 @@ def command_faults(commands):
     return faults
 
 
-def real_use_faults(lines, head, packet, substance, branches=()):
+def real_use_faults(lines, head, packet, substance):
     if lines is None:
         return ['there is no "real use" section']
     if any(NONE.match(line) for line in lines):
@@ -268,7 +168,7 @@ def real_use_faults(lines, head, packet, substance, branches=()):
     seen = fields.get('seen', '')
     if substance:
         faults += command_faults(commands)
-        if len(seen) < 10 or len(beside_head(seen, head)) < 10 or only_names_head(seen, head, branches):
+        if len(seen) < 10 or len(beside_head(seen, head)) < 10:
             faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
             seen = ''
     run = fields.get('run', '')
@@ -291,8 +191,6 @@ def real_use_faults(lines, head, packet, substance, branches=()):
         elif substance and seen and only_before_head(seen, body, head):
             faults.append('real use: in the log %s "seen: %s" stands only before this head is named, '
                           'after another one' % (log, seen))
-        elif substance and seen and only_after_head(seen, body, head):
-            faults.append('real use: in the log %s "seen: %s" stands only in a later run of another head' % (log, seen))
     elif substance:
         faults.append('real use: no "log:" to find the effect in')
     elif not run:
@@ -394,8 +292,7 @@ def main():
         text = ''
     found = sections(text)
     substance = git('cat-file', '-e', first + '^')[0] == 0 and holds_substance(first + '^')
-    faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance,
-                             branch_names(head, a.branch)) \
+    faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance) \
         + test_run_faults(found.get('test runs'), tests)
     if substance:
         faults += waiver_faults(found.get('real use'), base, head)

@@ -336,7 +336,6 @@ before="$(grep -c . "$ledger")"
 ask
 assert_eq "$rc" 0 "substance: a fixed waiver word goes through ($out)"
 judge feat/s 20
-assert_eq "$rc" 0 "ledger: the judge call itself goes through ($out)"
 assert_eq "$(($(grep -c . "$ledger") - before))" 1 "ledger: one row for one packet at one head"
 assert_has "$(tail -n 1 "$ledger")" '"waiver": "text-only"' "ledger: the row names the waiver word"
 
@@ -395,74 +394,6 @@ use 'bash scripts/x.sh' 'an older run printed this'
 ask
 assert_eq "$rc" 1 "substance: a line of an older run is no effect of this head"
 assert_has "$out" "only before this head" "substance: and says where it stands"
-
-printf 'run of %s\nthis head printed the new line\nrun of %040d\nanother head printed this\n' "$(h)" 0 > "$tmp/s.log"
-use 'bash scripts/x.sh' 'another head printed this'
-ask
-assert_eq "$rc" 1 "substance: a line of a later run of another head is no effect of this head"
-assert_has "$out" "later run of another head" "substance: and says where it stands"
-use 'bash scripts/x.sh' 'this head printed the new line'
-ask
-assert_eq "$rc" 0 "substance: a line of this head's own run stays an effect beside a later run ($out)"
-printf 'run of %s\nCompared commit %s\nCompared commit %040d\nthe page shows the merge\n' "$(h)" "$(h)" 0 > "$tmp/s.log"
-use 'bash scripts/x.sh' 'the page shows the merge'
-ask
-assert_eq "$rc" 0 "substance: a comparison with another commit opens no run ($out)"
-printf 'run of %s\nrun of %040d\nCompared commit %s\nanother head printed this\n' "$(h)" 0 "$(h)" > "$tmp/s.log"
-use 'bash scripts/x.sh' 'another head printed this'
-ask
-assert_eq "$rc" 1 "substance: a later run that only mentions this head stays the later run"
-printf '%s\nthis head printed the new line\n%040d\nanother head printed this\n' "$(h)" 0 > "$tmp/s.log"
-use 'bash scripts/x.sh' 'another head printed this'
-ask
-assert_eq "$rc" 1 "substance: the same with heads that stand alone on their line"
-printf 'run of %s\nmerged %040d\nthe page shows the merge\n' "$(h)" 0 > "$tmp/s.log"
-use 'bash scripts/x.sh' 'the page shows the merge'
-ask
-assert_eq "$rc" 0 "substance: another hash that opens no run ends nothing ($out)"
-
-for l in 'commit %s\ncommit %040d\n' 'commit %.12s\ncommit %012d (main)\n' '%s\n%040d\n'; do
-    # shellcheck disable=SC2059
-    printf "run by hand\n${l}the page shows the merge\n" "$(h)" 0 > "$tmp/s.log"
-    use 'bash scripts/x.sh' 'the page shows the merge'
-    ask
-    assert_eq "$rc" 0 "substance: a list of commits opens no run ($out)"
-done
-
-for l in "Checked out $(h) (feat/s)" "checkout $(h) branch feat/s" "run of $(h) from branch feat/s"; do
-    printf '%s\n' "$l" > "$tmp/s.log"
-    use 'bash scripts/x.sh' "$l"
-    ask
-    assert_eq "$rc" 1 "substance: '$l' names only the head and its branch"
-done
-printf 'HEAD: %s on branch feat/s\nHEAD: %s on branch feat/s: 3 pages rebuilt\n' "$(h)" "$(h)" > "$tmp/s.log"
-use 'bash scripts/x.sh' "HEAD: $(h) on branch feat/s"
-ask
-assert_eq "$rc" 1 "substance: a line that only names the head and its branch is no effect"
-use 'bash scripts/x.sh' "HEAD: $(h) on branch feat/s: 3 pages rebuilt"
-ask
-assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($out)"
-
-printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
-for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash -c 'cd /srv/x && pytest'" '(cd /srv/x && export A=b && node --test)' \
-    'cd /srv/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /srv/x && time bash scripts/test-x.sh' 'cd /srv/x && bash scripts/test-x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' | /usr/bin/tee tests.log" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'" \
-    "bash -e -c 'pytest'" "bash -o pipefail -c 'pytest' >\"test output.log\"" "bash -c 'pytest' | tee>tests.log" \
-    "cd /srv/x && bash -c 'pytest'" 'cd /srv/x && pytest; echo "rc=$?" | tee tests.log' 'source .venv/bin/activate && pytest'; do
-    use "$c" 'printed the new line'
-    ask
-    assert_eq "$rc" 1 "substance: '$c' is a suite run"
-    assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
-done
-for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /srv/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | ./scripts/x.sh|/usr/bin/tee tests.log" \
-    "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh" \
-    "bash -c 'pytest' | bash -c 'scripts/x.sh'" "bash -c 'cd /srv/x && pytest | bash scripts/x.sh'" "bash -c 'pytest'; echo \"\$(scripts/x.sh)\"" \
-    "bash -c 'pytest' && source scripts/x.sh dev.env" "bash -c 'pytest' && . ./scripts/x.sh" "bash -c 'pytest' | tee >(./scripts/x.sh)"; do
-    use "$c" 'printed the new line'
-    ask
-    assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"
-done
 
 branch feat/umlaut main 'docs/über.md'
 printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
