@@ -287,6 +287,10 @@ for _ in 1 2 3 4 5 6; do
     wait "$watch_pid" 2>/dev/null
     { [ "$rc" -eq 1 ] && [ "${#root_masks[@]}" -gt 0 ] && [ ! -s "$setup_marker" ] && [ ! -e "$setup_marker.expired" ]; } || break
 done
+if [ "$rc" -eq 1 ] && [ "${#root_masks[@]}" -gt 0 ] && [ ! -s "$setup_marker" ] && [ ! -e "$setup_marker.expired" ]; then
+    printf 'sandbox-run: the sandbox could not be set up beside the masked nodes in %s attempts; refusing execution\n' 6 >&2
+    rc=125
+fi
 if [ -e "$setup_marker.expired" ]; then
     printf 'sandbox-run: the sandbox was not set up within %ss; refusing execution\n' "$setup_secs" >&2
     rc=125

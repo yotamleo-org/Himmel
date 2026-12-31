@@ -364,6 +364,14 @@ OUT=$(staged env PATH="$TMP/nomark:$PATH" bash "$SRUNNER" -- bash -c 'echo ONCE;
 rm -f "$RACE/kept-pipe"
 if [ "$RC" = 125 ] && [[ "$OUT" != *ONCE* ]]; then ok 'a sandbox that cannot mark its setup never starts the hook'
 else bad "failed setup mark: rc=$RC $OUT"; fi
+mkdir -p "$TMP/nosetup"
+printf '#!/bin/bash\nexit 1\n' > "$TMP/nosetup/bwrap"
+chmod +x "$TMP/nosetup/bwrap"
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
+OUT=$(staged env PATH="$TMP/nosetup:$PATH" bash "$SRUNNER" -- bash -c 'echo ONCE' 2>&1); RC=$?
+rm -f "$RACE/kept-pipe"
+if [ "$RC" = 125 ] && [[ "$OUT" == *'could not be set up'* ]] && [[ "$OUT" != *ONCE* ]]; then ok 'six failed attempts end with a refusal and its reason'
+else bad "attempts used up: rc=$RC $OUT"; fi
 churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
