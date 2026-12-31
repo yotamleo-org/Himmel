@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Branch-scoped /pr-check review state, capped at three full rounds.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
-# Exit: 0 ok, 1 no or failed, 2 usage, 3 still open, 4 open findings, 5 lock or state error, 6 no ticket, 8 refused, 9 give-back unfinished, 10 REPEAT-STOP.
+# Exit: 0 ok, 1 no or failed, 2 usage, 3 still open, 4 open findings, 5 lock or state error, 6 residual ticket not written, 8 refused, 9 give-back unfinished, 10 REPEAT-STOP.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2

@@ -61,7 +61,8 @@ Refused for a chief worker that is not a judge, a chief relay and a judge desk.
 Exit: 0 written (prints the path); 2 usage or validation; 3 refused caller, no GO key, helper
 library or scope missing; 4 symlink, conflicting or unparsed verdict, or changed route;
 5 write failed; 6 (--bind) refused, as when the PR or its head differs, route data
-is missing or the source changed; 7 the PR or the branch verdicts are unreadable.
+is missing or the source changed; 7 the PR is unreadable, or the branch verdicts cannot be read
+or copied.
 EOF
   exit 2 ;;
 esac
