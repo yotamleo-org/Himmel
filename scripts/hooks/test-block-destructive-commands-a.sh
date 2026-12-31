@@ -307,6 +307,12 @@ assert_rc "R8- grep -n taskkill file"       0 "$(run_case "$(j_bash 'grep -n tas
 assert_rc "R9+ kill -9 1234"                2 "$(run_case "$(j_bash 'kill -9 1234')")"
 assert_rc "R9- kill -TERM 1234"             0 "$(run_case "$(j_bash 'kill -TERM 1234')")"
 assert_rc "R9- pkill -9 node (no boundary)" 0 "$(run_case "$(j_bash 'pkill -9 node')")"
+for r9_form in '-KILL' '-SIGKILL' '-s KILL' '-s 9' '-sKILL' '-s SIGKILL' '-n 9' '-s "KILL"' '--signal=KILL' '--signal 9'; do
+    assert_rc "R9+ one more form: $r9_form"  2 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
+for r9_form in '-s TERM' '-n 15' '--signal=TERM' '-s 91' '-0'; do
+    assert_rc "R9- still allowed: $r9_form"  0 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
 assert_rc "R10- logoff-script.sh run"       0 "$(run_case "$(j_bash 'logoff-script.sh run')")"
 assert_rc "R11+ reg add hklm\\software"     2 "$(run_case "$(j_bash 'reg add hklm\software\x /v y /d z')")"
 assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query hklm\software\x')")"

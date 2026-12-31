@@ -446,6 +446,9 @@ fi
 if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then
     deny "process termination"
 fi
+if contains '(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["'\'']?((sig)?kill|9))([^[:alnum:]_]|$)'; then
+    deny "process termination"
+fi
 if contains "${CMDPOS}"'(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)'; then
     deny "system shutdown"
 fi
