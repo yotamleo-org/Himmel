@@ -120,12 +120,12 @@ export function addPaper(db, file) {
 
 const FLOOR = 'judge_threads_floor';
 const CURSOR = 'judge_threads_read';
-const SAID_NONE = /^\W*none\b(?!\s+of\b)|^\W*no findings\.|findings:\W*none\b|verdict:[^\n]{0,20}\bnone\b/i;
+const SAID_NONE = /^\W*none\b(?!\s+of\b)|^\W*no findings\.|^\W*(?:blocking )?findings:\W*none\b|^\W*verdict:[^\n]{0,20}\bnone\b/i;
 
 const SAID_YES = /^\W*(?:GO|SOUND)\b|^[^\n]{0,60}\):\W*[Nn]one\b[.* \t]*(?:\n|$)/;
 const saidNone = (text) => {
   const start = text.replace(/^\[harness:[^\]]*\]\s*/, '').slice(0, 400);
-  return SAID_NONE.test(start) || SAID_YES.test(start);
+  return !/^\W*NO[- ]?GO\b/i.test(start) && (SAID_NONE.test(start) || SAID_YES.test(start));
 };
 
 function answersOf(items, settled) {
@@ -149,7 +149,7 @@ function threadRows(t3, thread, floor) {
   const ticket = (thread.title.match(TICKET) ?? asked.match(TICKET))?.[0] ?? null;
   const ours = Boolean(ticket?.startsWith('HIMMEL-'));
   const pr = thread.title.match(/(?:\bPR|\bpull request|#|^judge:?)\s*#?([0-9]{4,6})\b/i)?.[1];
-  return answersOf(items, meta.settledAt).map((a, n) => ({
+  return answersOf(items, meta.settledAt || meta.settledOverride === 'settled').map((a, n) => ({
     path: `t3:${thread.thread_id}#${n + 1}`, qid: thread.thread_id, name: `round-${n + 1}`, stamp: '',
     pr: ours && pr ? Number(pr) : null, repo: ours ? 'himmel' : null, branch: ticket, head: null,
     verdict: saidNone(a.text) ? 'GO' : 'NO-GO', model: meta.modelSelection?.model ?? null, written_at: a.at, cause: null, points: '[]',
