@@ -158,5 +158,28 @@ if grep -qx '# no usable record: scripts/test-plant.sh' "$TMP/replay"; then ok "
 if python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null &&
     grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
+mkdir -p "$repo/scripts/cr" || exit 2
+cat > "$repo/scripts/cr/impacted-suites.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$HIMMEL_REPO" > "$PLANT_TMP/seen-himmel-repo"
+[ "$#" = 2 ] && [ "$2" = "--shell" ] || { echo "unexpected args: $*" >&2; exit 2; }
+printf 'scripts/test-plant.sh\n'
+EOF
+g add scripts/cr/impacted-suites.sh && g commit -qm "add stub selector" || exit 2
+echo 't' >> "$repo/scripts/never-touched.txt"
+g add scripts/never-touched.txt && g commit -qm "unrelated after stub selector" || exit 2
+g worktree add -q --detach "$TMP/linked-replay" HEAD || exit 2
+printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
+if env -u HIMMEL_REPO python3 -I "$REPLAY" --records "$out" --repo "$TMP/linked-replay" --fixed "$TMP/fixed" \
+    --merges "HEAD^..HEAD" --reds "$TMP/reds" > "$TMP/replay" 2>"$TMP/replay.err" &&
+    grep -q "scripts/test-plant.sh	MISSED	chosen" "$TMP/replay" &&
+    grep -qE '^# middle list: record [0-9]+, today 1$' "$TMP/replay" &&
+    [ "$(cd "$(cat "$TMP/seen-himmel-repo")" && pwd -P)" = "$(cd "$repo" && pwd -P)" ]; then
+    ok "replay prints today's list beside the record's list from a linked worktree"
+else
+    cat "$TMP/replay" "$TMP/replay.err" >&2
+    bad "replay prints today's list beside the record's list from a linked worktree"
+fi
+
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"

@@ -21,10 +21,9 @@ import re
 import statistics
 import subprocess
 import sys
-import tempfile
 
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
-SUITE = re.compile(r"^(scripts|templates|marketplace)/(.*/)?test-[^/]*\.sh$")
+SUITE = re.compile(r"^(scripts|templates|marketplace|packaging)/(.*/)?test-[^/]*\.sh$")
 FULL_RUN = re.compile(
     r"^(\.github/|\.bun-version$|\.pre-commit-config\.yaml$"
     r"|scripts/ci/(run-shell-tests|home-canary|live-witness|suite-ledger|impacted-selection)\.sh$"
@@ -132,15 +131,21 @@ def select(repo, commit, records, fixed):
     return chosen, changed, False
 
 
-def today(repo, commit, changed):
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8") as paths:
-        paths.write("".join(path + "\n" for _, path, _ in changed))
-        paths.flush()
-        run = subprocess.run(
-            ["bash", "scripts/cr/impacted-suites.sh", "--paths-file", paths.name,
-             "%s^..%s" % (commit, commit), "--shell"],
-            cwd=repo, capture_output=True, text=True,
-            env={**clean_env(), "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or os.path.abspath(repo)})
+def primary_repo(repo):
+    try:
+        common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")[0]
+        if os.path.basename(common) == ".git":
+            return os.path.dirname(common)
+    except (subprocess.CalledProcessError, IndexError):
+        pass
+    return os.path.abspath(repo)
+
+
+def today(repo, commit):
+    run = subprocess.run(
+        ["bash", "scripts/cr/impacted-suites.sh", "%s^..%s" % (commit, commit), "--shell"],
+        cwd=repo, capture_output=True, text=True,
+        env={**clean_env(), "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or primary_repo(repo)})
     if run.returncode != 0:
         sys.stderr.write("replay-record: impacted-suites.sh failed on %s (rc %d): %s\n"
                          % (commit, run.returncode, run.stderr.strip()[-300:]))
@@ -168,7 +173,7 @@ def main():
     def lists(commit):
         if commit not in cache:
             chosen, changed, full = select(args.repo, commit, records, fixed)
-            old = None if args.no_today else today(args.repo, commit, changed)
+            old = None if args.no_today else today(args.repo, commit)
             cache[commit] = (chosen, old, changed, full)
         return cache[commit]
 
