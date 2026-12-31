@@ -85,8 +85,6 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 
 func (c *check) inspect(cmd string, set unwrap.Settings) (d guards.Decision) {
 	defer guards.Caught(&d)
-	// The script reads the substitutions of such a heredoc with a shell parser,
-	// in a wrapped body as much as in the command itself.
 	_, after, heredoc := strings.Cut(cmd, "<<")
 	if c.loc.Unsure(cmd) || heredoc && !c.powerShell && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
 		c.handBack = true

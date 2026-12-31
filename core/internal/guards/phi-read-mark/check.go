@@ -136,7 +136,6 @@ func (c *call) command(cmd, joined string) (wildcard bool) {
 			continue
 		}
 		if strings.HasPrefix(w, "/") {
-			// The script also expands these when the command removes files.
 			wildcard = wildcard || (removes && strings.ContainsAny(w, "*?["))
 			continue
 		}
@@ -296,7 +295,6 @@ func (c *call) provable(d string) bool {
 			}
 		}
 		if d == "." {
-			// The script asks whether the working folder can be entered.
 			break
 		}
 		if d == "/" || up == d {
@@ -304,7 +302,6 @@ func (c *call) provable(d string) bool {
 		}
 		d = up
 	}
-	// Stat of a name inside d succeeds only when d is a folder that can be entered.
 	_, err := os.Stat(c.at(d) + "/.")
 	return err == nil
 }

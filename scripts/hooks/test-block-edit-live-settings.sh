@@ -390,7 +390,7 @@ assert_rc "6548e cat > settings.json with a heredoc body still denies" 2 \
 {}
 EOF")"
 assert_rc "6548k a heredoc without its end mark is not read as data" 2 \
-    "$(bash_rc_of "$PRIMARY" "cat > /tmp/notes.txt <<'EOF'
+    "$(bash_rc_of "$PRIMARY" "cat > notes.txt <<'EOF'
 a line on .claude/settings.json")"
 assert_rc "6548f an unquoted heredoc body with an expansion naming settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cat >> /tmp/doc.md <<EOF

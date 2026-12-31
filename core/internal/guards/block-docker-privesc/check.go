@@ -29,7 +29,6 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if shell.LocaleFrom(input.Env).Unsure(cmd) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	// As the script reads it: continuations, quotes and backslashes removed.
 	bare := strings.NewReplacer("'", "", `"`, "", `\`, "").Replace(strings.ReplaceAll(cmd, "\\\n", ""))
 	if strings.Contains(bare, "docker") || strings.Contains(bare, "podman") {
 		return guards.Decision{}, guards.ErrNoAnswer
