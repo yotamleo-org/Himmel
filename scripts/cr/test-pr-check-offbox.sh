@@ -391,7 +391,7 @@ case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;
 }
 extend_anchor() {
     local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
-    mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
+    mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-checkout.sh" "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
         cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" && pin_python || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
         sed "s/^\(ARG JQ_SHA256=\).*/\1$sum/" "$ANCHOR/.github/ci-image/Dockerfile" >"$ANCHOR/Dockerfile.new" && mv "$ANCHOR/Dockerfile.new" "$ANCHOR/.github/ci-image/Dockerfile" || return 1
@@ -2063,6 +2063,20 @@ exec '"$(command -v git)"' "$@"'
     ask google
     check "left-repository: control: one that the test removes counts" says ok pass 0
     check "left-repository: control: the checkout was measured" test -s "$M1/measured"
+    jobs_are ok ok2
+    while IFS='|' read -r label left; do
+        rm -f "$M1/measured"
+        write "$T/test-ok.sh" "$left"
+        ask google
+        check "left-repository: $label: the test that left it is red" says ok red 1
+        check "left-repository: $label: the test beside it keeps its result" says ok2 pass 0
+        check "left-repository: $label: the checkout is put back and measured" test -s "$M1/measured"
+        check "left-repository: $label: the machine is clean" clean_machine "$M1"
+    done <<'PUTBACK'
+a folder|git init -q left.log
+a file|echo "gitdir: elsewhere" >scripts/lib/.git
+PUTBACK
+    jobs_are ok
     while IFS='|' read -r label left said; do
         rm -f "$M1/measured"
         write "$T/test-ok.sh" "$left"
@@ -2071,8 +2085,6 @@ exec '"$(command -v git)"' "$@"'
         check "left-repository: $label: the checkout is not measured" test ! -e "$M1/measured"
         check "left-repository: $label: the machine is clean" clean_machine "$M1"
     done <<'LEFT'
-a folder|git init -q left.log|a test left a repository there: left.log/.git
-a file|echo "gitdir: elsewhere" >scripts/lib/.git|a test left a repository there: scripts/lib/.git
 a look that fails|mkdir left.log && chmod 000 left.log|it can no longer be read
 a link for the checkout|mv ../himmel ../himmel.moved && ln -s himmel.moved ../himmel && git init -q left.log|it can no longer be read
 LEFT
@@ -2306,8 +2318,47 @@ case_js_setup_fails() {
     program "$MB/tools/npm" 'exit 1'
     js_build_jobs
     ask boat
-    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the run counts" ran_at boat
+    check "js-setup-fails: the shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-fails: only the test of that package is red" says env.test.ts red 125
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_writes() {
+    own_anchor
+    swap "$ANCHOR/scripts/testing/test-documented-commands.sh" 'cat "$DOCCMD_SRC_ROOT/commands.txt"' 'echo left >"$DOCCMD_SRC_ROOT/stray.txt"; cat "$DOCCMD_SRC_ROOT/commands.txt"'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    jobs_are ok good.test.mjs writes.test.mjs commands
+    ask google
+    check "js-writes: the run counts" ran_at google
+    check "js-writes: the commands job that writes is red" says commands red 125
+    check "js-writes: the writer is red" says writes.test.mjs red 125
+    check "js-writes: the test beside it passes" says good.test.mjs pass 0
+    check "js-writes: the shell suite passes" says ok pass 0
+    write "$T/keeps.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); writeFileSync(process.env.HIMMEL_TMP_ROOT + "/kept", ""); });'
+    write "$T/beside.test.mjs" 'import assert from "node:assert"; import { existsSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { for (let i = 0; i < 200 && !existsSync(process.env.HIMMEL_TMP_ROOT + "/kept"); i++) await new Promise((r) => setTimeout(r, 100)); assert(!existsSync("stray.txt")); });'
+    jobs_are ok keeps.test.mjs beside.test.mjs
+    ask google
+    check "js-writes: a held red passes on its run again" says beside.test.mjs pass 0
+    check "js-writes: the log names it" grep -q "was red beside a writer, and is green on its run again: $T/beside.test.mjs" "$OUT/logs/$(printf '%s' "$T/beside.test.mjs" | tr '/' '_').log"
+    write "$T/cleans.test.mjs" 'import { existsSync, unlinkSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; writeFileSync("stray.txt", "left"); writeFileSync(at + "/wrote", ""); for (let i = 0; i < 200 && !existsSync(at + "/seen"); i++) await new Promise((r) => setTimeout(r, 100)); unlinkSync("stray.txt"); });'
+    write "$T/reads.test.mjs" 'import assert from "node:assert"; import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; for (let i = 0; i < 200 && !existsSync(at + "/wrote"); i++) await new Promise((r) => setTimeout(r, 100)); const seen = existsSync("stray.txt"); writeFileSync(at + "/seen", ""); assert(!seen); });'
+    jobs_are ok cleans.test.mjs reads.test.mjs
+    ask google
+    check "js-writes: a test red beside a writer that cleans up after itself stays red" says reads.test.mjs red 1
+    write "$T/once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    jobs_are ok once.test.mjs
+    ask google
+    check "js-writes: a write no test repeats alone voids the part" says ok red 125 "the checkout there was not the head's tree: a write no test repeated alone"
+    write "$T/switches.test.mjs" 'import { execFileSync } from "node:child_process"; import { test } from "node:test"; test("one", () => { execFileSync("git", ["checkout", "-q", "-b", "elsewhere"]); });'
+    jobs_are ok switches.test.mjs
+    ask google
+    check "js-writes: a checkout that cannot be put back voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
+    write "$T/drops.test.mjs" 'import { execFileSync } from "node:child_process"; import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); execFileSync("git", ["update-ref", "-d", "refs/heads/offbox"]); });'
+    jobs_are ok drops.test.mjs
+    ask google
+    check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
 }
 case_js_setup_limit() {
     own_anchor
@@ -2579,7 +2630,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
