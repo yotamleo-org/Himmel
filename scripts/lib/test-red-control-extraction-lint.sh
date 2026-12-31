@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# scripts/lib/test-red-control-extraction-lint.sh -- unit tests for
-# red-control-extraction-lint.sh, PLUS the repo-wide gate
-# itself: T9 below runs the lint over the real scripts/ tree and FAILS the
-# suite on any hit. run-shell-tests.sh auto-discovers every test-*.sh under
-# scripts/, so this file being red is what makes the class fail CI -- no
-# separate wiring needed.
-#
-# Platform guard: POSIX bash 3.2+,
-# matching the tool under test.
-#
-# Usage: bash scripts/lib/test-red-control-extraction-lint.sh
+# scripts/lib/test-red-control-extraction-lint.sh -- unit tests and repo-wide gate for red-control-extraction-lint.sh.
+# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # test-cancel-runs.sh — Exercises cancel-runs.sh against a PATH-injected stub gh.
-# Fixture: 6 runs; 5 non-completed (2 on the kept head KEEP, 3 elsewhere) and 1
-# completed run on another head that must never be cancelled. A second fixture
-# adds 5 protected runs (main, push, schedule, workflow_dispatch, a tag).
-# Runs happen inside a throwaway repo whose origin is o/r. bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-cancel-runs.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CR="${CANCEL_RUNS:-$HERE/cancel-runs.sh}"

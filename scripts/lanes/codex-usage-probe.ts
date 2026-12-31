@@ -1,30 +1,6 @@
 #!/usr/bin/env bun
 // scripts/lanes/codex-usage-probe.ts
-// BOUNDED one-shot probe of the codex account rate limits. Spawns
-//   codex app-server
-// (codex-cli v0.153.4 dropped `-s read-only -a untrusted` at the
-// `app-server` subcommand level — passing them made the station's real codex
-// binary exit before answering, code=2 signal=null; app-server never needed
-// them since it takes sandbox/approval policy over JSON-RPC, not argv)
-// performs the stdio JSON-RPC handshake (initialize, initialized,
-// account/rateLimits/read) and writes the TTL'd cache that
-// scripts/lanes/usage-status.ts READS (bank-status never spawns this probe —
-// a preflight that spawns `codex app-server` per call leaks a process every
-// time its kill fails).
-//
-// FRAMING: requests go out newline-delimited (the MCP stdio shape); the
-// inbound parser (codex-bank-probe-core.mjs) tolerates BOTH newline-delimited
-// and Content-Length-framed replies, so a framed server still parses. If live
-// testing ever shows codex requires framed REQUESTS, only the
-// encodeJsonRpcLine() call sites change.
-//
-// GUARANTEED KILL (the failure this design exists to avoid): the spawned
-// process is reaped on EVERY exit path — success, timeout, parse/handshake
-// failure, SIGINT/SIGTERM, and as a process-'exit' backstop. On Windows the
-// kill is `taskkill /T /F` (tree-kill: `codex app-server` supervises an MCP
-// fleet — reaping only the direct child would orphan it, the exact leak
-// scripts/codex/reap-mcp-fleet.sh exists to clean up); elsewhere SIGKILL on
-// the direct child.
+// BOUNDED one-shot probe of the codex account rate limits.
 import { spawn, type ChildProcess } from "node:child_process";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";

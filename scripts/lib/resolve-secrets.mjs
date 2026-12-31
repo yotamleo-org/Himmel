@@ -52,9 +52,9 @@ function runAsync(args, env) {
   });
 }
 
-function parseServed(stdout, names) {
+function parseServed(stdout, names, end = '\n') {
   const out = {};
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(end)) {
     const i = line.indexOf('=');
     if (i < 1) continue;
     const name = line.slice(0, i);
@@ -74,9 +74,9 @@ export function resolveSecrets(root, names, env) {
 /** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that a value could not be read, exit 4 that the key store is locked or its check failed). */
 export async function resolveSecretsAsync(root, names, env, onFail) {
   if (names.length === 0) return {};
-  const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', ...names]), env);
+  const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', '--null', ...names]), env);
   if (status !== 0 && status !== 1) onFail?.(status);
-  return parseServed(stdout, names);
+  return parseServed(stdout, names, '\0');
 }
 
 /** True when `himmel-secrets status` reports `keyring: unlocked`. */

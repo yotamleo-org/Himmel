@@ -1,26 +1,5 @@
 #!/usr/bin/env node
 // cloud-liveness.mjs — Is each claude.ai cloud session still alive?
-//
-// A cloud session cannot message the chief, so nothing told it that one
-// session stopped after one commit or that another never produced a branch
-// (both found only because the operator asked). This reads the bucket's
-// cloud-sessions.tsv (launch time, ticket, session; written when the chief
-// launches a session) against the forge and says, per session:
-//
-//   no-branch      no branch and no PR for the ticket, N min after launch
-//   pr-silent      an open PR, no CLOUD-DONE/CLOUD-BLOCKED comment, no commit for M min
-//   unshepherded   CLOUD-DONE/CLOUD-BLOCKED posted, no live worker doc names the PR
-//   ok states      working / done-pending / shepherded / branch / merged / closed / pending
-//
-// One tick field (tick.sh cloud=) and one board panel (board.mjs) read it.
-//
-//   node cloud-liveness.mjs --bucket <dir> [--repo <dir>] [--json]
-//   -> `ok` | `STALL:<ticket>[,<ticket>...]` | `skip` (no tsv, or the forge unreadable)
-//
-// Forge cost: ONE `gh pr list --state all` (a single GraphQL query inside the tick's
-// existing gql budget) plus one `git ls-remote --heads`, and none at all when no
-// session is inside the window. Both are bounded by a timeout; a failure reads `skip`,
-// never a failed tick.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -146,6 +125,25 @@ export function collect({ bucket, repo, env = process.env, now = Date.now() }) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`cloud-liveness.mjs - is each Claude cloud session of a bucket still working?
+
+usage: cloud-liveness.mjs --bucket <dir> [--repo <dir>] [--json]
+
+Prints ok, STALL:<ticket>[,<ticket>...] or skip (no sessions file, or GitHub cannot be read).
+--json gives the state of each session. These three are a stall:
+  no-branch      no branch and no pull request for the ticket
+  pr-silent      an open pull request without a new commit or a dated CLOUD-DONE or CLOUD-BLOCKED comment
+  unshepherded   it said CLOUD-DONE or CLOUD-BLOCKED, and no live worker doc names its pull request
+
+env:  CLOUD_LIVENESS_BRANCH_MIN  minutes until no-branch (default 30)
+      CLOUD_LIVENESS_PR_MIN      minutes until pr-silent (default 60)
+      CLOUD_LIVENESS_DONE_MIN    minutes until unshepherded (default 15)
+      CLOUD_LIVENESS_WINDOW_H    hours a session is watched (default 48)
+exit: 0 for every answer; 2 usage
+`);
+    process.exit(0);
+  }
   const a = process.argv.slice(2);
   const val = (f) => { const i = a.indexOf(f); return i >= 0 ? a[i + 1] : undefined; };
   const bucket = val('--bucket');

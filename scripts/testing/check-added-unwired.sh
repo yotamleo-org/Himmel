@@ -214,7 +214,7 @@ judge() {
   case "$k" in
     hook)
       grep -qE -- "$(bn_re "$b")" <<<"$wiring_text" && return 0
-      printf '%s\n' "$hook_allow" | grep -qxF -- "$b" && return 0
+      grep -qxF -- "$b" < <(printf '%s\n' "$hook_allow") && return 0
       echo "no hook wiring file names it and it is not on unwired-hooks-allowlist.txt" ;;
     suite)
       case "$b" in
@@ -258,7 +258,7 @@ judge() {
         rb="${r##*/}"
         case "$(kind_of "$r")" in
           hook) grep -qE -- "$(bn_re "$rb")" <<<"$wiring_text" && return 0
-                printf '%s\n' "$hook_allow" | grep -qxF -- "$rb" && return 0 ;;
+                grep -qxF -- "$rb" < <(printf '%s\n' "$hook_allow") && return 0 ;;
           suite) printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE" && { is_pending "$r" || return 0; } ;;
           *) is_pending "$r" || return 0 ;;
         esac

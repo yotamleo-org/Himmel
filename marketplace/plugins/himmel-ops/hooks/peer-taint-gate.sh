@@ -10,7 +10,6 @@
 # Delivered by the himmel-ops PLUGIN lane; a desk loads it from its own settings
 # file (desk.sh), whose cwd is an empty dir outside every checkout.
 # scripts/hooks/peer-taint-gate.sh is a byte-identical copy for the Codex lane.
-# Self-contained: sources nothing.
 #
 # Decision order:
 #   1. Neither ~/.himmel/peer-bridge nor ~/.config/himmel/peer-bridge exists:
@@ -61,6 +60,7 @@ LC_ALL=C
 export LC_ALL
 set -E
 trap 'exit 2' ERR
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "peer-taint-gate.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 deny() {
     printf 'peer-taint-gate: %s\n' "$1" >&2
