@@ -66,6 +66,9 @@ reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
 On the Himmel repository it also opens or refreshes a pull request when a merged
 release note is missing from `CHANGELOG.md`.
+Before the report, each run checks the API credit readings and sends one
+`cadence:api-credit` alert for each expiry date that is 14 days away or less
+with more than a tenth of its grant projected to go unused.
 
 `history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
 the registry either, so the install wizard does not offer it, and nothing

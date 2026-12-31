@@ -7,7 +7,7 @@ import { appendLine, readNewLines, sessionDir as _sd, ensureSession as _es, send
 import { appendContext, readContext, truncateFullyConsumed } from "./bus";
 import { repairCursorBeyondEof } from "./bus";
 import { appendIfExists } from "./bus";
-import { appendOutboxLine, defaultRoot } from "./bus";
+import { appendOutboxLine, chatSession, defaultRoot, openChat, settleModes } from "./bus";
 import { homedir } from "node:os";
 
 function root() { return scratch("telegram-bus-"); }
@@ -41,6 +41,42 @@ test("appendOutboxLine: a group chat routes to group_<id>, and a second call kee
   await appendOutboxLine(r, -100123, { text: "two" });
   expect(JSON.parse(readFileSync(metaFile, "utf8")).status).toBe("running");
   expect(readFileSync(join(r, "sessions", "group_-100123", "outbox.jsonl"), "utf8").trim().split("\n")).toHaveLength(2);
+});
+
+test("two private chats each have a folder of their own, also when both write first at the same time", async () => {
+  const r = root();
+  await Promise.all([appendOutboxLine(r, 11, { text: "for 11" }), appendOutboxLine(r, 22, { text: "for 22" })]);
+  await appendOutboxLine(r, 11, { text: "more for 11" });
+  const [a, b] = [await chatSession(r, 11), await chatSession(r, 22)];
+  expect(a).not.toBe(b);
+  expect([(await readMeta(r, a))!.chat_id, (await readMeta(r, b))!.chat_id]).toEqual([11, 22]);
+  const texts = (s: string) => readFileSync(join(sessionDir(r, s), "outbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).text);
+  expect(texts(a)).toEqual(["for 11", "more for 11"]);
+  expect(texts(b)).toEqual(["for 22"]);
+});
+
+test("a first folder whose chat cannot be read is given to nobody new", async () => {
+  const r = root();
+  await appendOutboxLine(r, 11, { text: "for 11" });
+  writeFileSync(join(sessionDir(r, "__chat__"), "meta.json"), "{");
+  expect((await openChat(r, 22)).session).toBe("chat_22");
+});
+
+test("settleModes: one run sets the modes, a second run changes nothing", async () => {
+  const r = root();
+  await appendOutboxLine(r, 11, { text: "x" });
+  mkdirSync(join(r, "consoles", "a-chief"), { recursive: true });
+  mkdirSync(join(r, "peers", "a-seat"), { recursive: true });
+  const files = [["inbound.jsonl"], ["consoles", "a-chief", "inbox.jsonl"], ["peers", "ledger.jsonl"], ["peers", "a-seat", "inbox.jsonl"], ["sessions", "__chat__", "outbox.jsonl"]].map((p) => join(r, ...p));
+  for (const f of files) { writeFileSync(f, "x\n"); chmodSync(f, 0o644); }
+  chmodSync(r, 0o755);
+  const modes = () => [r, ...files].map((f) => (statSync(f).mode & 0o777).toString(8));
+  await settleModes(r);
+  expect(modes()).toEqual(["700", "600", "600", "600", "600", "600"]);
+  const before = files.map((f) => statSync(f, { bigint: true }).ctimeNs);
+  await settleModes(r);
+  expect(modes()).toEqual(["700", "600", "600", "600", "600", "600"]);
+  expect(files.map((f) => statSync(f, { bigint: true }).ctimeNs)).toEqual(before);
 });
 
 test("ensureSession atomically creates dir + returns created flag", async () => {
