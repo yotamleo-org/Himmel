@@ -76,10 +76,10 @@ Behavior:
   descendants on exit, and tries (best effort) to move the job entry to
   $CODEX_JOBS_DIR/failed/ on timeout, on a signal caught before codex exits,
   or on non-zero codex/stdout-relay exit after both finish without a signal
-  (if signalled after codex exits, cleanup removes the entry; if the move
-  fails, it warns and leaves the entry in place under $CODEX_JOBS_DIR). A
-  failed ledger write, PID record, job-entry move, or reap does not change the
-  exit code.
+  (if signalled after codex exits and before the move runs, cleanup removes the
+  entry; if the move fails, it warns and leaves the entry in place under
+  $CODEX_JOBS_DIR). A failed ledger write, PID record, job-entry move, or reap
+  does not change the exit code.
 
 Environment:
   CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400, at most

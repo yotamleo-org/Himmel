@@ -17,18 +17,19 @@ Usage:
   vault-stall-alert.sh -h | --help
 
 Behavior:
-  For cadence:vault-stall alerts, deduplication runs only when
-  VAULT_STALL_ALERT_STATE is set and its directory exists (or can be created)
-  and is writable; otherwise deduplication is skipped and the sender is called
-  directly. When deduplication runs, a finding matching the recorded signature
-  (with "for N min" stripped) within 7 days exits 0 without calling the sender
-  again; otherwise the sender is called, and on any accepted result — including
-  when nothing was sent (queued, kept for monitoring, or dropped as silent) —
-  the script tries to write the signature to VAULT_STALL_ALERT_STATE. If that
-  write fails (for example, an existing read-only state file), it warns on
-  stderr and still exits 0, so the next call may pass the same finding to the
-  sender again. Failed or refused sends record nothing. Other alert kinds are
-  not deduplicated here.
+  For cadence:vault-stall alerts, deduplication runs only when the resolved
+  state path (VAULT_STALL_ALERT_STATE, or $HOME/.himmel/state/vault-stall-alert-last
+  when unset/empty and HOME is set) is non-empty and its directory exists (or
+  can be created) and is writable; otherwise deduplication is skipped and the
+  sender is called directly. When deduplication runs, a finding matching the
+  recorded signature (with "for N min" stripped) within 7 days exits 0 without
+  calling the sender again; otherwise the sender is called, and on any
+  accepted result — including when nothing was sent (queued, kept for
+  monitoring, or dropped as silent) — the script tries to write the signature
+  to that state file. If that write fails (for example, an existing read-only
+  state file), it warns on stderr and still exits 0, so the next call may pass
+  the same finding to the sender again. Failed or refused sends record nothing.
+  Other alert kinds are not deduplicated here.
 
 Environment:
   HIMMEL_ALERT_KIND        Alert kind: cadence:*, failure-review, or
