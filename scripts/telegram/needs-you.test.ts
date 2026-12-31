@@ -38,6 +38,14 @@ test("a reply is refused only when what is for the operator names no standing po
   for (const reply of ["All merged.", "Needs you 1: approve it", "Shall I go on? (point 6a)", "Needs you: nothing", "> why?\n```\nwhy?\n```\nDone."]) expect(refusal(reply, no)).toBeNull();
 });
 
+test("a chief whose questions are put on the list for it may write them once, in its reply", () => {
+  for (const reply of ["Needs you: approve it", "Done.\n\n1. Needs you: may I go on?\nReply yes?\n\n```\nrun it?\n```"]) {
+    expect(refusal(reply, ["1"], true)).toBeNull();
+    expect(refusal(reply, ["1"])).not.toBeNull();
+  }
+  for (const reply of ["Shall I go on?", "Needs you: approve it\n\nShall I also go on?", "Needs you 4: approve it"]) expect(refusal(reply, ["1"], true)).not.toBeNull();
+});
+
 test("the command writes, sends the same text once and closes", () => {
   const dir = mkdtempSync(join(tmpdir(), "needs-you-"));
   try {

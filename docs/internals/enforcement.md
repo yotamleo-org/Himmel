@@ -6289,6 +6289,9 @@ payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
+wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
+which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
 reply is queued behind it. `ask-mirror.sh` keeps the chief gate, the parse and the

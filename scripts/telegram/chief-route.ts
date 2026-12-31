@@ -169,7 +169,7 @@ export const foldLine = (text: string): string => text.trim().replace(/\r?\n/g, 
 
 const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
 
-const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/m;
+const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you(?: \d+)?:/m;
 const asksFile = (root: string) => join(root, "consoles", "asks.ndjson");
 type AskRow = { ask: string; id: number; chat: number; group?: number; console?: string; at: string; quote: string };
 const askQuote = (text: string): string => text.split("\n", 1)[0].trim().slice(0, 200);
