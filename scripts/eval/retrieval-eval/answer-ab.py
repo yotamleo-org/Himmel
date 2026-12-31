@@ -42,7 +42,7 @@ Steps:
                 bm25-rerank   the same session, route = qmd keyword (BM25) search, reranked
                 vec-rerank    the same session, route = qmd vector search, reranked
                 hybrid-rerank the same session, route = qmd keyword + vector search together, reranked
-              They take the question sample (--pool, --n; --pool 75 --n 75 for the whole file)
+              They take the question sample (--pool, --n; --pool 71 --n 71 for the whole file)
               with no closed-book screen, and are priced from the session usage.
               A route call returns the top 5 files with at most 400 characters of excerpt each.
               --prime asks one throwaway question per arm first (its cold prefix write); the
@@ -806,7 +806,7 @@ def cmd_run(a):
         if x not in ARMS:
             raise Usage("unknown arm '%s' (known: %s)" % (x, ",".join(ARMS)))
     ev = load_eval()
-    skipped = ev.skip_rtk(arms)
+    skipped = ev.skip_absent(arms)
     for x, why in skipped.items():
         print("answer-ab: skipping %s: %s" % (x, why), file=sys.stderr)
     arms = [x for x in arms if x not in skipped]

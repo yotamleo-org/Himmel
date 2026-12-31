@@ -43,17 +43,14 @@ knowledge.
 - **Content lookup** ("find my notes on X", "what did I save about Y") →
   text/semantic search (qmd or your search tool) first.
 - **Structure & neighborhoods** ("how does X relate to Y", "what clusters
-  around Z") → the graphify graph, but only when it is on and fresh. It is
-  **off by default**; how to turn it on, where it lives and how to query it:
-  [`docs/retrieval-routing.md`](docs/retrieval-routing.md). Otherwise use qmd only.
-- A **search miss is not evidence of absence** — structural connections
-  often live only in the graph; when the graph is on and fresh, try graphify
-  before concluding a relation doesn't exist.
+  around Z") → search for both, then follow the `[[wikilinks]]` in what you find.
+- A **search miss is not evidence of absence** — try other words before
+  concluding a note or a relation doesn't exist.
 
 ## Tooling and provenance
 
-- **Access paths in use:** read the vault with grep, qmd and the graphify
-  CLI (see Retrieval Routing above); write notes as plain files. No vault
+- **Access paths in use:** read the vault with grep and qmd
+  (see Retrieval Routing above); write notes as plain files. No vault
   MCP server or Obsidian skill is loaded in a default session, so do
   not assume one is there.
 - **Session capture:** a himmel `SessionEnd` hook writes eligible session

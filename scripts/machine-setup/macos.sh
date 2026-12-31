@@ -77,7 +77,7 @@ step "Install the dev toolchain via Homebrew (git node jq python bash coreutils 
   fi
 } || fail_nonfatal "install dev toolchain"
 
-step "Install uv + uvx via Homebrew (graphify hard dependency)"
+step "Install uv + uvx via Homebrew (installs pre-commit)"
 {
   if [ "$HAVE_BREW" -eq 1 ]; then
     brew install uv

@@ -27,7 +27,7 @@ if [ -z "$version" ] || [ "$(printf '%s\n' 0.4.292 "$version" | sort -V | head -
 echo "== 1. migration guide and breaking API audit"
 need migration '### Migration guide and breaking API audit' "Read the vendor's migration guide" \
     'scripts/claude-openrouter' 'CLAUDE_CODE_EXTRA_BODY' 'scripts/verify/openrouter-host-proxy.mjs' 'scripts/verify/llm-health.mjs' \
-    'scripts/verify/llm-health-budget.mjs' 'scripts/graphify/semantic-batch.mjs' '{"type": "adaptive"}' \
+    'scripts/verify/llm-health-budget.mjs' '{"type": "adaptive"}' \
     'budget_tokens' 'top_k' 'tool_choice' 'max_tokens' 'Raise idle timeouts' 'Account affinity' 'provider_slugs.openrouter' 'context_window'
 
 echo "== 2. Claude instruction files"

@@ -298,6 +298,11 @@ eq "::graph_build_refuses_primary_out (the primary keeps its bytes, graphify nev
 reset_logs
 mkdir -p "$W/seed/sub"; printf 'a\n' > "$W/seed/a.json"; printf 'b\n' > "$W/seed/sub/b.json"
 GOUT="$W/scratch-g"
+mkdir "$W/few"; for t in bash dirname git; do ln -s "$(command -v "$t")" "$W/few/$t"; done
+FX_EXTRA=("PATH=$W/few")
+fx graph --commit "$C2" --out "$GOUT" > /dev/null 2>&1; rc=$?
+FX_EXTRA=()
+eq "::graph_build_without_graphify (exit 1, and nothing is left that a second try would meet)" "1 absent" "$rc $([ -e "$GOUT" ] && echo present || echo absent)"
 before="$(manifest "$W" "$GOUT" "$LOGDIR" "$W/seed")"
 seed_before="$(manifest "$W/seed")"
 FX_EXTRA=("GRAPHIFY_OUT=$W/cache-only-override")
@@ -313,11 +318,8 @@ eq "::graph_build_seeds_cache_copy (the seed is untouched)" "$seed_before" "$(ma
 eq "::graph_build_seeds_cache_copy (the archive is the commit's tree)" "print(3)" "$(tr -d '\n' < "$ARC/tools/b.py")"
 eq "::pair_records_graph_built_at (the commit and its archive)" "$ARC" "$(pj "$GOUT" "graph_built_at.$C2")"
 
-eq "::graph_build_real_ast_update_accepts_seeded_out (the stub graphify ran update <archive> --force)" "update $ARC --force | GRAPHIFY_OUT=unset" \
+eq "::graph_build_runs_graphify_update (the stub graphify ran update <archive> --force)" "update $ARC --force | GRAPHIFY_OUT=unset" \
     "$(cat "$LOGDIR/graphify.log" 2>/dev/null | head -1)"
-mkdir -p "$W/cache-only/graphify-out-x/cache"; printf 'a\n' > "$W/cache-only/graphify-out-x/cache/a.json"
-GRAPHIFY_OUT="$W/cache-only/graphify-out-x" PATH="$W/gbin:$PATH" LOGDIR="$LOGDIR" bash "$REPO_ROOT/scripts/graphify/ast-update.sh" "$W/cache-only" > /dev/null 2>&1; rc=$?
-eq "::graph_build_real_ast_update_accepts_seeded_out (control: a cache-only GRAPHIFY_OUT override exits 3)" "3" "$rc"
 
 
 V="$W/vault"

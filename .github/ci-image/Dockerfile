@@ -82,7 +82,7 @@ RUN curl -fsSL -o /tmp/jq "https://github.com/jqlang/jq/releases/download/jq-${J
  && jq --version | grep -qx "jq-${JQ_VERSION}" \
  && jq -n '{a: [1] + [2]}' >/dev/null
 
-# uv: check-uv-lock.sh and the graphify install path.
+# uv: check-uv-lock.sh.
 RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
  && echo "${UV_SHA256}  /tmp/uv.tgz" | sha256sum -c - \
  && tar -xzf /tmp/uv.tgz --no-same-owner -C /usr/local/bin --strip-components=1 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx \

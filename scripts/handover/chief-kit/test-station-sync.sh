@@ -99,10 +99,9 @@ lacks "2 no jira step" "$calls" "--only jira_cli"
 contains "2 versions run" "$calls" "update --versions"
 contains "2 station ok" "$out" "STATION=OK"
 
-run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh scripts/lib/graphify-bin.sh docs/x.md
+run "$W/ver-current" scripts/jira/src/a.ts scripts/lib/qmd-bin.sh docs/x.md
 contains "3 jira" "$calls" "update --only jira_cli"
 contains "3 qmd" "$calls" "update --only qmd_fork"
-contains "3 graphify" "$calls" "update --only graphify"
 lacks "3 no marketplace" "$calls" "--only marketplace"
 run "$W/ver-current" scripts/config-ui/agui-web/src/main.tsx scripts/config-ui/server.ts
 contains "3 config ui step" "$calls" "update --only config_ui"

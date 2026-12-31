@@ -193,8 +193,7 @@ mkdir -p "$FAKE_GIT_7B"
 cat > "$FAKE_GIT_7B/git" <<EOF
 #!/usr/bin/env bash
 # update_hermes always calls git as \`git -C <path> <subcommand> ...\` — skip
-# -C's argument to find the real subcommand (idiom shared with
-# scripts/graphify/test-refresh-graph-map.sh's T42 git wrapper).
+# -C's argument to find the real subcommand.
 sub=""; skip=0
 for a in "\$@"; do
   if [ "\$skip" = 1 ]; then skip=0; continue; fi
@@ -706,7 +705,7 @@ mkdir -p "$tmp/cad-clip-stale" "$tmp/clip-rearm/scripts/luna"
 printf '#!/usr/bin/env bash\necho old\n' > "$tmp/cad-clip-stale/clip-relevance-cadence.sh"
 printf '#!/usr/bin/env bash\ntouch %q\n' "$tmp/clip-arm-called" > "$tmp/clip-rearm/scripts/luna/clip-relevance-cadence.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" CLIP_RELEVANCE_RUNNER_DIR="$tmp/cad-clip-stale" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" \
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" \
   HIMMEL_REARM_ROOT="$tmp/clip-rearm" report_cadence_stale apply 2>&1)
 check "stale clip-relevance cadence nudged (message)" "clip-relevance-cadence runners are STALE" "$out"
 check "stale clip-relevance cadence nudged (rearm hint)" "bash scripts/luna/clip-relevance-cadence.sh arm --force" "$out"

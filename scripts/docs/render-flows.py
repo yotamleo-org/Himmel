@@ -341,7 +341,7 @@ def render():
         '<text class="hf-mono hf-st hf-st4" x="349" y="453" font-size="11" fill="var(--hf-gold)" font-weight="600">READY GREEN</text>\n'
         '<text class="hf-sub hf-mono" x="437" y="453">→</text>\n'
         '<text class="hf-mono hf-st hf-st5" x="455" y="453" font-size="11" fill="var(--hf-ok)" font-weight="600">○ GO · WRAPPED</text>\n'
-        f'<text class="hf-sub hf-mono" x="{W - 20}" y="453" text-anchor="end">Plain markdown handovers · local qmd + graphify</text>\n'
+        f'<text class="hf-sub hf-mono" x="{W - 20}" y="453" text-anchor="end">Plain markdown handovers · local qmd</text>\n'
         '</svg>\n'
     )
 

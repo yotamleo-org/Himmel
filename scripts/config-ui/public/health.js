@@ -137,7 +137,7 @@ function tabsHtml(feed, health, view) {
     <div role="tabpanel" id="tab-all"${view.tab === "all" ? "" : " hidden"}>${allHtml(feed)}</div>`;
 }
 
-const GROUPS = [["chk", "Checks", "checks", "!"], ["use", "Usage", "usage", "%"], ["job", "Scheduled jobs", "jobs", "⏱"], ["srch", "Search & graph", "search", "⌕"]];
+const GROUPS = [["chk", "Checks", "checks", "!"], ["use", "Usage", "usage", "%"], ["job", "Scheduled jobs", "jobs", "⏱"], ["srch", "Search", "search", "⌕"]];
 const worst = (rows) => (rows.some((r) => r.health === "fail") ? "fail" : rows.some((r) => r.health === "warn") ? "warn" : "ok");
 function tileVal(g, feed, health) {
   const rows = (feed && feed.rows) || [];
@@ -328,7 +328,7 @@ export function renderHealth(feed, health, view = {}) {
     checks: () => section("broken", "Checks", "Worst first. Each row has one fix action; shared rows are the machine's, not this project's.", tabsHtml(feed, own, view), "p g-chk"),
     usage: () => section("usage", "Usage", "Read-only: the newest usage-preflight ledger row, the subscription usage budget windows and prompt-cache reuse.", sharedTag + bankHtml(health) + quotaHtml(health) + promptCacheHtml(health) + fleetLink(view), "p g-use"),
     jobs: () => section("jobs", "Scheduled jobs", "Cadence jobs as the doctor reports them.", sharedTag + jobsHtml(feed), "p g-job"),
-    search: () => section("search", "Search & graph", "From the doctor's search rows.", searchHtml(feed), "p g-srch"),
+    search: () => section("search", "Search", "From the doctor's search rows.", searchHtml(feed), "p g-srch"),
   }[open];
   return `<div class="pg">${[
     `<header class="ph"><h1>Health · ${esc(name)}</h1><p>Is himmel working here, what is broken and who fixes it, from the doctor feed and the monitoring tier.</p></header>`,

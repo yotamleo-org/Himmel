@@ -1,6 +1,6 @@
 # Worker section — fork upkeep
 
-Read on demand: a brief that has you rebase, sync or patch a fork (graphify, an
+Read on demand: a brief that has you rebase, sync or patch a fork (qmd, an
 adapter, any repo we own outside the himmel checkout) names this file.
 
 ## Where the fork clone lives
@@ -12,7 +12,7 @@ Fork pushes are chief-owned, so finished work often waits for a consent between
 two sessions. Work that must wait lives in one of two places, never in the scratchpad:
 
 1. **The persistent root `~/.himmel/scratch/<clone>`** (any depth below it, for
-   example `~/.himmel/scratch/gfork/graphify`). The main-checkout write guard
+   example `~/.himmel/scratch/forks/qmd`). The main-checkout write guard
    treats a standalone clone there like a scratchpad clone: no `.single-writer`
    marker needed. The refusals stay for the primary checkout, a linked worktree,
    an adopted primary and a `.himmel-dev` checkout. Clone from a URL or with

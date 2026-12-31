@@ -215,7 +215,6 @@ printf '{"id": "eof-probe", "tests": ["tests/test-eof.sh"]}\n' >"$EF/task.json"
 printf '#!/usr/bin/env bash\nexec >&- 2>&-\nsleep 25\n' | gzip -n >"$EF/hidden/tests/test-eof.sh.ref.gz"
 SECONDS=0; python3 "$MT" accept "$EF" "$TMP/acc-empty" --timeout 2 >"$TMP/eof.log" 2>&1; rc=$?
 check "a hidden test that closes its stdout and keeps running is stopped at the timeout" '[ "$rc" -ne 0 ] && [ "$SECONDS" -lt 15 ] && grep -q "(stopped after 2 s)" "$TMP/eof.log"'
-check "the hidden tests are kept out of the graphify index" 'grep -qxF "scripts/eval/lane-quality/tasks/*/hidden/" "$REAL_REPO/.graphifyignore"'
 
 echo "5. a real task runs in a fresh repo with no route to the fix"
 TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scripts/api-lane"

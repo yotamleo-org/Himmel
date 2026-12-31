@@ -68,7 +68,7 @@ EOF
 eq "js reader matches the table" "$(node "$TMP/js-reader.mjs" 2>&1)" "0.05 0.025 0.1 0.1"
 
 flat_re='0\.1 \* \(typeof|0\.1 \* p\b|0\.1 *\* *(u\.get|u\.cache|cache_read|t\.cacheRead|cr\b)|cache_read[a-z_]*"?\)? *\* *0\.1|W_CR *= *float|cacheRead: *0\.1|\* *0\.1 \* *cache'
-COPIES="scripts/eval/chief-load-inventory.py scripts/eval/context-replay.py scripts/eval/autocompact-ab.py scripts/eval/handover-cost.py scripts/eval/graphify-ab/summarize.py scripts/eval/retrieval-eval/answer-ab.py scripts/eval/worker-digest/worker-digest.ts scripts/config-ui/agui/lane.ts scripts/api-lane/cache-report.mjs"
+COPIES="scripts/eval/chief-load-inventory.py scripts/eval/context-replay.py scripts/eval/autocompact-ab.py scripts/eval/handover-cost.py scripts/eval/retrieval-eval/answer-ab.py scripts/eval/worker-digest/worker-digest.ts scripts/config-ui/agui/lane.ts scripts/api-lane/cache-report.mjs"
 hits=""
 for c in $COPIES; do
     if [ ! -f "$REPO/$c" ]; then hits="$hits missing:$c"; continue; fi

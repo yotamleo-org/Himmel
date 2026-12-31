@@ -426,22 +426,11 @@ echo "graphify-fence: DENY fake reason" >&2
 exit 2
 FENCE_EOF
 out="$(run_hook "cd $T/luna && graphify query q" 2>&1)"; rc=$?
-if [ "$rc" -eq 2 ] && grep -q 'DENY fake reason' <<<"$out" && grep -qF 'bash scripts/graphify/worker-graph.sh query "<question>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh explain "<symbol>"' <<<"$out" \
-    && grep -qF 'bash scripts/graphify/worker-graph.sh path "<A>" "<B>"' <<<"$out"; then
-    ok "a fence denial keeps its reason and names worker-graph.sh"
+if [ "$rc" -eq 2 ] && grep -qx 'graphify-fence: DENY fake reason' <<<"$out"; then
+    ok "a fence denial keeps its reason"
 else
-    bad "denial hint: rc=$rc out=$out"
+    bad "fence denial: rc=$rc out=$out"
 fi
-
-for verb in "query q journal.md" "explain journal.md"; do
-    out="$(run_hook "cd $T/luna && bash scripts/graphify/worker-graph.sh $verb" 2>&1)"; rc=$?
-    if [ "$rc" -eq 0 ]; then
-        ok "worker-graph.sh passes the hook after a cd ($verb)"
-    else
-        bad "wrapper ($verb): worker-graph rc=$rc out=$out"
-    fi
-done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

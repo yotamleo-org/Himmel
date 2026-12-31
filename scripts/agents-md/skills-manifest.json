@@ -17,8 +17,6 @@
     { "name": "drift-fix", "source": ".claude/commands/drift-fix.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "end-session-wiki-setup", "source": ".claude/commands/end-session-wiki-setup.md", "share": "claude-only", "reason": "claude-session", "why": "points a Claude Code SessionEnd hook at a vault" },
     { "name": "fork-resync", "source": ".claude/commands/fork-resync.md", "share": "generated", "antigravity": false, "why": "an operator job" },
-    { "name": "graph-publish", "source": ".claude/commands/graph-publish.md", "share": "generated", "antigravity": false, "why": "an operator job" },
-    { "name": "graph-refresh", "source": ".claude/commands/graph-refresh.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "guard-fp-eval", "source": ".agents/skills/guard-fp-eval/SKILL.md", "share": "authored", "standalone": true, "antigravity": false, "why": "an operator job with no Claude command; its folder is its own source" },
     { "name": "handover-commit", "source": ".claude/commands/handover-commit.md", "share": "generated", "antigravity": true },
     { "name": "handover-flush", "source": ".claude/commands/handover-flush.md", "share": "generated", "antigravity": true },

@@ -60,7 +60,6 @@ check "unrelated marker leaves config unchanged" 0 "$(cmp -s "$CFG" "$W/c1.orig"
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" >/dev/null 2>&1
 check "dry-run exits 0" 0 "$?"
 check "dry-run leaves the qmd config untouched" 0 "$(cmp -s "$CFG" "$W/c1.orig" && echo 0 || echo 1)"
-check "dry-run adds no .graphifyignore" 0 "$([ ! -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
 
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$CFG" | tr '\n' ' ')"
@@ -95,15 +94,6 @@ check "existing luna ignore entry kept, new ones appended" \
 printf 'collections:\n  other:\n    path: /x\n' > "$W/c3.yml"
 hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$W/c3.yml" --apply >/dev/null 2>&1
 check "missing collection exits nonzero" 3 "$?"
-
-V="$W/v4"; make_vault "$V"; CFG="$W/c4.yml"; write_cfg "$CFG" "$V"
-printf '# keep me\nsessions/\n' > "$V/.graphifyignore"
-hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-check ".graphifyignore keeps its lines and gains the four exclusions" \
-  "# keep me|sessions/|60-Maps/graph/|graphify-out/|handovers/**/archive/|sessions/_archive/" "$(paste -sd'|' "$V/.graphifyignore")"
-cp "$V/.graphifyignore" "$W/gi.once"
-hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-check ".graphifyignore second apply is a no-op" 0 "$(cmp -s "$V/.graphifyignore" "$W/gi.once" && echo 0 || echo 1)"
 
 V="$W/v5"; make_vault "$V"; CFG="$W/c5.yml"; write_cfg "$CFG" "$V"; OFF="$W/off"
 touch -t 202001010000 "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1
@@ -153,12 +143,6 @@ fi
 if [ "$(id -u)" -eq 0 ]; then
   SKIP=$((SKIP+1)); echo "skip - running as root: permission rows"
 else
-  V="$W/v8"; make_vault "$V"; CFG="$W/c8.yml"; write_cfg "$CFG" "$V"
-  : > "$V/.graphifyignore"; chmod 444 "$V/.graphifyignore"
-  hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
-  check "an unwritable .graphifyignore fails the run" 1 "$?"
-  chmod 644 "$V/.graphifyignore"
-
   V="$W/v9"; make_vault "$V"; CFG="$W/c9.yml"; write_cfg "$CFG" "$V"
   chmod 000 "$V/graphify-out/d"
   err9="$(hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-root "$W/off9" --apply 2>&1 >/dev/null)"
@@ -177,7 +161,6 @@ hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --offload-r
 check "an offload root inside graphify-out exits 2" 2 "$?"
 check "and nothing is created inside graphify-out" 1 "$(nested_gi && echo 0 || echo 1)"
 check "and the qmd config is untouched (refused before any write)" 0 "$(cmp -s "$CFG" "$W/c13.orig" && echo 0 || echo 1)"
-check "and .graphifyignore is not written" 1 "$([ -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
 
 (cd "$V" && hygiene --handover-slug acme/widget --vault . --qmd-config "$CFG" --offload-root graphify-out/new --apply >/dev/null 2>&1)
 check "a not-yet-existing relative root inside graphify-out exits 2" 2 "$?"
@@ -269,7 +252,6 @@ check "missing lines appended once, existing order kept" \
   '"Clippings/_raw/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "handovers/**/*critic*-r{1,2,3,4,5,6,7,8,9}*.md" ' "$(luna_ignores "$CFG")"
 check "no membership key written" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
 check "the other collections are untouched" 0 "$(diff <(sed -n '/^  himmel:/,/^  luna:/p' "$W/io1.orig" | sed '$d') <(sed -n '/^  himmel:/,/^  luna:/p' "$CFG" | sed '$d') >/dev/null && echo 0 || echo 1)"
-check "no .graphifyignore is written" 0 "$([ ! -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
 cp "$CFG" "$W/io1.once"
 out="$(hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply 2>&1)"
 check "a second run exits 0" 0 "$?"
