@@ -123,7 +123,7 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
-nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?:\b[^.!?]*[.!]?\s*$|(?: (?:from you|right now|now))?\s*[.!,;:][^?]*$)", re.I)
+nothing = re.compile(r"Needs you:(?!.*\b(?:but|except|please)\b)\s*(?:nothing|none)(?:\b[^.!?]*[.!]?\s*$|(?: (?:from you|right now|now))?\s*[.!,;:][^?]*$)", re.I)
 bare_nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:from you|right now|now))?[\s.!]*$", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
