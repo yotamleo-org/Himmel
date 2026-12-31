@@ -44,7 +44,7 @@ It names everything that is red in one go:
    and the text.
 
 ShellCheck and the lints of the changed lines are not run here: GitHub's `lint` job runs
-them on every pull request, and nothing merges without it.
+them on every pull request.
 
 Only when these are green it runs the tests of the touched piece on a rented machine.
 `scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a

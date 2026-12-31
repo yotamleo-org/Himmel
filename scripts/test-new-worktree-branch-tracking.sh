@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# test-new-worktree-branch-tracking.sh: a worker's first `git push`
-# (no -u, no branch arg) must succeed on a brand-new worktree branch. Builds a
-# real origin (second bare repo, not the throwaway no-remote fixture the
-# uniqueness suite uses) and a scratch HOME, so `git worktree add -b <branch>
-# origin/<default>` and the branch-scoped tracking config it triggers are
-# exercised for real, then a bare `git push` is run against that origin.
-#
-# Self-contained: scratch HOME, scratch origin, no live network. Skips (not
-# fails) if the git-config semantics this asserts do not hold in the current
-# git build — a version gap is not this fix's regression.
-#
-# Bash 3.2-safe; shellcheck-clean.
+# test-new-worktree-branch-tracking.sh: a bare `git push` works on a new worktree branch.
 
 set -euo pipefail
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
+# test-suite-file-selection.sh: compares suite-file edges and directory probes with the real selector.
 # selector: tree-scan
-# Compare independent suite-file edges and directory probes with the real selector.
-# Usage: bash scripts/cr/test-suite-file-selection.sh [--fixtures-only|--property|--historical|--monotonic <measurement-log>]
-# Default: fast fixture controls. Full measurements require an explicit flag.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 -I - "$ROOT" "$@" <<'PY'
@@ -19,11 +17,17 @@ import time
 
 root = Path(sys.argv[1])
 arguments = sys.argv[2:]
+usage = 'usage: test-suite-file-selection.sh [--fixtures-only|--property|--historical|--monotonic <measurement-log>]'
+if arguments in (['-h'], ['--help']):
+    print(usage)
+    print('The default runs fast fixture checks. Full measurements require an explicit flag.')
+    print('--historical-inside is reserved for the sandbox started by --historical.')
+    sys.exit(0)
 requested_mode = arguments[0] if arguments else '--fixtures-only'
 valid_modes = ('--fixtures-only', '--property', '--historical', '--historical-inside', '--monotonic')
 expected_arguments = 2 if requested_mode == '--monotonic' else 1
 if requested_mode not in valid_modes or arguments and len(arguments) != expected_arguments:
-    sys.exit('usage: test-suite-file-selection.sh [--fixtures-only|--property|--historical|--monotonic <measurement-log>]')
+    sys.exit(usage)
 module = runpy.run_path(str(root / 'scripts/cr/suite-file-resolver.py'))
 selector = root / 'scripts/cr/impacted-suites.sh'
 # Whole-root scans are the selector's deliberate cost, not directory
