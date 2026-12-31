@@ -284,8 +284,8 @@ step_spool() {
         "$(canon_path "$root")"/*) ;;
         *) step_done owe_spool 1 "the chief folder $bucket is not inside the handover folder $root"; return 0 ;;
     esac
-    out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
-        --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
+    out="$(PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
+        --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1 <<<"[]")"; rc=$?
     if [ "$rc" -ne 0 ]; then
         printf '== %s owe_spool owed-events rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$(printf '%s' "$out" | tail -n 40)" >> "$LOG" 2>/dev/null
         step_done owe_spool "$rc" "owed-events: $(printf '%s' "$out" | tail -n 3)"
