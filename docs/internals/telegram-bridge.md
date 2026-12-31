@@ -240,6 +240,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:upstream-watch` | monitor | `scripts/upstreams/upstream-watch-cadence.sh` | The upstream-watch scheduled worker reported a failure. |
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
+| `cadence:api-credit` | escalate | `scripts/handover/chief-kit/tick.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
 | `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
@@ -287,7 +288,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 | Group | Chat | Kinds |
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
-| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired` |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
 | `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
