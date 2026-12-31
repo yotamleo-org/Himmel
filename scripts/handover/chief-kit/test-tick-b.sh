@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # test-tick-b.sh — the second half of test-tick.sh: the batched chief tick rows from the UNVERIFIED lock state on.
-#
-# PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
-# exercises that platform-specific script.
+# PLATFORM GUARD: Linux-only (pgrep, atq, and claudex/konsole); Bash 3.2 suite.
 # selector: names chokepoint-seam-guard.sh claude-sessions.sh orphan-loops.sh
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2153  # REPO is exported by the sourced tick-test-fixture.sh
