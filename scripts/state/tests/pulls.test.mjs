@@ -1,3 +1,4 @@
+// Promise: open and recent merged pull requests become pull rows in one GitHub read, holds and queue state stay accurate, unchanged runs write no events, bad replies write nothing, and general row commands refuse pull rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
