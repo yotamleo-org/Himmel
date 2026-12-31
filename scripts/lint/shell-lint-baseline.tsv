@@ -461,16 +461,6 @@ scripts/install/test-mcp-profile-providers.sh	errexit	1
 scripts/install/test-observability-grafana-manifest.sh	errexit	1
 scripts/install/test-observability-stack-manifest.sh	errexit	1
 scripts/install/test-operator-profile-staleness.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/test.sh	errexit	1
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lanes/stop-worker.sh	gnu-flag	1
 scripts/lib/adopt-test-fixture.sh	mktemp	1
