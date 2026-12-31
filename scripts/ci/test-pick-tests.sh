@@ -60,6 +60,13 @@ if grep -qxF 'no test of its own: scripts/lib/zz-no-such-program.sh' "$fx/err"; 
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 
+( cd "$repo" && bash "$pick" scripts/cr/pr-check-prepublish.sh 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
+( cd "$repo" && bash "$pick" scripts/lib/load-dotenv.sh 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
+( cd "$repo" && bash "$pick" scripts/himmelctl/lib/standalone-bundle.js 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
+
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and the file is named"; else fail "a row with no suite hid an unreached file"; fi

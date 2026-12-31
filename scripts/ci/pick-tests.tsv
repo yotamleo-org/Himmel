@@ -6,6 +6,8 @@
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
+# the hook library test reads the hooks, the files that start them and the two install lists
+^(scripts|marketplace)/.*\.sh$|^scripts/(himmelctl/lib/standalone-bundle|hooks/hook-integrity)\.js$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
 (^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
