@@ -358,7 +358,11 @@ last=""
 for last; do :; done
 if [ -n "${PROBE_FAIL_RC:-}" ]; then exit "$PROBE_FAIL_RC"; fi
 sync=no
-[ "$PPID" = "${PROBE_SUITE_PID:-}" ] && sync=yes
+if [ "$PPID" = "${PROBE_SUITE_PID:-}" ]; then
+    kids="$(cat "/proc/$PROBE_SUITE_PID/task/$PROBE_SUITE_PID/children" 2>/dev/null || true)"
+    kids="${kids% }"
+    [ "$kids" = "$$" ] && sync=yes
+fi
 printf '%s:%s:%s\n' "$last" "$limit" "$sync" >>"$PROBE_DIR/events"
 echo "ok $last: stub"
 SH
