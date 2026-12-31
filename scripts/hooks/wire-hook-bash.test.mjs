@@ -1,12 +1,12 @@
 import { test as baseTest } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
-import { wrap } from '../himmel/go-phase.mjs';
+import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, ENTRY_GATES, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
+import { ENTRY_GATES as PHASE_GATES, wrap } from '../himmel/go-phase.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
@@ -639,4 +639,45 @@ test('R5-N: a ceiling outside the one grammar is refused by --check', () => {
     assert.notEqual(result.status, 0, result.stdout);
     assert.match(result.stderr, /entry-timeout-s/);
   });
+});
+
+function entryStarts(command, env) {
+  const dir = makeTmpDir('entry-starts-');
+  try {
+    mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
+    writeFileSync(join(dir, 'scripts', 'lib', 'run-node.sh'), 'printf "%s\\n" "$*" >> "$CLAUDE_PROJECT_DIR/started"\n');
+    const run = spawnSync('sh', ['-c', command], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_PROJECT_DIR: dir, ...env } });
+    assert.equal(run.status, 0, run.stderr);
+    return existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8') : '';
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const postEntry = (settings, script) => settings.hooks.PostToolUse.flatMap((g) => g.hooks).find((h) => h.command.includes(`/${script}`));
+
+test('the bus check after a tool call starts nothing without a bus name, and starts with one', () => {
+  const { command } = postEntry(JSON.parse(readFileSync(SETTINGS, 'utf8')), 'bus-deliver-hook.sh');
+  assert.equal(entryStarts(command, {}), '');
+  assert.equal(entryStarts(command, { HIMMEL_BUS_NAME: '' }), '');
+  assert.match(entryStarts(command, { HIMMEL_BUS_NAME: 'peer' }), /bus-deliver-hook\.sh/);
+  const script = spawnSync('bash', [join(HERE, 'bus-deliver-hook.sh')], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: SANDBOX_HOME } });
+  assert.deepEqual([script.status, script.stdout, script.stderr], [0, '', '']);
+});
+
+test('the entry test is read only on the check it belongs to, the same by the wirer and the table maker', () => {
+  assert.deepEqual(Object.keys(ENTRY_GATES), Object.keys(PHASE_GATES).map((n) => `${n}.sh`));
+  assert.deepEqual(Object.values(ENTRY_GATES), Object.values(PHASE_GATES));
+  const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+  const other = postEntry(settings, 'detect-token-in-output.sh');
+  other.command = `${ENTRY_GATES['bus-deliver-hook.sh']}${other.command}`;
+  const dir = makeTmpDir('wire-hook-bash-gate-');
+  try {
+    const path = join(dir, 'settings.json');
+    writeFileSync(path, JSON.stringify(settings, null, 2));
+    const run = spawnSync('node', [WIRER, '--check', path], { encoding: 'utf8' });
+    assert.notEqual(run.status, 0, run.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
