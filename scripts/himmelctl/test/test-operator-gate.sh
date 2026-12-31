@@ -38,10 +38,10 @@ for m in CLAUDECODE CLAUDE_CODE_ENTRYPOINT HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MAN
     fixture; printf '{"%s":"1"}\n' "$m" > "$FX/environ.json"
     has "marker $m refuses" "env marker $m" "$(under "$FX")"
 done
-fixture; printf '{"CLAUDECODE":"","HERMES_HOME":""}\n' > "$FX/environ.json"
+fixture; printf '{"CLAUDECODE":"","CODEX_THREAD_ID":""}\n' > "$FX/environ.json"
 eq "an empty marker does not refuse" ok "$(under "$FX")"
 
-fixture; printf '{"HERMES_HOME":"/x/.hermes","HERMES_DIR":"/x/hermes-agent"}\n' > "$FX/environ.json"
+fixture; printf '{"HERMES_HOME":"/x/.hermes","HERMES_DIR":"/x/hermes-agent","HERMES_PY":"/x/venv/bin/python"}\n' > "$FX/environ.json"
 eq "a terminal with only an installed Hermes's variables is admitted" ok "$(under "$FX")"
 for m in HERMES_AGENT HERMES_TURN_LINEAGE HERMES_SESSION_ID HERMES_RPC_TOKEN HERMES_DELEGATED_CHILD_CONTEXT; do
     fixture; printf '{"HERMES_HOME":"/x/.hermes","%s":"1"}\n' "$m" > "$FX/environ.json"
@@ -89,13 +89,84 @@ else
     echo "SKIP pty case: no python3"
 fi
 
+cg() { printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/%s\n' "$1" > "$FX/self/cgroup"; }
+slice=app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-0123456789ab.slice
+term="$slice/t3code-terminal-1a2b3c4d.scope"
+agent="$slice/t3code-claude-1a2b3c4d.scope"
+hermes_home() { printf '{"HERMES_HOME":"/x/.hermes"}\n' > "$FX/environ.json"; }
+t3_shell() { fixture; cg "$1"; entry 300 bash 200 bash; entry 200 t3code 1 t3code; }
+
+t3_shell "$term"
+eq "a shell in a T3 terminal is admitted" ok "$(under "$FX")"
+t3_shell app-t3code.slice/app-t3code-agents.slice/t3code-terminal-1a2b3c4d.scope
+eq "and one directly under the agents slice" ok "$(under "$FX")"
+t3_shell "$term"; hermes_home
+eq "and HERMES_HOME there is no reason to refuse" ok "$(under "$FX")"
+t3_shell "$term"; entry 200 t3code 150 t3code; entry 150 t3code 1 t3code
+eq "a T3 terminal below two T3 processes is admitted" ok "$(under "$FX")"
+t3_shell "$term"; printf '{"CLAUDECODE":"1"}\n' > "$FX/environ.json"
+has "a marker still refuses in a T3 terminal" "env marker CLAUDECODE" "$(under "$FX")"
+
+for g in "$agent" "$slice/t3code-codex-1a2b3c4d.scope" app-com.t3tools.T3Code-4242.scope \
+    "$term/sub.scope" t3code-terminal-1a2b3c4d.scope; do
+    t3_shell "$g"
+    has "a shell under t3code in ${g##*-0123456789ab.slice/} is refused" "pid 200 (t3code)" "$(under "$FX")"
+done
+
+fixture; cg "$agent"; entry 300 claude 200 claude; entry 200 t3code 1 t3code
+out=$(under "$FX")
+has "an agent's own shell is refused by its agent" "pid 300 (claude)" "$out"
+has "and by T3" "pid 200 (t3code)" "$out"
+fixture; cg "$term"; entry 300 claude 250 claude; entry 250 bash 200 bash; entry 200 t3code 1 t3code
+out=$(under "$FX")
+has "an agent started inside a T3 terminal is refused" "pid 300 (claude)" "$out"
+lacks "for the agent, not for T3" "(t3code)" "$out"
+
+fixture; cg app-konsole-1.scope; entry 300 bash 200 bash; entry 200 konsole 1 konsole; hermes_home
+eq "a shell in the operator's own terminal with HERMES_HOME is admitted" ok "$(under "$FX")"
+
 # shellcheck disable=SC2016 # the shim's own variables
-printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"-p 1") echo "0 /sbin/launchd" ;; *) echo "1 $PS_PARENT" ;; esac' > "$tmp/ps"
+printf '%s\n' '#!/usr/bin/env bash' \
+    'case "$4" in 1) ppid=0 cmd=/sbin/launchd ;; *) ppid=1 cmd="$PS_PARENT" ;; esac' \
+    'case "$2" in comm=) echo "$cmd" ;; *tty=*) echo "$ppid ?? $cmd" ;; *) echo "$ppid $cmd" ;; esac' > "$tmp/ps"
 chmod +x "$tmp/ps"
 ps_case() { env -i PATH="$PATH" PS_PARENT="$1" node -e "$JS" "$GATE" "{\"platform\":\"darwin\",\"psCmd\":\"$2\"}" 2>/dev/null; }
 has "a ps parent named claude refuses on darwin" "(claude)" "$(ps_case /usr/local/bin/claude "$tmp/ps")"
 eq "control: a ps parent named zsh is admitted" ok "$(ps_case /bin/zsh "$tmp/ps")"
 has "a failing ps refuses" "cannot walk" "$(ps_case /bin/zsh "$tmp/no-ps")"
+
+hermes_child() { env -i PATH="$PATH" HERMES_HOME=/x/.hermes PS_PARENT="$1" node -e "$JS" "$GATE" "{\"platform\":\"darwin\",\"psCmd\":\"$tmp/ps\"}" 2>/dev/null; }
+mac_python=/Library/Frameworks/Python.framework/Versions/3.11/Resources/Python.app/Contents/MacOS/Python
+has "a child of a Python-run Hermes is refused on darwin" "(hermes)" \
+    "$(hermes_child "$mac_python /Users/x/.local/bin/hermes gateway")"
+has "and of Hermes run as a module" "(hermes)" \
+    "$(hermes_child "/Users/x/.hermes/hermes-agent/venv/bin/python3 -m hermes_cli.main mcp")"
+has "and with interpreter flags before the script" "(hermes)" "$(hermes_child "/usr/bin/python3 -u -X dev /Users/x/.local/bin/hermes")"
+eq "control: a child of another Python program is admitted" ok "$(hermes_child "/usr/bin/python3 /Users/x/server.py")"
+eq "control: and of one that only gets a Hermes path as data" ok \
+    "$(hermes_child "/usr/bin/python3 /Users/x/server.py /Users/x/.hermes/hermes-agent/notes.txt")"
+eq "control: and of code given with -c" ok "$(hermes_child "/usr/bin/python3 -uc pass /Users/x/.local/bin/hermes")"
+eq "control: and of a script read from stdin" ok "$(hermes_child "/usr/bin/python3 - /Users/x/.local/bin/hermes")"
+
+T3APP='/Users/x/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)'
+# shellcheck disable=SC2016 # the shim's own variables
+printf '%s\n' '#!/usr/bin/env bash' \
+    'case "$4" in' \
+    '    1) ppid=0 tty="??" cmd=/sbin/launchd ;;' \
+    '    99999900) ppid=1 tty="$T3_TTY" cmd="$T3APP" ;;' \
+    '    99999800) ppid=99999900 tty="$BELOW_TTY" cmd="$BELOW" ;;' \
+    '    *) ppid=99999800 tty="$BELOW_TTY" cmd=/bin/sh ;;' \
+    'esac' \
+    'case "$2" in comm=) echo "$cmd" ;; *tty=*) echo "$ppid $tty $cmd" ;; *) echo "$ppid $cmd" ;; esac' > "$tmp/macps"
+chmod +x "$tmp/macps"
+mac_case() {
+    env -i PATH="$PATH" T3APP="$T3APP" BELOW="$1" BELOW_TTY="$2" T3_TTY="$3" \
+        node -e "$JS" "$GATE" "{\"platform\":\"darwin\",\"psCmd\":\"$tmp/macps\"}" 2>/dev/null
+}
+eq "a shell in a T3 terminal is admitted on darwin" ok "$(mac_case /bin/zsh ttys003 '??')"
+has "a program under T3 without a terminal is refused on darwin" "(t3code)" "$(mac_case /opt/x/runner '??' '??')"
+has "and one only holding T3's own terminal is refused" "(t3code)" "$(mac_case /opt/x/runner ttys001 ttys001)"
+has "an agent under T3 is refused whatever its terminal" "(claude)" "$(mac_case /usr/local/bin/claude ttys003 '??')"
 
 has "a real CLAUDECODE is refused with the seam unset" "env marker CLAUDECODE" \
     "$(env -i PATH="$PATH" CLAUDECODE=1 node -e 'const r = require(process.argv[1]).check({ env: process.env }); console.log(r.reasons.join("; "))' "$GATE")"

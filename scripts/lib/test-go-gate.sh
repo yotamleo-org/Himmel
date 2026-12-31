@@ -107,6 +107,15 @@ done
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-go-gate.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$ROOT"' EXIT
 ROOT="$(cd "$ROOT" && pwd)"
+
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    got=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} \
+        bash -c ". \"\$1\" >/dev/null 2>&1; printenv LANG || echo unset" _ "$GO_GATE_SRC" </dev/null)
+    lang_seen="$lang_seen$got|"
+done
+[ "$lang_seen" = 'C|en_US.UTF-8|unset|' ] || fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"
+
 export HOME="$ROOT/home"
 mkdir -p "$HOME"
 mkdir -p "$ROOT/bin"
