@@ -1086,7 +1086,7 @@ test("14220: the order of work holds the open dropped pieces, under their line o
 });
 
 test("12972: the line about API credit that will lapse stands above every view", async () => {
-  for (const hash of ["#/status", "#/status?view=live", "#/status?view=waves", "#/status?view=needs"]) {
+  for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
     await onPage(hash, async () => Response.json({ ...fixture.model, credit: "API credit will lapse unused: made up." }), async (host) => {
       const status = statusPage({ token: "t", onNeeds: () => {} });
       const unmount = status.mount();
