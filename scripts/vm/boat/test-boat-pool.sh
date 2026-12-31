@@ -427,6 +427,8 @@ jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CA
 pool acquire --billed --pool topup
 check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
 
+# shellcheck disable=SC2329
+boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
 echo "== the test-machine image =="
 saved='{"named":[{"name":"himmel-suites-4","status":"ready"}]}'
 new_case image-none
@@ -459,8 +461,6 @@ new_case place-budget
 seeded() {
     mkdir -p "$CASE/pool/$1" && jq -cn --argjson n "$2" --argjson t "$T0" '{version: 1, sandboxes: [], starts: [range($n) | $t]}' >"$CASE/pool/$1/pool.json"
 }
-# shellcheck disable=SC2329
-boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
 boat_places '{"startsPerDay": 200}'
 seeded above 120
 pool acquire --billed --pool above --max-starts-per-day place

@@ -1638,7 +1638,6 @@ cmd_fanout() {
     setup
     WATCHABLE=1
     [ "$PLACED" = 0 ] || boat_allows || exit 125
-    use_image
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac
@@ -1650,6 +1649,7 @@ cmd_fanout() {
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
     check_worktree
     boat_scan "$(cat "$SCRATCH/suites")" >/dev/null 2>&1 || { scan_refused; exit 125; }
+    use_image
     tidy
     want="$n"
     [ "$want" -le "$WIDTH" ] || want="$WIDTH"
