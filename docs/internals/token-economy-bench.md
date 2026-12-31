@@ -2,7 +2,7 @@
 
 The static part of the CLAUDE.md lean-invoke measurement (bytes of the always-loaded set
 per harness, before vs after) lives in
-[`docs/token-economy.md`](../token-economy.md#claudemd-lean-invoke-measured-2026-08-23).
+[`docs/token-economy.md`](../token-economy.md#claudemd-lean-invoke).
 This file is the **behavioural** half: does a lean `CLAUDE.md` cost fewer
 first-turn tokens *and* still steer a fresh session the same way? It is a
 recipe, not a result — it needs a quiet window (every run draws the shared
@@ -145,7 +145,7 @@ count as evidence.
 
 ## Results
 
-### 2026-10-19 — lean steering bench (current 10,427 B vs lean 5,681 B)
+### Lean steering bench (10,427 B vs lean 5,681 B)
 
 `BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
 `--no-hardlinks` clones of `5edc4cbb0` differing only in `CLAUDE.md`. Fat = the

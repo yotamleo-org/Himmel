@@ -64,7 +64,7 @@ Why this shape:
 The hooks live in `.git/hooks`, which is per clone: adoption is two files in the
 fork's himmel branch plus the one `install` line, run once per clone.
 
-## Fork inventory (2026-10-16)
+## Fork inventory
 
 The fork registry (`scripts/guardrails/himmel-adapters.json`) lists the
 forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
@@ -99,8 +99,7 @@ hooks running: append that file's `repos:` entries to `.himmel/pre-commit-config
 (keeping the fork's file itself untouched, so rebases stay clean) before step 4,
 and re-do the merge when upstream changes its config.
 
-## Pilot
+## Example adoption
 
-`yotamleo-org/qmd` on branch `himmel/fork-precommit-core`:
-[PR 24](https://github.com/yotamleo-org/qmd/pull/24). qmd has no hook setup of its own and uses oxlint, so the core adds
-no overlap.
+`yotamleo-org/qmd` uses this pre-commit core: qmd has no hook setup of its own
+and uses oxlint, so the core adds no overlap.

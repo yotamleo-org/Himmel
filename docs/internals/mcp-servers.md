@@ -1,13 +1,11 @@
 # MCP server and client inventory
 
-Repository snapshot: 2026-10-07, slice 1 of the v2 migration; the tasks and
-elicitation section was added 2026-10-24. The v2 migration target was
-protocol revision **2025-11-25** and the split TypeScript SDK at exact stable
-**2.4.0**. The parent ticket's alpha warning is stale: the npm registry lists
-stable 2.0.0 through 2.4.0. Pins outside `scripts/jira` moved to 2.6.0
-afterwards; what this page reports as read or measured was read at 2.4.0. Protocol revision and SDK major are independent;
-v1 can already negotiate 2025-11-25. The revision each server negotiates today
-and the revision new work targets are in
+First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/server`,
+`@modelcontextprotocol/core`, `@modelcontextprotocol/node`) rather than the v1 monolith.
+Where this page cites SDK 2.4.0, pins outside `scripts/jira` have moved to 2.6.0;
+what this page reports as read or measured reflects 2.4.0. Protocol revision and
+SDK major are independent; the revision each server negotiates today and the
+revision new work targets are in
 [Negotiated revision per server](#negotiated-revision-per-server).
 
 The inventory covers tracked manifests, npm and Bun lockfiles, SDK imports,
@@ -17,14 +15,14 @@ is not a compliance claim. Policy counts below are *enumerated policy tools*,
 not a live `tools/list`; aliases share one implementation. The first four
 production implementations have source-derived counts instead.
 
-| Server / client | Owner and repository evidence | SDK version | Transport | Tool count | Migration risk / disposition |
+| Server / client | Owner and repository evidence | SDK version | Transport | Tool count | Notes / disposition |
 |---|---|---|---|---|---|
-| `luna-correlate` server | `marketplace/plugins/luna-correlate/{package.json,bun.lock,server.ts,.mcp.json}` | Before: monolith 1.32.1; pilot target: split server **2.4.0** | stdio, Bun | **5** | Low: low-level handlers retain JSON schemas, custom validation and text/error output. Exact pin; regression initializes, lists tools, calls offline `series.load`, rejects bad arguments/unknown tools and checks EOF. |
-| `jira` server | `scripts/jira/{package.json,package-lock.json,src/mcp.ts}`; CLI `mcp` verb | Before: monolith 1.32.1; now split server **2.4.0** (spec 2025-11-25) | stdio, Node | **14** | Migrated, low-level `Server` kept: Jira writes, attachments, transition and roadmap dispatch and typed errors unchanged. |
-| `telegram` server | `marketplace/plugins/telegram-himmel/{package.json,bun.lock,server.ts,.mcp.json}` | Before: monolith 1.32.1; now split server **2.4.0** | stdio, Bun; Telegram network I/O is not MCP transport | **4** | Migrated, low-level `Server` kept: tools, schemas, notifications, poller gate and EOF shutdown unchanged. `tests/stdio.test.ts` drives a non-owner session with a dummy token and a dead proxy, no live bot. |
-| Obsidian Local REST API embedded server | `templates/luna-second-brain/.obsidian/plugins/obsidian-local-rest-api/{main.js,manifest.json}`; plugin **5.6.0** | Already split `@modelcontextprotocol/server`, `core`, `node` bundle; exact SDK release **not recorded** | Streamable HTTP (`NodeStreamableHTTPServerTransport`), sessionful/sessionless | **17** base + **2** signed-URL tools + **1** event-listener tool when enabled; extensions can add more | Medium: already v2 API (`McpServer.registerTool`, Standard Schema adapter). Re-vendor upstream, do not codemod compiled bundle; unknown exact pin needs upstream evidence. |
-| `fake-mcp` test server | `scripts/testing/fixtures/fake-mcp-server.mjs` | **None**, handwritten JSON-RPC | newline-delimited stdio, Node | **1** (`fake_echo`) | No dependency migration. Credential-free fixture echoes requested protocol; default 2025-06-18 is not a supported-version negotiation implementation. |
-| stdio regression test client | `marketplace/plugins/luna-correlate/tests/stdio.test.ts` | **None**, handwritten JSON-RPC test client | stdio subprocess | Calls the pilot's 5-tool list | No SDK object crossing. Uses literal 2025-11-25 initialize and offline fixtures. |
+| `luna-correlate` server | `marketplace/plugins/luna-correlate/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.4.0+** | stdio, Bun | **5** | Low-level `Server` handlers retain JSON schemas, custom validation and text/error output. Regression initializes, lists tools, calls offline `series.load`, rejects bad arguments/unknown tools and checks EOF. |
+| `jira` server | `scripts/jira/{package.json,package-lock.json,src/mcp.ts}`; CLI `mcp` verb | Split server **2.4.0** (spec 2025-11-25) | stdio, Node | **14** | Low-level `Server`: Jira writes, attachments, transition and roadmap dispatch and typed errors. |
+| `telegram` server | `marketplace/plugins/telegram-himmel/{package.json,bun.lock,server.ts,.mcp.json}` | Split server **2.4.0+** | stdio, Bun; Telegram network I/O is not MCP transport | **4** | Low-level `Server`: tools, schemas, notifications, poller gate and EOF shutdown. `tests/stdio.test.ts` drives a non-owner session with a dummy token and a dead proxy, no live bot. |
+| Obsidian Local REST API embedded server | `templates/luna-second-brain/.obsidian/plugins/obsidian-local-rest-api/{main.js,manifest.json}`; plugin **5.6.0** | Split `@modelcontextprotocol/server`, `core`, `node` bundle; exact SDK release **not recorded** | Streamable HTTP (`NodeStreamableHTTPServerTransport`), sessionful/sessionless | **17** base + **2** signed-URL tools + **1** event-listener tool when enabled; extensions can add more | Uses v2 API (`McpServer.registerTool`, Standard Schema adapter). Re-vendor upstream, do not codemod compiled bundle; unknown exact pin needs upstream evidence. |
+| `fake-mcp` test server | `scripts/testing/fixtures/fake-mcp-server.mjs` | **None**, handwritten JSON-RPC | newline-delimited stdio, Node | **1** (`fake_echo`) | Credential-free fixture echoes requested protocol; default 2025-06-18 is not a supported-version negotiation implementation. |
+| stdio regression test client | `marketplace/plugins/luna-correlate/tests/stdio.test.ts` | **None**, handwritten JSON-RPC test client | stdio subprocess | Calls the 5-tool list | No SDK object crossing. Uses literal 2025-11-25 initialize and offline fixtures. |
 | Claude Code / Codex harness clients | `scripts/mcp/build-mcp-profiles.mjs`, `scripts/lanes/plugin-profiles.json`, `scripts/codex/` | External binaries; no in-repo SDK client imports | Configured stdio / HTTP | Server-dependent | Generated config is not an SDK client implementation. Upgrade client binaries separately; do not infer SDK from CLI version. |
 | `qmd` / `plugin_qmd_qmd` | `marketplace/plugins/qmd/.mcp.json`, policy registry | External service, exact SDK **unknown** | HTTP `http://localhost:8181/mcp` | **4** policy entries | External package upgrade, not a repo codemod. Plugin and user registrations alias the same service. |
 | `shadcn` / `plugin_shadcn-mcp_shadcn` | `marketplace/plugins/shadcn-mcp/.mcp.json` | External `shadcn@4.21.0`; SDK **unknown** | stdio (`npx … mcp`) | **7** policy entries | Pin is application version, not SDK version; upstream dependency audit needed. |
@@ -45,18 +43,18 @@ production implementations have source-derived counts instead.
 | `plugin_builder-visual_agent-native-dispatch` | Policy registry | Hosted Builder.io SDK **unknown** | Hosted transport not recorded | **Unknown**, unenumerated | Provider-owned; egress guard remains authoritative. |
 | `t3-code` / `t3_code` / `t3_code_direct` | Not ours: T3 Code's own MCP server (Claude and Antigravity send `t3-code`, Codex the other two); policy registry | External T3 Code app, SDK **unknown** | Registered by T3 per session; transport not pinned here | **94** policy entries each, every T3 tool this repository names; any other is `unlisted-tool` (observe) | Vendor-owned. `guard-t3-thread-tools.sh` refuses `pull_request_create`, `pull_request_review` and `pull_request_merge` (rule `t3-pr-route`, [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)); the policy row only classes the calls, and the registry owns the count. |
 | `easel` | Not ours: a built-in plugin of the Claude Code binary, see [Runtime-registered servers](#runtime-registered-servers-easel); policy registry | Not applicable, no tracked implementation | In-process, registered through `$.tool.register` | **1** policy entry (`chart`) | Vendor-owned; the policy row only classes the call. Not configured by the operator. |
-| `himmel-bus` server | Implemented: `marketplace/plugins/himmel-bus/server/index.mjs` | Split server/client **2.4.0** (exact pin) | stdio, Node | **2** (`send`, `read`) | New-on-v2, not a remaining v1 migration. |
+| `himmel-bus` server | Implemented: `marketplace/plugins/himmel-bus/server/index.mjs` | Split server/client **2.4.0+** | stdio, Node | **2** (`send`, `read`) | First-party v2 server. |
 
 ## Runtime-registered servers (easel)
 
 A session lists tools as `mcp__easel__chart` with the server instruction
 "Tools registered by the cc-plugin-easel plugin through $.tool.register".
-Source (checked 2026-10-29 against Claude Code 2.1.312): **`cc-plugin-easel`
-is a built-in plugin compiled into the Claude Code binary**, not a file anyone
-configured. It sits beside `cc-plugin-mermaid`, `cc-plugin-diff`,
-`cc-plugin-plugin-authoring` and other `cc-plugin-*` names found in the binary,
-and its description reads "Draws charts in the transcript: a chart tool for
-Claude, and automatic charts for MCP results that are metrics over time".
+**`cc-plugin-easel` is a built-in plugin compiled into the Claude Code binary**
+(observed in Claude Code 2.1.312), not a file anyone configured. It sits beside
+`cc-plugin-mermaid`, `cc-plugin-diff`, `cc-plugin-plugin-authoring` and other
+`cc-plugin-*` names found in the binary, and its description reads "Draws charts
+in the transcript: a chart tool for Claude, and automatic charts for MCP results
+that are metrics over time".
 
 - It is absent from `mcpServers` in `~/.claude.json`, from any project `.mcp.json`,
   and from `~/.claude/plugins/installed_plugins.json`; that is why a file search finds nothing.
@@ -81,11 +79,11 @@ enabled plugin's `.mcp.json` (the version `installed_plugins.json` pins), the hi
 
 ## Negotiated revision per server
 
-Read from source and installed packages on 2026-12-02, then checked live on
-2026-12-10 where a server could be reached. "Negotiates" means the revision the
-server answers when Claude Code asks for 2026-07-28.
+"Negotiates" means the revision the server answers when Claude Code asks for
+2026-07-28. Each row below comes from source and installed packages, verified
+live where a server could be reached.
 
-How it was read, 2026-12-10:
+How each row is verified:
 
 - Where a Claude Code session loads the server, the revision is the
   `negotiatedProtocolVersion` line in that session's connection log,
@@ -116,7 +114,7 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 | `jira` | No | Server 2.4.0 (`package-lock.json`); low-level `Server`, `StdioServerTransport` | **2025-11-25**; not registered on this station | `scripts/jira/src/mcp.ts` L324, L352-L353 |
 | `luna-correlate` | No | Server 2.4.0 (`bun.lock`); low-level `Server`, `StdioServerTransport` | **2025-11-25**, read live by stdio probe: `initialize` answers 2025-11-25 and `server/discover` answers "Method not found". The plugin is disabled on this station, so no session loads it | `marketplace/plugins/luna-correlate/server.ts` L191, L220 |
 | `luna-mcp` | No | Server 2.4.0 (`package-lock.json`); `createMcpHandler`, Streamable HTTP | **2026-07-28** to a client that asks for it, else the 2025 era; its clients are outside assistants, not Claude Code | `marketplace/plugins/luna-mcp/src/server.ts` L7, L164, L177 |
-| `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`, fork HEAD of 2026-11-28); `createMcpHandler` and `serveStdio` | **2026-07-28**, read live in a Claude Code session log. On this station Claude Code connects over HTTP (`localhost:8181/mcp`), not stdio. Its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
+| `qmd` (fork) | No | Server 2.4.0 (fork `package.json` and `node_modules`); `createMcpHandler` and `serveStdio` | **2026-07-28**, read live in a Claude Code session log. On this station Claude Code connects over HTTP (`localhost:8181/mcp`), not stdio. Its header reads "Speaks MCP spec 2026-07-28 (stateless, no initialize handshake) and dual-speaks 2025-era clients" | `~/.himmel/qmd-fork/src/mcp/server.ts` L1-L17, L2097 |
 | Obsidian Local REST API embedded server | Unverified | Split v2 bundle, exact SDK unknown | **Unknown** | none |
 | External and hosted servers in the inventory above | Unverified | SDK unknown | **Unknown** | none |
 
@@ -126,8 +124,7 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 on the 2025-11-25 handshake.** Claude Code's v2 runtime is built on TypeScript
 SDK 2.0, asks stdio servers for 2026-07-28 by default, and turns a call into an
 MCP task only on a 2026-07-28 connection. Quoted from
-[code.claude.com/docs/en/mcp.md](https://code.claude.com/docs/en/mcp.md),
-fetched 2026-12-02:
+[code.claude.com/docs/en/mcp.md](https://code.claude.com/docs/en/mcp.md):
 
 - "The v2 runtime is the same code on MCP TypeScript SDK 2.0, which adds MCP
   protocol revision 2026-07-28."
@@ -150,16 +147,13 @@ which keeps every server, not only the channel, on the earlier handshake.
 Not verified: the `telegram` revision comes from code only, because the plugin is
 disabled on this station and a second server may not be started; the `jira`,
 `luna-mcp`, Obsidian and external rows were not read live;
-whether this station's sessions run the v2 runtime was not checked; the fetch
-tool gave no timestamp, the date is the session date; the middle of the vendor
-page was read as a summary only.
+whether this station's sessions run the v2 runtime was not checked.
 
 ## Tasks and elicitation (protocol 2026-07-28)
 
-Target row: protocol revision **2026-07-28** adds tasks and elicitation. The
-2026-10-24 audit recorded that tasks need a 2026-07-28 connection and a Claude
-Code client of **2.1.304** or later (this station runs 2.1.310); neither is
-verified against the specification here. 2026-07-28 is now the target for new
+Protocol revision **2026-07-28** adds tasks and elicitation. Tasks require a
+2026-07-28 connection and a Claude Code client of **2.1.304** or later; neither
+is verified against the specification here. 2026-07-28 is the target for new
 work, see [Revision to target](#revision-to-target). Nothing here is a
 live probe: a cell is **unverified** unless a source file is named. The "No"
 cells mean the inspected local source does not use tasks or the 2026-07-28
@@ -181,36 +175,27 @@ input-required elicitation flow; external and hosted servers stay unverified.
 - Per the audit, `claude -p` without `--output-format stream-json` gets no tasks; this is unverified against the Claude CLI reference.
 - `claude --bg` and third-party-provider sessions are pending the worker launch-mode probe.
 
-## Pilot migration
+## First-party v2 server conventions
 
-The official `@modelcontextprotocol/codemod@2.3.1 v1-to-v2 .` is run at the
-pilot package root, first with `--dry-run`. It replaces the server/stdio
-imports and schema-constant handler registration with literal method names
-(`tools/list`, `tools/call`). Keep the low-level `Server`: replacing it with
-high-level `McpServer.registerTool` would also change schema validation and
-unknown-tool error dispatch, contrary to this pilot's behavior-preservation
-contract. The five JSON schemas and business logic remain unchanged.
+First-party TypeScript MCP servers use the split v2 packages
+(`@modelcontextprotocol/server`, `@modelcontextprotocol/core`,
+`@modelcontextprotocol/node`) with exact version pins and no `@modelcontextprotocol/sdk`
+v1 monolith imports. Existing low-level `Server` handlers (registering literal
+`tools/list` and `tools/call` method names) preserve their JSON schemas, custom
+validation and unknown-tool error dispatch rather than switching to high-level
+`McpServer.registerTool`.
 
-The codemod emits a caret dependency; tighten it to exact **2.4.0**, regenerate
-`bun.lock`, and remove the v1 monolith only after no imports remain. The plugin
-manifest carries its own version
-(`marketplace/plugins/luna-correlate/.claude-plugin/plugin.json`); the existing
-wire server identity is intentionally unchanged. Tests use no client SDK and never pass objects
-between SDK majors. Startup always refreshes dependencies with
+The `luna-correlate` plugin keeps its plugin manifest version
+(`marketplace/plugins/luna-correlate/.claude-plugin/plugin.json`) and wire server
+identity separate from the SDK version. Tests use no client SDK and never pass
+objects between SDK majors. Startup refreshes dependencies with
 `bun install --frozen-lockfile --no-summary`, sending installer diagnostics to
 stderr so stdout remains JSON-RPC-only. An existing `node_modules` directory
-is not evidence that the new dependency is installed. The stdio regression
+is not evidence that dependencies are installed; the stdio regression
 starts an isolated package with an existing but empty dependency directory.
 Dependency installation may contact the package registry; it is separate from
 tool egress. Only `factors.cache` retains the existing public-network tool path;
-the new stdio test calls no network tool.
-
-## Staged completion
-
-- Jira CLI server migration (done, #2140).
-- telegram-himmel server migration (done, #2144).
-- Doctor/CI lint against new v1 dependencies/imports, with
-  explicit vendored/external policy (done, see below).
+the stdio test calls no network tool.
 
 ## The v1 gate
 
@@ -219,16 +204,14 @@ dependency on, a lockfile entry for (npm, bun, yarn, pnpm; direct or
 transitive), or an import/require of `@modelcontextprotocol/sdk`. It runs as
 the `no-mcp-sdk-v1` pre-commit hook, as doctor row **C58-mcp-sdk-v1** (WARN),
 and `scripts/lint/test-check-mcp-sdk-v1.sh` runs it on the real tree in the
-shell suite. Every first-party server is already on v2, so the gate is global.
+shell suite. Every first-party server is on v2, so the gate is global.
 
 Vendored third-party bundles (`*/.obsidian/plugins/*`) are not scanned as
 source: a bundle embedding the v1 monolith is refused, and one embedding the
 v2 packages prints a NOTE that its exact version is unknown. Externally
 configured servers (npx, hosted, `.mcp.json`) are not scanned; the gate prints
-a NOTE saying so. Neither is ever reported as compliant.
-
-Slice 1 does not complete the migration. Exact unknown external/bundled versions are not
-silently counted as compliant.
+a NOTE saying so. Neither is ever reported as compliant. Exact unknown
+external/bundled versions are not silently counted as compliant.
 
 ## Reproduce the inventory
 
@@ -239,9 +222,9 @@ Read the embedded bundle's `node_modules/@modelcontextprotocol/…` comments,
 outside Obsidian. Cross-check `.mcp.json`, `.claude/mcp-profiles/profiles.json`,
 `scripts/mcp/build-mcp-profiles.mjs`, `scripts/lanes/plugin-profiles.json` and
 `scripts/guardrails/mcp-policy.json`. There are no tracked production TS SDK
-client imports at this snapshot.
+client imports.
 
-Run the pilot through `bash scripts/plugin-test.sh luna-correlate`, which
+Run `luna-correlate` tests through `bash scripts/plugin-test.sh luna-correlate`, which
 bootstraps dependencies before `bun test`. Record actual RED/GREEN evidence in
 the PR/handover; this inventory is not a claim that an unrun test passed.
 

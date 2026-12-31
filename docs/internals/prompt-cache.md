@@ -17,7 +17,7 @@ the tree, and the exact re-run commands.
   <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking>,
   not independently verified here): on Fable 5.1, Opus 5.5, Sonnet 5.5 and
   Mythos 5.1 the API validates each thinking block's signature against the
-  prefix before it; an edit to that prefix is a 400 on accounts created after 2026-08-31
+  prefix before it; an edit to that prefix returns HTTP 400 on newer accounts
   (older accounts only log it). **Edits that invalidate thinking also restart the cache**:
   editing an earlier message, changing the system prompt or tools, or clearing
   tool results. The cache-safe shape is therefore **append-only messages with a
@@ -47,7 +47,7 @@ TRUE / FALSE / UNVERIFIED, each with the eval scenario (a fixture in
 
 | # | Claim (site) | Verdict | Evidence | `eval:` |
 |---|---|---|---|---|
-| 1 | "a mid-task MEMORY.md trim invalidates the prompt caches of every concurrent/armed session" (`memory-compound/SKILL.md` rail 6) | **FALSE** — fixed | official docs above; live run L1: 15 sessions across the 2026-09-29 01:49:04 edit, 14 kept / 1 compacted (explained) / 0 invalidated | `no-invalidation`, `real-invalidation` (the probe does flag a genuine rewrite) |
+| 1 | "a mid-task MEMORY.md trim invalidates the prompt caches of every concurrent/armed session" (`memory-compound/SKILL.md` rail 6) | **FALSE** — fixed | official docs above; live run L1: 15 sessions across a `MEMORY.md` edit, 14 kept / 1 compacted (explained) / 0 invalidated | `no-invalidation`, `real-invalidation` (the probe does flag a genuine rewrite) |
 | 2 | "every graphify write invalidates Claude Code's prompt cache … full re-upload" (`.gitignore:24`) | **FALSE** — fixed (reworded as file-search/context hygiene) | live run L2: 14 sessions across the graph.json write (03:15:18), 14 kept / 0 invalidated | `no-invalidation` |
 | 3 | "exiting gives the relaunch a clean prompt cache" (`arm-resume.sh` self-resume note, `hop.sh` /exit banner) | **FALSE** — fixed (the real reason, avoiding two processes on one handover, stays) | live run L3: a new session's first turn is warm in 1199 of 1210 sessions | `first-turn-warm`, `first-turn-cold` |
 | 4 | "himmel has never measured its own read-ratio" (`docs/token-economy.md`) | **FALSE** (stale) — updated with the measured 98.2% | live run L3 | `first-turn-warm` |
@@ -63,15 +63,15 @@ Counts: 3 TRUE, 4 FALSE (all fixed), 4 UNVERIFIED (noted, not guessed).
 Unrelated caches (gh, graphify, qmd, npm, `USAGE_CACHE_TTL`,
 `QMD_STALENESS_CACHE_TTL`) were ruled out: none is a prompt-cache claim.
 
-## Live runs (2026-09-29, one project's transcripts, read-only)
+## Live runs (one project's transcripts, read-only)
 
 | Run | Command | Result |
 |---|---|---|
-| L1 | `invalidation --event 1790639344` (01:49:04 CEST) | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
+| L1 | `invalidation --event <memory-edit-epoch>` | `verdict: not-invalidated kept=14 invalidated=0 compacted=1 ttl=0`, read-ratio 98.1 % over 12.3M tokens |
 | L2 | `invalidation --event @<primary>/graphify-out/graph.json` | `verdict: not-invalidated kept=14 invalidated=0`, read-ratio 99.0 % |
 | L3 | `first-turn` | `verdict: warm-start warm=1199 cold=11`, read-ratio 98.2 % |
 | L4 | `idle-gap` | `verdict: ttl-consistent cold-expected=126 cold-rewrote=113 warm-expected=14659 warm-rewrote=41` |
-| L5 | `invalidation --event 2026-10-05T16:00:00Z` (2026-10-05 weekly subscription usage budget reset at 100 %, same account, between ~15:55Z and ~16:16Z; events 15:55Z and 16:10Z give the same verdict) over the chief and worker N1182 transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, N1182 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
+| L5 | `invalidation --event <reset-iso>` (weekly subscription usage budget reset at 100 %, same account) over chief and worker transcripts | `verdict: not-invalidated kept=2 invalidated=0 compacted=0 ttl=0`, read-ratio 98.1 %; chief 317.5k to 319.5k read across a 2101 s gap, worker 155k to 119k read with a 15.8k write (1605 s gap, still above half). Both sessions survived the change |
 
 The probe reads only `usage` and timestamps; the runs put no transcript
 content in the repo.
@@ -79,7 +79,7 @@ content in the repo.
 ## Judge subagent TTL
 
 **Docs facts** (<https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets>,
-<https://code.claude.com/docs/en/sub-agents>, read 2026-10-11): a subagent gets
+<https://code.claude.com/docs/en/sub-agents>): a subagent gets
 the 5-minute TTL even on a subscription; the 1-hour TTL is the default only
 for the main conversation. A subagent file chooses its own with
 `experimental:` / `cacheTtl: 1h` (Claude Code v2.1.248+, nested under
@@ -161,7 +161,7 @@ break-even.
 ## Worker keepalive or wrap
 
 A chief-launched worker that waits past the 1 h TTL with no wait running pays a cold
-rewrite on the next wake. Measured over 24 h on 2026-10-19 (148 workers,
+rewrite on the next wake. Measured over a 24 h window (148 workers,
 `cache-probe.sh idle-gap`, verdict `ttl-consistent cold-expected=17
 cold-rewrote=17`): 17 cold wakes in 7 workers, 1,854,556 tokens written, all at
 gaps of 60 min or more (gaps of 30-59 min: 44, none cold). In 16 of the 17 the
@@ -230,7 +230,7 @@ A fix to a cache claim without a named scenario is not done.
 
 The rewrite and compaction thresholds are fixed (read < 0.5× the
 previous turn, create > read, context drop > 25 %), chosen to separate the
-fixtures and the 2026-09-29 measurements; upgrade path: make them flags when a
+fixtures and the live measurements above; upgrade path: make them flags when a
 real run lands within 10 % of one. `invalidation` judges only the first
 transition after the event (a prefix change shows on the next turn; a later
 rewrite is unrelated). Timestamps are whole seconds. A helper call that never

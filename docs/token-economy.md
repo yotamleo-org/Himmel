@@ -75,7 +75,7 @@ same one (then pick the stronger and disable the loser).
 | Dev command output | **RTK (hooked)**, which keeps the boundary | a challenger clears invariant 2 (license) then beats RTK on a measured real-session delta (invariant 3) |
 | Conversational / verbose output | **unowned** | the boundary is deliberately empty: a candidate enters through invariant 2 (license) then invariant 3 (measured delta) |
 | MCP / tool output | **open; the MCP eval decides** (Headroom lead candidate, Apache-2.0) | adoption gate = measured token delta on a real himmel workday + outcome-per-session verdict |
-| Stable prefixes (prompt cache) | **chief**, responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (baseline 2026-10-14: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own read-ratio was first measured 2026-09-29: 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
+| Stable prefixes (prompt cache) | **chief**, responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (reference baseline: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own measured read-ratio is 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
 | Context bloat | **CLAUDE.md hygiene** | with the Vercel passive-beats-on-demand caveat baked into its acceptance (always-on beat on-demand 100% vs 79% for general knowledge; don't blanket-move content out of always-on) |
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
@@ -126,14 +126,14 @@ to sample.
 
 ## Decision records
 
-- **Dev-command contest (decided 2026-07-02):** RTK keeps the boundary.
-  Evidence snapshot: RTK Apache-2.0/67.9k★ active. A challenger needs an
+- **Dev-command contest:** RTK keeps the boundary
+  (RTK Apache-2.0). A challenger needs an
   OSI license + a measured win over RTK.
 - **MCP/tool-output contest (protocol, decision deferred by design):**
-  license gate → measured eval (Headroom Apache-2.0/55.8k★ lead
-  vs rtk incumbent). The eval ticket owns the
+  license gate → measured eval (Headroom Apache-2.0 lead
+  vs rtk incumbent). The eval owns the
   verdict; this doc records the protocol so the decision is reproducible.
-- **Lane compliance (2026-07-03):** panel/router lanes terminate PER-TOKEN
+- **Lane compliance:** panel/router lanes terminate PER-TOKEN
   keys only; subscription lanes (ToS-restricted to officially supported
   tools) are launcher-only, and Claude Code qualifies as a launcher.
 
@@ -143,7 +143,7 @@ Session-start preload is a boundary like any other, so a change to it owes
 invariant 3 a measured delta. Numbers land here; the method is restated with
 them so a later re-measure is reproducible.
 
-### `inject-initiative.sh` → pointer form (measured 2026-08-23)
+### `inject-initiative.sh` → pointer form
 
 **Method.** Byte-sum of the hook's own stdout (the exact string the SessionStart
 chain injects) per auto-ship step set, on this machine, both harnesses (Claude Code
@@ -155,8 +155,8 @@ printf '{}' | HIMMEL_INITIATIVE=all bash scripts/hooks/inject-initiative.sh | wc
 
 Before-figures come from the pre-change script (`git show <base>:scripts/hooks/inject-initiative.sh`)
 run the same way, with `HIMMEL_REPO` pointed at an empty dir so no local `.env`
-perturbs the auto-ship step set. This is the same listing-sum method as the
-2026-08-22 context-preload audit, narrowed to the one block that changed.
+perturbs the auto-ship step set. This uses the listing-sum method from the
+context-preload audit, narrowed to the one block that changed.
 
 | Auto-ship step set | Before (B) | After (B) | Delta |
 |---|---:|---:|---:|
@@ -201,16 +201,16 @@ line carries it; only the step BODIES are deferred. The budget assertion in
 fails if a runbook body creeps back inline.
 
 **Not re-measured here:** the plugin/skill listing blocks. Disabling
-`ui-ux-pro-max` + `scroll-world` (audit O1, ~6 KB) is a user-scope operator
+`ui-ux-pro-max` + `scroll-world` (~6 KB) is a user-scope operator
 action already applied outside this repo, and `security-guidance` is an adopter-
 default change (see
 [`docs/setup/new-machine.md`](setup/new-machine.md#security-guidance--recommended-off))
 that does not turn it off on a machine where it is already on. Neither changes this machine's
 current listing sum.
 
-### Skill/command descriptions → a 120-char cap (measured 2026-08-23)
+### Skill/command descriptions → a 120-char cap
 
-Audit O4. Every `description:` byte in a skill or command frontmatter is paid on
+Every `description:` byte in a skill or command frontmatter is paid on
 every session start, and Claude Code's own cap is 1,536 chars, so nothing
 truncates and nothing self-limits. himmel's own entries averaged 219 B each.
 Capping `description` at **120 chars** and rewriting the 78 over-cap
@@ -238,7 +238,7 @@ cross-harness figure. Both are measured with the skill-cost harness
 pre-commit hook is blind to anything that arrived through a bypass. It names the
 offending file and its length, or the missing when clause, and exits 1.
 
-**The when rule (2026-12).** The flat 120 cap left no room to say when to use an
+**The when rule.** The flat 120 cap left no room to say when to use an
 entry, so the gate now splits by who invokes it. A model-invoked skill or command
 may run to 250 characters (`--model-max-desc`, default 250) and must carry a
 sentence starting `Use when`, `Use for` or `Use to` (the `WHEN_TAG` constant in
@@ -261,29 +261,28 @@ the trigger phrase survives; what was cut is restatement of the body (mechanism,
 ticket IDs, wrapper plumbing, sub-flag enumerations) that a reader only needs
 *after* the skill is already selected.
 
-### `CLAUDE.md` lean-invoke (measured 2026-08-23)
+### `CLAUDE.md` lean-invoke
 
-Audit O5. At the time of this audit, Claude Code loaded `CLAUDE.md` directly and Codex and Hermes loaded its generated projection. The source had grown to 19,018 B. Every rule was re-sorted by layer
+`AGENTS.md` is the canonical root instruction file (`CLAUDE.md` includes `@AGENTS.md`). Earlier, Claude Code loaded `CLAUDE.md` directly while Codex and Hermes loaded a generated projection. Re-sorting every rule by layer
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
-block installed once by `adopt.sh`/`himmel-update`), and a
+block installed once by `adopt.sh`/`himmel-update`) and enforcing a
 pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, limit held in `limits/soft.tsv`) keeps
-it from re-accreting.
+the always-loaded instruction set from re-accreting.
 
 **Method.** Tracked bytes straight from the object store (`git show <rev>:<path> | wc -c`)
 for the rule files; the skill/command listing rows reuse the skill/command description figures
 above (name + description chars, `scripts/lanes/skill-cost.mjs` arithmetic) so
-the two audits add without double counting. Tokens are estimated at 4 B/token;
-`skill-cost.mjs` now prints chars/3.54, the divisor measured since. "Before" is `main@6215f5e8`, the last
-commit before the description cap landed; "after" is this branch.
+the two measurements add without double counting. Tokens in the table below are estimated at 4 B/token;
+`skill-cost.mjs` prints chars/3.54, the measured divisor.
 
 | Harness | Always-loaded set (himmel's share) | Before (B) | After (B) | Delta | ≈ tokens |
 |---|---|---:|---:|---:|---|
 | Claude Code | `CLAUDE.md` (file total) | 19,018 | 12,310 | −6,708 (−35.3%) | ~4,750 → ~3,080 |
-| Claude Code | + skill/command listing (2037) | 24,898 | 9,557 | −15,341 (−61.6%) | ~6,220 → ~2,390 |
+| Claude Code | + skill/command listing | 24,898 | 9,557 | −15,341 (−61.6%) | ~6,220 → ~2,390 |
 | **Claude Code total** | | **43,916** | **21,867** | **−22,049 (−50.2%)** | **~10,980 → ~5,470** |
 | Codex | `AGENTS.md` (generated, total) | 20,851 | 14,143 | −6,708 (−32.2%) | ~5,210 → ~3,540 |
-| Codex | + `.agents/skills/` listing (2037) | 3,782 | 2,235 | −1,547 (−40.9%) | ~950 → ~560 |
+| Codex | + `.agents/skills/` listing | 3,782 | 2,235 | −1,547 (−40.9%) | ~950 → ~560 |
 | **Codex total** | | **24,633** | **16,378** | **−8,255 (−33.5%)** | **~6,160 → ~4,090** |
 | Hermes | `AGENTS.md` (generated, total) | 20,851 | 14,143 | −6,708 (−32.2%) | ~5,210 → ~3,540 |
 
