@@ -440,7 +440,7 @@ check "no image on the account: a plain machine" bash -c '! grep -q -- "^new .*-
 new_case image-default
 echo "$saved" >"$F/snapshots"
 run -- true
-check "the repository's image starts the machine" grep -q -- "^new .*--from $IMG " "$F/calls.log"
+check "the repository's image starts the machine" grep -q -- "^new .*--from $IMG\$" "$F/calls.log"
 touch "$F/fail-snapshots"
 run -- true
 check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
