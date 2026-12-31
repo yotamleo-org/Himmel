@@ -877,6 +877,16 @@ run_cad_ok "a run whose primary has no worktree.sh"
 check "no worktree.sh: no prune call, the doctor still ran" "doctor" "$(cat "$GC_LOG")"
 rm -f "$WT_SH.off"
 
+gc_reset
+mkdir -p "$P/scripts/state"
+printf 'if (process.argv[3] === "findings") console.log("you\\ta-1\\thimmel-doctor: C16-hooks: broken.");\n' > "$P/scripts/state/himmel-state.mjs"
+: > "$SENT"
+run_cad_ok "a run whose finding is told by its row"
+check "the row is told once, not once more by the old way" 1 "$(sent_n)"
+CADENCE_ALERT_SEND_CMD=false run_cad
+check "a run whose finding reached nobody says so" 1 "$?"
+rm -rf "$P/scripts/state"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "test-doctor-cadence: all passed"; exit 0; fi
 echo "test-doctor-cadence: $FAILED failed"; exit 1

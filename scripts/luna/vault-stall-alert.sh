@@ -27,7 +27,7 @@
 set -uo pipefail
 
 kind="${HIMMEL_ALERT_KIND:-}"
-case "$kind" in cadence:?*|failure-review|cache-health) ;; *) kind=cadence:vault-stall ;; esac
+case "$kind" in cadence:?*|failure-review|cache-health|critic-no-review|doctor-fail) ;; *) kind=cadence:vault-stall ;; esac
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/merge-block-alert.sh

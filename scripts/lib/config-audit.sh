@@ -807,6 +807,7 @@ function recordDrift(live, snap) {
     if (r.passed) unsure = true;
   }
   if (r.status !== "ok") { stateless = noState(r); if (!stateless) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  if (r.open.length) console.log("OPEN");
   let told = 0;
   try {
     const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
@@ -1074,7 +1075,7 @@ _ca_watch() {
 }
 
 _ca_watch_pass() {
-    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp="" told=0 still=0
     rm -f "$state/watch.next.json"
     out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
@@ -1085,6 +1086,7 @@ _ca_watch_pass() {
             INFO*) echo "config-audit: $(printf '%s' "$line" | cut -f2-)" >&2; continue ;;
             COVERED*) [ "$untold" -eq 1 ] || printf '%s\n' "$(printf '%s' "$line" | cut -f2)" > "$state/alerted-drift"; continue ;;
             STATE*) said="$(printf '%s' "$line" | cut -f2-)"; continue ;;
+            OPEN) still=1; continue ;;
             *) continue ;;
         esac
         fp="$(printf '%s' "$line" | cut -f2)"
@@ -1097,7 +1099,9 @@ _ca_watch_pass() {
             *) seen_file=alerted; loss_fp="$fp" ;;
         esac
         echo "config-audit: $text" >&2
+        told=1
         if _ca_alert "$text"; then
+            [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" noted config-audit "${text#*himmel station config: }" "$state/alerts.jsonl" >&2
             printf '%s\n' "$fp" > "$state/$seen_file"
             case "$line" in UNTOLD-ALL*) printf '%s\n' "$loss_fp" > "$state/alerted" ;; esac
         else
@@ -1113,6 +1117,7 @@ EOF
     fi
     rm -f "$state/watch.next.json"
     [ -z "$said" ] || echo "config-audit: $said" >&2
+    [ "$told$still" != 00 ] || [ -n "$said" ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
     return "$rc"
 }
 

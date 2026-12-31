@@ -10,6 +10,7 @@ import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
 import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
+import { alertsOf } from "./status-alerts";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
@@ -259,6 +260,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
   const links = { busy: new Set(sessions.keys()), prs: f.sources.github.state === "ok" ? [...prs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null };
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
+  const alerts = alertsOf(db?.rows ?? [], plain);
   for (const p of work?.audit?.pieces ?? []) {
     if (p.ticket && !known(p.ticket)) p.ticket = null;
     const i = p.ticket ? issues.get(p.ticket) : undefined;
@@ -387,6 +389,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,
+    ...(alerts.length ? { alerts } : {}),
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],

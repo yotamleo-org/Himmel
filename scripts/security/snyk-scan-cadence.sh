@@ -43,7 +43,7 @@ cmd_run() {
     cat "$out"
     case "$rc" in
         0) bash "$ALERT" clear snyk-scan; return 0 ;;
-        1) bash "$ALERT" fail snyk-scan high-findings "$out"; return 1 ;;
+        1) bash "$ALERT" fail snyk-scan high-findings "$out" "the scan found high or critical findings" "read the scan log and decide which one to fix"; return 1 ;;
         *) bash "$ALERT" fail snyk-scan "scan-rc-$rc" "$out"; return 1 ;;
     esac
 }

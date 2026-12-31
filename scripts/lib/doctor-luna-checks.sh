@@ -231,8 +231,11 @@ _luna_unindexed_lag() {
     if [ -z "$oldest" ]; then printf '0'; else printf '%s' $((now - oldest)); fi
 }
 
+_luna_search_off() { [ -e "${QMD_DAEMON_OFF_FLAG:-${HOME:-}/.himmel/state/qmd-daemon.off}" ]; } # t13b-ok: reads the operator's off flag, starts nothing
+
 luna_check_qmd_freshness() {
     local wm lag backlog now wts
+    if _luna_search_off; then emit INFO C137-luna-qmd-freshness "the notes search is switched off on purpose, so its index is not judged"; return; fi
     wm=$(_luna_qmd_watermark_file) || { emit OK C137-luna-qmd-freshness "not yet armed: no qmd-luna-watermark.json"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C137-luna-qmd-freshness "jq missing — watermark not read"; return; }
     wts=$(jq -r '.watermark_ts // empty' "$wm" 2>/dev/null)
@@ -264,6 +267,7 @@ _luna_head_lag() {
 
 luna_check_index_freshness() {
     local pmr fails sha lag remedy="bash $REPO_ROOT/scripts/luna/post-merge-cadence.sh status   # shows the refresh tick and its log"
+    if _luna_search_off; then emit INFO C138-himmel-index-freshness "the notes search is switched off on purpose, so its index is not judged"; return 0; fi
     pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
     fails=$(head -n 1 "$pmr/keyword.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac

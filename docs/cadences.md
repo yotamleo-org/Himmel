@@ -43,6 +43,23 @@ choose a time that avoids other long jobs and set it with
 `/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
 
+## When a cadence fails
+
+A failed run goes through `scripts/luna/cadence-alert.sh`. Where the state database is on, it is kept as one row per cause: what,
+how often, since when and who has it. The Status page shows the open ones, and a good run closes them. Paths, numbers and
+hashes do not make a new cause, and the same cause is told at most once a day.
+
+- **Telegram** gets what only you can solve or what can lose data: the notes vault cannot be committed, a security finding, a sign-in, a changed settings file, a refused account key, a disk or memory that runs full, a failed backup, a state database that is broken.
+- **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
+  An alert that gives no cause goes there too, whatever it is about.
+- A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
+- For the author of a job: `findings <worker> <doctor-output>` hands over all findings of a run at once and ends those that are gone; it exits 3 where no rows are kept, and then nothing was told. `noted <worker> <reason> <log>` keeps the row of an alert the job has told itself. `CADENCE_ALERT_EACH=1` tells every new reason, for a dated report. A job with its own `CADENCE_ALERT_FILE` keeps no rows.
+- `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
+
+Without the state database every failure goes to Telegram, once until the next good run. Only one that gives no cause goes to the chief's inbox, where there is one.
+
+The weekly security audit is told each time it finds something new, also while an earlier finding is still open.
+
 ## Registry cadences (offered by the install wizard)
 
 | Id | Script | Offered when | What it does |

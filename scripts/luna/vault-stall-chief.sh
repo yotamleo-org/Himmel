@@ -4,7 +4,7 @@
 #
 #   vault-stall-chief.sh <message...>
 #
-# A vault stall (cadence:vault-stall) and a stall repair (cadence:vault-stall-repair)
+# A vault stall (cadence:vault-stall, or cadence:for-you where alerts are kept as rows) and a stall repair (cadence:vault-stall-repair)
 # go to the live T3 chief, or to a legacy chief's inbox if no T3 route exists.
 # An unconfirmed T3 send, no live chief, a failed inbox send, a test-guard refusal
 # or any other kind (HIMMEL_ALERT_KIND, default cadence:vault-stall) hands the same
@@ -30,7 +30,7 @@ fi
 
 tell_chief() {
     local chief guard_rc=0 t3_rc=3
-    case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair) ;; *) return 1 ;; esac
+    case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair | cadence:for-you) ;; *) return 1 ;; esac
     # shellcheck source=../lib/merge-block-alert.sh
     if . "$_here/../lib/merge-block-alert.sh"; then
         t3_rc=0

@@ -1,6 +1,7 @@
 // The first view of the Status page: what is going on, what needs the operator and what nobody has, in sentences, then the lists behind them.
 import { btn, fmt, link, make } from "./status.js";
 import { unreadList } from "./status-notes.js";
+import { alertBlock } from "./status-alerts.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8;
 const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
@@ -100,7 +101,7 @@ export function nowWords(m, now = Date.now()) {
 
 const opened = new Set();
 export function more(r) {
-  const said = [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);
+  const said = r.said?.filter(Boolean) ?? [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);
   if (!said.length && !r.key) return [];
   const box = make("details"), p = make("p", "", said.join(" · "));
   if (r.key) {
@@ -243,7 +244,7 @@ function answerCards(m, go, now) {
 
 export function nowView(m, ui, go, now = Date.now()) {
   const { work } = m, el = make("div", "w21-now");
-  el.append(m.top ? topBlock(m, go, now) : answerCards(m, go, now), ...listBlocks(m, ui, go, now));
+  el.append(m.top ? topBlock(m, go, now) : answerCards(m, go, now), ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []), ...listBlocks(m, ui, go, now));
   const mergedRows = work.merged.map((p) => {
     const li = make("li"), text = make("div");
     text.append(make("b", "", plainTitle(p.title)));

@@ -886,3 +886,17 @@ test('CE30 a save after a key loss reread is checked against a fresh snapshot', 
   ok(s.ca('watch'));
   assert.deepEqual(s.drifts().map((d) => d.body.path), [s.conf]);
 });
+
+test('CE39 the alert row of a changed file stays open until the change is accepted', () => {
+  const s = written(), bridge = path.join(s.root, 'bridge'), env = { HIMMEL_CONFIG_ALERT_CMD: '', BRIDGE_ROOT: bridge };
+  ok(s.caWith(env, 'watch'));
+  fs.mkdirSync(path.join(bridge, 'consoles'), { recursive: true });
+  fs.writeFileSync(path.join(bridge, 'consoles', 'chief.md'), '');
+  fs.writeFileSync(s.json, '{"policy":{"ONE":"1"}}\n');
+  const states = () => s.rows("SELECT state FROM rows WHERE type='alert'").map((r) => r.state);
+  for (let i = 0; i < 3; i++) s.caWith(env, 'watch');
+  assert.deepEqual(states(), ['open']);
+  assert.match(ok(s.ca('accept')).stdout, /result=accepted/);
+  ok(s.caWith(env, 'watch'));
+  assert.deepEqual(states(), ['done']);
+});
