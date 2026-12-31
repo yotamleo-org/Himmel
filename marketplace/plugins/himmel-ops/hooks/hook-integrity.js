@@ -968,6 +968,16 @@ function assignedFolders(name, word, folders, ownDir, root) {
   return dirs;
 }
 
+function cachedClosure(file, root, bytes, cache) {
+  if (!bytes) return sourcedClosure(file, root);
+  const key = `closure ${file}`;
+  const kept = cache.get(key);
+  if (kept && kept.bytes.equals(bytes)) return kept.closure;
+  const closure = sourcedClosure(file, root, bytes);
+  cache.set(key, { bytes, closure });
+  return closure;
+}
+
 function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
   const text = bytes.toString('utf8');
   const lines = text.split('\n').filter((l) => !/^\s*#/.test(l));
@@ -1109,7 +1119,7 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
     const { file, bytes } = queue.shift();
     let closure;
     try {
-      closure = sourcedClosure(file, root, bytes);
+      closure = cachedClosure(file, root, bytes, activeCache);
     } catch (e) {
       if (file === scriptPath && e && e.code === 'ENOENT') return { ok: true };
       return { ok: false, relPath: path.relative(root, file), reason: `${SOURCED_DENY}could not read it to find what it sources` };
@@ -1145,7 +1155,7 @@ function verifyIntegrityUnbypassed(scriptPath, sessionId, cache) {
     const verdict = verifyOneFile(file, sessionId, true, activeCache);
     if (!verdict.ok) return verdict;
     if (/\.(?:[cm]?js|py)$/.test(file)) continue;
-    const { libs, helpers } = sourcedClosure(file, root, verdict.bytes);
+    const { libs, helpers } = cachedClosure(file, root, verdict.bytes, activeCache);
     started.push(...libs, ...helpers);
   }
   return verifyGuardData(sessionId, activeCache);
