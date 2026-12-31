@@ -6,6 +6,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 work=$(mktemp -d "${TMPDIR:?}/cifail.XXXXXX") || exit 1
 htmp_clean=""
 trap 'rm -rf "$work" ${htmp_clean:+"$htmp_clean"}' EXIT
+work=$(cd -P "$work" && pwd -P) || exit 1
 bad=0
 no() { echo "FAIL $*"; bad=1; }
 
@@ -110,7 +111,8 @@ if says athead; then no "a scan listed at the head is named: $out"; fi
 says listed || no "a scan the list at the head lacks is not named: $out"
 
 rm -f "$work/ledger"
-htmp=$(cd -P "$work" && mkdir -p htmp && cd -P htmp && pwd -P) || exit 1
+mkdir -p "$work/htmp" || exit 1
+htmp="$work/htmp"
 if ! HIMMEL_TMP_ROOT="$htmp" bash -c '. "$1" && himmel_tmp_root >/dev/null' _ "$root/scripts/lib/himmel-tmp.sh"; then
     htmp=$(bash -c '. "$1" && himmel_tmp_mkdir cifail-htmp' _ "$root/scripts/lib/himmel-tmp.sh") || exit 1
     htmp_clean="$htmp"
