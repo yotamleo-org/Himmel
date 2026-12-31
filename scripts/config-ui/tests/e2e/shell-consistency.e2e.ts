@@ -45,8 +45,9 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
 
   await page.goto(`${origin}/#t=${token}&page=shift`);
   await identity("status", "status");
-  await openPage(page, "report");
-  await identity("report", "report");
+  await page.goto("about:blank");
+  await page.goto(`${origin}/#t=${token}&page=report`);
+  await identity("report-redirect", "status");
   await openPage(page, "fleet");
   await expect(page.locator("main.fleet")).toBeVisible();
   await identity("fleet", "fleet");
@@ -69,7 +70,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await identity("health", "health");
 
   const first = seen.status;
-  for (const name of ["report", "fleet", "chief", "health"]) {
+  for (const name of ["report-redirect", "fleet", "chief", "health"]) {
     const s = seen[name];
     expect(s.pages, `${name}: the rail entries`).toEqual(first.pages);
     expect(s.rail, `${name}: the rail box`).toEqual(first.rail);
@@ -81,7 +82,7 @@ const aguiOnly = async (feed: object | null) => {
   h = await bootAgui("", { fleet: true, feed });
   return h.url;
 };
-const RAIL = ["report", "fleet", "health", "docs"];
+const RAIL = ["fleet", "health", "docs"];
 
 test("a failed report still draws the AG-UI rail and an identity header with no data", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
@@ -119,7 +120,7 @@ test("the config chief and the AG-UI page opened together share one report probe
   const sampler = setInterval(() => { peak = Math.max(peak, probes()); }, 100); // t13b-ok: a test sampler, cleared in the finally below
   try {
     const other = await context.newPage();
-    await Promise.all([page.goto(`${origin}/#t=${token}&page=report`), other.goto(agui)]);
+    await Promise.all([page.goto(`${origin}/#t=${token}&page=config`), other.goto(agui)]);
     await expect(other.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
     await expect(page.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
     expect(peak, "the held report was seen running, once").toBe(1);
@@ -144,11 +145,11 @@ test("three areas hold every page, and each opens its first one", async ({ page 
     await page.goto("about:blank");
     await page.goto(url);
     await expect(page.locator("#pages [data-open-area]")).toHaveText(["Status", "Configuration", "Telemetry"]);
-    for (const id of ["board", "report"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
+    for (const id of ["board", "fleet"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
     const pages = await pagesByArea(page);
     expect(pages.status).toEqual(["status", "board", "judges"]);
     expect(pages.configuration).toEqual(["config", "agentsetup"]);
-    expect(pages.telemetry).toEqual(expect.arrayContaining(["report", "fleet", "health"]));
+    expect(pages.telemetry).toEqual(expect.arrayContaining(["fleet", "health"]));
     const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
     expect(Object.values(pages).flat().sort()).toEqual(every.filter((id) => id !== "docs").sort());
     for (const area of AREAS) {

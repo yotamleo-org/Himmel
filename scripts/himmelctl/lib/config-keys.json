@@ -76,7 +76,7 @@
     { "path": "vm.remote", "protected": true, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "SSH target, port and key of the remote VM host." },
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },
     { "path": "jira.sectorAreas", "protected": true, "owner": "scripts/jira/src/commands/sector-areas.ts", "kind": "schema", "explanation": "Your own list of areas, once you change the recommended ones." },
-    { "path": "reports", "protected": false, "owner": "scripts/config-ui/report-settings.ts", "kind": "schema", "explanation": "Report day zone and shift cut rule." },
+    { "path": "reports", "protected": false, "owner": "scripts/handover/generate-morning-briefing.sh", "kind": "schema", "explanation": "Report day zone and shift cut rule." },
     { "path": "overlays.lanes", "protected": false, "owner": "scripts/lanes/resolve.mjs", "kind": "record", "explanation": "Account-level lane overrides." },
     { "path": "overlays.critics", "protected": true, "owner": "scripts/cr/critics-config.sh", "kind": "record", "explanation": "Account-level review critic overrides." },
     { "path": "policy", "protected": true, "owner": "scripts/lib/load-dotenv.sh", "kind": "upperScalars", "explanation": "Gate policy scalars." },

@@ -10,7 +10,6 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { renderReport, reportBar } from "/report.js";
 import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -67,9 +66,6 @@ let projects = null;
 let otherFeed = null;
 let healthView = { mode: "project", project: null, tab: "broken", row: null, tile: null };
 let projectsGen = 0, otherGen = 0;
-let reportsLoadGen = 0, reportsSaving = false;
-let reportList = null, reportView = null, reportGen = 0;
-const reportUi = { day: null };
 let vmLoadGen = 0;
 let healthGen = 0;
 let reviewGateLoadGen = 0, reviewGateSaving = false;
@@ -113,7 +109,7 @@ const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -122,7 +118,6 @@ const PAGES = [
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
-  { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, reportUi), onVisit: () => loadReport() },
 ];
 let unmountPage = null;
 let currentPage = PAGES[0];
@@ -146,6 +141,10 @@ function route() {
   }
   if (/^#\/shift(?![\w-])/.test(hash)) {
     hash = "#/status?view=live";
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/report(?![\w-])/.test(hash)) {
+    hash = "#/status?view=now";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
@@ -173,8 +172,6 @@ function route() {
   if (currentPage.id === "board" && boardExtras && askedVersion() !== boardAsked) loadBoard();
   const wasWhy = roadmapUi.why;
   roadmapUi.why = bq.get("why");
-  const asked_day = new URLSearchParams(m[3] || "").get("day");
-  reportUi.day = currentPage.id === "report" && /^\d{4}-\d{2}-\d{2}$/.test(asked_day || "") ? asked_day : null;
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
   loadFleet();
@@ -221,9 +218,9 @@ async function loadLayers(landedPage) {
 }
 
 function pageBar() {
-  if (currentPage.id !== "health" && currentPage.id !== "report") return "";
-  const ctl = currentPage.id === "health" ? projectPicker() : currentPage.id === "report" ? reportBar(reportList, reportView, reportUi) : "";
-  const on = currentPage.id === "health" && (healthView.mode === "all" || (healthView.project && projects && healthView.project !== projects.current)) ? 1 : 0;
+  if (currentPage.id !== "health") return "";
+  const ctl = projectPicker();
+  const on = healthView.mode === "all" || (healthView.project && projects && healthView.project !== projects.current) ? 1 : 0;
   const fold = ctl ? `<button type="button" class="pb-fold" aria-expanded="${pagebarOpen}" aria-controls="pb-ctl">Filters (${on} on)</button>` : "";
   return `<div class="pagebar${pagebarOpen ? " open" : ""}" id="pagebar" data-page="${currentPage.id}"${ctl ? "" : " hidden"}>${fold}<div class="pb-ctl" id="pb-ctl">${ctl}</div></div>`;
 }
@@ -343,9 +340,9 @@ function toast(t) {
 
 let readOnly = false;
 const WRITE_CONTROLS = [
-  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
+  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
-  '[data-vm]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
+  '[data-vm]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
@@ -467,31 +464,6 @@ async function saveVm() {
   const { ok, j } = res;
   const edited = state.vm.draft && JSON.stringify(state.vm.draft) !== sent;
   state.vm = ok ? { data: j, error: null, draft: edited ? state.vm.draft : vmDraft(j), msg: { ok: true, text: "saved" } } : { ...state.vm, msg: { ok: false, text: j.error || "save failed" } };
-  paint();
-}
-
-const reportsDraft = (d) => ({ report_day: d.report_day, idle: String(d.shift_idle_min), cut1: d.shift_cuts[0], cut2: d.shift_cuts[1], minrun: String(d.shift_min_run_h) });
-async function loadReportSettings() {
-  const gen = ++reportsLoadGen;
-  state.reports = { data: null, error: null };
-  try {
-    const r = await fetch("/api/report-settings", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    const j = await r.json();
-    if (gen !== reportsLoadGen) return;
-    state.reports = r.ok ? { data: j, error: null, draft: reportsDraft(j) } : { data: null, error: j.error || `report settings failed (${r.status})` };
-  } catch (_) { if (gen !== reportsLoadGen) return; state.reports = { data: null, error: "report settings: server unreachable" }; }
-  if (currentPage.id === "config") paint();
-}
-async function saveReportSettings() {
-  const d = state.reports && state.reports.draft;
-  if (!d || reportsSaving) return;
-  reportsSaving = true;
-  const sent = JSON.stringify(d);
-  let res;
-  try { res = await post("/api/report-settings", { report_day: d.report_day, shift_idle_min: d.idle.trim(), shift_cuts: [d.cut1.trim(), d.cut2.trim()], shift_min_run_h: d.minrun.trim() }); } finally { reportsSaving = false; }
-  const { ok, j } = res;
-  const edited = state.reports.draft && JSON.stringify(state.reports.draft) !== sent;
-  state.reports = ok ? { data: j, error: null, draft: edited ? state.reports.draft : reportsDraft(j), msg: { ok: true, text: "saved; a new day start applies from the next report on" } } : { ...state.reports, msg: { ok: false, text: j.error || "save failed" } };
   paint();
 }
 
@@ -851,20 +823,6 @@ function costMount() {
   main.addEventListener("click", onClick);
   return () => main.removeEventListener("click", onClick);
 }
-async function loadReport() {
-  const gen = ++reportGen;
-  const get = async (p) => { const r = await fetch(p, { headers: { "X-Himmel-Token": token }, cache: "no-store" }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
-  let list, view = null;
-  try {
-    list = await get("/api/reports");
-    const day = reportUi.day || list.newest || list.today;
-    if (day) view = await get("/api/report?day=" + encodeURIComponent(day));
-  } catch (e) { if (gen !== reportGen) return; reportList = { error: `the reports could not be read (${e.message})` }; reportView = null; if (currentPage.id === "report") paint(); return; }
-  if (gen !== reportGen) return;
-  reportList = list;
-  reportView = view;
-  if (currentPage.id === "report") paint();
-}
 async function loadRoadmap() {
   const gen = ++roadmapGen;
   let data;
@@ -1066,7 +1024,6 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.vm === "mode" && state.vm && state.vm.draft) { state.vm.draft.mode = e.target.value; state.vm.msg = null; return paint(); }
-  if (e.target.dataset.rs === "report_day" && state.reports && state.reports.draft) { state.reports.draft.report_day = e.target.value; state.reports.msg = null; return paint(); }
   if (e.target.dataset.rmHideDone !== undefined) { roadmapUi.hideDone = e.target.checked; return paint(); }
   if (e.target.dataset.rmHidePrev !== undefined) { roadmapUi.hidePrev = e.target.checked; return paint(); }
   if (e.target.dataset.rmHideFuture !== undefined) { roadmapUi.hideFuture = e.target.checked; return paint(); }
@@ -1180,8 +1137,6 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "refresh-roadmap") { roadmapUi.nv = null; if (roadmapUi.tab === "nv") loadNoVersion(); return void (loadRoadmap(), loadBoard()); }
   if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
   if (b.dataset.act === "vm-save") return void saveVm();
-  if (b.dataset.act === "reports-save") return void saveReportSettings();
-  if (b.dataset.act === "refresh-report") return void loadReport();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();
   if (b.dataset.act === "role-toggle") return void toggleApiRole(b.dataset.role, b.dataset.account);
   if (b.dataset.act === "roles-save") return void saveApiRoles();
@@ -1223,7 +1178,6 @@ document.addEventListener("click", (e) => {
     history.replaceState(null, "", location.pathname + location.search + healthHash(healthView));
     return paint();
   }
-  if (b.dataset.act === "report-refresh") return loadReport();
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
     if (state.tile === "remote") loadRemote();
@@ -1251,8 +1205,6 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   const vf = e.target.dataset.vm;
-  const rf = e.target.dataset.rs;
-  if (rf && rf !== "report_day" && state.reports && state.reports.draft) { state.reports.draft[rf] = e.target.value; return; }
   if (vf && vf !== "mode" && state.vm && state.vm.draft) { state.vm.draft[vf] = e.target.value; return; }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.rg === "model" && state.reviewGate && state.reviewGate.draft) {

@@ -30,6 +30,8 @@ export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; 
 export type Closed = Base & { jira: string };
 /** only keys of shown tickets */
 export type Outside = { title: string; type: string; version: string | null; jira: string; done: boolean; parent?: string; blockedBy?: string[] };
+export type BlockerReason = "dropped" | "no-version" | "later-version" | "other-version" | "no-line";
+export type OffTrackBlocker = { key: string; title: string; reason: BlockerReason; version: string | null; jira: string; blocks: string[] };
 /** One recorded event in words. who null = the record names nobody. */
 export type RecordLine = { at: string; what: string; who: string | null };
 /** part=ticket, also for a pull request as owner/name#12. No record = the state database gave none; limit = older events are left out after that many. */
@@ -85,6 +87,7 @@ export type StatusModel = {
   mainCi?: MainCi | null;
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
+  offTrackBlockers?: OffTrackBlocker[];
   /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */
   shipped: { minutes: number; changes: number } | null;
   /** null = the state database gave nothing. */

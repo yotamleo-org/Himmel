@@ -175,7 +175,7 @@ elif [ -n "$PR" ]; then
              mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${WATCH_MARK:+,$WATCH_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
-else paths="$(cat "$FILES")" || usage # read-sink-ok: --files is the caller's explicit changed-paths list
+else paths="$(cat "$FILES")" || usage  # read-sink-ok: caller-supplied changed-paths list matched only against fixed case globs to pick update steps, never printed or used as a prompt
 fi
 
 want=""; bridge=""; cui=""; pr_base=""; pr_oid=""
@@ -394,8 +394,15 @@ if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *)
 
 if [ -n "$HEAL" ] && [ -n "$failed" ]; then
     oid="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "station-heal:$((heal_now / 86400)):$failed")"
-    if owed="$(bash "$HERE/chief-kit/owe.sh" add --bucket "$BUCKET" --chief "$CHIEF" --kind step --identity "$oid" \
-        --text "station heal: himmel-update --only failed for $failed and the station reads BEHIND:$behind; run bash scripts/himmel-update.sh --only <step> by hand" 2>&1)"; then
+    owe_rc=0
+    if [ -f "$HERE/owe.sh" ]; then
+        owed="$(bash "$HERE/owe.sh" add --bucket "$BUCKET" --chief "$CHIEF" --kind step --identity "$oid" \
+            --text "station heal: himmel-update --only failed for $failed and the station reads BEHIND:$behind; run bash scripts/himmel-update.sh --only <step> by hand" 2>&1)" || owe_rc=$?
+    else
+        owed="$(bash "$HERE/chief-kit/owe.sh" add --bucket "$BUCKET" --chief "$CHIEF" --kind step --identity "$oid" \
+            --text "station heal: himmel-update --only failed for $failed and the station reads BEHIND:$behind; run bash scripts/himmel-update.sh --only <step> by hand" 2>&1)" || owe_rc=$?
+    fi
+    if [ "$owe_rc" -eq 0 ]; then
         echo "OWED station-heal $owed"
     else echo "OWED-FAILED station-heal $owed"; fi
 fi

@@ -36,5 +36,9 @@ if [ -z "$ROOT" ]; then
 fi
 [ -n "$CHIEF" ] || CHIEF="${BUCKET##*/}"
 
+if [ -f "$HERE/owed-events.py" ]; then
+    exec python3 -I "$HERE/owed-events.py" drain --bucket "$BUCKET" --spool "$SPOOL" --project "$PROJECT" \
+        --chief "$CHIEF" --handover-root "${ROOT:-/nonexistent}"
+fi
 exec python3 -I "$HERE/chief-kit/owed-events.py" drain --bucket "$BUCKET" --spool "$SPOOL" --project "$PROJECT" \
     --chief "$CHIEF" --handover-root "${ROOT:-/nonexistent}"
