@@ -653,7 +653,9 @@ rs_edits_in_place() {
             words[k]=${toks[j]}; k=$((k + 1))
         fi
     done
-    case "$prog:${words[*]//[\'\"\\]/}" in sed:*--d*|*awk:*inplace::*) return 1 ;; esac
+    for w in ${words[@]+"${words[@]}"}; do
+        case "$prog:${w//[\'\"\\]/}" in sed:--d*|*awk:*inplace::*) return 1 ;; esac
+    done
     for ((j = 0; j < k; j++)); do
         w=${words[j]//$'\r'/}
         if ! { [ "${#w}" -ge 2 ] && [ "${w:0:1}" = "'" ] && [ "${w: -1}" = "'" ] \
