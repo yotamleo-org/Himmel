@@ -211,6 +211,7 @@ export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision): {
   const psnap = snapOf(input, parent);
   if (heldOf(input, psnap).some((v) => held.has(v))) return null;
   const pv = psnap ? parentVersion(input, parent) : null;
+  if (psnap && pv === null && held.size === 0) return null;
   return { parent, parent_version: !psnap ? 'unknown' : pv ?? 'none' };
 }
 
@@ -221,7 +222,7 @@ function withApart(b: Base, d: DoorResult, kind: 'A' | 'O'): DoorResult {
   const { rule: _r, ...rest } = r;
   if (!apart) return rest;
   const ground = `door:${kind === 'A' ? 'operator-ask' : 'operator'}-apart:${apart.parent}@${apart.parent_version}`;
-  return { ...rest, ground, reason: `${r.reason}; the key ends in ${r.to ?? r.from ?? 'backlog'}, its parent ${apart.parent} in ${apart.parent_version}` };
+  return { ...rest, ground, reason: `${r.reason}; the key ends in ${r.to ?? 'backlog'}, its parent ${apart.parent} in ${apart.parent_version}` };
 }
 
 function strip(d: DoorResult): DoorResult {

@@ -100,7 +100,7 @@ function reviewLists(l: Loaded): ReviewLists {
   for (const r of receipts) {
     const m = APART_GROUND.exec(r.ground);
     if (m) {
-      const version = r.op.to_v ?? r.op.from_v ?? 'backlog';
+      const version = r.op.to_v ?? 'backlog';
       if (version === m[2]) continue;
       const t = JSON.stringify([r.key, version, m[1], m[2]]);
       tuples.set(t, [...(tuples.get(t) ?? []), r]);
