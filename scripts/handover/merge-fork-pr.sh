@@ -24,7 +24,8 @@ case "${1:-}" in
 merge-fork-pr.sh: SQUASH-MERGE a PR on a himmel adapter (a fork we own) on a signed GO. Chief only.
 Usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>
 It needs the trust-reviewed GO that go.sh --repo wrote for this repo, PR and head.
---jira-transition moves the first [KEY] of the PR title to Done after the merge.
+--jira-transition tries to move the first [KEY] of the PR title to Done after the merge; the exit
+stays 0 when it cannot.
 Exit: 0 merged; 1 handover root or go-gate.sh unavailable; 2 usage; 3 chief worker or relay;
 6 repo not an allowlisted adapter; 7 PR not open, clean and resolved at that head, or the
 merge failed; 8 no valid GO.

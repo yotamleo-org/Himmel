@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # consult-relay.sh <consult-doc> <asker>
+# Exit: 0 text printed, 2 usage, 3 not finished, 4 ended BLOCKED, 5 authority-shaped text.
 set -u
 case "${1:-}" in
 -h|--help)

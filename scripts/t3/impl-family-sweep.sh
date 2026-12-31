@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/impl-family-sweep.sh - stamp the author model of every unsettled T3 thread's worktree branch.
 # Platform: bash 3.2+, jq, node.
+# Exit: 0 the pass ran, 2 usage, a missing tool or an unreadable thread list.
 set -u
 case "${1:-}" in
 -h|--help)

@@ -18,7 +18,8 @@ Env: HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT=<letter>|auto, HIMMEL_API_KEY_ID; th
   HIMMEL_API_FALLBACK=on (re-run a failed call on the subscription; default off),
   HIMMEL_API_CHAIN=<letters>[,sub] (accounts tried in order; sub = the subscription).
   Judge, critic and eval calls reach the subscription only with the station grant.
-A refusal or failed call sends an operator alert (docs/internals/api-lane.md).
+A rejected key or failed call can alert the chief or the operator; most refusals alert nobody
+(docs/internals/api-lane.md).
 Exit: the call's own; 2 refusal before any request; 10 fleet launch refused; 6 credit or key
 rejected (stop, do not retry). When the fallback ran, its status replaces these.
 EOF

@@ -2,6 +2,7 @@
 # scripts/cr/dependabot-go.sh — record that a Dependabot dependency-only PR has the
 # one review it can get: a signed judge GO at its exact head.
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 recorded, checked or swept, 2 usage, refused or unreadable.
 set -u
 
 usage() { echo "usage: dependabot-go.sh <pr> <head-sha> --judge <qid> | <pr> <head-sha> --check | --sweep" >&2; exit 2; }
@@ -11,8 +12,9 @@ case "${1:-}" in
 dependabot-go.sh: record or land a Dependabot dependency-only PR.
 Usage: dependabot-go.sh <pr> <head-sha> --judge <qid>   record the GO for that head in the CR ledger
        dependabot-go.sh <pr> <head-sha> --check         only check that the PR is dependency-only at that head
-       dependabot-go.sh --sweep                         SQUASH-MERGES every open Dependabot PR that passes
-                                                        the check, is CLEAN and gets a signed judge GO
+       dependabot-go.sh --sweep                         SQUASH-MERGES the open Dependabot PRs (100 at most) that
+                                                        pass the check, are CLEAN, get a signed judge GO
+                                                        and pass the merge gates
 A judge call in the sweep costs API credit. A PR already on auto-merge is left alone.
 Env: DEPENDABOT_JUDGE_CALL (judge command, default scripts/api-lane/judge-call.sh).
 Exit: 0 recorded, already there, or check passed; 2 usage, refused or unreadable.

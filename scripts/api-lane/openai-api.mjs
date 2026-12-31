@@ -349,8 +349,9 @@ Usage: node openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-fo
          [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
 With no prompt after -p it is read from stdin.
 Env: HIMMEL_API_LANE=on, HIMMEL_OPENAI_ACCOUNT=<A|B|C|D>, HIMMEL_OPENAI_CREDIT_CONFIG,
-HIMMEL_API_CALL_TIMEOUT_S (default 3600). The key is read only from key-<account>.env (mode 600)
-beside the roster's ledger, never from OPENAI_API_KEY.
+HIMMEL_API_CALL_TIMEOUT_S (default 3600). The key is read from key-<account>.env (mode 600)
+beside the roster's ledger, else from OPEN_AI_API_ACCOUNT_<account> in the environment or .env,
+never from OPENAI_API_KEY.
 Exit: 0 completed; 1 failed or incomplete; 2 refused before any request; 6 key rejected or
 out of credit; 124 timeout (cost unknown).
 `);

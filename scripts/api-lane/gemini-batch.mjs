@@ -254,7 +254,7 @@ if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
 Usage: node gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P
 F is JSONL, one {"key": "<id>", "prompt": "<text>"} per line, at most 8 MiB. Stdout: one JSON line per request.
 Env: as gemini-api.mjs, plus HIMMEL_GEMINI_POLL_MS (default 30000). HIMMEL_API_CALL_TIMEOUT_S (default 3600)
-is how long it waits; then it tries to cancel and the reservation stays unknown until reconciled.
+is how long it waits; then it tries to cancel a batch whose id it has, and the reservation stays unknown until reconciled.
 Exit: 0 batch succeeded (a request may still be ok false); 1 failed, unusable usage or unsettled;
 2 refused before any request; 6 key rejected; 124 wait timed out.
 `);

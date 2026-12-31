@@ -11,6 +11,7 @@ case "${1:-}" in
 delta-class.sh: does a push after a judged head need a new judge?
 Usage: delta-class.sh [--qid <qid> [--repo <owner/repo>]] [--verdict-file <path>]... [--ledger <path>] [--trust-file <path>] <judged-head> <new-head>
 Run it in the checkout that holds both commits. --repo reads the --qid verdicts from that adopted repo's bucket.
+With neither --qid nor --verdict-file it always prints trust.
 Prints one word: trust (a trust-list file is touched), finding (a judged finding's lines are
 touched, or a merge changed code no judge read) or none. A none still needs a judge unless the
 new head is a clean merge of main. It FAILS CLOSED: any read error prints trust.

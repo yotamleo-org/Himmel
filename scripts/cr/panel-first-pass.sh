@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cr/panel-first-pass.sh - step 3.0 critic-panel first pass, extracted
 # verbatim (in behavior) from .claude/commands/pr-check.md.
-# Exit: 0 ran or failed open to claude-only, 2 usage, 3 open hits, 5 refused or unreadable, 7 pin ABORT, 8 round refused, 9 preflight.
+# Exit: 0 ran or failed open to claude-only, 2 usage, 3 open hits, 5 refused or unreadable, 7 pin ABORT, 8 round refused, 9 preflight, 10 REPEAT-STOP.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -15,13 +15,14 @@ Usage: panel-first-pass.sh --branch <name> [--head <rev>] [--context-file <f>] [
 --pr reviews an outside PR from its fetched ref, without checking it out;
 --context-file is code beyond the diff the critics may cite.
 Env: CR_PROFILE (from the primary checkout's .env; none skips the panel).
-Stdout: the captured diff base and the findings. Stderr: status notes. Do not merge the two.
+Stdout: the captured diff base, the findings and why a panel was skipped. Stderr: status notes. Do not merge the two.
 Exit: 0 ran (also when the panel was skipped or failed open to claude-only);
 2 usage, or a --pr call not from the anchor's primary checkout;
 3 open known-findings hits, no round started; 9 that preflight could not run;
 5 (--pr) round refused, or (any call) increment unreadable or critic-panel exit 5;
 7 the pinned head or diff base does not match, or the diff is too large: ABORT, nothing
-was certified, re-run /pr-check from step 1; 8 another round refused.
+was certified, re-run /pr-check from step 1; 8 another round refused;
+10 REPEAT-STOP from review-round.sh.
 EOF
   exit 2 ;;
 esac

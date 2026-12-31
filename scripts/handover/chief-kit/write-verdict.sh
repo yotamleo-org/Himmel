@@ -2,7 +2,7 @@
 # scripts/handover/chief-kit/write-verdict.sh - the sanctioned
 # writer for a judge's verdict file.
 # Platform guard: POSIX bash 3.2+.
-# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) head differs, 7 (--bind) head unreadable.
+# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) refused, 7 PR or branch verdicts unreadable.
 set -u
 if [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; then
     echo "write-verdict: refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written" >&2
@@ -60,7 +60,8 @@ The evidence file must lie under the judge scratch root; a new NO-GO needs one c
 Refused for a chief worker that is not a judge, a chief relay and a judge desk.
 Exit: 0 written (prints the path); 2 usage or validation; 3 refused caller, no GO key, helper
 library or scope missing; 4 symlink, conflicting or unparsed verdict, or changed route;
-5 write failed; 6 (--bind) the PR's head differs; 7 (--bind) the PR's head is unreadable.
+5 write failed; 6 (--bind) refused, as when the PR or its head differs, route data
+is missing or the source changed; 7 the PR or the branch verdicts are unreadable.
 EOF
   exit 2 ;;
 esac

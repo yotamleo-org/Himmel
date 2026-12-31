@@ -20,7 +20,7 @@ ready-go.sh: everything the chief needs to decide on a worker's READY, and the G
 Usage: ready-go.sh [--to <worker session> --token <nonce>] [--ledger <chief doc>] [--contract yes|no] <pr-number> <full-40-hex-head-sha>
 It runs ready-check.sh and sends nothing and writes no GO. --contract is the brief's
 "Completes ticket:" answer. --ledger appends one bullet to the chief doc, on a clean result only.
-Exit: 0 a GO line or a trust-reviewed route was printed; 1 the ledger bullet failed; 2 usage;
+Exit: 0 the NEXT line was printed (the GO line only with --to and --token); 1 the ledger bullet failed; 2 usage;
 4 ready-check did not pass or could not evaluate; 5 the trust check refused or could not run,
 or a helper library did not load.
 EOF

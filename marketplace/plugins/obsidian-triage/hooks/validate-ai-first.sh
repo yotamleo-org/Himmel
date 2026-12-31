@@ -27,8 +27,9 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
+#
+# Exit: 0 passed, skipped or warned (JSON on stdout, the write stays), 1 no file path in the payload.
 emit_ai_first_warning() {
-# Exit: 0 pass (silent), or a warning as JSON on stdout; the write is not reverted.
   local msg="$1"
   printf '%s\n' "$msg" >&2
   jq -n --arg msg "$msg" '{

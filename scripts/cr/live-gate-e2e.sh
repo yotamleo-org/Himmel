@@ -5,7 +5,8 @@ set -uo pipefail
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-live-gate-e2e.sh: end-to-end run of the review gate against a REAL throwaway GitHub repo.
+live-gate-e2e.sh: live run of ready-check and of a refused merge against a REAL throwaway GitHub repo.
+The refusal may come from the required-check read, before the GO gate; that passes too.
 Usage: live-gate-e2e.sh [--repo <owner/name>]   (default yotamleo/himmel-gate-e2e, private, created when absent)
 It opens PRs there, closes leftover test/e2e-* PRs first and does not delete the repo.
 Refused in CI, and against a repo named Himmel or the anchor's own origin.

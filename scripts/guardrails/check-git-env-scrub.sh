@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/guardrails/check-git-env-scrub.sh — gate: trust-path git calls must
 # scrub the repository-redirecting GIT_* variables.
-# Exit: 0 = clean; 1 = unscrubbed/unexempted hit(s) outside the baseline; 2 = usage/setup error.
+# Exit: 0 = clean; 1 = unscrubbed/unexempted hit(s) outside the baseline, or stale baseline entries; 2 = usage/setup error.
 set -euo pipefail
 
 usage() {
@@ -18,8 +18,8 @@ case "${1:-}" in
 check-git-env-scrub.sh: gate that trust-path git calls clear the repository-redirecting GIT_* variables.
 Usage: check-git-env-scrub.sh [--baseline FILE] --staged | --tree [PATH...] | --files [FILE...] | --emit-baseline
 --staged scans staged content, --tree the files on disk, --files only the named trust-path files.
-Exempt one call with a `git-env-ok: <reason>` comment (a bare marker fails).
-Exit: 0 clean, 1 unscrubbed calls outside the baseline, 2 usage or setup error.
+A `git-env-ok: <reason>` comment exempts one JavaScript call, or a whole shell or Python file (a bare marker fails).
+Exit: 0 clean, 1 unscrubbed calls outside the baseline or stale baseline entries, 2 usage or setup error.
 --emit-baseline prints the baseline keys and exits 0.
 EOF
   exit 2 ;;

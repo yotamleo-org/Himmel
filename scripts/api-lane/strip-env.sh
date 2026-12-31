@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# run a non-API child with every API-lane credential removed.
+# run a non-API child without the API-lane variables listed below.
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-strip-env.sh: run a command with every API-lane credential and lane selector removed.
+strip-env.sh: run a command without the Anthropic credentials and the API-lane variables this script lists.
 Usage: strip-env.sh -- <cmd> [args...]
 Exit: the command's own status; 2 usage.
 EOF

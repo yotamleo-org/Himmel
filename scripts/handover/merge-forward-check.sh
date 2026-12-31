@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/handover/merge-forward-check.sh.
+# Exit: 0 ALLOW, 1 REFUSE, 2 usage or unreadable input, 3 nothing to merge forward.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)

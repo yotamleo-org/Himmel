@@ -2,6 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Branch-scoped /pr-check review state, capped at three full rounds.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Exit: 0 ok, 1 no or failed, 2 usage, 3 still open, 4 open findings, 5 lock or state error, 6 no ticket, 8 refused, 9 give-back unfinished, 10 REPEAT-STOP.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -43,9 +44,9 @@ case "${1:-}" in
 review-round.sh: branch review-round state of /pr-check, capped at three full rounds.
 Usage:
   review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]
-  review-round.sh start|check --pr <n> --head <40-hex sha>   (outside PR; check reads only)
+  review-round.sh start|check --pr <n> --head <40-hex sha>   (outside PR; check records no round)
   review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]
-  review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (--check writes nothing)
+  review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (--check promotes nothing)
   review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]
   review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>
   review-round.sh abort --branch <name> --head <sha> | abort --pr <n> --head <40-hex sha>
@@ -56,7 +57,7 @@ Usage:
   review-round.sh clean-merge-forward <from-sha> <to-sha>
 --defer-to names a ticket other than the PR's own; --fu-why is one of unseen-failure, no-check,
 vacuous-check, no-recovery, silent-rot. defer may file a ticket in the tracker.
-Env: CR_REVIEW_START_TIMEOUT_SECS (1 to 280, default 240) bounds start.
+Env: CR_REVIEW_START_TIMEOUT_SECS (1 to 280, default 240) bounds start, unless start says it runs unbounded.
 Exit: trivial-descendant and clean-merge-forward 0 yes, 1 no. start: 8 round refused or
 SCOPE-GROWTH BREAKER, 10 REPEAT-STOP, 5 lock or state error or timeout. defer: 4 open
 earlier findings, 6 no ticket, parent or reason could be settled.

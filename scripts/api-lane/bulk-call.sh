@@ -11,10 +11,12 @@ Usage: bulk-call.sh --task-id ID --class-file F --paths-file F --model M --max-b
        bulk-call.sh --cancel ID
 --model: haiku or claude-haiku-* (with Read, Glob, Grep), a gpt luna, mini or nano model, or a gemini
 flash model (both tool-free, no file contents attached). --kind batch: gemini flash only, one request per file.
-Env: as claude-api.sh (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
+Env: as the model's launcher (HIMMEL_API_LANE=on, and HIMMEL_API_ACCOUNT, HIMMEL_OPENAI_ACCOUNT or
+HIMMEL_GEMINI_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
 The subscription is used only with HIMMEL_API_FALLBACK=on. Refused from a chief worker or relay.
-Stdout: the artifact path. Exit: 0 OK; 3 DENIED, ERROR, INVALID, REFUSED, TIMEOUT or CANCELLED;
-2 usage refusal before any call; 4 not a trusted dispatch.
+Stdout: the artifact path (--cancel: an acknowledgement). Exit: 0 OK; 3 DENIED, ERROR, INVALID,
+REFUSED, TIMEOUT or CANCELLED; 2 refused before any call, or the run could not be closed or its
+artifact written after it; 4 not a trusted dispatch.
 EOF
   exit 2 ;;
 esac

@@ -6,15 +6,18 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 judge-call.sh: send one verdict question to a judge model on API credit and record its verdict.
-Usage: judge-call.sh --qid Q --pr N --head <40-hex> --question-file F --model M --max-budget-usd B
-         [--effort E] [--timeout SECS] [--judge NAME] [--branch NAME --route-id ID]
-         [--base NAME] [--supersedes <qid>/<name>:<sha256> ...] [--repeat-note "<simplify|cut|defer|continue> <why>"] [--lane-rubric]
+Usage: judge-call.sh --pr N [--branch NAME [--route-id ID]] [--supersedes <qid>/<name>:<sha256> ...] <common>
+       judge-call.sh --branch NAME --route-id ID [--base NAME] <common>
+<common>: --qid Q --head <40-hex> --question-file F --model M --max-budget-usd B [--effort E] [--timeout SECS]
+         [--judge NAME] [--repeat-note "<simplify|cut|defer|continue> <why>"] [--lane-rubric]
+--route-id needs --effort.
 --model: an opus or sonnet id or alias (runs with Read, Glob, Grep), or a Gemini or OpenAI judge.
-Env: as claude-api.sh (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, HIMMEL_API_CHAIN); HIMMEL_API_TOOLS
-and HIMMEL_API_KIND are set here. A non-Claude call never falls back to the subscription; a Claude
-call reaches it only with the station grant. Refused from a chief worker or relay.
+Env: as the model's launcher (HIMMEL_API_LANE=on, and HIMMEL_API_ACCOUNT with HIMMEL_API_CHAIN,
+HIMMEL_OPENAI_ACCOUNT or HIMMEL_GEMINI_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
+A non-Claude call never falls back to the subscription; a Claude call reaches it only with the
+station grant. Refused from a chief worker; a relay's verdict is not recorded.
 Stdout: the artifact path. Exit: 0 RECORDED; 3 STALE, MISSING, DENIED, ERROR, UNRECORDED,
-REFUSED or TIMEOUT; 2 usage refusal before any call.
+REFUSED or TIMEOUT; 2 refused before any call, or the artifact could not be written after it.
 EOF
   exit 2 ;;
 esac

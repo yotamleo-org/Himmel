@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # silent-go-merge.sh — merge a GO'd PR whose worker went silent.
 # PLATFORM GUARD: the chief kit is Linux-only. bash 3.2-safe.
+# Exit: 0 a result line was printed, 1 nothing new, 2 usage or a failed read.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERE_REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -13,7 +14,9 @@ silent-go-merge.sh: MERGE a PR that has a GO file but whose worker went silent.
 Usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file>
        silent-go-merge.sh --go-scan [--dry-run [--pr <n>]] --state <file>
 Run it from the root of its own himmel checkout. It merges through merge-on-green.sh only,
-after ready-check passes, and alerts the operator on every merge, failure or hold.
+after ready-check passes. With --doc it alerts the operator on every merge, failure or hold.
+--go-scan only records an ordinary merge; a hold of 15 minutes or a failure it will not retry
+goes to the live chief, else to the operator.
 --state keeps what already happened, so a re-run neither merges nor alerts twice.
 Env: CHIEF_WAIT_WORKER_SILENT_MIN (default 45), CHIEF_WAIT_PARKED_SILENT_MIN (default 1),
 CHIEF_WAIT_PAGE_CMD (alert sender), CHIEF_SILENT_GO_TIMEOUT (merge bound, seconds, default 900).

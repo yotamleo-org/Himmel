@@ -34,8 +34,8 @@ Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
        grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]
        grant-round.sh --rebaseline --branch <branch> <new-head> <qid>
 --rebaseline lifts the diff-growth breaker for <new-head> instead of granting a round (needs a signed GO).
-Each record buys one grant. A round needs a judge NO-GO, a standing Critical or Important finding,
-or a record named operator. The name operator is a claim, not an authenticated one.
+Each record buys one grant. A round needs a judge NO-GO (not with --branch, which takes a
+signed GO only), a standing Critical or Important finding, or a record named operator. The name operator is a claim, not an authenticated one.
 Refused from a chief worker or relay.
 Exit: 0 granted, 1 bad input, 3 worker or relay, or verdict scope unresolved, 4 no qualifying
 signed record, 5 lock or state error, 12 not grantable, 13 gh failed, 14 qid already consumed,

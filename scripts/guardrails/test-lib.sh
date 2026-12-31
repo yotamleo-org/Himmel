@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/guardrails/lib.sh.
+# Exit: 0 all cases pass, 1 a failed case or no fixture.
 # shellcheck disable=SC1091
 set -uo pipefail
 
