@@ -96,7 +96,7 @@ git -C <memdir> reset -q -- .capture-log.jsonl
 git -C <memdir> commit --allow-empty -m "memory-compound <key>"
 ```
 
-The second add keeps a topic file the store's git ignores in the commit. The reset keeps the capture log, which the hook appends to concurrently, out of
+The second add keeps a topic file the store's git ignores in the commit. The reset keeps an old capture log out of
 the commit.
 
 **A pass that broke off (step 1).** Once `--lost-lines` against its snapshot is clean,

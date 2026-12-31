@@ -8,20 +8,12 @@ AUDIT="$(cd "$(dirname "$0")" && pwd)/audit-memory-capture.sh"
 FAILED=0; SB="$(mktemp -d)"; trap 'rm -rf "$SB"' EXIT
 export HOME="$SB"
 MEM="$SB/memory"; mkdir -p "$MEM"; VAULT="$SB/vault"; mkdir -p "$VAULT"
-NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $1 (want $2, got $3)"; FAILED=1; fi; }
-run() { MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMDIR="$MEM" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 MEMORY_AUDIT_WINDOW_DAYS=7 bash "$AUDIT" >/dev/null 2>&1; }
+run() { MEMDIR="$MEM" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>&1; }
 
 printf -- '- ok -> luna [[n]]\n' > "$MEM/MEMORY.md"
 
-jq -nc --arg ts "$NOW" '{ts:$ts,event:"deny",hash:"abc123",excerpt:"rtk masks gitleaks blocks"}' > "$SB/capture.jsonl"
-run; assert_rc "orphaned deny flagged" 1 "$?"
-
-printf 'rtk masks gitleaks blocks — always confirm a sha.\n' > "$VAULT/himmel-harness-gotchas.md"
-run; assert_rc "landed deny clean" 0 "$?"
-
-: > "$SB/capture.jsonl"
 printf -- '- [Routed fact](fact-1.md) — hook\n' > "$MEM/MEMORY.md"
 printf 'body\n' > "$MEM/fact-1.md"
 printf 'body\n' > "$MEM/fact-2.md"
@@ -30,30 +22,12 @@ run; assert_rc "orphan topic file flagged" 1 "$?"
 rm -f "$MEM"/fact-*.md
 printf -- '- ok -> luna [[n]]\n' > "$MEM/MEMORY.md"
 
-{ jq -nc --arg ts "$NOW" '{ts:$ts,event:"write",lines_delta:3}'
-  jq -nc --arg ts "$NOW" '{ts:$ts,event:"write",lines_delta:4}'; } > "$SB/capture.jsonl"
-run; assert_rc "line-growth tripwire flagged" 1 "$?"
-
-printf 'the pruned-worktree ../../ trap — capture the patch first.\n' > "$VAULT/t.md"
-jq -nc --arg ts "$NOW" '{ts:$ts,event:"deny",hash:"d1",excerpt:"pruned-worktree ../../ trap"}' > "$SB/capture.jsonl"
-run; assert_rc "regex-metachar excerpt matched literally" 0 "$?"
-
-jq -nc --arg ts "$NOW" '{ts:$ts,event:"deny",hash:"x",excerpt:"unresolvable substrate fact"}' > "$SB/capture.jsonl"
-HOME="" USERPROFILE="" LUNA_VAULT_PATH="" MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMDIR="$MEM" MEMORY_AUDIT_SKIP_QMD=1 \
-    bash "$AUDIT" >/dev/null 2>&1
-assert_rc "substrate-unresolvable WARN flagged" 1 "$?"
-
-old_ts="$(jq -r '(now - 30*24*3600)|gmtime|strftime("%Y-%m-%dT%H:%M:%SZ")')"
-jq -nc --arg ts "$old_ts" '{ts:$ts,event:"deny",hash:"o",excerpt:"ancient un-landed fact"}' > "$SB/capture.jsonl"
-run; assert_rc "out-of-window deny aged out (clean)" 0 "$?"
-
-: > "$SB/capture.jsonl"
 rm -f "$MEM/MEMORY.md"
 printf 'body\n' > "$MEM/orphan-when-no-index.md"
 run; assert_rc "missing index + topic file = orphan flagged" 1 "$?"
 
 noncmd_err="$SB/noncmd.err"
-( cd "$SB" && env -u MEMDIR MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$noncmd_err" )
+( cd "$SB" && env -u MEMDIR MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$noncmd_err" )
 noncmd_rc=$?
 assert_rc "non-repo cwd fails loudly (no MEMDIR)" 2 "$noncmd_rc"
 if grep -q 'not inside a git repo' "$noncmd_err"; then
@@ -76,7 +50,7 @@ STUBEOF
 chmod +x "$fb_bin/git"
 fb_err="$SB/fb.err"
 mkdir -p "$SB/.claude/projects/$(cd "$fb_repo" && pwd -P | sed 's/[^A-Za-z0-9]/-/g')/memory"
-( cd "$fb_repo" && PATH="$fb_bin:$PATH" env -u MEMDIR -u CLAUDE_CONFIG_DIR MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$fb_err" )
+( cd "$fb_repo" && PATH="$fb_bin:$PATH" env -u MEMDIR -u CLAUDE_CONFIG_DIR MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$fb_err" )
 fb_rc=$?
 if grep -q 'not inside a git repo' "$fb_err"; then
     echo "FAIL git<2.31 fallback derives MEMDIR (stderr: $(cat "$fb_err"))"
@@ -92,7 +66,7 @@ assert_has() { if grep -qF -- "$2" <<< "$3"; then echo "PASS $1"; else echo "FAI
 assert_lacks() { if grep -qF -- "$2" <<< "$3"; then echo "FAIL $1 (unexpected: $2)"; FAILED=1; else echo "PASS $1"; fi; }
 st() {
     local d="$1"; shift
-    ST_OUT="$(MEMORY_CAPTURE_LOG="$SB/none.jsonl" MEMDIR="$d" LUNA_VAULT_PATH="${ST_VAULT-$VAULT}" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" "$@" 2>&1)"; ST_RC=$?
+    ST_OUT="$(MEMDIR="$d" LUNA_VAULT_PATH="${ST_VAULT-$VAULT}" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" "$@" 2>&1)"; ST_RC=$?
 }
 ms() { rm -rf "$SB/s-$1"; mkdir -p "$SB/s-$1"; printf '%s' "$SB/s-$1"; }
 fill() { printf '%*s' "$1" '' | tr ' ' a; }

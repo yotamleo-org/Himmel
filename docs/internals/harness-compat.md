@@ -91,6 +91,13 @@ and rest on the harness naming the file, except Claude's project `MEMORY.md` and
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
 
+| Harness | Loaded from the repo | Loaded from the user level |
+|---|---|---|
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; not `AGENTS.md` beside a `CLAUDE.md` | `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's `MEMORY.md` |
+| Codex | `AGENTS.md` | `~/.codex/AGENTS.md` |
+| Grok Build | the four Claude files, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md` | `~/.claude/CLAUDE.md`, both `MEMORY.md` files under `~/.grok/memory-v2` |
+| Antigravity | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` | in the T3-shaped home: `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
+
 ## T3 harness configuration paths
 
 A T3 profile decides what a thread loads. The [path registry](../../scripts/t3/harness-homes.json) lists each harness's home, skills paths and MCP config paths.

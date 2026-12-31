@@ -7,8 +7,7 @@ description: Use when memory nears the first 200 lines or 25 KB, whichever comes
 
 Lean-invoke skill. Run it when `MEMORY.md` approaches its load limit (step 0)
 or when `audit-memory-capture.sh --structure` reports an over-cap
-topic file. The session-load size-limit warning and the SessionStart
-index-state notice are the natural cues. Do **not**
+topic file. The session-load size-limit warning is the natural cue. Do **not**
 wire this as an
 always-on hook: classification, dedupe and placement need judgement.
 

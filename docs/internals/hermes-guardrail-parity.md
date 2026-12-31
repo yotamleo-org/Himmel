@@ -20,7 +20,7 @@ are tracked in their own open ticket.
 ## How it was measured
 
 `scripts/hermes/parity-measure.py` feeds one normalised corpus of tool calls
-(43 rows, 15 guard families plus benign controls, each a Claude Code tool name plus its input) through
+(42 rows, 15 guard families plus benign controls, each a Claude Code tool name plus its input) through
 
 1. every PreToolUse chain member `.claude/settings.json` wires for the tool's
    matcher, each run as `bash <hook>` with the payload on stdin (first deny
@@ -42,7 +42,7 @@ Re-run: `python3 -I scripts/hermes/parity-measure.py [--gaps-only]
 [--format json] [--external-writes]`. `--external-writes` sets
 `HERMES_EXTERNAL_WRITES_OK=1` (what `dispatch-trusted.sh` does).
 
-Result, default env: **MATCH 29, GAP 9, OVER-DENY 5**
+Result, default env: **MATCH 28, GAP 9, OVER-DENY 5**
 (GAP 10 / OVER-DENY 2 with `--external-writes`: the write fence lifts, and
 `gh auth token` becomes a GAP).
 
