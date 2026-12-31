@@ -123,7 +123,8 @@ function keysOfDeletedFiles(states, namesOf, emitted, { unit, ukey, files }) {
   });
 }
 
-function foldStates({ projects, files, pending, states, emitted, intervals, 'out-states': outStates, 'out-keys': outKeys }, units) {
+function foldStates({ projects, launches, files, pending, states, emitted, intervals, 'out-states': outStates, 'out-keys': outKeys }, units) {
+  const roles = json(launches);
   const held = new Set(lines(pending));
   const keys = [];
   let names;
@@ -151,7 +152,8 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
       shared ??= { prices: loadPrices(), fmt: dayFormatter(), intervals: loadIntervals(intervals) };
       const state = loadState(replay ? null : join(states, `${key}.json`));
       const meta = transcriptMeta(path, state.fp ? '' : firstPromptClass(path, size));
-      next = applyChunk(state, { chunk: path, base: start, start, end, meta, ...shared });
+      const role = meta.parent ? null : roles[meta.session]?.role;
+      next = applyChunk(state, { chunk: path, base: start, start, end, meta, role, ...shared });
     } catch (e) {
       if (isGone(path)) continue;
       throw new Error(`phase-cost pass failed on ${path} (exit ${e instanceof InputError ? e.exit : 1}): ${e.message}`);
@@ -250,7 +252,7 @@ function planAndRead(a) {
   return legacy ? 'legacy\n' : readWindow(a);
 }
 
-const READ_ARGS = ['projects', 'units', 'files', 'pending', 'states', 'emitted', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes'];
+const READ_ARGS = ['projects', 'launches', 'units', 'files', 'pending', 'states', 'emitted', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes'];
 const COMMANDS = {
   window: [planAndRead, ['names', ...READ_ARGS]],
   read: [readWindow, READ_ARGS],

@@ -5,7 +5,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
-unset CADENCE_USAGE_LEDGER HANDOVER_DIR
+unset CADENCE_USAGE_LEDGER HANDOVER_DIR HIMMELCTL_CACHE_DIR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -706,6 +706,10 @@ echo '{"agentType":"judge"}' > "$PCS/$PCW/subagents/agent-j1.meta.json"
   arow "$PCU" 2026-11-04T12:00:00.000Z u1 mystery-model-9 1000 100 10000 0 0
 } > "$PCS/$PCU.jsonl"
 PCSTORE="$ROOT/pc-store"
+pcstart() {
+  HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$1" "$2" native "$2" "$1"
+}
+pcstart "$PCW" worker
 pcrun() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --store "$PCSTORE"; }
 PCBIN="$ROOT/pc-bin"; mkdir -p "$PCBIN"
 for t in renice ionice nice; do printf '#!/bin/sh\necho "%s $*" >> "%s/idle.log"\nexit 0\n' "$t" "$PCBIN" > "$PCBIN/$t"; chmod +x "$PCBIN/$t"; done
@@ -716,7 +720,7 @@ check "phase-cost: one row per (day, session, phase), 4 for the worker" "4" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s)] | length')"
 check "phase-cost: the rows exist for the worker, codex, mystery and judge sessions (7)" "7" "$(printf '%s\n' "$PC1" | jq -s 'length')"
 check "phase-cost: the review row, every field" \
-  '{"kind":"phase-cost","day":"2026-11-04","session":"'"$PCW"'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-shape-v2","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
+  '{"kind":"phase-cost","day":"2026-11-04","session":"'"$PCW"'","parent":null,"lane":"claude","class":"worker","model":"claude-opus-5-5","phase":"review","account":"unknown","phase_rule":"v1","role_rule":"launch-record-v3","usage_rule":"final-v2","calls":1,"in":2000,"out":200,"cache_read":20000,"cc_5m":0,"cc_1h":0,"usd":0.016,"mark":"derived"}' \
   "$(printf '%s\n' "$PC1" | jq -c --arg s "$PCW" 'select(.session==$s and .phase=="review")')"
 check "phase-cost: the day changes the row (ship on 11-05)" "2026-11-05" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCW" 'select(.session==$s and .phase=="ship") | .day')"
@@ -787,10 +791,10 @@ SCH=aaaaaaaa-2222-4222-8222-000000000001; SW2=aaaaaaaa-2222-4222-8222-0000000000
 SRM=aaaaaaaa-2222-4222-8222-000000000004; SNA=aaaaaaaa-2222-4222-8222-000000000005; SPL=aaaaaaaa-2222-4222-8222-000000000006
 SSH=aaaaaaaa-2222-4222-8222-000000000007; SCL=aaaaaaaa-2222-4222-8222-000000000008; SLG=aaaaaaaa-2222-4222-8222-000000000009
 T=2026-11-04T10:00
-{ echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'; arow "$SCH" "$T":00.000Z h1 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'; } > "$PC2S/$SCH.jsonl"
+{ echo '{"type":"custom-title","customTitle":"Notes"}'; arow "$SCH" "$T":00.000Z h1 "$OP" 10 1 100 0 0 Read '{"file_path":"/x"}'; } > "$PC2S/$SCH.jsonl"
 mkdir -p "$PC2S/$SCH/subagents"
 arow "$SCH" "$T":05.000Z h2 "$OP" 10 1 100 0 0 > "$PC2S/$SCH/subagents/agent-c1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SCH/subagents/agent-c1.meta.json"
-{ echo '{"type":"custom-title","customTitle":"ACME-9996-N4-w"}'; arow "$SW2" "$T":00.000Z w1 "$OP" 10 1 100 0 0; } > "$PC2S/$SW2.jsonl"
+{ echo '{"type":"custom-title","customTitle":"Notes"}'; arow "$SW2" "$T":00.000Z w1 "$OP" 10 1 100 0 0; } > "$PC2S/$SW2.jsonl"
 mkdir -p "$PC2S/$SW2/subagents"
 arow "$SW2" "$T":05.000Z w2 "$OP" 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-w1.jsonl"; echo '{"agentType":"general-purpose"}' > "$PC2S/$SW2/subagents/agent-w1.meta.json"
 arow "$SW2" "$T":06.000Z w3 "$OP" 10 1 100 0 0 > "$PC2S/$SW2/subagents/agent-b1.jsonl"; echo '{"agentType":"brief-drafter"}' > "$PC2S/$SW2/subagents/agent-b1.meta.json"
@@ -807,25 +811,38 @@ You are the first-pass code reviewer SECRETSENTINEL2"; arow "$SCS" "$T":00.000Z 
 arow "$SCL" "$T":00.000Z c1 "$OP" 10 1 100 0 0 > "$PC2S/$SCL.jsonl"
 SDS=aaaaaaaa-2222-4222-8222-00000000000b; SDF=aaaaaaaa-2222-4222-8222-00000000000c; SNL=aaaaaaaa-2222-4222-8222-00000000000d
 { echo '{"type":"custom-title","customTitle":"'"$KP"'-10913-N10913-chief-duty-sweep-2026-11-25"}'; arow "$SDS" "$T":00.000Z d1 "$OP" 10 1 100 0 0; } > "$PC2S/$SDS.jsonl"
-{ echo '{"type":"custom-title","customTitle":"Design high - Chief review page"}'; arow "$SDF" "$T":00.000Z f1 "$OP" 10 1 100 0 0; } > "$PC2S/$SDF.jsonl"
+{ echo '{"type":"custom-title","customTitle":"Notes"}'; arow "$SDF" "$T":00.000Z f1 "$OP" 10 1 100 0 0; } > "$PC2S/$SDF.jsonl"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-11-28FL-recovery-chief"}'; arow "$SNL" "$T":00.000Z n1 "$OP" 10 1 100 0 0; } > "$PC2S/$SNL.jsonl"
 LONGSLUG="$(printf '%0190d' 0 | tr 0 a)"; mkdir -p "$PC2P/$LONGSLUG/$SLG/subagents"
 arow "$SLG" "$T":00.000Z l1 "$OP" 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents/agent-aaaaaaaaaaaaaaaaa.jsonl"
+pcstart "$SCH" chief
+pcstart "$SDF" judge
+pcstart "$SCR" worker
+SRC=aaaaaaaa-2222-4222-8222-00000000000f
+arow "$SRC" "$T":00.000Z rc1 "$OP" 10 1 100 0 0 > "$PC2S/$SRC.jsonl"
+HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$SRC" lane-review native worker "$SRC"
+SRP=aaaaaaaa-2222-4222-8222-00000000000e
+arow "$SRP" "$T":00.000Z rp1 "$OP" 10 1 100 0 0 > "$PC2S/$SRP.jsonl"
+HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$SRP" release-manager native worker "$SRP"
+for sid in "$SW2" "$SNA" "$SPL" "$SSH" "$SDS"; do pcstart "$sid" worker; done
 rc=0; pc2run || rc=$?
 check "phase-cost: a path of about 270 characters does not fail the run" "0" "$rc"
 check "phase-cost: a subagent under a 190-character project slug is priced" "1" \
   "$(jq -sr '[.[] | select(.kind=="phase-cost" and .session=="agent-aaaaaaaaaaaaaaaaa")] | length' "$PC2STORE/records.jsonl")"
 check "phase-cost: a chief session is all chief-turns, counted" "chief/chief-turns/counted/1" "$(pc2 "$SCH")"
 check "phase-cost: a chief's subagent goes to chief-turns, counted" "subagent/chief-turns/counted/1" "$(pc2 agent-c1)"
+check "phase-cost: a worker with a neutral title uses the launch role" "worker/boot/derived/1" "$(pc2 "$SW2")"
 check "phase-cost: a worker's subagent is phase agent, counted" "subagent/agent/counted/1" "$(pc2 agent-w1)"
 check "phase-cost: a brief-drafter is chief-turns, counted" "brief-drafter/chief-turns/counted/1" "$(pc2 agent-b1)"
 check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCR")"
 check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCS")"
+check "phase-cost: a review profile specializes the worker role" "critic/critic/counted/1" "$(pc2 "$SRC")"
+check "phase-cost: a release-manager profile specializes the worker role" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRP")"
 check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRM")"
 check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 "$SDS")"
-check "phase-cost: a free-text design title with Chief in it is class other" "other/boot/derived/1" "$(pc2 "$SDF")"
-check "phase-cost: a nextleg chief title (-chief suffix, no worker id) is a chief" "chief/chief-turns/counted/1" "$(pc2 "$SNL")"
-check "phase-cost: rows carry the launch-shape role rule" "launch-shape-v2" \
+check "phase-cost: a judge with a neutral title uses the launch role" "judge/judge/counted/1" "$(pc2 "$SDF")"
+check "phase-cost: a chief title without a recorded start is unknown" "unknown/boot/derived/1" "$(pc2 "$SNL")"
+check "phase-cost: rows carry the launch-record role rule" "launch-record-v3" \
   "$(jq -sr '[.[] | select(.kind=="phase-cost") | .role_rule] | unique | join(",")' "$PC2STORE/records.jsonl")"
 check "phase-cost: a message id repeated non-adjacently counts once" "worker/boot/derived/1,worker/build/derived/1" "$(pc2 "$SNA")"
 r2="$(arow "$SPL" "$T":05.000Z p2 "$OP" 10 1 100 0 0)"
@@ -838,10 +855,14 @@ check "phase-cost: once its newline arrives the line is counted, once" "worker/b
 { echo '{"type":"custom-title","customTitle":"ACME-9993-N7-sh"}'; arow "$SSH" "$T":00.000Z s9 "$OP" 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
 pc2run
 check "phase-cost: a file that shrank is read again, not skipped" "worker/boot/derived/1" "$(pc2 "$SSH")"
-check "phase-cost: before a title the session is class other, phase boot" "other/boot/derived/1" "$(pc2 "$SCL")"
+check "phase-cost: a session without a start is unknown" "unknown/boot/derived/1" "$(pc2 "$SCL")"
 echo '{"type":"custom-title","customTitle":"ACME-9992-chief"}' >> "$PC2S/$SCL.jsonl"
 pc2run
-check "phase-cost: a later title moves the calls and closes the old row with zero" "other/boot/derived/0,chief/chief-turns/counted/1" "$(pc2 "$SCL")"
+check "phase-cost: a later title leaves the role alone" "unknown/boot/derived/1" "$(pc2 "$SCL")"
+pcstart "$SCL" chief
+arow "$SCL" "$T":01.000Z c1 "$OP" 10 1 100 0 0 >> "$PC2S/$SCL.jsonl"
+pc2run
+check "phase-cost: a late launch record moves the calls and closes the old row with zero" "unknown/boot/derived/0,chief/chief-turns/counted/1" "$(pc2 "$SCL")"
 check "phase-cost: the closed row has zero tokens and zero dollars" "0/0" \
   "$(jq -sr --arg s "$SCL" '[.[] | select(.kind=="phase-cost" and .session==$s and .phase=="boot")] | last | "\(.in)/\(.usd)"' "$PC2STORE/records.jsonl")"
 check "phase-cost: the state directory holds no title and no message text" "0" \
@@ -1448,15 +1469,15 @@ check "input root: the rows and the states the run wrote are in the store" "yes"
 check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"
 check "classes: a judge subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jd)"
 check "classes: a general-purpose subagent of a worker is not a judge" "subagent/agent/counted/1" "$(m1cls "$CL/store" agent-gp)"
-check "compaction: the call after a compact boundary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" "$CC1")"
-check "compaction: the call after a compact summary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" "$CC2")"
-check "ai-title: a session with only an ai title takes its class from it (worker, not other)" "worker/boot/derived/1" "$(m1cls "$CL/store" "$CAI")"
-check "ai-title: a custom title wins over the ai title" "chief/chief-turns/counted/1" "$(m1cls "$CL/store" "$CAC")"
-check "ai-title: a session with no title at all is class other" "other/boot/derived/1" "$(m1cls "$CL/store" "$CNO")"
+check "compaction: the call after a compact boundary is in the compaction phase" "unknown/boot/derived/1,unknown/compaction/derived/1" "$(m1cls "$CL/store" "$CC1")"
+check "compaction: the call after a compact summary is in the compaction phase" "unknown/boot/derived/1,unknown/compaction/derived/1" "$(m1cls "$CL/store" "$CC2")"
+check "ai-title: a worker title alone leaves the role unknown" "unknown/boot/derived/1" "$(m1cls "$CL/store" "$CAI")"
+check "ai-title: neither title supplies a missing start" "unknown/boot/derived/1" "$(m1cls "$CL/store" "$CAC")"
+check "ai-title: a session with no title at all is unknown" "unknown/boot/derived/1" "$(m1cls "$CL/store" "$CNO")"
 check "phase words: each tool's phase word is taken by the next call (phase:index of that call, 14 calls)" \
   "agent:12,boot:1,build:14,ci:2,comms:6,retrieval:7,review:9,ship:13,skill:10,tests:5,ticket-filing:3,ticket-read:4,tool-load:11,vm:8" \
   "$(m1rows "$CL/store" | jq -rs --arg s "$CPH" '[.[] | select(.session == $s and .calls == 1) | "\(.phase):\(.out)"] | sort | join(",")')"
-check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "worker/boot/derived/1" "$(m1cls "$CL/store" "$CSY")"
+check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "unknown/boot/derived/1" "$(m1cls "$CL/store" "$CSY")"
 check "synthetic filter: the model that ran is the last real model, never <synthetic>" "claude-opus-5-5" \
   "$(jq -r --arg s "$CSY" 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"
 check "unpriced: a model with no price row is marked unpriced with usd null, never another model's rate" "unpriced/null" \
