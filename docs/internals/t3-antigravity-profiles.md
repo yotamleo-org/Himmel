@@ -158,7 +158,7 @@ role; `chief-relay` and the other denied roles still are.
 - **`catalogMcpServers`.** A profile may name servers from the `mcpCatalog` of
   `scripts/lanes/plugin-profiles.json`. Each name must be a catalog entry; the only placeholder allowed in its
   spec is `${HIMMEL_REPO}`, which becomes the checkout the script runs from. Any other placeholder or an unknown
-  name exits 2. The chief profile declares `himmel-bus`, so `mcp_config.json` holds that one server. The
+  name exits 2. The chief profile declares none, so its `mcp_config.json` lists no server. The
   hook adapter admits the declared servers on that profile's thread only, as it does for `mcpServers`.
 - **Who counts as the chief.** `agy_lane_role` in `scripts/lib/go-gate.sh` climbs the process tree: the
   outermost `agy` started by T3 from the chief home with `HIMMEL_CONSOLE=1` and no `HIMMEL_CONSOLE_LEG`

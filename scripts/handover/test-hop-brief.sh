@@ -118,7 +118,7 @@ ROWS = {
     "nudge": (hook(["NUDGE-FIXTURE: run the tests"], name="PostToolUse:Bash"), False),
     "list-call": (asst(tool={"id": "tu-r2", "name": "mcp__himmel-bus__read", "input": {}}), False),
     "list-result": (result("tu-r2", "LIST-FIXTURE #10 from T-peer"), False),
-    "wake": (user("You have unread himmel messages: call mcp__himmel-bus__read now.", origin={"kind": "human"}), False),
+    "wake": (user("You have unread himmel messages: read your inbox now.", origin={"kind": "human"}), False),
     "bus-r": (hook([bus["r"]]), True),
     "misses": (user("RETASK nonce: R3P-0123456789abcdef."), True),
     "misses-op": (human("RETASK nonce: R3P-0123456789abcdef."), True),

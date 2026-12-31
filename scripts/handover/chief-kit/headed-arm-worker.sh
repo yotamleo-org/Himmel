@@ -2671,7 +2671,7 @@ refuse_name_over_bus_limit() {
     exit 2
 }
 case "${MCP_NAMES_JSON:-}" in
-    *'"himmel-bus"'*|null)
+    *'"himmel-bus"'*)
         if [ "$HEADLESS" -ne 1 ] && [ -z "$BUS_CHIEF" ]; then
             echo "$(date +%F_%T) headed-arm-worker: $NAME names no chief - not registered on the bus" >> "$LOG"
         elif [ "$HEADLESS" -ne 1 ]; then

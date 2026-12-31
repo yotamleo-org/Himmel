@@ -238,7 +238,7 @@ at_prompt() {
         }'
 }
 
-WAKE_TEXT="You have unread himmel messages: call mcp__himmel-bus__read now."
+WAKE_TEXT="You have unread himmel messages: read your inbox now."
 type_line() {
     konsole sendText "$1"
     sleep 0.3
