@@ -30,10 +30,6 @@ def load_config(path):
         return json.load(f)
 
 
-def usage_per_seq(cfg):
-    return cfg["usage_per_seq"] if "usage_per_seq" in cfg else cfg["bank_per_seq"]
-
-
 def estimate(cfg, low, high, g1, plan_first):
     """(median S-eq, sigma) or (None, None) when the inputs cannot size the ticket."""
     seq, order = cfg["sizes"], cfg["size_order"]
@@ -90,7 +86,7 @@ def ticket(cfg, a):
         "dod": {"passed": not failed, "failed": failed, "checks": checks},
     }
     if median is not None:
-        z, bps = cfg["percentile_z"], usage_per_seq(cfg)
+        z, bps = cfg["percentile_z"], cfg["bank_per_seq"]
         rec["mean_seq"] = median * math.exp(sigma * sigma / 2)
         rec["p80_seq"] = median * math.exp(z["p80"] * sigma)
         rec["band_seq"] = {p: median * math.exp(z[p] * sigma) for p in ("p30", "p40", "p50", "p60", "p70")}
@@ -109,7 +105,7 @@ def percentile(sorted_vals, q):
 def version(cfg, a):
     with open(a.infile, encoding="utf-8") as f:
         rows = json.load(f)
-    bps, z = usage_per_seq(cfg), cfg["percentile_z"]
+    bps, z = cfg["bank_per_seq"], cfg["percentile_z"]
     tol = cfg["mc_fw_tol"] if a.tol is None else a.tol
     if not isinstance(rows, list) or not rows:
         sys.stderr.write("effort-assess: no ticket records (need a non-empty JSON list) in %s\n" % a.infile)
