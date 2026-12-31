@@ -690,39 +690,61 @@ tick_part() {
     { read -r now _ </proc/uptime; } 2>/dev/null || return 0
     printf '# tick-part %s %s\n' "$(((10#${now/./} - 10#${himmel_state_mono0/./}) * 10))" "$*"
 }
+tick_bound() {
 ==
+tick_bound() {
 %%
 tick_part workers
+legs_summary=""
 ==
+legs_summary=""
 %%
 tick_part prs "workers=$legs_summary tails=$tails_summary"
+tick_deadline_off
 ==
+tick_deadline_off
 %%
 tick_part pool "prs=$prs"
+pool_free=""
 ==
+pool_free=""
 %%
 tick_part checks "pool=$pool_summary"
 [ "$tick_progress" != 1 ] || printf '%s\n' "$queue_lines"
+board_fp=""
 ==
+board_fp=""
 %%
 tick_part usage
+bank_cache="${TICK_BANK_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 ==
+bank_cache="${TICK_BANK_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 %%
 tick_part fleet "usage=$bank"
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 ==
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 %%
 tick_part rest "fleet=$fleet"
+api_credit_lines=''
 ==
+api_credit_lines=''
 %%
 tick_part output
+if [ "$verbose" -eq 1 ]; then
 ==
+if [ "$verbose" -eq 1 ]; then
 %%
     [ "$tick_progress" = 1 ] || printf '%s\n' "$queue_lines"
+fi
 ==
     printf '%s\n' "$queue_lines"
+fi
 %%
 tick_part observe
+if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
 ==
+if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
 %%
 PART
     python3 -I -c '
@@ -849,6 +871,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
         sed 's/^tick_part usage$/tick_part spend/' "$SUT" > "$SCR/tk8-mut-part.sh"
         same 'TK8 another edit on a part marker is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part.sh" | grep -c '^@@')" 3
+        awk '/^tick_part usage$/ { next } { print } /^tick_part checks / { print "tick_part usage" }' "$SUT" > "$SCR/tk8-mut-part-moved.sh"
+        same 'TK8 a part marker moved to another place is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part-moved.sh" | grep -c '^@@')" 3
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
         sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
