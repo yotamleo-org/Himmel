@@ -30,6 +30,8 @@ offers no other lane and no judge. Money:
   - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
 <out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
 per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
+(exit 3). Exit 64 is a refusal before any call.
+A call the provider refused ends the stage at once: `partial credit-exhausted ...` or `partial api-error <status> ...`.
 USAGE
   exit 64
 }

@@ -27,6 +27,7 @@ Usage: plan-index.sh --refresh [--force] --plan-dir D [--out DIR] [--watch P]...
   --watch P   a file or folder whose change also makes the index stale; may be given more than once
   --out DIR   where the docs and graph.json go (default: ~/.himmel/state/roadmap-plan)
 
+ROADMAP_QMD_BIN names the qmd program (default: qmd).
 Exit: 0 rebuilt, unchanged or fresh, 1 stale or failed, 2 usage, 77 refused by the test-run guard.
 USAGE
             exit 0 ;;

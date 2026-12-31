@@ -92,7 +92,7 @@ if (isMain) {
   const argv = process.argv.slice(2);
   if (argv.includes('-h') || argv.includes('--help')) {
     console.log(`Every *_OK or *_BYPASS flag a hook reads must have an entry in scripts/himmelctl/lib/bypass-flags.json,
-and every entry must name a hook file that exists.
+and every entry must name a hook file that exists. Test files, fixtures and *.md under scripts/hooks/ are not read.
 
 Usage: flag-registry-lint.mjs [--root <repo>]          lint (default: the repo this script is in)
        flag-registry-lint.mjs --seed [--root <repo>]   print a registry skeleton from the scan

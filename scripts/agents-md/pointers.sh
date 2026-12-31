@@ -15,6 +15,7 @@ Usage: pointers.sh [--check]   fail on a missing, stale or hand-edited pointer (
        pointers.sh --write     create or refresh the pointers
 
 POINTERS_ROOT names the repo to scan (default: the one this script is in).
+Left out: marketplace/plugins/claude-hud/ and the rules file at the root of templates/luna-second-brain/.
 Exit: 0 fresh or written, 1 a pointer is missing, stale or not writable, 2 bad argument or git ls-files failed.
 USAGE
     exit 0 ;;

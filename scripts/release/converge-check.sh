@@ -11,6 +11,8 @@ USAGE:
                     [--c-home <d> --c-prefix <d>] \
                     [--a-target <repo> --b-target <repo> [--c-target <repo>]]
   (with a side c and targets, --c-target is required too)
+Sides b and c are each compared with side a. Only a side's own prefix, HOME and target are masked, so any other path counts.
+Vacuous: a side without hooks in its settings.json, targets without any git hook, or a JSON file that does not parse.
 Exit: 0 identical | 1 differ (diff on stdout) | 2 usage | 3 vacuous snapshot
 USAGE
   exit 2

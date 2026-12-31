@@ -107,6 +107,7 @@ values the gates depend on are written out:
   request reviews and teach the bot learnings.
 - Jira, Linear and MCP stay disabled, and issue planning off: the jira CLI owns the
   ticket loop.
+- `knowledge_base.opt_out: false`: `true` deletes the stored learnings.
 - `learnings.scope: local` keeps an archived repo's learnings out, and
   `approval_delay: 3` leaves three days to prune a new one. A lasting rule belongs in
   `path_instructions` or `scripts/cr/known-findings.json`, not only in a learning.

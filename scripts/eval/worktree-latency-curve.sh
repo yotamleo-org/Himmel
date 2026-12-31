@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # worktree-latency-curve.sh: measure git latency against live worktree count.
-# Exit: 0 ok, 2 bad usage, 124 timeout.
+# Exit: 0 ok, 1 no scratch folder or a measurement failed, 2 bad usage, 124 timeout, 143 on INT or TERM.
 
 set -euo pipefail
 
@@ -24,7 +24,8 @@ repo or the real HOME; the scratch tree is removed on exit.
 
 Usage: worktree-latency-curve.sh [--steps 10,25,50,100,200] [--max 200]
                                  [--timeout 300] [--samples 3]
-Exit: 0 ok; 2 bad usage (including a step above --max); 124 timeout.
+Exit: 0 ok; 1 no scratch folder or a measurement failed; 2 bad usage (including a step above --max);
+124 timeout; 143 on INT or TERM.
 
 Bash 3.2-safe; needs python3 for the clock.
 USAGE

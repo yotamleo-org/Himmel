@@ -16,9 +16,12 @@ while [ "$#" -gt 0 ]; do
 Build the claude.ai upload bundle of the plugin skills a cloud brief uses. It uploads nothing.
 Skills under .claude/skills load from the clone and are not bundled.
 
-Usage: package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per skill (default dir: $TMPDIR/himmel-cloud-skills)
+Usage: package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per skill (default dir: himmel-cloud-skills
+                                         under $TMPDIR, or /tmp when it is unset); choose none inside the repo
        package-skills.sh --list          print each skill and its source folder
 
+HIMMEL_CLOUD_SKILLS_DIR   folder the skills are read from (default: marketplace/plugins/lean-skills/skills)
+HIMMEL_CLOUD_SKILLS_LIST  space-separated skill names to pack instead of the default ones
 Exit: 0 done, 1 a skill has no SKILL.md or a write failed, 2 bad argument.
 USAGE
       exit 0 ;;

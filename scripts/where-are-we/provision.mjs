@@ -10,7 +10,8 @@ import { UsageError } from './lib/errors.mjs';
 const HELP = `Read or write one ticket's record in the where-are-we ledger.
 
 Usage: provision.mjs slice --ledger <file> --for <KEY> [--index <file>]
-         print the ticket's slice, empty when there is none; --index reads only what was added since the last run
+         print the ticket's slice, empty when there is none. --index keeps a cache, so that a later run reads only
+         what was added; the first run, a replaced ledger or an unusable index reads the whole ledger
        provision.mjs emit --ledger <file> --key <KEY> [fields]
          append one record. Fields: --next-action <text>, --blockers <a;b>, --awaiting <a;b>,
          --clear-next, --clear-blockers, --clear-awaiting

@@ -68,7 +68,8 @@ async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('-h') || argv.includes('--help')) {
     console.log(`Print every Blocks link on the open tickets as TSV, with a proposal to keep or flip it.
-It changes no link: apply a flip by hand with \`unlink\`, then \`link --blocks\`.
+It changes no link. A flip deletes an existing Jira link, so the operator approves the list first;
+then apply it by hand with \`unlink\` and \`link --blocks\`.
 
 Usage: audit-blocks-links.mjs [--project <KEY>] [--jira-cli <dist/index.js>]
 

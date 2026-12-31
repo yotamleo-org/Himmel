@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/eval/qmd-quality/qmd-quality.sh - qmd retrieval-quality eval over a golden set.
-# Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached, 64 usage.
+# Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached, 10 index maintenance or its lock, 64 usage.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,11 +15,21 @@ ORIGINAL_ARGS=("$@")
 
 usage() {
   cat >&2 <<'USAGE'
-#
 Usage:
   qmd-quality.sh --index <index.sqlite> --out <dir> --golden <golden.jsonl>
                  [--modes lex,vec,hybrid,hybrid-rerank]
                  [--scope all|golden] [--candidate-limit N] [--no-snapshot]
+
+The eval runs on a copy of the index, <out>/index.sqlite.
+--no-snapshot runs on --index itself, which is opened read-write and can be written to: name a scratch copy only.
+
+QMD_QUALITY_GOLDEN       the golden set when --golden is not given; the shipped set is golden/himmel.jsonl
+QMD_QUALITY_MIN_QUERIES  smallest golden set accepted (default: 150)
+QMD_EMBED_MODEL, QMD_RERANK_MODEL  models to try; one that is not in qmd's model cache is refused, not downloaded
+QMD_EVAL_TIMEOUT_SECS    deadline per mode (default: 1800)
+
+Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached,
+10 index maintenance is active or its lock cannot be verified, 64 usage or a golden set that is missing or too small.
 USAGE
   exit 64
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # workers.sh — read-only workers view for the config UI's Health page.
+# Exit: 0 printed, 1 the fleet manifest could not be listed, 3 no handover root.
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 common=$(git -C "$self" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && anchor=$(cd "$common/.." && pwd) || anchor=$(cd "$self/../.." && pwd)
 

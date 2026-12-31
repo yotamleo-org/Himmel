@@ -21,7 +21,8 @@ Usage: dispatch-copilot.sh --worktree <path> [copilot task args...]
   task args           -p/--prompt, --model/-m (default: auto), --print-timeout/--timeout; any other flag is refused
 
 COPILOT_BIN names the CLI (default: copilot). COPILOT_LEDGER names the dispatch log
-(default: ~/.claude/copilot-dispatch.jsonl).
+(default: ~/.claude/copilot-dispatch.jsonl); a failed log write only warns.
+COPILOT_ALLOW_ALL_FALLBACK=1 grants every tool instead of the narrow set (default: off). Folders stay limited to the worktree.
 Exit: 1 the worktree vanished, 2 usage or refused, 127 no copilot CLI, else the exit code of copilot.
 USAGE
         exit 0 ;;

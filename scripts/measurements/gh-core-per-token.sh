@@ -29,6 +29,7 @@ usage() {
 # "main" is plain gh (the station's main token); "read" goes through
 # scripts/lib/gh-read.sh, the router that picks the read-only token.
 #
+# GHCT_LOG names the default log.
 USAGE
     exit 64
 }

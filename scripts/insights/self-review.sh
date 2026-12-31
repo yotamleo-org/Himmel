@@ -5,7 +5,9 @@ set -uo pipefail
 usage() {
   cat <<'USAGE'
 Usage: self-review.sh [--since <date>] [--until <date>] [--ref <rev>] [--repo <dir>]
-#
+
+Reads the first-parent merges of <rev> (default: origin/main, else main) from --since (default: 30 days ago)
+to --until (default: now); a bare YYYY-MM-DD covers the whole day.
 USAGE
 }
 

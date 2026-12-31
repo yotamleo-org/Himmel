@@ -8,6 +8,10 @@ usage() {
   cat <<'USAGE'
 Usage: cleanup-batch.sh plan [<paths-file>]   queue the paths (stdin without a file)
        cleanup-batch.sh check [<base>]        refuse a branch diff over the cap
+                                              or over several directory families
+
+The cap is 20 files. A family is the first two folders of a path. <base> defaults to origin/main.
+Exit: 0 ok, 1 check refused the diff or could not read it, 2 usage.
 USAGE
 }
 

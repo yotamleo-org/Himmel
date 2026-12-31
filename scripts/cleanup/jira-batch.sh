@@ -9,6 +9,13 @@ usage() {
   cat <<'USAGE'
 Usage: jira-batch.sh plan <stale|version|status>   list the next batch (read-only)
        jira-batch.sh apply <file>                  label each listed ticket
+
+  stale     To Do and created over 90 days ago, no epics        -> label stale
+  version   open in a released version, or Done in a later one  -> label version-drift
+  status    In Progress without a status change in 14 days, no epics  -> label status-drift
+
+JIRA_PROJECT_KEY is required. apply writes nothing when the file has over 20 tickets or another label.
+Exit: 0 ok, 1 refused, or Jira could not be read or written, 2 usage.
 USAGE
 }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Test for scripts/where-are-we/statusline.sh (composition wrapper).
+# Exit: 0 all pass, 1 at least one failed.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"

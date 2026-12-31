@@ -7,7 +7,7 @@ if (['-h', '--help'].includes(process.argv[2])) {
 
 Usage: check-built-links.mjs <dist> [base]   (default base: /Himmel)
 
-Exit: 0 clean, 1 dead links, one line each, 2 no .html under <dist>.`);
+Exit: 0 clean, 1 dead links, one line each, or <dist> is missing or unreadable, 2 no .html under <dist>.`);
   process.exit(0);
 }
 const dist = path.resolve(process.argv[2] ?? '');

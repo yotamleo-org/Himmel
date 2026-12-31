@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cloud/parity-probe.sh — local-versus-cloud parity probe, read-only.
+# scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
 set -uo pipefail
 
 NET=1
@@ -10,10 +10,12 @@ case "${1:-}" in
 # Run the same script on the station and in a cloud session; diff the two
 # outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
 #
-# READ-ONLY by construction: it reads settings, versions and the tree, pipes
-# synthetic hook inputs into the guard scripts (a guard only evaluates and
-# answers, it never runs the command it is shown), and sends bounded HEAD
-# requests. It writes nothing, installs nothing and never calls Jira.
+# It changes no setting and no repo file: it reads settings, versions and the
+# tree, pipes synthetic hook inputs into the guard scripts (a guard only
+# evaluates and answers, it never runs the command it is shown), and sends
+# bounded GET requests to public hosts. The guard and commit-message probes
+# make temporary files and delete them, with --no-net too. It installs nothing
+# and never calls Jira.
 #
 # Deny probes: each PreToolUse guard is fed one input it MUST refuse. The row
 # is `guard:<name><TAB>DENY` when it refused (rc 2), `ALLOW` when it did not

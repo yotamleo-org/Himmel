@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # empty-sector-check.sh: list the open tickets whose Sector is empty.
+# Exit: 0 none is empty, 1 at least one is, 2 usage or CLI error.
 set -u
 
 limit=500
@@ -12,6 +13,7 @@ List the open tickets whose Sector is empty. Read-only.
 Usage: JIRA_PROJECT_KEY=<KEY> empty-sector-check.sh [--limit N]   (default limit: 500)
 
 Prints the rows of `jira list`, then `# empty-sector open=<n>`, or `open>=<n>` when the limit was reached.
+Fill the rows in with `jira edit-batch --file <file of key<TAB>sector lines>`.
 Needs jira.sectorField configured. JIRA_CLI names another jira CLI than dist/index.js beside this script.
 Exit: 0 none is empty, 1 at least one is, 2 a usage or CLI error.
 USAGE
