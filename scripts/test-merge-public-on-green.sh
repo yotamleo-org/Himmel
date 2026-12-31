@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Tests for merge-public-on-green.sh — the Telegram-authorized PUBLIC
-# merge chokepoint. Mirrors scripts/handover/test-merge-on-green.sh's pattern: the
-# wrapper has NO env seams for `gh`/`check-ci` (gate integrity), so each case runs
-# a COPY of the script tree ($tmp/scripts/merge-public-on-green.sh) with a stub
-# check-ci.sh at the fixed sibling path ($tmp/scripts/check-ci.sh) and a stub `gh`
-# FIRST on PATH. Asserts the fail-closed gate sequence + that a real merge only
-# ever fires with --squash --admin --match-head-commit <certified-sha>, scoped to
-# the pinned repo via --repo throughout (never cwd-derived).
+# Tests for merge-public-on-green.sh: a copy of the script tree with a stub `gh` and check-ci.sh.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

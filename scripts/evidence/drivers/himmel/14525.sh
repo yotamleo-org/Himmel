@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: of an entry for every profile, an update removes exactly the three folded Claude ones and nine unused Antigravity ones; the open-thread list answers; the folds add no right
+# evidence: of an entry for every profile, an update removes exactly the four folded Claude ones and nine unused Antigravity ones; the open-thread list answers; the folds add no right
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::[ "${pair%%:*}" != codex ] || continue
 # not-shown: T3's own database, a scratch one stands in; what the installed plugins bring, every plugin here is an empty folder (https://github.com/yotamleo-org/Himmel)
@@ -75,7 +75,7 @@ git -C "$f" -c user.name=t -c user.email=t@t commit -qm fixture || fail "cannot 
 jq -n --slurpfile c "$reg" --slurpfile a "$repo/scripts/t3/antigravity-profiles.json" --slurpfile x "$repo/scripts/codex/codex-profiles.json" '
   def names($r): ($r[0].profiles | keys_unsorted[]);
   {providerInstances: ([
-    (names($c) | {key: ("claudeAgent_" + .), value: {driver: "claudeAgent", enabled: true,
+    (names($c) | {key: ("claudeAgent_" + .), value: {driver: "claudeAgent", enabled: true, usageAccess: "allowed",
         config: {launchArgs: ("--settings /x/0123456789ab/" + (if . == "operator" then "artifact-deny" else . end) + ".json")}}}),
     (names($a) | {key: ("antigravity_" + .), value: ({driver: "antigravity", enabled: true}
         + (if . == "chief" then {} else {environment: [{name: "HIMMEL_CONSOLE_LEG", value: "1"}]} end))}),
@@ -86,8 +86,8 @@ HOME="$w/h" HIMMEL_TMP_ROOT="$w/disk" T3_PI_PROFILES="worker-impl" bash "$f/scri
     --settings-file "$w/seeded/settings.json" >"$w/update" 2>&1 || { tail -n 5 "$w/update"; fail "the update does not run"; }
 # shellcheck disable=SC2016
 removed="$(jq -r --slurpfile now "$w/seeded/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$w/before.json" | LC_ALL=C sort | tr '\n' ' ')"
-want="antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-eval claudeAgent_worker-gcp "
+want="antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 [ "$removed" = "$want" ] || fail "the update removes another set: $removed"
-echo "  exactly the three folded Claude entries and nine unused Antigravity ones are removed;"
+echo "  exactly the four folded Claude entries and nine unused Antigravity ones are removed;"
 
 echo "EVIDENCE-CLAIM holds"

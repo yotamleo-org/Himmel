@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Regression guard: the deterministic ship tail
-# (merge-on-green.sh, ready-check.sh, tick.sh, check-ci.sh) must never gain a
-# headless `claude -p`/`--print`/`--bg` call. See docs/internals/ship-tail-model-free.md
-# for the ruling this test encodes.
-#
-# This test names the ship-tail file set specifically and has no opt-in
-# escape, because the invariant it protects is not billing but "this path
-# never needs a model."
+# test-ship-tail-model-free.sh: the ship tail never calls a model (docs/internals/ship-tail-model-free.md).
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$DIR/../.."

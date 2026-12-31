@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# review-round.sh start: the diff-growth circuit breaker and its .size0 state.
+# test-review-round-growth.sh: suite for review-round.sh's diff-growth breaker.
 # selector: names review-round.sh cr-reset.sh grant-round.sh write-verdict.sh
-# Scratch repo only; the gh calls are a shim; no network.
-# Bash 3.2-safe.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
 set -uo pipefail
 

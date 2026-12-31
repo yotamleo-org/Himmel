@@ -12,9 +12,13 @@
 # call unwire_himmel_repo directly, or invoke via bash.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
+
 unwire_himmel_repo() {
   local settings="$1"
   command -v jq >/dev/null 2>&1 || { echo "unwire-himmel-repo: jq required" >&2; return 1; }
+  settings_link_refused "$settings" && return 1
   [ -f "$settings" ] || return 0
   local base
   base=$(cat "$settings")
@@ -23,10 +27,12 @@ unwire_himmel_repo() {
     echo "unwire-himmel-repo: $settings is not valid JSON -- refusing to modify" >&2
     return 1
   fi
-  printf '%s' "$base" | jq '
+  if ! printf '%s' "$base" | jq '
     del(.env.HIMMEL_REPO)
     | if (has("env") and (.env == {})) then del(.env) else . end
-  ' > "$settings.unwirehr.tmp" && mv "$settings.unwirehr.tmp" "$settings"
+  ' | atomic_settings_write "$settings"; then
+    return 1
+  fi
   echo "  removed env.HIMMEL_REPO (if present) -> $settings"
 }
 

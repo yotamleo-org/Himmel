@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { request } from '../client.js';
+import type { request as requestFn } from '../client.js';
 import { areasState } from './sector-areas.js';
 
 /** The suggested default set, offered by `sector setup`; the user's own list replaces it (sector-areas). */
@@ -50,16 +50,17 @@ const OPTIONS_TTL_MS = 5 * 60_000;
 let cache: { field: string; at: number; options: string[] } | undefined;
 
 /** The valid areas: the user's own list once customised, else the field's option labels read live from Jira (cached for a few minutes). */
-export async function sectorOptions(req: typeof request = request): Promise<string[]> {
+export async function sectorOptions(req?: typeof requestFn): Promise<string[]> {
   const field = sectorField();
   if (!field) return [];
   const own = areasState();
   if (own.customised) return own.areas;
   if (cache && cache.field === field && Date.now() - cache.at < OPTIONS_TTL_MS) return cache.options;
+  const doReq = req ?? (await import('../client.js')).request;
   const options = new Set<string>();
   try {
-    for (const c of await pages<{ id: string }>(req, `/field/${field}/context`)) {
-      for (const o of await pages<{ value: string; disabled?: boolean }>(req, `/field/${field}/context/${c.id}/option`)) {
+    for (const c of await pages<{ id: string }>(doReq, `/field/${field}/context`)) {
+      for (const o of await pages<{ value: string; disabled?: boolean }>(doReq, `/field/${field}/context/${c.id}/option`)) {
         if (!o.disabled) options.add(o.value);
       }
     }
@@ -71,7 +72,7 @@ export async function sectorOptions(req: typeof request = request): Promise<stri
 }
 
 /** Every value of a paginated Jira list endpoint. */
-async function pages<T>(req: typeof request, path: string): Promise<T[]> {
+async function pages<T>(req: typeof requestFn, path: string): Promise<T[]> {
   const out: T[] = [];
   for (let startAt = 0; ; ) {
     const page = await req<{ values?: T[]; isLast?: boolean }>('GET', `${path}?startAt=${startAt}&maxResults=100`);

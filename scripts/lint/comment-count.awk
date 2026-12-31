@@ -1,16 +1,6 @@
 # comment-count.awk — the classifier behind scripts/lint/check-new-comments.sh.
-#
 #   awk -f comment-count.awk -v mode=count|list [-v ranges=<a>:<n>,<a>:<n>] -v path=<name> <file>
 #   awk -f comment-count.awk -v mode=tree <file>...
-#
-# count  prints one integer: the comment lines of <file> outside the keep list.
-# list   prints `path:line: text` for each such line; with ranges, only lines inside
-#        a range (first line a, n lines) are printed.
-# tree   prints `path<TAB>count` for every input file whose count is above zero.
-# path   names the file when the content arrives on stdin or under another name.
-#
-# A comment line is a whole-line `#` or `//` comment, a `/* */` line, or a trailing
-# comment. The keep list is in docs/internals/code-comments.md.
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
 function is_yaml(p) { return p ~ /\.(yml|yaml)$/ }

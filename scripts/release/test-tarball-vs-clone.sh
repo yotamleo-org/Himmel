@@ -31,7 +31,7 @@ const prefix = path.resolve(__dirname, '..', '..');
 const mode = process.env.STUB_MODE || '';
 const [cmd, flag, scope] = process.argv.slice(2);
 if (cmd !== 'install' || flag !== '--scope') { console.error('stub: usage'); process.exit(2); }
-if (mode === 'fail') { console.error('stub: install failed'); process.exit(1); }
+if (mode === 'fail') { console.error('stub: install failed: ' + scope); process.exit(1); }
 const home = process.env.HOME;
 const w = (f, s, m) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s, m ? { mode: m } : undefined); };
 if (scope === 'user') {
@@ -93,6 +93,8 @@ has "$out" 'did not converge' && ok "T4 reported as a convergence failure" || ba
 run_body instfail STUB_MODE=fail
 [ "$rc" -ne 0 ] && ok "T5 RED: himmelctl install exiting non-zero FAILS the run" || bad "T5 failed install accepted" "rc=$rc"
 has "$out" 'FAIL  (clone|tarball): himmelctl install --scope user' && ok "T5 names the failing install" || bad "T5 failing install not named"
+has "$out" '    \| stub: install failed: user' && ok "T5 prints the failed user install's log" || bad "T5 the failed user install's log is lost"
+has "$out" '    \| stub: install failed: project' && ok "T5 prints the failed project install's log" || bad "T5 the failed project install's log is lost"
 
 mkdir -p "$tmp/fakebin"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/fakebin/sha256sum"; chmod +x "$tmp/fakebin/sha256sum"

@@ -2,11 +2,7 @@
 # shellcheck disable=SC2015,SC2016
 # test-minerva-scripts-resolution.sh — minerva SKILL.md carries one himmel
 # resolver block at three sites (Mode, the critic seal, Terminal), each followed
-# by its own line. The block takes the himmel checkout from HIMMEL_REPO only and
-# stops with a setup hint when it is unset, empty, relative or not a himmel clone.
-# This test EXTRACTS each site's text from SKILL.md (single source of truth, so
-# the test cannot drift from the prose) and runs it, with stdout, stderr and rc
-# captured apart. Needs git. Mirrors test-himmel-update-cmd-resolution.sh.
+# by its own line.
 set -u
 unset CLAUDE_PLUGIN_ROOT HIMMEL_REPO 2>/dev/null || true
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# escape-classes.sh — tally deferred-escape tickets by class-<id> label for /cr-tune.
-#
-#   escape-classes.sh
-#
-# WHY: a fix whose root cause was a deferred review residual is labelled `deferred-escape` (plus the
-# residual's class-<id>) by scripts/cr/mark-deferred-escape.sh; /cr-tune calibrates on the class that
-# escapes most. A ticket with no class-<id> label is reported as unclassified, never given a class;
-# a ticket with several class labels counts toward each.
-# Seam (tests): ESCAPE_CLASSES_JIRA_CMD replaces `node <primary>/scripts/jira/dist/index.js`.
+# escape-classes.sh: tallies deferred-escape tickets by class-<id> label for /cr-tune.
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+cat <<'EOF'
+Usage: escape-classes.sh
+
+WHY: a fix whose root cause was a deferred review residual is labelled `deferred-escape` (plus the
+residual's class-<id>) by scripts/cr/mark-deferred-escape.sh; /cr-tune calibrates on the class that
+escapes most. A ticket with no class-<id> label is reported as unclassified, never given a class;
+a ticket with several class labels counts toward each.
+Seam (tests): ESCAPE_CLASSES_JIRA_CMD replaces the primary checkout's Jira CLI.
+EOF
+    exit 0 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh

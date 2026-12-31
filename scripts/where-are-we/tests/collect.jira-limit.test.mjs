@@ -1,13 +1,4 @@
-// scripts/where-are-we/tests/collect.jira-limit.test.mjs
-// A single `jira list --status 'To Do,In Progress,Done'` with no --limit fills the
-// CLI's default 25-row page with historical rows, so live In-Progress tickets
-// never enter the ledger. These tests pin: an In-Progress project-wide read with an
-// explicit high limit, plus an all-status by-key read scoped to the active
-// in-flight keys (for self-clear + footprint-bearing To-Do surfacing).
-//
-// There is no blanket `--status 'To Do'` read — it would fold the whole backlog
-// into "Other in-flight". A To-Do ticket surfaces only via the
-// by-key read (an open PR / a ledger breadcrumb seeds it into activeKeys).
+// Live tickets must not drop out of the ledger behind the jira CLI's default 25-row page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync } from 'node:fs';
