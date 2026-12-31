@@ -690,6 +690,7 @@ def look(options, home, t3):
             if thread["latest"]:
                 newest = max(newest, thread["latest"]["asked"])
             memory[thread_id] = remember(t3, thread, before["threads"].get(thread_id, {}), now)
+        options.kept = memory
         options.waited = {thread_id for thread_id in memory if memory[thread_id]["person"]}
         for thread_id, thread in threads.items():
             rows += judge(t3, thread, memory[thread_id], options, now)
@@ -704,10 +705,10 @@ def look(options, home, t3):
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     if options.report:
-        options.reported = True
         report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
                                       "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
                                      for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
+        options.reported = True
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
