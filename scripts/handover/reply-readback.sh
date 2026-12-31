@@ -75,7 +75,7 @@ classify_one() {
 }
 
 render() {
-    printf 'READ-BACK-OWED rb=%s ask=%s reply="%s" — send the operator a one-line read-back, then: bash scripts/handover/reply-readback.sh confirm %s %s --words "<their confirming words>"\n' \
+    printf 'READ-BACK-OWED rb=%s ask=%s reply="%s" — send the operator a one-line read-back, then: bash scripts/handover/chief-kit/reply-readback.sh confirm %s %s --words "<their confirming words>"\n' \
         "$2" "$3" "$4" "$(printf '%q' "$1")" "$2"
 }
 
