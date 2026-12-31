@@ -823,7 +823,6 @@ install_plugins() {
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
-    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
@@ -1253,16 +1252,17 @@ install_native_hooks() {
     echo "  git gate hooks — FAILED (native: cannot stage the pre-commit packs into $packs_dir/packs)" >&2
     return 1
   fi
-  if [[ -n "$payload_dir" ]]; then
-    if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$payload_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$payload_dir" && find . -type f | LC_ALL=C sort)"
-  else
-    if [[ $packs_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
+  if [[ -z "$payload_dir" ]]; then
+    payload_pre="$packs_pre"
     echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
+  if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
+  local sums
+  sums="$(cd "$packs_dir" && find . -type f -print0 | while IFS= read -r -d '' file; do
+      digest=$(prov_sha_file "$file") || exit 1
+      printf '%s  %s\n' "$digest" "$file"
+    done | LC_ALL=C sort)" || return 1
+  _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" --field payload_checksums=true --post-text "$sums"
   if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
       if ! copy_recorded "$script"; then

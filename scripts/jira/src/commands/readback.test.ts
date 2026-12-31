@@ -100,6 +100,7 @@ class FakeJira {
   request = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const issuePath = /^\/issue\/([A-Z]+-\d+)(\/transitions|\?fields=(.*))?$/.exec(path);
     if (method === 'GET' && path === '/issueLinkType') return { issueLinkTypes: recorded.issueLinkTypes };
+    if (method === 'GET' && /^\/issue\/[A-Z]+-\d+\/comment\?/.test(path)) return { comments: [], total: 0 };
     if (method === 'GET' && /^\/project\/[A-Z]+\/versions$/.test(path)) return recorded.versions;
     if (issuePath) {
       const [, key, sub, fields] = issuePath;
