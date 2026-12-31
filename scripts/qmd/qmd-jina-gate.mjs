@@ -151,10 +151,23 @@ if (dbPath) {
   }
 }
 if (dbPath && existsSync(dbPath)) {
+  const query = "SELECT DISTINCT collection FROM documents WHERE active = 1;";
+  let out;
   try {
-    const out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, "SELECT DISTINCT collection FROM documents WHERE active = 1;"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    for (const c of out.split("\n").map((x) => x.trim()).filter(Boolean)) if (!collections.includes(c)) collections.push(c);
+    out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
+    if (!existsSync(`${dbPath}-wal`) && !existsSync(`${dbPath}-shm`)) {
+      const uriPath = resolve(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23");
+      try {
+        out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?immutable=1`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      } catch {
+        out = undefined;
+      }
+    }
+  }
+  if (typeof out === "string") {
+    for (const c of out.split("\n").map((x) => x.trim()).filter(Boolean)) if (!collections.includes(c)) collections.push(c);
+  } else {
     dbProblems.push(`cannot read the active collections of ${dbPath} (sqlite3 missing or unreadable database)`);
   }
 }

@@ -180,15 +180,25 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
+    local abs_path="$1"
+    case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
+    local uri_path="${abs_path//%/%25}"
+    uri_path="${uri_path//\?/%3F}"
+    uri_path="${uri_path//\#/%23}"
     if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
-        local abs_path="$1"
-        case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
-        local uri_path="${abs_path//%/%25}"
-        uri_path="${uri_path//\?/%3F}"
-        uri_path="${uri_path//\#/%23}"
         sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql"
     else
-        sqlite3 -readonly -init /dev/null "$1" "$sql" 2>/dev/null
+        local out rc=0
+        out="$(sqlite3 -readonly -init /dev/null "$1" "$sql" 2>/dev/null)" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            [ -z "$out" ] || printf '%s\n' "$out"
+            return 0
+        fi
+        if [ -f "$1" ] && [ ! -e "$1-wal" ] && [ ! -e "$1-shm" ]; then
+            sqlite3 -init /dev/null "file://$uri_path?immutable=1" "$sql" 2>/dev/null
+            return $?
+        fi
+        return "$rc"
     fi
 }
 index_dims() {
@@ -463,6 +473,7 @@ cmd_swap() {
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
+    [ ! -s "$copy-wal" ] || die 2 "$copy-wal is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     need_sqlite
     models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
     n="$(printf '%s\n' "$models" | grep -c . || true)"
