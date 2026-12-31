@@ -123,7 +123,7 @@ PR_RE = re.compile(r'\b(?:PR|READY|GO)\s+#?(\d{3,5})\b')
 
 
 def held_docs():
-    """Realpaths of handover docs whose queue lock is held and fresh (heartbeat within queue-lock.sh's TTL).
+    """Realpaths of handover docs whose queue lock is held: at any age, unless queue-lock.sh proves the owner dead.
 
     The lock dir is <handover root>/.locks/queue, found walking up from the bucket; none = no workers (read-only, no network)."""
     d, q = HANDOVERS, None
@@ -145,8 +145,14 @@ def held_docs():
                 tzinfo=timezone.utc).timestamp()
         except (ValueError, TypeError):
             age = 0
-        if age <= ttl and o.get('handover'):
-            out.add(os.path.realpath(o['handover']))
+        if not o.get('handover'):
+            continue
+        if age > ttl:
+            r = subprocess.run(['bash', os.path.join(LIB, '..', 'handover', 'queue-lock.sh'), 'status', o['handover']],
+                               env=dict(os.environ, HANDOVER_DIR=d), capture_output=True, text=True)
+            if 'status: STALE-DEAD' in r.stdout:
+                continue
+        out.add(os.path.realpath(o['handover']))
     return out
 
 

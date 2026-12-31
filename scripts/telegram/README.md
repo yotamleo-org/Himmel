@@ -145,7 +145,8 @@ The Status page's "Needs you" view reads one list, the `needs` file that
   under `## Done` with the answer. The view follows at the next state feed run.
 - `check` reads a reply on stdin. `scripts/hooks/stop-chief-telegram-reply.sh`
   runs it for a registered T3 chief and stops the turn once when a question or a
-  `Needs you` line names no point that stands on the list.
+  `Needs you` line names no point that stands on the list. A `Needs you: <text>` line of the
+  live T3 chief passes: `ask-mirror.sh` puts it on the list after the turn.
 
 ## Human, quick commands (Linux, macOS)
 

@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # test-vm-maintain.sh - hermetic coverage for scripts/vm/vm-maintain.sh.
-# Stubs stand in for guest-exec.sh, vmsdk.py, VBoxManage and the operator alert sender, so
-# no VM, network or ssh is touched. What is real: the pins (read from installer-pins.sh as
-# shipped), vm-lock.sh, cadence-alert.sh, and the guest-side login probe
-# (the stub runs it locally against a fake guest HOME whose credential files have the field
-# names of the real ~/.claude/.credentials.json, ~/.codex/auth.json).
-# Each success check is shown to FAIL on a broken run (the RED controls).
-#
 # Platform guard (linux-only): a bash test harness for the Linux station's VirtualBox flow.
-#
-# Usage: bash scripts/vm/test-vm-maintain.sh
 # shellcheck disable=SC2016  # the bash -c check bodies are single-quoted on purpose: they read their own $1..$3
 set -uo pipefail
 

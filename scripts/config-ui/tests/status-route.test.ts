@@ -32,7 +32,7 @@ function boot(o: Opts = {}) {
     return raw(...request);
   };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
-  return { dir, db, src, clock, env, ask, model };
+  return { dir, db, src, clock, env, port: s.port, ask, model };
 }
 const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
 
@@ -437,5 +437,14 @@ test("14220: a blocked row is 'not known' when the sessions or the database cann
 
 test("14220: a row with one ticket on main and a silent one says part on main, and counts them", async () => {
   expect((await orderOf([["Counting is wrong", ["PROJ-1", "PROJ-7"]]])).rows).toStrictEqual([{ title: "Counting is wrong", keys: ["PROJ-1", "PROJ-7"], state: "part on main", onMain: "1 of 2 on main" }]);
+});
+
+test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.json", async () => {
+  const { port } = boot();
+  const res = await fetch(`http://127.0.0.1:${port}/ui-names.json`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toContain("application/json");
+  const canonical = JSON.parse(readFileSync(join(import.meta.dir, "../../lib/ui-names.json"), "utf8"));
+  expect(await res.json()).toEqual(canonical);
 });
 

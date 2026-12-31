@@ -1,9 +1,5 @@
 // Render test: every built page of site/dist (the Starlight pages and the standalone docs/ pages) and every standalone
-// docs/ page loads headless from `astro preview` of a built site/dist. Per page: HTTP 200, every same-origin script/link/img
-// it references resolves to 200, a visible h1, a non-empty body, and no uncaught page or console error. A standalone docs/
-// page's h1 is also checked against its docs/ source. The standalone docs/ pages are listed even when the build drops them,
-// so a page missing from HTML_PASSTHROUGH fails here instead of passing silently.
-// Run through scripts/docs-site/test-site-build.sh (criterion 4), against the same j1.config.ts server.
+// docs/ page loads headless from `astro preview` of a built site/dist.
 import { test, expect } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

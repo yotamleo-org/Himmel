@@ -12,6 +12,20 @@ set -uo pipefail
 # shellcheck source=lib-test-block-destructive.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$lang_dir" -- \
+        env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" "$BASH" "$HOOK" 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(printf '%s\n' "$lang_out" | sed -n 's/^lang-seen://p' | sed -n 1p)|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
+
 assert_rc "rm -rf /tmp/x"              2 "$(run_case "$(j_bash 'rm -rf /tmp/x')")"
 assert_rc "rm -fr x"                   2 "$(run_case "$(j_bash 'rm -fr x')")"
 assert_rc "rm.exe -rf x"               2 "$(run_case "$(j_bash 'rm.exe -rf x')")"
