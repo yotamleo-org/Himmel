@@ -425,7 +425,7 @@ fresh; out="$(PATH="$W/badflock:$PATH" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="
 check "20 control: contention (rc 1) still exits quietly with 0" "$rc" 0
 lacks "20 and raises no alert" "$calls" "alert fail"
 
-fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"; echo "BEHIND:bypass_daemon-inactive" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse
 contains "21 a marker the heal cannot clear is healed" "$calls" "sync --heal --bucket $W/bucket"
 contains "21 and the moved files are still synced in the same run" "$calls" "sync --files $PULSE_STATE_DIR/state-pulse-files.txt"
 check "21 and the head advances" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
@@ -435,7 +435,7 @@ lacks "21 with no chief doc nothing is healed" "$calls" "--heal"
 contains "21 but the moved files are still synced" "$calls" "sync --files"
 check "21 and the head advances" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
 lacks "21 and the sync is not recorded as a skip" "$(cat "$H/station_sync.json")" "skipped"
-fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; echo "BEHIND:bypass_daemon-inactive" > "$PULSE_STATE_DIR/station-sync.state"; SYNC_RC=1 run_pulse
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; SYNC_RC=1 run_pulse
 check "21 a failed heal and sync together exit 1" "$rc" 1
 contains "21 the heal failure is named" "$out" "station_heal rc=1"
 

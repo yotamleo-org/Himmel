@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # suggest-missing-path.sh — PostToolUseFailure hook (matcher "Bash"): names existing files with a missing path's basename.
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "suggest-missing-path.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 main() {
     command -v jq >/dev/null 2>&1 || return 0
     local input tool err cwd

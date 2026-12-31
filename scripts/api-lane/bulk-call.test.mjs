@@ -22,7 +22,7 @@ chmodSync(SCRATCH, 0o700);
 process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(HERE, '../lib/flock-fallback/flock');
-let nextId = process.pid * 10;
+let nextId = 0;
 
 const STUB = `#!/bin/bash
 [ -z "\${STUB_IGNORE_TERM:-}" ] || trap '' TERM
@@ -65,7 +65,7 @@ function fixture() {
   writeFileSync(p.a, 'echo one\n[ $x = y ]\n');
   writeFileSync(p.b, 'echo two\n');
   writeFileSync(p.paths, `${p.a}\n${p.b}\n`);
-  const id = `t${nextId++}`;
+  const id = `t${process.pid}-${nextId++}`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser',
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',

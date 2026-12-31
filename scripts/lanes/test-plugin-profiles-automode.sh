@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # test-plugin-profiles-automode.sh -- the worker --settings file that
 # plugin-profiles.mjs generates declares himmel's own tooling to the auto-mode
-# classifier (autoMode.environment / autoMode.allow), so a worker whose brief
-# is a tool result is not refused for running it. Hard denies stay in force.
-# Scratch HOME only; never reads or writes the station's settings.
-# Usage: bash scripts/lanes/test-plugin-profiles-automode.sh   (bash 3.2-safe)
+# classifier (autoMode.environment / autoMode.allow).
 # shellcheck disable=SC2015  # ok() cannot fail; A && ok || bad is the intended guard
 set -uo pipefail
 

@@ -2,19 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-append-results.sh
 # scripts/handover/chief-kit/test-fleet-manifest.sh - suite for
 # fleet-manifest.sh, the chief's one writer for its fleet
-# manifest (the JSON `tick.sh --workers-from` reads every sample):
-#   1. add to a missing manifest creates it (schema 1, doc + N-label entry)
-#   2. add is idempotent; a second worker appends in order; list prints docs
-#   3. remove by label and by doc; removing an absent worker is not an error
-#   4. a relative doc is refused (tick would resolve it against a different root)
-#   5. keys the writer does not own survive a rewrite (room for a wider worker manifest)
-#   6. list on a missing or invalid manifest fails (a bad worker entry included);
-#      add refuses to clobber an invalid one
-#   6b. add refuses a doc with whitespace or a glob character (tick word-splits)
-#   7. concurrent adds (two dispatches at once) lose no entry
-#
-# Hermetic: temp dir only. PLATFORM GUARD: the
-# chief kit is Linux-only (util-linux flock). bash 3.2-safe.
+# manifest (the JSON `tick.sh --workers-from` reads every sample)
 KP=HIMMEL
 set -uo pipefail
 
