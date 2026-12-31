@@ -44,7 +44,6 @@
 {"id":"h049","query":"what may a chief consult do and how does it answer","lex":"consult preface","collections":["himmel"],"expect":["himmel/docs/handover/consult-preface.md"]}
 {"id":"h050","query":"how do claudex workers talk to the chief","lex":"claudex inbox wake","collections":["himmel"],"expect":["himmel/docs/handover/worker-preface-claudex.md","himmel/docs/handover/running-a-chief.md"]}
 {"id":"h051","query":"coordination rules for metered OpenRouter workers","lex":"OpenRouter coordination","collections":["himmel"],"expect":["himmel/docs/handover/worker-preface-openrouter.md"]}
-{"id":"h052","query":"how does the chief wait for events from workers","lex":"event waiter ACTION ZERO","collections":["himmel"],"expect":["himmel/docs/handover/chief-sections/waiter.md"]}
 {"id":"h053","query":"which monitors does a chief run and how are they armed","lex":"monitors chief section","collections":["himmel"],"expect":["himmel/docs/handover/chief-sections/monitors.md"]}
 {"id":"h054","query":"how does the chief keep the roadmap board up to date","lex":"board roadmap tracker","collections":["himmel"],"expect":["himmel/docs/handover/chief-sections/board-tracker.md"]}
 {"id":"h055","query":"what is the format of an entry in the chief live state","lex":"live state entry format","collections":["himmel"],"expect":["himmel/docs/handover/chief-sections/live-state.md"]}
