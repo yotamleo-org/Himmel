@@ -166,7 +166,7 @@ test('CLOUD-OK: URLs, slashed words and chief-supplied files are not unrecognise
 });
 
 test('an Asks: header printed as a markdown heading or in bold still opens the list', () => {
-  for (const head of ['## Asks:', '**Asks:**']) {
+  for (const head of ['## Asks:', '**Asks:**', '**Asks**:']) {
     const d = `1. a numbered note\n\n${head}\n\n- one in scripts/a.sh\n- two\n- three\n- four`;
     assert.match(classifyTicket(tk({ description: d }), ctx()).reason, /4 asks/, head);
   }

@@ -105,6 +105,17 @@ describe('a description that goes through get and edit', () => {
     expect(stored).toEqual({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First.' }] }] });
   });
 
+  it('--append-section writes nothing when somebody changed the description in between', async () => {
+    const answer = vi.mocked(request).getMockImplementation()!;
+    vi.mocked(request).mockImplementation((async (...args: [string, string]) => {
+      const got = await answer(...args);
+      stored = { ...BODY, content: [...BODY.content, JIRA_ONLY] };
+      return got;
+    }) as never);
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--append-section', file('More.'))).rejects.toThrow(/changed while this edit ran/);
+    expect(puts).toBe(0);
+  });
+
   it('--append-section fails when Jira did not keep the section', async () => {
     const answer = vi.mocked(request).getMockImplementation()!;
     vi.mocked(request).mockImplementation((async (method: string, ...rest: [string]) => (method === 'PUT' ? {} : answer(method, ...rest))) as never);

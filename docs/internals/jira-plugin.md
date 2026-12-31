@@ -242,7 +242,8 @@ repairs a corrupted body in place.
 lists, code blocks, inline code, bold, italic and links come back the same.
 Markdown bodies have no form for the rest, so a nested list becomes flat, a
 table, panel or mention becomes plain text, a line break inside a paragraph
-becomes a space, and a rule or image is lost. To add to a ticket, use
+becomes a space, a paragraph that is only a section name (`Proof:`) becomes that
+heading, and a rule or image is lost. To add to a ticket, use
 `edit --append-section <file>`, which leaves the existing body alone.
 
 **Ticket shape: a plain block, a Plan, a DoD, a Proof, then Agent detail.** Every

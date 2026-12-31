@@ -41,6 +41,7 @@ describe('a description read as markdown and parsed again is the same ADF', () =
       { type: 'bulletList', content: [item(paragraph(text('two_a', 'code')))] },
     ]],
     ['a numbered list', [{ type: 'orderedList', content: [item(paragraph(text('_a_'))), item(paragraph(text('b', 'code')))] }]],
+    ['a numbered list that starts at 5', [{ type: 'orderedList', attrs: { order: 5 }, content: [item(paragraph(text('a'))), item(paragraph(text('b')))] }]],
     ['a code block that holds a fence', [{ type: 'codeBlock', attrs: { language: 'md' }, content: [text('```\na_b *c*\n```')] }]],
   ])('%s', (_name, content) => {
     const d = doc(...content);

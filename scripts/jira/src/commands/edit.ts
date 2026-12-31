@@ -326,7 +326,7 @@ function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly str
   return out;
 }
 
-async function checkEditContract(key: string, o: EditOptions, appended: unknown): Promise<string[]> {
+async function checkEditContract(key: string, o: EditOptions, appended?: { base: unknown; description: unknown }): Promise<string[]> {
   const sectorId = sectorField();
   let got: { fields?: Record<string, unknown> };
   try {
@@ -343,13 +343,16 @@ async function checkEditContract(key: string, o: EditOptions, appended: unknown)
     type, description: f['description'] ?? null, labels: f['labels'] as string[],
     parent: (f['parent'] as { key?: string } | undefined)?.key, sector: sectorId ? sectorOf(f) : undefined,
   };
+  if (appended !== undefined && JSON.stringify(before.description) !== JSON.stringify(appended.base)) {
+    throw new Error(`Edit ${key}: the description changed while this edit ran; nothing was written. Run it again.`);
+  }
   const sectors = sectorId ? await sectorOptions() : undefined;
   const after: Snapshot = {
     ...before, labels: labelsAfter(before.labels, o), parent: o.parent ?? before.parent,
     sector: o.sector !== undefined && sectors ? resolveSector(o.sector, sectors) : before.sector,
   };
   const was = contractDiagnostics(before, { format: 'adf', body: before.description }, sectors);
-  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: appended ?? before.description }, sectors);
+  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: appended?.description ?? before.description }, sectors);
   if (!holdsRemainderAndResidual(before.labels) && holdsRemainderAndResidual(after.labels)) {
     throw new Error(before.labels.includes('remainder')
       ? `${key} is a remainder of its parent, not a review residual; nothing changed`
@@ -370,7 +373,7 @@ const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.appendSection !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
-async function appendToDescription(key: string, markdown: string): Promise<unknown> {
+async function appendToDescription(key: string, markdown: string): Promise<{ base: unknown; description: unknown }> {
   const added = markdownToAdf(markdown).content;
   if (added.length === 0) throw new Error(`Edit ${key}: the --append-section file is empty; nothing was changed.`);
   const got = await request<{ fields?: { description?: { content?: unknown[] } | null } }>('GET', `/issue/${key}?fields=description`);
@@ -378,7 +381,7 @@ async function appendToDescription(key: string, markdown: string): Promise<unkno
   if (current === undefined) {
     throw new Error(`Edit ${key}: the read of the current ticket carried no description field; refusing to append blind.`);
   }
-  return { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] };
+  return { base: current, description: { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] } };
 }
 
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
@@ -491,7 +494,7 @@ export function registerEdit(program: Command): void {
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
       const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection);
-      if (appended !== undefined) fields['description'] = appended;
+      if (appended !== undefined) fields['description'] = appended.description;
       if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);

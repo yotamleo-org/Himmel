@@ -18,7 +18,7 @@ type AdfBlock =
   | { type: 'heading'; attrs: { level: 1 | 2 | 3 | 4 | 5 | 6 }; content: InlineNode[] }
   | { type: 'codeBlock'; attrs: { language?: string }; content: [{ type: 'text'; text: string }] }
   | { type: 'bulletList'; content: ListItem[] }
-  | { type: 'orderedList'; content: ListItem[] };
+  | { type: 'orderedList'; attrs?: { order: number }; content: ListItem[] };
 
 type ListItem = {
   type: 'listItem';
@@ -188,6 +188,7 @@ export function markdownToAdf(md: string): AdfDoc {
     }
 
     if (/^\s*\d+[.)]\s+/.test(line)) {
+      const order = parseInt(line.trim(), 10);
       const items: ListItem[] = [];
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
         items.push({
@@ -198,7 +199,7 @@ export function markdownToAdf(md: string): AdfDoc {
         });
         i++;
       }
-      blocks.push({ type: 'orderedList', content: items });
+      blocks.push({ type: 'orderedList', ...(order === 1 ? {} : { attrs: { order } }), content: items });
       continue;
     }
 
