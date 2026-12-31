@@ -151,6 +151,7 @@ scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.s
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
 .agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 ROWS
