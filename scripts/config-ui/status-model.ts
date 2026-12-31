@@ -12,7 +12,7 @@ import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
@@ -137,6 +137,15 @@ const ROW_CI: Partial<Record<NonNullable<Pr["pullStep"]>, Pr["ci"]>> = {
 };
 const CHECKS_CI: Record<string, Pr["ci"]> = { failed: "red", running: "running", passed: "green", none: "none" };
 
+const TICKET_HOLD_WORDS: Record<string, string> = {
+  operator: "Waiting for operator decision",
+  "file-collision": "Waiting on a file held by another change",
+  "chain-order": "Waiting on chain order",
+  gate: "Held at a gate",
+  date: "Held until a review date",
+  unspecified: "Ticket hold",
+};
+
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>, plain?: (s: string) => string): Pr[] {
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
@@ -146,11 +155,10 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
   const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = parkedMap(f.db?.parked);
-  const ticketHoldReason = new Map<string, { operator: boolean; reason: string }>();
+  const ticketHoldKind = new Map<string, { operator: boolean; kind: string }>();
   for (const h of f.db?.holds ?? []) {
-    if (!h.reason) continue;
-    const prev = ticketHoldReason.get(h.ticket);
-    if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldReason.set(h.ticket, { operator: h.kind === "operator", reason: h.reason });
+    const prev = ticketHoldKind.get(h.ticket);
+    if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldKind.set(h.ticket, { operator: h.kind === "operator", kind: h.kind });
   }
   const cleanText = plain ?? ((s: string) => s);
   const pullRows = pullRowsOf(f.db?.rows ?? []);
@@ -182,18 +190,31 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : prDraft;
-    const isHeldPr = step === "checks/parked" || (derived && !("merged" in derived) && (derived.step === "On hold" || derived.step === "Waiting for you"));
-    const tHold = isHeldPr ? ticketHoldReason.get(ticket ?? p.ticket ?? "") : undefined;
-    const holdReasonFallback = isHeldPr ? (tHold?.reason ? cleanText(tHold.reason) : held ? "Held in the merge queue" : undefined) : undefined;
-    const note = derived && !("merged" in derived) ? derived.note ?? holdReasonFallback ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : holdReasonFallback;
+    const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
+    const prHold = (): PrHold | undefined => {
+      if (derived && "merged" in derived) return undefined;
+      if (pRow && (pRow.step === "On hold" || pRow.step === "Waiting for you" || pRow.hold_reason)) {
+        const who = pRow.waits_for === "you" || pRow.step === "Waiting for you" ? "you" : "the chief";
+        const reason = pRow.hold_reason ? cleanText(pRow.hold_reason) : (who === "you" ? "Waiting for your approval" : "No hold reason recorded");
+        return { reason, who, ...(pRow.since ? { since: pRow.since } : {}) };
+      }
+      if (live?.awaitingApproval) return { reason: "Waiting for your approval", who: "you", ...(derived?.since ? { since: derived.since } : {}) };
+      if (held) return { reason: "Held in the merge queue", who: "the chief", ...(hold.since ? { since: hold.since } : {}) };
+      const tHold = ticketHoldKind.get(ticket ?? p.ticket ?? "");
+      if (tHold) return { reason: TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold", who: tHold.operator ? "you" : "the chief" };
+      return undefined;
+    };
+    const explicitHold = prHold();
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
+    const holdInNote = Boolean(explicitHold && (step === "checks/parked" || pullStep === "On hold" || pullStep === "Waiting for you") && note === explicitHold.reason);
     const rowCi = !ghFresh && derived?.fromRow && !("merged" in derived) ? (ROW_CI[derived.step] ?? CHECKS_CI[pRow?.checks ?? ""]) : undefined;
     const resolvedCi: Pr["ci"] = rowCi ?? word;
     return {
       repo: p.repo, number: p.number, draft, step, ci: resolvedCi,
       ...(note ? { note } : {}),
+      ...(explicitHold && !holdInNote ? { hold: explicitHold } : {}),
       ...(since ? { since } : {}),
       ...(who ? { who } : {}),
       ...(pullStep ? { pullStep } : {}),

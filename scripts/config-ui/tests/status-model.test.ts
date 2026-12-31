@@ -598,30 +598,45 @@ test("unfinished work and review extras are counted apart on open tickets", () =
   expect([m.counts.open, m.counts.remainder, m.counts.residual]).toEqual([6, 2, 3]);
 });
 
-test("held pull requests carry explicit hold reasons from pull rows, ticket holds, or queue holds", () => {
+test("held pull requests carry explicit hold details across running/failing/queued states without reading unscanned ticket hold text", () => {
   const HEAD = "a".repeat(40);
   const github = new Map([
     [11, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD }],
-    [12, { ci: "green" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
-    [13, { ci: "green" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+    [12, { ci: "running" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    [13, { ci: "red" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+    [14, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
+    [15, { ci: "green" as const, conflict: false, branch: "feat/proj-5", title: "feat: [PROJ-5] e", bot: false, draft: false, head: HEAD }],
   ]);
-  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }], {
     github,
     plain: (s) => s.replace("/secret/path", "(file)"),
     db: db({
-      prs: [dbPr(11, "PROJ-1", { head: HEAD }), dbPr(12, "PROJ-2", { head: HEAD }), dbPr(13, "PROJ-3", { head: HEAD })],
+      prs: [
+        dbPr(11, "PROJ-1", { head: HEAD }),
+        dbPr(12, "PROJ-2", { head: HEAD }),
+        dbPr(13, "PROJ-3", { head: HEAD }),
+        dbPr(14, "PROJ-4", { head: HEAD }),
+        dbPr(15, "PROJ-5", { head: HEAD }),
+      ],
       rows: [
         pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
-        pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "" }),
+        pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "Hold in /secret/path" }),
+        pullRow(14, HEAD, "On hold", { ticket: "PROJ-4", waits_for: "chief", hold_reason: "", queued: "yes" }),
       ],
-      holds: [{ ticket: "PROJ-2", kind: "operator", reviewBy: null, reason: "Confirm format in /secret/path" }],
+      holds: [
+        { ticket: "PROJ-4", kind: "operator", reviewBy: null },
+        { ticket: "PROJ-5", kind: "file-collision", reviewBy: null },
+      ],
       parked: [{ repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" }],
     }),
   })).model;
-  const byNum = Object.fromEntries((m.openPullRequests ?? []).map((p) => [p.number, p.note]));
-  expect(byNum).toEqual({
-    11: "Wait for schema migration",
-    12: "Confirm format in (file)",
-    13: "Held in the merge queue",
-  });
+  const byNum = new Map((m.openPullRequests ?? []).map((p) => [p.number, p]));
+  expect(byNum.get(11)!.note).toBe("Wait for schema migration");
+  expect(byNum.get(11)!.hold).toBeUndefined();
+  expect(byNum.get(12)!.step).toBe("checks/running");
+  expect(byNum.get(12)!.hold).toMatchObject({ reason: "Hold in (file)", who: "the chief" });
+  expect(byNum.get(13)!.step).toBe("checks/failing");
+  expect(byNum.get(13)!.hold).toMatchObject({ reason: "Held in the merge queue", who: "the chief" });
+  expect(byNum.get(14)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
+  expect(byNum.get(15)!.hold).toMatchObject({ reason: "Waiting on a file held by another change", who: "the chief" });
 });

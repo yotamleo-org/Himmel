@@ -420,7 +420,7 @@ const WORK = {
   lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "nobody", who: "", since: ago(9) })],
   total: 4, offRows: [] as number[], lost: 0, unstarted: [], running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
 };
-const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
+const withWork = (work: object, asks: object[] = []) => ({ ...model, tickets: [], closed: [], version: null, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
 
 test("a silent improvement is in the answer about what is stuck, and is counted once", () => {
   const quiet = { ...WORK.faster[0], id: "quiet", why: "silent" };
@@ -491,6 +491,11 @@ test("a list that is missing, not read or old never reads as good news", () => {
       expect([name, id, part(id).textContent]).toEqual([name, id, expect.stringContaining(text)]);
       if (id === "you") expect([name, part(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
     }
+    if (name.startsWith("A")) {
+      expect(part("viz").textContent).toContain("Open work not read");
+      expect(part("viz").textContent).not.toContain("100% done");
+      expect(el.marked("block", "now-list")[0].tags("h2")[0].textContent).toBe("Work in order –");
+    }
     if (old) expect([name, part(old).textContent]).toEqual([name, expect.stringContaining("It is old, so this may not be true any more.")]);
     expect([name, el.marked("block", "merged")[0].textContent]).toEqual([name, expect.stringContaining("Merged today –Not known")]);
   }
@@ -534,7 +539,7 @@ test("the redesigned Now view opens with the top drawing, Needs you, named holds
   expect(el.find((e) => !!e.dataset.now).map((e) => e.dataset.now)).toEqual(["viz", "you", "holds"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
   expect(list().tags("li").filter((li) => li.dataset.section === "front").map((li) => li.tags("b")[0].textContent)).toEqual(["Import events", "Draw the month"]);
-  expect(part("you").textContent).toBe("Needs you 11 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
+  expect(part("you").textContent).toBe("Needs you 21 thing waits for you now. First: Swap the account.1 more can wait.Open your list (2)");
   expect(part("you").dataset.waits).toBe("1");
   part("you").tags("button")[0].onclick!();
   expect(went).toEqual([{ view: "needs" }]);
@@ -1237,22 +1242,34 @@ test("Parked lines move into the Parked / Let go filter instead of duplicating a
   expect(filtered.list().tags("li").filter((li) => li.dataset.work).map((li) => li.tags("b")[0].textContent)).toEqual(eight);
 });
 
-test("Now deduplicates order, work, cap, faster, and audit pieces into one database-ordered list", () => {
+test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piece audit, and version tickets into one list", () => {
   const capRow = piece("cap-1", { text: "Shared speed work", state: "running", place: 1 });
   const frontWork = piece("w-front", { text: "Import events from phone", state: "waiting", waits: "file reader", place: 2, key: "PROJ-2", prs: [12] });
   const auditRow = piece("row-p2", { text: "Row P2", state: "running", who: "builder-2", place: 4 });
+  const multiRow = piece("row-multi", { text: "Bundle export fixes", state: "running", who: "builder-4", place: 6 });
+  const sharedSliceWork = piece("slice-1", { text: "First slice of PROJ-20", state: "running", who: "builder-5", key: "PROJ-20", place: 2 });
   const m = {
     ...withWork({
-      running: [capRow, auditRow],
+      running: [capRow, auditRow, multiRow, sharedSliceWork],
       waiting: [frontWork],
       unstarted: [piece("u-1", { text: "Queued item", state: "open", who: "builder-3", place: 5 })],
       dropped: [piece("d-1", { text: "Unowned item", state: "open", who: "", why: "nobody", place: 3 })],
-      faster: [capRow, piece("f-dup", { text: "Import events from phone", state: "waiting", place: 1 })],
+      faster: [
+        capRow,
+        piece("ord-1", { text: "Import events from phone", state: "running", who: "seed", place: 1 }),
+        piece("ord-2", { text: "Already shipped goal", state: "running", who: "seed", place: 2 }),
+        piece("ord-3", { text: "Ship cleanly", state: "running", who: "seed", place: 3 }),
+        piece("ord-4", { text: "Pick phone theme", state: "running", who: "seed", place: 4 }),
+        piece("ord-5", { text: "Translate menu", state: "running", who: "seed", place: 5 }),
+        piece("ord-6", { text: "Next slice", state: "running", who: "seed", place: 6 }),
+      ],
       audit: {
         missing: 0,
         pieces: [
           { id: "a#PROJ-32", audit: "a", key: "PROJ-32", ticket: "PROJ-32", version: "v0.9.1", text: "Repeat weekly events", worth: 4, state: "working", who: "builder-2", waits: "", next: "", note: "", rowId: "row-p2" },
-          { id: "a#PROJ-33", audit: "a", key: "PROJ-33", ticket: "PROJ-33", version: "v0.9.1", text: "Standalone audit gap", worth: 5, state: "nobody", who: "", waits: "", next: "", note: "" },
+          { id: "a#L1", audit: "a", key: "L1", ticket: null, version: "v0.9.1", text: "First export piece", worth: 3, state: "working", who: "builder-4", waits: "", next: "", note: "", rowId: "row-multi" },
+          { id: "a#L2", audit: "a", key: "L2", ticket: null, version: "v0.9.1", text: "Second export piece", worth: 3, state: "working", who: "builder-4", waits: "", next: "", note: "", rowId: "row-multi" },
+          { id: "a#non-ticket-gap", audit: "a", key: "non-ticket-gap", ticket: null, version: "v0.9.1", text: "Standalone audit gap", worth: 5, state: "nobody", who: "", waits: "", next: "", note: "" },
           { id: "a#PROJ-34", audit: "a", key: "PROJ-34", ticket: "PROJ-34", version: "v0.9.1", text: "Already merged piece", worth: 2, state: "main", who: "", waits: "", next: "", note: "PR #99" },
           { id: "a#PROJ-35", audit: "a", key: "PROJ-35", ticket: "PROJ-35", version: "v0.9.1", text: "Dropped old idea", worth: 1, state: "letgo", who: "", waits: "", next: "", note: "obsolete" },
         ],
@@ -1263,6 +1280,12 @@ test("Now deduplicates order, work, cap, faster, and audit pieces into one datab
       rows: [
         { title: "Import events from phone", place: "front", state: "waits", wait: "file reader", keys: ["PROJ-2"] },
         { title: "Already shipped goal", place: "front", state: "merged", keys: ["PROJ-1"] },
+        { title: "Ship PROJ-50 cleanly", place: "front", state: "not known", note: "NEXT: High, queued.", keys: [] },
+        { title: "Pick phone theme", place: "front", state: "not known", note: "WAITS FOR YOU: Medium, choose layout.", keys: [] },
+        { title: "First slice of PROJ-20", place: "front", state: "not known", keys: ["PROJ-20"] },
+        { title: "Second slice of PROJ-20", place: "front", state: "not known", note: "NEXT: Low, after slice one.", keys: ["PROJ-20"] },
+        { title: "Merged by note", place: "front", state: "not known", note: "MERGED: landed yesterday.", keys: [] },
+        { title: "Dropped by note", place: "front", state: "not known", note: "LET GO: superseded.", keys: [] },
         { title: "Translate menu", place: "behind", state: "not known", keys: [] },
         { title: "Old parked line", place: "parked", state: "not known", keys: [] },
       ],
@@ -1274,44 +1297,65 @@ test("Now deduplicates order, work, cap, faster, and audit pieces into one datab
   const parked = items.filter((x) => x.bucket === "parked");
   expect(active.map((x) => [x.section, x.title, x.bucket])).toEqual([
     ["front", "Import events from phone", "waits"],
+    ["front", "Ship PROJ-50 cleanly", "nobody"],
+    ["front", "Pick phone theme", "waits"],
+    ["front", "First slice of PROJ-20", "runs"],
+    ["front", "Second slice of PROJ-20", "nobody"],
     ["behind", "Translate menu", "nobody"],
     ["work", "Shared speed work", "runs"],
     ["work", "Unowned item", "nobody"],
     ["work", "Repeat weekly events", "runs"],
     ["work", "Queued item", "waits"],
+    ["work", "Bundle export fixes", "runs"],
+    ["work", "Next slice", "runs"],
     ["audit", "Standalone audit gap", "nobody"],
   ]);
+  expect(new Set(items.map((x) => x.id)).size).toBe(items.length);
+  expect(active.find((x) => x.title === "Second slice of PROJ-20")!.who).toBe("");
+  expect(active.find((x) => x.title === "Ship PROJ-50 cleanly")!.place).toBe(0);
   expect(parked.map((x) => [x.title, x.stateLabel])).toEqual([
+    ["Dropped by note", "let go"],
     ["Old parked line", "parked"],
     ["Dropped old idea", "let go"],
   ]);
-  expect(active.find((x) => x.title === "Translate menu")!.moved).toBe(true);
+  expect(filterNowItems(items, { nq: "non-ticket-gap" }).shown.map((x) => x.title)).toEqual(["Standalone audit gap"]);
+  expect(filterNowItems(items, { nq: "L2" }).shown.map((x) => x.title)).toEqual(["Bundle export fixes"]);
 });
 
-test("Now names every pull request on hold with its PR number and explicit hold reason", () => {
-  const heldPr1 = { repo: "example/repo", number: 12, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", pullStep: "On hold", who: "the chief", since: ago(5), note: "Waiting for schema migration", scope: "here" };
-  const heldPr2 = { repo: "example/repo", number: 13, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", pullStep: "Waiting for you", who: "you", since: ago(2), note: "Needs your approval on export format", scope: "here" };
+test("Now names every pull request on hold across repos, running CI, otherLive, and unread sources", () => {
+  const heldPr1 = { repo: "example/repo", number: 12, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-2", pullStep: "Checks running", hold: { reason: "Waiting for schema migration", who: "the chief", since: ago(5) }, scope: "here" };
+  const heldPr2 = { repo: "example/other", number: 12, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", pullStep: "Waiting for you", who: "you", since: ago(2), note: "Needs your approval on export format", scope: "elsewhere" };
   const normalPr = { repo: "example/repo", number: 14, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-4", pullStep: "Checks running", scope: "here" };
   const m = {
-    ...withWork({ running: [piece("r1", { key: "PROJ-2", prs: [12] })], waiting: [], dropped: [], faster: [] }),
-    openPullRequests: [heldPr1, heldPr2, normalPr],
+    ...withWork({ running: [piece("r1", { key: "PROJ-2", prs: [12] })], waiting: [], dropped: [], faster: [], offRows: [12, 14] }),
+    openPullRequests: null,
+    tickets: [{ ...fixture.model.tickets[0], key: "PROJ-2", prs: [heldPr1] }],
+    otherLive: [{ key: "PROJ-3", title: "Other repo work", version: "v0.9.2", step: "checks/parked", prs: [heldPr2], sessions: [], changed: ago(2) }],
+    loosePrs: [normalPr],
   };
-  expect(heldPullRequests(m).map((h) => [h.number, h.ticket, h.reason])).toEqual([
-    [12, "PROJ-2", "Waiting for schema migration"],
-    [13, "PROJ-3", "Needs your approval on export format"],
+  expect(heldPullRequests(m).map((h) => [h.repo, h.number, h.reason])).toEqual([
+    ["example/repo", 12, "Waiting for schema migration"],
+    ["example/other", 12, "Needs your approval on export format"],
   ]);
   const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
   const holdsCard = el.marked("now", "holds")[0];
   expect(holdsCard.tags("h2")[0].textContent).toBe("Pull requests on hold 2");
-  expect(holdsCard.tags("li").map((li) => li.dataset.pr)).toEqual(["12", "13"]);
   expect(holdsCard.textContent).toContain("PR #12");
   expect(holdsCard.textContent).toContain("Waiting for schema migration");
-  expect(holdsCard.textContent).toContain("PR #13");
+  expect(holdsCard.textContent).toContain("example/other#12");
   expect(holdsCard.textContent).toContain("Needs your approval on export format");
   expect(el.marked("block", "now-list")[0].textContent).toContain("PR #12 on hold: Waiting for schema migration");
+  expect(el.marked("block", "offrows")[0].textContent).toContain("#14");
+  expect(el.marked("block", "offrows")[0].textContent).not.toContain("#12");
+
+  const unreadDb = { ...withWork({}), openPullRequests: [], sources: { ...model.sources, db: { state: "error", stale: false } } };
+  const unreadHolds = (nowView(unreadDb, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
+  expect(unreadHolds.tags("h2")[0].textContent).toBe("Pull requests on hold –");
+  expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
 });
 
-test("every count in the top drawing and filter bar opens the exact number of matching rows", () => {
+test("every count in the top drawing and filter bar opens the exact number of matching rows and keeps Now place separate from Live", () => {
+  const closedDone = Array.from({ length: 6 }, (_, i) => ({ ...fixture.model.tickets[0], key: `PROJ-${80 + i}`, title: `Done item ${i + 1}`, step: "done/merged", merged: [200 + i] }));
   const m = {
     ...withWork({
       running: [piece("r1", { place: 1 }), piece("r2", { place: 2 })],
@@ -1320,16 +1364,17 @@ test("every count in the top drawing and filter bar opens the exact number of ma
       dropped: [piece("d1", { state: "open", who: "", why: "nobody", place: 1 }), piece("d2", { state: "open", who: "", why: "nobody", place: 5 }), piece("d3", { state: "open", who: "", why: "nobody", place: 5 })],
       faster: [],
     }),
-    counts: { ...model.counts, done: 4, open: 7, total: 11 },
-    top: { heading: "Goal", front: [], moved: [], parked: ["Later A", "Later B"], changed: null },
+    closed: closedDone,
+    counts: { ...model.counts, done: 6, open: 7, total: 13 },
+    top: { heading: "Goal", front: [{ title: "Front goal" }], moved: [], parked: ["Later A", "Later B"], changed: null },
   };
   const items = nowItems(m), summary = nowSummary(m, items);
-  expect(summary).toEqual({ done: 4, runs: 2, waits: 2, nobody: 3, parked: 2, open: 7, total: 11 });
+  expect(summary).toMatchObject({ done: 6, runs: 2, waits: 2, nobody: 4, parked: 2, open: 8, total: 14 });
 
   const clicks: Patch[] = [];
   const root = nowView(m, { all: "" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
   const viz = root.marked("now", "viz")[0];
-  for (const [bucket, expected] of [["runs", 2], ["waits", 2], ["nobody", 3]] as const) {
+  for (const [bucket, expected] of [["done", 6], ["runs", 2], ["waits", 2], ["nobody", 4]] as const) {
     const tile = viz.marked("bucket", bucket)[0];
     expect(tile.tags("b")[0].textContent).toBe(String(expected));
     clicks.length = 0;
@@ -1344,12 +1389,15 @@ test("every count in the top drawing and filter bar opens the exact number of ma
     expect(afterSeg.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
   }
 
-  clicks.length = 0;
-  viz.marked("bucket", "done")[0].onclick!();
-  expect(clicks[0]).toMatchObject({ view: "breakdown", step: "done/merged", t: "" });
+  for (const [vizLink, expected] of [["open", 8], ["parked", 2], ["done", 6]] as const) {
+    clicks.length = 0;
+    viz.marked("vizLink", vizLink)[0].onclick!();
+    const afterLink = nowView(m, clicks[0], () => {}, NOW) as unknown as El;
+    expect(afterLink.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
+  }
 
   const filterBar = root.marked("block", "now-list")[0];
-  for (const [nf, expected] of [["all", 7], ["runs", 2], ["waits", 2], ["nobody", 3], ["parked", 2]] as const) {
+  for (const [nf, expected] of [["all", 8], ["runs", 2], ["waits", 2], ["nobody", 4], ["parked", 2], ["done", 6]] as const) {
     const chip = filterBar.marked("nf", nf)[0];
     expect(chip.textContent).toContain(`· ${expected}`);
     clicks.length = 0;
@@ -1358,8 +1406,23 @@ test("every count in the top drawing and filter bar opens the exact number of ma
     expect(afterChip.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
   }
 
-  expect(filterNowItems(items, { place: "5" }).counts).toEqual({ all: 3, runs: 0, waits: 1, nobody: 2, parked: 0 });
-  expect(filterNowItems(items, { place: "5", nf: "nobody" }).shown).toHaveLength(2);
+  clicks.length = 0;
+  filterBar.marked("placeChip", "front")[0].onclick!();
+  expect(clicks[0]).toEqual({ np: "front", all: "now-list" });
+  expect("place" in clicks[0]).toBe(false);
+
+  const released = {
+    ...m,
+    version: { name: "v1.9.0", released: true },
+    versions: [{ name: "v1.9.0", released: true, total: 1, done: 1 }, { name: "v1.9.1", released: false, total: 9, done: 1 }],
+    tickets: [],
+    closed: [closedDone[0]],
+    counts: { ...model.counts, done: 1, open: 0, total: 1 },
+  };
+  expect(nowSummary(released)).toMatchObject({ done: 1, runs: 0, waits: 0, nobody: 0, open: 0, total: 1 });
+
+  const withNoneOnly = nowView(withWork({ running: [piece("r1", { place: 1 })], waiting: [], dropped: [], faster: [] }), { np: "none" }, () => {}, NOW) as unknown as El;
+  expect(withNoneOnly.marked("block", "now-list")[0].marked("placeChip", "none")).toHaveLength(1);
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {

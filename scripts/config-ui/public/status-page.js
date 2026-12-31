@@ -15,7 +15,7 @@ import { workflow } from "./status-workflow.js";
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nf", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -76,7 +76,7 @@ function recall(host, was, moved) {
  *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
  */
 export function statusPage(page) {
-  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", nq: "" };
+  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };

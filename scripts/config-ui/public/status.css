@@ -236,7 +236,7 @@
 .w21-now-viz-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
 .w21-now-viz-title h2{margin:0;font-size:15px;font-weight:600;color:var(--muted)}
 .w21-now-pct{font-size:20px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
-.w21-now-viz-tot{font-size:13px;color:var(--muted)}
+.w21-now-viz-tot{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 4px;font-size:13px;color:var(--muted)}
 .w21-now-bar{display:flex;gap:3px;height:14px;border-radius:7px;overflow:hidden;background:var(--surface-2)}
 .w21-now-bar-empty{flex:1;background:var(--surface-2)}
 .w21-now-seg{min-width:8px;height:100%;border-radius:3px;background:var(--b,var(--muted))}
@@ -282,7 +282,7 @@
 .w21-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px}
 .w21-tag{display:inline-block;padding:2px 8px;border:1px solid var(--line-2);border-radius:999px;font-size:12px;font-weight:500;line-height:1.4;color:var(--muted);background:var(--surface-2);max-width:100%;overflow-wrap:anywhere}
 .w21-tag.w21-state-runs,.w21-tag[data-state="being built"]{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
-.w21-tag[data-state="merging"],.w21-tag[data-state="in review"],.w21-tag[data-state="part on main"]{color:var(--ship);background:var(--ship-soft);border-color:color-mix(in srgb,var(--ship) 40%,transparent)}
+.w21-tag.w21-state-done,.w21-tag[data-state="merging"],.w21-tag[data-state="in review"],.w21-tag[data-state="part on main"]{color:var(--ship);background:var(--ship-soft);border-color:color-mix(in srgb,var(--ship) 40%,transparent)}
 .w21-tag.w21-state-waits,.w21-tag[data-state="waits for you"]{color:var(--beta);background:var(--beta-soft);border-color:color-mix(in srgb,var(--beta) 45%,transparent)}
 .w21-tag.w21-state-nobody,.w21-tag.w21-state-silent{color:var(--crit);background:var(--crit-soft);border-color:color-mix(in srgb,var(--crit) 45%,transparent)}
 .w21-tag.w21-tag-moved{color:var(--muted);background:var(--surface-2)}

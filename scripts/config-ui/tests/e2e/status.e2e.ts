@@ -175,7 +175,8 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await open(page, "dropped");
   const block = (id: string) => page.locator(`[data-block="${id}"]`), filter = page.getByRole("button", { name: "Only dropped work · 6", exact: true });
   await view(page, "now");
-  await expect(block("now-list").locator("h2")).toHaveText("Work in order 7");
+  await expect(block("now-list").locator("h2")).toHaveText("Work in order 14");
+  await expect(block("now-list")).not.toContainText("Colour by calendar");
   await view(page, "breakdown");
   await expect(filter).toHaveAttribute("aria-pressed", "false");
   await expect(stage(page, "todo")).not.toHaveText("1");
@@ -215,7 +216,7 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   await view(page, "breakdown");
   await expect(status(page)).toHaveAttribute("data-view", "breakdown");
   await view(page, "now");
-  await page.getByRole("button", { name: "Open your list" }).click();
+  await page.getByRole("button", { name: /^Open your list/ }).click();
   await expect(status(page)).toHaveAttribute("data-view", "needs");
   await expect(page.locator("article h3")).toHaveText(["1. Swap the account", "2. Try the new command", "3. Read the short text"]);
   await page.getByRole("button", { name: "Copy: calendar --month" }).click();
@@ -1014,6 +1015,12 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
     json.top.front = frontLines;
     json.top.parked = parkedLines;
     json.order = { title: "The order of work", rows: [...frontLines, ...parkedLines.map((title) => ({ title, place: "parked", keys: [] }))] };
+    if (json.work) {
+      json.work.faster = frontLines.map((l, i) => ({
+        id: `ord-${i}`, text: l.title, state: "running", who: "seed", next: "", waits: "", wakes: "",
+        place: i + 1, rank: 0, busy: false, prs: [], ref: `ord-${i}`, named: [], after: [], tags: [], key: null, version: null, since: null,
+      }));
+    }
     await route.fulfill({ response, json });
   });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -1068,7 +1075,7 @@ if (!OWN) test("Now opens with the top drawing, Needs you, named holds, and sing
     expect(sideways, `at ${width} px`).toBe(0);
     await page.screenshot({ path: join(__dirname, `../../test-results/status-now-top-${width}.png`), fullPage: true });
   }
-  await page.locator('[data-now="you"]').getByRole("button", { name: "Open your list" }).click();
+  await page.locator('[data-now="you"]').getByRole("button", { name: /^Open your list/ }).click();
   await expect(status(page).locator("h1")).toHaveText("Needs you");
   expect(problems).toEqual([]);
 });
