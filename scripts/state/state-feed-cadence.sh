@@ -24,8 +24,8 @@ CHECKS="${STATE_FEED_CHECKS:-$SCRIPT_DIR/station-checks.sh}"
 IMPORT_WORK="${STATE_FEED_IMPORT_WORK:-$SCRIPT_DIR/import-work.mjs}"
 IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
-LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/chief-kit/line-pass.sh}"
-RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/chief-kit/red-main.sh}"
+LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/line-pass.sh}"
+RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/red-main.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh

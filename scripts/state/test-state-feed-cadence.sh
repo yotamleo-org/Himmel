@@ -154,6 +154,19 @@ rm "$HOME/.himmel/himmel.conf"
 check "run hands the Jira project to the step that sets the tickets" 'grep -q "^state-cli import github-merges .* ACME$" "$TMP/run5.out"'
 check "run records merged PRs once; a failed record only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-merges $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: merged pull requests were not recorded" "$TMP/run5.out"'
 check "run updates pull rows once; a failed update only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-pulls $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: pull request rows were not updated" "$TMP/run5.out"'
+KL="$TMP/kitless"
+mkdir -p "$KL/scripts/state" "$KL/scripts/handover" "$KL/scripts/luna"
+cp "$CAD" "$KL/scripts/state/state-feed-cadence.sh"
+ln -s "$HERE/../lib" "$KL/scripts/lib"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$KL/scripts/luna/cadence-alert.sh"
+printf '#!/usr/bin/env bash\necho "kl-line-pass" >>"%s/kl.calls"\n' "$TMP" >"$KL/scripts/handover/line-pass.sh"
+printf '#!/usr/bin/env bash\necho "kl-red-main $*" >>"%s/kl.calls"\n' "$TMP" >"$KL/scripts/handover/red-main.sh"
+printf 'if (process.argv[2] === "version-count") console.log("no");\n' >"$KL/scripts/state/himmel-state.mjs"
+chmod +x "$KL/scripts/luna/cadence-alert.sh" "$KL/scripts/handover/line-pass.sh" "$KL/scripts/handover/red-main.sh"
+: >"$TMP/kl.calls"
+check "kitless copy has no chief-kit folder" '[ ! -e "$KL/scripts/handover/chief-kit" ]'
+STATE_FEED_LINE_PASS='' STATE_FEED_RED_MAIN='' bash "$KL/scripts/state/state-feed-cadence.sh" run --repo "$TMP" >"$TMP/kl.out" 2>&1; rc=$?
+check "with chief-kit absent state-feed runs line-pass.sh and red-main.sh from scripts/handover without warning" '[ "$rc" = 0 ] && grep -qx "kl-line-pass" "$TMP/kl.calls" && grep -qx "kl-red-main look" "$TMP/kl.calls" && ! grep -q "No such file" "$TMP/kl.out" && ! grep -q "WARN state-feed: line-pass failed" "$TMP/kl.out" && ! grep -q "WARN state-feed: the look for a red main failed" "$TMP/kl.out"'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 
