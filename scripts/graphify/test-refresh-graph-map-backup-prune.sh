@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# test-refresh-graph-map-backup-prune.sh — refresh-graph-map.sh
-# prunes upstream graphify's dated backup dirs (<out>/YYYY-MM-DD/, written by
-# backup_if_protected before every semantic/curated promote -- see the
-# _prune_graphify_backups doc comment in refresh-graph-map.sh) down to the
-# newest N after a successful promote, instead of letting them accumulate
-# forever (~150MB/corpus/day, plus each dated GRAPH_REPORT.md getting indexed
-# by Obsidian in the luna vault).
-#
-# Exercises the shipped _prune_graphify_backups() function DIRECTLY: the
-# marker-delimited region is sliced VERBATIM out of refresh-graph-map.sh
-# (same technique test-refresh-graph-map-lock.sh's T11 uses for the
-# extraction-lock protocol) and sourced here, so this suite drives the real
-# function body rather than a reimplementation, without paying for a full
-# stubbed-graphify refresh run.
-#
-# Run: bash scripts/graphify/test-refresh-graph-map-backup-prune.sh
+# test-refresh-graph-map-backup-prune.sh — refresh-graph-map.sh keeps only the newest dated backup dirs.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -u
 export HIMMEL_BILLED_OK=1
