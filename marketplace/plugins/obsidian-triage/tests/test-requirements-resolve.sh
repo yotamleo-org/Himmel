@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # The hashed requirements files must resolve: every pin satisfies the dependency
-# ranges its siblings declare. A bump of one package (a Dependabot PR) can leave a
-# lock that `pip install --require-hashes` refuses; no CI job installs these files,
-# so this suite resolves them (metadata only, nothing is installed).
-# The scrapling lock pins `scrapling`, not `scrapling[fetchers]`, so a second input
-# line activates the extra whose floors (curl-cffi, patchright, ...) the lock must meet.
-# Needs uv and the package index; SKIP (exit 0) when either is unreachable, FAIL
-# instead when HIMMEL_REQUIRE_UV=1 (the CI shards set it). One index miss is retried.
+# ranges its siblings declare.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tools="$here/../tools"
