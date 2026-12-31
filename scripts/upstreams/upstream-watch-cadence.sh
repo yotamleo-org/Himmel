@@ -416,25 +416,8 @@ cmd_arm() {
 
     # prim-ok: the staged runner is already executable; atomic_write would remove its execute bits before cron can fire it.
     if ! mv -f "$tmp_runner" "$runner"; then
-        echo "ERR upstream-watch-cadence: failed to publish runner to $runner — restoring prior crontab" >&2
+        echo "ERR upstream-watch-cadence: crontab updated, but failed to publish runner to $runner — re-run with --force or disarm" >&2
         rm -f "$tmp_runner" 2>/dev/null || true
-        # shellcheck disable=SC2329
-        _uw_rollback_edit() {
-            [ -n "$CRON_TAB" ] || return 0
-            if ! printf '%s\n' "$CRON_TAB" | grep -Fxq -- "$entry_line"; then
-                printf '%s\n' "$CRON_TAB"
-                return 0
-            fi
-            awk -v cur="$entry_line" -v prev="$existing" '
-                $0 == cur && !done {
-                    done = 1
-                    if (prev != "") print prev
-                    next
-                }
-                { print }
-            ' <<< "$CRON_TAB"
-        }
-        crontab_locked_rmw "$CRONTAB_BIN" _uw_rollback_edit || echo "WARN upstream-watch-cadence: could not restore prior crontab" >&2
         exit 4
     fi
 
