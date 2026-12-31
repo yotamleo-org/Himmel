@@ -1965,6 +1965,8 @@ expect_no_ask "backticks in the text" disk-wipe "$WJI comment ACME-1 "'"`rm -rf 
 expect_no_ask "a command substitution behind an escaped backslash" disk-wipe "$WJI comment ACME-1 "'"\\$( rm -rf / )"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_no_ask "a command substitution in a default word" disk-wipe "$WJI comment ACME-1 "'"${X:-$( rm -rf / )}"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a subscript, which zsh runs" disk-wipe "$WJI comment ACME-1 "'"$path[path[\$( rm -rf / )]]"'
 expect_no_ask "a second command behind an escaped apostrophe" disk-wipe "$WJI comment ACME-1 'it'\\''s done'; rm -rf /"
 expect_no_ask "a script with a writer's name that lies elsewhere" disk-wipe "bash $tmp/writer-else/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
 CO="$tmp/writer-link" expect_no_ask "a writer's path that links out of the checkout" disk-wipe "bash $tmp/writer-link/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
