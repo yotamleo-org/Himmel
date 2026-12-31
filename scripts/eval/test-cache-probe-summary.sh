@@ -4,7 +4,9 @@ set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROBE="$HERE/cache-probe.sh"
-TMP="$(mktemp -d)" || { echo "test-cache-probe-summary: mktemp -d failed" >&2; exit 1; }
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || { echo "test-cache-probe-summary: cannot load prim.sh" >&2; exit 1; }
+TMP="$(tmpdir)" || { echo "test-cache-probe-summary: tmpdir failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0; FAIL=0
