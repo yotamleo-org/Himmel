@@ -85,18 +85,19 @@ function eventsOf(c, next) {
 const rowsOf = (q) => q("SELECT id, state, body, event_id FROM rows WHERE type='alert' ORDER BY event_id").map((r) => ({ ...r, body: JSON.parse(r.body) }));
 const readRows = (db) => rowsOf((sql) => db.prepare(sql).all());
 
-function write(R, db, changesOf) {
+function write(R, db, changesOf, after = () => {}) {
   D.transact(db, (tx) => {
     if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2');
     const changes = changesOf(rowsOf((sql) => tx.all(sql)));
     if (changes.length) L.appendScannedRows(R, tx, changes, eventsOf, L.leakCheck);
+    after(rowsOf((sql) => tx.all(sql)));
   }, { rows: true });
 }
 
 /** All in one write; when the secret scan stops that, one by one, and what it stops alone is written without its text, then without its path too. */
-function writeEach(R, db, items, changesOf, plain) {
-  const attempt = (some, onSecret) => { try { write(R, db, (rows) => changesOf(rows, some)); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
-  attempt(items, () => items.forEach((s) => attempt([s], () => attempt([plain(s)], () => write(R, db, (rows) => changesOf(rows, [pathless(plain(s))]))))));
+function writeEach(R, db, items, changesOf, plain, after) {
+  const attempt = (some, onSecret) => { try { write(R, db, (rows) => changesOf(rows, some), after); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
+  attempt(items, () => items.forEach((s) => attempt([s], () => attempt([plain(s)], () => write(R, db, (rows) => changesOf(rows, [pathless(plain(s))]), after)))));
 }
 
 const LINE = /^(\d{4}-\d\d-\d\dT[\d:]+Z) (\S+) (.*?)(?: (\/\S+))?$/;
@@ -127,19 +128,17 @@ function importHistory(R, db, { log, sent }, at) {
   }, plain);
 }
 
+/** Returns what is to be told now, one line each: who, the row and the words. It is read in the write that claims it, before another call can change the row. */
 function sight(R, db, sightings, at, call, each = false) {
-  const once = [...new Map(sightings.map((s) => [keyOf(s), s])).values()];
+  const lines = new Map(), once = [...new Map(sightings.map((s) => [keyOf(s), s])).values()];
   writeEach(R, db, once, (rows, some) => {
     const have = new Map(rows.map((r) => [keyOf(r.body), r]));
     return some.map((s) => seen(have.get(keyOf(s)), s, at, rows, call, each));
-  }, withheld);
+  }, withheld, (rows) => rows.filter((r) => r.state === 'open' && r.body.call === call && r.body.claim).forEach((r) => lines.set(r.id, [r.body.who, r.id, messageOf(r.body)].join('\t'))));
+  return [...lines.values()];
 }
 
 const messageOf = ({ worker, text, why, todo, log }) => [`${worker}: ${text.replace(/\.$/, '')}.`, why && `Cause: ${why.replace(/\.$/, '')}.`, todo && `Do: ${todo.replace(/\.$/, '')}.`, log && `Log: ${log}`].filter(Boolean).join(' ');
-
-/** What is to be told now about one worker: who, the row and the words, one line each. */
-const tellLines = (db, worker, call) => readRows(db).filter((r) => r.state === 'open' && r.body.worker === worker && r.body.call === call && r.body.claim)
-  .map((r) => [r.body.who, r.id, messageOf(r.body)].join('\t'));
 
 const USAGE = 'alert fail <worker> <reason> <log> <cause> <do> [each] | off <worker> <text> <log> | findings <worker> <doctor output> | told <id> | untold <id> | clear <worker> | close <id> <why>';
 
@@ -149,17 +148,17 @@ export function alert(R, db, [op, ...a], history = {}, at = D.now()) {
   if (op === 'fail' && (a.length === 5 || (a.length === 6 && a[5] === 'each'))) {
     const [worker, reason, log, why, todo, each] = a;
     importHistory(R, db, history, at);
-    sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at, call, !!each);
+    const lines = sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at, call, !!each);
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === worker && r.body.off).map((r) => ended(r, at)));
-    return tellLines(db, worker, call);
+    return lines;
   }
   if ((op === 'findings' && a.length === 2) || (op === 'off' && a.length === 3)) {
     const worker = a[0], log = a.at(-1), parts = op === 'off' ? [{ cause: causeOf(a[1]), text: a[1], level: 'OFF' }] : findingsOf(fs.readFileSync(log, 'utf8'));
     const found = parts.map((p) => sighting(worker, p, { log }));
     importHistory(R, db, history, at);
-    sight(R, db, found, at, call);
+    const lines = sight(R, db, found, at, call);
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === worker && r.body.last !== at).map((r) => ended(r, at)));
-    return tellLines(db, worker, call);
+    return lines;
   }
   if (op === 'clear' && a.length === 1) {
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === a[0]).map((r) => ended(r, at)));

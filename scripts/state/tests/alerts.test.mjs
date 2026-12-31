@@ -220,6 +220,21 @@ test('AL25 what is told every time is told without a secret too, and is due agai
   assert.deepEqual([day(s, '2026-01-01'), day(s, '2026-01-01'), s.telegram().length], [0, 0, 1]);
 });
 
+test('AL26 a call hears its own words, also when another call changes the row right after it', () => {
+  const s = sandbox(), at = '2026-01-01T10:00:00.000Z', audit = (n) => ['fail', 'security-audit', `${n} new-high-critical-a5a14470d447e053`, '/x.md', 'new findings', 'review', 'each'];
+  let other;
+  s.direct(at, 'clear', 'nothing');
+  const R = D.resolveRoot(), db = D.openWriter(R.dbPath), exec = db.exec.bind(db);
+  let writes = 0;
+  db.exec = (sql) => { if (sql.startsWith('BEGIN') && ++writes === 2) other = s.direct(at, ...audit(2)); return exec(sql); };
+  try {
+    const [mine] = alert(R, db, audit(1), {}, at);
+    assert.match(mine, /: 1 new-high/);
+    assert.match(other[0], /: 2 new-high/);
+  } finally { db.close(); }
+  assert.deepEqual(s.rows().map((r) => r.body.count), [2]);
+});
+
 test('AL23 a private repository in a folder with another name gives its words to nobody', () => {
   const s = sandbox(), git = (...a) => assert.equal(spawnSync('git', a, { env: { ...s.env, GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.invalid', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.invalid' } }).status, 0);
   const main = s.at('my-salus'), tree = s.at('wt-1');
