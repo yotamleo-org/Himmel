@@ -3925,7 +3925,7 @@ FAKE
     check "scan once: another scan program scans whole" whole
     echo '# another rule' >>"$WT/.gitleaks.toml"; commit rules
     listed
-    check "scan once: rules that are not on main yet are only content" only ./.gitleaks.toml
+    check "scan once: unpublished scan rules stay off the second service" said "unpublished change to guard or trust files"
     publish HEAD
     printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >"$CASE/public.main"
     grep -v "$(printf '\tHEAD')\$" "$CASE/public" >>"$CASE/public.main"
