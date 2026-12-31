@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Usage: ticket-work-check.sh [--repo <path>]
-# Reads the local Jira copy, the T3 threads and one list of open pull requests. Prints
-#   NOBODY <KEY> <status> since <day>       in work for a day or more, with no open pull request and no live thread that names it
-#   DONE-WITH-OPEN-PR <KEY> #<number>       done for a day or more, while an open pull request names it in its title
-# rc 0: nothing; rc 1: rows; rc 2: usage; rc 3: something could not be read. It changes nothing.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,7 +10,16 @@ git_env_scrub
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
 repo="$(cd "$HERE/../../.." && pwd)"
-usage() { echo "usage: ticket-work-check.sh [--repo <path>]" >&2; exit 2; }
+usage() {
+    cat >&2 <<'TXT'
+usage: ticket-work-check.sh [--repo <path>]
+Reads the local Jira copy, the T3 threads and one list of open pull requests, and changes nothing. Prints
+  NOBODY <KEY> <status> since <day>    in work for a day or more, with no open pull request and no live thread that names it
+  DONE-WITH-OPEN-PR <KEY> #<number>    done for a day or more, while an open pull request names it in its title
+exit 0: nothing; 1: rows; 2: usage; 3: something could not be read
+TXT
+    exit 2
+}
 unavailable() { echo "ticket-work-check: unknown ($1)" >&2; exit 3; }
 case "$#" in
     0) ;;
