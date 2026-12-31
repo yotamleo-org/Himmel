@@ -70,11 +70,18 @@ describe('jira live-test --json', () => {
     expect(readFileSync(join(dir, 'state', 'live-test', 's-1'), 'utf8')).toBe(`ACME-1\t${dir}\nACME-1,ACME-2\t${dir}\n`);
   });
 
-  it('--mark refuses with no session id, a traversal id, or a value that is no key list, and records nothing', async () => {
+  it('--mark refuses with no session id, a traversal id, missing HOME, or a value that is no key list, and records nothing', async () => {
     await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'launcher-valid');
     vi.stubEnv('T3_THREAD_ID', 'a..b');
     await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
     vi.stubEnv('T3_THREAD_ID', undefined as unknown as string);
+    expect(liveTestContext().set).toBe(false);
+    vi.stubEnv('HOME', '');
+    await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('HOME', join(dir, 'home'));
+    expect(liveTestContext().set).toBe(false);
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);
     vi.stubEnv('CODEX_THREAD_ID', 's-2');
     await expect(verb(STATION, '--mark', 'ACME-1')).rejects.toThrow(/is not own=/);
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);

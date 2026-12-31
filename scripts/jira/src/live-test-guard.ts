@@ -102,8 +102,10 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9:%_.-]*$/;
 const validSessionId = (id: string | undefined): id is string =>
   !!id && id.length <= 240 && !id.includes('..') && SESSION_ID.test(id);
 
-const sessionIds = (env: NodeJS.ProcessEnv): string[] =>
-  [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID, env.T3_THREAD_ID].filter(validSessionId);
+const rawSessionIds = (env: NodeJS.ProcessEnv): string[] =>
+  [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID, env.T3_THREAD_ID].filter((id): id is string => !!id);
+
+const sessionIds = (env: NodeJS.ProcessEnv): string[] => rawSessionIds(env).filter(validSessionId);
 
 type SessionMark = { own: string; configDir: string };
 
@@ -114,9 +116,9 @@ function sessionMarks(ids: Iterable<string>, dir: string): SessionMark[] | null 
       for (const line of readFileSync(join(dir, 'state', 'live-test', id), 'utf8').split('\n')) {
         if (!line) continue;
         const tab = line.indexOf('\t');
-        marks.push(tab === -1
-          ? { own: line, configDir: resolve(dir) }
-          : { own: line.slice(0, tab), configDir: resolve(line.slice(tab + 1) || dir) });
+        const rawDir = tab === -1 ? dir : (line.slice(tab + 1) || dir);
+        if (!isAbsolute(rawDir)) return null;
+        marks.push({ own: tab === -1 ? line : line.slice(0, tab), configDir: resolve(rawDir) });
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
@@ -126,7 +128,9 @@ function sessionMarks(ids: Iterable<string>, dir: string): SessionMark[] | null 
 }
 
 function ownSessionId(env: NodeJS.ProcessEnv, procRoot: string, pid: number): string | null {
-  const ids = [...new Set(sessionIds(env).reverse())];
+  const raw = rawSessionIds(env);
+  if (raw.some((id) => !validSessionId(id))) return null;
+  const ids = [...new Set(raw.reverse())];
   if (ids.length <= 1 || underTest(env)) return ids[0] ?? null;
   const farthest = new Map(ids.map((id) => [id, 0]));
   let step = 0;
@@ -181,7 +185,8 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
   const id = ownSessionId(env, procRoot, pid);
   const existing = liveTestContext({ env, procRoot, pid });
   const target = existing.set ? existing.configDir : dirOf(env);
-  if (!id || !target || !isAbsolute(target)) {
+  const home = homeDirOf(env);
+  if (!id || !target || !isAbsolute(target) || (!existing.set && (!home || !isAbsolute(home)))) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
   const markedDir = resolve(target);
