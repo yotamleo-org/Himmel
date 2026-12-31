@@ -99,7 +99,7 @@ echo "== shard parser, on the real runner's output =="
 . "$HERE/lib/boat-guest.sh" || exit 1
 fx="$WORK/checkout"
 mkdir -p "$fx/scripts/fx"
-cp -r "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
+cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
 find "$fx/scripts/ci" "$fx/scripts/lib" -type f -name 'test-*' -delete
 for s in a b c d e f unrelated; do printf '#!/usr/bin/env bash\necho ok\nsleep 1\n' >"$fx/scripts/fx/test-$s.sh"; done
 chmod +x "$fx"/scripts/fx/*.sh
@@ -346,6 +346,43 @@ if [ "${0##*/}" = test-boat-run.sh ]; then
     cat "$WORK/out"
     check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
     check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+
+    if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+        mkdir -p "$WORK/probe-bin" "$WORK/probe-state"
+        printf '#!/usr/bin/env bash\necho 2\n' >"$WORK/probe-bin/nproc"
+        chmod +x "$WORK/probe-bin/nproc"
+        cat >"$WORK/probe-bin/timeout" <<'SH'
+#!/usr/bin/env bash
+limit="$1"
+last=""
+for last; do :; done
+if [ -n "${PROBE_FAIL_RC:-}" ]; then exit "$PROBE_FAIL_RC"; fi
+sync=no
+if [ "$PPID" = "${PROBE_SUITE_PID:-}" ]; then
+    kids="$(cat "/proc/$PROBE_SUITE_PID/task/$PROBE_SUITE_PID/children" 2>/dev/null || true)"
+    kids="${kids% }"
+    [ "$kids" = "$$" ] && sync=yes
+fi
+printf '%s:%s:%s\n' "$last" "$limit" "$sync" >>"$PROBE_DIR/events"
+echo "ok $last: stub"
+SH
+        chmod +x "$WORK/probe-bin/timeout"
+        probe_solo() {
+            local label="$1" suite="$2" cases="$3" want="$4" pdir got
+            pdir="$WORK/probe-state/$label"
+            mkdir -p "$pdir"
+            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" PATH="$WORK/probe-bin:$PATH" \
+                bash -c 'export PROBE_SUITE_PID="$$"; exec bash "$1"' _ "$HERE/$suite" >"$pdir/out" 2>&1; rc=$?
+            got="$(tr '\n' ' ' <"$pdir/events" 2>/dev/null || true)"
+            check "driver-isolation: $label runs solo before parallel siblings ($want)" test "$rc" -eq 0 -a "$got" = "$want "
+        }
+        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh "model-receipt-acceptance run-paid-waves-and-guard" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "integration-paid20-solo" test-boat-run-4.sh "model-address-parsing integration-paid20" "integration-paid20:300:yes model-address-parsing:180:no"
+        BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="model-receipt-acceptance" PROBE_FAIL_RC=124 \
+            PATH="$WORK/probe-bin:$PATH" bash "$HERE/test-boat-run-5.sh" >"$WORK/probe-rc.out" 2>&1; rc=$?
+        check "driver-failure-rc: timed-out case exits 1 and reports exit 124" bash -c '[ "$1" -eq 1 ] && grep -qF "FAIL model-receipt-acceptance: exit 124 (0 assertions," "$2"' _ "$rc" "$WORK/probe-rc.out"
+    fi
 fi
 
 echo "== driver cases =="
@@ -353,15 +390,25 @@ names="$(cases_for "$0")"
 JOBS="$(nproc)"
 [ "$JOBS" -le 2 ] || JOBS=2
 check "driver cases: the list is not empty" test -n "$names"
-for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
+run_case() {
+    local name="$1" limit="${2:-180}" dir start="$SECONDS"
+    dir="$WORK/c-$name"
+    timeout "$limit" bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
+    echo "$?" >"$WORK/$name.rc"
+    echo $((SECONDS - start)) >"$WORK/$name.secs"
+}
+selected="${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}"
+for name in $selected; do
+    case "$name" in
+        run-paid-waves-and-guard|integration-paid20) run_case "$name" 300 ;;
+    esac
+done
+for name in $selected; do
+    case "$name" in
+        run-paid-waves-and-guard|integration-paid20) continue ;;
+    esac
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
-    (
-        dir="$WORK/c-$name"
-        SECONDS=0
-        timeout 180 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
-        echo "$?" >"$WORK/$name.rc"
-        echo "$SECONDS" >"$WORK/$name.secs"
-    ) &
+    run_case "$name" &
 done
 wait
 ran=0
@@ -371,7 +418,7 @@ for name in ${BOAT_CASES:-$names}; do
     grep -v '^ok ' "$WORK/$name.out"
     [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
     passed="$(grep -c '^ok ' "$WORK/$name.out")"
-    check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
+    check "$name: exit $rc ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
 echo "driver cases run: $ran"
 
