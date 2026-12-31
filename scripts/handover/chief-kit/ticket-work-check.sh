@@ -29,7 +29,7 @@ esac
 
 cd "$repo" || unavailable "no folder $repo"
 mirror="$(jira_mirror_dir)" && [ -f "$mirror/.cursor.json" ] || unavailable "no local Jira copy"
-jq -e 'has("complete") | not' "$mirror/.cursor.json" >/dev/null 2>&1 || unavailable "the local Jira copy is not complete"
+jq -e 'type == "object" and (has("complete") | not)' "$mirror/.cursor.json" >/dev/null 2>&1 || unavailable "the local Jira copy is not complete"
 prs="$(GH_READ_NO_MAIN_FALLBACK=1 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state open --limit 1000 --json number,title,headRefName)" \
     || unavailable "the open-PR list could not be read"
 
@@ -55,7 +55,8 @@ def tickets():
     for path in glob.glob(os.path.join(glob.escape(mirror), "*-*.md")):
         with open(path, encoding="utf-8", errors="replace") as f:
             t = dict(FIELD.findall(f.read(4096).split("\n---\n", 1)[0]))
-        if t.get("statusCategory") in ("In Progress", "Done") and datetime.strptime(t.get("resolved") or t["updated"], "%Y-%m-%dT%H:%M:%S.%f%z") < old:
+        since = t.get("resolved") if t.get("statusCategory") == "Done" else None
+        if t.get("statusCategory") in ("In Progress", "Done") and datetime.strptime(since or t["updated"], "%Y-%m-%dT%H:%M:%S.%f%z") < old:
             yield t
 
 
