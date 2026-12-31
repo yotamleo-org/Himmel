@@ -592,9 +592,10 @@ that panel ids are unique, that every PromQL metric is an exporter family,
 provider `*.yaml` appears under `provisioning/dashboards/`.
 
 **Not shown yet (listed on the dashboard's own notes panel in [`dashboards/himmel-health.json`](dashboards/himmel-health.json), never faked):**
-health answers without a Prometheus series yet (daily doctor check,
-`himmelctl status`, `qmd` index age, chief worker cost, and usage-bank
-`resets_at`) are left off the panels rather than estimated.
+use `/obs-report` for daily `himmel-doctor` results, machine setup
+(`himmelctl status`), `qmd` search index age, and chief worker costs; those and
+usage-bank `resets_at` have no Prometheus series yet and are left off the
+panels rather than estimated.
 
 ## Alerting (a boundary change)
 

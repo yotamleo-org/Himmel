@@ -94,13 +94,18 @@ header of [`break-glass.sh`](break-glass.sh) (`/station-status`,
 `/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
 `/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]`, `/restart-bridge`,
 `/allow-rule <id>`). Always pass the registered chief name (`chief` or ending in
-`-chief`) to `/relaunch-chief <name>`: omitting `<name>` selects `console`,
-which `chief.sh next` rejects, and `/relaunch-chief` wakes the registered T3
-thread in place without replacing a dead or full thread.
+`-chief`) to `/relaunch-chief <name>`: omitting `<name>` looks up `console`
+(returning early when no `console` thread is registered, and rejected by
+`chief.sh next` otherwise), and `/relaunch-chief` wakes the registered T3 thread
+in place without replacing a dead or full thread.
 
 **`--admin` is break-glass.** `/revert-main` bypasses branch protection on the
 revert PR. It is operator-initiated, confirm-coded and audited, and it reverts
-only the merged PR that is the default branch's HEAD.
+only the merged PR that is the default branch's HEAD (re-checked before every
+merge attempt: if the default branch moved first or the merge fails, the revert
+PR stays open; once the revert merges, a retry of `/revert-main <pr>` never
+reverts again and only syncs the primary checkout, reporting `already reverted
+..., sync failed` if sync fails).
 
 **`--hook-bypass` narrowly reverses the earlier bypass retirement for workers.** `/launch-worker` with
 `--hook-bypass` exports only `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`. Every other
