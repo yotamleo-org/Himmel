@@ -237,7 +237,7 @@ fi
 assert_rc "Bypass --privileged"                0 "$(run_case "$(j_bash 'docker run --privileged img sh')" "DOCKER_PRIVESC_OK=1")"
 assert_rc "Bypass -v /etc:/h:rw"               0 "$(run_case "$(j_bash 'docker run -v /etc:/h:rw img sh')" "DOCKER_PRIVESC_OK=1")"
 
-BROKEN=$(mktemp -d) || exit 1
+BROKEN=$(mktemp -d "${TMPDIR:-/tmp}/block-docker-privesc-broken.XXXXXX") || exit 1
 trap 'rm -rf "${NOSH:-}" "$BROKEN"' EXIT
 for prog in jq tr sed cat; do
     mkdir "$BROKEN/$prog"
