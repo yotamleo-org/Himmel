@@ -35,7 +35,7 @@ row "a split TS temp root with no cleanup fails" 1 "$W/split.test.ts"
 printf '%s\n' "beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'x-')); });" "it('one', () => { rmSync(root, {}); });" "it('two', () => {});" >"$W/once.test.ts"
 row "one test cannot clean up a shared fixture for its siblings" 1 "$W/once.test.ts"
 cat >"$W/test-shell.sh" <<'EOF'
-root="$(mktemp -d)"
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
 trap 'rm -rf "$other"' EXIT
 EOF
 row "a shell root without a matching exit trap fails" 1 "$W/test-shell.sh"
