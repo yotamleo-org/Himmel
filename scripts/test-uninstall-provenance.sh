@@ -652,6 +652,49 @@ run_local_uninstall >/dev/null
 check "local_user_content_survives: the user's own keys stay, himmel's go" \
   "$(jq -c . "$CASE_LOCAL" 2>/dev/null || echo GONE)" '{"permissions":{"allow":["Bash(ls:*)"]}}'
 
+echo "==== HIMMEL-13381: what the last lines say about a hook that stays ===="
+_args13381=(--yes --skip-tasks --skip-plugins --skip-hooks)
+_has13381() { printf '%s\n' "$1" | grep -c -F -- "$2"; }
+_seed13381() {
+  new_case "$1"
+  printf '{}\n' > "$CASE_SETTINGS"
+  bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" "$CASE_SETTINGS" "$repo_root" >/dev/null
+}
+_edit13381() {
+  jq "$@" "$CASE_SETTINGS" > "$CASE_SETTINGS.new" && mv "$CASE_SETTINGS.new" "$CASE_SETTINGS"
+}
+
+_seed13381 edited13381
+_edit13381 '(.hooks.PreToolUse[].hooks[] | select(.command | test("block-read-secrets")) | .command) += " # mine"'
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 edited hook: exit status" "$rc13381" "0"
+check "13381 edited hook: the hook stays" "$(jq '[.hooks.PreToolUse[].hooks[] | select(.command | endswith(" # mine"))] | length' "$CASE_SETTINGS")" "1"
+check "13381 edited hook: no verified line for the file" "$(_has13381 "$out13381" "verified: no himmel wiring left in $CASE_SETTINGS")" "0"
+check "13381 edited hook: named with the reason" \
+  "$(printf '%s\n' "$out13381" | grep -F 'kept (changed since install or already present)' | grep -c -F 'block-read-secrets.sh')" "1"
+
+_seed13381 own13381
+_edit13381 '.hooks.PreToolUse += [{matcher:"Bash",hooks:[{type:"command",command:"bash /opt/my-hooks/block-read-secrets.sh"}]}]'
+_own13381="$(jq -c '.hooks.PreToolUse[-1]' "$CASE_SETTINGS")"
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 own hook: exit status" "$rc13381" "0"
+check "13381 own hook: kept as it was" "$(jq -c '.hooks.PreToolUse[-1]' "$CASE_SETTINGS")" "$_own13381"
+check "13381 own hook: the verified line is printed" "$(_has13381 "$out13381" "verified: no himmel wiring left in $CASE_SETTINGS")" "1"
+_seed13381 clean13381
+_project13381="$CASE_DIR/cwd/.claude/settings.json"
+mkdir -p "$CASE_DIR/cwd/.claude"
+bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" "$_project13381" "$repo_root" >/dev/null
+out13381=$(run_uninstall "${_args13381[@]}")
+for _file13381 in "$CASE_SETTINGS" "$_project13381"; do
+  check "13381 clean: verified $_file13381" "$(_has13381 "$out13381" "verified: no himmel wiring left in $_file13381")" "1"
+done
+
+new_case other13381
+_edit13381 '.hooks.Stop = [{hooks:[{type:"command",command:"bash /x/scripts/hooks/block-read-secrets.sh"}]}]'
+out13381=$(run_uninstall "${_args13381[@]}")
+check "13381 another event: still wired" "$(_has13381 "$out13381" "STILL WIRED: hook Stop:")" "1"
+unset _project13381 _file13381 out13381 rc13381 _own13381 _args13381
+
 new_case locallink
 seed_local_wiring
 mv "$CASE_LOCAL" "$CASE_DIR/link-target.json"

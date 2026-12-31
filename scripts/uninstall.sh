@@ -2519,12 +2519,22 @@ EOF
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
     echo "  ERROR: cannot verify $settings — hook/statusLine patterns unavailable" >&2
     fail_step "[6/8] read-back: cannot verify $settings (hook/statusLine patterns unavailable)"
-  elif ! _left="$(himmel_wiring_lines "$settings" "$_mask_hooks" "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
+  elif ! _left="$(himmel_wiring_lines "$settings" 0 "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
     echo "  ERROR: could not read $settings back" >&2
     fail_step "[6/8] read-back: could not read $settings back"
   elif [ -n "$_left" ]; then
-    printf '%s\n' "$_left" | while IFS= read -r _line; do echo "  STILL WIRED: $_line  [$settings]" >&2; done
-    fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    local unexpected=0
+    while IFS= read -r _line; do
+      if [[ "$_mask_hooks" = 1 && "$_line" = "hook PreToolUse: "* ]]; then
+        echo "  kept (changed since install or already present): $_line  [$settings]"
+      else
+        echo "  STILL WIRED: $_line  [$settings]" >&2
+        unexpected=1
+      fi
+    done <<< "$_left"
+    if [ "$unexpected" -eq 1 ]; then
+      fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    fi
   else
     echo "  verified: no himmel wiring left in $settings"
   fi
