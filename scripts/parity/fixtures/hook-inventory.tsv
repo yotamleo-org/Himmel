@@ -31,7 +31,6 @@ inject-initiative	SessionStart	*	open
 inject-worktree-nudge	SessionStart	*	open
 mcp-policy	PreToolUse	mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*	open
 note-superpowers-prefix	PostToolUse	Skill	open
-notify-chief-on-prompt	Notification	*	open
 peer-taint-gate	PreToolUse	Bash	open
 peer-taint-gate	PreToolUse	^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$	open
 peer-taint-mark	PostToolUse	Read|NotebookRead|Grep|Glob|Bash|Monitor	open

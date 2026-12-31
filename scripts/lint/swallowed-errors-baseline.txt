@@ -291,9 +291,6 @@ scripts/hooks/log-classifier-denial.sh	true-after-read	1
 scripts/hooks/mcp-policy.sh	cmdsub-devnull	3
 scripts/hooks/memory-bash-line-check.sh	cmdsub-devnull	3
 scripts/hooks/memory-index-state-notice.sh	cmdsub-devnull	1
-scripts/hooks/notify-chief-on-prompt.sh	cmdsub-devnull	4
-scripts/hooks/notify-chief-on-prompt.sh	default-zero	1
-scripts/hooks/notify-chief-on-prompt.sh	true-after-read	1
 scripts/hooks/orchestrator-inline-guard.sh	cmdsub-devnull	19
 scripts/hooks/orchestrator-inline-guard.sh	true-after-read	17
 scripts/hooks/permission-allow-gate-shapes.sh	cmdsub-devnull	9

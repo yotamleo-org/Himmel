@@ -707,7 +707,6 @@ scripts/hooks/test-launcher-lifecycle-integrity.sh	pr	static-gate
 scripts/hooks/test-lib-test-write-fence-setup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-log-classifier-denial.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-mcp-policy.sh	pr	trust-path
-scripts/hooks/test-notify-chief-on-prompt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-permission-allow-gate-shapes.sh	pr	trust-path
 scripts/hooks/test-plugin-hook-bash-wiring.sh	pr	trust-path
 scripts/hooks/test-posix-hook-runtime.sh	pr	guard

@@ -392,7 +392,6 @@ scripts/hooks/inject-initiative.sh	regex-class	1
 scripts/hooks/inject-where-are-we.sh	errexit	1
 scripts/hooks/inject-worktree-nudge.sh	errexit	1
 scripts/hooks/lib-test-write-fence-matrix.sh	gnu-flag	3
-scripts/hooks/notify-chief-on-prompt.sh	gnu-flag	1	renamed from notify-console-on-prompt.sh
 scripts/hooks/refresh-where-are-we-on-end.sh	errexit	1
 scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
 scripts/hooks/test-auto-approve-safe-bash.sh	gnu-flag	1

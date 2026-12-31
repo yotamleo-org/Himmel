@@ -161,7 +161,6 @@ scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/memory-bash-line-check.sh	pending	-	-
-scripts/hooks/notify-chief-on-prompt.sh	static:needs-live-state	-	-
 scripts/hooks/orchestrator-inline-guard.sh	static:needs-live-state	-	-
 scripts/hooks/peer-taint-gate.sh	pending	-	-
 scripts/hooks/peer-taint-mark.sh	pending	-	-
