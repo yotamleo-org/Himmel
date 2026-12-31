@@ -320,6 +320,7 @@ describe('version write whose read-back fails reports applied and not verified',
   let port = 0;
   let root = '';
   let failReadBack = false;
+  let omitReadBackList = false;
   let failPut = false;
   let puts = 0;
   let heldVersions: Named[] = [];
@@ -328,6 +329,7 @@ describe('version write whose read-back fails reports applied and not verified',
     root = mkdtempSync(join(tmpdir(), 'readback-cli-'));
     mkdirSync(join(root, 'release'), { recursive: true });
     failReadBack = false;
+    omitReadBackList = false;
     failPut = false;
     puts = 0;
     heldVersions = [fixVersion('v1.1.3')];
@@ -369,7 +371,7 @@ describe('version write whose read-back fails reports applied and not verified',
             return;
           }
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ key: 'ACME-1', fields: { fixVersions: heldVersions } }));
+          res.end(JSON.stringify({ key: 'ACME-1', fields: omitReadBackList ? {} : { fixVersions: heldVersions } }));
           return;
         }
         res.writeHead(404, { 'content-type': 'text/plain' });
@@ -440,15 +442,31 @@ describe('version write whose read-back fails reports applied and not verified',
     expect(res.stderr).toContain('HTTP 503');
   });
 
+  it.each([
+    ['fix-version --add', ['fix-version', 'ACME-1', '--add', 'v1.0.41']],
+    ['edit --fix-version', ['edit', 'ACME-1', '--fix-version', 'v1.0.41']],
+  ])('%s: read-back 200 without fixVersions list reports applied and not verified, exits 1', async (_label, args) => {
+    omitReadBackList = true;
+    const res = await runCli(args);
+    expect(puts).toBe(1);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toBe('');
+    expect(res.stderr.trim()).toBe(
+      'PUT applied for ACME-1 (v1.0.41) but the read-back failed: read-back returned no fixVersions list; check with get before retrying',
+    );
+  });
+
   it('fix-version --add: healthy read-back output is unchanged byte for byte', async () => {
     const res = await runCli(['fix-version', 'ACME-1', '--add', 'v1.0.41']);
     expect(res.code).toBe(0);
     expect(res.stdout).toBe('ACME-1 fixVersion +v1.0.41\n');
+    expect(res.stderr).toBe('ARRIVAL-LEFT-OUT ACME-1 v1.0.41: no release is declared\n');
   });
 
   it('edit --fix-version: healthy read-back output is unchanged byte for byte', async () => {
     const res = await runCli(['edit', 'ACME-1', '--fix-version', 'v1.0.41']);
     expect(res.code).toBe(0);
     expect(res.stdout).toBe(`ACME-1 edited\nbrowse: http://127.0.0.1:${port}/browse/ACME-1\n`);
+    expect(res.stderr).toBe('ARRIVAL-LEFT-OUT ACME-1 v1.0.41: no release is declared\n');
   });
 });

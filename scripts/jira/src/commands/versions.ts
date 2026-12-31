@@ -242,14 +242,17 @@ async function verifyVersionField(
   op: 'add' | 'remove',
   name: string,
 ): Promise<void> {
+  const scoped = field === 'fixVersions' && op === 'add';
   let got: { fields?: Record<string, unknown> };
   try {
     got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${field}`);
   } catch (e) {
-    throw versionReadBackError(key, name, e);
+    if (scoped) throw versionReadBackError(key, name, e);
+    throw e;
   }
   const raw = got.fields?.[field];
   if (!Array.isArray(raw)) {
+    if (scoped) throw versionReadBackError(key, name, new Error(`read-back returned no ${field} list`));
     throw new Error(`${label} ${key}: ${field} was not changed — the read-back returned no ${field} list to check.`);
   }
   const names = (raw as Array<{ name?: string }>).map((v) => v.name ?? '');
