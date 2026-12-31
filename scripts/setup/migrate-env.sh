@@ -85,7 +85,7 @@ Exit: 0 moved, nothing to move, no .env or a dry run (`held` is not a failure);
   3 nothing written (no -y without covering consent, agent session or no
     terminal without consent, scrub-only without -y/terminal, or -y with no
     --env outside this checkout);
-  4 moved (or nothing to move), but incomplete (no unlocked keyring for secrets);
+  4 moved, but incomplete: no unlocked keyring for secrets (also with nothing to move);
   96 a chokepoint seam differs from the session's launch env (or guard unreadable).
 EOF
 }
