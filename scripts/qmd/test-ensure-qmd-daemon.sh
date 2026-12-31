@@ -743,7 +743,7 @@ mkdir "$work/x3"
 cat > "$work/x3/mkdir" <<'EOF'
 #!/bin/sh
 if [ "$1" = "$X3_LOCK" ]; then
-    if [ -f "$X3_SEEN" ]; then
+    if [ -f "$X3_SEEN" ] && [ -d "$X3_LOCK" ]; then
         echo "$X3_DAEMON" > "$HOME/.cache/qmd/mcp.pid"
         rm -rf "$X3_LOCK"
     else
