@@ -458,7 +458,7 @@ for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'b
     "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | ./scripts/x.sh|/usr/bin/tee tests.log" \
     "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh" \
     "bash -c 'pytest' | bash -c 'scripts/x.sh'" "bash -c 'cd /srv/x && pytest | bash scripts/x.sh'" "bash -c 'pytest'; echo \"\$(scripts/x.sh)\"" \
-    "bash -c 'pytest' && source scripts/x.sh" "bash -c 'pytest' | tee >(./scripts/x.sh)"; do
+    "bash -c 'pytest' && source scripts/x.sh dev.env" "bash -c 'pytest' && . ./scripts/x.sh" "bash -c 'pytest' | tee >(./scripts/x.sh)"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"

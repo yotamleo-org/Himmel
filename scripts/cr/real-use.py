@@ -218,7 +218,7 @@ def started(command):
             if at < len(words) - 1 and re.match(r'-\w*c', words[at]):
                 found += started(words[at + 1])
                 continue
-        settings = words[0] in ('source', '.') and SETTINGS.search(words[-1])
+        settings = words[0] in ('source', '.') and SETTINGS.search(words[min(1, len(words) - 1)])
         if (name in SET_UP or settings or piped and name in READERS) and not any('$(' in w or '`' in w for w in words):
             continue
         found.append(' '.join(words))
