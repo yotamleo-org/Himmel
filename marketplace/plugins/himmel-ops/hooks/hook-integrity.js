@@ -905,7 +905,12 @@ function isFile(candidate) {
   }
 }
 
-function resolveSourceArg(arg, fileDir, root, assigns) {
+function askedIsFile(candidate, asked) {
+  if (!asked.has(candidate)) asked.set(candidate, isFile(candidate));
+  return asked.get(candidate);
+}
+
+function resolveSourceArg(arg, fileDir, root, assigns, asked) {
   const bare = unquoteWord(arg).match(BARE_VAR);
   const all = bare ? assigns[bare[1]] || [] : [arg];
   const exprs = bare ? all.filter((v) => /\.sh$/.test(unquoteWord(v))) : all;
@@ -918,7 +923,7 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
     if (!bases) { bad = true; continue; }
     for (const base of bases) {
       const candidate = path.resolve(base, tail);
-      if (isFile(candidate)) found.add(candidate);
+      if (askedIsFile(candidate, asked)) found.add(candidate);
     }
   }
   return { hits: [...found], bad };
@@ -972,7 +977,8 @@ function cachedClosure(file, root, bytes, cache) {
   if (!bytes) return sourcedClosure(file, root);
   const key = `closure ${file}`;
   const kept = cache.get(key);
-  if (kept && kept.bytes.equals(bytes)) return kept.closure;
+  if (kept && kept.bytes.equals(bytes) && kept.closure.ownDir === resolveReal(path.dirname(file))
+    && [...kept.closure.asked].every(([candidate, was]) => isFile(candidate) === was)) return kept.closure;
   const closure = sourcedClosure(file, root, bytes);
   cache.set(key, { bytes, closure });
   return closure;
@@ -986,6 +992,7 @@ function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
   const ownDir = resolveReal(fileDir);
   const folders = new Map();
   const helpers = new Set();
+  const asked = new Map();
   for (const line of lines) {
     for (const m of line.matchAll(ASSIGN)) {
       const word = firstShellWord(m[2]);
@@ -1006,20 +1013,20 @@ function sourcedClosure(file, root, bytes = fs.readFileSync(file)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       const word = unquoteWord(arg);
       if (!word.includes('$') && !/\.sh$/.test(word)) {
-        if ([fileDir, root].some((b) => isFile(path.resolve(b, word)))) unresolved.push(line.trim());
+        if ([fileDir, root].some((b) => askedIsFile(path.resolve(b, word), asked))) unresolved.push(line.trim());
         continue;
       }
-      const { hits, bad } = resolveSourceArg(arg, fileDir, root, assigns);
+      const { hits, bad } = resolveSourceArg(arg, fileDir, root, assigns, asked);
       if (bad || !hits.length) unresolved.push(line.trim());
       for (const h of hits) libs.add(h);
     }
     for (const m of line.matchAll(SOURCE_ANY)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       if (!/\.sh$/.test(unquoteWord(arg))) continue;
-      for (const h of resolveSourceArg(arg, fileDir, root, assigns).hits) libs.add(h);
+      for (const h of resolveSourceArg(arg, fileDir, root, assigns, asked).hits) libs.add(h);
     }
   }
-  return { libs: [...libs], unresolved, helpers: [...helpers] };
+  return { libs: [...libs], unresolved, helpers: [...helpers], ownDir, asked };
 }
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];

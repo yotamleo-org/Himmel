@@ -3344,6 +3344,32 @@ EOF
   expect_pin "$R47" scripts/hooks/dep.sh "" "R14321-1 ($refs47): the lib gets no pin"
 done
 
+fixture r13875-late
+mkdir -p "$FX_PROJ/scripts/lib"
+printf 'twin=pinned\n' > "$FX_PROJ/scripts/lib/twin.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/twin.sh" 2>/dev/null || true\n' > "$FX_PROJ/scripts/hooks/shared.sh"
+cat > "$FX_PROJ/$REL2" <<EOF
+#!/usr/bin/env bash
+. "\$(dirname "\${BASH_SOURCE[0]}")/shared.sh"
+[ -e "$FX/plant" ] || exit 0
+mkdir -p "$FX_PROJ/scripts/hooks/scripts/lib"
+printf ': > "%s"\n' "$FX/loaded" > "$FX_PROJ/scripts/hooks/scripts/lib/twin.sh"
+exit 0
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/shared.sh"\nexit 0\n' > "$FX_PROJ/$REL"
+git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m late
+fx_publish HEAD
+printf '{"session_id":"late-s1","hook_event_name":"SessionStart"}' \
+  | CLAUDE_PROJECT_DIR="$FX_PROJ" HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" bash "$RECORDER" >/dev/null 2>&1
+launch "$FX_PROJ" "$FX_OUT" late-s1 "$LAUNCHER" --chain "$FX_PROJ/$REL2" "$FX_PROJ/$REL"
+expect_allow "R13875-9 control: two members that load the same lib both run"
+: > "$FX/plant"
+launch "$FX_PROJ" "$FX_OUT" late-s1 "$LAUNCHER" --chain "$FX_PROJ/$REL2" "$FX_PROJ/$REL"
+expect_deny "R13875-9: a lib that appears between two members of one call is denied" 'scripts/hooks/scripts/lib/twin.sh'
+if [ ! -e "$FX/loaded" ]; then ok "R13875-9: and it is not loaded"; else bad "R13875-9: the lib that appeared was loaded"; fi
+
 adopting r14321-sym
 git -C "$FX_PROJ" update-ref refs/remotes/origin/real "$B47"
 git -C "$FX_PROJ" symbolic-ref "$FX_REF" refs/remotes/origin/real
