@@ -62,8 +62,8 @@ template_version: 1
 > **Tier:** opus — <category>: <free text>, matching whichever tier this
 > judge actually launches at: `opus` by default,
 > or `fable` when explicitly routed to Fable instead.
-> `gen-judge-brief.py` writes this line, also for a finding delta, which runs on Sonnet.
-> `<category>` is exactly one of `design` (a multi-step design
+> `gen-judge-brief.py` writes this line; for a finding delta it is a fixed
+> `sonnet — delta re-judge: …` line. For Opus and Fable `<category>` is exactly one of `design` (a multi-step design
 > question), `unverified-finding` (a finding the chief could not verify at
 > Sonnet), `tier-return` (a Sonnet worker returned the question as above its
 > tier), or `operator-ruling` (a standing operator ruling on model choice,

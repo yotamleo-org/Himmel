@@ -734,7 +734,8 @@ recorded included. An ask on settings or `.github/`
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
     `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
     means no turn is coming from that worker: the tick still lists `wakerstate=<worker>:capped`
-    from a state file an earlier version left, or a `--succession` tally still waits on it (the line follows
+    from a state file an earlier version left and, with `--workers-from`, its doc has had no write for
+    `CHIEF_WAIT_WORKER_SILENT_MIN` minutes, or a `--succession` tally still waits on it (the line follows
     the partial block). The waiter already appended a `WORKER-SILENT` bullet to your doc and
     sent the operator one page naming the worker, the signal and the action; it repeats
     neither while the worker's doc is unchanged (`<inbox>.wait.silent`). The waiter also runs
