@@ -315,6 +315,12 @@ same "A3 a file waits beside the numbered list" "$rc" "0"
 same "A3 the report on the decisions prints the same with a waiting file" "$(bash "$RIF" report --bucket "$Q" 2>&1)" "$rep_before"
 same "A3 the report it compares is not empty" "$(printf '%s\n' "$rep_before" | grep -c '^UNRECORDED 950 ')" "1"
 
+always_rules="$(awk '/^## Always$/{in_always=1; next} /^## /{in_always=0} in_always' "$HERE/../../AGENTS.md")"
+inbox_rule="- When the operator tells you a rule, hand it in with \`bash <main checkout>/scripts/handover/rulings-inbox.sh add --words-file <file> --line <one line>\`."
+inbox_rel="${inbox_rule#*<main checkout>/}"
+inbox_rel="${inbox_rel%% *}"
+same "A4 AGENTS.md tells agents to hand in operator rules with an existing executable rulings-inbox.sh" "$(printf '%s\n' "$always_rules" | grep -cFx -- "$inbox_rule")/$([ -f "$HERE/../../$inbox_rel" ] && [ -x "$HERE/../../$inbox_rel" ] && echo yes || echo no)" "1/yes"
+
 same "no temporary file is left in any folder" "$(hidden "$B")$(hidden "$E")$(hidden "$Q")" "000"
 same "nothing in the words was run" "$([ -e pwned ] && echo ran || echo no)" "no"
 
