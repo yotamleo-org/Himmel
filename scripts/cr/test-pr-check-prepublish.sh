@@ -19,6 +19,7 @@ for f in "$root"/scripts/ci/*; do [ "${f##*/}" = lint-changed.sh ] || ln -s "$f"
 cat > "$t/himmel/scripts/ci/lint-changed.sh" <<'FAKE'
 #!/usr/bin/env bash
 [ "${PWD##*/}" = lint ] || exit 0
+echo ran > "$(cd "$(dirname "$0")/../../.." && pwd)/lint.ran"
 printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:2: a finding\nFAIL three (exit 1):\n    foo.sh:3: another\n'
 exit 1
 FAKE
@@ -55,7 +56,7 @@ export HIMMEL_REPO="$t/himmel"
 check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
-    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ &&
+    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t200\n' >> scripts/ci/suite-durations.tsv &&
     printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
@@ -89,7 +90,7 @@ make clean
 mkdir -p .git/cr-pending/fix && echo owed > .git/cr-pending/fix/count
 make secret "key=$key"
 make private "cat /home/$(printf 'somebody')/notes.md"
-make lint
+make lint 'cd nowhere'
 make red
 make hang
 make dirty
@@ -114,7 +115,7 @@ ended clean 0 && told clean GREEN && told clean '1 green on a rented machine'; s
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
-ended lint 1 && told lint 'FAIL lint' && told lint 'foo.sh:2: a finding' && told lint 'foo.sh:3: another' && [ ! -e "$t/lint.asked" ]; say $? "a finding of GitHub's lint job is refused, all of them at once, before a machine is asked" lint
+ended lint 0 && told lint GREEN && ! told lint shellcheck && ! told lint 'PASS lint' && [ ! -e "$t/lint.ran" ]; say $? "shellcheck and the lint of the changed lines are left to GitHub" lint
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty

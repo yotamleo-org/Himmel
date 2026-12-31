@@ -224,5 +224,20 @@ wait_calls 1
 check "R11 the T3 chief's ask is posted for its thread" "$(head -1 "$CALLS" | cut -d'|' -f1)" \
     "reply --chief mcp:launch:live --kind chief-ask operator Needs you: R11 from a T3 chief."
 
+echo "R12: the wired Stop entry runs for a T3 thread also when no terminal chief holds a lock"
+wired="$(jq -r '.hooks.Stop[].hooks[].command | select(contains("stop-chief-ask-mirror.sh"))' "$REPO/.claude/settings.json")"
+mkdir -p "$TMP/xdg-empty/himmel-queue-lock"
+wired_run() { XDG_RUNTIME_DIR="$TMP/xdg-empty" CLAUDE_PROJECT_DIR="$REPO" sh -c "$wired" < "$1" >/dev/null 2>&1; }  # read-sink-ok: a payload file this suite wrote under its own mktemp dir
+wait_status 'worker: idle'
+: > "$CALLS"; before="$(queue_rows)"
+fixture none-sid "Needs you: R12 no chief at all." "$TMP/p12a.json"
+wired_run "$TMP/p12a.json"
+check "R12 control: no lock and no T3 thread queues nothing" "$(queue_rows)" "$before"
+fixture t3-sid "Needs you: R12 from a T3 chief." "$TMP/p12b.json"
+T3CODE_THREAD_ID=mcp:launch:live wired_run "$TMP/p12b.json"
+wait_calls 1
+check "R12 the T3 chief's ask is posted" "$(head -1 "$CALLS" | cut -d'|' -f1)" \
+    "reply --chief mcp:launch:live --kind chief-ask operator Needs you: R12 from a T3 chief."
+
 printf '\nstop-chief-ask-mirror: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

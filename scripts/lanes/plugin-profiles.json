@@ -141,11 +141,9 @@
     "Bash(bash scripts/handover/resolve-active-item.sh)": "fleet",
     "Bash(bash scripts/handover/wrap-subtree-check.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh:*)": "fleet",
-    "Bash(bash scripts/handover/headed-arm.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief/chief.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/chief-wait.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/tick.sh:*)": "fleet",
-    "Bash(bash scripts/handover/chief-kit/headed-arm-worker.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/close-wrapped-worker.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/launch-cloud.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-next.sh:*)": "fleet",
@@ -530,6 +528,8 @@
       "contextMode": "standard"
     },
     "worker-docs": {
+      "t3Entry": false,
+      "replacedBy": "worker-impl",
       "purpose": "Minerva software specs, implementation plans & docs",
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],

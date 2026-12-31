@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic test for the leftover-worktree invariant: a registered worktree
-# that backs no open PR and is not held (git worktree lock, FRESH queue lock,
-# live process, RESUME brief, recent git activity) is either reclaimed by
-# `worktree.sh prune` or reported by `worktree.sh prune --orphans`.
-# Temp git repo + real worktrees + a stub gh whose PR listing honours
-# state=open. Pattern follows scripts/test-clean-only.sh.
+# Hermetic test: a registered worktree that backs no open PR and is not held is reclaimed or reported by `worktree.sh prune`.
 set -uo pipefail
 unset HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM RUN_REPO
 

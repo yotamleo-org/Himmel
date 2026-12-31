@@ -90,7 +90,7 @@ dimension row so every write-fence cell sits in a real row (no home-less cell).
 |---|---|
 | main-claude | auto-mode classifier |
 | codex-direct | `tested:scripts/hooks/test-block-terminal-write-fence.sh` -- the terminal write/push/network fence (codex-lane classifier substitute), e2e-proved through the adapter (`scripts/hooks/test-codex-adapter-e2e.sh`). The Edit/Write patch path is fenced by `block-edit-on-main.sh` via the adapter. |
-| antigravity-t3 | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` -- terminal write/push/network fence enforced with all `*_OK` overrides stripped; `edit_file`/`write_file` fenced by `block-edit-on-main.sh` plus both-home and `.agents/**` self-protect through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `block-backend-tier.sh`, `guard-t3-thread-tools.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
+| antigravity-t3 | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` -- terminal write/push/network fence enforced with all `*_OK` overrides stripped; `edit_file`/`write_file` fenced by `block-edit-on-main.sh` plus both-home and `.agents/**` self-protect through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
 | hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 | copilot / cursor | `deferred` |
 
@@ -164,10 +164,10 @@ hermes, so the hermes-main column is `tested`-green.
 |---|---|---|---|
 | block-edit-on-main | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
 | block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-backend-tier | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-backend-tier.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-backend-tier.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
+| block-backend-tier | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-rogue-claude-schedule | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-rogue-claude-schedule.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-rogue-claude-schedule.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-merged-pr-commit | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-merged-pr-commit.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-merged-pr-commit.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
+| block-rogue-claude-schedule | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
+| block-merged-pr-commit | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
 | write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
 
 <!-- END guard-lane-conformance -->
@@ -177,8 +177,8 @@ Notes on the cells:
 - **codex-direct.** Each deny-guard is proved by the codex proving PAIR --
   `tested:scripts/hooks/test-codex-run-hook.sh` (the `.codex/hooks.json`
   adapter's exit-2 to `deny` translation) PLUS the NATIVE
-  `tested:scripts/hooks/test-block-<guard>.sh` the adapter reaches (all six
-  native fixtures exist). `scripts/hooks/test-codex-adapter-e2e.sh` is the
+  `tested:scripts/hooks/test-block-<guard>.sh` the adapter reaches. `n/a`: no
+  hook list of the lane starts that guard any more. `scripts/hooks/test-codex-adapter-e2e.sh` is the
   through-adapter END-TO-END fixture: it drives
   `.codex/codex-hook-adapter.sh` against the REAL guardrails
   (`CLAUDE_PROJECT_DIR` = the checkout) and asserts the JSON `deny` lands for a
@@ -192,7 +192,7 @@ Notes on the cells:
   `CODEX_EXTERNAL_WRITES_OK`; a write-on-main class honouring
   `.single-writer`), unit-tested by
   `scripts/hooks/test-block-terminal-write-fence.sh` and e2e-proved through the
-  adapter. The codex-direct column is `tested`-green.
+  adapter.
 - **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
   PreToolUse hooks do NOT load under hermes, so `parity_guard.py` is the sole
   fence; both engines are exercised by
@@ -341,7 +341,7 @@ record never taints them.
 
 | capability | claude | codex | antigravity |
 |---|---|---|---|
-| launcher | has: scripts/lanes/worker-claude-launcher.sh under headed-arm | has: the codex CLI with the himmel plugin set from scripts/codex/install-himmel-codex.sh; headless through scripts/codex/dispatch-codex-exec.sh | has: agy in a guarded T3 thread (lane antigravity-t3 in scripts/lanes/lanes.json); a headless agy call needs a headless-gemini-ok reason |
+| launcher | has: a T3 thread, or the line `chief.sh` prints | has: the codex CLI with the himmel plugin set from scripts/codex/install-himmel-codex.sh; headless through scripts/codex/dispatch-codex-exec.sh | has: agy in a guarded T3 thread (lane antigravity-t3 in scripts/lanes/lanes.json); a headless agy call needs a headless-gemini-ok reason |
 | role profile | has: scripts/lanes/plugin-profiles.json resolved to --settings and an MCP allowlist | has: generated from scripts/lanes/profile-matrix.json; see docs/profiles-matrix.md; live proof view: profile-matrix.mjs --status | has: generated from scripts/lanes/profile-matrix.json into T3 instances, see docs/profiles-matrix.md; live proof view: node scripts/lanes/profile-matrix.mjs --status |
 | instruction projection | has: CLAUDE.md read natively | has: authored AGENTS.md | has: AGENTS.md plus GEMINI.md |
 | hook wiring | has: .claude/settings.json and the himmel-ops plugin hooks.json | has: .codex/hooks.json through .codex/run-hook.sh | has: .agents/hooks.json through scripts/hooks/antigravity-hook-adapter.sh |
@@ -349,7 +349,7 @@ record never taints them.
 | tool: shell | has: Bash | has: Bash matcher | has: run_command, with a self-protect check over .agents, the gemini config and the T3 provider home |
 | tool: file read | has: Read and Grep | has: Read and Grep matcher | has: read_file |
 | tool: file write | has: Edit, Write, MultiEdit, NotebookEdit | has: Edit, Write, MultiEdit, NotebookEdit, apply_patch | has: edit_file and write_file, with a self-protect check on the path |
-| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists; worker-claude-launcher.sh withdraws Agent via subagent-caps.sh) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) and an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and the target Model not inspected; manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
+| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) and an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and the target Model not inspected; manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
 | mcp: allowlist | has: a per-profile mcpAllow, strict MCP config | has: servers in the user config behind the mcp__.* guard chain | has: the adapter admits the laneMcpServers of scripts/t3/antigravity-profiles.json on every thread, and a profile's declared servers on that profile's threads, a declared server's tool only when mcp-policy.json classes it read or write, by mcp_* name or call_mcp_tool; every other server is denied |
 | mcp: qmd | has: the qmd MCP server | has: the shared qmd daemon, added by the codex installer | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the MCP allowlist refuses qmd (it would be admitted through laneMcpServers in scripts/t3/antigravity-profiles.json); the run_command route scripts/lib/qmd-bounded.sh still works |
 | web: search | has: WebSearch | has: hosted web_search, cached by default | has: search_web |
@@ -366,7 +366,7 @@ record never taints them.
 | `guard:block-graphify-egress.sh` | has | has | has |
 | `guard:block-infra-destroy.sh` | has | has | has |
 | `guard:block-read-secrets.sh` | has | has | has |
-| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-token-shaped-web-query.sh to the search_web chain, which today runs only peer-taint-gate.sh, and to the read_url_content arm once it lands |
+| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | has: on search_web; the read_url_content arm takes it when that arm lands |
 | `guard:mcp-policy.sh` | has | has | has |
 | `guard:peer-taint-gate.sh` | has | has | has |
 | `guard:phase-entry.sh` | has | gap-ticketed: .codex/hooks.json: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |

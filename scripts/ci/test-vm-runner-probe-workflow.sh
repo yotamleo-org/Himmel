@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-vm-runner-probe-workflow.sh -- static suite for the VM runner
-# probe workflow, the one dispatch target the live proof runs on the himmel-vm
-# self-hosted runner. The repo is public, so the probe must stay inert:
-#   1. the only trigger is workflow_dispatch (no pull_request, push, schedule);
-#   2. top-level permissions are empty, no write scope anywhere;
-#   3. no `uses:` (no checkout, no third-party action) and no secrets;
-#   4. it runs on [self-hosted, himmel-vm] with timeout-minutes <= 5;
-#   5. a concurrency group that never cancels a running probe.
-# Mutation controls prove each check can fail; no network.
-#
-# Usage: bash scripts/ci/test-vm-runner-probe-workflow.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-vm-runner-probe-workflow.sh: the VM runner probe workflow stays inert.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

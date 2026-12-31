@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/next-dispatchable.sh::        print(pool_budget_line())
 # not-shown: a chief widening a live T3 thread (https://github.com/pingdotgg/t3code) on the answer, and the listing over the live fleet
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"

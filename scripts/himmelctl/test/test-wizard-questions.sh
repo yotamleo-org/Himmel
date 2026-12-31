@@ -38,6 +38,8 @@ build_path() {
   for _t in "${_present[@]}"; do
     link_hermetic_tool "$_t" "$_stub"
   done
+  printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
+  chmod +x "$_stub/claude"
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
@@ -94,7 +96,6 @@ disclosure_before_prompt=$(printf '%s' "$out" | awk '
 echo "ok: case1 starter profile -> 7 questions + summary profile=starter/devOverlay=false, no fabricated luna/bridge; CR-floor disclosure prints before lanes"
 
 stub1n="$work/case1n"; mkdir -p "$stub1n"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$stub1n/claude"; chmod +x "$stub1n/claude"
 c1npath=$(build_path "$stub1n" bash jq python3 npm -- )
 h1n="$work/h1n"; mkdir -p "$h1n"
 set +e
@@ -143,7 +144,7 @@ grepq "$outOp" -F '? handover [inline|external] (default: external)' \
   || fail "case2(operator): should seed handover default=external (got: $outOp)"
 grepq "$outOp" -F '(default: yes)' \
   || fail "case2(operator): should seed alwaysOn default=yes (got: $outOp)"
-grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,state-pulse|none] (default: pipeline,qmd)' \
+grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,qmd,drift-fix,upstream-watch,security-audit,doctor,rollup,vault-stall,state-pulse,himmel-update|none] (default: pipeline,qmd)' \
   || fail "case2(operator): should seed cadences default=pipeline,qmd, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"

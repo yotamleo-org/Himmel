@@ -1,34 +1,7 @@
 #!/usr/bin/env bash
-# vault-sweep-cadence.sh — the luna vault's scheduled committer: cron runs the
-# template's sweeper (vault-autosync.sh) every 10 min, so the vault commits and
-# pushes without Obsidian's github-sync plugin.
-#
-#   vault-sweep-cadence.sh arm [--vault PATH] [--force] [--dry-run]
-#   vault-sweep-cadence.sh run          one pass now, through the armed runner
-#   vault-sweep-cadence.sh status
-#   vault-sweep-cadence.sh disarm [--dry-run]
-#
-# The vault defaults to $LUNA_VAULT_PATH, else ~/Documents/luna.
-#
-# The generated runner sets LUNA_VAULT_AUTOSYNC=1 and points LUNA_VAULT_ALERT_CMD
-# at scripts/luna/vault-stall-chief.sh (the live chief first, Telegram when no
-# chief is live). The stall threshold defaults to 45 min, past the stall
-# cadence's own 25 min + 15 min cron, so a known-benign refusal is repaired
-# before it is reported. Both env values can be overridden in the runner's env.
-#
-# Single writer: github-sync commits the same tree, so arm refuses while it is
-# listed in the vault's .obsidian/community-plugins.json. The runner and
-# vault-stall-cadence.sh both take <git-dir>/vault-writer.lock (flock -n): a
-# run that finds it held skips.
-#
-# Exit (arm): 0 armed (or dry-run), 1 bad argument, 2 environment (no crontab or
-# flock, not a git repo, no primary checkout, sweeper missing), 3 already armed (no --force),
-# 4 crontab read/write or runner write failed, 5 github-sync is enabled in the vault,
-# 77 refused by the test guard. run: the runner's own rc (0 committed/clean/busy), 2 not armed.
-# disarm: 0 (also nothing armed), 4 crontab write failed, 77 test guard.
-# Seams (tests): VAULT_SWEEP_CRONTAB, VAULT_SWEEP_RUNNER_DIR, VAULT_SWEEP_ROOT (the checkout whose
-# scripts the runner bakes in, instead of the primary checkout).
+# vault-sweep-cadence.sh — the luna vault's scheduled committer: commits and pushes every 10 min without Obsidian.
 # Platform: cron (Linux/macOS).
+# Exit: 0 ok, 1 usage, 2 environment or not armed, 3 already armed, 4 crontab or runner not written, 5 github-sync enabled, 77 test-run guard.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-VaultSweep"
@@ -175,8 +148,38 @@ cmd_disarm() {
     echo "vault-sweep: disarmed"
 }
 
+help() {
+    cat <<'EOF'
+Usage: vault-sweep-cadence.sh <arm|run|status|disarm> [args]
+
+Commit and push the luna vault every 10 minutes from cron, without Obsidian.
+
+  arm [--vault PATH] [--force] [--dry-run]
+                  install the crontab entry; --force replaces it
+                  (vault: $LUNA_VAULT_PATH, else ~/Documents/luna)
+  run             one pass now, through the armed runner
+  status          say whether it is armed, and the last log line
+  disarm [--dry-run]
+                  remove the entry; nothing armed is fine
+
+arm refuses while Obsidian's github-sync plugin is enabled in the vault: only one
+writer may commit it. A run that finds another vault writer at work skips.
+LUNA_VAULT_STALL_THRESHOLD_MIN (default 45) in the runner's environment sets how
+long a commit may stay refused before the chief is told.
+
+Exit:
+  arm     0 armed, 1 bad argument, 2 environment, 3 already armed (no --force),
+          4 crontab or runner could not be read or written, 5 github-sync is
+          enabled, 77 refused by the test-run guard
+  run     the runner's own exit code; 2 when nothing is armed
+  status  0, or 1 when the crontab cannot be read
+  disarm  0 ok, 4 crontab could not be read or written, 77 test-run guard
+EOF
+}
+
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
+    -h|--help) help ;;
     arm) cmd_arm "$@" ;;
     run) cmd_run ;;
     status) cmd_status ;;

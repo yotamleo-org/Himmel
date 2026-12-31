@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Preflight for `/plugin-eval`: bank check + version floor.
-# Never invokes `claude plugin eval` itself — the command gates that
-# invocation on this script's exit code. Exit 0 prints PROCEED on stdout;
-# exit 1 prints the refusal reason on stderr.
-#
+# Preflight for `/plugin-eval` (bank check + version floor): exit 0 prints PROCEED, exit 1 the reason on stderr.
 # Platform guard: POSIX bash 3.2+ and coreutils (grep, sort -V).
 set -uo pipefail
 

@@ -156,9 +156,21 @@ else
   rcF=$?
   set -e
   [ "$rcF" -eq 0 ] || fail "case f: install-plugins.sh --scope project with HIMMEL_RECONCILE_PLUGINS=1 should exit 0 (got rc=$rcF): $outF"
-  grepq "$outF" "Reconciling enabledPlugins to lean floor" \
-    || fail "case f: install-plugins.sh --scope project with HIMMEL_RECONCILE_PLUGINS=1 should still run the lean-floor reconcile step (got: $outF)"
-  echo "ok: case f — install-plugins.sh at a non-default --scope project still runs its lean-floor reconcile (orchestrator preserved)"
+  grepq "$outF" "does not change a project settings file" \
+    || fail "case f: install-plugins.sh --scope project must say a project file is not changed (got: $outF)"
+  grepq "$outF" "Reconciling enabledPlugins" \
+    && fail "case f: install-plugins.sh --scope project must not announce a clean-up (got: $outF)"
+  for scopeF in local user; do
+    outS=$(cd "$pluginsWork" && PATH="$claudeStubDir:$PATH" HOME="$pluginsWork/home-$scopeF" CLAUDE_CONFIG_DIR="$pluginsWork/home-$scopeF/.claude" HIMMEL_RECONCILE_PLUGINS=1 \
+      bash "$install_plugins_sh" --scope "$scopeF" --template "$templateF" 2>&1) || fail "case f: --scope $scopeF should exit 0: $outS"
+    case "$scopeF" in
+      local) grepq "$outS" "does not change a local settings file" \
+               || fail "case f: --scope local must say a local file is not changed (got: $outS)"
+             grepq "$outS" "Reconciling enabledPlugins" && fail "case f: --scope local must not announce a clean-up (got: $outS)" ;;
+      user)  grepq "$outS" "Reconciling enabledPlugins to lean floor" || fail "case f: --scope user must run the clean-up (got: $outS)" ;;
+    esac
+  done
+  echo "ok: case f — only --scope user runs the plugin clean-up; project and local are said to be unchanged"
 fi
 
 wizard="$repo_root/scripts/himmelctl/bin.js"

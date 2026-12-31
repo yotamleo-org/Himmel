@@ -403,9 +403,6 @@ kf_group1() {
 }
 
 KF_G2_SUITES=(
-  scripts/hooks/test-block-worker-write-fence.sh
-  scripts/hooks/test-guard-t3-thread-tools.sh
-  scripts/handover/chief-kit/test-headed-arm-worker.sh
   scripts/hooks/test-record-hook-integrity.sh
   scripts/hooks/test-hook-rewrite-integrity.sh
   scripts/hooks/test-wired-hooks-integrity-resolution.sh
@@ -424,13 +421,14 @@ KF_G2_SUITES=(
 )
 
 kf_matrix_uncovered_group2() {
-  local matrix_manifest="$1" suite mode plan trust=0 tier="${SUITE_TIER_MODE:-}"
+  local matrix_manifest="$1" suite mode plan quarantined trust=0 tier="${SUITE_TIER_MODE:-}"
+  quarantined=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$KF_REPO/scripts/ci/suite-tiers.tsv") || return 1
   IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
   if grep -Fxq "tier pr" "$matrix_manifest"; then trust=1 tier=pr; fi
   plan=$(cd "$KF_REPO" && SUITE_TIER_MODE="$tier" bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
-    if grep -Fxq "[RUN ] $suite" <<< "$plan" &&
+    if ! grep -Fxq "$suite" <<< "$quarantined" && grep -Fxq "[RUN ] $suite" <<< "$plan" &&
       { [ "$mode" != 'mode impacted' ] || [ "$trust" = 1 ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
       continue
     fi

@@ -3,7 +3,7 @@ import {
   DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
-import { droppedCounts, droppedRows } from "./status-dropped.js";
+import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
 const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status";
@@ -657,6 +657,6 @@ export function breakdown(model, given, go) {
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;
   if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
-  el.append(...droppedRows(model, ui, go));
+  el.append(...droppedRows(model, ui, go, !depth(ui) && listsDropped(model, ui)));
   return el;
 }

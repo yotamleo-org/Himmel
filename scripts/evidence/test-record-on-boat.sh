@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: record-on-boat.sh starts one recording command on a sandbox of its own, deletes the sandbox only after Boat's record and the fetched files agree, and takes none for a change that may not go to Boat.
+# Promise: record-on-boat.sh starts one recording command on a sandbox of its own, deletes the sandbox only after Boat's record and the fetched files agree, and takes none for a change that may not go to Boat or that the pool's scan refuses.
 # Layer: shell CLI over a fixture repo with stand-ins for boat, gh, the sandbox pool and the never-to-Boat list; nothing reaches a sandbox and no proof script starts.
 # Nearest test: test-compose.sh judges Boat's record when a bundle is built; it never takes, asks or deletes a sandbox.
 # shellcheck disable=SC2015,SC2016
@@ -30,9 +30,10 @@ for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs; do
 done
 cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
 #!/usr/bin/env bash
-printf 'pool %s\n' "$*" >> "$SUITE/calls"
+printf 'pool %s\n' "${*//$'\n'/ }" >> "$SUITE/calls"
 case "$1" in
     acquire) echo bx_t1 ;;
+    scan) rc="$(cat "$SUITE/scan")"; [ "$rc" = 0 ] || printf 'boat-pool: the reason\n' >&2; exit "$rc" ;;
     drain) echo drained ;;
 esac
 SH
@@ -172,6 +173,7 @@ reset() {
     printf 'OPEN' > "$SUITE/state"
     printf '%s' "$HEAD40" > "$SUITE/last"
     printf '%s' "${1:-ok}" > "$SUITE/mode"
+    printf '0' > "$SUITE/scan"
     printf 'feat/himmel-%s-fixture' "$NUM" > "$SUITE/branch"
     printf 'feat: [HIMMEL-%s] fixture' "$NUM" > "$SUITE/subject"
     cp "$SUITE/subject" "$SUITE/title"
@@ -191,7 +193,7 @@ steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; l
 head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
 
 reset; run
-if [ "$RC" -eq 0 ] && [ "$(steps)" = "acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && [ -f "$SUITE/rec/after/side.json" ]; then pass "14032 S1 all right: run, ask, fetch, compare, delete"; else bad "14032 S1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
+if [ "$RC" -eq 0 ] && [ "$(steps)" = "scan acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && [ -f "$SUITE/rec/after/side.json" ]; then pass "14032 S1 all right: run, ask, fetch, compare, delete"; else bad "14032 S1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
 grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side mutant' "$SUITE/command" && head -n 1 "$SUITE/command" | grep -qE "^: himmel-record [0-9a-f]{32} $BASE40 $HEAD40 $BASE40 [0-9a-f]{64}\$" \
     && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
 grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
@@ -304,6 +306,17 @@ reset; printf '%s' "$BASE40" > "$SUITE/last"; refused_before "14032 S3 a commit 
 reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$LISTED] pinned")"
 refused_before "14032 S3 a listed commit that only the pin brings is refused" never-boat
 
+for p in boat instabox; do
+    for rc in 125 2; do
+        reset; PLACE="$p"; printf '%s' "$rc" > "$SUITE/scan"; refused_before "14607 $p: a no of the scan ($rc) ends the recording before a sandbox is made" scan-refused
+        [ "$OUT" = "EVIDENCE-REFUSED scan-refused boat-pool: the reason" ] && pass "14607 $p: a no of the scan ($rc) is one line" || bad "14607 $p: one line ($rc; got: $(head3))"
+    done
+done
+reset; run
+grep -qE "^pool scan --pool record-scan --payload $SUITE/rec/stage -- .*: himmel-record " "$SUITE/calls" && pass "14607 the scan is asked about the folder and the command" || bad "14607 scan call ($(grep '^pool scan' "$SUITE/calls"))"
+reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$NUM] pinned")"; PINNED="$PINREF"; run
+[ "$RC" -eq 0 ] && grep -qF -- "--commits $BASE40..$PINNED -- " "$SUITE/calls" && pass "14607 the scan is asked about the commits of the pin" || bad "14607 pin commits (rc=$RC; got: $(head3))"
+
 reset; printf '101' > "$SUITE/total"; run
 if [ "$RC" -eq 0 ] && [ -f "$SUITE/rec/boat.json" ]; then pass "14234 101 commits with the head last: recorded"; else bad "14234 101 commits (rc=$RC; steps: $(steps); got: $(head3))"; fi
 reset; printf '101' > "$SUITE/total"; printf 'feat: [HIMMEL-%s] fixture' "$LISTED" > "$SUITE/subject"
@@ -316,7 +329,7 @@ if [ "$RC" -ne 0 ] && grep -q 'bx_t1' <<<"$OUT" && ! grep -q '^pool drain' "$SUI
 reset; SLUG="fixture-org/$(printf 'r%.0s' $(seq 4100))" refused_before "14032 S5 a command Boat would cut is refused before a sandbox is made" command-too-long
 
 reset; PLACE=instabox; run
-if [ "$RC" -eq 0 ] && [ "$(steps)" = "acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && grep -q 'EVIDENCE-RECORDED-ON-INSTABOX' <<<"$OUT"; then pass "14032 I all right on InstaBox"; else bad "14032 I (rc=$RC; steps: $(steps); got: $(head3))"; fi
+if [ "$RC" -eq 0 ] && [ "$(steps)" = "scan acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && grep -q 'EVIDENCE-RECORDED-ON-INSTABOX' <<<"$OUT"; then pass "14032 I all right on InstaBox"; else bad "14032 I (rc=$RC; steps: $(steps); got: $(head3))"; fi
 grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I the machine gets no vault and no secret" || bad "14032 I create flags"
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
