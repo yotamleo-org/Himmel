@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic tests for enrich-chat-notes (stdlib unittest).
-
-Run: python scripts/luna/test-enrich-chat-notes.py
-"""
 import contextlib
 import datetime as _dt
 import importlib.util
@@ -70,10 +66,6 @@ def _kput(name, value):
 
 
 class _FakeDateTime:
-    """Stand-in for the datetime class: now(...) always returns `fixed`.
-
-    Used to pin the UTC instant the script reads (enriched_at date + the
-    off-peak hour) without depending on wall-clock time."""
     def __init__(self, fixed):
         self._fixed = fixed
 
@@ -257,7 +249,6 @@ class TestKeyAndRoot(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
     def test_s0_r6_keyring_only_key(self):
-        """ACME-8370 S0b: a key only in the keyring, no env value, no .env line."""
         self.addCleanup(Path(_KSTUB_STORE).write_text, "")
         Path(_KSTUB_STORE).write_text("")
         Path(_KSTUB_LOG).write_text("")
@@ -359,9 +350,6 @@ class TestGateAndLedger(unittest.TestCase):
 
 
 class TestRealMatrixWrapper(unittest.TestCase):
-    """REAL eval + REAL matrix (not stubbed): pins the governance premise.
-    The wrapper collapses pending-operator -> deny on stdout, so the
-    accepted set here survives the operator's ratification flip."""
     def test_enrichment_triple_verdict(self):
         repo = Path(__file__).resolve().parents[2]
         helper = repo / "scripts" / "guardrails" / "egress-matrix-eval.mjs"
@@ -532,10 +520,6 @@ class TestOffpeak(unittest.TestCase):
 
 
 class TestVaultClassification(unittest.TestCase):
-    """Allow-list classification of --vault (mirrors graphify-fence
-    classify() precedence). Hermetic: pops LUNA_VAULT/LUNA_VAULT_PATH/
-    CLAUDE_GLM_CONFIG_DIR and points CLAUDE_GLM_CONFIG_DIR at a temp dir
-    so the operator's real config is never read."""
     def setUp(self):
         self._env = {k: os.environ.pop(k, None)
                      for k in ("DEEPSEEK_API_KEY", "GRAPHIFY_LEDGER",
@@ -861,8 +845,6 @@ class TestMain(unittest.TestCase):
 
 
 class TestProviderRegistry(unittest.TestCase):
-    """The 3 providers resolve to the right api_style/url/model/key_env/egress
-   . Anthropic-style providers also carry an auth scheme."""
     def test_all_providers_present_and_default(self):
         self.assertEqual(set(mod.PROVIDERS), {"deepseek", "codex", "claude"})
         self.assertEqual(mod.DEFAULT_PROVIDER, "claude")
@@ -895,9 +877,6 @@ class TestProviderRegistry(unittest.TestCase):
 
 
 class TestAnthropicClient(unittest.TestCase):
-    """call_anthropic (Messages-API path) parses content[0].text JSON
-    — including a ```json fence — and feeds the SAME validate_result as the
-    openai path. Mock all HTTP (no network)."""
     def _resp(self, text):
         def fake_post(url, body, headers):
             return {"content": [{"text": text}]}
@@ -999,8 +978,6 @@ class TestAnthropicClient(unittest.TestCase):
 
 
 class TestProviderEgressWiring(unittest.TestCase):
-    """The gate helper + ledger carry the CHOSEN provider's egress id, not a
-    hardcoded 'deepseek'."""
     def test_gate_eval_passes_provider_egress_id(self):
         seen = {}
         fake_proc = types.SimpleNamespace(returncode=0, stdout="allow+log\tok", stderr="")

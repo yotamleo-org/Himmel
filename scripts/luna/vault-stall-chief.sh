@@ -1,25 +1,52 @@
 #!/usr/bin/env bash
 # scripts/luna/vault-stall-chief.sh — the luna vault's alert sink that tells the
 # live chief first and falls back to scripts/luna/vault-stall-alert.sh (Telegram).
-#
-#   vault-stall-chief.sh <message...>
-#
-# A vault stall (cadence:vault-stall, or cadence:for-you where alerts are kept as rows) and a stall repair (cadence:vault-stall-repair)
-# go to the live T3 chief, or to a legacy chief's inbox if no T3 route exists.
-# An unconfirmed T3 send, no live chief, a failed inbox send, a test-guard refusal
-# or any other kind (HIMMEL_ALERT_KIND, default cadence:vault-stall) hands the same
-# message to vault-stall-alert.sh, whose exit codes (0/1/2/77) and once-per-finding
-# record apply. A chief-delivered line records no finding. An empty message exits 2.
-#
-# This sits outside scripts/cr's trust closure on purpose: vault-stall-alert.sh is
-# inside it and must not reach the chief tools. A test on the station never reaches
-# the live queue: with FAILURE_ROUTE_INBOX_SEND unset, the test guard's refusal
-# skips the chief.
-#
-# Seams: FAILURE_ROUTE_SWEEP_CMD and FAILURE_ROUTE_INBOX_SEND (failure-route-notify.sh's
-# own), plus vault-stall-alert.sh's: MERGE_BLOCK_ALERT_CMD, TELEGRAM_ACCESS_PATH,
-# VAULT_STALL_ALERT_STATE.
 set -uo pipefail
+
+if [ $# -eq 1 ]; then
+    case "$1" in
+        -h|--help)
+            cat <<'EOF'
+vault-stall-chief.sh — alert sink that notifies the live chief first and falls back to vault-stall-alert.sh.
+
+Usage:
+  vault-stall-chief.sh <message...>
+  vault-stall-chief.sh -h | --help
+
+Behavior:
+  For HIMMEL_ALERT_KIND values cadence:vault-stall (default),
+  cadence:vault-stall-repair, and cadence:for-you, tries to deliver the
+  message to the live T3 chief (via merge-block-alert.sh) and, if no T3
+  route handled or rejected it, to the legacy live chief inbox (via
+  failure-route-notify.sh and inbox-send.sh, unless the test guard refuses).
+  A chief-delivered message exits 0 without recording a deduplication finding.
+  If chief delivery does not succeed, or for any other alert kind, hands the
+  same message to vault-stall-alert.sh, whose deduplication and exit codes
+  apply.
+
+Environment:
+  HIMMEL_ALERT_KIND        Alert kind (default: cadence:vault-stall).
+  FAILURE_ROUTE_INBOX_SEND Optional inbox-sender command override (when set,
+                           skips the test-run-guard check).
+  FAILURE_ROUTE_SWEEP_CMD  Honored by failure-route-notify.sh when resolving
+                           the legacy live chief.
+  MERGE_BLOCK_ALERT_CMD    Honored by vault-stall-alert.sh on fallback.
+  TELEGRAM_ACCESS_PATH     Honored by vault-stall-alert.sh on fallback.
+  VAULT_STALL_ALERT_STATE  Honored by vault-stall-alert.sh on fallback.
+
+Exit codes:
+  0    Delivered to the live chief, or accepted/deduplicated by
+       vault-stall-alert.sh.
+  2    No message, empty message, lone -h/--help, or vault-stall-alert.sh
+       exit 2.
+  77   Refused by the test guard on vault-stall-alert.sh fallback.
+  1 or other non-zero
+       Fallback delivery failure from vault-stall-alert.sh.
+EOF
+            exit 2
+            ;;
+    esac
+fi
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 msg="$*"

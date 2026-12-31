@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-queue-lock.sh -- regression test for scripts/handover/queue-lock.sh
-#
-# Usage: bash scripts/handover/test-queue-lock.sh
-# Exit:  0 = all pass, 1 = one or more failures.
-#
-# Hermetic: points HANDOVER_DIR at a fresh mktemp -d for every test (never
-# touches the real handover root / HOME). Cleaned up with a trap on EXIT.
-# Invokes the script as a SUBPROCESS (bash queue-lock.sh <verb> ...) since
-# the contract under test is the CLI exit-code table.
 
 set -uo pipefail
 KP=ACME

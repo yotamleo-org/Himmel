@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""enrich-chat-notes — provider-pluggable enrichment pass over enriched:false chat-import notes.
-
-Originally DeepSeek-only; the LLM backend is now a
-selectable provider (--provider deepseek|codex|claude, default claude).
-Sibling of fold-chat-history.py. Per note: one provider call
-(up to 2 attempts on invalid response shape) (summary + vocab-constrained
-tags); each request also carries the vault-wide top-200 tag vocabulary
-(tag names only, from all vault markdown) alongside the note payload as the
-allowed-tags list. Related Notes are computed LOCALLY by tag overlap (zero
-egress). Egress is gated by the egress matrix (purpose: enrichment) under the
-chosen provider's own cell and ledgered per run.
-
-This tool is luna-personal-only by design: the corpus in the gate query and
-ledger is PINNED (not resolved from --vault), and --vault is allow-listed to
-the configured LUNA_VAULT/LUNA_VAULT_PATH root (Clippings/ excluded).
-Classification mirrors the egress guards (graphify-fence.sh classify()):
-a .salus marker and the phi-roots/egress-denylist config roots are refused
-(fail-closed on an unreadable guard config), and only a vault at/under the
-configured luna root classifies as luna-personal — so the pinned corpus
-literal is truthful even before the gate/ledger run.
-
-Usage:
-  python scripts/luna/enrich-chat-notes.py --vault <vault-dir> [--limit N] [--dry-run]
-"""
 # billed-opt-in: HIMMEL_BILLED_OK
 import argparse
 import json
@@ -75,7 +51,6 @@ DEFAULT_PROVIDER = "claude"
 
 
 def split_frontmatter(text):
-    """(fm_lines, body) or None when no closed frontmatter block."""
     lines = text.split("\n")
     if not lines or lines[0] != "---":
         return None
@@ -94,7 +69,6 @@ def fm_value(fm_lines, key):
 
 
 def parse_flow_tags(raw):
-    """Flow-style '[a, b]' -> list. Anything else -> None (out of contract)."""
     raw = raw.strip()
     if not (raw.startswith("[") and raw.endswith("]")):
         return None
@@ -105,7 +79,6 @@ def parse_flow_tags(raw):
 
 
 def scan_candidates(vault, limit):
-    """Sorted enriched:false notes under <vault>/chats/, assets dirs skipped."""
     chats = vault / "chats"
     out = []
     if not chats.is_dir():
@@ -126,12 +99,6 @@ def scan_candidates(vault, limit):
 
 
 def build_payload(text):
-    """Body text for the API: frontmatter stripped, asset pointers dropped.
-
-    Full body is sent (no truncation) per operator directive:
-    truncation risks losing context for summary/tag inference. An
-    over-context-window note fails the API call and is skipped via the
-    existing per-note failure path."""
     parts = split_frontmatter(text)
     body = parts[1] if parts else text
     kept = [ln for ln in body.split("\n")
@@ -149,7 +116,6 @@ def note_title(text, fallback):
 
 
 def scan_vault_index(vault):
-    """(vocab top-VOCAB_TOP by frequency then name, {path: (stem, tags set)})."""
     counts = {}
     index = {}
     for p in sorted(vault.rglob("*.md")):
@@ -174,7 +140,6 @@ def scan_vault_index(vault):
 
 
 def generic_tags(vault):
-    """Tags too generic to score relatedness: chat-import + provider dir names."""
     g = {"chat-import"}
     chats = vault / "chats"
     if chats.is_dir():
@@ -183,7 +148,6 @@ def generic_tags(vault):
 
 
 def related_notes(note_path, tags, index, generic):
-    """<=RELATED_MAX stems sharing >=RELATED_MIN_SHARED non-generic tags."""
     generic_lc = {g.lower() for g in generic}
     want = {t.lower() for t in tags} - generic_lc
     scored = []
@@ -198,7 +162,6 @@ def related_notes(note_path, tags, index, generic):
 
 
 def salus_marked(root):
-    """True if a `.salus` marker sits at root or any ancestor (PHI vault)."""
     d = root.resolve()
     for cand in (d, *d.parents):
         if (cand / ".salus").exists():
@@ -210,7 +173,6 @@ PHI_LIST_NAMES = ("phi-roots", "egress-denylist")
 
 
 def _phi_dir_provable(path):
-    """The shared resolver's proof; Path.exists is False on EACCES."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "guardrails"))
     from phi_list_paths import phi_dir_provable
     return phi_dir_provable(path)
@@ -225,7 +187,6 @@ def _present_unless_enoent(path):
 
 
 def _is_under(p, root):
-    """Windows-safe containment: case-normalized resolved-path comparison."""
     try:
         a = os.path.normcase(str(Path(p).resolve()))
         b = os.path.normcase(str(Path(root).resolve()))
@@ -236,13 +197,6 @@ def _is_under(p, root):
 
 
 def classify_vault(vault):
-    """Allow-list corpus classification of --vault, mirroring the egress
-    guards' classify() precedence (graphify-fence.sh): .salus marker ->
-    refuse; phi-roots / egress-denylist config lists (unreadable = fail
-    closed) -> refuse; then ONLY a vault at/under the configured
-    LUNA_VAULT / LUNA_VAULT_PATH root (excluding Clippings/) classifies
-    as luna-personal. Everything else is refused.
-    Returns ("luna-personal", "") or ("", reason)."""
     root = vault.resolve()
     if salus_marked(root):
         return "", ".salus-marked vault (PHI)"
@@ -274,12 +228,6 @@ def classify_vault(vault):
 
 
 def primary_root(script_dir):
-    """Primary checkout root (worktrees lack .env, like the jira dist/).
-
-    Egress policy is deliberately read from this PRIMARY root, not the
-    worktree: a worktree cannot self-approve egress by editing its local
-    matrix copy, so a pre-merge worktree run sees the old matrix and fails
-    closed (default deny)."""
     try:
         out = subprocess.run(
             ["git", "-C", str(script_dir), "rev-parse", "--git-common-dir"],
@@ -295,11 +243,6 @@ def primary_root(script_dir):
 
 
 def resolve_api_key(script_dir, key_env):
-    """Env var named `key_env` wins; then the keyring (himmel-secrets); else
-    the PRIMARY checkout's .env.
-    Never resolves from the process CWD (trap). `key_env` is the
-    provider's key env var (DEEPSEEK_API_KEY / OPENAI_API_KEY /
-    ANTHROPIC_API_KEY)."""
     key = os.environ.get(key_env)
     if key:
         return key
@@ -322,8 +265,6 @@ def resolve_api_key(script_dir, key_env):
 
 
 def _run_gate_eval(repo_root, egress):
-    """(returncode, stdout, stderr) of the matrix eval for provider egress id.
-    Seam for tests."""
     helper = repo_root / "scripts" / "guardrails" / "egress-matrix-eval.mjs"
     out = subprocess.run(
         ["node", str(helper), "luna-personal", egress, "enrichment"],
@@ -332,8 +273,6 @@ def _run_gate_eval(repo_root, egress):
 
 
 def egress_gate(repo_root, egress):
-    """(verdict, note). ('error', msg) on subprocess failure/nonzero exit.
-    `egress` is the provider's egress-matrix id (deepseek/openai-codex/...)."""
     try:
         rc, stdout, stderr = _run_gate_eval(repo_root, egress)
     except (OSError, subprocess.SubprocessError) as e:
@@ -345,11 +284,6 @@ def egress_gate(repo_root, egress):
 
 
 def ledger_append(chats_root, count, vocab_count, provider):
-    """One JSONL audit line BEFORE first egress. False = caller must refuse.
-
-    `count` = notes egressed this run; `vocab_count` = number of vault-wide
-    tag names carried with each request (the allowed-tags vocabulary);
-    `provider` = the provider's egress-matrix id (deepseek/openai-codex/...)."""
     path = Path(os.environ.get("GRAPHIFY_LEDGER")
                 or Path.home() / ".claude" / "graphify-egress.jsonl")
     rec = {
@@ -399,13 +333,6 @@ def _http_post(url, body, headers):
 
 
 def call_openai(url, api_key, model, title, payload, vocab, post=None):
-    """One enrichment call over an OpenAI-compatible chat/completions endpoint
-    (deepseek, codex). Sends the note payload plus the vault-wide tag
-    vocabulary (`vocab`, tag names only — the allowed-tags list) to the
-    provider; returns the model's parsed JSON dict. Raises
-    urllib.error.*/OSError/ValueError/KeyError/TypeError/IndexError on
-    failure (TypeError/IndexError cover malformed response shapes such as an
-    empty choices list or a null content)."""
     post = post or _http_post
     body = {
         "model": model,
@@ -440,7 +367,6 @@ def call_openai(url, api_key, model, title, payload, vocab, post=None):
 
 
 def _strip_fence(text):
-    """Strip one leading ``` (optionally ```json) and trailing ``` fence."""
     text = text.strip()
     if not text.startswith("```"):
         return text
@@ -452,15 +378,6 @@ def _strip_fence(text):
 
 
 def _anthropic_text(data):
-    """Concatenate every top-level `text` content block from a Messages API
-    response, skipping thinking/redacted_thinking blocks. GLM-5 enables
-    thinking by DEFAULT (z.ai), so a valid response commonly LEADS with a
-    thinking block that has no `text` key — blindly indexing content[0]["text"]
-    would KeyError and, via the caller's retry, send + bill the note twice
-    while leaving it unenriched. Thinking blocks carry a `thinking` key (no
-    `text`), so filtering on the presence of `text` skips them. Raises
-    ValueError when no text block is present (flows to the per-note skip path,
-    same caught set as the other shape failures)."""
     parts = [b["text"] for b in data["content"]
              if isinstance(b, dict) and "text" in b]
     joined = "".join(parts).strip()
@@ -470,12 +387,6 @@ def _anthropic_text(data):
 
 
 def call_anthropic(url, api_key, model, title, payload, vocab, auth, post=None):
-    """One enrichment call over an Anthropic Messages API endpoint (claude). Same payload/vocab contract as
-    call_openai; the Messages API has no response_format, so JSON-only output
-    relies on SYSTEM_PROMPT and the response text is parsed (with a markdown
-    ```/```json fence stripped if present). `auth` is "x-api-key" (Anthropic
-    native) or "bearer" (z.ai compat). Same retry/backoff and exception set as
-    call_openai."""
     post = post or _http_post
     body = {
         "model": model,
@@ -512,7 +423,6 @@ def call_anthropic(url, api_key, model, title, payload, vocab, auth, post=None):
 
 
 def validate_result(raw, vocab):
-    """{'summary','tags'} with vocab-filtered tags, or None on bad shape."""
     if not isinstance(raw, dict):
         return None
     summary, tags = raw.get("summary"), raw.get("tags")
@@ -541,9 +451,6 @@ def yaml_quote(s):
 
 
 def enrich_note_text(text, summary, new_tags, related, today, model=MODEL):
-    """(new_text, None) on success, or (None, reason) when out of the
-    frontmatter contract — reason is one of "unclosed-frontmatter",
-    "no-tags-key", "block-style-tags", "no-enriched-key"."""
     parts = split_frontmatter(text)
     if not parts:
         return None, "unclosed-frontmatter"

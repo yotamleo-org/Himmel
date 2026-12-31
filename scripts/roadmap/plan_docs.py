@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""plan_docs.py — turn the roadmap plan dir into one
-markdown doc per ticket / version / theme / epic, for a qmd collection, and
-compute the change fingerprint plan-index.sh gates a rebuild on.
-
-Read-only against the plan dir and every --watch path; writes only --docs.
-
-  plan_docs.py --plan-dir D --emit-fp [--watch P]...
-  plan_docs.py --plan-dir D --docs OUT [--graph FILE] [--watch P]...
-
---graph also writes a deterministic graphify node_link graph.json (no LLM, no
-egress): ticket nodes with typed edges inversion (version), intheme, inepic,
-servesgoal to their version/theme/epic/goal nodes.
-
-Inputs: stage1/C<NN>.tsv (theme, epic, goals), stage1/C<NN>.explain.tsv (plain
-text), stage3/placement.tsv (version, layer, rank, reason; the placed set).
-"""
 import argparse
 import csv
 import hashlib

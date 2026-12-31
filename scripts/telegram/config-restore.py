@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""config-restore. The operator's TOTP-gated station config restore.
-
-The Telegram bridge runs this from its own process for `/config backups` and
-`/config restore <id> <code>`; a session never does (block-himmel-config-writes.sh
-refuses `config-restore.py restore|enroll` and `config-audit.sh restore|accept`).
-
-  config-restore.py enroll [--force]        new seed; prints the otpauth URI ONCE
-  config-restore.py list                    the backups, newest first, key names only
-  config-restore.py restore <backup-id> --from <sender> --chat <chat> [--yes]
-                                            the code on stdin, never argv; without
-                                            --yes a restore that would remove keys
-                                            names them and writes nothing
-
-The code check is approval_broker (the AFK sudo broker), imported read-only: one pending
-request, a used step is spent, 3 wrong codes lock it for 15 minutes, only the
-operator id recorded at enroll, sending from their own private chat. The restore
-itself is `config-audit.sh restore`: it backs up the live set first and writes
-an audit row per file. Output carries key names, never a value.
-
-Paths: ${HIMMEL_CONFIG_DIR:-~/.himmel}/secrets/config-restore.seed (600) and
-${HIMMEL_CONFIG_DIR:-~/.himmel}/state/config-restore-mfa/ (700: state.json,
-ledger.jsonl, operator.json). Seams (tests): TELEGRAM_ACCESS_PATH, and
-CONFIG_RESTORE_NOW honoured only under HIMMEL_TEST_FIXTURE=1.
-"""
 import argparse
 import base64
 import json
