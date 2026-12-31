@@ -551,8 +551,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
 
 const PULL_SLICES = 16;
 const PULL_SLICE_MS = DAY / PULL_SLICES;
-const PULL_MAX_OPEN_PAGES = 20;
-const PULL_MAX_SLICE_PAGES = 10;
 const PULL_LOOKUP_BATCH = 50;
 const PULL_OPEN_FIELDS = 'totalCount pageInfo{hasNextPage endCursor}nodes{number title isDraft headRefOid mergeable commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}';
 const PULL_QUERY = [
@@ -696,9 +694,13 @@ function parsePullAnswer(resp, cutoffMs) {
 function paginateOpenPulls(gh, repoDir, env, owner, name, parsed) {
   if (!parsed.openMore) return;
   let { cursor, minTotal } = parsed.openMore;
+  const seenCursors = new Set();
   let hasNext = true;
-  for (let page = 0; page < PULL_MAX_OPEN_PAGES && hasNext; page++) {
-    if (typeof cursor !== 'string' || !cursor) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  while (hasNext) {
+    if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+      throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    }
+    seenCursors.add(cursor);
     const resp = runPullGraphql(gh, repoDir, env, [
       'api', 'graphql', '-f', `query=${PULL_OPEN_PAGE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `after=${cursor}`,
     ]);
@@ -711,15 +713,19 @@ function paginateOpenPulls(gh, repoDir, env, owner, name, parsed) {
     hasNext = conn.pageInfo.hasNextPage;
     cursor = conn.pageInfo.endCursor;
   }
-  if (hasNext || parsed.openMap.size < minTotal) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  if (parsed.openMap.size < minTotal) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
 }
 
 function paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed) {
   for (const item of parsed.sliceMore) {
     let cursor = item.cursor;
+    const seenCursors = new Set();
     let hasNext = true;
-    for (let page = 0; page < PULL_MAX_SLICE_PAGES && hasNext; page++) {
-      if (typeof cursor !== 'string' || !cursor) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    while (hasNext) {
+      if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+      seenCursors.add(cursor);
       const resp = runPullGraphql(gh, repoDir, env, [
         'api', 'graphql', '-f', `query=${PULL_MERGED_PAGE_QUERY}`, '-f', `q=${sliceQueries[item.index]}`, '-f', `after=${cursor}`,
       ]);
@@ -735,20 +741,15 @@ function paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed) 
       hasNext = search.pageInfo.hasNextPage;
       cursor = search.pageInfo.endCursor;
     }
-    if (hasNext) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
   }
 }
 
 function resolveMissingPulls(db, gh, repoDir, env, repo, owner, name, cutoffMs, parsed) {
-  const knownMerged = new Set([
-    ...db.prepare('SELECT number FROM merges WHERE lower(repo) = ?').all(repo).map((r) => r.number),
-    ...db.prepare("SELECT number FROM prs WHERE lower(repo) = ? AND gh_state = 'merged'").all(repo).map((r) => r.number),
-  ]);
   const openNums = db.prepare("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'open' AND json_extract(body, '$.repo') = ?")
     .all(repo)
     .map((r) => r.number)
     .filter((n) => Number.isSafeInteger(n) && n > 0 && !parsed.openMap.has(n) && !parsed.mergedMap.has(n)
-      && !parsed.mergedOlder.has(n) && !parsed.recentClosed.has(n) && !knownMerged.has(n));
+      && !parsed.mergedOlder.has(n) && !parsed.recentClosed.has(n));
   for (let i = 0; i < openNums.length; i += PULL_LOOKUP_BATCH) {
     const batch = openNums.slice(i, i + PULL_LOOKUP_BATCH);
     const fields = batch.map((n, j) => `p${j}:pullRequest(number:${n}){number state title headRefOid mergedAt}`).join('');
@@ -871,10 +872,6 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
       tx.all("SELECT pr, head FROM merge_queue WHERE lower(repo) = ? AND state IN ('intent', 'in_flight', 'unknown')", [repo])
         .map((row) => `${row.pr}:${String(row.head).toLowerCase()}`),
     );
-    const dbMerged = new Set([
-      ...tx.all('SELECT number FROM merges WHERE lower(repo) = ?', [repo]).map((row) => row.number),
-      ...tx.all("SELECT number FROM prs WHERE lower(repo) = ? AND gh_state = 'merged'", [repo]).map((row) => row.number),
-    ]);
     const goneMerged = new Set(
       tx.all("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'gone' AND json_extract(body, '$.repo') = ?", [repo])
         .map((row) => row.number),
@@ -938,8 +935,8 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
         continue;
       }
       if (parsed.stillOpen.has(number)) continue;
-      const wasMerged = !parsed.recentClosed.has(number) && (parsed.mergedOlder.has(number) || dbMerged.has(number));
-      changes.push({ kind: 'row.close', cur, state: wasMerged ? 'gone' : 'closed' });
+      if (parsed.recentClosed.has(number)) changes.push({ kind: 'row.close', cur, state: 'closed' });
+      else if (parsed.mergedOlder.has(number)) changes.push({ kind: 'row.close', cur, state: 'gone' });
     }
     if (!changes.length) return;
     const pullEvent = (c, next) => {
@@ -972,7 +969,7 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
       appendScannedRows(R, tx, kept, pullEvent, scan);
     }
     written = kept.length;
-  }, { rows: true });
+  }, { rows: true, watermark: { key: `pull_sync:${repo}`, ts } });
   return written;
 }
 

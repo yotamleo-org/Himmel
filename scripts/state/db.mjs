@@ -521,7 +521,7 @@ function badFence(fence) {
   return !fence || !Number.isSafeInteger(fence.generation) || typeof fence.run !== 'string' || !fence.run;
 }
 
-export function transact(db, build, { lifecycle = false, rows = false, fence, reducers = defaultReducers, schemaDir = SCHEMA_DIR } = {}) {
+export function transact(db, build, { lifecycle = false, rows = false, fence, watermark, reducers = defaultReducers, schemaDir = SCHEMA_DIR } = {}) {
   if (!lifecycle && !rows && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
   seam('before-begin');
   const t0 = performance.now();
@@ -541,6 +541,18 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
           : state.lease?.run !== fence.run ? 'fenced' : null;
       if (skipped) { db.exec('ROLLBACK'); const t = performance.now(); return { ids: [], txnMs: t - t0, lockMs: t1 - t0, bodyMs: t - t1, commitMs: 0, skipped }; }
     }
+    let curWm = null;
+    if (watermark) {
+      if (!rows || typeof watermark.key !== 'string' || !watermark.key.startsWith('pull_sync:') || !Number.isFinite(Date.parse(watermark.ts))) {
+        throw new StateDbError('bad-call', 'invalid pull watermark');
+      }
+      curWm = db.prepare('SELECT value FROM cache_meta WHERE key=?').get(watermark.key)?.value ?? null;
+      if (curWm && Date.parse(curWm) > Date.parse(watermark.ts)) {
+        db.exec('ROLLBACK');
+        const t = performance.now();
+        return { ids: [], txnMs: t - t0, lockMs: t1 - t0, bodyMs: t - t1, commitMs: 0, skipped: 'stale' };
+      }
+    }
     db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
       ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target')`);
     db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
@@ -554,6 +566,10 @@ export function transact(db, build, { lifecycle = false, rows = false, fence, re
     if (out && typeof out.then === 'function') throw new StateDbError('bad-call', 'build must be synchronous');
     if (life.poisoned) throw new StateDbError('bad-call', 'a reducer failed in this transaction; it can only roll back');
     if (lifecycle) db.exec("DELETE FROM cache_meta WHERE key='lease'");
+    if (watermark && (!curWm || Date.parse(watermark.ts) > Date.parse(curWm))) {
+      db.prepare('INSERT INTO cache_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+        .run(watermark.key, watermark.ts);
+    }
     seam('before-commit');
     const t2 = performance.now();
     refuseMovedDatabase(db);
