@@ -29,7 +29,7 @@ submit s-file "Read \`$TMP/brief.md\`, in full."
 check "a brief named by path on the first prompt marks the session" "$(record s-file)" "ACME-1,ACME-2"
 
 tilde='~' dollar='$'
-for form in "$tilde/brief.md" "${dollar}HOME/brief.md" "${dollar}{HOME}/brief.md" '@brief.md'; do
+for form in "$tilde/brief.md" "${dollar}HOME/brief.md" "${dollar}{HOME}/brief.md" '@brief.md' "**$TMP/brief.md**" "**$tilde/brief.md**"; do
     sid="s-form$((n += 1))"
     jq -nc --arg s "$sid" --arg p "Read $form now." --arg c "$TMP" '{session_id:$s, prompt:$p, cwd:$c}' |
         HOME="$TMP" bash "$HOOK"

@@ -39,8 +39,8 @@ if [ -n "$file" ] && [ ! -e "$file" ]; then
         [ -f "$brief" ] && [ -r "$brief" ] || continue
         text+=$'\n'$(grep -E "$LINE_RE" "$brief")
     done < <({
-        printf '%s\n' "$prompt" | grep -oE "(^|[][:space:]\`\"'()<>:=,[])/[^][:space:]\`\"'()<>[]+\.md" | sed 's/^[^/]//'
-        printf '%s\n' "$prompt" | grep -oE "[^][:space:]\`\"'()<>[@]+\.md"
+        printf '%s\n' "$prompt" | grep -oE "(^|[][:space:]\`\"'()<>:=,*[])/[^][:space:]\`\"'()<>*[]+\.md" | sed 's/^[^/]//'
+        printf '%s\n' "$prompt" | grep -oE "[^][:space:]\`\"'()<>*[@]+\.md"
     } | sort -u)
 fi
 
