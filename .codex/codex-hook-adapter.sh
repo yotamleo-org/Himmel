@@ -76,7 +76,6 @@ read_payload() {
   return 0
 }
 
-# A session with a pin record runs only the members its pins vouch for.
 check_pins() {
   local dir out line rc
   pin_refusal=""
@@ -217,7 +216,6 @@ nl='
 session=""
 read_payload
 check_pins
-# The recorder goes first and the rest is checked against what it just pinned.
 if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hook-integrity.sh ]; then
   [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
   printf '%s' "$input" | bash "${scripts[0]}" >/dev/null 2>&1

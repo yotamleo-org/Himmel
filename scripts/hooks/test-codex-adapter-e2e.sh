@@ -208,7 +208,6 @@ git -C "$PIN" worktree add -q -b feat/pin "$PINWT"
 export HIMMEL_HOOK_INTEGRITY_DIR="$TMP/pins"
 unset HIMMEL_HOOK_INTEGRITY_BYPASS_OK
 
-# Runs every entry of one event as .codex/hooks.json wires it.
 wired() {
     local ev="$1" matcher="$2" payload entry
     payload="$(jq -cn --arg e "$ev" --arg s "$3" --arg c "$4" --arg d "$PINWT" \
