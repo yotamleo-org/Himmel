@@ -109,9 +109,22 @@ test('writer holding open fd across rename and concurrent writers lose and doubl
   const children = Array.from({ length: 3 }, (_, w) =>
     spawn(process.execPath, ['-e', writerCode, concLive, String(w + 1), '150'], { stdio: ['ignore', 'pipe', 'ignore'] }));
   const exits = children.map((c) => once(c, 'exit').then(([code]) => code));
-  await Promise.all(children.map((c) => new Promise((resolve) => {
-    c.stdout.once('data', () => { c.stdout.resume(); resolve(); });
-    c.once('exit', resolve);
+  await Promise.all(children.map((c) => new Promise((resolve, reject) => {
+    const fail = (why) => {
+      c.off('exit', onExit);
+      c.stdout.off('end', onEnd);
+      reject(new Error(`writer did not signal ready (${why})`));
+    };
+    const onExit = (code, signal) => fail(`exit ${code ?? signal}`);
+    const onEnd = () => fail('stdout closed');
+    c.stdout.once('data', () => {
+      c.off('exit', onExit);
+      c.stdout.off('end', onEnd);
+      c.stdout.resume();
+      resolve();
+    });
+    c.once('exit', onExit);
+    c.stdout.once('end', onEnd);
   })));
   const [r1, r2] = await Promise.all([
     rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
