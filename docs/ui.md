@@ -290,7 +290,7 @@ time of the first failed read. The page then says which of them could not be rea
 list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
 rows the page opens on Breakdown.
 
-**Breakdown** has an **Unfinished work** filter with its count: the open tickets labelled `remainder`, which hold the rest
+**Breakdown** has an **Unfinished work** filter with its count: the open tickets of the shown version labelled `remainder`, which hold the rest
 of an earlier ask. Extras found in review (`residual`) are not counted.
 
 Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
