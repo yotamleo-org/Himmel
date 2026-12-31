@@ -106,8 +106,9 @@ Flags:
                          driven run instead of pruning it (backups are kept
                          on a halt regardless). Under --purge-state, retains
                          the ledger AND provenance-backups/ together into a
-                         never-auto-deleted retained-<UTC stamp>/ directory
-                         beside them, instead of deleting either.
+                         retained-<UTC stamp>/ directory beside them, instead
+                         of deleting either. That directory is never cleaned up
+                         by itself.
   --keep-telegram-state  Accepted for compatibility; state is already kept by
                          default. Contradicts --purge-state (rc=2).
   --skip-plugins         Keep Claude plugins + marketplaces installed.
