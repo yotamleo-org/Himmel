@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
 # install.sh — install the AFK sudo helper on ONE station.
-# Operator-run with sudo, on a test VM first; an agent never runs it.
-#
-#   sudo bash scripts/lib/afk-sudo/install.sh --user <login>
-#   sudo bash scripts/lib/afk-sudo/install.sh --uninstall
-#
-# Installs root-owned copies of afk_sudo.py (as /usr/local/libexec/himmel/afk-sudo),
-# approval_broker.py and never_remote.py (the run-kind floor, which a config cannot
-# remove), one sudoers rule letting <login> run exactly that
-# installed copy (checked with visudo -cf before it is moved into place), the
-# ledger /var/log/himmel/afk-sudo.jsonl, the state dir, and on first install the
-# TOTP seed, printed ONCE as an otpauth URI for the authenticator app, and a root-only
-# notice-bot.env for the notice bot's token (the bot root sends each request's
-# facts and nonce through; no request is filed while it holds no token), written from
-# notice-bot.env.template with a TELEGRAM_BOT_TOKEN= placeholder and never rewritten.
-# The station config /etc/himmel/afk-sudo.json is written from afk-sudo.json.template when absent;
-# over an existing config the keys it lacks are added (nested ones too), no existing value is
-# changed, and only key names are printed. It ships disabled with an empty
-# allowlist, mode allowlist and the run kind off (run.enabled false; the compiled
-# switch RUN_KIND_SHIPPED is on since slice 1b), the grant kind off (grant.enabled false) and the
-# station ops off (ops.enabled false); enabling any is a separate `sudoedit` by the operator.
-# The ops (scripts/station-ops) are copied root-owned to /usr/local/libexec/himmel/ops with a manifest.
-# A session talks to the installed helper through scripts/lib/afk-run (run kind) or
-# scripts/lib/afk-sudo-request (sudo kind); neither is installed here.
-# --uninstall removes the helper and the sudoers rule and keeps the config, the
-# seed, notice-bot.env, the state and the ledger.
 set -uo pipefail
 
 LIBEXEC=/usr/local/libexec/himmel

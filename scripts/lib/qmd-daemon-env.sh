@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/qmd-daemon-env.sh - load the qmd provider key from the daemon env file.
-#
-# Source it, then: qmd_daemon_key_load <index.yml>
-#   rc 0   a key from the file is exported as QMD_OPENAI_API_KEY, or nothing needed one
-#   rc 10  the env file exists but is readable by others (QMD_KEY_FILE_PATH names it)
-#   rc 11  an OpenRouter config has no key; the session key was dropped
-# The caller prints its own message. The key is never printed or logged.
 
 qmd_daemon_key_load() {  # t13b-ok: reads the daemon env file, starts nothing
     local cfg="$1" key_trace=0 key_openrouter=0 file_key="" key_missing=0

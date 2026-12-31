@@ -2,7 +2,6 @@
 # qmd-key-probe.sh — one real embedding call against the qmd daemon; fails loud
 # when the daemon runs without its OpenRouter key.
 #
-# Env: QMD_MCP_URL (default http://localhost:8181/mcp), QMD_KEY_PROBE_TIMEOUT
 
 set -u
 { set +x; } 2>/dev/null

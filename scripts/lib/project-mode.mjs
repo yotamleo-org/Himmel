@@ -1,12 +1,4 @@
-// project-mode.mjs — JS twin of scripts/lib/project-mode.sh (spec section 1). Same precedence, same answers: both are pinned
-// to fixtures/project-modes.tsv and fixtures/forge-origins.tsv by
-// project-mode.test.mjs and test-project-mode.sh. Each function takes
-// { cwd, env } (defaults: process.cwd(), process.env) and throws an Error with
-// code 2 where the shell function returns 2.
-//
-// CLI (for CommonJS callers that cannot import ESM on the Node 18 floor):
-//   node project-mode.mjs tracker|forge|pattern|required|phases|env [--for-guard]
-// prints the answer on stdout, or the message on stderr and exits 2.
+// project-mode.mjs — JS twin of scripts/lib/project-mode.sh (spec section 1).
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 

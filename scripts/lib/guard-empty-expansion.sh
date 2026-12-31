@@ -1,39 +1,6 @@
 # shellcheck shell=bash
 # guard-empty-expansion.sh — re-read a command with its variable expansions
-# removed. Sourced by
-# block-bare-qmd-query.sh and block-read-secrets.sh.
-#
-# Those hooks match the command TEXT at command position. A variable expansion
-# that expands to nothing (`${V:-}git stash`, `$V${Z}cat .env`, `$V qmd query x`,
-# `git ${V:-} stash`, `R=Q; ${!R}git stash`, zsh `$V:t`, `$V[1,-3]`, `${(P)V}`)
-# sits in front of, or between the words of, the protected command, and the
-# regex reads the expansion as part of a different word. The hook cannot know
-# what a variable holds, so it reads the command twice: as written, and with
-# every expansion removed. The caller's own scan of the original text still
-# runs, so the stripped form can only add a deny, never remove one.
-#
-# The command is re-read a second time with each `${name[:]-word}`,
-# `${name[:]=word}` and `${name[:]+word}` replaced by its word, because the word
-# is what runs when the variable is unset or empty (`${V:-git} stash drop`);
-# dropping the expansion alone never shows it. A plain `${V}` has
-# no word and is only dropped.
-#
-#
-#
-# guard_expansion_recheck HOOK INPUT_JSON COMMAND [TARGET_ERE]
-#   returns 0 when the command holds no expansion, the stripped form equals it,
-#   or the hook (re-run on the stripped form) allows it; 2 otherwise, with the
-#   child's deny text on stderr.
-
-# `$name`, `$1`, `$@` and zsh's braceless `:t`/`:r`/`[1,-3]` tails first, so
-# `$V${Z}git` does not read `$Vgit` once `${Z}` is gone; then nested-brace
-# expansions, innermost first (the loop label). Every expansion is stripped,
-# escaped or not: one level down (eval, `sh -c`, backticks) an escaped `$` is
-# live again. A backslash and the character after it are read as one pair, so
-# the backslash escaping a `$` is known; when that expansion vanishes right
-# before a `"`, the backslash goes too, because in the command the `"` is not
-# escaped (`grep "a\|b\$s"` re-read as `grep "a\|b\"` did not parse). After a
-# `$` the backslash stays, so the re-read never forms a new `$"` or `${`.
+# removed.
 # shellcheck disable=SC2016 # sed program text: the `$` is a regex literal
 _GEE_SED='s/(\\[^$])|(^|[^$\\]|\\[^$])\\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*(")|\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*/\1\2\5/g'
 # shellcheck disable=SC2016 # awk program text

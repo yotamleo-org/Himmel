@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# Read-only fleet control contract. Source and call fleet_control_show MANIFEST.
-# Output is bounded JSON; callers MUST require state=ok AND mode=active for
-# managed admission. This snapshot grants no reservation or spawn authority.
-# Missing/bad/unbound/conflicting inputs are effectively paused, with null
-# family/generation/target. No environment mode or held flag is consulted.
-#
-# schema 1 anchor: {schema,family,mode,generation,target,updated,reason}.
-# A chief's .control = {family,anchor}; anchor is the physical manifest bucket's
-# fleet-control.json. Succession copies that reference, never mutable values.
-# Only fleet-manifest.sh writes either object. Atomic rename permits lock-free
-# snapshots here; fleet_runtime.py serializes commitment with anchor updates.
-# This reader supplies no liveness, pause acknowledgement or reconciliation.
+# Read-only fleet control contract.
 
 
 fleet_control_path() (

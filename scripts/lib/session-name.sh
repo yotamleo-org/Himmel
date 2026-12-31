@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # session-name.sh — the running Claude Code session's name, for a hook or tool
 # subprocess.
-#
-# Usage: source this file, call `current_session_name`. Prints the name on
-# stdout and returns 0; prints nothing and returns 1 when it cannot be resolved,
-# which callers treat as unresolvable and fail open, not as an error. The name
-# is validated because callers build a filesystem path from it
-# (<handover root>/inbox/<name>.md).
-#
-# claude exports CLAUDE_PID into every tool subprocess it spawns. A named
-# session carries `-n <name>` in that process's argv, read from
-# /proc/<pid>/cmdline, which is Linux-only. Claude Code writes
-# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/<pid>.json for each interactive
-# process; T3 Code starts claude without `-n`, and its thread title is that
-# file's `.name`.
 
 _session_name_ok() {
     [ -n "$1" ] || return 1

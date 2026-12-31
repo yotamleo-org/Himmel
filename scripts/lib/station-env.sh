@@ -2,13 +2,6 @@
 # Usage:
 #   station-env.sh keys                 the station key set, on one line
 #   station-env.sh write [--except KEY]... <local file>
-#                                       set .env.<KEY> in <local file> to the value himmel.conf gives it
-#                                       (load_dotenv --no-env); a key himmel.conf leaves unset is not
-#                                       touched; an --except key is removed from <local file>, so it
-#                                       never shadows the project's choice. HANDOVER_DIR is excepted
-#                                       when the project's own .env sets it (its /handover-setup choice)
-#   station-env.sh check <local file>   exit 1 naming the first key whose copy differs from himmel.conf
-#                                       (a HANDOVER_DIR the project's own .env sets is not checked)
 set -uo pipefail
 
 STATION_ENV_KEYS="HIMMEL_REPO LUNA_VAULT_PATH HANDOVER_DIR"

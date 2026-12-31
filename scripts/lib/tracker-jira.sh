@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # tracker-jira.sh — Jira backend for the tracker seam.
-# Sourced by tracker.sh; not run directly. Every op shells out to ${JIRA_CMD},
-# the general Jira test seam this file owns: default
-# `node <primary checkout>/scripts/jira/dist/index.js` (an untracked build
-# artifact a worktree lacks, so it is resolved from the git common dir), so
-# every op is replayable from scripts/lib/fixtures/tracker/jira/.
 
 _TRACKER_JIRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

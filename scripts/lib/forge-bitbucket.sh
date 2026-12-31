@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # forge-bitbucket.sh — Bitbucket Cloud backend for the forge seam.
-#
-# Symmetric with forge-github.sh: every verb shells out to the himmel
-# `bitbucket` CLI (scripts/bitbucket/dist/index.js) the same way the github
-# backend shells out to `gh`. The CLI emits JSON (the `gh --json` analogue);
-# this backend projects it to the scalar each verb's caller expects, parsing
-# with node (guaranteed present — the CLI itself runs under node) so there is
-# no jq dependency. Sourced by forge.sh; not run directly.
-
-# Resolve the bitbucket CLI command. Default mirrors the Jira-CLI convention:
-# invoke dist/index.js by absolute path from the PRIMARY checkout (dist/ is an
-# untracked build artifact; worktrees lack it). Override via BITBUCKET_CMD
-# (tests point this at a stub that echoes fixture JSON — the BITBUCKET_CMD seam,
-# exact parallel to GH_CMD, spec §8).
 _bb_cmd() {
     if [ -n "${BITBUCKET_CMD:-}" ]; then
         printf '%s' "$BITBUCKET_CMD"

@@ -1,17 +1,5 @@
 #!/usr/bin/env node
 // scripts/lib/gen-commands-catalog.mjs.
-//
-// docs/commands-catalog.md rows for a command backed by `.claude/commands/<name>.md`
-// carry a machine-generated Description column (byte-equal to that command's
-// frontmatter `description:`) plus a hand-written Notes column for why/when
-// context. Rows for a command with NO `.claude/commands/<name>.md` (plugin-
-// sourced entries, e.g. the Clipper pipeline / Plugin skills sections) are
-// exempt — left exactly as written.
-//
-// Usage:
-//   node scripts/lib/gen-commands-catalog.mjs check   # CI: exit 1 on drift
-//   node scripts/lib/gen-commands-catalog.mjs write   # regenerate in place
-//   node scripts/lib/gen-commands-catalog.mjs check --staged  # pre-commit: read the STAGED blobs
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';

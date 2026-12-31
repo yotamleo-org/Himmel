@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # scheduler-backend.sh — detect + remediate the OS scheduler backend for
-# scheduled jobs. Pure: no privileged commands, sourceable, bash-3.2-safe.
-#   - linux:   `at` when present (needs atd live), else crontab fallback
-#   - macos:   crontab only (atrun is unreliable there)
-# Consumed by himmel-doctor C9 + the ubuntu/macos installers. No `set -e`
-# (sourced into callers with their own error posture).
+# scheduled jobs.
 
 scheduler_backend_os() {
     if [ -n "${SCHEDULER_BACKEND_OS:-}" ]; then printf '%s\n' "$SCHEDULER_BACKEND_OS"; return; fi

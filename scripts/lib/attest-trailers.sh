@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/attest-trailers.sh - the one reader of the attestation-trailer rule.
-# Sourceable and runnable. bash 3.2-safe: no
-# mapfile, no associative arrays.
-#
-# The rule: a branch that changes shell/script files needs a `Platforms tested:`
-# trailer, a branch that changes non-docs code needs a `Security reviewed:`
-# trailer, and either may sit in ANY non-merge commit of the branch. A merge
-# commit never attests, and neither does the PR body.
-#
-# Usage:
-#   attest-trailers.sh range   <base> <head> [--only platforms|security]
-#   attest-trailers.sh pr-json <commits.json> <files.txt> [--only platforms|security]
-#   attest-trailers.sh needs   < files        # prints the kinds the file list needs
-#
-# Output (stdout): per kind `ATTEST <kind> needed found: <line>`,
-# `ATTEST <kind> needed missing` or `ATTEST <kind> not-needed`, then
-# `ATTEST PASS` or `ATTEST FAIL missing=<kinds>`; on exit 2 one `ATTEST ERROR <reason>`.
 # Exit: 0 pass, 1 a needed trailer is missing, 2 cannot evaluate.
-#
-# The regexes hold no backslash escape: BSD grep (macOS) reads `\b` as a literal `b`.
 
 ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
 ATTEST_PLATFORMS_RE="^[[:space:]]*Platforms tested:[[:space:]]*${ATTEST_PLATFORM_RE}([^[:alnum:]]|$)"

@@ -1,36 +1,5 @@
 #!/usr/bin/env bash
 # branch-shipped.sh — shared predicate: has this branch been merged via a PR?
-#
-# Purpose:
-#   Provide branch_has_merged_pr <branch> <primary_worktree_dir>, a
-#   fail-open, timeout-bounded predicate consumed by:
-# - the PreToolUse merged-PR commit guard
-#     - the worktree-create path (skip creating a worktree for a merged branch)
-#     - /himmel-doctor (C-series check)
-#
-# Contract:
-#   rc 0 — forge reports >= 1 merged PR for the branch (definitely shipped)
-#   rc 1 — forge reports 0 merged PRs, OR branch is main/master/HEAD/empty
-#           (short-circuit; no forge call made)
-#   rc 2 — uncertainty (fail-OPEN): forge call failed, timed out, or returned
-#           a non-numeric payload; caller MUST treat this as "unknown, allow"
-#
-# Fail-open rationale:
-#   This predicate is used as a PRUNE signal.  A false positive (pruning a
-#   live worktree) is worse than a false negative (keeping a merged one).
-#   On forge outage / offline use, rc 2 lets the caller continue safely.
-#
-# Seams (test overrides):
-#   FORGE=github      bypass origin detection (test + mixed-remote use)
-#   GH_CMD=<path>     override the `gh` binary
-#   BRANCH_SHIPPED_TIMEOUT=N  timeout in seconds (default 10)
-#   Note: FORGE / GH_CMD must be exported to propagate into the
-#   timeout-wrapper subprocess (not merely set in shell scope).
-#
-# DO NOT add set -e / set -euo pipefail at file scope — this is a sourced
-# library; that would leak into the sourcing shell.  Guard internally.
-
-# Resolve dir of this file so we can source forge.sh regardless of cwd.
 _BS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=scripts/lib/forge.sh

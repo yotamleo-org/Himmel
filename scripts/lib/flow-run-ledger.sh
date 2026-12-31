@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# Flow-run ledger append helpers. Bash twin of
-# scripts/telegram/flow-run-ledger.ts. Emits byte-identical canonical JSONL
-# lifecycle rows and appends them to ~/.himmel/flow-runs.jsonl by default.
-# bash 3.2-safe (no associative arrays, no mapfile).
-#
-# Suite quarantine net: while a shell suite is
-# running (HIMMEL_SUITE_LOCK_HELD set, or a test-*.sh script among this
-# process's ancestors) a row may only land under a suite temp root (see
-# _fr_under_tmp_root). A ledger outside them (a set override or the HOME default)
-# is quarantined in ${TMPDIR:-/tmp}/flow-runs-unredirected.jsonl with a WARN.
+# Flow-run ledger append helpers.
 
 _fr_src="${BASH_SOURCE[0]:-$0}"
 _fr_self_dir=$(cd "$(dirname "$_fr_src")" 2>/dev/null && pwd) || _fr_self_dir="$(dirname "$_fr_src")"

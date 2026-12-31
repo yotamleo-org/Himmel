@@ -597,7 +597,9 @@ handoff; close removes its doc only on a successful close (including benign
 prune skips). Failed/refused launches and closes leave the manifest unchanged.
 Without the flag, both verbs keep their existing behavior. Dry-run launches
 never update the manifest. An update failure returns nonzero and reports that
-the launch/close already happened; it does not undo it. Nonces remain chief-only
+the launch/close already happened; it does not undo it. A reader of the family's pause switch
+(`scripts/lib/fleet-control.sh`) starts managed work only on `state=ok` with `mode=active`, and
+the read itself reserves nothing. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # afk-run — what an AFK session runs for ONE privileged command it is blocked on.
-#
-#   afk-run --session S --ticket T --blocked-by classifier|hook:<guard>|prompt|operator-step \
-#           [--as root] [--cwd DIR] [--stdin-file F] [--why W] [--no-wait] -- ARGV...
 set -uo pipefail
 
 HELPER=/usr/local/libexec/himmel/afk-sudo

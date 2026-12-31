@@ -2,10 +2,6 @@
 # Usage:
 #   seed-worktree-local.sh <primary> <worktree>   merge the primary's himmel-owned keys into the
 #       worktree's local file (older copies replaced, every other key kept) and copy the
-#       primary's local enabledPlugins, the worktree's own winning. A new file also turns the
-#       atlassian MCP plugin off. No-op when the primary's local file holds no --print-keys key.
-#   seed-worktree-local.sh --print-keys           the owned key set as JSON
-#   seed-worktree-local.sh --strip <worktree>     delete the owned keys, keep everything else
 set -uo pipefail
 
 SEED_HOOK_SET_JSON=''

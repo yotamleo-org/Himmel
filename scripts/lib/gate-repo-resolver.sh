@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/gate-repo-resolver.sh - sourced: the checkout a chief gate script gates.
-#
-# gate_repo_dir <name> <relative-tail> <notdir-tail>
-#   Prints the gated checkout: HIMMEL_REPO when it is an absolute path, else the
-#   primary checkout of the tree this file sits in (the sourcing script's own tree),
-#   else that tree's root. Never the caller's cwd, and the one git read runs with
-#   git-clean.sh's whole GIT_* list cleared.
-#   A relative HIMMEL_REPO, or a result that is not a directory, prints one
-#   "<name>: ..." line on stderr ending in <relative-tail> or <notdir-tail> and
-#   returns 1; the caller exits with its own code.
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
 _GATE_REPO_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || return 1

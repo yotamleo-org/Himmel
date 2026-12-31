@@ -143,6 +143,9 @@ untouched. Vault content stays native. Wired today: the `claude-headless.sh` cho
 floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests) and the
 `hermes-critic.sh --route claude` pass. Other sites are follow-up.
 
+Detached `SessionEnd` work (`scripts/lib/detach.sh`) must not depend on `claude -p` or `--bg`:
+those bill to a separate bucket, and a detached failure is silent.
+
 ## Audit: headless call sites
 
 Taken from the `# headless-claude-ok:` marker inventory of the time (the

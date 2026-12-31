@@ -2,16 +2,6 @@
 # non-gating-contexts.sh — the exact-match list of status contexts the merge
 # gates skip (ready-check rows 1 and 2, check-ci.sh), read from
 # non-gating-contexts.txt beside this file.
-#
-# Sourced, never executed. bash 3.2-safe.
-#
-#   ngc_json                  the listed names as a JSON array ("[]" when the
-#                             file is unreadable: nothing is non-gating then)
-#   ngc_drop_rows             stdin "<bucket>\t<name>[\t...]" rows, listed
-#                             names and macos-cadence rows removed (only the
-#                             latter when the list is unreadable)
-#
-# A name matches only when the whole context equals a line of the file.
 
 _NGC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _NGC_FILE="$_NGC_DIR/non-gating-contexts.txt"

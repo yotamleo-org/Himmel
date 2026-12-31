@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/timeout-bin.sh — SOURCED. Resolve a GNU-semantics `timeout` ONCE.
-#
-# A Mac may have only BSD timeout, which lacks the GNU interface.
-# Sourcing this sets:
-#
-#   _TIMEOUT_BIN  absolute path of the first of `timeout`, `gtimeout` that answers
-#                 `--version` (rejects a non-GNU `timeout` that is not a
-#                 command wrapper), else the portable shims/timeout; EMPTY if neither.
-#
-# and prints ONE stderr line when it is empty. Resolved to an absolute path on
-# purpose: a call that overrides PATH (`PATH=$stub:$PATH cmd`) looks a bare name
-# up in the NEW PATH.
-#
-# Use it as a bound that degrades to unbounded:
-#   ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 20} bash "$SUT" ...
-# but a row whose assertion IS "this terminates" must NOT run unbounded — an
-# absent bound turns that failing row into a hung suite. Guard it instead:
-#   if [ -n "$_TIMEOUT_BIN" ]; then <row>; else skip "<row>: no timeout"; fi
-#
-# bash 3.2-safe. Sourcing is idempotent: it re-resolves against the current PATH.
+# scripts/lib/timeout-bin.sh — SOURCED.
 
 _timeout_bin_resolve() {
     local CDPATH='' _c _p _s _reason="bundled watchdog unavailable"

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # detect-hook-dup.sh -- ADVISORY warning when a himmel UNIVERSAL hook is wired at
 # BOTH user scope AND a project's settings.json, so it fires twice (R4).
-# The double-fire is benign + idempotent (SC11: two auto-approve
-# passes = same allow; two block passes = same block), so this is advisory (always
-# rc 0), never an error.
-#
-# SUPPRESSED when the project IS the himmel repo itself: its devs are EXPECTED to
-# carry the committed project-scope hooks AND the user-scope wiring -- nagging them
-# every setup run would be noise. Warn only for OTHER adopted projects.
-#
-# Usage:
-#   bash detect-hook-dup.sh <user-settings> <project-settings> <himmel-root>
-#
-# It advises no unwire: launch-guard's adopted mode requires the project chain.
-# Requires jq (no-ops without it).
 set -uo pipefail
 
 _DHD_UNIVERSAL="auto-approve-safe-bash block-edit-on-main block-read-secrets inject-initiative"

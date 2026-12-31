@@ -916,7 +916,6 @@ cr_merge_gate() {
     head=$(printf '%s' "$meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
     url=$(printf '%s' "$meta" | jq -r '.url // empty' 2>/dev/null || true)
     if [ -z "$num" ] || [ -z "$head" ] || [ -z "$url" ]; then _cmg_degrade "pr metadata incomplete"; return 0; fi
-    # url shape: https://github.com/OWNER/NAME/pull/N
     owner=$(printf '%s' "$url" | sed -n 's|^https://[^/]*/\([^/]*\)/.*|\1|p')
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi

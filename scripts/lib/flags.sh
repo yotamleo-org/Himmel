@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/flags.sh — himmel_flag <name>: the shell reader of scripts/lib/flags.tsv.
-#
-#   . scripts/lib/flags.sh; himmel_flag chain_soft_edges && echo on
-#   bash scripts/lib/flags.sh chain_soft_edges        # same, as a command
-#
-# Exit: 0 on, 1 off, 2 unknown name or unreadable registry or an invalid value (loud, on stderr).
-# Operator flags read only config.json features. Behaviour flags use HIMMEL_FLAG_<NAME> in the environment,
-# then ~/.himmel/himmel.conf.local, then ~/.himmel/himmel.conf (HIMMEL_CONFIG_DIR moves the
-# directory, as for load_dotenv), then the registry default. A flag is never read from .env.
-# HIMMEL_FLAGS_TSV points the reader at another registry (the test suites use it).
-# flags.py and flags.mjs read the same TSV by the same rules.
 # Platform guard: POSIX bash 3.2+, tr, and node for operator switches.
+# Exit: 0 on, 1 off, 2 unknown name, unreadable registry or invalid value.
 
 _HIMMEL_FLAGS_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

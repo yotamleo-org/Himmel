@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 // scripts/lib/flags.mjs — the Node reader of scripts/lib/flags.tsv.
-//
-//   import { himmelFlag } from './flags.mjs';    // himmelFlag('chain_soft_edges') -> boolean
-//   node scripts/lib/flags.mjs chain_soft_edges  // exit 0 on, 1 off, 2 unknown or invalid
-//
-// Operator flags read only config.json features. Behaviour flags use HIMMEL_FLAG_<NAME> in the environment, then himmel.conf.local, then
-// himmel.conf under HIMMEL_CONFIG_DIR (default ~/.himmel), then the registry default; never .env.
-// HIMMEL_FLAGS_TSV points at another registry. An unknown name throws.
+// Exit: 0 on, 1 off, 2 unknown name, unreadable registry or invalid value.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { policyFeature } from './policy.mjs';
 import { homedir } from 'node:os';

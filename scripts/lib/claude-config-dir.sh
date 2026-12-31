@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # claude-config-dir.sh — the Claude Code config dir, resolved the way the HUD's
 # own getClaudeConfigDir() does (marketplace/plugins/claude-hud/src/claude-config-dir.ts).
-# Sourced, never run. Shared by wire-statusline.sh and the other settings.json
-# recorders (wire-himmel-repo/-luna-vault/-handover-dir, wire-pretooluse-hooks)
-# so a leading `~` in CLAUDE_CONFIG_DIR is expanded in ONE place.
-#
-# claude_config_dir — print the directory: CLAUDE_CONFIG_DIR wins, with a leading
-# `~` expanded; otherwise $HOME/.claude.
-#
-# The value is TRIMMED first, exactly as the consumer does
-# (`process.env.CLAUDE_CONFIG_DIR?.trim()`), and a whitespace-only value is
-# therefore treated as UNSET. Without the trim the two disagree: the installer
-# would write the hud config under a padded — i.e. different — directory from
-# the one the hud reads it back from, and a whitespace-only value would make
-# bash resolve a RELATIVE directory literally named with spaces.
 claude_config_dir() {
   local d="${CLAUDE_CONFIG_DIR:-}"
   d="${d#"${d%%[![:space:]]*}"}"

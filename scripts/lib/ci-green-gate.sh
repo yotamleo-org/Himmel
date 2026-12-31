@@ -1,39 +1,5 @@
 #!/usr/bin/env bash
 # ci-green-gate.sh — shared predicate for the CI-green merge gate.
-#
-# ci_green_gate <pr-selector> [<owner/repo>]
-#   rc 0 = allow; rc 2 = block, one-line reason on stdout.
-#   rc 3 = allow, but the SELECTOR did not resolve to a PR (gh pr view failed)
-#          — callers that extracted the selector heuristically (the PreToolUse
-#          hook) should retry once with a better-anchored selector (the cwd
-#          branch) so quoted/mis-tokenized selectors cannot dodge the gate
-# (same re-anchor contract as cr_merge_gate). Top-level
-#          consumers treat any non-2 rc as allow.
-#   Deny ONLY on positive evidence, among NON-CodeRabbit check-runs and statuses:
-#   the LATEST run of a check (largest id per name, app, event, workflow and head
-#   repo; per suite when the workflow is unknown; alone without id, app or suite;
-#   a skipped latest defers to the newest non-skipped run) is green only when
-#   completed with success, neutral or skipped; the latest status per context
-#   (largest id) is green only when success. Every page is read (100 per page, cap
-#   _CIG_PAGE_CAP); more than one status page must match the combined /status.
-#   CodeRabbit is EXCLUDED from both: the CR gate owns it, and a hung CodeRabbit
-#   review must not false-block here. This repo has NO branch protection, so
-#   GitHub will not otherwise block `gh pr merge` over red/pending CI.
-#   A read that fails or cannot be parsed on its FIRST page (gh/jq missing, gh pr
-#   view failure, API error, parse failure) and a check-less PR with zero
-#   check-runs AND zero statuses fail OPEN (rc 0/3) with a "ci-green-gate:
-#   degraded (...) - failing open" stderr note. A read that goes wrong after its
-#   first page, hits the page cap, or reads fewer check-runs or contexts than the
-#   API counts BLOCKS (rc 2). CI_MERGE_GATE_OK=1 skips the gate entirely (rc 0).
-#   NOT coupled to CR_PROFILE.
-#
-# Sourceable from hooks and scripts: uses only `return`, never `exit`;
-# does not toggle set -e. bash 3.2-safe. Each `jq` command substitution is
-# made set -e-safe with a trailing `|| true` inside the subshell so that a
-# caller running `set -e` (pr-merge.sh) does not abort on a jq parse failure.
-# Page bodies reach jq on stdin through the printf builtin, never through an
-# argument, so a large page cannot hit the exec argument-size limit.
-# Mirrors scripts/lib/review-merge-gate.sh in structure + conventions.
 
 _cig_degrade() { echo "ci-green-gate: degraded ($*) - failing open" >&2; }
 
@@ -99,7 +65,6 @@ ci_green_gate() {
     head=$(printf '%s' "$meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
     url=$(printf '%s' "$meta" | jq -r '.url // empty' 2>/dev/null || true)
     if [ -z "$num" ] || [ -z "$head" ] || [ -z "$url" ]; then _cig_degrade "pr metadata incomplete"; return 0; fi
-    # url shape: https://github.com/OWNER/NAME/pull/N
     owner=$(printf '%s' "$url" | sed -n 's|^https://[^/]*/\([^/]*\)/.*|\1|p')
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cig_degrade "cannot parse owner/name from $url"; return 0; fi

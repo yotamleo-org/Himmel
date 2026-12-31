@@ -2,20 +2,7 @@
 # claudex-inbox.sh — cursor bookkeeping shared by the two claudex-inbox hook
 # scripts (PostToolUse and the SessionStart mirror) and exercised directly by
 # scripts/hooks/test-inbox-hook.sh.
-#
 # PLATFORM GUARD: Linux-only (the claudex lane).
-# Source scripts/lib/handover-path.sh before this file for handover_root().
-#
-# Delivery transaction: inbox_with_lock holds a session-keyed
-# flock across peek, caller delivery, and commit. Call peek in the SAME shell,
-# not command substitution: it sets inbox_bullets and a pending cursor without
-# writing it. Commit only after successful serialization/stdout. The legacy
-# inbox_new_bullets entry point follows the same contract for raw stdout.
-# Missing flock retains unlocked delivery; other lock failures leave pending
-# content untouched. Hooks remain fail-open. Absent inboxes need no lock.
-#
-# RETASK model (docs/internals/retask-channel.md): paths come ONLY from
-# handover_root() + a validated session name, never from reviewed repo content.
 inbox_with_lock() (
     local name="$1" root cursor_dir
     shift

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/chief-owed.sh — what a worker's chief owes it, read from the worker
-# doc's `## Results` bullets. One rule, used by chief-duty-sweep.sh and by
-# chief-wait.sh's 30-minute re-nudge.
-#
-#   chief_owed_state <doc> [--gen]
-#       prints at most `ready <id> <sha>[ <gen>]` and `ask <BLOCKED|FINDING>[ <gen>]`,
-#       rc 0, or nothing and rc 1 when the doc cannot be read.
-#       READY is read by parse_ready_line (go-gate.sh). A doc with no Results
-#       heading is scanned whole. With --gen each line ends in the cksum of the
-#       bullet that opened the item: a repeat READY of the same id and sha keeps it,
-#       and a READY after a clear takes a new one.
-#   chief_owed_go_root <repo>
-#       prints the GO root (go_resolve_root), rc 1 when none resolves. Seam, only
-#       under HIMMEL_TEST_FIXTURE=1: CHIEF_OWED_GO_ROOT (even set to empty).
-#
+# doc's `## Results` bullets.
 # PLATFORM GUARD: bash 3.2-safe (no associative arrays, no ${v,,}).
 case "${BASH_SOURCE[0]}" in */*) _co_d="${BASH_SOURCE[0]%/*}" ;; *) _co_d=. ;; esac
 # shellcheck source=handover-path.sh

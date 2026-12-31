@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # Claude Code CLI version floor -- the ONE place the minimum lives.
-#
-# WHY: every chief / worker launch passes `--autocompact` and an Opus 5.5 id. An
-# older CLI rejects the flag (needs 2.1.221+) or the model (needs 2.1.280+) at
-# parse time, so the session never starts and nothing says why. The launch
-# scripts (headed-arm.sh, arm-resume.sh, chief.sh), himmel update and
-# himmel-doctor all read the floor from here so they cannot drift apart.
-#
-# Bash 3.2-compatible, no python (adopters may lack it).
-#
-# Functions:
-#   claude_version_bare <text>        -- prints the first x.y.z in text
-#   claude_version_lt <a> <b>         -- rc 0 iff a < b, 1 iff a >= b,
-#                                        2 when either cannot be compared
-#   claude_floor_check [bin]          -- sets CLAUDE_FLOOR_INSTALLED (empty when
-#                                        unreadable); rc 0 at/above the floor,
-#                                        1 below it, 2 absent or unreadable
-#   claude_floor_message <installed>  -- the refusal text, naming both versions
-#                                        and the remedy
 
 CLAUDE_MIN_VERSION="${CLAUDE_MIN_VERSION:-2.1.280}"
 CHAIN_MIN_CLAUDE="2.1.295"

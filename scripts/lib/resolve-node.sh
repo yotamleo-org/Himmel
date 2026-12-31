@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
 # resolve-node.sh — locate an absolute `node` binary at RUNTIME, cross-platform.
-#
-# WHY: GUI-launched Claude Code starts hooks in a shell with a minimal PATH
-# that often lacks node — so a SessionStart hook wired as a bare `node …` (or
-# a setup-time absolute path moved by an nvm/homebrew upgrade) fails every
-# session. Resolving at runtime, every call,
-# survives node upgrades and a PATH-less launch. See `run-node.sh` (the wrapper
-# hook commands route through) and `scripts/himmel-doctor.sh`.
-#
-# Source this file, then call `resolve_node`:
-#   node="$(resolve_node)" || { echo "no node"; exit 1; }
-# Prints the absolute path on stdout + returns 0 on success; returns 1 + empty
-# stdout if no node is found. bash 3.2-safe (no mapfile / associative arrays).
-# No `local`: run-node.sh sources this under whatever `sh` the hook shell has and
-# ksh93 rejects it, so function-scope variables carry a `_rn_`
-# prefix instead — they leak into a same-shell caller, but cannot collide.
-#
-# Test seams (used only by scripts/lib/test-resolve-node.sh):
-#   RESOLVE_NODE_PROBE_DIRS  colon-separated dir list that REPLACES the built-in
-#                            absolute-location candidates checked AFTER PATH
-#                            (step 2). Set to "" to disable these fallbacks.
-#   RESOLVE_NODE_NVM_ROOT    override the nvm versions root (default ~/.nvm/versions/node).
 
 _rn_outside() {
     case "$1" in /*) ;; *) return 1 ;; esac

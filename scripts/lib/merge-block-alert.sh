@@ -1,48 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/merge-block-alert.sh — the ONE alert for "GitHub blocks this merge".
-#
-# WHY: a merge/CI-watch path that GitHub blocks (a required check FAILED or never
-# reported, a required review outstanding, a ruleset refusing) fails fast and calls
-# merge_block_alert ONCE. It always prints one `MERGE-BLOCKED` line naming the
-# rule, then reaches exactly one recipient:
-#   1. nobody, for a transient exit-5 read check-ci marked for this head (below);
-#   2. the live T3 chief for the project, when there is one;
-#   3. the live legacy chief's inbox, using the worker's console name or the PR's
-#      fleet owner, then the newest live chief when the worker is unnamed;
-#   4. otherwise, or after an unconfirmed T3 send, the operator, ONE Telegram DM
-#      (scripts/telegram/chief-route.ts reply -> replyViaOutbox).
-#
-#   merge_block_alert <owner/repo> <pr-number> <head-sha> <rule text...>
-#
-# Always returns 0. A delivery failure NEVER changes the caller's exit code: the
-# alert is an addition to the verdict, not part of it.
-#
-# Seams (hermetic suites; a caller who can set these can already set PATH):
-#   MERGE_BLOCK_ALERT_DIR   sentinel directory (default <git common dir>/himmel-merge-block-alert)
-#   MERGE_BLOCK_ALERT_CMD   replaces the sender; called as `$CMD <chat_id> <text>`
-#   TELEGRAM_ACCESS_PATH    access.json to read the operator id from (gate.ts's own override)
-#   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender, the bun send or the census (default 30)
-#   MERGE_BLOCK_ALERT_PR_BRANCH_CMD  replaces the PR head-branch read; called as `$CMD <owner/repo> <pr>`
-#                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
-#   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
-#                           worker's doc; a doc's resume_cwd names the worktree of the branch, else a lane-t3 doc with none
-#                           matches by the ticket key in its file name (newest 30 manifests, at most two directory
-#                           levels below the root; an exact match wins over a key match, then the newest manifest)
-#   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
-#                           the bridge root and census seams _mba_live_chief reads
-#
-# Under HIMMEL_TEST_FIXTURE=1 the DEFAULT sender refuses unless BRIDGE_ROOT names
-# a sandbox — a suite that reaches this by accident must not DM the operator
-# (same guard restart-bridge.sh carries). The chief-
-# routing path (_mba_route_chief) carries the same refusal, keyed on
-# MERGE_WATCH_ALERT_BRIDGE_ROOT/BRIDGE_ROOT — a fixture suite must not write
-# into a real chief's live bridge inbox either.
-#
-# A refused send is neither delivered nor failed. _mba_send returns 0 and sets
-# _MBA_REFUSED=1 (each call resets it): an in-process caller reads the flag right
-# after a 0 and records nothing, no sent marker and no failure. A caller that is
-# its own process carries the refusal across the boundary as exit 77.
-#
 
 _MBA_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -166,8 +123,6 @@ _mba_bridge_root() {
     printf '%s\n' "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 }
 
-# Prints the bridge root when it holds a T3 pointer this process may use. A suite that replaces
-# a sender but names no bridge root gets none: on macOS the test guard would not refuse it.
 _mba_t3_root() {
     local root guard_rc=0
     if [ -n "${FAILURE_ROUTE_INBOX_SEND:-}${MERGE_BLOCK_ALERT_CMD:-}${HIMMEL_API_ALERT_CMD:-}" ] \
@@ -180,7 +135,6 @@ _mba_t3_root() {
     printf '%s\n' "$root"
 }
 
-# 0 delivered, 3 no T3 route, 77 refused, 1 delivery failed or is unknown.
 chief_alert_t3() {
     local root rc=0 path="$PATH:${HOME:-}/.bun/bin"
     root=$(_mba_t3_root) || return 3

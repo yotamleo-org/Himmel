@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # usage-lift.sh — An expiring OPERATOR decision to spend the seven_day usage
-# past the launch ceiling before it resets anyway. A window lift is bound to
-# the account it was set on.
-#
-#   usage-lift.sh set [--standing] [cache]   record a window or standing lift
-#   usage-lift.sh show          print the lift file and whether it is valid now
-#   usage-lift.sh clear         remove it
-#   usage-lift.sh opted-out     rc 0 while the user's standing opt-out holds
-#
-# Sourced for `usage_opt_out` and `usage_lift_valid <cache>` (rc 0 = yes).
-# Operator-set only — nothing calls `set` automatically. Window lifts expire
-# at `until`, bounded by the current reset plus one second of API jitter.
-# The opt-out is a trusted standing file set by the current user: it holds on
-# every account and needs no usage reading. A standing file set by somebody else
-# counts only on its own account, with a live cache of that account.
-# Missing or malformed files fail toward the ceiling; no policy spends extra_usage.
-#
-# State file: ${USAGE_LIFT_FILE:-$HOME/.himmel/state/usage-lift.json}
-#   {"window":"seven_day","until":<epoch>,"account":"<hash>","set_by":..,"set_at":..}
+# past the launch ceiling before it resets anyway.
 
 _UL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=usage-cache-identity.sh

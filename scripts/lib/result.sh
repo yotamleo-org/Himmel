@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+.
-#
 # result.sh — fail-closed tri-state results for gate and hook scripts.
-# Sourced; sets no shell options. A read that cannot answer must not look like
-# an answer: `x=$(cmd 2>/dev/null || echo 0)` turns "could not ask" into "0".
-#
-# Exit-code contract of the command run (the grep/test convention):
-#   0 -> ok        a definite yes
-#   1 -> fail      a definite no
-#   anything else (usage error, 124 timeout, 126/127 not runnable, signal)
-#      -> unknown  the question was never answered
-#
-#   run_or_unknown <cmd> [args...]
-#       Runs the command, stdout captured, stderr left on the terminal. Sets
-#       RESULT_STATE (ok|fail|unknown), RESULT_RC (the real exit code) and
-#       RESULT_OUT (stdout, trailing newlines stripped). Returns 0 ok, 1 fail,
-#       2 unknown, so `if run_or_unknown ...` is true only for a definite ok.
-#   require_ok <label> <cmd> [args...]
-#       run_or_unknown, then print "<label>: FAIL|UNKNOWN (rc=N)" to stderr
-#       unless ok. Same return codes; the caller decides, nothing is swallowed.
-#   result_render
-#       Prints OK, FAIL or UNKNOWN for the last result. unknown is never OK.
-#
+# Exit: 0 ok, 1 fail, 2 unknown.
 # shellcheck disable=SC2034  # RESULT_* are the caller-facing outputs
 
 RESULT_STATE="unknown"

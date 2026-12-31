@@ -1,58 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/red-control.sh -- the RED-control contract.
-#
-# A mutation control proves a test assertion is non-vacuous: build a scratch
-# copy of the script under test with one line changed, run the real fixture
-# against the mutant, and assert the case would have gone RED. The pattern has
-# a silent failure mode -- controls written as inequality/absence checks
-# ("the mutant's value differs from the correct one") are SATISFIED by a mutant
-# that crashed, exited early or emitted nothing, because the empty string
-# differs from everything. Such a control prints "RED confirmed" while proving
-# nothing, and looks identical to one that genuinely exercised the mutation.
-# Confirmed twice on 2026-09-05 (T7 in scripts/cr/test-pr-check-context.sh,
-# fixed in PR #2135; case 18m, now in scripts/ci/test-run-shell-tests-
-# discovery.sh, which was split out of test-run-shell-tests.sh).
-#
-# The contract a valid control must establish, all four points:
-#   (a) the mutant RAN         -- its exit status is captured and asserted
-#   (b) it PRODUCED a value    -- empty output is a control failure, not evidence
-#   (c) the value is the SPECIFIC wrong one predicted, not merely != correct
-#   (d) distinct failure messages per mode, so the next reader can tell which
-#       happened: crashed / empty / wrong-mutation / genuinely-not-red
-#
-# Usage (two phases -- the split is deliberate: red_control_run is the only way
-# to record an exit status, so point (a) cannot be skipped by forgetting to
-# capture it, and the recorded run is consumed by exactly one assert):
-#
-#   RED_CONTROL_TMPDIR="$tmp"        # optional; where stderr capture files land
-#   . "$DIR/../lib/red-control.sh"
-#
-#   rows_before=$(...)
-#   red_control_run --cwd "$wt" --env HIMMEL_REPO="$anchor" -- bash "$mutant"
-#   rows_after=$(...)
-#   red_control_assert \
-#     --label "T26" \
-#     --observed     "delegated=$(get_kv "$RED_CONTROL_OUT" delegated) rows=$((rows_after - rows_before))" \
-#     --expect-wrong "delegated=yes rows=0" \
-#     --correct      "delegated=yes rows=1" \
-#     --note "WITHOUT head-binding the stale-head capability IS silently accepted" \
-#     || fail=1
-#
-# The discipline is the caller's: mutants live in mktemp scratch copies
-# only. This library never repoints a path a destructive trap consumes -- it
-# creates exactly one file (the stderr capture) and never removes a directory.
-#
 # Platform guard: POSIX bash 3.2+.
-# Pure shell -- command substitution, `env`, string compare; the only
-# consumers are shell test suites.
-#
-# Sourced, never executed. Sets no `set -e`/`set -u` of its own and exits
-# nothing: every function RETURNS, so a control failure cannot abort a suite
-# mid-fixture and leave scratch state behind.
-
-# Exit statuses returned by red_control_assert -- one per contract failure
-# mode, so a caller (and this library's own test) can assert WHICH mode fired
-# rather than merely that something failed.
 RED_CONTROL_RC_PASS=0
 RED_CONTROL_RC_CRASHED=1
 RED_CONTROL_RC_EMPTY=2

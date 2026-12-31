@@ -216,4 +216,6 @@ every path built from it collapses to the root: `rm -rf "$T/build"` becomes
 
 For the parallel discipline on the negative-control side of a test (a
 guard that never fires needs its own positive control proving the matcher
-CAN fire), see [`red-control.sh`](../../scripts/lib/red-control.sh)'s header.
+CAN fire), use [`red-control.sh`](../../scripts/lib/red-control.sh): a valid control shows
+that the mutant ran, that it produced a value, and that the value is the specific wrong one
+predicted, with its own failure message for each of those.

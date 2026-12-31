@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # forge-localgit.sh — the `local-git` forge backend
-# (spec section 3). A local-git repo has no hosted PRs: a change is a branch,
-# its id is `br-<branch>` (lowercased, `/` to `-`), and opening it writes a
-# change record under <git-common-dir>/himmel/changes/<id>.json that every
-# worktree of the repo shares. Verbs not defined here (pr_*, checks, merge)
-# refuse with rc 4 through forge.sh's _forge_route; local checks and merge are
-# WP5a/WP5b. Sourced by forge.sh; not run directly. Bash 3.2-safe.
-
-# _lg_changes_dir — absolute <git-common-dir>/himmel/changes (not created).
+# (spec section 3).
 _lg_changes_dir() {
     local common
     common=$(git rev-parse --git-common-dir 2>/dev/null) || return 1

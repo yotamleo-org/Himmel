@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # containment for hook classification, never destructive exec mode.
-# Linux namespaces or Darwin sandbox-exec; missing confinement fails closed.
-# Usage: sandbox-run.sh [--canary ABSENT_PATH] [--read-only INPUT]... -- CMD [ARG...]
-#        sandbox-run.sh --write-mask-list FILE   (Linux: walk once, write a reusable list)
-# SANDBOX_RUN_MASK_LIST=FILE reuses that list when it validates.
-# Linux binds the runtime and the checkout (a socket, FIFO or device under either is masked
-# with a null overlay) plus socket-free --read-only inputs, and bounds HOME/tmp in tmpfs.
-# Darwin confines writes to private scratch; outputs use stdout/stderr only.
 set -uo pipefail
 
 setup_marker=''

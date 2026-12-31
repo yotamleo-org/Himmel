@@ -1,10 +1,4 @@
 // resolve-secrets.mjs — the TypeScript/JavaScript door to scripts/lib/himmel-secrets.
-//
-// resolveSecrets(root, names) runs this checkout's himmel-secrets (found from this file's own
-// path, never the cwd) as `get --root <root> --no-dotenv <names...>` and parses NAME=value at the
-// first "=". The resolver walks environment, CREDENTIALS_DIRECTORY, then the keyring; a reader
-// reads its own .env only for a name this returns nothing for.
-// A value is never logged and never put on argv: `put` takes it on stdin.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

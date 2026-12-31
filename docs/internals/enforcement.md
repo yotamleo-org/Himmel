@@ -1445,6 +1445,9 @@ So a mac copied onto another finding, head, branch or station does not verify.
 - the chief's `cr-disposition.sh`;
 - the merge-gate lib `scripts/lib/review-ledger-evidence.sh`.
 
+The merge gates read the ledger only at `<git-common-dir>/cr-critic-scores.jsonl`: `CR_LEDGER`
+may move where rows are written, never what a gate reads.
+
 The helper drops a lowering amend that fails to verify, so the finding stays
 open. Amends that do not lower a finding (`agreed`, crit, a reason) pass
 unsigned. If the helper is missing, the reader fails closed.
@@ -2822,7 +2825,7 @@ must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
 CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
 Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
 
-Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; its header states the exit codes (exit 1 = server started without `QMD_OPENAI_API_KEY`, restart it with the key) and the `QMD_MCP_URL` / `QMD_KEY_PROBE_TIMEOUT` defaults. Spec: `scripts/lib/test-qmd-key-probe.sh`.
+Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; exit 0 means the embedding call worked, 1 that the server started without `QMD_OPENAI_API_KEY` (restart it with the key), 2 that the probe could not tell. `QMD_MCP_URL` (default `http://localhost:8181/mcp`) names the server and `QMD_KEY_PROBE_TIMEOUT` (default 90 seconds) bounds the call. Spec: `scripts/lib/test-qmd-key-probe.sh`.
 
 ### `block-subagent-release-operator.sh`
 
@@ -5053,8 +5056,10 @@ argument, so a quoted path and a run behind `env`, `exec`, `bash -c` or `eval` c
 and a grep or cat that names a script is allowed. A quote-aware regex also reads the
 command through every runner the model lists, for a position the model cannot see into
 that names a listed script and whenever the model cannot answer (no `shfmt`, a parse
-failure, a timeout): a workflow nudge falls back to the regex there, unlike the callers
-the `bash-ast.sh` header describes, which fail closed on rc 2 and rc 5.
+failure, a timeout): a workflow nudge falls back to the regex there, unlike the guards
+that call `bash-ast.sh`, which fail closed on rc 2 (`shfmt` or `jq` missing) and deny on
+rc 5 (the model ran past its time bound). That bound must stay inside the hook runner's
+member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
 `run_in_background: true`: the harness wakes the chief only when the command itself

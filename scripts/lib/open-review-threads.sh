@@ -1,16 +1,6 @@
 # shellcheck shell=bash
 # scripts/lib/open-review-threads.sh - the unresolved review threads of one PR,
-# named. Read by check-ci.sh on a non-green exit, review-round.sh judge-go and
-# write-verdict.sh --delta-noop, so a review posted during a CI wait is seen
-# before a GO is signed over it. Sourced, never run. bash 3.2-safe.
-#
-# open_review_threads <owner> <repo> <pr> <gh command words...>
-#   stdout: line 1 is the unresolved-thread count; then one line per unresolved
-#   thread, "  <path>:<line> by <login> at <createdAt>".
-#   rc 0 = read (count 0 = none open); rc 1 = not read (query failed, malformed
-#   page, or more than 50 pages).
-#   <owner>/<repo> may be gh's literal '{owner}' / '{repo}' placeholders, which gh
-#   fills from the current directory's repo.
+# named.
 RT_SILENT_JQ='(.isResolved and ((.comments.nodes[0].author.login // "") | startswith("coderabbitai")) and (((.lastComments.nodes // []) | map(select((.author.__typename // "") != "Bot" and ((.author.login // "") | length > 0 and ((startswith("coderabbitai") or endswith("[bot]")) | not)))) | length) == 0))'
 
 RT_FOLLOWUP_JQ='(def rabbit: . == "coderabbitai" or . == "coderabbitai[bot]";

@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/supported-models.sh — thin bash 3.2 wrapper around
 # scripts/lib/supported-models.cjs.
-#
-# Subcommands: check | list | nearest | path | resolve
-#
-# `check` warns on an unlisted model and exits 0; it refuses (exit 2) only when
-# the list itself cannot be read.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _sm_dir="${BASH_SOURCE[0]%/*}" ;; *) _sm_dir=. ;; esac

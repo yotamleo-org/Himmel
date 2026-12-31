@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
-# project-mode.sh — the one owner of "which tracker, which forge" (spec section 1). Source it, then call a project_mode_* function.
-# Each prints its answer on stdout; an invalid or contradictory setting prints
-# one line on stderr and returns 2. scripts/lib/project-mode.mjs is the JS twin;
-# both are pinned to fixtures/project-modes.tsv and fixtures/forge-origins.tsv.
-#
-#   project_mode_tracker            jira | local | none
-#       TRACKER env > git config himmel.tracker > detection (jira when
-#       JIRA_PROJECT_KEY is set, else local). Jira credentials are never read.
-#   project_mode_forge [--for-guard] github | bitbucket | local-git | none
-#       FORGE env > git config himmel.forge > detection from the origin HOST
-#       (github.com / bitbucket.org or a subdomain; any other origin, or none,
-#       inside a work tree is local-git; outside a work tree, none).
-#       I8: local-git is refused on a github.com / bitbucket.org origin.
-#       --for-guard reads detection only, so no env or config can steer it.
-#   project_mode_id_pattern         ERE a commit subject must match ('' = none)
-#   project_mode_id_required        TICKET_ID_REQUIRED verbatim, else 0 for
-#                                   tracker none, else 1
-#   project_mode_phases             the worker phase set for the forge
-#   project_mode_env                all four as ONE TAB-separated line:
-#       TRACKER=..<TAB>FORGE=..<TAB>TICKET_ID_REQUIRED=..<TAB>TICKET_ID_PATTERN=..
-#
-# Standalone on purpose: it does not source forge.sh, so adopt.sh ships one
-# file beside check-commit-msg.sh. _project_mode_origin_host mirrors
-# forge.sh's _forge_origin_host; test-project-mode.sh walks forge-origins.tsv
-# to keep the two in step. Bash 3.2-safe.
-
-# _project_mode_origin_host <url> — the lowercased HOST of a git remote URL,
-# empty for a local path. Same rules as forge.sh _forge_origin_host.
+# project-mode.sh — the one owner of "which tracker, which forge" (spec section 1).
 _project_mode_origin_host() {
     local u rest authority scheme
     u=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')

@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/check-pr-title.sh
-#
-# WHY. The squash merge makes the PR TITLE main's commit subject, but no gate
-# checked the title itself: check-commit-msg.sh runs at author time on local
-# COMMITS, and the CI commit-message check re-lints the same commit RANGE — neither
-# ever looks at the title a worker typed into worker-pr-open.sh's title file. On
-# 2026-09-25, 4 of 5 worker PRs opened with a type-less title even though every
-# commit in the branch was conventional.
-#
-# This validates a title string against the EXACT SAME conventional-commit +
-# ticket regex check-commit-msg.sh enforces, by invoking that script on a
-# synthesized one-line message — the same reuse check-commit-range.sh already
-# uses for a commit range (scripts/ci/check-commit-range.sh). The regex stays
-# in ONE place (check-commit-msg.sh); worker-pr-open.sh, the CI commit-message check
-# and merge-on-green.sh all call through this wrapper instead of re-deriving
-# it.
-#
-# Usage: check-pr-title.sh <title>
-# Exit: 0 = title passes; 1 = fails (check-commit-msg.sh's own rejection,
-#       plus a usage line naming the expected shape); 2 = bad invocation.
+# Exit: 0 title passes, 1 fails, 2 bad invocation.
 set -uo pipefail
 
 TITLE="${1:-}"

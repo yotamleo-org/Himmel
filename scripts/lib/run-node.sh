@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=sh
-# run-node.sh — runtime node launcher for hook commands. Resolves node every
-# call (surviving PATH-less GUI launches + node upgrades), starts it and waits.
-#
-#   command -p sh run-node.sh <script.js> [args...]  # how every hook is wired
-#   sh run-node.sh <script.js> [args...]             # equivalent, PATH permitting
-#   bash run-node.sh <script.js> [args...]           # direct execution also works
-#
-# `command -p` (POSIX: search the standard utilities PATH) rather than a bare
-# `sh`, because a hook shell may carry a pinned minimal PATH on which `sh` does
-# not resolve — that killed the whole chain at rc=127 where the old `.` form,
-# needing no lookup, still worked.
-#
-# NOT `. run-node.sh <script.js> [args...]` (dot-source): POSIX leaves `.`
-# with operands beyond the filename UNSPECIFIED, and dash — /bin/sh on
-# Debian/Ubuntu — DROPS them, so a dot-wired hook silently ran a BARE node
-# with an empty argv (reads empty stdin, exits 0) instead of the intended
-# script — every guardrail wired that way was silently off. See
-# the empty-"$@" guard just below `set -u`.
-#
-# Hook commands route through this instead of a
-# bare `node` or a setup-time-frozen absolute path (see resolve-node.sh WHY).
-#
-# POSIX sh ONLY — the `shell=sh` directive above is load-bearing, not cosmetic.
-# Claude Code runs hook commands through /bin/sh, which is dash on Debian and
-# Ubuntu, so the bash shebang never applies on the sourced path. In particular
-# NO ${BASH_SOURCE[0]}: dash rejects the array subscript as "Bad substitution",
-# which left the script dir empty, made the `.` below fail, and exited 2 — a
-# PreToolUse DENY on EVERY tool call, on every Debian/Ubuntu box.
+# run-node.sh — runtime node launcher for hook commands.
 set -u
 
 if [ "$#" -eq 0 ]; then

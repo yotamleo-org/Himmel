@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/required-checks.sh — SOURCED. The pure required-check classifier:
-# no gh call and no global state; input comes in arguments or on stdin.
-# check-ci.sh and the ticket-status derive (scripts/lib/ticket-status.sh) both
-# source it, so red and green mean the same thing to the merge gate and to the
-# Jira status sync. The readers (required_set, _required_rows, _producer_rows)
-# stay with each caller.
-#
-# bash 3.2-safe.
-
-# _required_normalize — "<name>\t<producer id>" in, the same out. An id of -1 is
-# classic protection's "any source", so it is no id. When a name
-# carries an id anywhere, its id-less rows drop: a producer-pinned requirement is
-# stricter, and the deprecated classic `contexts` list repeats every name id-less,
-# which must not weaken the pinned one back to a name-only match.
+# scripts/lib/required-checks.sh — SOURCED.
 _required_normalize() {
     awk -F'\t' '
         { n[NR] = $1; i[NR] = ($2 == "-1" ? "" : $2); if (i[NR] != "") pinned[$1] = 1 }

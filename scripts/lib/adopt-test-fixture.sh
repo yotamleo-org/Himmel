@@ -1,20 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the suites that source this read what it assigns
-# scripts/lib/adopt-test-fixture.sh — the fixture scripts/test-adopt.sh and the
-# scripts/test-adopt-{features,hooks-chain,hooks-gates,provenance,wizard}.sh suites
-# all source: helpers, the throwaway $work dir,
-# the stubbed claude, the hermetic PATH
-# and the state the adopt.sh scenarios share (base_home, pchome, the pre-commit
-# stub in pcbin, native_free_path). Sourced by a suite that has already run
-# `set -euo pipefail`; it runs no scenario of its own.
-
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
+# scripts/lib/adopt-test-fixture.sh — the shared fixture of the scripts/test-adopt*.sh suites.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 dir_is_empty() {

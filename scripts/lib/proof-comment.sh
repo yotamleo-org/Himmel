@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# scripts/lib/proof-comment.sh - put one live proof result on its ticket as the
-# machine-readable line a gate reads by owed row id:
-#   PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>  (or OVERTAKEN <YYYY-MM-DD> ruled-by=<who>: <ruling>)
-#
-# Usage: proof-comment.sh <KEY> <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>  (or OVERTAKEN <YYYY-MM-DD> <who> <ruling>)
-#
-# <row-id> is an owed row id (o1, o2, ...); <artifact> is one word (a path or doc:line, letters,
-# digits and . _ / : # @ = + , % ~ -). The comment is read back from the ticket before the call
-# succeeds, and a line already there is not posted twice, so a retry never duplicates it.
-# OWE_JIRA_CLI replaces the Jira CLI (tests); by default it is the anchor checkout's
-# scripts/jira/dist/index.js.
-#
-# Exit codes: 0 the line is on the ticket, 2 usage or a refused value, 5 the comment could not
-# be read, posted or found again.
-#
+# scripts/lib/proof-comment.sh - put one live proof result on its ticket as a line a gate reads.
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 the line is on the ticket, 2 usage or a refused value, 5 not read, posted or found again.
 set -u
 
 want=5

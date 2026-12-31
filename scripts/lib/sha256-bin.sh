@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/sha256-bin.sh — SOURCED. Resolve a sha256 hasher ONCE.
-#
-# `sha256sum` is a GNU coreutil: stock macOS has neither `sha256sum` nor
-# `gsha256sum` (brew's coreutils installs the latter under `g`-prefixes, but
-# `shasum -a 256` ships on every macOS by default, so it is the fallback, not
-# a third resolver worker). Sourcing this sets:
-#
-#   _SHA256_CMD  the resolved hasher invocation ("sha256sum" or
-#                "shasum -a 256"); EMPTY when neither is on PATH.
-#
-# and prints ONE stderr line when it is empty. Use the sha256_hex wrapper
-# rather than $_SHA256_CMD directly — it strips the trailing "  -"/"  <file>"
-# that both tools print after the hex digest:
-#
-#   sha256_hex "$file"          # hash of a file, one hex line
-#   printf '%s' "$x" | sha256_hex   # hash of stdin, one hex line
-#
-# bash 3.2-safe. Sourcing is idempotent: it re-resolves against the current PATH.
+# scripts/lib/sha256-bin.sh — SOURCED.
 
 _sha256_bin_resolve() {
     if command -v sha256sum >/dev/null 2>&1; then

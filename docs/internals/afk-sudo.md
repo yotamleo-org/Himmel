@@ -15,6 +15,8 @@ Files: `afk_sudo.py` (the helper, installed as `/usr/local/libexec/himmel/afk-su
 `install.sh`, and the session-side CLI `scripts/lib/afk-run`. Tests:
 `scripts/lib/test-afk-sudo.sh`.
 
+The operator runs `install.sh` with sudo, on a test VM first; an agent never runs it.
+
 ## The compiled switch
 
 `RUN_KIND_SHIPPED` is a constant in `afk_sudo.py`. While it is false every

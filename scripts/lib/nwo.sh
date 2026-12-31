@@ -1,44 +1,5 @@
 #!/usr/bin/env bash
 # nwo.sh — repo "name-with-owner" canonicalization + comparison.
-#
-# MOVED VERBATIM out of scripts/lib/review-merge-gate.sh, which grew these helpers
-# for the merge gate. They are now shared: the CodeRabbit TRIGGER
-# path (scripts/lib/coderabbit-trigger-ledger.sh) has to answer the same question the
-# merge gate does — "is this PR's repo OUR repo?" — and re-deriving origin-URL
-# parsing there would be a second implementation of the ssh/https/userinfo/port
-# cases these already handle.
-#
-# Sourced (not run); its own file rather than sourced-from-cr-merge-gate.sh
-# because review-merge-gate.sh pulls in five further libs, each behind a
-# `$(cd … && pwd)` fork — ~1s each on Git Bash (see the perf note in
-# _cmg_canon_nwo below) — and the trigger path runs inside a PostToolUse hook.
-#
-# The `_cmg_` prefix is DELIBERATELY retained: renaming would churn 16 call
-# sites and comments in a load-bearing merge gate for zero behaviour change.
-# bash 3.2-safe; uses only `return`, never `exit`.
-
-# _cmg_canon_nwo <value> — canonical lowercase "owner/name", rc 1 if <value> is
-# not one — as canonical "HOST/OWNER/NAME", host included. Two spellings would
-# otherwise smuggle a merge past the gate (coderabbit-9), because anything that
-# fails to compare equal to the local repo is treated as a foreign target and
-# NOT gated:
-#   - CASE: GitHub owner/name is case-insensitive, so `--repo O/R` is the SAME
-#     repo as origin `o/r`. A bare string compare called it foreign.
-#   - HOST: `gh` accepts `[HOST/]OWNER/REPO`, so `--repo github.com/o/r` is also
-#     the same repo; the 3-segment form was being binned as malformed.
-# The host is CARRIED, not dropped (coderabbit-11): `github.com/o/r` and
-# `ghe.corp/o/r` are DIFFERENT repos that share an owner/name, and dropping the
-# host made them compare equal — applying the local github availability answer to
-# a GHE target. A bare `owner/repo` has no host, so it defaults to github.com
-# (gh's own default host), which is what makes the common `--repo o/r` still
-# match a `github.com/...` origin.
-# Returns its answer in $_CMG_CANON rather than on stdout, and compares with a
-# scoped `nocasematch` instead of lowercasing through `tr`. That is a
-# PERFORMANCE contract, not a style choice: this gate runs in a PreToolUse hook
-# on every `gh pr merge`, and on Git Bash a single fork costs ~1s. The first
-# draft (`$(printf ... | tr ...)` twice per call) added ~3s to every merge and
-# pushed the test suite past a 150s timeout. Parameter expansion forks nothing.
-# (bash 3.2 has no ${v,,}, so nocasematch is the portable way to compare.)
 _cmg_canon_nwo() {
     local v="${1:-}" host="github.com"
     _CMG_CANON=""
@@ -78,8 +39,6 @@ _cmg_gh_env_matches_origin() {
     _cmg_canon_nwo "$target" && _cmg_nwo_eq "$_CMG_CANON" "$origin"
 }
 
-# _cmg_local_nwo — this clone's own <host>/<owner>/<name>, from origin. Empty
-# when there is no origin or it is unparseable. Handles both URL shapes:
 #   https://github.com/OWNER/NAME(.git)   git@github.com:OWNER/NAME(.git)
 _cmg_local_nwo() {
     local url
