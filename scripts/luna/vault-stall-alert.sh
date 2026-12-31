@@ -19,7 +19,7 @@ Usage:
 Behavior:
   For cadence:vault-stall alerts, deduplication runs only when the resolved
   state path (VAULT_STALL_ALERT_STATE, or $HOME/.himmel/state/vault-stall-alert-last
-  when unset/empty and HOME is set) is non-empty and its directory exists (or
+  when unset/empty and HOME is non-empty) is non-empty and its directory exists (or
   can be created) and is writable; otherwise deduplication is skipped and the
   sender is called directly. When deduplication runs, a finding matching the
   recorded signature (with "for N min" stripped) within 7 days exits 0 without
