@@ -83,6 +83,10 @@ sed 's/$/; trap - exit # reset/' "$W/test-reset.sh" >"$W/test-chained.sh"
 row "a trailing reset clears the exit trap" 1 "$W/test-chained.sh"
 echo "trap exit INT TERM" >>"$W/test-reset.sh"
 row "an interrupt trap leaves the exit trap intact" 0 "$W/test-reset.sh"
+for override in "cleanup EXIT" "exit INT EXIT" ": EXIT" "0 INT" "2 0"; do
+    { cat "$W/test-reset.sh"; echo "trap $override"; } >"$W/test-override.sh"
+    row "trap $override replaces the exit cleanup" 1 "$W/test-override.sh"
+done
 echo "trap 0" >>"$W/test-clean.sh"
 row "a numeric reset clears the previous trap" 1 "$W/test-clean.sh"
 cat >"$W/regex.test.ts" <<'EOF'
