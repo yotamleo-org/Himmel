@@ -304,11 +304,6 @@ details.more{margin:6px 0}details.more>summary{cursor:pointer;color:var(--dim);p
 .cpanel .why{margin:2px 0;color:var(--muted);font-size:var(--fs-sm);grid-column:1/-1;overflow-wrap:anywhere}
 @media (max-width:900px){.tiles,.tiles:has(.g-remote){grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:440px){.tiles,.tiles:has(.g-remote){grid-template-columns:minmax(0,1fr)}.cpanel{padding:var(--s3)}}
-/* Report page: five tiles on one line, two columns at 760px and under; the failure review table right-aligns Rows and Workers */
-.tiles.t5{grid-template-columns:repeat(5,minmax(0,1fr))}
-@media (max-width:760px){.tiles.t5{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.fr .data th:nth-child(3),.fr .data th:nth-child(4),.fr .data td:nth-child(3),.fr .data td:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
-.fr .data tbody tr:nth-child(even){background:var(--surface-2)}
 @media (max-width:760px){.rm-board,.rm-board:has(.rm-lane){grid-template-columns:1fr 1fr}}
 /* Health page v2: group tiles reuse the Configure tile; rows, tabs, Shared panel, project lines and the rail picker. Tokens only. */
 .g-chk{--gc:var(--accent)}.g-use{--gc:var(--road)}.g-job{--gc:var(--camp)}.g-srch{--gc:var(--alpha)}
@@ -346,43 +341,12 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 }
 .picker select{font:var(--fs-sm) var(--font-ui);text-transform:none;letter-spacing:0;color:var(--ink);background:var(--surface);border:1px solid var(--rule-strong);border-radius:6px;padding:6px 8px;min-width:0;width:100%}
 @media (max-width:900px){.minis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* shared group panel colours and chief chain (used by Morning report) */
-.g-wait{--gc:var(--beta)}.g-run{--gc:var(--accent)}.g-ship{--gc:var(--ship)}.g-carry{--gc:var(--road)}.g-chief{--gc:var(--camp)}
 @media (max-width:520px){.tiles.three{grid-template-columns:minmax(0,1fr)}}
-.chain{height:30px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--surface-2)}
-.chain table{width:100%;height:100%;table-layout:fixed;border-collapse:collapse}
-.cseg{padding:0;text-align:center;vertical-align:middle;font:700 10.5px/1 var(--font-mono);color:var(--camp);background:var(--camp-soft);border-right:1px solid var(--surface);overflow:hidden;white-space:nowrap}
-.cseg:nth-child(even){background:color-mix(in srgb,var(--camp) 24%,var(--surface))}
-.cseg.now{background:var(--camp);color:var(--surface)}
-.cseg.gap{background:var(--surface-2)}
-.cseg.fut{background:repeating-linear-gradient(135deg,var(--surface-2) 0 6px,var(--surface) 6px 12px);color:var(--muted);font-weight:500}
-.cseg small{display:block;font-weight:500;margin-top:2px}
-.chain-axis{display:flex;justify-content:space-between;font:10.5px var(--font-mono);color:var(--muted);margin-top:2px}
-/* the Morning report page (report.js): the day selector, the window bar and the report tables */
-.rp-days{display:flex;flex-wrap:wrap;gap:var(--s1);align-items:center}
-.rp-days .chip{text-decoration:none}
-.rp-more{display:inline-block}.rp-more summary{cursor:pointer;color:var(--muted);font:11px var(--font-mono)}
-.rp-bar{display:grid;gap:2px;color:var(--muted);font-size:var(--fs-sm)}
-.rp-list{margin:0;padding-left:var(--s4);display:grid;gap:var(--s1);font-size:var(--fs-sm)}
-.rp-list li{overflow-wrap:anywhere}
-/* mockup v7.1 frame 1: the TL;DR strip, the shift timeline and chief chart (they reuse the Shift page's .chain), the wide spend table in a scroll box */
-.rp-tldr{border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface);padding:var(--s2) var(--s3)}
-.rp-tldr>h2{font:700 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 var(--s1)}
-.rp-tldr p,.rp-tldr .rp-list{margin:0}
-.rp-tl{display:grid;gap:var(--s1);margin-bottom:var(--s2)}
-.rp-tlr{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:var(--s2);align-items:center}
-.rp-tll{font:11px var(--font-mono);color:var(--muted)}
-.rp-tlcap{margin:0}
-.rp-tl .cseg{font-weight:600}
-@media (max-width:520px){.rp-tlr{grid-template-columns:minmax(0,1fr)}.rp-tlr>.rp-tll:empty{display:none}}
 .tw{overflow-x:auto;max-width:100%}
 .tw th,.tw td{overflow-wrap:normal}
 .tw th{white-space:nowrap}
-.tw .data.wide td{white-space:nowrap}
 [data-credit-card] .tbl :is(th,td){text-align:left;white-space:nowrap;overflow-wrap:normal;padding:3px 12px 3px 0}
 [data-credit-card] .tbl td:nth-child(2){white-space:normal}
-table.wide{min-width:760px}
-#reports fieldset{border:0;padding:0;margin:0 0 var(--s2)}#reports label{display:block;margin:var(--s1) 0}
 /* Tool health (v9 slice A): KPI tiles, the two daily charts, the tool map, drill-in stats; stacks at about 400px */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s2);margin:var(--s2) 0}
 .kpi{display:grid;gap:2px;padding:var(--s2) var(--s3);border:1px solid var(--rule);border-radius:6px;background:var(--surface)}

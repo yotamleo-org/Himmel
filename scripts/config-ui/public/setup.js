@@ -1,7 +1,7 @@
 // The Setup page: which secrets are set (presence only, never a value), a form to set or remove one, the commit rules, and the Verify step.
 // A value lives in the password field until the request is sent and the field is cleared at once: it is never kept in
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
-import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReports, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
+import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
@@ -185,8 +185,8 @@ function tileValue(id, { setup, state, remote }) {
     const r = remote;
     return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
   }
-  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
-  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
+  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data;
+  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`].filter(Boolean).join(" · ");
 }
 
 function tileChip(id, { state, setup, remote }) {
@@ -419,7 +419,7 @@ function scopePanel({ setup, feed, state, msgs }) {
     ${category("source-host", "Source code host", host)}
     ${telegramGroups(setup?.telegram, msgs.telegram, true)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
-    ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
+    ${category("machine", "This machine: worker limit and VM mode", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}</div>`)}
     ${category("answers", "Saved answers", group(["install-answers"]))}
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }

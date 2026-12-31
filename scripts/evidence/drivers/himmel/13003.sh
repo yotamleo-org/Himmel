@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a signed-out config UI tab keeps Fleet on the rail and hides Cost and Morning report, and signing in loads GET /api/layers again so Cost and Morning report appear without a reload.
+# evidence: a signed-out config UI tab keeps Fleet on the rail and hides Cost and Tool health, and signing in loads GET /api/layers again so Cost and Tool health appear without a reload.
 # not-shown: a real browser, the running server's /api/layers answer and login flow, the AG-UI Shell, and the light theme (the real app.js and nav.js run in node against a stubbed page and server)
 # mutate: scripts/config-ui/public/app.js::if (r.status === 401) { layers = { fleet: true }; return renderPages(); }
 set -u
@@ -30,7 +30,7 @@ const clicks = [];
 const els = {};
 const el = (k) => (els[k] ??= { textContent: "", innerHTML: "", hidden: false, focus() {}, querySelectorAll: () => [], addEventListener() {}, classList: { toggle() {} }, setAttribute() {} });
 const reply = (body) => Promise.resolve(signedIn ? { ok: true, status: 200, json: async () => body } : { ok: false, status: 401, json: async () => ({}) });
-const layers = { report: true, fleet: true, toolhealth: true, cost: true };
+const layers = { fleet: true, toolhealth: true, cost: true };
 
 Object.assign(globalThis, {
   renderInventory: none, renderTriage: none, renderHeader: none, renderProbe: none, reviewGateDraft: () => [],
@@ -38,7 +38,7 @@ Object.assign(globalThis, {
   renderToolHealth: none, toolHealthLoader: () => ({}), toolHealthHref: none,
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: none, pinsFromSearch: () => [], searchWithPins: none, togglePin: () => ({ pins: [], msg: "" }),
   renderWorkflow: none, parseWorkflowRoute: () => null, renderCost: none, renderSoaks: none, renderAgentSetup: none,
-  apiRolesDraft: () => null, render: none, renderReport: none, reportBar: none,
+  apiRolesDraft: () => null, render: none,
   statusPage: () => ({ render: none, mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
   sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }),
@@ -57,13 +57,13 @@ Object.assign(globalThis, {
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const rail = () => [...el("#pages").innerHTML.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const watched = () => ["fleet", "cost", "report"].map((id) => `${id}=${rail().includes(id) ? "on" : "off"}`).join(" ");
+const watched = () => ["fleet", "cost", "toolhealth"].map((id) => `${id}=${rail().includes(id) ? "on" : "off"}`).join(" ");
 
 new Function(timer, readFileSync(app, "utf8").replace(/^import .*$/gm, ""))(() => 0);
 await settle();
 console.log(`1. signed out -> rail: ${watched()} (layers asked ${asked})`);
 if (!rail().includes("fleet")) fail("Fleet left the rail of a signed-out tab");
-if (rail().includes("cost") || rail().includes("report")) fail("a signed-out tab shows Cost or Morning report before the layers are known");
+if (rail().includes("cost") || rail().includes("toolhealth")) fail("a signed-out tab shows Cost or Tool health before the layers are known");
 
 signedIn = true;
 const before = asked;
@@ -72,7 +72,7 @@ for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { clos
 await settle();
 console.log(`2. after signing in -> rail: ${watched()} (layers asked ${asked})`);
 if (asked <= before) fail("signing in did not load GET /api/layers again");
-if (!["fleet", "cost", "report"].every((id) => rail().includes(id))) fail("the signed-in rail lacks a present page");
+if (!["fleet", "cost", "toolhealth"].every((id) => rail().includes(id))) fail("the signed-in rail lacks a present page");
 
 console.log("EVIDENCE-CLAIM holds");
 process.exit(0);

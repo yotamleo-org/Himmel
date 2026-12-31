@@ -7,7 +7,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -119,57 +118,4 @@ test("a squeezed cell is reported", async ({ page }) => {
   await open(page, "#/toolhealth/hooks", "#th-hooks");
   await squeeze(page, "#th-hooks table.data :is(th, td):nth-child(2)");
   expect((await problems(page, ["#th-hooks"])).some((p) => /value word "project" breaks/.test(p))).toBe(true);
-});
-
-const REPORT_MD = [
-  "# Morning Report", "",
-  "> The tiles, Completed and Chiefs cover Tue 27 Oct 00:00 to Wed 28 Oct 00:00. Spend per shift covers each shift over its own [opened, closed).", "",
-  "## What shipped", "", "**7** PRs merged to main · **10** commits", "",
-  "## Chiefs", "", "| Chief | Span | PRs merged | Shift |", "|---|---|---|---|",
-  "| IH | 01:00 to 07:00 | 2 | night 2026-10-27T20:00+01:00 |", "",
-  "## Spend per shift", "",
-  "| Shift | Span | PRs merged | Chiefs | Claude usage | Codex tokens | Codex usage | API $ | OpenRouter $ |",
-  "|---|---|---|---|---|---|---|---|---|",
-  "| night 2026-10-27T20:00+01:00 | 10-27 20:00 to 10-28 08:00 | 2 | 1 | 41% (cadence log) | 3400 tokens (codex rollouts) | not available | $2.50 (local-priced) | not available |", "",
-].join("\n");
-
-function seedReport(harness: Harness) {
-  const root = join(harness.legDoc, "..", "..");
-  mkdirSync(root, { recursive: true });
-  writeFileSync(join(root, "morning-report-2026-10-28.md"), REPORT_MD);
-}
-
-for (const scheme of ["light", "dark"] as const) {
-  for (const width of [1280, 390]) {
-    test(`Morning report Spend per shift and Chiefs keep every word whole at ${width}px (${scheme})`, async ({ browser }) => {
-      h = await boot();
-      seedReport(h);
-      const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 900 } });
-      await ctx.addInitScript((t) => localStorage.setItem("himmel-theme", t), scheme);
-      const page = await ctx.newPage();
-      await page.goto(`${h.url}&page=report`);
-      await page.evaluate(() => { location.hash = "#/report"; });
-      await page.locator("table.data.wide").first().waitFor();
-      await page.waitForLoadState("networkidle");
-      expect(await page.locator("table.data.wide").count()).toBeGreaterThanOrEqual(2);
-      expect(await problems(page, ["#main"])).toEqual([]);
-      expect(await page.locator("table.data.wide td").evaluateAll((cells) => cells.filter((c) => {
-        const r = document.createRange();
-        r.selectNodeContents(c);
-        return new Set([...r.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top / 8))).size > 1;
-      }).map((c) => c.textContent))).toEqual([]);
-      await ctx.close();
-    });
-  }
-}
-
-test("Morning report Spend per shift reports a squeezed column at 390px", async ({ page }) => {
-  h = await boot();
-  seedReport(h);
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(`${h.url}&page=report`);
-  await page.evaluate(() => { location.hash = "#/report"; });
-  await page.locator("table.data.wide").last().waitFor();
-  await squeeze(page, "table.data.wide :is(th, td):nth-child(4)");
-  expect((await problems(page, ["#main"])).some((p) => /header word "Chiefs" breaks/.test(p))).toBe(true);
 });
