@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // clip-lookup.mjs — single source of truth for "is this URL already
-// harvested (and enriched) in the vault?". Filesystem-only: no network,
-// no fetch, no spawn. Returns null (never throws) when the vault or a
-// clip is absent, so callers degrade straight to live fetch.
+// harvested (and enriched) in the vault?".
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";

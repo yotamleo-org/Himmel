@@ -21,7 +21,7 @@ printf '{"enabled":true,"vault_path":"%s"}\n' "$w/vault" >"$repo/.claude/end-ses
 sed "s|__CWD_PLACEHOLDER__|$repo|g" "$fixture" >"$proj/session-001.jsonl"
 
 run() {
-    HOME="$w/home" timeout 120 bash "$backfill" --dry-run --projects-dir "$w/projects" \
+    HOME="$w/home" LUNA_VAULT_PATH="$w/vault" timeout 120 bash "$backfill" --dry-run --projects-dir "$w/projects" \
         --state-file "$w/state.json" --vault-registry /dev/null "$@" 2>&1
 }
 

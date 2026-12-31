@@ -6,6 +6,10 @@ set -u
 
 d="$(mktemp -d "${TMPDIR:?}/ev-12836.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
 trap 'rm -rf "$d"' EXIT
+. scripts/eval/worker-digest/fixtures/made-up-home.sh || exit 2
+made_up_home "$d/home" || exit 2
+export MUH_DIR MUH_PLAIN
+unset CLAUDE_GLM_CONFIG_DIR
 HOME="$d/home" HIMMEL_EVAL_RUNS_LEDGER="$d/eval.jsonl" python3 - "$PWD/scripts/eval/worker-digest" "$d" <<'EOF'
 import builtins, itertools, json, os, sys
 
@@ -14,15 +18,16 @@ sys.path.insert(0, here)
 import worker_ledger as w
 
 projects = os.path.join(d, "projects")
-os.makedirs(os.path.join(projects, "demo"))
+demo = os.path.join(projects, os.environ["MUH_DIR"])
+os.makedirs(demo)
 for i in range(5):
     sid = "12836000-0000-4000-8000-%012d" % i
-    with builtins.open(os.path.join(projects, "demo", sid + ".jsonl"), "w") as fh:
-        fh.write(json.dumps({"type": "user", "timestamp": "2026-10-05T10:00:00Z", "cwd": d + "/work"}) + "\n")
+    with builtins.open(os.path.join(demo, sid + ".jsonl"), "w") as fh:
+        fh.write(json.dumps({"type": "user", "timestamp": "2026-12-05T10:00:00Z", "cwd": os.environ["MUH_PLAIN"]}) + "\n")
         for _ in range(200):
             fh.write(json.dumps({"type": "assistant", "text": "x" * 100}) + "\n")
 
-w.run_digest = lambda journal, session, denials: {
+w.run_digest = lambda files, session, denials: {
     "digest_v": 1, "mapper_v": 1, "trajectory_v": None, "session": session, "status": "ok", "model": None,
     "metrics": {"turns": 1}, "failures": []}
 read = [0]
@@ -64,7 +69,7 @@ builtins.open = counting
 def run(label, state, extra=()):
     read[0] = 0
     out = os.path.join(d, state)
-    rc = w.main(["backfill", "--since", "2026-10-01", "--projects", projects, "--state-dir", out,
+    rc = w.main(["backfill", "--since", "2026-12-01", "--projects", projects, "--state-dir", out,
                  "--failures-ledger", out + ".fail", "--eval-ledger", out + ".eval"] + list(extra))
     print("%s: exit %d, journal bytes read %d" % (label, rc, read[0]))
     return rc, read[0]

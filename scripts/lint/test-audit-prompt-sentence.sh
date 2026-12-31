@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # test-audit-prompt-sentence.sh — every audit prompt the repo ships ends with the
 # operator's sentence, word for word, as its last non-blank line.
-#
-# A new audit prompt joins PROMPTS below.
-#
-# Usage: bash scripts/lint/test-audit-prompt-sentence.sh
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

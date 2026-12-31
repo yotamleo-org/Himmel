@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # test-dedupe-plugin-installs.sh — a stub claude holds a plugin list
-# and records every uninstall (args + cwd). Dry-run lists and removes nothing;
-# --apply removes only the target plugin's local/project entries, from each
-# entry's projectPath, and leaves the user-scope entry and other plugins alone.
-# An entry whose projectPath no longer exists is reported STALE and skipped:
-# the script never creates a directory and never calls uninstall for it.
+# and records every uninstall (args + cwd).
 
 set -uo pipefail
 

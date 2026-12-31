@@ -1,8 +1,6 @@
 // Offline statistics: a two-tailed Pearson-correlation p-value via the
 // regularized incomplete beta function (Numerical Recipes betai / betacf /
-// gammln). Exact at the small n (≈50–150 per era-pair) where a normal
-// approximation would be biased — and the FDR honesty downstream depends on it.
-// No network, no dependencies.
+// gammln).
 
 function gammln(x: number): number {
   const cof = [

@@ -123,9 +123,10 @@ canonical `// import "path"` on the package clause, the closing `Output:` commen
 block. A comment above an import is not a doc comment. Commented-out code is refused, also
 inside a doc comment; indent the code a doc comment shows, as gofmt does.
 
-- It runs at pre-commit (`--staged`), at pre-push and in CI (`--range <base>
-  [--tip <ref>]`). CI runs the script and the Go source under `scripts/lint/gohygiene`
-  from the base commit; a base without the range mode passes with a message.
+- It runs in the `lint` job (`--range <base>
+  [--tip <ref>]`), through `scripts/ci/lint-changed.sh`; `--staged` is for a run by
+  hand. The script and the Go source under `scripts/lint/gohygiene` come from the base
+  commit; a base without the gate is a red job.
 - Only the `.go` files a change touches are judged. A file may not have more findings
   than its base version, or the path it was renamed from; a new file is allowed none.
   There is no baseline file and no exemption marker. `vendor`, `testdata` and
@@ -224,10 +225,9 @@ a change that adds a ticket key to any tracked file, or adds a file name that ca
 one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
-it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It runs as the
-`no-new-ticket-ids` pre-commit hook (`--staged`) and as the `lint` job step "new-ticket-key
-gate (PR range)" (`--range <base>`, run from the BASE copy; a missing base sha or base copy
-is a red job). Its suite is
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. The `lint` job of `pr.yml` runs it through
+`scripts/ci/lint-changed.sh`, lint `new-ticket-ids` (`--range <base>`, run from the BASE copy;
+a missing base sha or base copy is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.
 
 ## Ceilings

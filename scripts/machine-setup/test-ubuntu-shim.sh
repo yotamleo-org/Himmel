@@ -14,7 +14,7 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-expected_apt_tools="curl git gitleaks jq python3 python3-pip shellcheck xz-utils"
+expected_apt_tools="coreutils curl git gitleaks jq python3 python3-pip shellcheck shfmt xz-utils"
 
 apt_line=$(grep -oE 'sudo apt install -y [a-z0-9. -]+' "$target" | head -1)
 [ -n "$apt_line" ] || fail "caseA: could not find the core-tools 'sudo apt install -y ...' line"

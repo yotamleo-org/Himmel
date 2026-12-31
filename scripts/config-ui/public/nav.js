@@ -16,11 +16,9 @@ export const PAGES = [
   { id: "status", label: "Status", group: "project", area: "status" },
   { id: "config", label: "Configure", group: "project", area: "configuration" },
   { id: "board", label: "Board", group: "project", area: "status" },
-  { id: "shift", label: "Shift", group: "chief", area: "telemetry" },
-  { id: "report", label: "Morning report", group: "chief", area: "telemetry" },
+  { id: "judges", label: "Judges", group: "project", area: "status" },
   { id: "fleet", label: "Fleet", group: "chief", area: "telemetry" },
   { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
-  { id: "workflow", label: "Workflow", group: "maintainer", area: "telemetry" },
   { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
   { id: "health", label: "Health", group: "system", area: "telemetry" },
   { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
@@ -28,10 +26,10 @@ export const PAGES = [
 const areaOf = (id) => PAGES.find((p) => p.id === id)?.area ?? "telemetry";
 const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["status", "shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
+const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "board", "cost", "soaks", "judges"];
 
 export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
-const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
+const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };
 
 export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
 export const DOCS_URL = "https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself

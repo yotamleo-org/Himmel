@@ -13,6 +13,7 @@
 #
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
@@ -73,6 +74,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     exit 2
 fi
 if [ "$tool" != PowerShell ]; then
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 fi
 
@@ -443,6 +445,9 @@ if contains "${CMDPOS}"'(taskkill|stop-process|pskill)(\.exe)?([^[:alnum:]_.-]|$
     deny "process termination"
 fi
 if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then
+    deny "process termination"
+fi
+if contains '(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["'\'']?((sig)?kill|9))([^[:alnum:]_]|$)'; then
     deny "process termination"
 fi
 if contains "${CMDPOS}"'(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)'; then

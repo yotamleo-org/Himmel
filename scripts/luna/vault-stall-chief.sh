@@ -4,10 +4,9 @@
 #
 #   vault-stall-chief.sh <message...>
 #
-# A vault stall (cadence:vault-stall) and a stall repair (cadence:vault-stall-repair)
-# go to the live chief's inbox as the one line given: failure-route-notify.sh
-# live-chief names the chief, inbox-send.sh sends the line, and a sent line is a
-# delivered alert (exit 0). No live chief, a failed inbox send, a test-guard refusal
+# A vault stall (cadence:vault-stall, or cadence:for-you where alerts are kept as rows) and a stall repair (cadence:vault-stall-repair)
+# go to the live T3 chief, or to a legacy chief's inbox if no T3 route exists.
+# An unconfirmed T3 send, no live chief, a failed inbox send, a test-guard refusal
 # or any other kind (HIMMEL_ALERT_KIND, default cadence:vault-stall) hands the same
 # message to vault-stall-alert.sh, whose exit codes (0/1/2/77) and once-per-finding
 # record apply. A chief-delivered line records no finding. An empty message exits 2.
@@ -30,8 +29,14 @@ if [ -z "$msg" ]; then
 fi
 
 tell_chief() {
-    local chief guard_rc=0
-    case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair) ;; *) return 1 ;; esac
+    local chief guard_rc=0 t3_rc=3
+    case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair | cadence:for-you) ;; *) return 1 ;; esac
+    # shellcheck source=../lib/merge-block-alert.sh
+    if . "$_here/../lib/merge-block-alert.sh"; then
+        t3_rc=0
+        chief_alert_t3 "$msg" || t3_rc=$?
+    fi
+    case "$t3_rc" in 0) return 0 ;; 1) return 1 ;; esac
     if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ]; then
         bash "$_here/../lib/test-run-guard" check --real vault-stall-chief || guard_rc=$?
         [ "$guard_rc" -ne 77 ] || return 1

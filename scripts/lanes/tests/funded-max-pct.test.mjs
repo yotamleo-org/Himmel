@@ -1,9 +1,5 @@
 // scripts/lanes/tests/funded-max-pct.test.mjs
-// The LANE_FUNDED_MAX_PCT clamp. Number.isFinite alone accepts
-// negatives, which made every live bank read "spent". The parser must require a
-// sane 0..100 value and fall back to the default otherwise.
-// The default is 100, the SAME refuse point the dispatch preflight uses, so
-// bank-status and the dispatcher cannot disagree.
+// The LANE_FUNDED_MAX_PCT clamp.
 import './lib/hermetic-config.mjs';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';

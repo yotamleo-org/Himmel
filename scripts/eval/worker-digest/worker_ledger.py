@@ -52,11 +52,15 @@ IDEMPOTENCE (spec 5.3), all under a per-session flock at <state-dir>/<session>.l
                        [--refresh] [--failures-ledger P] [--eval-ledger P] [--state-dir D]
   worker_ledger.py validate <worker-failures ledger>
 
-backfill digests every main journal under --projects (default ~/.claude/projects only; a lane
+WHICH SESSIONS. backfill lists no session itself. It asks scripts/lib/session_pick.py which ones a count may open (use
+numbers, main checkout in, no day before its FIRST_DAY), and asks again directly before each opening of a session.
+Without an answer nothing more is opened, the status is failed and the exit code is 1.
+
+backfill digests every main journal among them (--projects: default ~/.claude/projects only; a lane
 config dir such as ~/.claude-codex/projects is not scanned) whose first timestamp is on or after
 --since, worker-titled or not, through `bun worker-digest.ts`. The state dir defaults to
 $WORKER_SESSION_DIGEST_STATE_DIR, else ~/.himmel/state/leg-digest. It reads the
-journals only, and refuses one whose cwd sits under a salus root (spec 6.1).
+journals only, and as a second barrier refuses one whose cwd sits under a salus root (spec 6.1).
 It skips a journal whose last timestamp is under --live-minutes (default 30) old:
 an ok digest of a still-live session would write the final marker and freeze the
 worker before its remaining failures land.
@@ -459,8 +463,8 @@ def _sid_log(session):
     return _SID_INDEX[d].get(session)
 
 
-def _read_launch_log(path):
-    profiles, lanes = set(), set()
+def _read_launch_log(path, session):
+    profiles, lanes, roles, keyed = set(), set(), set(), set()
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             m = LAUNCH_LINE.match(line) or CHIEF_LINE.match(line)
@@ -470,11 +474,21 @@ def _read_launch_log(path):
             lane = LINE_LANE.search(line)
             if lane:
                 lanes.add(lane.group(1))
-    return profiles, lanes
+            role = re.search(r" role=(chief|judge|worker|release-manager|critic)(?: |$)", line)
+            if role:
+                kind = role.group(1)
+                if kind == "worker":
+                    kind = {"release-manager": "release-manager", "lane-review": "critic"}.get(m.group(1), kind)
+                sid = LINE_SID.search(line)
+                if not sid:
+                    roles.add(kind)
+                elif sid.group(1) == session:
+                    keyed.add(kind)
+    return profiles, lanes, keyed or roles
 
 
 def _launch_lines(who):
-    """The launcher's per-session launch record as (profiles, lanes) seen across its lines, else None.
+    """The launcher's per-session launch record as (profiles, lanes, roles) seen across its lines, else None.
     The record is filed under the session name; a -RESUME doc's name is that name plus the suffix.
     Found by the launch name, else by the session id the launcher wrote, else by the doc's stem."""
     name = who.get("launch_name")
@@ -497,7 +511,7 @@ def _launch_lines(who):
     for step in (lambda: paths, by_sid, by_doc):
         for p in step():
             try:
-                return _read_launch_log(p)
+                return _read_launch_log(p, who.get("session"))
             except OSError:
                 continue
     return None
@@ -586,6 +600,10 @@ def build_rows(digest, who):
     lane = launch_lane(digest, who)
     config["lane"] = lane
     profile = who.get("profile") or launch_profile(who)
+    roles = (_launch_lines(who) or (set(), set(), set()))[2]
+    role = who.get("launch_role") or (next(iter(roles)) if len(roles) == 1 else None)
+    if role:
+        meta["launch_role"] = role
     if profile:
         meta["profile"] = profile
     gap = None if profile or lane != "unknown" else who.get("kind") or "no-launch-record"
@@ -617,6 +635,8 @@ def digest_id(digest, lane, meta, causes):
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
     content["attribution"] = {"lane": lane, "profile": meta.get("profile"), "launch_gap": meta.get("launch_gap")}
+    if "launch_role" in meta:
+        content["attribution"]["launch_role"] = meta["launch_role"]
     if causes:
         content["causes"] = causes
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -682,6 +702,8 @@ def _anchored_who(who, current):
     kept.update({k: meta.get(k) for k in ("cli_version", "effort")})
     if isinstance(meta.get("profile"), str) and PROFILE.match(meta["profile"]):
         kept["profile"] = meta["profile"]
+    if meta.get("launch_role") in ("chief", "judge", "worker", "release-manager", "critic"):
+        kept["launch_role"] = meta["launch_role"]
     if current.get("lane") not in (None, "unknown"):
         kept["lane"] = current["lane"]
     return dict(who, **kept)
@@ -705,7 +727,7 @@ def _launch_gained(eval_ledger, erow):
         return False
     old = old[-1]
     return ((old.get("lane") == "unknown" and erow["lane"] != "unknown")
-            or (not (old.get("meta") or {}).get("profile") and bool(erow["meta"].get("profile"))))
+            or any(not (old.get("meta") or {}).get(k) and erow["meta"].get(k) for k in ("profile", "launch_role")))
 
 
 def record(digest, who, failures_ledger, eval_ledger):
@@ -1000,6 +1022,15 @@ def publish_status(state_dir, state, counts, covered=None):
         os.replace(tmp, path)
 
 
+def _session_pick():
+    """The script that says which sessions may be opened. It loads this file itself, so it is loaded on use."""
+    lib = os.path.join(HERE, "..", "..", "lib")
+    if lib not in sys.path:
+        sys.path.append(lib)
+    import session_pick
+    return session_pick
+
+
 def _backfill(a):
     since = datetime.strptime(a.since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     roots = _roots("phi-roots") + _roots("egress-denylist")
@@ -1009,8 +1040,9 @@ def _backfill(a):
     index = _OkIndex(a.eval_ledger) if getattr(a, "refresh", False) else None
     budget = getattr(a, "budget_seconds", None)
     stop_at = time.monotonic() + budget if budget else None
-    deferred = failed = settled = 0
-    covered = None
+    deferred = failed = settled = late = 0
+    covered = stopped = None
+    pick = _session_pick()
 
     def settle(digest):
         nonlocal settled, covered
@@ -1036,12 +1068,26 @@ def _backfill(a):
     def spent():
         return stop_at is not None and time.monotonic() > stop_at
 
-    publish_status(a.state_dir, "running", {"settled": 0, "live": 0, "deferred": 0, "failed": 0})
-    for j in sorted(glob.glob(os.path.join(a.projects, "*", "*.jsonl"))):
-        session = os.path.basename(j)[:-len(".jsonl")]
+    def may_open(session, files):
+        nonlocal late, stopped
         try:
-            if not UUID.match(session):
-                continue
+            if stopped is None and pick.still_ok(session, files):
+                return True
+        except pick.Stop as err:
+            stopped = err
+        late += 1
+        return False
+
+    publish_status(a.state_dir, "running", {"settled": 0, "live": 0, "deferred": 0, "failed": 0})
+    taken, left = [], None
+    try:
+        first = max(since.astimezone().date().isoformat(), pick.FIRST_DAY)
+        taken, left = pick.select("numbers", [first, datetime.now().date().isoformat()], records=a.projects, main_checkout=True)
+    except pick.Stop as err:
+        stopped = err
+    for j, session, files in sorted((f, sid, files) for sid, files, _ in taken for f in files
+                                    if os.path.basename(f) == sid + ".jsonl"):
+        try:
             st = os.stat(j)
             if st.st_mtime < since.timestamp():
                 continue
@@ -1058,11 +1104,14 @@ def _backfill(a):
                 if spent() and not (done_ok and getattr(a, "refresh", False)):
                     deferred += 1
                     continue
+                if not may_open(session, files):
+                    continue
                 head = journal_head(j)
                 if not salus_rooted(head[2], roots):
                     _save_head(cache, key, head)
             title, ts, cwd = head
         except FileNotFoundError:
+            late += 1
             continue
         except OSError as err:
             failed += 1
@@ -1089,9 +1138,12 @@ def _backfill(a):
         refreshing = done_ok and getattr(a, "refresh", False)
         last = None
         if not done_ok or refreshing:
+            if not may_open(session, files):
+                continue
             try:
                 last = journal_last_ts(j)
             except FileNotFoundError:
+                late += 1
                 continue
             except OSError as err:
                 failed += 1
@@ -1112,9 +1164,12 @@ def _backfill(a):
             who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                    "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                    "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
+            if not may_open(session, files):
+                continue
             try:
                 digest = fresh_digest(j, session, last)
                 if gone(j, digest):
+                    late += 1
                     continue
                 word = refresh(digest, who, a.failures_ledger, a.eval_ledger, index)
             except ValueError as err:
@@ -1140,9 +1195,12 @@ def _backfill(a):
                 done += 1
                 settle(saved)
                 continue
+        if not done_ok and not may_open(session, files):
+            continue
         try:
             digest = saved if done_ok else fresh_digest(j, session, last)
             if not done_ok and gone(j, digest):
+                late += 1
                 continue
             f, e = record(digest, who, a.failures_ledger, a.eval_ledger)
         except ValueError as err:
@@ -1161,14 +1219,19 @@ def _backfill(a):
         elif digest["status"] == "inconclusive":
             failed += 1
             print("backfill: %s inconclusive" % session, file=sys.stderr)
-    publish_status(a.state_dir, "failed" if failed else "partial" if deferred else "ok",
+    publish_status(a.state_dir, "failed" if failed or stopped else "partial" if deferred else "ok",
                    {"settled": settled, "live": live, "deferred": deferred, "failed": failed}, covered)
     print("backfill: journals=%d workers=%d others=%d salus=%d already=%d failures+=%d eval+=%d live=%d restamped=%d settled=%d failed=%d"
           % (n, workers, others, salus, done, fa, ea, live, restamped, settled, failed)
           + ("" if not deferred else " deferred=%d (budget %ds spent; the next run resumes)" % (deferred, budget))
           + ("" if not getattr(a, "refresh", False) else " refreshed=%d unchanged=%d refused=%d inconclusive=%d"
              % (words["refreshed"], words["unchanged"], words["refused"], words["inconclusive"])))
-    return EXIT_FAILED if failed else EXIT_DEFERRED if deferred else 0
+    if left is not None:
+        print(pick.report(taken, left))
+        print("changed, gone or marked meanwhile: %d" % late)
+    if stopped is not None:
+        print("backfill: stopped, no further session is opened: %s" % stopped, file=sys.stderr)
+    return EXIT_FAILED if failed or stopped else EXIT_DEFERRED if deferred else 0
 
 
 def main(argv=None):

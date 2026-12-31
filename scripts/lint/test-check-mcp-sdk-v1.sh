@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # test-check-mcp-sdk-v1.sh — tests for scripts/lint/check-mcp-sdk-v1.sh.
-#
-# Cases (each fixture is a throwaway git repo; the gate reads `git ls-files`):
-#   1. clean tree (v2 manifest + v2 import + v2 lock)            -> exit 0
-#   2. direct v1 dependency in package.json                      -> exit 1
-#   3. v1 import / require / dynamic import in source            -> exit 1
-#   4. npm transitive v1 lock entry (package-lock.json)          -> exit 1
-#   5. bun transitive v1 lock entry (bun.lock)                   -> exit 1
-#   6. a mere mention (test assertion, prose, comment) is NOT a hit
-#   7. vendored bundle with v2 modules: exit 0, NOTE says version unknown
-#   8. vendored bundle embedding the v1 monolith                 -> exit 1
-#   9. the real tree passes
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

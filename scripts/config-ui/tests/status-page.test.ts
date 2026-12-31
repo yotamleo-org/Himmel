@@ -7,8 +7,9 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, listCounts, nowView, nowWords, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, listCounts, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -20,6 +21,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  addEventListener() {}
   get lastChild() { return this.children.at(-1); }
   querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
@@ -34,7 +36,7 @@ const realDocument = page.document;
 beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
 afterEach(() => { page.document = realDocument; });
 
-const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null, chainNotes: null };
+const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null };
 type Patch = Record<string, unknown>;
 const draw = (ui: Patch, m: object = model) => {
   const went: Patch[] = [], go = (p: Patch) => { went.push(p); };
@@ -72,7 +74,7 @@ test("a hollow step is a dash in Breakdown and on the ticket page", () => {
   const real = el.marked("step", "go/green")[0];
   expect(real.textContent).toBe("0CI passed");
   const built = (count: number | null) => {
-    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/limit" ? { ...x, live: true, count } : x)) }));
+    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/prepush" ? { ...x, live: true, count } : x)) }));
     return draw({}, { ...model, stages }).el.marked("stage", "built").find((e) => e.className === "w21-sh")!.tags("b")[0].textContent;
   };
   expect([built(0), built(null)]).toEqual(["0", "–"]);
@@ -139,6 +141,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
     contains() { return false; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    getBoundingClientRect() { return { top: 0 }; }
   }
   const names = ["location", "history", "localStorage", "scrollX", "scrollY", "scrollTo", "addEventListener", "removeEventListener", "fetch"] as const;
   const world = globalThis as unknown as Record<string, unknown>, was = names.map((n) => [n, Object.getOwnPropertyDescriptor(world, n)] as const);
@@ -149,13 +152,104 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
   put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
-  page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
+  page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
   } finally {
     for (const [name, d] of was) { if (d) Object.defineProperty(world, name, d); else delete world[name]; }
   }
 }
+
+test("Status retries after two seconds across a remount", async () => {
+  let reads = 0;
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=needs&v=v0.9.1", async () => {
+    reads++;
+    return Response.json(reads < 3 ? pending : fixture.model);
+  }, async () => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout;
+    const retries: (() => void)[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => {
+        if (ms === 2_000) retries.push(fn);
+        else return original(fn, ms);
+      }) as typeof setTimeout;
+      unmount = status.mount();
+      await status.load();
+      expect(reads).toBe(1);
+      unmount();
+      retries.length = 0;
+      unmount = status.mount();
+      expect(reads).toBe(2);
+      await status.load();
+      expect(retries).toHaveLength(1);
+      retries.pop()!();
+      expect(reads).toBe(3);
+      await status.load();
+      expect(retries).toHaveLength(0);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+    }
+  });
+});
+
+test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
+    const through = world.fetch;
+    let chains = 0;
+    world.fetch = (url, init) => {
+      return url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init);
+    };
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
+    const retry = {} as ReturnType<typeof setTimeout>, cleared: unknown[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => (ms === 2_000 ? retry : original(fn, ms))) as typeof setTimeout;
+      globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => { cleared.push(t); if (t !== retry) clear(t); }) as typeof clearTimeout;
+      unmount = status.mount();
+      await status.load();
+      await new Promise((done) => original(done, 0));
+      const before = chains;
+      cleared.length = 0;
+      unmount();
+      expect(cleared).toContain(retry);
+      serve(async () => new Response(null, { status: 304 }));
+      unmount = status.mount();
+      await status.load();
+      expect(chains).toBe(before + 1);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+      globalThis.clearTimeout = clear;
+    }
+  });
+});
+
+test("13711: in Live the header bar and the column heads count the same tickets, also with a filter on", async () => {
+  const seen: number[] = [];
+  for (const hash of ["#/status?view=live&v=v0.9.1", "#/status?view=live&v=v0.9.1&q=PROJ-4"]) {
+    await onPage(hash, async () => Response.json(fixture.model), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const heads = host.find((e) => e.className === "w21-sh").map((h) => [h.dataset.s, Number(h.tags("b")[0].textContent) || 0] as const);
+        const bar = new Map(host.tags("button").filter((b) => b.dataset.stage).map((b) => [b.dataset.stage, Number(b.attrs["aria-label"].split(": ")[1])]));
+        expect(heads.length).toBeGreaterThan(0);
+        for (const [stage, n] of heads) expect([stage, bar.get(stage!) ?? 0]).toEqual([stage, n]);
+        seen.push([...bar.values()].reduce((a, b) => a + b, 0));
+      } finally { unmount(); }
+    });
+  }
+  expect(seen[1]).toBeGreaterThan(0);
+  expect(seen[1]).toBeLessThan(seen[0]);
+});
 
 test("the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
   const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
@@ -426,6 +520,57 @@ test("rows that were left out give no all-clear for every piece of work", () => 
   expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
 });
 
+const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
+const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}) => {
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "" }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  return { el, went, part: (id: string) => el.marked("top", id)[0] };
+};
+
+test("without the history of the order the block says that what moved back is not known", () => {
+  expect(drawTop({ moved: null }).part("moved").textContent).toBe("Moved back in the last two daysNot known: a file owns the order of work, so what moved is not recorded here.");
+});
+
+test("the order of work opens the first view in words, in place of the three answers", () => {
+  const { el, went, part } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
+  expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
+  expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
+  expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("front").tags("summary").map((s) => s.textContent)).toEqual(["Next: 2 more"]);
+  expect(part("front").tags("details")[0].tags("li").map((li) => li.value)).toEqual([1, 2]);
+  expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
+  expect(part("you").dataset.waits).toBe("1");
+  expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
+  expect(part("parked").textContent).toBe("ParkedTeam calendar");
+  part("you").tags("button")[0].onclick!();
+  expect(went).toEqual([{ view: "needs" }]);
+});
+
+test("an order with nothing in front, moved or parked says so, and nothing is marked for you", () => {
+  const { part } = drawTop({ front: [], moved: [], parked: [] });
+  expect([part("front").textContent, part("moved").textContent, part("parked")]).toEqual(["In front nowNothing is in front.", "Moved back in the last two daysNothing.", undefined]);
+  expect([part("you").textContent, part("you").dataset.waits]).toEqual(["Needs youNothing waits for you right now.", undefined]);
+});
+
+test("the top of the first view never reads as good news when something was not read, left out or is old", () => {
+  const unread = drawTop({}, [], { owed: { state: "failed" } }).part("you").textContent;
+  expect(unread).toBe("Needs youThis list could not be read.");
+  const lost = drawTop({}, [], { sources: { ...withWork({}).sources, db: { state: "error", stale: false } } }, { lost: 2 }).el.textContent;
+  expect(lost).toStartWith("The order of work could not be read again just now, so this is how it was before.2 pieces of work of the list could not be taken in and are not on this page.");
+  expect(drawTop({}, [], {}, { lists: { ...WORK.lists, needs: ago(216) } }).part("you").textContent).toContain("It is old, so this may not be true any more.");
+  expect(drawTop().part("you").textContent).not.toContain("last written");
+});
+
+test("text from outside is text in the top of the first view", () => {
+  const { el } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
+  expect([el.marked("top", "front")[0].tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
+});
+
+test("the last change of the order has its time, its day when that is not today, and its reason", () => {
+  const at = new Date(2026, 0, 15, 14, 5), later = new Date(2026, 0, 15, 20).getTime(), next = new Date(2026, 0, 16, 9).getTime();
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, later)).toBe("The order last changed at 14:05: “phones first”.");
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, next)).toBe("The order last changed on 15 January at 14:05: “phones first”.");
+});
+
 test("each block has its count, its rows and the time its source was written, and an old source is called old", () => {
   const text = (work: object) => {
     const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
@@ -514,6 +659,62 @@ test("the page opens on Now where there is work to show, and on Breakdown where 
       }
     });
   }
+});
+
+test("a view cleared from the address while a read lands is not put back, and view=now without work is corrected", async () => {
+  const at = () => (globalThis as any).location;
+  const writes = () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    return written;
+  };
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs", async () => { await held; return Response.json({ ...fixture.model, work: WORK }); }, async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      at().hash = "#/status";
+      release();
+      await loading;
+      expect(host.textContent).toContain("Where things stand");
+      expect(written.at(-1)).toContain("view=now");
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status", async () => Response.json({ ...fixture.model, work: null }), async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      at().hash = "#/status?view=now";
+      written.length = 0;
+      await status.load();
+      expect(host.textContent).toContain("Outside the promises");
+      expect(written.at(-1)).toContain("view=breakdown");
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("a version cleared from the address while a read lands is not written back", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs&v=v1.9.2", async () => { await held; return Response.json(fixture.model); }, async () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      (globalThis as any).location.hash = "#/status?view=needs";
+      release();
+      await loading;
+      expect(written).toEqual([]);
+    } finally {
+      unmount();
+    }
+  });
 });
 
 test("the browser test drives every view the page offers", () => {
@@ -846,4 +1047,461 @@ test("the rows that make our own work faster get no place headings", () => {
 test("the person filter narrows the row total too", () => {
   const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
+});
+
+test("14220: the order of work holds the open dropped pieces, under their line or after the last one", async () => {
+  const piece = (id: string, ticket: string | null, state: string, version: string | null = "none") => ({ id, ticket, version, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
+  const pieces = [piece("on", "PROJ-1", "nobody"), piece("also", "PROJ-1", "waits"), piece("off", null, "waits"), { ...piece("twin", null, "nobody"), text: "Piece off" }, piece("far", null, "nobody", "v9.9.9"), piece("unplaced", "PROJ-9", "nobody"), piece("done", null, "main"), piece("gone", null, "letgo")];
+  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }, { title: "Second", keys: ["PROJ-1"] }] };
+  const m = { ...fixture.model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  await onPage("#/status?view=breakdown", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toContain("Dropped work on no line");
+      expect(box.textContent.split("Dropped: Piece on (nobody on it)")).toHaveLength(2);
+      expect(box.textContent).toContain("Dropped: Piece also (waits)");
+      expect(box.textContent).not.toContain("Piece far");
+      expect(box.textContent).not.toContain("Piece unplaced");
+      expect(box.textContent).toContain("Piece done");
+      expect(host.textContent.split("Piece off")).toHaveLength(3);
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status?view=breakdown&q=piece", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.textContent).toContain("Dropped: Piece on (nobody on it)");
+      expect(box.textContent).not.toContain("Dropped work on no line");
+      expect(host.textContent).toContain("Piece off");
+    } finally {
+      unmount();
+    }
+  });
+  const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
+  expect(beside(false)).toContain("Piece off");
+  expect(beside(true)).not.toContain("Piece off");
+  expect(beside(true)).toContain("Piece gone");
+  expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
+});
+
+test("the status header counts unfinished work apart from review extras in Breakdown only, unfiltered and filtered", async () => {
+  const base = fixture.model.tickets[0];
+  const makeT = (key: string, labels: string[], priority = "High") => ({ ...base, key, labels, priority, step: "todo/ready" });
+  const tickets = [makeT("PROJ-1", ["remainder"], "High"), makeT("PROJ-2", ["remainder", "residual"], "Low"), makeT("PROJ-3", ["residual"], "High"), makeT("PROJ-4", ["cr-residual"], "Low"), makeT("PROJ-5", [], "High")];
+  const closed = [{ ...base, key: "PROJ-6", labels: ["remainder"], priority: "High", step: "done/merged" }];
+  const m = { ...fixture.model, work: null, order: null, tickets, counts: { ...fixture.model.counts, total: 6, done: 1, open: 5, remainder: 2, residual: 2 } };
+  const route = async (u: string) => Response.json(u.includes("part=closed") ? { tag: m.closedTag, tickets: closed } : m);
+  await onPage("#/status?view=breakdown", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+      expect(sub).toContain("5 open tickets");
+      expect(sub).toContain("2 with leftover work");
+      expect(sub).toContain("2 found in review");
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status?view=breakdown&prio=High", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+      expect(sub).toContain("3 open");
+      expect(sub).toContain("1 with leftover work");
+      expect(sub).toContain("1 found in review");
+    } finally {
+      unmount();
+    }
+  });
+  for (const view of ["live", "waves"]) {
+    await onPage(`#/status?view=${view}`, route, async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+        expect(sub).not.toContain("with leftover work");
+        expect(sub).not.toContain("found in review");
+      } finally {
+        unmount();
+      }
+    });
+  }
+});
+
+test("12972: the line about API credit that will lapse stands above every view", async () => {
+  for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
+    await onPage(hash, async () => Response.json({ ...fixture.model, credit: "API credit will lapse unused: made up." }), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.find((e) => e.className === "w21-credit w21-warn").map((e) => e.textContent)).toEqual(["API credit will lapse unused: made up."]);
+      } finally { unmount(); }
+    });
+  }
+});
+
+test("Workflow load, look switches, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
+  const callsFor = async (startHash: string, interact: (host: El) => void) => {
+    const urls: string[] = [];
+    const m = {
+      ...fixture.model,
+      openPullRequests: [
+        { repo: "example/repo", number: 122, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+        { repo: "example/repo", number: 199, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked" },
+      ],
+      reviewFindings: [],
+      mainCi: { running: [], red: [] },
+    };
+    await onPage(startHash, async (url) => {
+      urls.push(url);
+      return Response.json(url.includes("part=closed") ? fixture.closed : m);
+    }, async (host) => {
+      const pushed: string[] = [];
+      (globalThis as any).history.pushState = (_s: unknown, _t: string, to: string) => { pushed.push(to); };
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const statusReadsAfterLoad = urls.filter((u) => u.includes("/api/status")).length;
+        interact(host);
+        expect(urls.filter((u) => u.includes("/api/status")).length).toBe(statusReadsAfterLoad);
+      } finally { unmount(); }
+    });
+    return urls;
+  };
+
+  const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
+  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
+    for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
+      host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
+    }
+    const checksStage = host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0];
+    checksStage.onclick!();
+    expect(host.dataset.view).toBe("breakdown");
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.textContent).not.toContain("Jira priority");
+  });
+  expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));
+  expect(workflowUrls.filter((u) => !u.includes("/api/status") && !u.includes("/chain-w21.json"))).toEqual([]);
+});
+
+test("14220: front line notes show plain state and priority labels without losing text", () => {
+  expect(parseFrontNote("BEING BUILT: Highest, for users. Two checks run.")).toEqual({ state: "being built", priority: "Highest", text: "for users. Two checks run." });
+  expect(parseFrontNote("BEING BUILT — High, final checks are running")).toEqual({ state: "being built", priority: "High", text: "final checks are running" });
+  expect(parseFrontNote("MERGING – Medium, checks run.")).toEqual({ state: "merging", priority: "Medium", text: "checks run." });
+  expect(parseFrontNote("NEXT - Low, queued.")).toEqual({ state: "next", priority: "Low", text: "queued." });
+  expect(parseFrontNote("NEXT: High. Ready to start.")).toEqual({ state: "next", priority: "High", text: "Ready to start." });
+  expect(parseFrontNote("WAITS FOR YOU: Medium — needs a pick.")).toEqual({ state: "waits for you", priority: "Medium", text: "needs a pick." });
+  expect(parseFrontNote("MERGING: Low, final check.")).toEqual({ state: "merging", priority: "Low", text: "final check." });
+  expect(parseFrontNote("NOT KNOWN: High, waiting on the status check.")).toEqual({ state: "not known", priority: "High", text: "waiting on the status check." });
+  expect(parseFrontNote("NOT KNOWN")).toEqual({ state: "not known", priority: "", text: "" });
+  expect(parseFrontNote("BEING BUILT: High traffic slows the month.")).toEqual({ state: "being built", priority: "", text: "High traffic slows the month." });
+  expect(parseFrontNote("MERGING: Low-latency path is green.")).toEqual({ state: "merging", priority: "", text: "Low-latency path is green." });
+  expect(parseFrontNote("BEING BUILT: Highest")).toEqual({ state: "being built", priority: "Highest", text: "" });
+  expect(parseFrontNote("Two of three work.")).toEqual({ state: "", priority: "", text: "Two of three work." });
+  expect(parseFrontNote("API: returns rows.")).toEqual({ state: "", priority: "", text: "API: returns rows." });
+  expect(parseFrontNote("API — returns rows.")).toEqual({ state: "", priority: "", text: "API — returns rows." });
+  expect(parseFrontNote("NEXT-DAY — ships tomorrow.")).toEqual({ state: "", priority: "", text: "NEXT-DAY — ships tomorrow." });
+  expect(parseFrontNote("NEXT week we ship.")).toEqual({ state: "", priority: "", text: "NEXT week we ship." });
+
+  const front = [
+    { title: "Card one", note: "BEING BUILT: Highest, for users. Two checks run.", now: true },
+    { title: "Card plain", note: "Two of three work.", now: true },
+    { title: "Later one", note: `WAITS FOR YOU: High, confirm ${HOSTILE}` },
+    { title: "Later plain", note: "Starts after the review." },
+  ];
+  const { part } = drawTop({ front });
+  const items = part("front").tags("li");
+  expect(items).toHaveLength(4);
+  expect(items[0].find((e) => e.className === "w21-tag").map((e) => [e.dataset.state, e.textContent])).toEqual([["being built", "being built"]]);
+  expect(items[0].find((e) => e.className === "w21-prio").map((e) => [e.dataset.prio, e.textContent])).toEqual([["Highest", "Highest"]]);
+  expect(items[0].tags("p").map((p) => p.textContent)).toEqual(["for users. Two checks run."]);
+  expect(items[1].find((e) => e.className === "w21-tag")).toEqual([]);
+  expect(items[1].tags("p").map((p) => p.textContent)).toEqual(["Two of three work."]);
+  expect(items[2].find((e) => e.className === "w21-tag").map((e) => e.textContent)).toEqual(["waits for you"]);
+  expect(items[2].find((e) => e.className === "w21-prio").map((e) => e.textContent)).toEqual(["High"]);
+  expect(items[2].tags("p").map((p) => p.textContent)).toEqual([`confirm ${HOSTILE}`]);
+  expect(items[2].tags("img")).toEqual([]);
+  expect(items[3].find((e) => e.className === "w21-tag")).toEqual([]);
+  expect(items[3].tags("p").map((p) => p.textContent)).toEqual(["Starts after the review."]);
+});
+
+test("14220: Parked keeps five lines open and folds the rest in order", () => {
+  const five = Array.from({ length: 5 }, (_, i) => `Parked ${i + 1}`);
+  const exact = drawTop({ parked: five }).part("parked");
+  expect(exact.tags("details")).toEqual([]);
+  expect(exact.tags("li").map((li) => li.textContent)).toEqual(five);
+
+  const eight = Array.from({ length: 8 }, (_, i) => `Parked ${i + 1}`);
+  const folded = drawTop({ parked: eight }).part("parked");
+  const details = folded.tags("details");
+  expect(details).toHaveLength(1);
+  expect(details[0].className).toBe("w21-parked-more");
+  expect(details[0].tags("summary").map((s) => s.textContent)).toEqual(["3 more"]);
+  expect(folded.children.filter((c) => c instanceof El && c.tag === "ul")[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(0, 5));
+  expect(details[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(5));
+  expect(folded.tags("li").map((li) => li.textContent)).toEqual(eight);
+});
+
+test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {
+  const one = fixture.model.tickets.find((t) => t.key === "PROJ-7")!;
+  const manyTickets = Array.from({ length: 35 }, (_, i) => ({ ...one, key: `PROJ-${300 + i}`, title: `Item ${i}` }));
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running") => ({
+    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+    prs: [], ref: id, named: [], after: [], tags: [], key, version, since: ago(1),
+  });
+  const work = {
+    ...WORK,
+    total: 4,
+    running: [row("r-here", "PROJ-300", "v0.9.1"), row("r-other-1", "PROJ-901", "v0.9.2")],
+    waiting: [row("w-other-2", "PROJ-902", "v0.9.2", "waiting")],
+    unstarted: [row("u-none", null, "none", "open")],
+    dropped: [],
+  };
+  const m = { ...fixture.model, tickets: manyTickets, work };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0];
+      expect(sub.textContent).toContain("30 of 35 rows of open work in v0.9.1");
+      expect(host.find((e) => e.className === "w21-live-count")[0].tags("b")[0].textContent).toBe("30");
+      const bandSum = host.find((e) => e.className === "w21-band").reduce((n, b) => n + (Number(b.find((e) => e.className === "w21-n")[0]?.textContent) || 0), 0);
+      expect(bandSum).toBe(35);
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(30);
+      const moreBtn = host.find((e) => e.className === "w21-more w21-wide")[0];
+      expect(moreBtn.textContent).toBe("Show more · 5 left");
+      moreBtn.onclick!();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(35);
+      expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("35 rows of open work in v0.9.1");
+      const otherBtn = host.tags("button").find((b) => b.textContent === "in other versions: 3")!;
+      expect(otherBtn).toBeDefined();
+      expect(host.find((e) => e.className.includes("w21-other-list"))).toHaveLength(0);
+      otherBtn.onclick!();
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0];
+      expect(panel.tags("li")).toHaveLength(3);
+      expect(panel.textContent).toContain("Work r-other-1");
+      expect(panel.textContent).toContain("Work w-other-2");
+      expect(panel.textContent).toContain("Work u-none");
+    } finally { unmount(); }
+  });
+});
+
+test("Live pull request list and tracks show derived steps, responsible actor and since timestamp", async () => {
+  const pr201 = { repo: "example/repo", number: 201, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", scope: "here", pullStep: "On hold", who: "the chief", since: ago(2) };
+  const pr202 = { repo: "example/repo", number: 202, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", scope: "here", pullStep: "Waiting for you", who: "you", since: ago(4) };
+  const pr203 = { repo: "example/repo", number: 203, draft: false, step: "go/green", ci: "green", ticket: "PROJ-4", scope: "here", pullStep: "Merged" };
+  const pr204 = { repo: "example/repo", number: 204, draft: true, step: "review/open", ci: "none", ticket: "PROJ-5", scope: "here", pullStep: "Draft", who: "the assigned agent", since: ago(1) };
+  const tickets = fixture.model.tickets.map((t) => (t.key === "PROJ-2" ? { ...t, step: "checks/parked", prs: [pr201] } : t));
+  const m = {
+    ...fixture.model,
+    tickets,
+    openPullRequests: [pr201, pr202, pr203, pr204],
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const trackMeta = host.marked("ticket", "PROJ-2")[0].find((e) => e.className === "w21-pr-meta")[0].textContent;
+      expect(trackMeta).toContain("On hold");
+      expect(trackMeta).toContain("waits for the chief");
+      expect(trackMeta).toContain("since ");
+      host.tags("button").find((b) => b.textContent.includes("open pull requests"))!.onclick!();
+      const items = host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li").map((li) => li.textContent);
+      expect(items[0]).toContain("On hold");
+      expect(items[0]).toContain("for the chief");
+      expect(host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li")[0].find((e) => e.dataset.since === pr201.since)).toHaveLength(1);
+      expect(items[1]).toContain("Waiting for you");
+      expect(items[1]).toContain("for you");
+      expect(items[0]).not.toEqual(items[1]);
+      expect(items[2]).toContain("Merged");
+      expect(items[2]).not.toContain("CI passed");
+      expect(items[3].split("Draft")).toHaveLength(2);
+    } finally { unmount(); }
+  });
+});
+
+test("without a work ledger, in other versions excludes backlog tickets and matches the rows that open", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    versions: [
+      { name: "v0.9.1", released: false, total: 13, done: 1 },
+      { name: "v0.9.2", released: false, total: 4, done: 0 },
+    ],
+    otherLive: [
+      { key: "PROJ-201", title: "Active in next version", version: "v0.9.2", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const otherBtn = host.tags("button").find((b) => b.className.includes("w21-other-versions"))!;
+      expect(otherBtn.textContent).toBe("in other versions: 1");
+      otherBtn.onclick!();
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0];
+      expect(panel.tags("li")).toHaveLength(1);
+      expect(panel.textContent).toContain("Active in next version");
+    } finally { unmount(); }
+  });
+});
+
+test("On hold row wins over draft in the Live pull request list, and in other versions applies type and stage zoom filters", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    openPullRequests: [
+      { repo: "example/repo", number: 301, draft: true, step: "checks/parked", ci: "none", ticket: "PROJ-2", scope: "here", pullStep: "On hold" },
+    ],
+    otherLive: [
+      { key: "PROJ-301", title: "Bug in CI", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-302", title: "Story in CI", version: "v0.9.2", type: "Story", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-303", title: "Bug building", version: "v0.9.2", type: "Bug", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      host.tags("button").find((b) => b.textContent.includes("open pull request"))!.onclick!();
+      const prRow = host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li")[0].textContent;
+      expect(prRow).toContain("On hold");
+      expect(prRow).not.toContain("Draft");
+      const otherBtn = host.tags("button").find((b) => b.className.includes("w21-other-versions"))!;
+      expect(otherBtn.textContent).toBe("in other versions: 2");
+      otherBtn.onclick!();
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].tags("li")).toHaveLength(2);
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].tags("li")).toHaveLength(1);
+    } finally { unmount(); }
+  });
+});
+
+test("work rows pointing only at a merged red PR stay visible without CI failure warnings", async () => {
+  const row = (id: string, key: string | null) => ({
+    id, text: `Work ${id}`, state: "running", who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+    prs: [50], ref: id, named: [50], after: [], tags: [], key, version: "v0.9.1", since: ago(1),
+  });
+  const m = {
+    ...fixture.model,
+    openPullRequests: [
+      { repo: "example/repo", number: 50, draft: false, step: "done/merged", ci: "red", ticket: "PROJ-7", scope: "here", pullStep: "Merged" },
+    ],
+    work: { ...WORK, total: 2, running: [row("bare-merged", null), row("linked-merged", "PROJ-7")], waiting: [], unstarted: [], dropped: [] },
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.marked("ticket", "bare-merged")).toHaveLength(1);
+      expect(host.marked("ticket", "PROJ-7")[0].textContent).not.toContain("Failing in CI");
+    } finally { unmount(); }
+  });
+});
+
+test("Live header matches rendered tracks when one ticket groups multiple rows, and work-mode in other versions obeys stage, hidden and type filters", async () => {
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = [], after: object[] = [], wakes = "") => ({
+    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes, place: 1, rank: 1, busy: false,
+    prs, ref: id, named: prs, after, tags: [], key, version, since: ago(1),
+  });
+  const t1 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-501", type: "Bug", step: "agent/building" };
+  const t2 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-502", type: "Story", step: "checks/running" };
+  const pr601 = { repo: "example/repo", number: 601, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-601", pullStep: "Checks running" };
+  const pr777 = { repo: "example/repo", number: 777, draft: false, step: "review/open", ci: "none", ticket: null, scope: "unlinked" };
+  const m = {
+    ...fixture.model,
+    tickets: [t1, t2],
+    openPullRequests: [{ ...pr601, scope: "elsewhere" }, pr777],
+    otherLive: [
+      { key: "PROJ-601", title: "Other CI bug", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [pr601], sessions: [], changed: ago(1) },
+      { key: "PROJ-602", title: "Other agent story", version: "v0.9.2", type: "Story", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+    work: {
+      ...WORK,
+      total: 8,
+      running: [
+        row("r1", "PROJ-501", "v0.9.1"),
+        row("r2", "PROJ-501", "v0.9.1"),
+        row("r3", "PROJ-502", "v0.9.1"),
+        row("o1", "PROJ-601", "v0.9.2", "running", [601]),
+        row("o2", "PROJ-602", "v0.9.2", "running"),
+      ],
+      waiting: [],
+      unstarted: [
+        row("o3", null, "none", "open", [], [{ pr: 999 }], "main:#999"),
+        row("o4", null, "none", "open", [], [{ pr: 777 }], "main:#777"),
+        row("o5", null, "none", "open", [], [{ key: "PROJ-13" }], "main:PROJ-13"),
+      ],
+      faster: [row("f1", null, "none", "running", [777])],
+      dropped: [],
+      offRows: [],
+    },
+  };
+  const route = async (u: string) => Response.json(u.includes("part=closed") ? { tag: m.closedTag, tickets: fixture.closed.tickets } : m);
+  await onPage("#/status?view=live&v=v0.9.1", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(2);
+      expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("2 tracks · 3 rows of open work in v0.9.1");
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 5");
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(1);
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.onclick!();
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).toContain("Work o1");
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).not.toContain("Work o2");
+    } finally { unmount(); }
+  });
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent&promise=1", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+    } finally { unmount(); }
+  });
+  await onPage("#/status?view=live&v=v0.9.1&step=todo/ready", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 2");
+      host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.onclick!();
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0].textContent;
+      expect(panel).toContain("Work o3");
+      expect(panel).toContain("Work o5");
+      expect(panel).not.toContain("Work o4");
+    } finally { unmount(); }
+  });
+});
+
+test("in other versions includes backlog and waiting in To do zoom and uses each ticket's own parent epic for group filter", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    otherLive: [
+      { key: "PROJ-401", title: "Under other epic", version: "v0.9.2", step: "todo/ready", area: "Calendar", parent: "PROJ-400", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-402", title: "Direct in Calendar", version: "v0.9.2", step: "todo/ready", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-403", title: "Backlog in Calendar", version: "v0.9.2", step: "todo/backlog", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-404", title: "Waiting in Calendar", version: "v0.9.2", step: "todo/waits", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1&group=area%3ACalendar", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside Not started")!.onclick!();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 3");
+    } finally { unmount(); }
+  });
 });

@@ -49,7 +49,10 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    Each bare code and each fenced block goes as its own message. A link on its own line
    after a blank line (`http://` or `https://`) goes the same way, as its own message
    with no code fence so the phone makes it tappable.
-   Any other shape of code goes in a fenced block.
+   Any other shape of code goes in a fenced block. A fenced block below lines of prose
+   still belongs to the ask above it, up to the next `Needs you:`; the prose goes with the ask.
+   For a chief in T3 Code the hook puts the ask on the Needs you list
+   (`scripts/telegram/needs-you.ts`), which numbers it, sends it and shows it on the Status page.
    `chief-route.ts reply` splits a `Needs you:` text the same way when a chief sends it itself. Worker and judge replies post nothing. A post with no Telegram
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.
    A numbered answer that comes from Telegram uses the phone's numbers: the chief matches

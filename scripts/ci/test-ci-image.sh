@@ -185,7 +185,7 @@ fi
 tgz=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
 if grep -qF "tgz=$tgz" <<< "$df_text" && grep -qF -- "-o \"\$tgz\" https://" <<< "$df_text" \
   && grep -qF "echo \"\${BASH32_SHA256}  \$tgz\" | sha256sum -c -" <<< "$df_text" \
-  && grep -qF "tarball=$tgz" "$CI_YML" && grep -qF "cp \"\$tarball\" \"\$RUNNER_TEMP/bash32/\"" "$CI_YML"; then
+  && grep -qF "tarball=$tgz" "$CI_YML" && grep -qF "cp \"\$tarball\" \"\$KEPT/\"" "$CI_YML"; then
   ok "the image fetches and checks the bash 3.2 source, and ci.yml copies it from that path"
 else
   bad "the bash 3.2 source in the image and ci.yml's copy of it do not agree"

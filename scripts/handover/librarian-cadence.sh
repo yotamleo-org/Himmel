@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # librarian-cadence.sh — the cron schedule around scripts/handover/librarian.sh.
-# Same shape as graphmap-cadence: a generated cron runner, a flow-run ledger row
+# A generated cron runner, a flow-run ledger row
 # per fire, cadence-alert.sh on a failed run and a clear on a completed one.
 #
 #   librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]
@@ -28,6 +28,8 @@ HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$HIMMEL_ROOT/scripts/lib/observability-registry.sh"
 # shellcheck source=../lib/cadence-format.sh
 . "$HIMMEL_ROOT/scripts/lib/cadence-format.sh"
+# shellcheck source=../cadence-cron.sh
+. "$HIMMEL_ROOT/scripts/cadence-cron.sh" || exit 2
 CRONTAB_BIN="${LIBRARIAN_CRONTAB:-crontab}"
 RUNNER_DIR="${LIBRARIAN_RUNNER_DIR:-${HOME:-}/.claude/librarian-cadence}"
 
@@ -113,8 +115,11 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries entry
     cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     [ -f "$RUNNER_DIR/librarian.log" ] && echo "  last run   $(date -r "$RUNNER_DIR/librarian.log" '+%Y-%m-%d %H:%M' 2>/dev/null)"  # swallow-ok: a display-only timestamp, the line just omits it
     return 0

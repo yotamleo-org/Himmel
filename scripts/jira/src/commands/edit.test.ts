@@ -439,6 +439,9 @@ describe('edit read-back of every field it sends', () => {
     mockImpl(async (method: string, path: string) => {
       if (method !== 'GET') return {};
       if (path.endsWith('/versions')) return [{ id: '1', name: 'v1.0.0' }, { id: '2', name: 'v1.0.1' }];
+      if (path.endsWith('?fields=issuetype,priority,labels,status')) {
+        return { fields: { issuetype: { name: 'Task' }, labels: [], status: { name: 'To Do' } } };
+      }
       return { fields };
     });
   }
@@ -590,7 +593,7 @@ describe('edit read-back of every field it sends', () => {
     await expect(
       runEdit(['--priority', 'High', '--title', 'New', '--labels', 'x']),
     ).rejects.toThrow(/priority was not changed[\s\S]*title was not changed/);
-    const gets = mockRequest.mock.calls.filter((c) => c[0] === 'GET' && !isSnapshot(c));
+    const gets = mockRequest.mock.calls.filter((c) => c[0] === 'GET' && !isSnapshot(c) && !String(c[1]).endsWith(',status'));
     expect(gets).toHaveLength(1);
     expect(gets[0][1]).toBe('/issue/ACME-1?fields=priority,summary,labels');
   });
@@ -657,6 +660,7 @@ describe('edit into a frozen version', () => {
         return {};
       }
       if (path.endsWith('/versions')) return VERSIONS;
+      if (path.endsWith(',status')) return { fields: { issuetype: { name: 'Task' }, labels: [], status: { name: 'To Do' } } };
       return { fields: { fixVersions: [{ name: landed }], priority: { name: 'High' } } };
     });
   });
@@ -846,7 +850,7 @@ describe('edit --residual-of', () => {
       const m = /^\/issue\/([A-Z]+-\d+)/.exec(path);
       const issue = m ? issues[m[1]] : undefined;
       if (method === 'GET' && issue) {
-        return { fields: { labels: issue.labels, fixVersions: issue.fixVersions, versions: [{ name: 'v1.1.3' }] } };
+        return { fields: { labels: issue.labels, fixVersions: issue.fixVersions, versions: [{ name: 'v1.1.3' }], issuetype: { name: 'Task' }, status: { name: 'To Do' } } };
       }
       if (method === 'PUT' && issue && body?.update?.['fixVersions'] && dropFixVersions) {
         issue.fixVersions = omitFixVersionsReadBack ? undefined : [];
@@ -865,6 +869,17 @@ describe('edit --residual-of', () => {
 
   const puts = (): Array<{ path: string; body: { fields?: Record<string, unknown>; update?: Record<string, unknown> } }> =>
     mockRequest.mock.calls.filter((c) => c[0] === 'PUT').map((c) => ({ path: c[1], body: c[2] }));
+
+  it('refuses a depth-2 residual that would park a High Bug with no decision', async () => {
+    const base = vi.mocked((await import('../client.js')).request).getMockImplementation()!;
+    mockImpl(async (method: string, path: string, body?: never) => path.endsWith(',status')
+      ? { fields: { issuetype: { name: 'Bug' }, priority: { name: 'High' }, labels: [], status: { name: 'To Do' } } }
+      : (base as (...a: unknown[]) => unknown)(method, path, body));
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: [], fixVersions: [{ name: 'v1.1.3' }] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/enters the backlog only by an operator decision/);
+    expect(puts()).toEqual([]);
+  });
 
   it('a parent with no depth label stamps residual-depth-1 and affects-version, keeping fixVersions', async () => {
     issues['ACME-900'] = { labels: ['operator-directed'], fixVersions: [] };
@@ -1038,6 +1053,9 @@ describe('edit keeps the ticket standard', () => {
     (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && String(path).includes('fields=description,labels,parent,issuetype')) {
         return { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } };
+      }
+      if (method === 'GET' && String(path).endsWith(',status')) {
+        return { fields: { issuetype: { name: 'Task' }, labels: [], status: { name: 'To Do' } } };
       }
       if (method === 'GET') throw new Error('HTTP 503');
       return {};

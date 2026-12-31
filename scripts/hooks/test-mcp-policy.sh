@@ -58,6 +58,10 @@ for t in playwright__browser_run_code_unsafe playwright__browser_evaluate plugin
     run_hook "$(call "mcp__$t")"
     expect "shipped: mcp__$t denied by the policy alone" 2 destructive deny
 done
+for t in delete_folder delete_project elements_delete; do
+    run_hook "$(call "mcp__claude_ai_Higgsfield__$t")"
+    expect "shipped: mcp__claude_ai_Higgsfield__$t denied by the policy alone" 2 destructive deny
+done
 for srv in t3-code t3_code t3_code_direct; do
     run_hook "$(call "mcp__${srv}__t3_mcp_server_update")"
     expect "shipped: mcp__${srv}__t3_mcp_server_update denied by the policy alone" 2 destructive deny
@@ -66,9 +70,18 @@ for srv in t3-code t3_code t3_code_direct; do
     else
         bad "shipped: $srv MCP server update mode=$(field mode), want enforce"
     fi
+    run_hook "$(call "mcp__${srv}__t3_project_delete")"
+    expect "shipped: mcp__${srv}__t3_project_delete denied by the policy alone" 2 destructive deny
     run_hook "$(call "mcp__${srv}__t3_mcp_servers_read")"
-    expect "shipped: mcp__${srv}__t3_mcp_servers_read allowed in observe mode" 0 unlisted-tool deny
+    expect "shipped: mcp__${srv}__t3_mcp_servers_read is a listed read, allowed" 0 read allow
 done
+# shellcheck source=lib/t3-tool-call.sh
+. "$SCRIPT_DIR/lib/t3-tool-call.sh"
+missed=$(jq -r --arg known "$T3_KNOWN_TOOLS" --slurpfile p "$REPO_ROOT/scripts/lanes/plugin-profiles.json" '
+    .servers as $s | ("t3-code", "t3_code", "t3_code_direct") as $srv
+    | (($known | split(" ")) + $p[0].previewBrowserTools | unique) as $named
+    | if ($named | length) < 80 then "only \($named | length) names read" else $named[] | select($s[$srv].tools[.] == null) | "\($srv):\(.)" end' "$REGISTRY") || missed="jq failed"
+if [ -z "$missed" ]; then ok "shipped: the policy lists every T3 tool the repository names"; else bad "shipped: T3 tools the repository names are missing from $REGISTRY: $(tr '\n' ' ' <<<"$missed")"; fi
 for t in playwright__browser_snapshot shadcn__get_audit_checklist context7__query-docs; do
     run_hook "$(call "mcp__$t")"
     expect "shipped: Antigravity server name mcp__$t is a listed read, allowed" 0 read allow

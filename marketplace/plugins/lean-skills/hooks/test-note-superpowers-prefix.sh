@@ -93,6 +93,18 @@ done <<EOF
 $devs
 EOF
 
+pins="$PLUGIN_ROOT/../../../scripts/plugin-upstreams.json"
+vendored=$(sed -n 's|^vendored_from=mattpocock/skills@\([0-9a-f]*\) .*|\1|p' "$PLUGIN_ROOT/VENDORED.md")
+tracked=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))["mattpocock-skills"].ref' "$pins")
+{ [ -n "$vendored" ] && [ "$vendored" = "$tracked" ]; } || bad "VENDORED.md names mattpocock/skills@$vendored but plugin-upstreams.json pins $tracked"
+grep -qE "^ +mattpocock-skills +mattpocock/skills +ref $tracked\$" "$PLUGIN_ROOT/VENDORED.md" || bad "VENDORED.md source list does not name ref $tracked"
+grep -qF -- "/tree/$tracked/skills/productivity/grilling" "$PLUGIN_ROOT/README.md" || bad "README.md does not link grilling at $tracked"
+
+grep -qF -- "${tracked:0:10}" "$PLUGIN_ROOT/../../../THIRD-PARTY-NOTICES.md" || bad "THIRD-PARTY-NOTICES.md does not name grilling at ${tracked:0:10}"
+grilling="$PLUGIN_ROOT/skills/grilling/SKILL.md"
+grep -qF "every fact looked up" "$grilling" || bad "grilling lost the 'every fact looked up' stop condition"
+grep -qF "Don't block on it" "$grilling" && bad "grilling still asks questions while a helper explores, which upstream removed"
+
 for d in "$PLUGIN_ROOT"/skills/*/; do
   n=$(basename "$d")
   out=$(emit "{\"tool_name\":\"Skill\",\"tool_input\":{\"skill\":\"lean-skills:$n\"}}")

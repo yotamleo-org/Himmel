@@ -147,8 +147,7 @@ only when they fit your workflow. Every track turns off cleanly:
   live AG-UI Fleet view (`himmelctl ui`).
 - **Second brain & mobile (optional):** Cross-project Obsidian vault (the
   `luna` [install profile](docs/setup/profiles/README.md)) with end-session
-  capture, local `qmd` keyword and vector search, `graphify` code and note maps,
-  and Telegram alerts.
+  capture, local `qmd` keyword and vector search, and Telegram alerts.
 
 The interactive
 [adoption trail](https://yotamleo-org.github.io/Himmel/adoption-trail.html)
@@ -250,7 +249,7 @@ launchers, the installer's cache and the install record in your home folder.
 what `uninstall` does with it.
 
 <p align="center">
-  <img src="docs/assets/what-runs-where.svg" alt="What runs where in himmel: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit and push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine including the local web UI, /pr-check review engine, chief and worker fleet, /afk-shift, and install/upgrade/uninstall; the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, local qmd search, graphify maps, and Telegram mobile alerts." width="960">
+  <img src="docs/assets/what-runs-where.svg" alt="What runs where in himmel: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit and push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine including the local web UI, /pr-check review engine, chief and worker fleet, /afk-shift, and install/upgrade/uninstall; the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, local qmd search, and Telegram mobile alerts." width="960">
 </p>
 
 | Capability | Adopted repo (`--scope project`) | Shared `~/himmel` clone | Optional vault (`luna` install profile) |
@@ -260,7 +259,7 @@ what `uninstall` does with it.
 | Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
 | Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
-| Second brain (`qmd` search, `graphify` map, auto-capture) | Optional | Code graph & search | Cross-project Obsidian vault |
+| Second brain (`qmd` search, auto-capture) | Optional | Doc search | Cross-project Obsidian vault |
 
 *\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
 
@@ -271,7 +270,7 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 | Dimension | Status |
 |---|---|
 | **Linux** | Supported — required check on every PR ([CI runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain)); release tarball & project install/uninstall tested end to end. |
-| **macOS** | **Beta** — himmel installs and runs on Macs with Apple Silicon ([steps](docs/getting-started.md#1-install-the-tools)). Intel Macs are not supported. The [scheduled macOS suite runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) happen twice a week. The scripts run on the bash that ships with macOS. |
+| **macOS** | **Beta** — himmel installs and runs on Macs with Apple Silicon ([steps](docs/getting-started.md#1-install-the-tools)). Intel Macs are not supported. The scripts run on the bash that ships with macOS. |
 | **Coding agents** | Built for Claude Code; inside a himmel checkout the guardrails also run under Codex CLI ([`docs/internals/harness-compat.md`](docs/internals/harness-compat.md)). |
 | **Git hosts** | GitHub and Bitbucket Cloud (worktree, PR & merge loop, with the CI and reviewer merge gate; Bitbucket reads the build statuses Pipelines posts, not the runs themselves), detected automatically from `origin`. |
 | **Install channels** | `git clone` + `himmelctl install` (Linux/macOS), checksummed Linux [release tarballs](https://github.com/yotamleo-org/Himmel/releases), Claude Code plugin marketplace (`marketplace/plugins/`), and Arch PKGBUILD recipe in [`packaging/aur/`](packaging/aur/) (not yet on AUR). |

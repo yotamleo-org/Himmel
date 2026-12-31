@@ -46,8 +46,4 @@ out=$(bash "$NC" --red-file "$W/red-mixed" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" '^nightly_red_count 3$'; then pass "NC7: the repo's own suite-tiers.tsv is the default"
 else fail "NC7: rc=$rc out: $out"; fi
 
-if grepq "$(cat "$SRC_ROOT/.github/workflows/ci.yml")" 'bash scripts/ci/nightly-catch.sh --red-file'; then
-  pass "NC8: ci.yml runs the nightly-catch helper on the full sweep"
-else fail "NC8: ci.yml does not call nightly-catch.sh"; fi
-
 rst_tally

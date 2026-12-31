@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
 # scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
-# Run the same script on the station and in a cloud session; diff the two
-# outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
-#
-# READ-ONLY by construction: it reads settings, versions and the tree, pipes
-# synthetic hook inputs into the guard scripts (a guard only evaluates and
-# answers, it never runs the command it is shown), and sends bounded HEAD
-# requests. It writes nothing, installs nothing and never calls Jira.
-#
-# Deny probes: each PreToolUse guard is fed one input it MUST refuse. The row
-# is `guard:<name><TAB>DENY` when it refused (rc 2), `ALLOW` when it did not
-# (a gap, or a bypass variable set in this shell), `ERR rc=<n>` otherwise. This
-# proves the guard SCRIPT behaves in this environment; whether the harness
-# fires it on a real tool call is the `hooks-wired` row plus a session's own
-# refused call. Worker-only guards are probed with HIMMEL_CONSOLE_LEG=1.
-#
-# Usage: parity-probe.sh [--no-net]   (--no-net skips the egress probes)
-# Test seam: HIMMEL_CLOUD_ROOT is the tree to probe (default: this script's repo).
 set -uo pipefail
 
 NET=1
 case "${1:-}" in
   --no-net) NET=0 ;;
-  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
+  -h|--help) cat <<'USAGE'
+scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
+Run the same script on the station and in a cloud session; diff the two
+outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
+
+It changes no setting and no repo file: it reads settings, versions and the
+tree, pipes synthetic hook inputs into the guard scripts (a guard only
+evaluates and answers, it never runs the command it is shown), and sends
+bounded GET requests to public hosts. The guard and commit-message probes
+make temporary files and delete them, with --no-net too. It installs nothing
+and never calls Jira.
+
+Deny probes: each PreToolUse guard is fed one input it MUST refuse. The row
+is `guard:<name><TAB>DENY` when it refused (rc 2), `ALLOW` when it did not
+(a gap, or a bypass variable set in this shell), `ERR rc=<n>` otherwise. This
+proves the guard SCRIPT behaves in this environment; whether the harness
+fires it on a real tool call is the `hooks-wired` row plus a session's own
+refused call. Worker-only guards are probed with HIMMEL_CONSOLE_LEG=1.
+
+Usage: parity-probe.sh [--no-net]   (--no-net skips the egress probes)
+Test seam: HIMMEL_CLOUD_ROOT is the tree to probe (default: this script's repo).
+USAGE
+    exit 0 ;;
   "") ;;
   *) echo "parity-probe: unknown argument '$1' (try --help)" >&2; exit 2 ;;
 esac
@@ -174,7 +179,6 @@ ver gh gh --version
 ver git git --version
 ver shellcheck shellcheck --version
 ver at at -V
-ver graphify graphify --version
 QMD_OK=0
 if have qmd; then
   ver qmd qmd --version; QMD_OK=1
@@ -183,12 +187,6 @@ elif [ -f "$ROOT/scripts/lib/qmd-bounded.sh" ] && QV="$(QMD_TIMEOUT_SECS=30 boun
 else
   row tool:qmd "<absent>"
 fi
-GPIN=""
-[ -f "$ROOT/scripts/lib/graphify-bin.sh" ] && GPIN="$(grep -oE 'GRAPHIFY_VERSION:-[0-9][0-9A-Za-z.+-]*[0-9A-Za-z]' "$ROOT/scripts/lib/graphify-bin.sh" | head -n 1 | sed 's/.*:-//')"
-row graphify-pin "${GPIN:-<none>}"
-GCUR="$(bounded 20 graphify --version 2>/dev/null | first_line | grep -oE '[0-9]+(\.[0-9]+)+(\+himmel\.[0-9]+)?' | head -n 1)"
-if [ -z "$GCUR" ] || [ -z "$GPIN" ]; then row graphify-at-pin "n/a"; elif [ "$GCUR" = "$GPIN" ]; then row graphify-at-pin "yes"; else row graphify-at-pin "NO installed=$GCUR pin=$GPIN"; fi
-row graphify-graph "$([ -f "$ROOT/graphify-out/graph.json" ] && echo present || echo absent)"
 if [ "$QMD_OK" -eq 1 ] && [ -f "$ROOT/scripts/lib/qmd-bounded.sh" ]; then
   row qmd-collections "$(QMD_TIMEOUT_SECS=30 bash "$ROOT/scripts/lib/qmd-bounded.sh" collection list 2>/dev/null | sed -n 's/^\([A-Za-z0-9_-]*\) (qmd:.*/\1/p' | tr '\n' ',' | cut -c1-200)"
 else

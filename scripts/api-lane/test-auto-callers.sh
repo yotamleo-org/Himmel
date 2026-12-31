@@ -15,10 +15,6 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 
 ALLOWLIST="$TMP_ROOT/allowlist"
 cat >"$ALLOWLIST" <<'ALLOW'
-scripts/luna/graphmap-cadence.sh
-    printf 'if [ -e %s ]; then echo "[semantic paused: marker present]"; %s; else echo "[semantic active]"; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api %s --semantic; fi' "$q_pause" "$base" "$base"
-scripts/luna/graphmap-cadence.sh
-        backend="claude-api" lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "
 scripts/lib/llm-backend.sh
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }
 scripts/api-lane/claude-api.sh
@@ -27,20 +23,14 @@ docs/internals/api-lane.md
 Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
 docs/internals/api-lane.md
 API account (`HIMMEL_API_ACCOUNT=A|B|C|D|auto`; auto only from the himmel repo; any kind, by the role map or the default order) instead of the subscription. It is
-docs/internals/graph-cadence.md
-When `HIMMEL_API_ACCOUNT=auto`, a credit-exhausted submit moves on to the next account of the pick list, each account
-scripts/handover/chief-kit/headed-arm-worker.sh
-# and HIMMEL_API_ACCOUNT=auto, so the PR critic runs on API credit. Opt-in,
-scripts/handover/chief-kit/headed-arm-worker.sh
-    worker_propagate_env HIMMEL_API_ACCOUNT auto
 ALLOW
 
 allowed_line() {
     awk -v f="$1" -v s="$2" 'NR % 2 == 1 { file = $0; next } file == f && index($0, s) { print; exit }' "$ALLOWLIST"
 }
 
-EXCLUDES=(':(exclude)*.test.*' ':(exclude)*/test-*.sh' ':(exclude)scripts/luna/fixtures/graphmap-semantic-luna-old-auto.txt')
-DECIDERS=(':(exclude)scripts/api-lane/claude-api.sh' ':(exclude)scripts/graphify/semantic-update.sh')
+EXCLUDES=(':(exclude)*.test.*' ':(exclude)*/test-*.sh')
+DECIDERS=(':(exclude)scripts/api-lane/claude-api.sh')
 
 GREP_FAILED="$TMP_ROOT/grep-failed"
 grep_tree() {
@@ -77,14 +67,13 @@ run_checks() {
     drop_allowed 1-2 "$hits" >>"$out"
 
     grep_tree "$root" -e 'llm_backend_api_ready_graph' -- scripts docs "${EXCLUDES[@]}" \
-        ':(exclude)scripts/lib/llm-backend.sh' ':(exclude)scripts/graphify/graph-cadence.sh' \
-        ':(exclude)scripts/graphify/refresh-graph-map.sh' ':(exclude)scripts/graphify/graph-refresh.sh' | sed 's/^/check3 /' >>"$out"
+        ':(exclude)scripts/lib/llm-backend.sh' | sed 's/^/check3 /' >>"$out"
 
     grep_tree "$root" -e 'rm-run' --and -e 'API lane' --and -e 'always' -- docs "${EXCLUDES[@]}" \
         | sed 's/^/check4 /' >>"$out"
 
     local f line
-    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md; do
+    for f in docs/internals/api-lane.md docs/internals/enforcement.md; do
         [ -r "$root/$f" ] || echo "check5 $f: not readable" >>"$out"
     done
     f="$root/docs/internals/api-lane.md"
@@ -93,15 +82,8 @@ run_checks() {
         grep -q -x -F -- "$line" "$f" 2>/dev/null \
             || echo "check5 docs/internals/api-lane.md: the limit line holding '$s' is not present whole" >>"$out"
     done
-    f="$root/docs/internals/graph-cadence.md"
-    local lsem para
-    lsem="$(grep -F -- '--with-luna-semantic' "$f" 2>/dev/null)"
-    if [ -z "$lsem" ]; then
-        echo "check5 docs/internals/graph-cadence.md: no --with-luna-semantic line" >>"$out"
-    elif grep -q -v -F -- '--api-account' <<<"$lsem"; then
-        echo "check5 docs/internals/graph-cadence.md: a --with-luna-semantic line names no --api-account" >>"$out"
-    fi
     f="$root/docs/internals/enforcement.md"
+    local para
     para="$(awk '/^\*\*Worker API-lane switch:\*\*/ { on = 1 } on && /^$/ { exit } on' "$f" 2>/dev/null | tr '\n' ' ')"
     grep -q -F 'settled by a later change' <<<"$para" \
         || echo "check5 docs/internals/enforcement.md: the Worker API-lane switch paragraph has no 'settled by a later change' pointer" >>"$out"
@@ -128,10 +110,9 @@ rc=0; out="$(run_checks "$REPO")" || rc=$?
 [ -n "$out" ] && printf '%s\n' "$out"
 if [ "$rc" -eq 0 ]; then pass "no hit in scripts/ or docs/"; else fail "hits in scripts/ or docs/ (listed above)"; fi
 
-COPIED="scripts/luna/graphmap-cadence.sh scripts/lib/api-credit-state.mjs scripts/jira/src/commands/release.ts
-scripts/lib/llm-backend.sh scripts/handover/chief-kit/headed-arm-worker.sh scripts/api-lane/claude-api.sh
-scripts/graphify/semantic-update.sh scripts/graphify/graph-cadence.sh scripts/graphify/refresh-graph-map.sh
-docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
+COPIED="scripts/lib/api-credit-state.mjs scripts/jira/src/commands/release.ts
+scripts/lib/llm-backend.sh scripts/api-lane/claude-api.sh
+docs/internals/api-lane.md docs/internals/enforcement.md"
 BASE="$TMP_ROOT/base"
 mkdir -p "$BASE"
 git -C "$BASE" init -q
@@ -173,10 +154,10 @@ else
 fi
 
 echo "TEST: check 1 and 2 rows"
-fresh; allowed_line scripts/luna/graphmap-cadence.sh 'lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "' >>"$T/scripts/luna/graphmap-cadence.sh"
-expect_hit "a second copy of an allowed line fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
-fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/luna/graphmap-cadence.sh"
-expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
+fresh; allowed_line scripts/lib/llm-backend.sh '"${HIMMEL_API_ACCOUNT:-}" = "auto"' >>"$T/scripts/lib/llm-backend.sh"
+expect_hit "a second copy of an allowed line fails" "check1-2 scripts/lib/llm-backend.sh:"
+fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/lib/llm-backend.sh"
+expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/lib/llm-backend.sh:"
 fresh; echo '  HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/api-lane/claude-api.sh"
 expect_hit "a second HIMMEL_API_ACCOUNT=auto line in claude-api.sh fails" "check1-2 scripts/api-lane/claude-api.sh:"
 fresh; lit_replace "$T/scripts/api-lane/claude-api.sh" '  HIMMEL_API_ACCOUNT=auto' '  CHAIN_ROUTE=auto; HIMMEL_API_ACCOUNT=auto'
@@ -185,8 +166,8 @@ fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
 fresh; echo '# account A|B|C|D|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|D|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
-fresh; echo 'HIMMEL_API_ACCOUNT=A\|B\|C\|D\|auto' >>"$T/docs/internals/graph-cadence.md"
-expect_hit "the escaped A..D|auto form in a doc fails" "check1-2 docs/internals/graph-cadence.md:"
+fresh; echo 'HIMMEL_API_ACCOUNT=A\|B\|C\|D\|auto' >>"$T/docs/internals/api-lane.md"
+expect_hit "the escaped A..D|auto form in a doc fails" "check1-2 docs/internals/api-lane.md:"
 fresh; mkdir -p "$T/scripts/new"; echo 'acct="${HIMMEL_API_ACCOUNT:-auto}"' >"$T/scripts/new/caller.sh"
 expect_hit ":-auto beside HIMMEL_API_ACCOUNT in a file off the allowlist fails" "check1-2 scripts/new/caller.sh:"
 
@@ -203,8 +184,6 @@ fresh; lit_replace "$T/docs/internals/api-lane.md" 'Auto routing is for the himm
 expect_hit "the first limit line changed fails" "check5 docs/internals/api-lane.md: the limit line holding 'Auto routing is for"
 fresh; lit_replace "$T/docs/internals/api-lane.md" 'auto only from the himmel repo' 'auto from the himmel repo'
 expect_hit "the second limit line changed fails" "check5 docs/internals/api-lane.md: the limit line holding 'auto only"
-fresh; lit_replace "$T/docs/internals/graph-cadence.md" '--api-account' '--account'
-expect_hit "the --with-luna-semantic sentence without --api-account fails" "check5 docs/internals/graph-cadence.md:"
 fresh; lit_replace "$T/docs/internals/enforcement.md" 'settled by a later change' 'settled later'
 expect_hit "the seam paragraph without its follow-up pointer fails" "check5 docs/internals/enforcement.md: the Worker API-lane switch"
 fresh; echo 'The chief makes it the standing default.' >>"$T/docs/internals/enforcement.md"

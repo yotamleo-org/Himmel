@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/test-worker-pr-open.sh - Hermetic tests for
-# worker-pr-open.sh: a GH_CMD stub records every argv line to a file, so the
-# assertion that matters (the PR body text appears ONLY as the --body value
-# the forge seam passes to gh, never in the Bash command a worker types) is a
-# grep, not a guess. No network, no real gh/PR.
-#
+# test-worker-pr-open.sh - hermetic tests for worker-pr-open.sh, with a GH_CMD stub that records every argv line.
 # Platform guard: Bash plus git (same requirements as the SUT it exercises).
 set -uo pipefail
 unset HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC WORKER_SESSION_DOC
@@ -270,8 +265,6 @@ assert_eq "the published body has one burn footer across both spellings" "1" \
 contains "the published body uses the current burn footer" "$(cat "${ARGV_LOG}.body")" "worker-burn:"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
-# The utility's OWN invocation (what a worker's Bash tool call actually contains)
-# is exactly two file paths — never the body text.
 inv_args=("$TITLE_FILE" "$BODY_FILE")
 assert_eq "the utility invocation is exactly two args" "2" "${#inv_args[@]}"
 invocation_line="bash $SUT $TITLE_FILE $BODY_FILE"

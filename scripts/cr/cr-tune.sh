@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # Single quotes in node -e intentional (shell vars set via env)
-# scripts/cr/cr-tune.sh — CR self-evolution ledger miner (read-only). Usage: cr-tune.sh [--window N] [--min-cite N] [--json]; reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl) and sibling <stem>.*.jsonl.zst archives.
-# Output: per-model verdict stats, severity calibration flags, disproved clusters with citations, and re-litigation signals (--json prints {models, calibration, clusters, relitigation}). Exit: 0 success (incl. empty ledger), 2 usage error, missing zstd, or unreadable/empty archive or directory.
+# cr-tune.sh: mines the critic ledger for the signals /cr-tune turns into proposals.
 set -uo pipefail
 
 WINDOW=0
@@ -12,6 +11,19 @@ while [ $# -gt 0 ]; do
     --window)   [ $# -ge 2 ] || { echo "cr-tune.sh: --window requires an argument" >&2; exit 2; }; case "$2" in ''|*[!0-9]*) echo "cr-tune.sh: --window requires a non-negative integer" >&2; exit 2;; esac; WINDOW="$2"; shift 2;;
     --min-cite) [ $# -ge 2 ] || { echo "cr-tune.sh: --min-cite requires an argument" >&2; exit 2; }; case "$2" in ''|*[!0-9]*) echo "cr-tune.sh: --min-cite requires a non-negative integer" >&2; exit 2;; esac; MIN_CITE="$2"; shift 2;;
     --json)     JSON=1; shift;;
+    -h|--help)
+      cat <<'EOF'
+Usage: cr-tune.sh [--window N] [--min-cite N] [--json]
+Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl)
+and sibling <stem>.*.jsonl.zst archives without modifying them.
+
+Reports per-model verdict stats, severity calibration, disproved clusters with
+citations and re-litigation signals. --json prints models, calibration, clusters
+and relitigation.
+Exit: 0 on success (including an empty ledger), 2 for bad arguments, missing
+zstd or an unreadable or empty archive or directory.
+EOF
+      exit 0 ;;
     *) echo "cr-tune.sh: unknown option $1" >&2; exit 2;;
   esac
 done

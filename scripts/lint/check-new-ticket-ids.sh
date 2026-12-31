@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
 # check-new-ticket-ids.sh — refuse a change that ADDS a tracker ticket key to a tracked file.
-#
-# There is no allow list: a test file, a fixture, a changelog, a data file and a file name
-# are judged like any other text. Only ADDED lines (and an added or renamed-to file name
-# that carries a key the old name did not) are judged, so the keys already in the tree never
-# trip it. A file whose blob at the compared tip holds a NUL byte in its first 8000 bytes,
-# and a submodule entry, are skipped; the diff keeps --text so a .gitattributes `-diff`
-# entry cannot hide an added text line.
-#
-# Usage:
-#   check-new-ticket-ids.sh --staged                       # the index against HEAD (pre-commit)
-#   check-new-ticket-ids.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD (CI)
-# Findings print as `path:line: ticket id: <text>` or `path: ticket id in the file name`.
-# Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
-# is unknown, or a changed path is quoted by git
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-new-ticket-ids.sh - refuses a ticket key in an added line or in a new file
+name of a tracked file. There is no allow list; binary files are skipped.
+
+Usage:
+  check-new-ticket-ids.sh --staged                      the index against HEAD (during a
+                                                        merge: against the merged commit)
+  check-new-ticket-ids.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
+Exit: 0 clean; 1 findings (path:line: ticket id: text, or
+      path: ticket id in the file name); 2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 export LC_ALL=C
 
 KEY_RE='((^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)|(^|[^A-Za-z0-9_-])([Hh][Ii][Mm][Mm][Ee][Ll]|[Ll][Uu][Nn][Aa]|[Ss][Aa][Ll][Uu][Ss]))-[0-9]+([^A-Za-z0-9.]|[.][^0-9]|[.]$|$)'

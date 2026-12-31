@@ -32,7 +32,7 @@ function wakesOf(s: string) {
 }
 
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
-export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null };
+export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null; versionOf?: (key: string | null, prs: number[]) => string | null };
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
 
 export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s: string) => string): Ask[] {
@@ -45,7 +45,7 @@ export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s:
 
 export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string) => string, now: number, links: Links = { busy: new Set(), prs: null }): Work | null {
   const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
-  if (!rows.some((r) => r.type === "list" || r.type === "work")) return null;
+  if (!rows.some((r) => r.type === "list" || r.type === "work" || r.type === "line")) return null;
   const failed = Object.fromEntries(rows.filter((r) => r.type === "list" && text(r.body.failed)).map((r) => [text(r.body.text), text(r.body.failed)]));
   const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
@@ -53,10 +53,11 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
     const where = text(r.body.where), keys = where.match(new RegExp(KEY, "g")) ?? [], named = new Set(numbersIn(where));
     const prs = (links.prs ?? []).filter((p) => named.has(p.number) || (!!p.ticket && keys.includes(p.ticket))).map((p) => p.number);
+    const key = keys[0] ?? null;
     for (const n of prs) onRows.add(n);
     return {
       id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), wakes: say(r.body.wakes),
-      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, ref: plain(text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id), named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
+      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key, version: links.versionOf ? links.versionOf(key, prs) : null, ref: plain(text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id), named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
     };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);

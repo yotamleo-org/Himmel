@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/clean-sandbox.sh.
-# Usage: bash scripts/lib/test-clean-sandbox.sh
-# Hermetic: every launch gets a scratch dir under a mktemp root; the operator's
-# real ~/.himmel/provenance.jsonl is hashed before and after and must not move.
 # Platform guard (linux/macos-only): POSIX bash 3.2+, same as clean-sandbox.sh.
 set -uo pipefail
 

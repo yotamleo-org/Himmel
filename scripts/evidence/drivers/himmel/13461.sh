@@ -4,6 +4,7 @@
 # mutate: scripts/lib/model-family.cjs::else if (row.kind_of === "model" && row.family !== "unknown") writers.add(row.family);
 # not-shown: a real pull request, a real critic run, and the accepted Claude floor, which the gate suites cover (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

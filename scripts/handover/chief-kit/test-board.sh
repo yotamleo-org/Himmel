@@ -730,7 +730,7 @@ printf '[]\n' > "$W/open-none.json"
 for wk in 99 100; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h8/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$wk" > "$W/bin/tick-stub-wk"
     chmod +x "$W/bin/tick-stub-wk"
-    env -u LANE_FUNDED_MAX_PCT PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+    env -u LANE_FUNDED_MAX_PCT -u USAGE_LIFT_FILE HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
     jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
@@ -741,6 +741,37 @@ for wk in 99 100; do
     fi
     rm -f "$W/wk-board.json"
 done
+
+mkdir -p "$W/home-wk/.himmel/state"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-board-opt-out"}}' > "$W/home-wk/.claude.json"
+# shellcheck source=../../lib/usage-cache-identity.sh
+# shellcheck disable=SC1091
+wk_me="$(. "$HERE/../../lib/usage-cache-identity.sh" && CLAUDE_ACCOUNT_CONFIG="$W/home-wk/.claude.json" current_account_hash)"
+wk_lift="$W/home-wk/.himmel/state/usage-lift.json"
+while IFS='|' read -r five wk account used opted held; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h%s/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$five" "$wk" > "$W/bin/tick-stub-wk"
+    rm -f "$wk_lift"
+    if [ "$opted" = opted ]; then
+        printf '{"window":"seven_day","until":1,"standing":true,"account":"%s","set_by":"%s"}' "$wk_me" "$(id -un)" > "$wk_lift"
+        chmod 600 "$wk_lift"
+    fi
+    printf '{"account":"%s","five_hour":{"utilization":%s,"resets_at":4102444800},"seven_day":{"utilization":%s,"resets_at":4102444800}}' "$account" "$five" "$used" > "$W/wk-cache.json"
+    env -u USAGE_LIFT_FILE -u CADENCE_USAGE_CACHE -u CLAUDE_ACCOUNT_CONFIG -u CLAUDE_CONFIG_DIR LANE_FUNDED_MAX_PCT=90 CLAUDE_USAGE_CACHE="$W/wk-cache.json" \
+        HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
+    jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
+    jcheck "--json: lane limit 90, five hours $five, week $wk, reading $used of $account, $opted: held=$held" "M.cards.health.recommendation.includes('hold new dispatches') === $held"
+    rm -f "$W/wk-board.json"
+done <<WEEKS
+8|95|$wk_me|95|no|true
+8|95|$wk_me|95|opted|false
+8|100|$wk_me|100|opted|true
+8|100|0123456789abcdef|100|opted|false
+100|20|$wk_me|20|no|false
+100|20|$wk_me|20|opted|true
+100|20|0123456789abcdef|20|opted|false
+WEEKS
 
 TX="$W/tx"
 mkdir -p "$TX"
@@ -1099,6 +1130,44 @@ PYTEST
 CL_MIRROR="$CL/parity/HIMMEL" crrun >/dev/null
 jtxt="$(cat "$CL/board.json")"
 jcheck 'T1 shared status parity: only four nonterminal residuals occupy slots' 'M.trends.cr_loop.versions.find((v) => v.version === "v1.1.3").slots === 4'
+
+RM="$W/remainder-split"
+mkdir -p "$RM/jira" "$RM/mirror/HIMMEL"
+{
+    printf '%s-9201\tTask\tTo Do\topen unfinished\tremainder\n' "$KP"
+    printf '%s-9202\tTask\tIn Progress\topen unfinished with extra label\tremainder,residual\n' "$KP"
+    printf '%s-9203\tTask\tTo Do\topen review extra\tresidual\n' "$KP"
+    printf '%s-9204\tTask\tTo Do\topen cr extra\tcr-residual\n' "$KP"
+    printf '%s-9205\tTask\tDone\tdone unfinished\tremainder\n' "$KP"
+    printf '%s-9206\tTask\tDone\tdone review extra\tresidual\n' "$KP"
+    printf '%s-9207\tTask\tTo Do\tplain open\t\n' "$KP"
+} > "$RM/jira/v2.0.0.tsv"
+mirror_split() {
+    {
+        printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\ncreated: "%s"\n' \
+            "$1" "$4" "${6:-$4}" "$2" "$3" "$(ago "$5")"
+        [ -z "${7:-}" ] || printf 'resolved: "%s"\n' "$(ago "$7")"
+        printf -- '---\n\n# %s: t\n' "$1"
+    } > "$RM/mirror/HIMMEL/$1.md"
+}
+mirror_split "$KP-9201" '["remainder"]' '["v2.0.0"]' 'To Do' 2
+mirror_split "$KP-9202" '["remainder","residual"]' '["v2.0.0"]' 'In Progress' 3
+mirror_split "$KP-9203" '["residual"]' '["v2.0.0"]' 'To Do' 2
+mirror_split "$KP-9204" '["cr-residual"]' '["v2.0.0"]' 'To Do' 4
+mirror_split "$KP-9205" '["remainder"]' '["v2.0.0"]' 'Done' 20 'Done' 1
+mirror_split "$KP-9206" '["residual"]' '["v2.0.0"]' 'Done' 20 'Done' 1
+mirror_split "$KP-9208" '["remainder"]' '["v2.0.1"]' 'To Do' 1
+sed 's/^epics: .*/&\nversions: v2.0.0/' "$DOC" > "$RM/chief.md"
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_JIRA="$W/bin/jira-stub" \
+    JIRA_ARGV_LOG="$W/jira-argv.log" JIRA_DIR="$RM/jira" JIRA_PROJECT_KEY=HIMMEL \
+    CR_LEDGER="$W/none.jsonl" BOARD_MIRROR="$RM/mirror/HIMMEL" \
+    GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$RM/chief.md" --repo "$W/repo" --json "$RM/board.json" >/dev/null 2>"$W/stderr.log"
+jtxt="$(cat "$RM/board.json" 2>/dev/null)"
+jcheck 'milestones count unfinished work apart from review extras' 'M.milestones.length === 1 && M.milestones[0].open === 5 && M.milestones[0].remainder === 2 && M.milestones[0].residual === 2'
+jcheck 'roadmap recommendation names unfinished work apart from review extras' 'M.cards.roadmap.recommendation.includes("unfinished 2") && M.cards.roadmap.recommendation.includes("review extras 2")'
+jcheck 'cr_loop counts unfinished work apart from review extras across inflow, outflow, net, open and per-version slots' 'M.trends.cr_loop.remainder.inflow === 3 && M.trends.cr_loop.remainder.outflow === 1 && M.trends.cr_loop.remainder.net === 2 && M.trends.cr_loop.remainder.open === 3 && M.trends.cr_loop.residual.inflow === 2 && M.trends.cr_loop.residual.outflow === 1 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.0").slots === 2 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.0").remainder === 2 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.1").slots === 0 && M.trends.cr_loop.versions.find((v) => v.version === "v2.0.1").remainder === 1'
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-board.sh'

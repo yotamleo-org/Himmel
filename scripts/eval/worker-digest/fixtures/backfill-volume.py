@@ -9,7 +9,7 @@ pause = float(sys.argv[6]) if len(sys.argv) > 6 else 0.0
 sys.path.insert(0, here)
 import worker_ledger as w
 
-proj = os.path.join(d, "p", "-home-x-himmel")
+proj = os.path.join(d, "p", os.environ["MUH_DIR"])
 os.makedirs(proj, exist_ok=True)
 for i in range(n):
     sid = "5a5a5a5a-0000-4000-8000-%012d" % i

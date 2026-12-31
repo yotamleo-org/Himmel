@@ -122,11 +122,19 @@ assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.s
 
 echo "Test 2: --check behind=0 → reports up to date"
 make_repo_behind 0
+mkdir -p "$CHECKOUT_DIR/scripts/cleanup"
+printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR/scripts/cleanup/retire-map-jobs.sh"
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
-assert_contains "off a terminal the first step prints one plain line" "\\[1/27\\] checkout (" "$out"
-assert_contains "the step total matches the steps run" "\\[27/27\\] cron runners (" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/25\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[25/25\\] cron runners (" "$out"
+assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
+cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"
+out=$(bash "$CHECKOUT_DIR-wt/scripts/himmel-update.sh" --check -v 2>&1) || true
+assert_contains "a linked worktree leaves the code map's jobs alone and says why" "scheduled jobs of the code map: skipped (run from a linked worktree" "$out"
+assert_eq "a linked worktree does not start the clean-up" "0" "$(grep -c 'retire-map-jobs ran' <<< "$out")"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0
@@ -910,6 +918,9 @@ run_cui() {
     ) 2>&1 || cui_rc=$?
     cui_log=$(cat "$CUI_LOG")
 }
+
+assert_contains "config_ui lock file: format 1, because Bun 1.3 refuses format 2 and the page is built with the Bun the user has" '"lockfileVersion": 1,' \
+    "$(cat "$(dirname "$SCRIPT")/config-ui/agui-web/bun.lock")"
 
 make_cui_repo scripts/config-ui/agui-web/index.html
 run_cui apply

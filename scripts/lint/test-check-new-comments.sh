@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
 # test-check-new-comments.sh — tests for scripts/lint/check-new-comments.sh.
-#
-# Each case builds a throwaway git repo that carries the gate, its classifier and a
-# baseline, then stages or commits one change.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 GATE="$SELF_DIR/check-new-comments.sh"
-CI_YML="$SELF_DIR/../../.github/workflows/ci.yml"
 BL=scripts/lint/comment-baseline.tsv
 
 PASS=0; FAIL=0
@@ -233,19 +227,12 @@ stage; want "the first baseline is taken as it is" 0
 printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 stage; want "and it already judges the files of that change" 1
 
-echo "== 13. the ci.yml step =="
-STEP="$T/step.sh"
-awk '
-    /^      - name: new-comment gate \(PR range\)$/ { on = 1; next }
-    on && /^      - / { exit }
-    on && /^        run: \|$/ { run = 1; next }
-    on && run { sub(/^          /, ""); print }
-' "$CI_YML" > "$STEP"
+echo "== 13. the gate as the lint job runs it =="
 pr_merge() {
     git -C "$R" checkout -q main
     git -C "$R" merge -q --no-ff -m "the PR merge ref" topic || fail "the merge commit setup failed"
 }
-step() { OUT="$(cd "$R" && RUNNER_TEMP="$T/$1" BASE_SHA="$2" bash "$STEP" 2>&1)"; RC=$?; }
+step() { OUT="$(cd "$R" && bash "$SELF_DIR/../ci/lint-changed.sh" "$T/lints" HEAD^1 HEAD^1 new-comments 2>&1)"; RC=$?; }
 refused_at() {
     if [ "$RC" -eq 1 ] && has "$2"; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
 }
@@ -255,43 +242,35 @@ third() {
     git -C "$R" commit -q -am third
 }
 finding="src/a.sh: 3 comment lines outside the keep list, baseline 2"
-if [ -s "$STEP" ]; then
-    mkrepo
-    base="$(git -C "$R" rev-parse HEAD)"
-    third
-    step rt0 "$base"
-    refused_at "a checkout that is not a merge commit is red" "not a merge commit"
-    pr_merge
-    step rt1 "$base"
-    refused_at "the step refuses an added comment" "$finding"
-    git -C "$R" reset -q --hard "$base"
-    git -C "$R" checkout -q topic
-    : > "$R/scripts/lint/comment-count.awk"
-    git -C "$R" commit -q -am "blank the classifier"
-    pr_merge
-    step rt2 "$base"
-    refused_at "the step judges with the base classifier, not the branch copy" "$finding"
-    mkrepo
-    git -C "$R" rm -q scripts/lint/check-new-comments.sh
-    git -C "$R" commit -q -m "a base before the gate"
-    base="$(git -C "$R" rev-parse HEAD)"
-    third
-    pr_merge
-    step rt4 "$base"
-    if [ "$RC" -eq 0 ] && has "absent at base"; then pass "a base without the gate passes with a notice"; else fail "base without gate -> rc=$RC: $OUT"; fi
-    mkrepo
-    git -C "$R" rm -q scripts/lint/check-new-comments.sh
-    git -C "$R" commit -q -m "a base before the gate"
-    lagged="$(git -C "$R" rev-parse HEAD)"
-    cp "$GATE" "$R/scripts/lint/"
-    git -C "$R" add -A; git -C "$R" commit -q -m "main gains the gate"
-    third
-    pr_merge
-    step rt5 "$lagged"
-    refused_at "a base.sha that predates the gate does not skip a PR whose merge parent has it" "$finding"
-else
-    fail "ci.yml has no 'new-comment gate (PR range)' step"
-fi
+mkrepo
+base="$(git -C "$R" rev-parse HEAD)"
+third
+pr_merge
+step
+refused_at "the step refuses an added comment" "$finding"
+git -C "$R" reset -q --hard "$base"
+git -C "$R" checkout -q topic
+: > "$R/scripts/lint/comment-count.awk"
+git -C "$R" commit -q -am "blank the classifier"
+pr_merge
+step
+refused_at "the step judges with the base classifier, not the branch copy" "$finding"
+mkrepo
+git -C "$R" rm -q scripts/lint/check-new-comments.sh
+git -C "$R" commit -q -m "a base before the gate"
+third
+pr_merge
+step
+refused_at "a base without the gate is red" "check-new-comments.sh absent at base"
+mkrepo
+git -C "$R" rm -q scripts/lint/check-new-comments.sh
+git -C "$R" commit -q -m "a base before the gate"
+cp "$GATE" "$R/scripts/lint/"
+git -C "$R" add -A; git -C "$R" commit -q -m "main gains the gate"
+third
+pr_merge
+step
+refused_at "a base.sha that predates the gate does not skip a PR whose merge parent has it" "$finding"
 
 echo "== 14. shapes that must not hide a comment =="
 mkrepo

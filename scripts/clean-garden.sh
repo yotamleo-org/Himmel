@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # DEPRECATED forwarder, kept so old callers keep working.
-# The orchestrator is scripts/worktree.sh: `worktree.sh new <branch>` prunes
-# then creates, `worktree.sh prune` prunes only. This script prints one stderr
-# line naming the replacement, then runs it with the same meaning: any
-# branch-name means `new`, none means `prune`.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

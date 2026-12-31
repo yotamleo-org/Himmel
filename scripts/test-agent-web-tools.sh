@@ -9,7 +9,7 @@ r1_status() {
     local f="$1" tools has_fetch=0 has_search=0
     tools="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } c && /^[ \t]/ { t = t " +continued"; next } { c = 0 } /^tools:/ { n++; t = $0; c = 1 } END { if (n == 1) print t; else if (n > 1) print "MULTI" }' "$f" 2>/dev/null)"
     case "$f|$tools" in
-        ".claude/agents/closure-writer.md|tools: Read, Edit"|".claude/agents/closure-critic.md|tools: Read, Bash, Write") echo exempt; return ;;
+        ".claude/agents/closure-writer.md|tools: Read, Edit"|".claude/agents/closure-critic.md|tools: Read, Bash, Write"|".claude/agents/reader.md|tools: Read, Bash"|".claude/agents/judge.md|tools: Read, Bash") echo exempt; return ;;
     esac
     [ -n "$tools" ] || { echo none; return; }
     case ", $tools," in *", WebFetch,"*) has_fetch=1 ;; esac
@@ -21,7 +21,7 @@ while IFS= read -r f; do
     [ -n "$f" ] || continue
     status="$(r1_status "$f")"
     case "$status" in
-        exempt) echo "ok - R1 $f is a pinned closure helper, exempt by exact path" ;;
+        exempt) echo "ok - R1 $f is a pinned helper, exempt by exact path" ;;
         none) echo "ok - $f has no tools: line (inherits every tool)" ;;
         ok) checked=$((checked + 1)); echo "ok - R1 $f names WebFetch and WebSearch" ;;
         *) checked=$((checked + 1)); echo "FAIL - R1 $f tools line lacks WebFetch and WebSearch: ${status#fail }"; fails=$((fails + 1)) ;;
@@ -57,6 +57,8 @@ expect_status "a name that only starts with closure-critic is not exempt" fail "
 expect_status "an agent naming both web tools passes R1" ok "$fx/agents/both.md"
 expect_status "the pinned closure-writer path is exempt" exempt ".claude/agents/closure-writer.md"
 expect_status "the pinned closure-critic path is exempt" exempt ".claude/agents/closure-critic.md"
+expect_status "the pinned reader path is exempt" exempt ".claude/agents/reader.md"
+expect_status "the pinned judge path is exempt" exempt ".claude/agents/judge.md"
 mkdir -p "$fx/pin/.claude/agents" || exit 1
 printf -- '---\nname: closure-writer\ntools: Read, Edit, Write\n---\n' > "$fx/pin/.claude/agents/closure-writer.md"
 printf -- '---\nname: closure-critic\ntools: Read, Bash, Write, Edit\n---\n' > "$fx/pin/.claude/agents/closure-critic.md"

@@ -614,11 +614,6 @@
 # CHIEF_WAIT_DUTY_TIMEOUT bounds one sweep in seconds (default 60);
 # CHIEF_WAIT_DUTY_AUTORUN=1 lets that sweep send its CI rerun (the waiter's own CHIEF_DUTY_AUTORUN is
 # not passed through).
-# CHIEF_WAIT_PROOF_LAUNCH_CMD names the proof launcher (unset: proof-launch.sh, or off beside a
-# CHIEF_WAIT_TICK replacement, as for CHIEF_WAIT_DUTY_CMD; empty: off) and
-# CHIEF_WAIT_PROOF_LAUNCH=0 turns it off: after a sweep, setsid nohup starts it detached when that sweep printed a
-# `DUTY proof-wake` line (at most one start in 5 minutes) and, with no such line, every 30 minutes. It takes
-# --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
 # CHIEF_WAIT_INTERVAL tick interval in seconds (default 180);
 # CHIEF_WAIT_POLL_SEC inbox poll (default 1); CHIEF_WAIT_IDLE_PASSES (default 10) and
 # CHIEF_WAIT_IDLE_POLL_SEC (default 5 with inotifywait, else 1; never below the poll; a non-decimal value is the default; CHIEF_WAIT_INOTIFY=0 ignores inotifywait; a nap on it, outside the stream
@@ -782,12 +777,6 @@ duty_autorun=0
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
 duty_seen="$inbox.wait.duty-seen"
 duty_t=""
-proof_launch_default="$HERE/proof-launch.sh"
-[ -z "${CHIEF_WAIT_TICK:-}" ] || proof_launch_default=""
-proof_launch_cmd="${CHIEF_WAIT_PROOF_LAUNCH_CMD-$proof_launch_default}"
-proof_launch_on=1
-[ "${CHIEF_WAIT_PROOF_LAUNCH:-}" != 0 ] || proof_launch_on=0
-proof_launch_stamp="$inbox.wait.proof-launch"
 wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
 case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
 wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
@@ -1103,18 +1092,6 @@ duty_run() {
         case "$since" in ''|*[!0-9]*) since="$t" ;; esac
         printf '%s %s\n' "$rc" "$since" | atomic_write "$duty_fail"
     fi
-    return 0
-}
-proof_launch_step() {
-    [ "$proof_launch_on" = 1 ] && [ -n "$proof_launch_cmd" ] && [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 0
-    local at last=0 floor=1800
-    at="$(date +%s)"
-    [ ! -f "$proof_launch_stamp" ] || last="$(stat -c %Y "$proof_launch_stamp" 2>/dev/null)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable stamp reads as never started
-    case "$last" in ''|*[!0-9]*) last=0 ;; esac
-    if [ -n "$duty_t" ] && grep -q '^DUTY proof-wake ' "$duty_file" 2>/dev/null; then floor=300; fi  # swallow-ok: no duty file means no proof-wake line
-    [ $((at - last)) -ge "$floor" ] || return 0
-    : > "$proof_launch_stamp" 2>/dev/null || return 0
-    setsid nohup bash "$proof_launch_cmd" --bucket "$(dirname "$console_doc")" --doc "$console_doc" --workers-from "$legs_from" </dev/null >/dev/null 2>&1 9>&- &  # t13b-ok: one-shot proof-launch detached from chief-wait
     return 0
 }
 # shellcheck disable=SC2016  # awk source, not shell
@@ -4603,7 +4580,6 @@ while :; do
         if quota_step; then exit_reason='wake-quota-back'; exit 0; fi
         if [ -n "$key" ]; then
             duty_run
-            proof_launch_step
             fail_streak=0
             fail_woke && save_key "${saved:-$key}"
             station_heal_step "$(field station "$tick_line")"

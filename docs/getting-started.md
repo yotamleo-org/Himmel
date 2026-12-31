@@ -1,10 +1,9 @@
 # Getting Started
 
-Audience: newcomer. This page is the first task: protect one spare project
-with himmel, see a guardrail refuse a risky edit, make one change in a
-worktree, then undo it all. If you want to run or develop himmel itself
-instead, that contributor path is in
-[setup/new-machine.md](setup/new-machine.md#4-himmel-repo).
+Audience: newcomer. Try himmel on a spare project: ask Claude to edit a file
+on `main`, watch himmel refuse, work in a separate folder (a Git worktree) and
+undo the install. To work on himmel itself, follow
+[setup/new-machine.md](setup/new-machine.md#4-himmel-repo) instead.
 
 The ten steps below are the same sequence as the
 [adoption trail's practice climb](adoption-trail-levels.html#trial), and that
@@ -14,18 +13,11 @@ step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md) explains every hook. It is optional.
 
-> **What is himmel?** The control plane for AI workflows: it governs and
-> watches the coding agents you already run (Claude Code, and Codex for the
-> guardrails), and
-> each part turns on or off on its own. It is not itself a harness, the program
-> that runs the agent. Each change is built
-> in its own worktree, passes the checks git runs and your tests, is reviewed (by a second
-> model too, once you add one), and merges through one gate. Hooks refuse
-> risky actions before they run, so the rules hold even when nobody remembers
-> them. In a himmel checkout, handover notes carry the work across sessions; in
-> your own project, the install copies their setup and resume scripts, and resume
-> has been shown running. See the [README](../README.md) for the full pitch and the
-> [advantages](../README.md#what-you-get).
+> **What is himmel?** It adds checks to the coding agents you already use.
+> For example, it stops Claude Code from editing your
+> `main` branch: you work on each change in its own worktree, and Git runs
+> checks when you commit and push. See the [README](../README.md) for the
+> full pitch and [the parts you can add](../README.md#what-you-get).
 
 ## The first protected project, in ten steps
 
@@ -201,8 +193,8 @@ lists each path and how to remove it. To change the search models, run
 sends your notes and searches off the machine. `himmelctl status` shows `qmd-binary`,
 `qmd-himmel-collection` and `qmd-daemon` for this project.
 
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
-`.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
+You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
+and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
 already tracks shows as modified instead, or not at all.
 
@@ -243,7 +235,7 @@ You should see: `git log --oneline -1` on `main` shows
 `chore: install himmel #1`, and `git status` is clean.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+to `.claude/settings.local.json`, which the install lists in `.git/info/exclude`. The
 committed `.claude/settings.json` holds no path of this machine, so a teammate
 needs no edit: they run the install once in their clone.
 
@@ -268,8 +260,8 @@ Verify from inside the worktree
 (`~/try-himmel/.claude/worktrees/feat+try-himmel`): `.claude/settings.json`,
 `scripts/hooks/block-edit-on-main.sh` and `scripts/worktree.sh` all exist,
 `claude` can create `hello.txt` there, and
-`node ~/himmel/scripts/himmelctl/bin.js status` shows no drift. Then run the
-loop below once before you undo, or go straight to the undo.
+`node ~/himmel/scripts/himmelctl/bin.js status` shows no drift. To see the
+commit checks run too, [make one commit](#your-first-loop) before you undo.
 
 Undo from the project folder you installed into (`~/try-himmel`), not from
 the worktree: the uninstaller acts on the folder you run it from.
@@ -316,19 +308,20 @@ did the work. Skip straight to the loop.
 
 ## Your first loop
 
-The first time, skip the first line below: you are already in the worktree you
-opened in step 9, on `feat/try-himmel` with `claude` running inside it, so make
-your change there and use that branch name in the push line. For every later
-change, make a new worktree, `cd` into the path it prints and relaunch `claude`
-there before you edit. The hooks below only fire inside an active session. The
-throwaway project from step 3 has no remote, so the push and PR lines need a
-GitHub remote first (`git remote add origin <url>`); without one, stop after
-the commit. The throwaway's first worktree was cut from local `main` and
-already has the install commit. Once `origin` exists, every new worktree is cut from
-`origin/main`, which lacks the install commit until you push
-`chore/install-himmel` and merge it there through a PR. The day-to-day loop is:
+**On the spare project**, commit the `hello.txt` from step 10. Run this in a
+terminal in the worktree from step 9:
 
-Cut the worktree:
+```bash
+git add hello.txt
+git commit -m "feat: add a greeting #2"
+```
+
+The spare project has no remote, so stop here and go back to step 10 to undo.
+
+**On a project with a GitHub remote**, first get the install from step 8 onto
+the default branch on `origin` (`main` here): push `chore/install-himmel` and
+merge it through a pull request, because new worktrees are cut from that
+branch. Then, for each change, cut a worktree from the project folder:
 
 ```bash
 bash scripts/worktree.sh feat/my-thing
@@ -354,8 +347,9 @@ In Claude Code, review the branch against `origin/<base>`:
 /himmel-ops:pr-check
 ```
 
-Open and merge the pull request (`gh pr create`, then `gh pr merge --squash`), then prune
-merged worktrees:
+Open and merge the pull request (`gh pr create`, then `gh pr merge --squash`). Then leave
+Claude, `cd` back to the project folder and prune merged worktrees there, because the script
+skips the one you run it from:
 
 ```bash
 bash scripts/clean.sh
@@ -373,12 +367,14 @@ session (or a teammate) resumes with full context; see below.
 > and restart Claude Code. Run
 > `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
 > to choose where notes live: the folder you name, in your vault or a separate
-> git repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
+> git repo, is recorded as `HANDOVER_DIR`. Then run `/handover init` once, which
+> registers the project; `/handover-resume` stops at an unregistered one (use
+> `/handover register` for notes that already exist). `/handover` has no default: it writes into an existing tracked item,
 > and a fresh project has none. Only a himmel checkout has been shown running the
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
 > `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> this repo's bucket of the store you chose. Where a note lands and how
+> your notes folder. Where a note lands and how
 > `/handover-resume` reads it are in
 > [the daily-loop handover step](daily-loop.md#10-handover).
 
@@ -388,11 +384,11 @@ session (or a teammate) resumes with full context; see below.
 (If you also installed the optional pre-commit gates,
 `pre-commit run --all-files` should pass too.)
 
-**You're done when:** `/himmel-ops:pr-check` reports clean, the PR merges, and
-`bash scripts/clean.sh` removes the worktree. To verify, run
-`cd ~/try-himmel && git checkout main && git pull && git log --oneline -3` and
-look for your change on `main`. (Run it from the project folder: `main` is
-checked out there, so `git checkout main` fails inside a linked worktree.)
+**On a GitHub project you're done when** `/himmel-ops:pr-check` reports clean,
+the PR merges and `bash scripts/clean.sh` removes the worktree. To check, run
+`git checkout main && git pull && git log --oneline -3` in the project folder
+and look for your change. If your default branch has another name, use it in
+place of `main`. (`git checkout main` fails inside a linked worktree.)
 
 Want every hook and gate explained at the moment it fires, on a real toy
 change? The optional **[daily-loop walkthrough](daily-loop.md)** runs the real

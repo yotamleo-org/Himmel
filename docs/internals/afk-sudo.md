@@ -378,6 +378,9 @@ time). All writes keep the maximum step.
 
 ## The `grant` kind
 
+The hooks of this kind are switched off in the shipped hook lists; a refused call files a
+run request instead (see the classifier request hook below).
+
 A grant lets one Bash call the permission classifier refused run once in the worker's own
 session, after the operator approves it. Nothing runs as root: root only records the
 approval, and the worker's retry passes the classifier for that one call.
@@ -702,11 +705,10 @@ ARGV follows the prompt hook's rule: a plain command is its own argv; anything e
 `NONCE CODE`, as above.
 
 **When it files.** Only while the operator is away: `mode` must answer `enabled=true`,
-`run_enabled=true` and `classifier_requests=true`, and `grant_enabled=false`.
+`run_enabled=true` and `classifier_requests=true`, whatever `grant_enabled` says.
 `classifier_requests` is a top-level key of the root config (default `false`); the operator
 sets it with `sudoedit /etc/himmel/afk-sudo.json` when leaving and clears it on return. Nothing
-user-writable turns it on, and there is no verb for it. With the grant kind on, the grant hook
-owns classifier refusals and this hook stands down. `afk-prompt-to-request.sh` still keys on
+user-writable turns it on, and there is no verb for it. `afk-prompt-to-request.sh` still keys on
 `enabled` and `run_enabled` only.
 
 **What files.** Only a real refusal: the denial reason must carry a bracketed classifier

@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # scripts/cloud/package-skills.sh — build the claude.ai upload bundle of the plugin skills a cloud brief uses.
-# Skills already under .claude/skills load from the clone and are NOT bundled.
-#
-# Usage:
-#   package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per listed skill
-#                                     (default: $TMPDIR/himmel-cloud-skills; never inside the repo)
-#   package-skills.sh --list          print the skill names and their source dirs
-# Seams: HIMMEL_CLOUD_SKILLS_DIR (default marketplace/plugins/lean-skills/skills),
-# HIMMEL_CLOUD_SKILLS_LIST (space-separated; default below).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -20,6 +12,19 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --out) [ "$#" -ge 2 ] || { echo "package-skills: --out needs a directory" >&2; exit 2; }; OUT_DIR="$2"; shift ;;
     --list) MODE=list ;;
+    -h|--help) cat <<'USAGE'
+Build the claude.ai upload bundle of the plugin skills a cloud brief uses. It uploads nothing.
+Skills under .claude/skills load from the clone and are not bundled.
+
+Usage: package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per skill (default dir: himmel-cloud-skills
+                                         under $TMPDIR, else in the system temp folder); choose none inside the repo
+       package-skills.sh --list          print each skill and its source folder
+
+HIMMEL_CLOUD_SKILLS_DIR   folder the skills are read from (default: marketplace/plugins/lean-skills/skills)
+HIMMEL_CLOUD_SKILLS_LIST  space-separated skill names to pack instead of the default ones
+Exit: 0 done, 1 a skill has no SKILL.md or a write failed, 2 bad argument.
+USAGE
+      exit 0 ;;
     *) echo "package-skills: unknown argument '$1'" >&2; exit 2 ;;
   esac
   shift

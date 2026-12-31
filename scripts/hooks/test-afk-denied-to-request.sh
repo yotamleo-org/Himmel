@@ -4,7 +4,7 @@
 # (its reason carries a bracketed category) files ONE run-kind request through
 # `afk-run --no-wait --blocked-by classifier --why "classifier refused: <category>"`, carrying the
 # refused call's exact argv, only while the root helper's `mode` answers enabled=true,
-# run_enabled=true, classifier_requests=true and grant_enabled=false, and only when the command
+# run_enabled=true and classifier_requests=true, whatever grant_enabled says, and only when the command
 # matches no redact() shape and the category is no credential or exfiltration class. Nothing runs
 # at filing, the hook prints nothing and exits 0 on every path. A fake `sudo` on PATH stands in for
 # the root helper (answering `mode` in its real shape) and logs each call.
@@ -125,7 +125,8 @@ quiet "afk-run after a separator is never turned into a request" Bash "cd /w && 
 setmode "$(mode_line true true false false)"
 quiet "RED absence: classifier_requests false files nothing" Bash "id"
 setmode "$(mode_line true true true true)"
-quiet "RED grant: with the grant kind on, this hook stands down" Bash "id"
+files "RED grant: with the grant kind on, a refused call still files one request" \
+    Bash "systemctl restart nginx" "systemctl|restart|nginx|"
 setmode "$(mode_line true false true false)"
 quiet "run kind off" Bash "id"
 setmode "$(mode_line false true true false)"

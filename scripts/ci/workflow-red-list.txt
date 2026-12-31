@@ -12,22 +12,19 @@
 # `# not-listed: <name> -- <why>` (test-workflow-red-workflow.sh refuses one
 # that has neither).
 # not-listed: CI -- main-sweep-red.yml owns main-red
-# not-listed: budget-watch -- it files its own issue and is kept apart from ci-red
 # not-listed: Knockout gate -- report only; knockout-share.sh reads its results
-CI (os:macos cadence)
 os-verify
 Docs check
 Pages
 Release
 timing-daily
+main-full
 main-tree-checks
 model-nightly
 CI image
 fork-drift
-ledger-drift
 proofs-nightly
 snyk-weekly
-standing-table-nightly
 jira-live
 install-daily
 Core

@@ -19,46 +19,46 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
-import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { creditExpiry } from "../lib/api-credit-state.mjs";
+import { Database } from "bun:sqlite";
+import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
+import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
+import { t3File } from "./t3-tool-health";
+import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readStepTimes } from "./step-times";
 import { toolHealthRunner } from "./tool-health-runner";
-import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { readToolInventory } from "./tool-inventory";
+import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
-import { readOrCreateToken } from "./token-file";
+import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
-import { optsOf, readReports, writeReports } from "./report-settings";
-import { DAY as REPORT_DAY, listReports, readReport, soFar } from "./reports";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
-import { readGraph, writeGraph } from "./graph-config";
 import { readConfLayers } from "./conf-layers";
 import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
+import * as secretStore from "../himmelctl/lib/secret-store.js";
+import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
 import { accountCreate, remoteSetup, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -95,9 +95,9 @@ const STATIC: Record<string, [string, string]> = {
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
-  "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
+  "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
@@ -105,6 +105,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
+  "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
@@ -118,9 +119,6 @@ const STATIC: Record<string, [string, string]> = {
   "/fonts/plexmono-normal-600.woff2": ["fonts/plexmono-normal-600.woff2", "font/woff2"],
   "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
   "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
-  "/ui-names.json": ["ui-names.json", "application/json; charset=utf-8"],
-  "/shift.js": ["shift.js", "application/javascript; charset=utf-8"],
-  "/report.js": ["report.js", "application/javascript; charset=utf-8"],
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -129,6 +127,7 @@ const STATIC: Record<string, [string, string]> = {
   "/theme.css": ["theme.css", "text/css; charset=utf-8"],
   "/tokens.css": ["tokens.css", "text/css; charset=utf-8"],
 };
+const UI_NAMES_PATH = join(import.meta.dir, "../lib/ui-names.json");
 const AGUI_WEB = join(import.meta.dir, "agui-web");
 const AGUI_DIST = join(AGUI_WEB, "dist");
 const AGUI_TYPES: Record<string, string> = {
@@ -260,29 +259,9 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   return new Response("not found", { status: 404 });
 }
 
-const DEV_GRAPH_DIR = join(CHECKOUT, "docs/guide/dev-graph");
-const DEV_GRAPH_TYPES: Record<string, string> = {
-  ".json": "application/json", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-};
-function devGraphFile(dir: string, path: string): Response {
-  const gone = () => new Response("not found", { status: 404 });
-  let root: string, rel: string, real: string;
-  try {
-    root = realpathSync(dir);
-    rel = decodeURIComponent(path.slice("/dev-graph/".length));
-    real = realpathSync(join(root, rel));
-  } catch { return gone(); }
-  const type = DEV_GRAPH_TYPES[extname(real)];
-  if (!rel || !real.startsWith(root + sep) || !type) return gone();
-  try {
-    if (statSync(real).isFile()) return new Response(readFileSync(real), { headers: { "content-type": type, "cache-control": "no-store" } });
-  } catch { }
-  return gone();
-}
-
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
-  port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
+  port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
@@ -304,6 +283,7 @@ function sameToken(a: string | null, b: string): boolean {
 
 export const loginPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-login");
 export const sessionsPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-sessions");
+export const tokenPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-token");
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
@@ -402,6 +382,21 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return { busy: "a rebuild is running" };
   };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
+  const onFile = (p: string): string | null => {
+    try {
+      const v = readPrivateFile(p, "token file", "delete it")?.trim();
+      return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
+    } catch { return null; }
+  };
+  const loginStamp = (): string | null => {
+    try { return readPrivateFile(join(dirname(loginPath(env)), "ui-login-changed"), "stamp file", "delete it") ?? ""; } catch { return null; }
+  };
+  const atStart = loginStamp();
+  const holds = (got: string | null) => {
+    const now = loginStamp();
+    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : now !== null && now === atStart ? token : null;
+    return want !== null && sameToken(got, want);
+  };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
   const table = buildTable({ root, cadenceRoot: env.HIMMEL_REPORT_CADENCE_ROOT ?? root, himmelctl, ...loadRegistries(root) });
@@ -417,25 +412,65 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
-  let literalsKnown = false, literalsFailed = false;
+  let literalsKnown = false, literalsFailed = false, keyStoreUnread = false;
+  let readsStarted = 0, readsApplied = 0, storeLocks = 0;
+  const signedIn = new WeakMap<Request, boolean>();
+  const storeUnread = () => keyStoreUnread || literalsFailed;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
   const absorb = (values: string[]): void => {
-    for (const v of values) {
+    for (const v of values.flatMap((x) => [x, ...x.split(/\r?\n/).map((line) => line.trim())])) {
       seen.add(v);
       seen.add(JSON.stringify(v).slice(1, -1));
     }
     literalsMemo = [...seen];
   };
+  const keychainText = (v: string): string => {
+    if (!/^(?:[0-9a-f]{2})+$/i.test(v)) return "";
+    try {
+      const plain = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(v, "hex"));
+      return /[^\x20-\x7e]/.test(plain) ? plain : "";
+    } catch { return ""; }
+  };
+  const LISTED = new Set(SECRET_NAMES);
+  const linkBase = (name: string, v: string): boolean => name === "JIRA_BASE_URL" && !v.includes("@");
+  const listed = (values: Record<string, string>): string[] => Object.entries(values).flatMap(([k, v]) => { const name = k.replace(/^export\s+/, ""); return v && LISTED.has(name) && !linkBase(name, v) ? [v] : []; });
   const readLiterals = async (): Promise<void> => {
-    const epoch = literalsEpoch;
-    let raw = "";
-    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
-    absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    let failed = false;
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, () => { failed = true; })));
-    literalsFailed = failed;
+    const epoch = literalsEpoch, turn = ++readsStarted;
+    let failed = false, unread = false;
+    const held = <T>(read: () => T, none: T): T => {
+      try { return read(); } catch (e) { failed ||= !["ENOENT", "EISDIR", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); return none; }
+    };
+    const text = (file: string): string => held(() => readFileSync(file, "utf8"), "");
+    const entries = (folder: string): string[] => held(() => readdirSync(folder), []);
+    for (const file of new Set([join(root, ".env"), ...secretStore.storePaths({ ...setupOpts, projectRoot: root })])) {
+      const raw = text(file);
+      absorb(envValues(raw, parseDotEnv, {}));
+      absorb(listed(parseDotEnv(raw)));
+    }
+    absorb(envValues("", parseDotEnv, envForLiterals()));
+    const mcp = secretStore.mcpDir(setupOpts);
+    for (const server of entries(mcp)) for (const key of entries(join(mcp, server))) {
+      const value = text(join(mcp, server, key)).trim();
+      if (!linkBase(key, value)) absorb([value]);
+    }
+    for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
+    absorb(listed(readConfLayers(env)));
+    const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
+    const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
+    for (const values of [served, decoded]) {
+      absorb(envValues("", parseDotEnv, values));
+      absorb(listed(values));
+    }
+    if (turn > readsApplied) {
+      readsApplied = turn;
+      literalsFailed = failed;
+      if (!failed) {
+        if (unread && !keyStoreUnread) storeLocks++;
+        keyStoreUnread = unread;
+      }
+    }
     literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
   };
@@ -456,7 +491,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (late) { run.slow = true; return; }
     }
   };
-  const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
+  const listCurrent = () => readsApplied === readsStarted && !literalsFailed && !literalsDirty && now() - literalsAt < LITERALS_TTL_MS;
+  const awaitList = async (again = false): Promise<boolean> => {
+    if (again) literalsRun = null;
+    if (again || !listCurrent()) await startLiteralsRead().done;
+    while (!literalsFailed && readsApplied < readsStarted && literalsRun) await literalsRun.done;
+    return listCurrent();
+  };
+  const NOT_CURRENT = "the key list could not be read again; nothing is sent";
+  const NOT_SHOWN = "the request may have gone through, but its result is not shown: the key list could not be read again. Check the current state before you repeat it";
   const secretLiterals = (): string[] => {
     if (now() - literalsAt >= LITERALS_TTL_MS) void startLiteralsRead();
     return literalsMemo;
@@ -703,7 +746,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     active++;
     const onProgress = (p: Progress) => { if (!run.progress || p.i > run.progress.i) { run.progress = p; wake(run); } };
     run.promise = runFeed(env, opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, onProgress, redactOut)
-      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) saveFeed(env, projectsNow().current, b); } }, () => { run.error = "himmelctl report --json failed or timed out"; })
+      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) { const { current, list } = projectsNow(); saveFeed(env, current, b, list.find((p) => p.name === current)?.path); } } }, () => { run.error = "himmelctl report --json failed or timed out"; })
       .finally(() => { run.done = true; run.at = now(); wake(run); active--; if (deferred && active === 0) { deferred = false; bump(); } });
     return feedRun = run;
   }
@@ -719,12 +762,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
-  const maskAgain = async (res: Response, epoch: number): Promise<Response> => {
-    if ((epoch === literalsEpoch && storing === 0) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
+  const maskAgain = async (res: Response, epoch: number, seenThen: number, wrote: boolean): Promise<Response> => {
+    if ((epoch === literalsEpoch && storing === 0 && listCurrent() && seen.size === seenThen) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
     let text = await res.text();
     for (let round = 0; round < 3 && (round === 0 || epoch !== literalsEpoch); round++) {
       epoch = literalsEpoch;
-      await (storing > 0 ? readLiteralsNow() : freshLiterals());
+      if (!(await awaitList(storing > 0))) return json({ error: wrote ? NOT_SHOWN : NOT_CURRENT }, 503);
       text = maskLiterals(text);
     }
     if (epoch !== literalsEpoch) return json({ error: "internal error" }, 500);
@@ -734,6 +777,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
+    const openedSeen = seen.size, openedLocks = storeLocks;
     const reader = inner.getReader();
     const dec = new TextDecoder(), enc = new TextEncoder();
     return new ReadableStream<Uint8Array>({
@@ -741,8 +785,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const next = await reader.read();
         if (next.done) return c.close();
         let chunk = next.value;
-        if (openedAt !== literalsEpoch || storing > 0) {
-          await (storing > 0 ? readLiteralsNow() : freshLiterals());
+        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || storeLocks !== openedLocks) {
+          if (!(await awaitList(storing > 0)) || storeLocks !== openedLocks) {
+            c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
+            c.close();
+            return reader.cancel();
+          }
           chunk = enc.encode(maskLiterals(dec.decode(chunk), true));
         }
         c.enqueue(chunk);
@@ -762,8 +810,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
-  const shiftBoards = (handover: string) =>
-    async (locks: Lock[], spans: Span[]): Promise<Live> => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" });
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
@@ -912,7 +958,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
-      if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
@@ -923,7 +968,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const model = await status.read(version), { generatedAt, ...rest } = model;
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
+      const credit = creditLine(creditExpiry(env));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}) })), base = jiraBase();
       const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
       let last = changed.get(shown);
       if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
@@ -936,6 +982,57 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
+  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
+  const judgesDbStamp = async (file: string): Promise<string> =>
+    stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
+  async function judgesRoute(req: Request): Promise<Response> {
+    const url = new URL("/api/judges", req.url);
+    const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
+    const t3 = t3File(env);
+    const dbFile = judgesDbFile(env);
+    const faultsFile = join(stateDir, "judge-faults.json");
+    const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
+    const snap = async () => {
+      const [t3s, dbs, files] = await Promise.all([
+        judgesT3Stamp(t3),
+        judgesDbStamp(dbFile),
+        judgesFilesStamp([faultsFile, cli]),
+      ]);
+      return { t3: t3s, db: dbs, files, full: `${t3s}|${dbs}|${files}` };
+    };
+    const fpBefore = await snap();
+    const keyBefore = keyOf(jiraBase());
+    if (judgesServed && judgesServed.stamp === fpBefore.full && judgesServed.key === keyBefore) {
+      return cached(req, judgesServed.etag, () => judgesServed.body);
+    }
+    const read = async () => {
+      let allOk = true;
+      const baseRun = spawnJudges(cli, env);
+      const run: JudgesRead = async (args) => {
+        const r = await baseRun(args);
+        if (!r.ok) allOk = false;
+        return r;
+      };
+      await run(["threads", t3]);
+      const dbBeforeRead = await judgesDbStamp(dbFile);
+      const res = await readJudges(run);
+      const data = redactOut({ ...res, faults: readFaults(faultsFile) });
+      const jb = jiraBase();
+      const body = JSON.stringify({ ...data, jiraBase: jb });
+      const etag = weakEtag(url, body);
+      const fpAfter = await snap();
+      const keyAfter = keyOf(jb);
+      const clean = allOk && res.state !== "error" && (res.state !== "ok" || res.numbers !== null);
+      judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
+        ? { stamp: fpAfter.full, key: keyAfter, body, etag }
+        : null;
+      return { body, etag };
+    };
+    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    return cached(req, etag, () => body);
+  }
+  const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
     if (req.headers.get("host") === `localhost:${server.port}` && req.method === "GET" && !new URL(req.url).pathname.startsWith("/api/")) {
@@ -956,20 +1053,24 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;
-      if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
+      if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
+      signedIn.set(req, false);
       bump();
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       await freshLiterals();
+      signedIn.set(req, storeUnread());
       if (!literalsKnown) {
         const res = json({ error: literalsFailed
-          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
+          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), and that the files holding your secrets can be read, then reload this page."
           : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
         res.headers.set("retry-after", "2");
         return res;
       }
+      if (!(await awaitList())) return json({ error: NOT_CURRENT }, 503);
+      if (path !== "/api/setup") gated.add(req);
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
-        return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
+        return json({ current, projects: await Promise.all(list.map(async (p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, protected: await isProtected(env, p.path), broken: redactOut(s.broken), notes: redactOut(s.notes) }; })) });
       }
       const other = req.method === "GET" && path === "/api/feed" ? new URL(req.url).searchParams.get("project") : null;
       if (other && other !== projectsNow().current) {
@@ -997,7 +1098,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/tool-inventory") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
+        return json(redactOut(await answeredInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
       if (path === "/api/rebuild-stale") {
         if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -1049,76 +1150,31 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(readQuota(env, now())));
       }
-      if (path === "/api/shift") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const handover = env.HANDOVER_DIR || "";
-        if (!handover) return json({ state: "none", reason: "no handover root is set (HANDOVER_DIR)" });
-        const id = new URL(req.url).searchParams.get("id");
-        if (id !== null && !/^[0-9T:+\-Z]{10,40}$/.test(id)) return new Response("bad shift id", { status: 400 });
-        const file = shiftsFile(env), at = now();
-        const memo = new Map<string, ReturnType<typeof readMerged>>();
-        const mergedIn = (a: number, b: number) => { const k = `${a}:${b}`; if (!memo.has(k)) memo.set(k, readMerged(env, root, a, b)); return memo.get(k)!; };
-        const rs = readReports();
-        const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
-        let t3At: number | undefined;
-        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
-        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
-        const rows = readShifts(file);
-        const win = id === null ? null : rows.find((r) => r.id === id);
-        const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);
-        const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
-        const t3 = id === null ? await t3Tree() : undefined;
-        const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        const needs = id === null && snap.state.open ? await status.needs() : undefined;
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, needs, t3, t3At }), redactOut));
-      }
-      if (path === "/api/reports") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const handover = env.HANDOVER_DIR || "";
-        if (!handover) return json({ days: [], newest: null, ageHours: null, today: "", reason: "no handover root is set (HANDOVER_DIR)" });
-        const t = now(), d = new Date(t);
-        const rs = readReports();
-        const utc = "report_day" in rs.body && rs.body.report_day === "utc";
-        const today = utc ? d.toISOString().slice(0, 10)
-          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        return json(redactOut({ ...listReports(handover, t, today), soFar: soFar(shiftsFile(env), today, utc) }));
-      }
-      if (path === "/api/report") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const day = new URL(req.url).searchParams.get("day") || "";
-        if (!REPORT_DAY.test(day)) return new Response("bad day", { status: 400 });
-        const handover = env.HANDOVER_DIR || "";
-        return json(redactOut(handover ? readReport(handover, day) : { state: "none", day }));
-      }
-      if (path === "/api/report-settings" && req.method === "GET") { const r = readReports(); return json(redactOut(r.body), r.status); }
       if (path === "/api/rollup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
-      if (path === "/api/phase-stats") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(redactOut(readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now())));
-      }
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(layersOf(env, common ? join(common, "cr-review-rounds") : ""));
+        return json(layersOf(env));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
         return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
       }
-      if (path === "/api/step-times") {
+      if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
+        if (path === "/api/judges") return judgesRoute(req);
+        const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
+        const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
+        return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1219,8 +1275,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices" && req.method === "GET") { const g = await readGraph(env); return json(redactOut(g.body), g.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/graph-choices" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1232,9 +1287,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
-      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
-      if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
@@ -1250,7 +1303,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });
     if (req.method === "GET" && path.startsWith("/agui/")) return aguiFile(opts.aguiDist ?? AGUI_DIST, path, opts.aguiWeb ?? AGUI_WEB);
-    if (req.method === "GET" && path.startsWith("/dev-graph/")) return devGraphFile(DEV_GRAPH_DIR, path);
+    if (req.method === "GET" && path === "/ui-names.json") return new Response(readFileSync(UI_NAMES_PATH), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     const file = STATIC[path];
     if (req.method === "GET" && file) return new Response(readFileSync(join(publicRoot, file[0])), { headers: { "content-type": file[1], "cache-control": "no-store" } });
     return new Response("not found", { status: 404 });
@@ -1263,10 +1316,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     async fetch(req) {
       let res: Response;
       active++;
-      const epoch = literalsEpoch;
-      try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
+      const epoch = literalsEpoch, seenThen = seen.size;
+      try {
+        const out = await route(req);
+        res = gated.has(req) ? await maskAgain(out, epoch, seenThen, req.method !== "GET" && new URL(req.url).pathname !== "/api/preview" && (out.ok || out.status >= 500)) : out;
+      } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
+      if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", signedIn.get(req) || storeUnread() ? "unread" : "read");
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },
@@ -1434,7 +1491,7 @@ if (import.meta.main) {
   let fixed: string | undefined;
   if (service) {
     try {
-      fixed = readOrCreateToken(join(process.env.HOME || homedir(), ".himmel", "state", "ui-token"), newToken);
+      fixed = readOrCreateToken(tokenPath(process.env), newToken);
       rebuildAguiIfStale((m) => console.error(m), aguiDist, aguiWeb);
     } catch (e) {
       console.error(`himmelctl: ui: ${(e as Error).message}`);
@@ -1443,7 +1500,7 @@ if (import.meta.main) {
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });

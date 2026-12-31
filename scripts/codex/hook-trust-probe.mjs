@@ -49,7 +49,9 @@ function report(result) {
   }
   if (list.errors?.length) doubts.push(`Codex reported a hook load error: ${list.errors[0]?.message}`);
   if (!project && existsSync(join(root, '.codex', 'hooks.json'))) {
-    doubts.push('Codex lists no project hook entry for this checkout (is the project trusted in Codex?)');
+    const why = 'Codex lists no project hook entry for this checkout (is the project trusted in Codex?)';
+    if (off) row('note', why);
+    else doubts.push(why);
   }
   if (!seen && !doubts.length) doubts.push('Codex lists no himmel hook entry');
   for (const why of doubts) row('unchecked', why);

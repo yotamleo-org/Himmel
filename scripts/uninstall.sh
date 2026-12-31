@@ -1,115 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # uninstall.sh — offboard the himmel operator surface.
-# Symmetric teardown of what setup.sh + install-plugins.sh onboard:
-#
-#   [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
-#   [2/8] remove telegram pairing + bridge state
-#         (channel dir incl. access.json + bot-token .env; bridge root)
-#   [3/8] remove HIMMEL-Resume-* scheduled jobs
-#   [4/8] uninstall installed Claude plugins at their own scope
-#         (machine-setup/uninstall-plugins.sh --plugins-only; the install
-#         profile supplies only the fallback scope)
-#   [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
-#   [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
-#         env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
-#         setup.sh/adopt wired; himmel's own project settings are kept)
-#   [7/8] remove Claude marketplaces (only when no installed plugins remain)
-#   [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
-#          (install-profile.json, state.json)
-#
-# Two removal choices, never conflated:
-#   default          himmel's OWN code — plugins, git hooks, settings.json
-#                    wiring, scheduled jobs, marketplaces, the himmelctl cache.
-#                    Operator STATE (telegram pairing + bridge state) is KEPT.
-#   --purge-state    additionally removes that operator state.
-# Every surface either choice touches is listed in the path manifest
-# scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
-# code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
-#
-# Removes ONLY (the fixed target set, no discovery/globbing):
-#   $HOME/.claude/channels/telegram (or $TELEGRAM_CHANNEL_DIR)   [state]
-#   $HOME/.claude/handover/bridge   (or $BRIDGE_ROOT)            [state]
-#   $HOME/.claude/himmel            (or $HIMMELCTL_CACHE_DIR)
-# An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
-# $HOME/Documents) is refused unless it names exactly one of these three.
-#
-# Destructive. Fail-closed: without --yes an interactive run prompts; a
-# non-interactive run aborts (rc=2). --dry-run prints every action without
-# executing anything. A WET run (no --dry-run) additionally refuses to run
-# at all against what looks like a live operator $HOME unless
-# HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
-# after the 2026-09-03 incident where a mutation-test run swept the
-# operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
-#
-# Usage:
-#   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
-#        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
-#        [--skip-hooks] [--skip-settings]
-#
-# Provenance ledger: when scripts/lib/provenance.sh recorded
-# what install/adopt actually wrote (docs/internals/install-provenance.md),
-# [4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
-# statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
-# put there — the former is kept or restored from its recorded backup, never
-# blindly removed. With no readable ledger for this $HOME those six rows are
-# kept with a hand command instead (the conservative pre-S6 behaviour).
-#
-# Flags:
-#   --dry-run              Print actions instead of running them.
-#   --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
-#   --purge-state          ALSO remove operator state: the telegram channel dir
-#                          (bot token + access.json) and the bridge state.
-#                          Without it that state is kept (the conservative
-#                          default); the bridge process is stopped either way.
-#                          Also removes the provenance ledger + its backups,
-#                          last.
-#   --keep-backups         Keep provenance-backups/ after a clean, ledger-
-#                          driven run instead of pruning it (backups are kept
-#                          on a halt regardless). Under --purge-state, retains
-#                          the ledger AND provenance-backups/ together into a
-#                          never-auto-deleted retained-<UTC stamp>/ directory
-#                          beside them, instead of deleting either.
-#   --keep-telegram-state  Accepted for compatibility; state is already kept by
-#                          default. Contradicts --purge-state (rc=2).
-#   --skip-plugins         Keep Claude plugins + marketplaces installed.
-#   --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
-#   --skip-hooks           Keep the repo's pre-commit git hooks.
-#   --skip-settings        Keep user- and current-project settings.json wiring
-#                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
-#   --source-only          Test seam: define the functions, then
-#                          stop before any action — `. uninstall.sh --source-only`.
-#
-# Env overrides (tests):
-#   HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
-#                          (next to this script); the fixture-manifest seam.
-#   TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
-#   BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
-#                          (same var the bridge's bus.ts honors)
-#   HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
-#   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
-#                          same var himmelctl itself honors)
-#   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
-#                          default is this script's repo), and also for
-#                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
-#                          when set — same fixture-repo seam. When unset,
-#                          HOOKS_REPO_ROOT instead defaults to $PWD
-#                          — a REAL project-scope run never
-#                          sets this var, so [5/8] targets $PWD — the
-#                          repo adopt.sh actually installed hooks into, not
-#                          necessarily the checkout providing this script.
-#   HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
-#                          proceed when $HOME carries a live-operator marker
-#                          set by the operator's own shell, or
-#                          by the wizard's confirmed teardown spawn
-#                          (scripts/himmelctl/bin.js), or by the VM harness.
-#
-# Exit codes: 0 = done (absent items are notes); 2 = aborted
-# (no confirmation), bad flag, or INCOMPLETE — a step that had to run could
-# not, e.g. its tool was unresolvable, or a removal was refused/
-# failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
-# because $HOME looks like a live operator profile.
-# "Uninstall complete." is printed only on 0.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
@@ -146,7 +37,140 @@ while [ $# -gt 0 ]; do
     --skip-settings)       SKIP_SETTINGS=1 ;;
     --source-only)         SOURCE_ONLY=1 ;;
     -h|--help)
-      sed -n '2,/^set -u/p' "$0" | sed '/^# shellcheck /d' | sed 's/^# \{0,1\}//' | sed '$d'
+      cat <<'EOF'
+uninstall.sh — offboard the himmel operator surface.
+Symmetric teardown of what setup.sh + install-plugins.sh onboard:
+
+  [1/8] stop the telegram bun bridge      (bun supervisor.ts --kill)
+  [2/8] remove telegram pairing + bridge state
+        (channel dir incl. access.json + bot-token .env; bridge root)
+  [3/8] remove HIMMEL-Resume-* scheduled jobs
+  [4/8] uninstall installed Claude plugins at their own scope
+        (machine-setup/uninstall-plugins.sh --plugins-only; the install
+        profile supplies only the fallback scope)
+  [5/8] uninstall git hooks (pre-commit/pre-push/commit-msg)
+  [6/8] unwire user + current-project settings.json (statusLine, env.HIMMEL_REPO,
+        env.LUNA_VAULT_PATH, env.HANDOVER_DIR, the UNIVERSAL hooks — what
+        setup.sh/adopt wired; himmel's own project settings are kept)
+  [7/8] remove Claude marketplaces (only when no installed plugins remain)
+  [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
+         (install-profile.json, state.json), the observability registry
+         (~/.himmel/observability.json), himmel shims/caches/leftovers,
+         and with --purge-state Himmel's configuration files
+         (~/.himmel/himmel.conf, himmel.conf.local, config.json), a
+         himmel-matching qmd boot unit, the qmd fork (if confirmed),
+         provenance ledger/backups, and standalone uninstaller
+
+Two removal choices, never conflated:
+  default          himmel's OWN code — plugins, git hooks, settings.json
+                   wiring, scheduled jobs, marketplaces, the himmelctl cache,
+                   the observability registry, shims, and caches/leftovers.
+                   Operator STATE (telegram pairing, bridge state, Himmel's
+                   configuration files, himmel-matching qmd boot unit, qmd
+                   fork, provenance ledger) is KEPT.
+  --purge-state    additionally removes that operator state.
+Every surface either choice touches is listed in the path manifest
+scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
+code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
+
+Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.tsv
+(no arbitrary discovery/globbing), including:
+  $HOME/.claude/channels/telegram  (or $TELEGRAM_CHANNEL_DIR)        [state]
+  $HOME/.claude/handover/bridge    (or $BRIDGE_ROOT)                 [state]
+  $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
+  $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
+  $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  plus the other manifest-listed cadence dirs, shims, caches, leftovers,
+  himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
+  ledger/backups, and standalone uninstaller.
+An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
+$HOME/Documents) is refused unless it names one of the manifest's allowed
+target paths under $HOME.
+
+Destructive. Fail-closed: without --yes an interactive run prompts; a
+non-interactive run aborts (rc=2). --dry-run prints every action without
+executing anything. A WET run (no --dry-run) additionally refuses to run
+at all against what looks like a live operator $HOME unless
+HIMMEL_UNINSTALL_REAL_HOME=1 is set (rc=3) — see Env below (
+after the 2026-09-03 incident where a mutation-test run swept the
+operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
+
+Usage:
+  bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
+       [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
+       [--skip-hooks] [--skip-settings]
+
+Provenance ledger: when scripts/lib/provenance.sh recorded
+what install/adopt actually wrote (docs/internals/install-provenance.md),
+[4/8], [6/8] and [7/8] use it to tell a pre-existing plugin/marketplace/
+statusLine/env.HANDOVER_DIR/hud-config/adopter-script from one himmel itself
+put there — the former is kept or restored from its recorded backup, never
+blindly removed. With no readable ledger for this $HOME those six rows are
+kept with a hand command instead (the conservative pre-S6 behaviour).
+
+Flags:
+  --dry-run              Print actions instead of running them.
+  --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
+  --purge-state          ALSO remove operator state: the telegram channel dir
+                         (bot token + access.json), the bridge state, Himmel's
+                         configuration files ($HOME/.himmel/himmel.conf,
+                         himmel.conf.local, config.json), a qmd boot unit that
+                         matches himmel's template (only the ExecStart path to
+                         ensure-qmd-daemon.sh may vary; any other unit is kept),
+                         the qmd fork (if confirmed), the standalone
+                         uninstaller, and the provenance ledger + its backups,
+                         last. Without it that state is kept (the conservative
+                         default); the bridge process is stopped either way.
+  --keep-backups         Keep provenance-backups/ after a clean, ledger-
+                         driven run instead of pruning it (backups are kept
+                         on a halt regardless). Under --purge-state, retains
+                         the ledger AND provenance-backups/ together into a
+                         retained-<UTC stamp>/ directory beside them, instead
+                         of deleting either. That directory is never cleaned up
+                         by itself.
+  --keep-telegram-state  Accepted for compatibility; state is already kept by
+                         default. Contradicts --purge-state (rc=2).
+  --skip-plugins         Keep Claude plugins + marketplaces installed.
+  --skip-tasks           Keep HIMMEL-Resume-* scheduled jobs (at / cron).
+  --skip-hooks           Keep the repo's pre-commit git hooks.
+  --skip-settings        Keep user- and current-project settings.json wiring
+                         (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
+  --source-only          Test seam: define the functions, then
+                         stop before any action — `. uninstall.sh --source-only`.
+
+Env overrides (tests):
+  HIMMEL_UNINSTALL_MANIFEST — default scripts/install/uninstall-manifest.tsv
+                         (next to this script); the fixture-manifest seam.
+  TELEGRAM_CHANNEL_DIR — default $HOME/.claude/channels/telegram
+  BRIDGE_ROOT          — default $HOME/.claude/handover/bridge
+                         (same var the bridge's bus.ts honors)
+  HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
+  HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
+                         same var himmelctl itself honors)
+  HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
+                         (the [8/8] observability registry target)
+  HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
+                         default is this script's repo), and also for
+                         HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
+                         when set — same fixture-repo seam. When unset,
+                         HOOKS_REPO_ROOT instead defaults to $PWD
+                         — a REAL project-scope run never
+                         sets this var, so [5/8] targets $PWD — the
+                         repo adopt.sh actually installed hooks into, not
+                         necessarily the checkout providing this script.
+  HIMMEL_UNINSTALL_REAL_HOME — must be "1" for a WET (non-dry-run) run to
+                         proceed when $HOME carries a live-operator marker
+                         set by the operator's own shell, or
+                         by the wizard's confirmed teardown spawn
+                         (scripts/himmelctl/bin.js), or by the VM harness.
+
+Exit codes: 0 = done (absent items are notes); 2 = aborted
+(no confirmation), bad flag, or INCOMPLETE — a step that had to run could
+not, e.g. its tool was unresolvable, or a removal was refused/
+failed, which halts later steps (another project's file still to restore does not); 3 = a wet run was refused
+because $HOME looks like a live operator profile.
+"Uninstall complete." is printed only on 0.
+EOF
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
@@ -208,6 +232,7 @@ load_manifest() {
     esac
     case "$_id" in
       bridge-process)   _want="process - 1" ;;
+      bridge-launchagent) _want="file path 1" ;;
       telegram-channel) _want="dir path 2" ;;
       telegram-bridge)  _want="dir path 2" ;;
       scheduled-jobs)   _want="jobs - 3" ;;
@@ -256,6 +281,7 @@ m_path() {
   if [ "$_var" != "-" ] && [ -n "${!_var:-}" ]; then
     _p="${!_var}"
     [ "${M_ID[$_i]}" = "standalone-uninstaller" ] && _p="$_p/uninstall"
+    [ "${M_ID[$_i]}" = "bridge-launchagent" ] && _p="${_p%/}/com.himmel.telegram-bridge.plist"
     printf '%s\n' "$_p"
     return 0
   fi
@@ -285,10 +311,12 @@ _ix_settings=$(m_index user-settings) || exit 2
 _ix_cache=$(m_index himmelctl-cache) || exit 2
 _ix_pset=$(m_index project-settings) || exit 2
 _ix_bproc=$(m_index bridge-process) || exit 2
+_ix_bagent=$(m_index bridge-launchagent) || exit 2
 _ix_jobs=$(m_index scheduled-jobs) || exit 2
 _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
+_ix_gexcl=$(m_index git-exclude) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -583,11 +611,11 @@ index_path_dirs() {
     case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
     case "$part" in
       ""|.) continue ;;
-      ..) cur=$(dirname -- "$cur"); continue ;;
+      ..) printf '%s\n' "$cur"; cur=$(dirname -- "$cur"); continue ;;
     esac
     to="${cur%/}/$part"
     if [ -L "$to" ]; then
-      printf '%s\n' "$cur"
+      printf '%s\n' "$cur" "$to"
       [ "$hops" -lt 40 ] || return 2
       hops=$((hops + 1))
       to=$(readlink -n -- "$to" && printf x) || return 2
@@ -599,10 +627,31 @@ index_path_dirs() {
       [ -x "$to" ] || return 2
       cur="$to"
     else
+      [ -n "$rest" ] || printf '%s\n' "$to"
       break
     fi
   done
   printf '%s\n' "$cur"
+}
+
+index_start_paths() {
+  local d f out="" rc=0
+  for f in "${HOME:-}/.cache/qmd"/*.sqlite ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME/qmd"/*.sqlite}; do
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    out=$(index_path_dirs "$f") || rc=2
+    printf '%s\n' "$out"
+  done
+  d=$(pwd -P) || return 2
+  while :; do
+    f="${d%/}/.qmd/index.sqlite"
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      out=$(index_path_dirs "$f") || rc=2
+      printf '%s\n' "$out"
+    fi
+    [ "$d" != / ] || break
+    d=$(dirname -- "$d")
+  done
+  return "$rc"
 }
 
 dir_holds() {
@@ -617,13 +666,20 @@ dir_holds() {
 
 _INDEX_START=""
 _INDEX_LOST=1
+_INDEX_BY_ENV=""
 index_path_inside() {
-  local dir="$1" d dirs="" rc="$_INDEX_LOST"
+  local dir="$1" d dirs="" job="" rc="$_INDEX_LOST" by=INDEX_PATH
   [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
+  [ -z "${QMD_INDEX_PATH:-}" ] || job=$(index_path_dirs "$QMD_INDEX_PATH") || rc=2
   while IFS= read -r d; do
-    [ -z "$d" ] || ! dir_holds "$dir" "$d" || return 0
+    [ -n "$d" ] || continue
+    case "$d" in =*) by="${d#=}"; continue ;; esac
+    if [ "$dir" = "$d" ] || [ "$dir" -ef "$d" ] || dir_holds "$dir" "$d"; then _INDEX_BY_ENV=$by; return 0; fi
   done <<EOD || rc=2
 $dirs
+=QMD_INDEX_PATH
+$job
+=
 $_INDEX_START
 EOD
   return "$rc"
@@ -634,7 +690,11 @@ keep_for_index() {
   local rc=0
   index_path_inside "$1" || rc=$?
   case "$rc" in
-    0) echo "  kept: $1 (INDEX_PATH leads into it, and your search index is never deleted)" ;;
+    0) if [ -n "$_INDEX_BY_ENV" ]; then
+         echo "  kept: $1 ($_INDEX_BY_ENV leads into it, and your search index is never deleted)"
+       else
+         echo "  kept: $1 (your search index is reached through it, and is never deleted)"
+       fi ;;
     1) return 1 ;;
     *) echo "  kept: $1 (could not be searched for an index: INDEX_PATH cannot be followed)" ;;
   esac
@@ -765,6 +825,45 @@ resolve_native_hooks_dir() {
   printf '%s\n' "$hooks_dir"
 }
 
+_edited_unit=""
+edited_since_install() {
+  local post current sums
+  [ "$LEDGER_OK" -eq 1 ] && [ ! -L "$1" ] || return 1
+  _edited_unit="$(prov_read_units --path "$1" --kind "$2" | tail -n 1)"
+  [ -n "$_edited_unit" ] || return 1
+  post="$(printf '%s' "$_edited_unit" | jq -r '.eff_post.sha // empty')"
+  [ -n "$post" ] || return 1
+  if [ "$2" = tree ]; then
+    printf '%s' "$_edited_unit" | jq -e '.fields.payload_checksums' >/dev/null || return 1
+    sums="$(cd "$1" && find . -type f -print0 | while IFS= read -r -d '' file; do
+        digest=$(prov_sha_file "$file") || exit 1
+        printf '%s  %s\n' "$digest" "$file"
+      done | LC_ALL=C sort)" || return 0
+    current="$(prov_sha_text "$sums")" || return 0
+  else
+    current="$(prov_sha_file "$1")" || return 0
+  fi
+  [ "$current" != "$post" ]
+}
+
+keep_edited() {
+  local path="$1" u="$2" aside="$1.himmel-edited"
+  local n=0
+  while [ -e "$aside" ] || [ -L "$aside" ]; do
+    n=$((n + 1))
+    aside="$1.himmel-edited.$n"
+  done
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would keep your edit of $path as $aside"
+  elif guarded mv -- "$path" "$aside"; then
+    echo "  kept: your edit of $path, as $aside"
+  else
+    echo "  ERROR: could not move your edited $path aside" >&2
+    return 1
+  fi
+  prov_read_outcome kept "$(printf '%s' "$u" | jq -c --arg p "$aside" '.path = $p')" user-modified
+}
+
 remove_native_gate_hooks() {
   local hooks_dir f found=0 rc=0 grep_rc payload_dir hooks_path_configured
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -774,7 +873,7 @@ remove_native_gate_hooks() {
       rc=1
     else
       for f in "$hooks_dir"/*; do
-        case "$f" in *.sample) continue ;; esac
+        case "$f" in *.sample|*.himmel-edited*) continue ;; esac
         [ -f "$f" ] || continue
         if [ ! -r "$f" ]; then
           echo "  ERROR: could not read hook file to check for native gate marker: $f" >&2
@@ -793,7 +892,9 @@ remove_native_gate_hooks() {
             ;;
         esac
         found=1
-        if [ "$DRY_RUN" -eq 1 ]; then
+        if edited_since_install "$f" file; then
+          keep_edited "$f" "$_edited_unit" || rc=1
+        elif [ "$DRY_RUN" -eq 1 ]; then
           echo "  DRY: would remove native gate: $f"
         elif guarded rm -f -- "$f"; then
           echo "  removed native gate: $f"
@@ -820,7 +921,9 @@ remove_native_gate_hooks() {
           echo "  ERROR: himmel-payload is a symlink, refusing to remove: $payload_dir" >&2
           rc=1
         elif [ -d "$payload_dir" ] && ! keep_for_index "$payload_dir"; then
-          if [ "$DRY_RUN" -eq 1 ]; then
+          if edited_since_install "$payload_dir" tree; then
+            keep_edited "$payload_dir" "$_edited_unit" || rc=1
+          elif [ "$DRY_RUN" -eq 1 ]; then
             echo "  DRY: would remove native payload: $payload_dir"
           elif guarded rm -rf -- "$payload_dir"; then
             echo "  removed native payload: $payload_dir"
@@ -837,7 +940,7 @@ remove_native_gate_hooks() {
   fi
   if [ "$DRY_RUN" -eq 0 ] && [ -d "$hooks_dir" ] && [ -r "$hooks_dir" ] && [ -x "$hooks_dir" ]; then
     for f in "$hooks_dir"/*; do
-      case "$f" in *.sample) continue ;; esac
+      case "$f" in *.sample|*.himmel-edited*) continue ;; esac
       [ -f "$f" ] || continue
       if [ ! -r "$f" ]; then
         echo "  ERROR: could not read hook file during verification: $f" >&2
@@ -860,6 +963,63 @@ remove_native_gate_hooks() {
     done
   fi
   return "$rc"
+}
+
+GEXCL_REMOVED=""
+warn_opened_by_git_exclude() {
+  local p w pre open=""
+  [ -n "$GEXCL_REMOVED" ] || return 0
+  while IFS= read -r w; do
+    pre="$w/"
+    [ ! "$w" -ef "$HOOKS_REPO_ROOT" ] || pre=""
+    while IFS= read -r p; do open="$open $pre$p"; done < <(git -C "$w" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json 2>/dev/null)
+  done < <(git -C "$HOOKS_REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
+  [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
+}
+
+remove_git_exclude() {
+  local common f tmp grep_rc=0
+  if ! command -v git >/dev/null 2>&1; then
+    f="$HOOKS_REPO_ROOT/.git/info/exclude"
+    grep -qxF '# BEGIN HIMMEL:exclude' "$f" 2>/dev/null || grep_rc=$?
+    if [ ! -e "$HOOKS_REPO_ROOT/.git" ] || [ "$grep_rc" -eq 1 ]; then return 0; fi
+    if [ "$grep_rc" -ne 0 ]; then
+      echo "  WARNING: git not found and $f could not be read -- check it for himmel's lines" >&2
+      return 0
+    fi
+    echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
+    return 1
+  fi
+  common="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  case "$common" in /*|[A-Za-z]:[/\\]*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
+  f="$common/info/exclude"
+  [ -e "$f" ] || return 0
+  grep -qxF -e '# BEGIN HIMMEL:exclude' -e '# END HIMMEL:exclude' "$f" || grep_rc=$?
+  [ "$grep_rc" -ne 1 ] || return 0
+  if [ "$grep_rc" -ne 0 ]; then
+    echo "  ERROR: could not read $f -- himmel's lines may still be in it" >&2
+    return 1
+  fi
+  if [ -L "$f" ] || ! awk '$0 == "# BEGIN HIMMEL:exclude" { if (open) bad = 1; open = 1 } $0 == "# END HIMMEL:exclude" { if (!open) bad = 1; open = 0 } END { exit (open || bad) }' "$f"; then
+    echo "  ERROR: $f is a link or its HIMMEL:exclude lines do not pair up -- remove himmel's lines by hand" >&2
+    return 1
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would remove himmel's lines from $f"
+    return 0
+  fi
+  rh_helper_ok "git exclude" "$f" || return 1
+  tmp="$(mktemp "$f.himmel-uninstall.XXXXXX")" || return 1
+  if cp -p -- "$f" "$tmp" \
+    && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
+    && guarded mv -f -- "$tmp" "$f"; then
+    echo "  removed himmel's lines from $f"
+    GEXCL_REMOVED=1
+    return 0
+  fi
+  guarded run rm -f -- "$tmp"
+  echo "  ERROR: could not remove himmel's lines from $f" >&2
+  return 1
 }
 
 restore_hook_backups() {
@@ -889,6 +1049,9 @@ restore_hook_backups() {
           continue
           ;;
       esac
+    fi
+    if keep_for_index "$backup" || keep_for_index "$target"; then
+      continue
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "  DRY: would restore: $target (from $hook.himmel-backup)"
@@ -1174,7 +1337,7 @@ if [ "$DRY_RUN" -eq 0 ] && ! real_home_check; then
   exit 3
 fi
 
-[ -z "${INDEX_PATH:-}" ] || _INDEX_START=$(index_path_dirs "$INDEX_PATH") || { _INDEX_START=""; _INDEX_LOST=2; }
+_INDEX_START=$(index_start_paths) || _INDEX_LOST=2
 
 LEDGER_OK=0
 _LEDGER_PROTECTED=""
@@ -1243,6 +1406,9 @@ else
 fi
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   echo "     and disable + remove the telegram-bridge systemd unit the ledger recorded (linger only if it was not already on)"
+  if class_removes "$_ix_bagent"; then
+    echo "     and unload the recorded Telegram LaunchAgent on macOS, restoring any previous file"
+  fi
 fi
 if class_removes "$_ix_channel" && class_removes "$_ix_bridge"; then
   echo "  2. REMOVE telegram pairing + bridge state (--purge-state):"
@@ -1439,6 +1605,24 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+save_live_copy() {
+  local live="$1" side="$2" tmp
+  [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
+  for tmp in "$side".tmp.*; do
+    case "${tmp##*.}" in *[!0-9]*) continue ;; esac
+    kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
+  done
+  if [ -e "$side" ]; then
+    [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
+    return
+  fi
+  tmp="$side.tmp.$$"
+  guarded run rm -f -- "$tmp" || return 1
+  cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
+  guarded run rm -f -- "$tmp"
+  [ ! -L "$side" ] && [ -f "$side" ] && cmp -s -- "$live" "$side"
+}
+
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
   verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
@@ -1494,8 +1678,7 @@ $unit"
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
-                   && cp -p -- "$_live" "$_side" 2>/dev/null; then
+                if save_live_copy "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1521,8 +1704,7 @@ $unit"
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
-                   && cp -p -- "$_live" "$_side" 2>/dev/null; then
+                if save_live_copy "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" remove; then
                     echo "  removed $unit"
@@ -1640,6 +1822,42 @@ ledger_job_outcome() {
   return 0
 }
 
+ledger_teardown_bridge_agent() {
+  local plist entry="" verdict target status=0 service_not_found=113
+  plist=$(m_path "$_ix_bagent")
+  target="gui/$UID/com.himmel.telegram-bridge"
+  if [ "$LEDGER_OK" -eq 1 ]; then
+    entry=$(prov_read_units --row bridge-launchagent --kind file --path "$plist")
+  fi
+  if [ ! -e "$plist" ] && [ ! -L "$plist" ]; then
+    if [ -n "$entry" ] && launchctl print "$target" >/dev/null 2>&1 && ! run launchctl bootout "$target"; then
+      fail_step "[1/8] could not unload $target"
+    fi
+    return 0
+  fi
+  if [ -z "$entry" ]; then
+    echo "  kept $plist (no install record)"
+    return 0
+  fi
+  verdict=$(prov_read_verdict "$entry") || { fail_step "[1/8] cannot check $plist"; return 0; }
+  case "$verdict" in
+    "remove ours"|"restore ours") ;;
+    *)
+      echo "  kept $plist (${verdict#* })"
+      prov_read_outcome kept "$entry" "${verdict#* }"
+      return 0 ;;
+  esac
+  if ! run launchctl bootout "$target"; then
+    launchctl print "$target" >/dev/null 2>&1 || status=$?
+    if [ "$status" -ne "$service_not_found" ]; then
+      fail_step "[1/8] could not unload $target, kept $plist"
+      prov_read_outcome failed "$entry" "step-failed"
+      return 0
+    fi
+  fi
+  YES=1 ledger_apply_unit "$entry" "[1/8]" || true
+}
+
 ledger_teardown_bridge_unit() {
   local _upath _uj _verdict _act _regj _linger _steps_before
   _upath="${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/telegram-bridge.service"
@@ -1742,6 +1960,7 @@ stop_bridge_supervisor_directly() {
 }
 
 echo "[1/8] Stopping telegram bridge..."
+class_removes "$_ix_bproc" && class_removes "$_ix_bagent" && ledger_teardown_bridge_agent
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   ledger_teardown_bridge_unit
 fi
@@ -1811,7 +2030,9 @@ else
       fail_step "[2/8] telegram pairing + bridge state: refused a suspicious path ('$_dir')"
       continue
     fi
-    if [ -L "$_dir" ]; then
+    if [ -L "$_dir" ] && keep_for_index "$_dir"; then
+      :
+    elif [ -L "$_dir" ]; then
       if guarded run rm -f -- "$_dir"; then
         if [ "$DRY_RUN" -eq 0 ]; then
           echo "  removed symlink (link only): $_dir"
@@ -2012,7 +2233,9 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
     fail_step "[3/8] scheduled jobs: refused a suspicious path ('$_cad_dir')"
     continue
   fi
-  if [ -L "$_cad_dir" ]; then
+  if [ -L "$_cad_dir" ] && keep_for_index "$_cad_dir"; then
+    :
+  elif [ -L "$_cad_dir" ]; then
     if guarded run rm -f -- "$_cad_dir"; then
       [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $_cad_dir"
     else
@@ -2036,6 +2259,8 @@ echo ""
 
 _scope_map=""
 _ledger_owned=""
+_kept_plugins=""
+_kept_settings='[]'
 if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
    { class_removes "$_ix_plug" || class_removes "$_ix_mkt"; }; then
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
@@ -2128,9 +2353,39 @@ else
   done; })
   _plug_args=(--plugins-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
-  if PATH="$(dirname "$_claude_bin"):$PATH" \
-      bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" ${_plug_args[@]+"${_plug_args[@]}"}; then
+  if { _kept_plugins=$(PATH="$(dirname "$_claude_bin"):$PATH" \
+      bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "${_plug_args[@]}" --report-kept 3>&1 >&4 4>&-); } 4>&1; then
     _plug_outcome="removed"; _plug_reason="ours"
+    if [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
+      _shared_enables=$(jq -Rnc '
+        [inputs | fromjson? | objects
+         | select(.writer == "install-plugins.sh" and .scope == "project" and .iid and (.path | type == "string"))
+         | select((.op == "register" and .kind == "marketplace" and .cli_scope == "local") or
+                  (.op == "create" and .kind == "json-key" and
+                   (.unit | strings | test("^/enabledPlugins(/|$)"))))]
+        | group_by(.iid) | [.[] as $run | $run[] | select(.kind == "marketplace")
+          | select(.path | endswith("/.claude/settings.local.json"))
+          | (.path | rtrimstr(".local.json") + ".json") as $shared
+          | select(any($run[]; .kind == "json-key" and .path == $shared))
+          | {path: $shared, marketplace: .unit}] | unique
+      ' "$_prov_ledger_path")
+      _kept_settings=$(prov_read_units --kind marketplace | jq -sc \
+        --argjson plugins "$_kept_plugins" --argjson shared "$_shared_enables" --arg user "$USER_SETTINGS" '
+        . as $registrations | [$plugins[] as $p |
+          (if $p.scope == "user" then $user, ($shared[] | select(.marketplace == $p.marketplace) | .path)
+           elif $p.projectPath then $p.projectPath +
+             (if $p.scope == "local" then "/.claude/settings.local.json" else "/.claude/settings.json" end)
+           else empty end | {path: ., group: "enabledPlugins", key: $p.id}),
+          ($registrations[] | select(.unit == $p.marketplace)
+           | {path: (if .fields.cli_scope == "user" then $user else .path end),
+              group: "extraKnownMarketplaces", key: .unit})
+        ] | group_by(.path)[]' |
+        while IFS= read -r _group; do
+          _path=$(jq -r '.[0].path' <<< "$_group")
+          _path=$(_prov_abs_path "$_path") || continue
+          jq -c --arg path "$_path" '.[] | .path = $path' <<< "$_group"
+        done | jq -sc '.')
+    fi
   else
     echo "  WARN: uninstall-plugins.sh reported failures — re-run it directly to inspect." >&2
     fail_step "[4/8] Claude plugins: uninstall-plugins.sh reported failures"
@@ -2238,6 +2493,9 @@ else
       fail_step "[5/8] git hooks: could not restore your displaced hook(s) (<hook>.himmel-backup left in place)"
     fi
   fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
+    fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
+  fi
 fi
 echo ""
 
@@ -2265,7 +2523,7 @@ himmel_wiring_lines() {
 }
 
 unwire_settings() {
-  local settings="$1" helper _line _left _units _u _seen_sl=0 _seen_hd=0 _kept_as _prot _c
+  local settings="$1" helper _line _left _units _u _matched _seen_sl=0 _seen_hd=0 _kept_as _prot _c _mkts _snap
   local _mask_hooks=0 _mask_sl=0 _mask_repo=0 _mask_vault=0 _mask_hd=0
   _LEDGER_PROTECTED=""
   if ! rh_helper_ok "settings unwire" "$settings"; then
@@ -2275,6 +2533,15 @@ unwire_settings() {
   if [ "$LEDGER_OK" -eq 1 ]; then
     _units="$(prov_read_units --path "$settings" --kind json-key)
 $(prov_read_units --path "$settings" --kind json-elem)"
+    if [ "$_kept_settings" != '[]' ]; then
+      _mkts=$(jq -c 'select(.unit == "/extraKnownMarketplaces")' <<< "$_units")
+      if [ -n "$_mkts" ] && _snap=$(jq -ce '.extraKnownMarketplaces | objects' "$settings" 2>/dev/null) &&
+          [ "$(prov_sha_json "$_snap")" = "$(jq -r '.eff_post.sha // ""' <<< "$_mkts")" ]; then
+        _kept_settings=$(jq -c --argjson c "$_mkts" --argjson snap "$_snap" '
+          map(if .path == $c.path and .group == "extraKnownMarketplaces" and (.key as $k | $snap | has($k))
+              then .value = $snap[.key] else . end)' <<< "$_kept_settings")
+      fi
+    fi
     while IFS= read -r _u; do
       [ "$HALTED" -eq 0 ] || break
       [ -n "$_u" ] || continue
@@ -2283,6 +2550,17 @@ $(prov_read_units --path "$settings" --kind json-elem)"
         /statusLine)          _seen_sl=1 ;;
         /env/HANDOVER_DIR)    _seen_hd=1 ;;
       esac
+      if [ "$_kept_settings" != '[]' ] && _matched=$(jq -ce --argjson u "$_u" --slurpfile live "$settings" '
+          def matches_unit: .path == $u.path and ("/" + .group + "/" + .key) == $u.unit;
+          select(any(.[]; matches_unit)) | (.[] | select(matches_unit)) |= . + {value: $live[0][.group][.key]}
+        ' <<< "$_kept_settings"); then
+        case "$(prov_read_verdict "$_u")" in
+          'remove ours'|'restore ours')
+            _kept_settings=$_matched
+            prov_read_outcome kept "$_u" unrecorded-plugin
+            continue ;;
+        esac
+      fi
       ledger_apply_unit "$_u"
     done <<EOF
 $_units
@@ -2369,12 +2647,23 @@ EOF
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
     echo "  ERROR: cannot verify $settings — hook/statusLine patterns unavailable" >&2
     fail_step "[6/8] read-back: cannot verify $settings (hook/statusLine patterns unavailable)"
-  elif ! _left="$(himmel_wiring_lines "$settings" "$_mask_hooks" "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
+  elif ! _left="$(himmel_wiring_lines "$settings" 0 "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
     echo "  ERROR: could not read $settings back" >&2
     fail_step "[6/8] read-back: could not read $settings back"
   elif [ -n "$_left" ]; then
-    printf '%s\n' "$_left" | while IFS= read -r _line; do echo "  STILL WIRED: $_line  [$settings]" >&2; done
-    fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    local unexpected=0 event
+    while IFS= read -r _line; do
+      event="${_line#hook }"
+      if [[ "$_mask_hooks" = 1 && "$_line" = "hook "* && "$_prot" = *$'\n'"/hooks/${event%%:*}"$'\n'* ]]; then
+        echo "  kept (changed since install or already present): $_line  [$settings]"
+      else
+        echo "  STILL WIRED: $_line  [$settings]" >&2
+        unexpected=1
+      fi
+    done <<< "$_left"
+    if [ "$unexpected" -eq 1 ]; then
+      fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    fi
   else
     echo "  verified: no himmel wiring left in $settings"
   fi
@@ -2805,7 +3094,12 @@ else
   if [ -n "$_mkt_ours_units" ]; then
     while IFS= read -r _u; do
       [ -z "$_u" ] && continue
-      prov_read_outcome "$_mkt_outcome" "$_u" "$_mkt_reason"
+      if [ "$_mkt_outcome" = removed ] && [ -n "$_kept_plugins" ] &&
+          jq -e --argjson plugins "$_kept_plugins" '.unit as $m | any($plugins[]; .marketplace == $m)' <<< "$_u" >/dev/null; then
+        prov_read_outcome kept "$_u" unrecorded-plugin
+      else
+        prov_read_outcome "$_mkt_outcome" "$_u" "$_mkt_reason"
+      fi
     done <<EOF
 $_mkt_ours_units
 EOF
@@ -2838,6 +3132,17 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] \
       'keep user-modified'|'keep no-backup')
         _unit=$(printf '%s' "$_u" | jq -r '.unit')
         _path=$(printf '%s' "$_u" | jq -r '.path')
+        if [ "$_verdict" = 'keep user-modified' ] && [ "$_kept_settings" != '[]' ] &&
+            [ "$SKIP_SETTINGS" -eq 0 ] && jq -e --argjson kept "$_kept_settings" \
+              --arg path "$_path" --arg group "${_unit#/}" '
+            .[$group] | type == "object" and length > 0 and
+              all(to_entries[]; .key as $k | .value as $v | ($group != "enabledPlugins" or ($v | type == "boolean")) and
+                any($kept[]; .path == $path and .group == $group and .key == $k and
+                  ($group == "enabledPlugins" or (has("value") and .value == $v))))
+          ' "$_path" >/dev/null; then
+          prov_read_outcome kept "$_u" unrecorded-plugin
+          continue
+        fi
         echo "  NOT touched: $_path $_unit (${_verdict#* })"
         fail_step "[7/8] NOT touched: $_path $_unit (${_verdict#* })"
         prov_read_outcome kept "$_u" "${_verdict#* }" ;;
@@ -2858,6 +3163,8 @@ elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
 elif [ ! -e "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ]; then
   echo "  absent, skipping: $HIMMEL_CACHE_DIR"
+elif keep_for_index "$HIMMEL_CACHE_DIR"; then
+  :
 elif [ -L "$HIMMEL_CACHE_DIR" ]; then
   if guarded run rm -f -- "$HIMMEL_CACHE_DIR"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed symlink (link only): $HIMMEL_CACHE_DIR"
@@ -2865,8 +3172,6 @@ elif [ -L "$HIMMEL_CACHE_DIR" ]; then
     echo "  ERROR: failed to remove $HIMMEL_CACHE_DIR — residue remains; remove it manually." >&2
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
-elif keep_for_index "$HIMMEL_CACHE_DIR"; then
-  :
 else
   for _cache_file in install-profile.json state.json \
     himmel-update-check-last himmel-update-check-first himmel-latest-release himmel-latest-release.fail; do
@@ -2895,6 +3200,8 @@ elif suspicious_rm_path "$(dirname -- "$OBSERVABILITY_REGISTRY")"; then
   fail_step "[8/8] observability registry: refused a suspicious HIMMEL_OBSERVABILITY_CONFIG ('$OBSERVABILITY_REGISTRY')"
 elif [ ! -e "$OBSERVABILITY_REGISTRY" ] && [ ! -L "$OBSERVABILITY_REGISTRY" ]; then
   echo "  absent, skipping: $OBSERVABILITY_REGISTRY"
+elif keep_for_index "$OBSERVABILITY_REGISTRY"; then
+  :
 else
   if guarded run rm -f -- "$OBSERVABILITY_REGISTRY"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $OBSERVABILITY_REGISTRY"
@@ -2913,13 +3220,17 @@ shim_is_ours() {
       return 1 ;;
     *)
       _l2=$(sed -n '2p' "$_f" 2>/dev/null) || return 1
-      case "$_l2" in
-        '# generated by himmelctl'|'// generated by himmelctl') return 0 ;;
-      esac
+      local _marker_re='^(#|//) generated by himmelctl( \(HIMMEL-[0-9]+\))?$'
+      [[ $_l2 =~ $_marker_re ]] && return 0
       return 1 ;;
   esac
 }
-_qmd_cmd_note=""
+qmd_wrapper_leads_to_checkout() {
+  local bin
+  bin="$(sed -n 's/^FORK_BIN=//p' "$1" 2>/dev/null | head -n 1)"
+  bin="${bin//\\/}"
+  case "$bin" in */bin/qmd) [ -d "${bin%/bin/qmd}" ] ;; *) return 1 ;; esac
+}
 remove_command_shim() {
   local _row="$1" _name="$2" _kind="$3" _f="$HOME/.local/bin/$2"
   if [ "$HALTED" -eq 1 ]; then
@@ -2932,13 +3243,14 @@ remove_command_shim() {
     echo "  kept: $_f — a symlink, not a launcher himmel wrote"
   elif target_has_symlinked_component_below_home "$_f"; then
     echo "  kept: $_f — a path component under HOME is a symlink; himmel will not remove through it"
+  elif [ "$_kind" = himmelctl ] && shim_is_ours "$_f" "$_kind" && edited_since_install "$_f" shim; then
+    keep_edited "$_f" "$_edited_unit" || fail_step "[8/8] command shim $_name: your edited $_f could not be moved aside"
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
+  elif [ "$_kind" = qmd ] && qmd_wrapper_leads_to_checkout "$_f"; then
+    echo "  kept: $_f — the command of the search tool, which is still there"
   elif guarded run rm -f -- "$_f"; then
-    if [ "$DRY_RUN" -eq 0 ]; then
-      echo "  removed: $_f"
-      [ "$_kind" != qmd ] || _qmd_cmd_note=" This run removed its command, $_f."
-    fi
+    [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_f"
   else
     echo "  ERROR: failed to remove $_f — residue remains; remove it manually." >&2
     fail_step "[8/8] command shim $_name: $_f could not be removed"
@@ -2947,7 +3259,6 @@ remove_command_shim() {
 for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
-remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
   local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -2991,6 +3302,7 @@ remove_qmd_boot_unit() {
   fi
 }
 remove_qmd_boot_unit
+_cab="$(strip_trailing_slash "$(m_path "$_ix_ca_backups")")"
 for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   _cf="$(m_path "$_ix")"
   if [ "$HALTED" -eq 1 ]; then
@@ -3002,14 +3314,24 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
     fail_step "[8/8] config file ${M_ID[$_ix]}: refused a suspicious path ('$_cf')"
   elif [ ! -e "$_cf" ] && [ ! -L "$_cf" ]; then
     echo "  absent, skipping: $_cf"
+  elif keep_for_index "$_cf"; then
+    :
   else
     _ca_id=""
-    [ "$DRY_RUN" -eq 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
+    _ca_rc=0
+    _ca_live="$_cab"
+    [ -z "${HIMMEL_CONFIG_AUDIT_DIR:-}" ] || _ca_live="$HIMMEL_CONFIG_AUDIT_DIR/backups"
+    index_path_inside "$_ca_live" || _ca_rc=$?
+    [ "$DRY_RUN" -eq 1 ] || [ "$_ca_rc" -ne 1 ] || _ca_id=$(bash "$SCRIPT_DIR/lib/config-audit.sh" pre "$_cf" --script uninstall.sh 2>/dev/null) || _ca_id=""
     if guarded run rm -f -- "$_cf"; then
       if [ "$DRY_RUN" -eq 0 ]; then
         echo "  removed: $_cf"
-        bash "$SCRIPT_DIR/lib/config-audit.sh" post "$_ca_id" "$_cf" remove --script uninstall.sh --pid "$$" 2>/dev/null \
-          || echo "  WARN: no config audit row for $_cf" >&2
+        if [ "$_ca_rc" -ne 1 ]; then
+          echo "  no config audit row for $_cf: your search index is reached through the audit backups"
+        else
+          bash "$SCRIPT_DIR/lib/config-audit.sh" post "$_ca_id" "$_cf" remove --script uninstall.sh --pid "$$" 2>/dev/null \
+            || echo "  WARN: no config audit row for $_cf" >&2
+        fi
       fi
     else
       echo "  ERROR: failed to remove $_cf — residue remains; remove it manually." >&2
@@ -3017,7 +3339,6 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
     fi
   fi
 done
-_cab="$(strip_trailing_slash "$(m_path "$_ix_ca_backups")")"
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] config audit backups: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_ca_backups"; then
@@ -3040,6 +3361,7 @@ echo ""
 remove_if_empty() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ "$1" != "$HOME" ] || return 0
   [ -z "$(ls -A -- "$1" 2>/dev/null)" ] || return 0
+  ! keep_for_index "$1" || return 0
   if guarded run rmdir -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed (empty): $1"
   else
@@ -3049,6 +3371,7 @@ remove_if_empty() {
 
 remove_own_file() {
   [ -f "$1" ] || [ -L "$1" ] || return 0
+  ! keep_for_index "$1" || return 0
   if guarded run rm -f -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed: $1"
   else
@@ -3082,10 +3405,13 @@ else
   remove_if_empty "${_tlog%/*}"
   _stamps="$(m_path "$_ix_stamps")"
   for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
+  for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"
   remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap.go"
+  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
   if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
     for _archive in "$_reap.d"/run.????????.gz; do
       [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
@@ -3245,6 +3571,7 @@ qmd_marked_checkout() {
   elif guarded run rm -f -- "$link"; then
     echo "  removed: $link (qmd global symlink)"
     prov_read_outcome removed "$lu" "ours"
+    qmd_put_back_own "$link"
   else
     echo "  WARN: could not remove $link" >&2
     fail_step "qmd-fork ledger remove: $link"
@@ -3265,7 +3592,7 @@ qmd_unwire_fork_checkout() {
   action="${verdict%% *}"; reason="${verdict#* }"
   path=$(printf '%s' "$u" | jq -r '.path // empty')
   if [ "$action" != "remove" ] || [ -z "$path" ]; then
-    echo "  kept: ${path:-the qmd fork checkout} ($reason)$_qmd_cmd_note"
+    echo "  kept: ${path:-the qmd fork checkout} ($reason)"
     prov_read_outcome kept "$u" "$reason"
     return 0
   fi
@@ -3285,18 +3612,18 @@ qmd_unwire_fork_checkout() {
     return 0
   fi
   if ! _porcelain=$(git -C "$resolved" status --porcelain --untracked-files=normal 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   _porcelain="$(printf '%s\n' "$_porcelain" | grep -v -x '?? \.himmel-build-ok')"
   if [ -n "$_porcelain" ]; then
-    echo "  kept: $resolved (user-modified: uncommitted changes)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: uncommitted changes)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _ignored=$(git -C "$resolved" ls-files --others --ignored --exclude-standard --directory 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
@@ -3307,7 +3634,7 @@ qmd_unwire_fork_checkout() {
       case " $_QMD_FORK_BUILD_ALLOWLIST " in
         *" $_itop "*) continue ;;
       esac
-      echo "  kept: $resolved (user-modified: ignored files outside the build output)$_qmd_cmd_note"
+      echo "  kept: $resolved (user-modified: ignored files outside the build output)"
       prov_read_outcome kept "$u" "user-modified"
       return 0
     done <<EOF
@@ -3315,33 +3642,33 @@ $_ignored
 EOF
   fi
   if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
-    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: a git stash)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _unpushed=$(git -C "$resolved" log HEAD --branches --reflog --not --remotes -1 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git log)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git log)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if [ -n "$_unpushed" ]; then
-    echo "  kept: $resolved (user-modified: unpushed local commits)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: unpushed local commits)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _refs=$(git -C "$resolved" log --tags --not --remotes -1 --format=%H 2>&1) || [ -n "$_refs" ]; then
     _refs=$(git -C "$resolved" for-each-ref --count=1 --contains "$_refs" --format='%(refname:short)' refs/tags 2>/dev/null)
-    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   qmd_fork_holds_index "$resolved" || _index_rc=$?
   if [ "$_index_rc" -eq 0 ]; then
-    echo "  kept: $resolved (a search index lies inside it)$_qmd_cmd_note"
+    echo "  kept: $resolved (a search index lies inside it)"
     prov_read_outcome kept "$u" "index-inside"
     return 0
   elif [ "$_index_rc" -ne 1 ]; then
-    echo "  kept: $resolved (could not be searched for an index)$_qmd_cmd_note"
+    echo "  kept: $resolved (could not be searched for an index)"
     prov_read_outcome kept "$u" "index-unknown"
     return 0
   fi
@@ -3353,12 +3680,12 @@ EOF
   if [ "${3:-}" != confirmed ]; then
     _ident=$(ls -di -- "$resolved" 2>/dev/null)
     qmd_fork_removal_confirmed "$resolved" || {
-      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
+      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it."
       prov_read_outcome kept "$u" "not-confirmed"
       return 0
     }
     if [ "$(ls -di -- "$resolved" 2>/dev/null)" != "$_ident" ]; then
-      echo "  kept: $resolved (replaced)$_qmd_cmd_note"
+      echo "  kept: $resolved (replaced)"
       prov_read_outcome kept "$u" "replaced"
       return 0
     fi
@@ -3381,7 +3708,7 @@ qmd_fork_kept_hint() {
   [ -d "$fork_dir" ] || return 0
   local keep=""
   [ "$KEEP_BACKUPS" -ne 1 ] || keep=" --keep-backups"
-  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
+  echo "  kept: $fork_dir. A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
 }
 
 qmd_fork_server_pids() {
@@ -3440,6 +3767,31 @@ qmd_stop_server() {
   done
 }
 
+qmd_put_back_own() {
+  local path="$1" aside="" d n best=-1
+  [ ! -e "$path" ] || [ "$DRY_RUN" -eq 1 ] || return 0
+  for d in "$path".pre-fork-backup "$path".pre-fork-backup.[0-9]*; do
+    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] || continue
+    [ "$(cat -- "$d/.himmel-moved-aside" 2>/dev/null)" = 'moved aside by himmel install' ] || continue
+    n="${d#"$path".pre-fork-backup}"
+    n="${n#.}"
+    case "$n" in *[!0-9]*) continue ;; esac
+    [ "$((10#${n:-0}))" -gt "$best" ] || continue
+    best=$((10#${n:-0}))
+    aside="$d"
+  done
+  [ -n "$aside" ] || return 0
+  ! keep_for_index "$aside" || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would restore: $path (from $aside)"
+  elif guarded run mv -- "$aside" "$path" && guarded run rm -f -- "$path/.himmel-moved-aside"; then
+    echo "  restored: $path (your own qmd, moved aside at install)"
+  else
+    echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
+    fail_step "qmd-fork ledger restore: $path"
+  fi
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3457,6 +3809,7 @@ qmd_unwire_global_symlink() {
   if [ ! -L "$path" ]; then
     echo "  kept: $path (already-absent)"
     prov_read_outcome kept "$u" "already-absent"
+    qmd_put_back_own "$path"
     return 0
   fi
   cur_target="$(readlink -- "$path" 2>/dev/null || true)"
@@ -3482,9 +3835,14 @@ qmd_unwire_global_symlink() {
         return 0 ;;
     esac
   fi
+  if keep_for_index "$path"; then
+    prov_read_outcome kept "$u" "index-path"
+    return 0
+  fi
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
+    qmd_put_back_own "$path"
   else
     echo "  WARN: could not remove $path" >&2
     fail_step "qmd-fork ledger remove: $path"
@@ -3495,11 +3853,10 @@ qmd_unwire_global_symlink() {
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
-  if [ -n "$path" ]; then
+  [ -n "$path" ] || return 0
+  [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
+  if [ -f "$path" ]; then
     echo "  kept: $path — the qmd plugin stub himmel patched, left in place (reverting it restores a broken vendor stub); it is in ~/.claude/plugins/cache, which himmel does not remove"
-    [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
-  else
-    echo "  kept: the qmd plugin stub himmel patched (in ~/.claude/plugins/cache, which himmel does not remove) — reverting it restores a broken vendor stub"
   fi
 }
 
@@ -3556,6 +3913,7 @@ elif qmd_marked_checkout; then
 elif [ "$PURGE_STATE" -eq 1 ]; then
   echo "  kept (no ledger): $(_qmd_fork_dir), $(_qmd_global_dir) and its index collection — provenance cannot tell a himmel-created qmd from a pre-existing one without a ledger"
 fi
+remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
@@ -3573,7 +3931,7 @@ if [ "$LEDGER_OK" -eq 1 ]; then
       _prov_handled_keys=""
       if [ -n "$_prov_session_iid" ] && [ -n "$_prov_scan_ledger" ] && [ -f "$_prov_scan_ledger" ]; then
         _prov_handled_keys="$(jq -c --arg iid "$_prov_session_iid" \
-          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl")))) | [(.path // ""), (.unit // "")]' \
+          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl" and .reason != "unrecorded-plugin")))) | [(.path // ""), (.unit // "")]' \
           "$_prov_scan_ledger")"
       fi
       _prov_handled_keys="
@@ -3688,10 +4046,10 @@ EOF
                 _prov_retained_dir="$_prov_base_dir/retained-$(date -u +%Y%m%dT%H%M%SZ)-$_prov_retained_suffix"
               done
               if [ "$_prov_retain_ok" -eq 1 ]; then
-                if [ -d "$_prov_backups_dir" ] || [ -L "$_prov_backups_dir" ]; then
+                if { [ -d "$_prov_backups_dir" ] || [ -L "$_prov_backups_dir" ]; } && ! keep_for_index "$_prov_backups_dir"; then
                   guarded run mv -- "$_prov_backups_dir" "$_prov_retained_dir/provenance-backups" || _prov_retain_ok=0
                 fi
-                if [ "$_prov_retain_ok" -eq 1 ] && [ -f "$_prov_ledger_file" ]; then
+                if [ "$_prov_retain_ok" -eq 1 ] && [ -f "$_prov_ledger_file" ] && ! keep_for_index "$_prov_ledger_file"; then
                   guarded run mv -- "$_prov_ledger_file" "$_prov_retained_dir/provenance.jsonl" || _prov_retain_ok=0
                 fi
                 if [ "$_prov_retain_ok" -eq 1 ]; then
@@ -3703,26 +4061,28 @@ EOF
               fi
             fi
           else
-            if [ -L "$_prov_backups_dir" ]; then
-              guarded run rm -f -- "$_prov_backups_dir"
-            elif keep_for_index "$_prov_backups_dir"; then
+            if keep_for_index "$_prov_backups_dir"; then
               :
+            elif [ -L "$_prov_backups_dir" ]; then
+              guarded run rm -f -- "$_prov_backups_dir"
             else
               guarded run rm -rf -- "$_prov_backups_dir"
             fi
-            guarded run rm -f -- "$_prov_ledger_file"
+            keep_for_index "$_prov_ledger_file" || guarded run rm -f -- "$_prov_ledger_file"
           fi
         fi
       fi
     elif [ "$KEEP_BACKUPS" -ne 1 ]; then
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY: would prune provenance-backups/"
-      else
+      elif ! keep_for_index "$(prov_dir)/provenance-backups"; then
         prov_read_prune_backups
       fi
     fi
   fi
 fi
+
+warn_opened_by_git_exclude
 
 if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
   {

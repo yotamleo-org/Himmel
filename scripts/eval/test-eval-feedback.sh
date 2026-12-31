@@ -62,8 +62,14 @@ cat >"$RULES" <<'EOF'
   "change": "learning", "target": "shell-and-gate-traps.md"}]}
 EOF
 
+# shellcheck source=worker-digest/fixtures/made-up-home.sh
+. "$HERE/worker-digest/fixtures/made-up-home.sh"
+MH="$TMP/home"; made_up_home "$MH" || { echo "test-eval-feedback: no made-up home" >&2; exit 1; }
+REC="$TMP/records"
+mkdir -p "$REC/$MUH_DIR" && cp "$HERE/friction/fixtures/proj/-fx-leg/s1.jsonl" "$REC/$MUH_DIR/00000000-0000-4000-8000-000000000001.jsonl"
+
 L="$TMP/runs.jsonl"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$HERE/friction/fixtures/proj" \
+HOME="$MH" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$REC" \
   --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L" --md "$TMP/f.md" >/dev/null 2>"$TMP/f.err"
 eq "friction --record: exit 0" "$?" "0"
 eq "friction --record: one eval-runs row" "$(rows "$L")" "1"
@@ -71,18 +77,23 @@ eq_fields "$L" \
   0.eval "friction row: eval" "friction" \
   0.metrics.over_deny "friction row: over_deny" "1" \
   "0.metrics.$CLS" "friction row: per-class over-deny metric" "1" \
-  0.config.projects "friction row: an explicit --projects scope is part of the config" "[\"$HERE/friction/fixtures/proj\"]"
+  0.config.projects "friction row: an explicit --projects scope is part of the config" "[\"$REC\"]"
 python3 -I "$RUNS" validate "$L" >/dev/null 2>&1
 eq "friction row: a valid eval-runs row" "$?" "0"
 RUN1="$(field "$L" 0 run_id)"
 
-P2="$TMP/proj"; cp -R "$HERE/friction/fixtures/proj" "$P2"; mkdir -p "$P2/sess-x/unreadable.jsonl"
+P2="$TMP/proj"; cp -R "$REC" "$P2"
+UNREAD="$P2/$MUH_DIR/00000000-0000-4000-8000-000000000002.jsonl"; : >"$UNREAD"; chmod 000 "$UNREAD"
 L2="$TMP/runs-partial.jsonl"
-ok "partial scan" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$P2" \
-  --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L2" --md "$TMP/f2.md"
-eq_fields "$L2" \
-  0.status "partial scan: the row says partial" "partial" \
-  0.meta.unreadable "partial scan: names the unreadable count" "1"
+if [ -r "$UNREAD" ]; then
+  echo "SKIP partial scan: this user can read a file without read permission"
+else
+  ok "partial scan" env HOME="$MH" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$P2" \
+    --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L2" --md "$TMP/f2.md"
+  eq_fields "$L2" \
+    0.status "partial scan: the row says partial" "partial" \
+    0.meta.unreadable "partial scan: names the unreadable count" "1"
+fi
 
 C="$TMP/changes.jsonl"
 IN="$TMP/inbox.md"
@@ -105,7 +116,7 @@ eq "rerun on the same eval run: no second record" "$(rows "$C")" "2"
 eq "rerun: no second inbox line" "$(rows "$IN")" "1"
 
 ok "run 2 row" python3 -I "$RUNS" append --ledger "$L" --eval friction --source scripts/eval/friction/friction.py \
-  --config-json "{\"friction_v\":1,\"days\":7,\"projects\":[\"$HERE/friction/fixtures/proj\"]}" \
+  --config-json "{\"friction_v\":2,\"days\":7,\"projects\":[\"$REC\"]}" \
   --metrics-json '{"refusals":2,"over_deny":0,"over_deny_share":0}'
 out=$(python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN" 2>&1); rc=$?
 eq "run 2: exit 0" "$rc" "0"

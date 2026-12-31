@@ -43,7 +43,7 @@ persisted_cap=$(
 case "$persisted_cap" in ''|*[!0-9]*) echo 'FAIL - persisted activation cap is not an integer' >&2; exit 1 ;; esac
 if above_cap=$(jq -ne --arg cap "$persisted_cap" '$cap | tonumber | select(. < 2147483647) | . + 1'); then
     printf '# persisted activation cap=%s requested/injected target=%s\n' "$persisted_cap" "$above_cap"
-    check 'environment cannot raise approved activation cap' refused "$(HIMMEL_FLEET_CAP="$above_cap" refuse control set "$m" --mode active --target "$above_cap" --expect-gen 2)"
+    check 'environment cannot raise approved activation cap' refused "$(HOME="$tmp" HIMMEL_FLEET_CAP="$above_cap" refuse control set "$m" --mode active --target "$above_cap" --expect-gen 2)"
 else
     echo "SKIP - persisted activation cap $persisted_cap is at/above target maximum 2147483647; cap+1 is unexercisable"
 fi

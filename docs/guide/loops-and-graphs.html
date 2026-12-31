@@ -194,16 +194,6 @@
   .gn { fill: var(--accent); }
   .gn2 { fill: var(--amber); }
   .gn3 { fill: var(--green); }
-  .timeline { margin: 18px 0 0; padding: 16px; }
-  .tl-row { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
-  .tl-row:first-of-type { border-top: 0; }
-  .tl-row b { font-weight: 600; }
-  .tl-bar { display: flex; gap: 3px; flex-wrap: wrap; }
-  .tick { width: 9px; height: 18px; border-radius: 3px; background: var(--accent-soft); }
-  .tick.on { background: var(--accent); }
-  .tick.amber { background: var(--amber); }
-  .tick.green { background: var(--green); }
-  .tl-note { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 
   footer { padding: 30px 0 60px; color: var(--faint); font-size: 14px; border-top: 1px solid var(--line); margin-top: 20px; }
   footer nav { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
@@ -230,7 +220,6 @@
     header.hero { padding-top: 30px; }
     .lede { font-size: 16.5px; }
     .stage, .panel { padding: 14px; }
-    .tl-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     select { max-width: 150px; }
     .diagram .lbl { font-size: 18px; }
     .diagram .sub { display: none; }
@@ -276,7 +265,7 @@
       <div class="card layer">
         <span class="where env">.env</span>
         <h3>Secrets only</h3>
-        <p>API tokens and credentials, such as <code>JIRA_API_TOKEN</code>. Nothing else belongs here in the new layout. A few runtime switches, like the graph refresh backend, stay plain environment variables.</p>
+        <p>API tokens and credentials, such as <code>JIRA_API_TOKEN</code>. Nothing else belongs here in the new layout.</p>
       </div>
     </div>
     <p class="order" aria-label="Precedence, highest first"><span>Who wins, highest first:</span> <code>environment</code><span class="arrow">→</span><code>himmel.conf.local</code><span class="arrow">→</span><code>himmel.conf</code><span class="arrow">→</span><code>.env</code> (older installs)<span class="arrow">→</span><span>built-in default</span></p>
@@ -327,22 +316,8 @@
           <li class="step manual"><span class="dot" aria-hidden="true">5</span><div><div><b>rollup</b> <span class="sub">weekly</span><span class="who">you</span></div><p>The velocity, cost and health roll-up that the Fleet Trends tab and the Health page read. No Claude session. Offered on every install profile except starter.</p></div></li>
           <li class="step off"><span class="dot" aria-hidden="true">6</span><div><div><b>pipeline</b> <span class="sub">daily + weekly</span><span class="who">not running</span></div><p>Offered only when you run a companion vault.</p></div></li>
           <li class="step off"><span class="dot" aria-hidden="true">7</span><div><div><b>qmd</b> <span class="sub">daily</span><span class="who">not running</span></div><p>Offered only when you run a companion vault.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">8</span><div><div><b>graphmap</b> <span class="sub">hourly</span><span class="who">not running</span></div><p>Offered only when you run a companion vault.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">9</span><div><div><b>vault-stall</b> <span class="sub">every 15 min</span><span class="who">not running</span></div><p>Offered only when you run a companion vault.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">10</span><div><div><b>pull-cadence</b> <span class="sub">daily</span><span class="who">not running</span></div><p>Offered only once GOOGLE_HEALTH_REFRESH_TOKEN is set.</p></div></li>
-        </ol>
-      </details>
-      <details class="sloop">
-        <summary>Graph refresh <small>Keeping the code graph fresh</small></summary>
-        <p class="blurb">Part of the graphmap job. A dedicated worktree does the refresh, so the checkout you work in is never switched or dirtied. <span class="loop-meta">source: graph-cadence internals</span></p>
-        <ol class="steps">
-          <li class="step off"><span class="dot" aria-hidden="true">1</span><div><div><b>Structural pass</b> <span class="sub">hourly :15</span><span class="who">not running</span></div><p>graphmap is offered only with a companion vault. Re-parses the code; costs nothing.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">2</span><div><div><b>Measure</b> <span class="sub">every 6 h :35</span><span class="who">not running</span></div><p>graphmap is offered only with a companion vault. Counts the commits on main since the graph was built.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">3</span><div><div><b>15 behind?</b> <span class="sub">else skip</span><span class="who">not running</span></div><p>Below 15 commits it records a skip and stops. The default of 15 is set in the script and the scheduled job passes no override; only a manual run can change it, with --threshold.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">4</span><div><div><b>Publish PR</b> <span class="sub">chore branch</span><span class="who">not running</span></div><p>Opens or refreshes a pull request with the new graph. Never a direct push.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">5</span><div><div><b>Merge on green</b> <span class="sub">merge-on-green</span><span class="who">not running</span></div><p>merge-on-green refuses without ARMAUTOMERGE; the pull request waits for you.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">6</span><div><div><b>Semantic pass</b> <span class="sub">daily 13:20</span><span class="who">not running</span></div><p>graphmap is offered only with a companion vault. The scheduled pass for himmel’s code graph runs on the Claude API, billed to the station’s API key, only on a station opted in with graphify.semantic_api_ok; elsewhere each fire logs a skip. GRAPH_CADENCE_SEMANTIC_BACKEND applies when the refresh runs with its semantic step.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">7</span><div><div><b>Ledger</b> <span class="sub">one line per run</span><span class="who">not running</span></div><p>Every run appends what it did (skipped, refreshed, published, merged or failed); the doctor surfaces failures.</p></div></li>
+          <li class="step off"><span class="dot" aria-hidden="true">8</span><div><div><b>vault-stall</b> <span class="sub">every 15 min</span><span class="who">not running</span></div><p>Offered only when you run a companion vault.</p></div></li>
+          <li class="step off"><span class="dot" aria-hidden="true">9</span><div><div><b>pull-cadence</b> <span class="sub">daily</span><span class="who">not running</span></div><p>Offered only once GOOGLE_HEALTH_REFRESH_TOKEN is set.</p></div></li>
         </ol>
       </details>
       <details class="sloop">
@@ -365,10 +340,8 @@
           <dt class="mono">HIMMEL_AFK</dt><dd>Switches sessions to the afk initiative profile, read from HIMMEL_INITIATIVE_AFK instead of HIMMEL_INITIATIVE.</dd>
           <dt class="mono">HIMMEL_INITIATIVE_AFK</dt><dd>The afk step list. "all" adds implementing and merging to the daytime set. It has no effect unless HIMMEL_AFK is on.</dd>
           <dt class="mono">ARMAUTOMERGE</dt><dd>Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.</dd>
-          <dt class="mono">companion vault</dt><dd>Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, graphmap, vault-stall) are offered only with one.</dd>
+          <dt class="mono">companion vault</dt><dd>Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, vault-stall) are offered only with one.</dd>
           <dt class="mono">vm.mode</dt><dd>Where steps that need proof on a test VM run: the local VM, a remote one over ssh, or none. With none, arming a VM-gated job needs your explicit pick as an acknowledgement.</dd>
-          <dt class="mono">graphmap</dt><dd>Arming this job runs the hourly structural refresh and the daily semantic refresh of himmel’s own graph (on the Claude API, only on a station opted in with graphify.semantic_api_ok; elsewhere it logs a skip). The 6-hourly publish is added only by arm --with-publish; the vault graph is opt-in.</dd>
-          <dt class="mono">GRAPH_CADENCE_SEMANTIC_BACKEND</dt><dd>Which model does the graph refresh’s semantic step: claude-cli (default, uses your subscription usage budget), claude-api (opt-in: needs the API lane on and an API account) or ollama (local GPU); cli and api are aliases. Any other value is refused before work starts.</dd>
         </dl>
       </details>
     </div>
@@ -503,20 +476,6 @@
                 <select id="s-vm" data-set="vm"><option value="local">local</option><option value="remote">remote</option><option value="none">none</option></select></div>
               <span class="where wizard">installer answer</span>
             </div>
-            <div class="setting" data-cadence="graphmap">
-              <div class="setting-row"><label for="s-gm">graphmap armed</label>
-                <span class="switch"><input type="checkbox" id="s-gm" data-set="graphmap" role="switch"><span></span></span></div>
-              <span class="where wizard">installer answer</span>
-            </div>
-          </fieldset>
-
-          <!-- source: scripts/graphify/graph-cadence.sh (--semantic); docs/internals/graph-cadence.md -->
-          <fieldset><legend class="grp">Graph refresh</legend>
-            <div class="setting" data-key="GRAPH_CADENCE_SEMANTIC_BACKEND">
-              <div class="setting-row"><label for="s-gb">GRAPH_CADENCE_SEMANTIC_BACKEND</label>
-                <select id="s-gb" data-set="backend"><option value="claude-cli">claude-cli</option><option value="claude-api">claude-api</option><option value="ollama">ollama</option></select></div>
-              <span class="where env">environment</span>
-            </div>
           </fieldset>
         </form>
         <div class="explain" id="explain" aria-live="polite"></div>
@@ -524,38 +483,10 @@
     </div>
   </section>
 
-  <!-- source: docs/internals/graph-cadence.md; docs/tooling-catalog.md (graphmap-cadence.sh entry); CLAUDE.md Retrieval routing -->
   <section aria-labelledby="graphs-h">
-    <h2 id="graphs-h">The graphs</h2>
-    <p class="section-lede">A graph here is a map of a body of text or code: every file, function and idea is a node, and the links between them are edges. Sessions ask the graph how things connect before they search file by file.</p>
+    <h2 id="graphs-h">The diagrams</h2>
+    <p class="section-lede">Pictures of how the parts connect, beside the development graph.</p>
     <div class="graphs">
-      <div class="card graph">
-        <svg viewBox="0 0 240 130" role="img" aria-label="A cluster of code nodes around two hubs">
-          <g class="gl"><line x1="70" y1="65" x2="30" y2="28"/><line x1="70" y1="65" x2="24" y2="92"/><line x1="70" y1="65" x2="88" y2="18"/><line x1="70" y1="65" x2="160" y2="70"/><line x1="160" y1="70" x2="206" y2="30"/><line x1="160" y1="70" x2="214" y2="104"/><line x1="160" y1="70" x2="132" y2="116"/><line x1="70" y1="65" x2="104" y2="110"/></g>
-          <circle class="gn" cx="70" cy="65" r="11"/><circle class="gn" cx="160" cy="70" r="9"/>
-          <circle class="gn2" cx="30" cy="28" r="5"/><circle class="gn2" cx="24" cy="92" r="5"/><circle class="gn2" cx="88" cy="18" r="5"/><circle class="gn2" cx="104" cy="110" r="5"/>
-          <circle class="gn3" cx="206" cy="30" r="5"/><circle class="gn3" cx="214" cy="104" r="5"/><circle class="gn3" cx="132" cy="116" r="5"/>
-        </svg>
-        <h3>The code graph</h3>
-        <p>himmel's own map, stored in <code>graphify-out/graph.json</code>. It groups the code into communities and marks its hub nodes, the files many others depend on.</p>
-        <ul>
-          <li>Ask it: <code>graphify query "…"</code> or <code>graphify explain "…"</code>.</li>
-          <li>A free structural pass reads the code itself. A daily semantic pass has a model add meaning.</li>
-          <li>A refreshed graph reaches <code>main</code> only through a pull request that merges on green.</li>
-        </ul>
-      </div>
-      <div class="card graph">
-        <svg viewBox="0 0 240 130" role="img" aria-label="Notes linked into a web">
-          <g class="gl"><line x1="40" y1="40" x2="110" y2="30"/><line x1="110" y1="30" x2="190" y2="48"/><line x1="40" y1="40" x2="70" y2="100"/><line x1="70" y1="100" x2="150" y2="96"/><line x1="150" y1="96" x2="190" y2="48"/><line x1="110" y1="30" x2="150" y2="96"/><line x1="150" y1="96" x2="214" y2="110"/></g>
-          <rect class="gn3" x="30" y="32" width="20" height="16" rx="4"/><rect class="gn3" x="100" y="22" width="20" height="16" rx="4"/><rect class="gn3" x="180" y="40" width="20" height="16" rx="4"/><rect class="gn3" x="60" y="92" width="20" height="16" rx="4"/><rect class="gn" x="140" y="88" width="20" height="16" rx="4"/><rect class="gn2" x="204" y="102" width="20" height="16" rx="4"/>
-        </svg>
-        <h3>The vault graph</h3>
-        <p>The same tool run over your companion vault, if you keep one: notes, clips and daily entries linked by topic. This graph stays on your machine and is not committed.</p>
-        <ul>
-          <li>Off by default. Armed with <code>graphmap-cadence.sh arm --luna-only</code>: structural pass daily at 00:05, semantic pass weekly, Sunday 13:00.</li>
-          <li>Search finds content; the graph explains how it hangs together.</li>
-        </ul>
-      </div>
       <div class="card graph">
         <svg viewBox="0 0 240 130" role="img" aria-label="Boxes connected left to right, a flow diagram">
           <g class="gl"><line x1="58" y1="40" x2="92" y2="40"/><line x1="148" y1="40" x2="182" y2="40"/><line x1="120" y1="52" x2="120" y2="78"/></g>
@@ -572,14 +503,6 @@
         </ul>
       </div>
     </div>
-
-    <!-- source: docs/internals/graph-cadence.md (schedule, threshold 15); scripts/luna/graphmap-cadence.sh (AST :15 hourly, himmel semantic daily 13:20) -->
-    <div class="card timeline" aria-labelledby="tl-h">
-      <h3 id="tl-h">One day of graph refresh, once <span class="mono">graphmap</span> is armed</h3>
-      <div class="tl-row"><b>Structural pass</b><div><div class="tl-bar" id="tl-ast" aria-label="24 hourly runs"></div><div class="tl-note">Every hour at :15. Free: no model, no subscription usage budget.</div></div></div>
-      <div class="tl-row"><b>Refresh and publish</b><div><div class="tl-bar" id="tl-pub" aria-label="4 runs a day"></div><div class="tl-note">Every 6 hours at :35, only when armed with --with-publish. Publishes only when the graph is 15 or more commits behind <code>main</code>; otherwise it records a skip.</div></div></div>
-      <div class="tl-row"><b>Semantic pass</b><div><div class="tl-bar" id="tl-sem" aria-label="daily"></div><div class="tl-note">Daily, 13:20 for himmel. Runs on the Claude API, billed to the station's API key, only on a station opted in with graphify.semantic_api_ok; elsewhere each fire logs a skip.</div></div></div>
-    </div>
   </section>
 
   <footer>
@@ -588,7 +511,6 @@
       <a href="../cadences.md">Cadences reference</a>
       <a href="../handover/running-a-chief.md">Running a chief</a>
       <a href="../handover/afk-mode.md">AFK (unattended) mode</a>
-      <a href="https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/graph-cadence.md">Graph refresh internals</a>
       <a href="../glossary.md">Glossary</a>
     </nav>
   </footer>
@@ -599,7 +521,7 @@
   'use strict';
   var defaults = { init: 'off', ticket: '1', handover: 'unset', nudge: false, crProfile: 'unset', crAgents: false,
     crossModel: false, floor: 'unset', overnight: false, initOvernight: 'off', automerge: false,
-    vault: false, vm: 'local', graphmap: false, backend: 'claude-cli',
+    vault: false, vm: 'local',
     mCodex: 'hard', mClaude: 'absent', mRabbit: 'best-effort', review: 'unset', rabbit: 'available', ciRelease: false };
   var s = {};
   var last = null;
@@ -698,7 +620,7 @@
       meta: 'source: cadence-registry.json',
       nodes: function () {
         var v = s.vault;
-        function vaultJob(k, l, sub, n, armed) { return { k: k, l: l, sub: sub, st: !v ? 'off' : (armed ? 'auto' : 'manual'), n: !v ? 'Offered only when you run a companion vault.' : n }; }
+        function vaultJob(k, l, sub, n) { return { k: k, l: l, sub: sub, st: !v ? 'off' : 'manual', n: !v ? 'Offered only when you run a companion vault.' : n }; }
         var stall = !v ? 'off' : (s.vm === 'none' ? 'gated' : 'manual');
         return [
           { k: 'doctor', c: 'doctor', l: 'doctor', sub: 'daily', st: 'manual', n: 'Daily health check. Reports only, fixes nothing. Always offered.' },
@@ -706,28 +628,10 @@
           { k: 'drift-fix', c: 'drift-fix', l: 'drift-fix', sub: 'nightly', st: 'manual', n: 'Bumps pinned dependencies and opens an ordinary pull request. Never merges. Offered on every install profile except starter.' },
           { k: 'security-audit', c: 'security-audit', l: 'security-audit', sub: 'weekly', st: 'manual', n: 'A read-only diff of the existing GitHub, Snyk, Arnica and CodeRabbit findings; a source you do not use is skipped. Offered on every install profile except starter.' },
           { k: 'rollup', c: 'rollup', l: 'rollup', sub: 'weekly', st: 'manual', n: 'The velocity, cost and health roll-up that the Fleet Trends tab and the Health page read. No Claude session. Offered on every install profile except starter.' },
-          vaultJob('pipeline', 'pipeline', 'daily + weekly', 'Daily fetch, harvest and synthesis over the vault; the one job the installer recommends.', false),
-          vaultJob('qmd', 'qmd', 'daily', 'Re-indexes your notes for search so the index never goes stale.', false),
-          vaultJob('graphmap', 'graphmap', 'hourly', s.graphmap ? 'Armed: the graph refresh runs on its own (see the Graph refresh loop).' : 'Not armed: the graphs refresh only when you run /graph-refresh.', s.graphmap),
+          vaultJob('pipeline', 'pipeline', 'daily + weekly', 'Daily fetch, harvest and synthesis over the vault; the one job the installer recommends.'),
+          vaultJob('qmd', 'qmd', 'daily', 'Re-indexes your notes for search so the index never goes stale.'),
           { k: 'vault-stall', c: 'vault-stall', l: 'vault-stall', sub: 'every 15 min', st: stall, n: !v ? 'Offered only when you run a companion vault.' : (s.vm === 'none' ? 'Wants proof on a test VM first. With vm.mode none, picking it counts as your acknowledgement that you have a rollback point.' : 'A test VM is available (vm.mode ' + s.vm + '), so you can arm it like any other job. No profile picks it for you.') },
           { k: 'pull-cadence', c: 'pull-cadence', l: 'pull-cadence', sub: 'daily', st: 'off', n: 'Offered only once GOOGLE_HEALTH_REFRESH_TOKEN is set.' }
-        ];
-      } },
-    { id: 'graph', tab: 'Graph refresh', title: 'Keeping the code graph fresh',
-      blurb: 'Part of the graphmap job. A dedicated worktree does the refresh, so the checkout you work in is never switched or dirtied.',
-      meta: 'source: graph-cadence internals',
-      nodes: function () {
-        var armed = s.graphmap && s.vault;
-        var a = armed ? 'auto' : 'off';
-        var why = !s.vault ? 'graphmap is offered only with a companion vault. ' : (!s.graphmap ? 'graphmap is not armed. ' : '');
-        return [
-          { k: 'ast', l: 'Structural pass', sub: 'hourly :15', st: a, n: why + 'Re-parses the code; costs nothing.' },
-          { k: 'fetch', l: 'Measure', sub: 'every 6 h :35', st: a, n: why + 'Counts the commits on main since the graph was built.' },
-          { k: 'threshold', l: '15 behind?', sub: 'else skip', st: armed ? 'gated' : 'off', n: 'Below 15 commits it records a skip and stops. The default of 15 is set in the script and the scheduled job passes no override; only a manual run can change it, with --threshold.' },
-          { k: 'publish', l: 'Publish PR', sub: 'chore branch', st: a, n: 'Opens or refreshes a pull request with the new graph. Never a direct push.' },
-          { k: 'merge', l: 'Merge on green', sub: 'merge-on-green', st: !armed ? 'off' : (s.automerge ? 'auto' : 'blocked'), n: s.automerge ? 'Merges once CI passes.' : 'merge-on-green refuses without ARMAUTOMERGE; the pull request waits for you.' },
-          { k: 'semantic', l: 'Semantic pass', sub: 'daily 13:20', st: a, n: why + 'The scheduled pass for himmel’s code graph runs on the Claude API, billed to the station’s API key, only on a station opted in with graphify.semantic_api_ok; elsewhere each fire logs a skip.' + ' GRAPH_CADENCE_SEMANTIC_BACKEND applies when the refresh runs with its semantic step.' },
-          { k: 'ledger', l: 'Ledger', sub: 'one line per run', st: armed ? 'auto' : 'off', n: 'Every run appends what it did (skipped, refreshed, published, merged or failed); the doctor surfaces failures.' }
         ];
       } }
   ];
@@ -744,16 +648,14 @@
     overnight: { t: 'HIMMEL_AFK', d: 'Switches sessions to the afk initiative profile, read from HIMMEL_INITIATIVE_AFK instead of HIMMEL_INITIATIVE.' },
     initOvernight: { t: 'HIMMEL_INITIATIVE_AFK', d: 'The afk step list. "all" adds implementing and merging to the daytime set. It has no effect unless HIMMEL_AFK is on.' },
     automerge: { t: 'ARMAUTOMERGE', d: 'Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.' },
-    vault: { t: 'companion vault', d: 'Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, graphmap, vault-stall) are offered only with one.' },
+    vault: { t: 'companion vault', d: 'Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, vault-stall) are offered only with one.' },
     vm: { t: 'vm.mode', d: 'Where steps that need proof on a test VM run: the local VM, a remote one over ssh, or none. With none, arming a VM-gated job needs your explicit pick as an acknowledgement.' },
-    graphmap: { t: 'graphmap', d: 'Arming this job runs the hourly structural refresh and the daily semantic refresh of himmel’s own graph (on the Claude API, only on a station opted in with graphify.semantic_api_ok; elsewhere it logs a skip). The 6-hourly publish is added only by arm --with-publish; the vault graph is opt-in.' },
     mCodex: { t: 'codex mode', d: 'The codex critic’s row in critics.json. As shipped it is hard and required: it must pass at the head, and absent on a machine it still counts, as unavailable, which holds the merge.' },
     mClaude: { t: 'claude mode', d: 'The Claude API critic’s row. As shipped it is advisory: its open findings are recorded and print a NOTE until its precision reaches the configured floor, then it gates as hard. It is absent while the Claude API lane is off, so it leaves the set. Change any mode for one machine in critics.local.json.' },
     mRabbit: { t: 'coderabbit mode', d: 'The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.' },
     review: { t: 'review', d: 'Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.' },
     rabbit: { t: 'CodeRabbit right now', d: 'Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.' },
-    ciRelease: { t: 'CI release', d: 'Opt-in per repository. The heavy CI jobs wait for the ci:go label, which the station adds once the review gate passes at the head. Off, CI runs on every push. It never lets anything merge.' },
-    backend: { t: 'GRAPH_CADENCE_SEMANTIC_BACKEND', d: 'Which model does the graph refresh’s semantic step: claude-cli (default, uses your subscription usage budget), claude-api (opt-in: needs the API lane on and an API account) or ollama (local GPU); cli and api are aliases. Any other value is refused before work starts.' }
+    ciRelease: { t: 'CI release', d: 'Opt-in per repository. The heavy CI jobs wait for the ci:go label, which the station adds once the review gate passes at the head. Off, CI runs on every push. It never lets anything merge.' }
   };
 
   var current = 'overnight';
@@ -889,15 +791,6 @@
   document.getElementById('reset').addEventListener('click', function () {
     s = JSON.parse(JSON.stringify(defaults)); last = null; sync(); render();
   });
-
-  // timeline bars
-  function bars(id, n, on, cls) {
-    var b = document.getElementById(id);
-    for (var i = 0; i < n; i++) { var t = el('span', { 'class': 'tick' + (on(i) ? ' on' + (cls ? ' ' + cls : '') : '') }); b.appendChild(t); }
-  }
-  bars('tl-ast', 24, function () { return true; });
-  bars('tl-pub', 24, function (i) { return i % 6 === 0; }, 'amber');
-  bars('tl-sem', 24, function (i) { return i === 13; }, 'green');
 
   // theme toggle: auto -> light -> dark
   var modes = ['auto', 'light', 'dark'];

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Clean PreToolUse pass MUST emit zero bytes on stdout + exit 0 (emitting `{}`
 # fails closed as a deny in Antigravity's Go hook runner).
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -u
 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
@@ -738,6 +739,15 @@ case "$HOOK_EVENT" in
                 cwd: ($in.cwd // ""),
                 transcript_path: ($in.transcriptPath // "")
             }')" || exit 0
+        STOP_TR="$(printf '%s' "$STOP_PAYLOAD" | jq -r '.transcript_path | strings')" || STOP_TR=""
+        if [ -f "$STOP_TR" ] && [ -r "$STOP_TR" ]; then
+            # shellcheck disable=SC2016
+            STOP_REPLY="$(tail -c 1048576 "$STOP_TR" | jq -Rn '
+                reduce (inputs | fromjson? | objects) as $r (""; if $r.type == "USER_INPUT" then ""
+                    elif $r.type == "PLANNER_RESPONSE" and ($r.content | type) == "string" and $r.content != "" then $r.content else . end)')" || STOP_REPLY='""'
+            ASK_PAYLOAD="$(printf '%s' "$STOP_PAYLOAD" | jq -c --argjson m "$STOP_REPLY" '.last_assistant_message = $m')" \
+                && run_chain_with_payload lifecycle "$ASK_PAYLOAD" stop-chief-ask-mirror.sh
+        fi
         run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
         exit 0
         ;;
@@ -1246,9 +1256,16 @@ case "$RAW_TOOL" in
         ;;
     search_web|send_message|ask_question)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
-        run_chain_with_payload gate "$PAYLOAD" \
-            block-agy-salus-egress.sh \
-            peer-taint-gate.sh
+        if [ "$RAW_TOOL" != search_web ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                peer-taint-gate.sh
+        else
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                block-token-shaped-web-query.sh \
+                peer-taint-gate.sh
+        fi
         exit 0
         ;;
     exit_plan_mode|update_steps)

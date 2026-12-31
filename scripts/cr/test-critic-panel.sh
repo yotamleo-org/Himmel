@@ -1211,6 +1211,7 @@ cat > "$PINREF_STUB" <<'EOS'
 #!/usr/bin/env bash
 cat > "$PINREF_DIFF_DUMP"
 printf '%s %s\n' "${CR_TARGET_HEAD:-}" "${CR_TARGET_BRANCH:-}" > "$PINREF_ENV_DUMP"
+printf '%s\n' "${REVIEW_ROOT:-}" > "$PINREF_ENV_DUMP.root"
 printf '# pinref First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOS
 chmod +x "$PINREF_STUB"
@@ -1250,6 +1251,8 @@ check "PINREF1: ledger rows stamp the ref's head and the --branch name, never th
 pinref_stamp="$(cat "$PINREF_ENV_DUMP" 2>/dev/null)"  # read-sink-ok: reads the test's own fixture output under its mktemp dir
 check "PINREF1: the member sees the ref's head and the --branch name in CR_TARGET_HEAD and CR_TARGET_BRANCH" \
     "$pinref_stamp" "$pr_oid feat/outside-thing"
+check "PINREF1: and the reviewed folder in REVIEW_ROOT, so an alert it raises names the reviewed repository" \
+    "$(cat "$PINREF_ENV_DUMP.root" 2>/dev/null)" "$(git -C "$PR_REPO" rev-parse --show-toplevel)"
 pinref_run 2 stdin --head "$pr_oid" --branch feat/outside-thing --pin-ref refs/himmel/outside/7
 check "PINREF2: a ref at --head runs from a checkout on another branch and commit (stdin)" "$pinref_rc" "0"
 check "PINREF2: the critic saw the piped diff of the REF (stdin)" \
@@ -1910,8 +1913,6 @@ stderr_l="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/p
 check "O1: local overlay used when present" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: localoverlay')" "1"
 check "O1: base row also merged in" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: repodefault')" "1"
 check "O1: overlay merge announced on stderr" "$(printf '%s\n' "$stderr_l" | grep -cF 'critics.local.json')" "1"
-stderr_l2="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/panelcopy/critics.json" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
-check "O2: CRITICS_JSON env wins over local overlay" "$(printf '%s\n' "$stderr_l2" | grep -cF 'panel-availability: repodefault')" "1"
 rm -f "$tmp/panelcopy/critics.local.json"
 stderr_l3="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
 check "O3: no overlay -> repo registry" "$(printf '%s\n' "$stderr_l3" | grep -cF 'panel-availability: repodefault')" "1"

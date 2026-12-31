@@ -32,6 +32,7 @@ describe.if(posix)("the harness against the real poller", () => {
     const ids = rows.map((r) => r.id);
     expect(ids).toEqual("1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10".split(" "));
     expect(rows.filter((r) => r.status === "fail")).toEqual([]);
+    expect(rows.filter((r) => ["2.8", "2.9"].includes(r.id)).map((r) => r.status)).toEqual(["pass", "pass"]);
     expect(rows.find((r) => r.id === "1.6")!.ms.thread).not.toBeNull();
   });
 });
@@ -68,7 +69,7 @@ describe.if(posix)("sudo", () => {
 });
 
 function worldThatSent(rc: number, id: string): World {
-  const sends = ["/halt", `[telegram from=${OPERATOR} chat=${DIRECT}] reply e2e-1.15`, "e2e-1.16a", "e2e-1.16b"].map((text) => ({ ts: 2, verb: "send", id, text, rc }));
+  const sends = [`[telegram from=${OPERATOR} chat=${DIRECT}] reply e2e-1.15`, "e2e-1.16a", "e2e-1.16b"].map((text) => ({ ts: 2, verb: "send", id, text, rc }));
   const seen = { pushed: 0, picked: 0, messageId: 1, chat: DIRECT, marked: 1, sends, lines: ["held"], listCalls: 0 };
   return {
     thread: "live", setup() {}, say: async () => seen, answer: async () => {}, t3Calls: () => [], tg: { calls: [], picked: new Map() },
@@ -76,7 +77,24 @@ function worldThatSent(rc: number, id: string): World {
   } as unknown as World;
 }
 
-describe.each(["1.12", "1.15", "1.16"])("row %s", (id) => {
+describe("row 1.12", () => {
+  const removed = "⚠️ /halt was removed — nothing was sent. Write to the chief: /chief <words>.";
+  const verdict = async (lines: string[], sends: unknown[] = []) => {
+    const o = await ROWS.find((r) => r.id === "1.12")!.run({
+      thread: "live", setup() {}, say: async () => ({ sends, lines }),
+    } as unknown as World);
+    return o.baseline ?? o.target ?? "pass";
+  };
+  test("passes only on the removal notice with nothing sent to T3", async () => expect(await verdict([removed])).toBe("pass"));
+  test("is red on loose wording", async () => {
+    expect(await verdict(["/halt is no longer available"])).not.toBe("pass");
+    expect(await verdict(["command was removed"])).not.toBe("pass");
+  });
+  test("is red when /halt is sent to the thread", async () => expect(await verdict([removed], [{ ts: 2, verb: "send", id: "live", text: "/halt", rc: 0 }])).not.toBe("pass"));
+  test("is red when met with silence", async () => expect(await verdict([])).not.toBe("pass"));
+});
+
+describe.each(["1.15", "1.16"])("row %s", (id) => {
   const verdict = async (rc: number, thread: string) => {
     const o = await ROWS.find((r) => r.id === id)!.run(worldThatSent(rc, thread));
     return o.baseline ?? o.target ?? "pass";
@@ -217,7 +235,7 @@ test("row 2.1 is red when the reply by hand is some other message", async () => 
   expect(await verdictOf("2.1", world("no chief is armed"))).not.toBe("pass");
 });
 
-test.each([["1.12", "/halt"], ["2.8", "MERGE-BLOCKED: e2e-2.8 rule"], ["2.9", "e2e-2.9 failure"]])("row %s is red for a send that is some other text", async (id, text) => {
+test.each([["2.8", "MERGE-BLOCKED: e2e-2.8 rule"], ["2.9", "e2e-2.9 failure"]])("row %s is red for a send that is some other text", async (id, text) => {
   const world = (sent: string) => {
     const calls: unknown[] = [];
     const call = { ts: 1, verb: "send", id: "live", text: sent, rc: 0 };

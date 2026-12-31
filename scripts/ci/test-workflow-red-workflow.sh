@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# scripts/ci/test-workflow-red-workflow.sh -- shape guard for
-# .github/workflows/workflow-red.yml: the reporter that runs
-# scripts/ci/workflow-red-issue.sh after each completed run of a tracked
-# workflow. Text assertions over the workflow with comments stripped; no network.
-#
-# It pins what makes the reporter safe and complete: the trigger names exactly
-# the workflows in workflow-red-list.txt (each a real workflow `name:`, CI not
-# among them), completed runs only, pull_request runs gated out, issues: write
-# without any write to code, the default-branch checkout, serialised without
-# cancelling, and the script run with the run id.
-#
-#
-# Usage: bash scripts/ci/test-workflow-red-workflow.sh
-# Env:   WORKFLOW_RED_YML  workflow under test (default: the tracked file).
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-workflow-red-workflow.sh: shape guard for workflow-red.yml.
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'HELP'
+Usage: bash scripts/ci/test-workflow-red-workflow.sh
+Env:   WORKFLOW_RED_YML  workflow under test (default: .github/workflows/workflow-red.yml).
+Exit:  0 for help or all cases passed, 1 if at least one failed.
+HELP
+    exit 0 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WF="${WORKFLOW_RED_YML:-$ROOT/.github/workflows/workflow-red.yml}"

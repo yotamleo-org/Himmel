@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # test-observability-grafana-manifest.sh — the opt-in
 # `observability-grafana` himmelctl item (Prometheus + Grafana user units).
-# Runs the REAL manifest, manifest-lint, probe, install-engine and
-# status-report against fixture config/repo trees; no real service is touched.
-#
-# Cases: a lint + closed shape, b probe (not opted in / not linux / opted in
-# present|degraded|absent via a stub install-grafana.sh), c status-report n/a,
-# d install-engine plan (unrunnable until opted in, then bash install-grafana.sh).
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)

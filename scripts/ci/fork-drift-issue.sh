@@ -101,9 +101,9 @@ parse_report() {
         name="${rest%%: *}"
         tgt="${BASH_REMATCH[1]}"
         cur="behind=${BASH_REMATCH[2]} ahead=${BASH_REMATCH[3]}"
-        if printf '%s\n' "$held" | grep -qxF "${name%@*}"; then
+        if grep -qxF "${name%@*}" < <(printf '%s\n' "$held"); then
           action="none: another branch of ${name%@*} is HELD, so no sync and no use-upstream until the hold lifts"
-        elif [ "${BASH_REMATCH[3]}" = 0 ] && ! printf '%s\n' "$carried" | grep -qxF "${name%@*}"; then
+        elif [ "${BASH_REMATCH[3]}" = 0 ] && ! grep -qxF "${name%@*}" < <(printf '%s\n' "$carried"); then
           action="use-upstream ${tgt%@*} (no carried commits: point pins and installs at upstream, no sync)"
         else
           action="auto-sync: bash scripts/upstreams/resync-fork.sh --sync ${name%@*}"

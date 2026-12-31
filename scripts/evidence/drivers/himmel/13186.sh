@@ -5,6 +5,7 @@
 # not-shown: a real busy CI runner, replaced here by a sleep added to a scratch copy of each script, and the cases of the four suites that are not timing cases, which the suites themselves cover (https://www.gnu.org/software/bash/manual/bash.html)
 # billed-exempt: hermetic evidence driver; the API-lane cases call a stub claude with a dummy key, so no billed call is made
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "EVIDENCE-SETUP $1"; exit 2; }

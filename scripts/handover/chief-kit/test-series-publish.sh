@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-series-next.sh
 # scripts/handover/chief-kit/test-series-publish.sh - suite for series-publish.sh, the publish verb of a stacked series
-# (design section 5.2 Publish, failure rows F6 and F10, invariants I3 I5):
-#   1. refusals  -> not the writer, unknown item, planned / authoring item, dirty tree, HEAD past wip: rc 2, nothing moves
-#   2. F6 clean  -> item k+1 publishes cut_from..wip onto origin/main after k's fix landed on another file: branch pushed,
-#                   its commits are exactly k+1's own, the first commit keeps its trailer
-#   3. record    -> ledger holds publish_branch + published_head + state published, the worktree is unlocked on the branch
-#   4. F6 conflict -> k's fix rewrote a line k+1 also edits: PUBLISH-CONFLICT <file>, rc 2, nothing pushed, ledger byte-equal,
-#                   worktree clean on the item branch at wip and still locked
-#   5. F10       -> k abandoned, k+1 committed: the pushed branch carries k+1's own commits and none of k's
-#   5b. push     -> a refused push (pre-receive hook) exits 1 and moves nothing; the retry publishes
-#   5c. ledger   -> a failed ledger write exits 1 after the push and prints the exact two recovery lines; a second publish
-#                   from the publish branch prints them again; running them records the item and unlocks the worktree
-#   5d. origin   -> an origin branch that already exists is never overwritten; a forced push is told from a plain one by what
-#                   a pre-receive hook saw, never by the rc
-#   6. no PR     -> the gh shim (on PATH, with a positive control) saw no `pr create`; a published item cannot publish twice
-#   7. previous  -> the item before waits: unpublished, no PR, gh empty or failing, PR open or closed refuse rc 2 naming it; merged
-#                   or abandoned publishes (GH_CMD shim, as series-next.sh)
-#   8. cherry-pick that fails with no conflicted file -> exit 1 with git's message, never PUBLISH-CONFLICT, item branch restored
-#   9. cut_from not an ancestor of wip -> refused    10. no commits in cut..wip -> refused    11. a local publish branch -> refused
-#   12. a failed fetch exits 1 (main moved from a second clone); 12b. origin unreachable    13. runs from a foreign cwd
-#   14. the default branch is read from the remote (ls-remote --symref), not the cached origin/HEAD
-#   15. a worktree outside <repo>/.claude/worktrees refuses; a failed unlock shows git's message; a read-only ledger dir
-#       gives a refusal, not a traceback (skipped for root, whose 5c rows use a held ledger lock instead)
-# SERIES_PUBLISH overrides the script under test (the RED control). Hermetic: temp dir, local bare origin, gh shim.
+# (design section 5.2 Publish, failure rows F6 and F10, invariants I3 I5)
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

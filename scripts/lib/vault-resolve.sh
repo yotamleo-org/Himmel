@@ -8,7 +8,7 @@
 #     no write). Always returns 0; emptiness is the skip signal.
 #
 # Resolution order (first match wins):
-#   1. config.vault_path (existing absolute key)
+#   1. config.vault_path, only a vault the user declared; else empty (skip)
 #   2. config.vault NAME (validated) -> registry[name] -> else ~/Documents/<name>
 #      (the convention path is used only if it exists with an .obsidian/ marker,
 #       or in dry-run); an invalid name or no real vault => empty (skip).
@@ -47,6 +47,92 @@ _vault_name_valid() {
   return 0
 }
 
+_vault_norm() {
+  local p="$1"
+  # shellcheck disable=SC2088  # the "~/" is a literal case-pattern, not an expansion
+  case "$p" in "~/"*) p="${HOME:-}/${p#\~/}" ;; esac
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  printf '%s' "$p"
+}
+
+_vault_abs() {
+  case "$1" in /* | [A-Za-z]:[/\\]*) return 0 ;; esac
+  return 1
+}
+
+_vault_same() {
+  local declared
+  declared="$(_vault_norm "$2")"
+  _vault_abs "$declared" || return 1
+  [ "$1" = "$declared" ] || { [ -d "$1" ] && [ "$1" -ef "$declared" ]; }
+}
+
+_vault_real_outside() {
+  local c repo="$2"
+  c="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+  [ "$c" -ef "$repo" ] && return 1
+  while [ "${c%/*}" != "$c" ]; do
+    c="${c%/*}"
+    [ -n "$c" ] || return 0
+    [ "$c" -ef "$HOME/Documents" ] && return 0
+    [ "$c" -ef "$HOME" ] && return 0
+    [ "$c" -ef "$repo" ] && return 1
+    [ -e "$c/.git" ] && return 1
+  done
+  return 0
+}
+
+_vault_in_documents() {
+  local p="$1" repo="${2%/.claude/*}"
+  [ -n "${HOME:-}" ] && [ -d "$p/.obsidian" ] || return 1
+  while [ "${p%/*}" != "$p" ]; do
+    [ "$p" -ef "$repo" ] && return 1
+    p="${p%/*}"
+    if [ "$p" -ef "$HOME/Documents" ]; then
+      _vault_real_outside "$1" "$repo"
+      return
+    fi
+    [ -e "$p/.git" ] && return 1
+  done
+  return 1
+}
+
+_vault_declared() {
+  local n="$1" registry="$2" config="$3" v
+  if [ -n "${LUNA_VAULT_PATH:-}" ] && _vault_same "$n" "$LUNA_VAULT_PATH"; then
+    return 0
+  fi
+  if [ -r "$registry" ]; then
+    while IFS= read -r v; do
+      if [ -n "$v" ] && _vault_same "$n" "$v"; then return 0; fi
+    done < <(_vault_debom "$registry" | jq -r '(.vaults // {}) | to_entries[] | .value | strings' 2>/dev/null)
+  fi
+  _vault_in_documents "$n" "$config"
+}
+
+_vault_path_ok() {
+  local p="$1" registry="$2" config="$3" n shown
+  n="$(_vault_norm "$p")"
+  shown="${p//[[:cntrl:]]/?}"
+  if [ "$shown" != "$p" ]; then
+    echo "vault-resolve: vault_path '$shown' is refused, no note is written: it contains a control character" >&2
+    return 1
+  fi
+  case "/${p//\\//}/" in
+    */../*)
+      echo "vault-resolve: vault_path '$shown' is refused, no note is written: it contains '..'; name the vault by its full path" >&2
+      return 1
+      ;;
+  esac
+  if ! _vault_abs "$n"; then
+    echo "vault-resolve: vault_path '$shown' is refused, no note is written: it is not an absolute path" >&2
+    return 1
+  fi
+  _vault_declared "$n" "$registry" "$config" && return 0
+  echo "vault-resolve: vault_path '$shown' is refused, no note is written: you have not declared this vault; an entry in ~/.claude/luna-vaults.json allows it (/end-session-wiki-setup adds it)" >&2
+  return 1
+}
+
 resolve_vault_root() {
   local config="$1" registry="$2" dry_run="${3:-false}"
   local cfg_vault_path has_vault cfg_vault reg conv def
@@ -58,6 +144,7 @@ resolve_vault_root() {
 
   cfg_vault_path="$(_vault_jq "$config" 'if has("vault_path") then .vault_path else "" end | tostring')"
   if [ -n "$cfg_vault_path" ]; then
+    _vault_path_ok "$cfg_vault_path" "$registry" "$config" || { printf ''; return 0; }
     printf '%s\n' "$cfg_vault_path"
     return 0
   fi

@@ -19,20 +19,17 @@
 # CHIEF_FILL_PERCENT, CHIEF_TEMPLATE_DIR, CHIEF_WORK_DIR (default:
 # $XDG_RUNTIME_DIR/himmel-chief when set and owned by this uid, else
 # ${TMPDIR:-/tmp}/himmel-chief-<uid>; an override is validated the same as
-# the default — see below), CHIEF_HEADED_ARM, ACTION_ZERO_SCRIPT (the
+# the default — see below), ACTION_ZERO_SCRIPT (the
 # action-zero.sh that `next` pre-computes into the successor doc),
-# ACTION_ZERO_SECS (its bound, default 300),
-# CHIEF_ARM_FOREGROUND (test seam: run the arm in the foreground instead of
-# detaching it).
+# ACTION_ZERO_SECS (its bound, default 300).
 # Each CHIEF_* env seam above, and CHIEF_CONTEXT and CHIEF_BUS_*, still reads
 # its old name, CONSOLE_*.
 # Flag seams: --name (both commands; on next it selects which chief
-# succession to continue) --arm --dry-run --model --bucket --prefix --project
-# --deadline-min --doc
+# succession to continue) --dry-run --model --bucket --prefix --project
+# --doc
 # --project (both commands; plugin /chief from any repo -- points at a repo
 # that is NOT this himmel checkout, e.g. run from ~/Websites: bucket/prefix
-# derive from it instead of himmel's own repo basename/JIRA_PROJECT_KEY, and
-# an --arm session opens there, not in himmel)
+# derive from it instead of himmel's own repo basename/JIRA_PROJECT_KEY)
 # --date (next only; overrides the day used for the SUCCESSOR's own name --
 # letting a 23:5x chief pre-mint tomorrow's A without
 # waiting for midnight; passing --date always starts that day's succession at A,
@@ -59,16 +56,19 @@
 # worker has no SILENT-ACTED bullet after its SILENT-ACT bullet in the outgoing doc; 18 `--project` refused: the project folder would not load the
 # himmel guard hooks (UNGUARDED_LAUNCH_OK=1 in the launching shell starts it with one WARN).
 #
-# Platform guard: POSIX bash 3.2+; --arm launches through
-# konsole via headed-arm.sh (Linux/KDE), or the konsole-macos.sh shim on macOS.
+# Platform guard: POSIX bash 3.2+. chief.sh starts no session itself: the
+# chief starts in T3, or by hand with the printed launch line.
 set -Eeuo pipefail
-CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
+CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""; NEXT_STUB_MANIFEST=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
 trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
 _chief_exit() {
     local rc=$? f
     set +e
     [ "$rc" -eq 0 ] || [ -z "${CHIEF_LAST_ERR:-}" ] || printf 'chief.sh: failed at %s\n' "$CHIEF_LAST_ERR" >&2
-    for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}"; do [ -z "$f" ] || rm -f "$f"; done
+    if [ -n "${RECOVER_LOCK_DOC:-}" ] && [ -n "${RECOVER_LOCK_TOKEN:-}" ] && [ -n "${repo:-}" ]; then
+        HANDOVER_DIR="${root:-}" bash "$repo/scripts/handover/queue-lock.sh" release "$RECOVER_LOCK_DOC" "$RECOVER_LOCK_TOKEN" >/dev/null 2>&1 || true
+    fi
+    for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}" "${NEXT_STUB_MANIFEST:-}" "${RECOVER_MARKER:-}"; do [ -z "$f" ] || rm -f "$f"; done
 }
 trap _chief_exit EXIT
 
@@ -104,17 +104,30 @@ ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 usage() {
     cat <<'USAGE'
-usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
-                       [--bucket <b>] [--prefix <P>] [--project <dir>]
-                       [--deadline-min <n>] [--context <1m|standard>]
-       chief.sh next [--doc <path>] [--date <YYYY-MM-DD>] [--name <slug>]
-                       [--arm] [--dry-run] [--model <m>] [--bucket <b>]
-                       [--prefix <P>] [--project <dir>] [--deadline-min <n>]
-                       [--context <1m|standard>] [--no-relay-on-live]
-                       [--reason <text>]
+usage: chief.sh new     [--name <slug>] [--dry-run] [--model <m>]
+                          [--bucket <b>] [--prefix <P>] [--project <dir>]
+                          [--context <1m|standard>]
+       chief.sh start   [--doc] <path> [--dry-run] [--model <m>]
+                          [--project <dir>] [--context <1m|standard>]
+       chief.sh recover [[--doc] <path>] [--date <YYYY-MM-DD>] [--name <slug>]
+                          [--dry-run] [--model <m>] [--bucket <b>]
+                          [--prefix <P>] [--project <dir>]
+                          [--context <1m|standard>]
+       chief.sh next    [--doc <path>] [--date <YYYY-MM-DD>] [--name <slug>]
+                          [--dry-run] [--model <m>] [--bucket <b>]
+                          [--prefix <P>] [--project <dir>]
+                          [--context <1m|standard>] [--no-relay-on-live]
+                          [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
        chief.sh overflow --doc <chief-doc>
        chief.sh -h|--help
+
+start attaches to an existing handover page, acquires its queue lock (refusing
+a second chief on the same page), keeps the recorded project and handover
+folder, and prints the launch line.
+recover carries open work (Live state and Current direction) and running
+workers from an existing handover page into a fresh page in the same handover
+folder, acquires its queue lock, and prints the launch line.
 
 overflow (read-only) lists the queue: segments that next shortened or moved out of the
 doc, and that queue-prune.sh dropped, from the history files beside the doc.
@@ -140,9 +153,6 @@ then wakes the outgoing console ONCE, when the successor holds its queue lock, w
 relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
 relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
 --relay-on-live is the default and stays accepted.
-next --arm fires the successor's start signal itself: a detached watcher touches it
-once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (default
-300) seconds after next, whichever comes first. A hand touch only fires it sooner.
 next appends the outgoing shift's load row to the bucket's load record
 (chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
@@ -281,124 +291,6 @@ console_bus_opted_in() {
         *'"himmel-bus"'*) return 0 ;;
     esac
     return 1
-}
-
-bus_warn() {
-    echo "chief.sh: WARN $2" >&2
-    printf '%s WARN: %s\n' "$(date +%F_%T)" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$1"
-}
-
-bus_bounded() {
-    local cli="$1" secs="${BUS_EXEC_SECS:-15}" tmp pid ticks=0 rc=0
-    shift
-    case "$secs" in ''|*[!0-9]*) secs=15 ;; esac
-    secs=$((10#$secs))
-    bus_captured=1
-    tmp="$(mktemp "${TMPDIR:-/tmp}/chief-bus.XXXXXX")" || { tmp=/dev/null; bus_captured=0; }  # swallow-ok: the output only feeds the refusal text
-    "$cli" "$@" >"$tmp" 2>&1 &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        if [ "$ticks" -ge $((secs * 10)) ]; then
-            kill "$pid" 2>/dev/null || true
-            ticks=0
-            while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 10 ]; do
-                sleep 0.1
-                ticks=$((ticks + 1))
-            done
-            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-            rc=124
-            break
-        fi
-        sleep 0.1
-        ticks=$((ticks + 1))
-    done
-    if [ "$rc" -eq 124 ]; then
-        wait "$pid" 2>/dev/null || true
-        bus_out="timed out after ${secs}s: $(cat "$tmp" 2>/dev/null || true)"  # swallow-ok: refusal detail only
-    else
-        wait "$pid" 2>/dev/null || rc=$?
-        bus_out="$(cat "$tmp" 2>/dev/null || true)"  # swallow-ok: refusal detail only
-    fi
-    [ "$tmp" = /dev/null ] || rm -f "$tmp"
-    return "$rc"
-}
-
-bus_note() {
-    printf '%s bus: %s\n' "$(date +%F_%T)" "$2" >> "$1"
-}
-
-do_arm() {
-    local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
-    mkdir -p "$(dirname "$log")"
-    arm="${CHIEF_HEADED_ARM:-$HERE/../headed-arm.sh}"
-    local -a leg_env_names=()
-    local leg_env_name
-    for leg_env_name in $(chief_context_worker_env_unset_names); do
-        leg_env_names+=("$leg_env_name")
-    done
-    unset "${leg_env_names[@]}"
-    local bus_var bus_cli bus_args
-    for bus_var in $(compgen -v HIMMEL_BUS_); do unset "$bus_var"; done
-    unset HEADED_ARM_BUS HEADED_ARM_BUS_CLI HIMMEL_CHIEF_PREDECESSOR
-    unset HEADED_ARM_REPO
-    [ -z "$CHIEF_BUS_PREDECESSOR" ] || export HIMMEL_CHIEF_PREDECESSOR="$CHIEF_BUS_PREDECESSOR"
-    bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-    local bus_opt=0 bus_stamp=""
-    console_bus_opted_in || bus_opt=$?
-    if [ "$bus_opt" -eq 2 ]; then
-        bus_warn "$log" "bus profile probe failed for $session - launching unbound: $bus_probe_out"
-    elif [ "$bus_opt" -eq 0 ]; then
-        bus_args=(register "$session" --role console)
-        [ -n "$CHIEF_BUS_PREDECESSOR" ] && bus_args+=(--predecessor "$CHIEF_BUS_PREDECESSOR")
-        if bus_bounded "$bus_cli" "${bus_args[@]}"; then
-            export HIMMEL_BUS_NAME="$session" HEADED_ARM_BUS=1 HEADED_ARM_BUS_CLI="$bus_cli"
-            if [ -n "$CHIEF_BUS_PREDECESSOR" ]; then
-                if bus_out="$("$bus_cli" succeed "$session" 2>&1)"; then
-                    bus_stamp=", stamped successor of $CHIEF_BUS_PREDECESSOR"
-                else
-                    bus_warn "$log" "bus succeed failed for $session - workers adopt only once $CHIEF_BUS_PREDECESSOR is gone: $bus_out"
-                fi
-            fi
-            bus_note "$log" "registered $session as chief$bus_stamp"
-        elif [ "${HIMMEL_LAUNCH_UNBOUND_OK:-}" = 1 ] && [ "$bus_captured" = 1 ] && [[ "$bus_out" != *"name already registered"* ]]; then
-            bus_warn "$log" "bus register failed for $session - launching unbound (HIMMEL_LAUNCH_UNBOUND_OK=1): $bus_out"
-        else
-            if [ "$bus_captured" != 1 ]; then
-                bus_out="output lost (mktemp failed) - fix the temp dir and relaunch"
-            elif [[ "$bus_out" != *"name already registered"* ]]; then
-                bus_out="${bus_out:-no output} - the bus is broken: fix it, or set HIMMEL_LAUNCH_UNBOUND_OK=1 in the launching shell to launch unbound"
-            fi
-            bus_warn "$log" "bus register failed for $session - refusing to launch: $bus_out"
-            return 2
-        fi
-    fi
-    unset HIMMEL_LAUNCH_UNBOUND_OK
-    if [ "$CONTEXT_GIVEN" -eq 1 ]; then
-        export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
-    fi
-    [ -z "$handoff" ] || fire_signal_when_ready "$handoff" "$fill_signal" "$SIGNAL_GRACE_SEC"
-    if [ "${CHIEF_ARM_FOREGROUND:-0}" = "1" ]; then
-        bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model"
-    elif command -v setsid >/dev/null 2>&1; then
-        setsid nohup bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model" >/dev/null 2>&1 &  # t13b-ok: one detached arm, bounded by its deadline epoch
-    else
-        nohup bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model" >/dev/null 2>&1 &  # t13b-ok: one detached arm, bounded by its deadline epoch
-    fi
-    echo "armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-    echo "arm-log: $log"
-}
-
-fire_signal_when_ready() {
-    # shellcheck disable=SC2016
-    local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
-while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" "$h" 2>/dev/null; [ "$?" -ne 1 ]; }; do sleep 2; done
-[ -e "$s" ] || : > "$s"'
-    if command -v setsid >/dev/null 2>&1; then
-        setsid nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
-    else
-        nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
-    fi
-    echo "signal-fire: $2 once the HANDOFF is filled, at the latest in ${3}s"
 }
 
 wrap_subtree_gate() {
@@ -616,7 +508,7 @@ wrapped_open_prs_section() {
             [ "$(worker_tail_status "$ldoc")" = WRAPPED ] || continue
             # shellcheck disable=SC2013 # the words are bare digits
             for n in $(grep -oE '(READY|PR|#)[ #]*[0-9]+' "$ldoc" | grep -oE '[0-9]+$' | sort -u); do
-                printf '%s\n' "$open" | grep -qx "$n" || continue
+                grep -qx "$n" < <(printf '%s\n' "$open") || continue
                 mtime="$(date -r "$ldoc" '+%Y-%m-%d %H:%M' 2>/dev/null)" || mtime="unknown"
                 printf -- '- PR #%s (%s), orphan since %s: %s\n' "$n" "$label" "$mtime" "$ldoc"
                 found=1
@@ -652,23 +544,23 @@ case "$CMD" in
     -h|--help) usage; exit 0 ;;
     wrap) shift; cmd_wrap "$@"; exit 0 ;;
     overflow) shift; cmd_overflow "$@"; exit 0 ;;
-    new|next) shift ;;
+    new|next|start|recover) shift ;;
     "") usage >&2; exit 1 ;;
     *) err "unknown command: $CMD"; usage >&2; exit 1 ;;
 esac
 
 NAME="chief"
 NAME_GIVEN=0
-ARM=0
 RELAY_ON_LIVE=1
 DRY_RUN=0
 MODEL=""
 CONTEXT=""
 CONTEXT_GIVEN=0
 BUCKET=""
+BUCKET_GIVEN=0
 PREFIX=""
 PROJECT_ARG=""
-DEADLINE_MIN=480
+PROJECT_GIVEN=0
 DOC_ARG=""
 DATE_ARG=""
 REASON=""
@@ -682,24 +574,23 @@ while [ "$#" -gt 0 ]; do
         --name=*)
             NAME="${1#--name=}"; NAME_GIVEN=1; shift ;;
         --doc)
-            [ "$CMD" = next ] || { err "--doc is only valid for 'next'"; usage >&2; exit 1; }
+            case "$CMD" in next|start|recover) ;; *) err "--doc is only valid for 'next', 'start', or 'recover'"; usage >&2; exit 1 ;; esac
             [ "$#" -ge 2 ] || { usage >&2; exit 1; }
             DOC_ARG="$2"; shift 2 ;;
         --doc=*)
-            [ "$CMD" = next ] || { err "--doc is only valid for 'next'"; usage >&2; exit 1; }
+            case "$CMD" in next|start|recover) ;; *) err "--doc is only valid for 'next', 'start', or 'recover'"; usage >&2; exit 1 ;; esac
             DOC_ARG="${1#--doc=}"; shift ;;
         --date)
-            [ "$CMD" = next ] || { err "--date is only valid for 'next'"; usage >&2; exit 1; }
+            case "$CMD" in next|recover) ;; *) err "--date is only valid for 'next' or 'recover'"; usage >&2; exit 1 ;; esac
             [ "$#" -ge 2 ] || { usage >&2; exit 1; }
             DATE_ARG="$2"; DATE_GIVEN=1; shift 2 ;;
         --date=*)
-            [ "$CMD" = next ] || { err "--date is only valid for 'next'"; usage >&2; exit 1; }
+            case "$CMD" in next|recover) ;; *) err "--date is only valid for 'next' or 'recover'"; usage >&2; exit 1 ;; esac
             DATE_ARG="${1#--date=}"; DATE_GIVEN=1; shift ;;
         --reason)
             [ "$CMD" = next ] || { err "--reason is only valid for 'next'"; usage >&2; exit 1; }
             [ "$#" -ge 2 ] || { usage >&2; exit 1; }
             REASON="$2"; shift 2 ;;
-        --arm) ARM=1; shift ;;
         --relay-on-live)
             [ "$CMD" = next ] || { err "--relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
             RELAY_ON_LIVE=1; shift ;;
@@ -718,16 +609,21 @@ while [ "$#" -gt 0 ]; do
             CONTEXT="${1#--context=}"
             chief_context_valid "$CONTEXT" || { err "--context must be 1m or standard"; exit 2; }
             CONTEXT_GIVEN=1; shift ;;
-        --bucket) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; BUCKET="$2"; shift 2 ;;
-        --bucket=*) BUCKET="${1#--bucket=}"; shift ;;
+        --bucket) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; BUCKET="$2"; BUCKET_GIVEN=1; shift 2 ;;
+        --bucket=*) BUCKET="${1#--bucket=}"; BUCKET_GIVEN=1; shift ;;
         --prefix) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PREFIX="$2"; shift 2 ;;
         --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
-        --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; shift 2 ;;
-        --project=*) PROJECT_ARG="${1#--project=}"; shift ;;
-        --deadline-min) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; DEADLINE_MIN="$2"; shift 2 ;;
-        --deadline-min=*) DEADLINE_MIN="${1#--deadline-min=}"; shift ;;
+        --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; PROJECT_GIVEN=1; shift 2 ;;
+        --project=*) PROJECT_ARG="${1#--project=}"; PROJECT_GIVEN=1; shift ;;
         -h|--help) usage; exit 0 ;;
-        *) err "unknown arg: $1"; usage >&2; exit 1 ;;
+        -*) err "unknown arg: $1"; usage >&2; exit 1 ;;
+        *)
+            if [ "$CMD" = start ] || [ "$CMD" = recover ]; then
+                [ -z "$DOC_ARG" ] || { err "unexpected extra arg: $1"; usage >&2; exit 1; }
+                DOC_ARG="$1"; shift
+            else
+                err "unknown arg: $1"; usage >&2; exit 1
+            fi ;;
     esac
 done
 
@@ -735,14 +631,6 @@ done
 # shellcheck source=../../lib/subagent-caps.sh
 . "$HERE/../../lib/subagent-caps.sh"
 CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
-
-case "$DEADLINE_MIN" in
-    ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
-esac
-SIGNAL_GRACE_SEC="${CHIEF_SIGNAL_GRACE_SEC:-300}"
-case "$SIGNAL_GRACE_SEC" in
-    ''|*[!0-9]*) err "CHIEF_SIGNAL_GRACE_SEC must be a whole number of seconds, got '$SIGNAL_GRACE_SEC'"; exit 1 ;;
-esac
 
 if ! root="$(handover_root)"; then
     err "set HANDOVER_DIR or run /handover-setup."
@@ -754,7 +642,7 @@ if ! slug="$(cd "$HERE/../../.." && git_env_scrub && user_slug)"; then
 fi
 repo="$(resolve_repo)"
 
-if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CHIEF_DOC:-}" ] && [ -z "$BUCKET" ] && [ -z "${CHIEF_BUCKET:-}" ] && [ -z "$PREFIX" ]; then
+if { [ "$CMD" = next ] || [ "$CMD" = recover ]; } && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CHIEF_DOC:-}" ] && [ -z "$BUCKET" ] && [ -z "${CHIEF_BUCKET:-}" ] && [ -z "$PREFIX" ]; then
     _auto_name="$(slugify "$NAME")"
     if [ -n "$_auto_name" ]; then
         _auto_newest="" _auto_newest_key=""
@@ -803,28 +691,36 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CH
     unset _auto_name
 fi
 
-if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ]; then
+if { [ "$CMD" = next ] || [ "$CMD" = start ] || [ "$CMD" = recover ]; } && { [ -z "$PROJECT_ARG" ] || [ -z "$BUCKET" ]; }; then
     _predecessor_doc_early="${DOC_ARG:-${CHIEF_DOC:-}}"
     if [ -n "$_predecessor_doc_early" ] && [ -f "$_predecessor_doc_early" ]; then
-        # shellcheck disable=SC2016  # single-quoted sed pattern; no expansion wanted
-        _predecessor_project_early="$(sed -n 's/.*The project this console is FOR is \*\*`\([^`]*\)`\*\*.*/\1/p' "$_predecessor_doc_early" | head -n1)"
-        case "$_predecessor_project_early" in
-            ''|none*) _predecessor_project_early="" ;;
-        esac
-        if [ -n "$_predecessor_project_early" ]; then
+        if [ -z "$PROJECT_ARG" ]; then
+            # shellcheck disable=SC2016  # single-quoted sed pattern; no expansion wanted
+            _predecessor_project_early="$(sed -n 's/.*The project this console is FOR is \*\*`\([^`]*\)`\*\*.*/\1/p' "$_predecessor_doc_early" | head -n1)"
             case "$_predecessor_project_early" in
-                /*) [ -d "$_predecessor_project_early" ] || _predecessor_project_bad=1 ;;
-                *) _predecessor_project_bad=1 ;;
+                ''|none*) _predecessor_project_early="" ;;
             esac
-            if [ -n "${_predecessor_project_bad:-}" ]; then
-                err "--project must be an existing directory, got '$_predecessor_project_early'"
-                err "(recorded as the project in the predecessor doc $_predecessor_doc_early)"
-                exit 1
+            if [ -n "$_predecessor_project_early" ]; then
+                case "$_predecessor_project_early" in
+                    /*) [ -d "$_predecessor_project_early" ] || _predecessor_project_bad=1 ;;
+                    *) _predecessor_project_bad=1 ;;
+                esac
+                if [ -n "${_predecessor_project_bad:-}" ]; then
+                    err "--project must be an existing directory, got '$_predecessor_project_early'"
+                    err "(recorded as the project in the predecessor doc $_predecessor_doc_early)"
+                    exit 1
+                fi
+                PROJECT_ARG="$_predecessor_project_early"
             fi
-            PROJECT_ARG="$_predecessor_project_early"
+        fi
+        if [ "$PROJECT_GIVEN" -ne 1 ] && [ -z "$BUCKET" ] && { [ "$CMD" = start ] || [ "$CMD" = recover ]; }; then
+            _bt="$(printf '\140')"
+            _predecessor_bucket_early="$(sed -n "s/.*bucket \*\*${_bt}\([^${_bt}]*\)${_bt}\*\*.*/\1/p" "$_predecessor_doc_early" | head -n1)"
+            [ -z "$_predecessor_bucket_early" ] || BUCKET="$_predecessor_bucket_early"
+            unset _bt
         fi
     fi
-    unset _predecessor_doc_early _predecessor_project_early
+    unset _predecessor_doc_early _predecessor_project_early _predecessor_bucket_early
 fi
 project_dir=""
 if [ -n "$PROJECT_ARG" ]; then
@@ -834,23 +730,48 @@ if [ -n "$PROJECT_ARG" ]; then
         project_dir="$project_canon"
     fi
 fi
-if [ -n "$project_dir" ]; then
-    _lg_rc=0; _lg_reason="$(bash "$HERE/../../lib/launch-guard-check.sh" "$project_dir")" || _lg_rc=$?
+enforce_project_launch_guard() {
+    local pdir="$1" _lg_rc=0 _lg_reason="" _lg_name _lg_phys
+    _lg_reason="$(bash "$HERE/../../lib/launch-guard-check.sh" "$pdir")" || _lg_rc=$?
     if [ "$_lg_rc" -ne 0 ]; then
         case "$_lg_rc" in
             1) ;;
             2) _lg_reason="folder cannot be resolved" ;;
             *) _lg_reason="launch-guard-check failed (rc $_lg_rc)" ;;
         esac
-        _lg_name="$(basename "$project_dir")"
-        _lg_phys="$(cd -P -- "$project_dir" 2>/dev/null && pwd -P)" || _lg_phys="$project_dir"  # swallow-ok: an unresolvable folder is named raw in the message
+        _lg_name="$(basename "$pdir")"
+        _lg_phys="$(cd -P -- "$pdir" 2>/dev/null && pwd -P)" || _lg_phys="$pdir"  # swallow-ok: an unresolvable folder is named raw in the message
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
-            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
             exit 18
         fi
     fi
+}
+
+inherit_project_from_doc() {
+    local src_doc="$1" _p="" _bt _p_canon
+    [ -f "$src_doc" ] || return 0
+    _bt="$(printf '\140')"
+    _p="$(sed -n "s/.*The project this console is FOR is \*\*${_bt}\([^${_bt}]*\)${_bt}\*\*.*/\1/p" "$src_doc" | head -n1)"
+    case "$_p" in
+        ''|none*) return 0 ;;
+    esac
+    case "$_p" in
+        /*) [ -d "$_p" ] || { err "--project must be an existing directory, got '$_p'"; err "(recorded as the project in the predecessor doc $src_doc)"; exit 1; } ;;
+        *) err "--project must be an existing directory, got '$_p'"; err "(recorded as the project in the predecessor doc $src_doc)"; exit 1 ;;
+    esac
+    _p_canon="$(cd "$_p" && pwd -P)"
+    if [ "$_p_canon" != "$repo" ]; then
+        project_dir="$_p_canon"
+        enforce_project_launch_guard "$project_dir"
+        project_doc_value="$project_dir"
+    fi
+}
+
+if [ -n "$project_dir" ]; then
+    enforce_project_launch_guard "$project_dir"
 fi
 project_doc_value="none — this console runs in the himmel checkout itself"
 [ -n "$project_dir" ] && project_doc_value="$project_dir"
@@ -957,7 +878,7 @@ case "$prefix" in
         exit 1
         ;;
 esac
-if [ "$CMD" = next ] && [ "$NAME_GIVEN" -ne 1 ]; then
+if { [ "$CMD" = next ] || [ "$CMD" = recover ]; } && [ "$NAME_GIVEN" -ne 1 ]; then
     _doc_for_name="${DOC_ARG:-${CHIEF_DOC:-}}"
     if [ -n "$_doc_for_name" ]; then
         _stem_for_name="$(basename "$_doc_for_name")"
@@ -1012,9 +933,7 @@ if [ "$CHIEF_CONTEXT_RESOLVED_MODE" = 1m ] && ! chief_context_model_is_fable "$l
     && chief_context_model_takes_1m_suffix "$launch_model"; then
     launch_model="${launch_model}[1m]"
 fi
-_floor_dry=1
-{ [ "$ARM" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; } && _floor_dry=0
-claude_floor_gate chief.sh "$_floor_dry" "${HEADED_ARM_CLAUDE_CLI:-claude}" || exit 2
+claude_floor_gate chief.sh 1 claude || exit 2
 
 launch_cmd() {
     local console_settings
@@ -1045,19 +964,7 @@ launch_cmd() {
         "$claude_cmd"
 }
 
-_console_sha256_8() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        printf '%s' "$1" | sha256sum | cut -d' ' -f1 | cut -c1-8
-    elif command -v shasum >/dev/null 2>&1; then
-        printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1 | cut -c1-8
-    else
-        err "no sha256 hasher available (need sha256sum or shasum) to derive the per-chain work-dir digest"
-        exit 2
-    fi
-}
 
-root_canon="$(_arm_realpath "$root")"
-root_digest="$(_console_sha256_8 "$root_canon")"
 
 _console_group_or_world_writable() {
     local mode
@@ -1181,10 +1088,10 @@ console_workdir_ensure() {
             ;;
     esac
 }
-console_workdir_ensure "$workdir"
+if [ "$DRY_RUN" -ne 1 ] || { [ "$CMD" != start ] && [ "$CMD" != recover ]; }; then
+    console_workdir_ensure "$workdir"
+fi
 
-chain_dir="$workdir/${slug}-${bucket}-${root_digest}"
-deadline_epoch=$(( $(date +%s) + 10#$DEADLINE_MIN * 60 ))
 template_dir="${CHIEF_TEMPLATE_DIR:-$repo/docs/handover}"
 console_template="$template_dir/chief-template.md"
 handoff_template="$template_dir/chief-handoff-template.md"
@@ -1215,8 +1122,6 @@ cmd_new() {
         letter="$(find_free_letter)" || { err "all letters A-Z, AA-ZZ (past ZZ) are taken for today's '$name' console in $state_dir"; exit 1; }
         local doc="$state_dir/${prefix}-nextleg-${date}${letter}-${name}.md"
         local session="${prefix}-nextleg-${date}${letter}-${name}"
-        local fill_signal="$chain_dir/sig-$session"
-        local log="$chain_dir/launch-$session.log"
         echo "would-doc: $doc"
         echo "would-session: $session"
         echo "would-kit: $kit"
@@ -1225,10 +1130,6 @@ cmd_new() {
         fi
         launch_line=$(launch_cmd "$session" "$doc") || exit $?
         echo "would-launch: $launch_line"
-        if [ "$ARM" -eq 1 ]; then
-            echo "would-armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-            echo "would-arm-log: $log"
-        fi
         return 0
     fi
 
@@ -1253,8 +1154,6 @@ cmd_new() {
     [ "$claimed" -eq 1 ] || { err "all letters A-Z, AA-ZZ (past ZZ) are taken for today's '$name' console in $state_dir"; exit 1; }
     local session="${prefix}-nextleg-${date}${letter}-${name}"
     local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
-    local fill_signal="$chain_dir/sig-$session"
-    local log="$chain_dir/launch-$session.log"
 
     local launch_rc=0
     launch_line=$(launch_cmd "$session" "$doc") || launch_rc=$?
@@ -1282,7 +1181,7 @@ cmd_new() {
 
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "${doc%.md}.fleet.json" \
-        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add" \
+        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>" \
         AZ_FLAGS "--acquire --render-workers --summary \"${doc%.md}.action-zero.txt\"" \
         LETTER "$letter" \
         PREDECESSOR "none — first console of the chain" \
@@ -1295,7 +1194,6 @@ cmd_new() {
         PREFIX "$prefix" \
         BUCKET "$bucket" \
         KIT "$kit" \
-        FILL_SIGNAL "$fill_signal" \
         FILL_PERCENT "$fill_percent" \
         RELEASE_TOKEN "$release_token" \
         BOARD_URL "none yet — render it locally at ACTION ZERO step 12" \
@@ -1313,10 +1211,6 @@ $(declared_release_line)" \
     printf '%s\n' "$lock_out"
 
     echo "launch: $launch_line"
-
-    if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log"
-    fi
 }
 
 resolve_predecessor() {
@@ -1757,7 +1651,7 @@ rulings_inbox_paragraph() {
 
 add_inbox_words_from_fd8() {
     local more
-    more="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
+    more="$(bash "$repo/scripts/handover/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
     [ -n "$more" ] || return 0
     n=$((n + $(printf '%s\n' "$more" | wc -l)))
     words="$words$(printf '%s\n' "$more" | python3 -I -c '
@@ -2203,14 +2097,6 @@ launches_in_flight() {
     if [ -f "$m" ]; then
         jq -r "$JQ_W"'W[]? | objects | select((.attempt | type) == "object" and .attempt.phase == "pending") | "attempt pending: \(.label // "-") \(.doc // "")"' "$m" || return 2
     fi
-    # swallow-ok: no ps listing names no launcher; the pending-attempt rows above still count
-    ps -eo pid=,args= 2>/dev/null | awk -v m="$m" -v b="${m##*/}" '
-        index($0, "headed-arm-worker.sh") {
-            for (i = 2; i < NF; i++) if ($i == "--fleet") {
-                f = $(i + 1); gsub(/["\047]/, "", f); n = f; sub(/.*\//, "", n)
-                if (f == m || n == b) { print "launcher pid " $1 ": --fleet " f; break }
-            }
-        }' || true
 }
 
 wait_launches_settled() {
@@ -2894,7 +2780,7 @@ $out
 \`\`\`
 
 Judges owed (chief-sections/judge.md):
-$jline" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
+$jline" awk '{ print } !d && /^## (Start|ACTION ZERO)/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
         END { if (!d) { print ""; print ENVIRON["AZ_BLOCK"] } }' "$doc" > "$doc.az" \
         || { rm -f "$doc.az"; err "could not write the pre-computed ACTION ZERO into $doc"; return 0; }
     mv "$doc.az" "$doc"
@@ -3039,8 +2925,6 @@ cmd_next() {
         successor_doc_ref="$doc"
     fi
     predecessor_digest_ref="${predecessor_handoff_ref%-HANDOFF.md}-DIGEST.md"
-    local fill_signal="$chain_dir/sig-$session"
-    local log="$chain_dir/launch-$session.log"
 
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "would-doc: $doc"
@@ -3055,10 +2939,6 @@ cmd_next() {
         fi
         launch_line=$(launch_cmd "$session" "$doc") || exit $?
         echo "would-launch: $launch_line"
-        if [ "$ARM" -eq 1 ]; then
-            echo "would-armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-            echo "would-arm-log: $log"
-        fi
         return 0
     fi
 
@@ -3082,7 +2962,7 @@ cmd_next() {
     predecessor_manifest="$predecessor_dir/${predecessor_stem}.fleet.json"
     successor_manifest="${doc%.md}.fleet.json"
     staged_manifest="$successor_manifest.staged"
-    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add"
+    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>"
     if [ -f "$predecessor_manifest" ]; then
         local carried carried_at
         carried_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -3118,16 +2998,7 @@ cmd_next() {
         fi
     fi
     if [ "$predecessor_dir" != "$state_dir" ]; then
-        local companion
-        for companion in $(printf '%s\n' "$predecessor_direction" | grep '^Full original text' | sed -n 1p | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
-            [ -f "$predecessor_dir/$companion" ] || continue
-            if [ -e "$state_dir/$companion" ]; then
-                cmp -s "$predecessor_dir/$companion" "$state_dir/$companion" || { err "the successor bucket holds a different $companion than the predecessor's; move one aside and retry"; exit 1; }
-                continue
-            fi
-            mkdir -p "$state_dir/specs/decisions"
-            cp "$predecessor_dir/$companion" "$state_dir/$companion" || { err "could not copy the direction companion $companion to $state_dir"; exit 1; }
-        done
+        with_lock "$state_dir/.direction-companions.lock" copy_direction_companions "$predecessor_dir" "$state_dir" "$predecessor_direction" || exit 1
     fi
     local ledger="$state_dir/specs/decisions/rulings-in-force.jsonl" dir_in_force
     dir_rc=0
@@ -3176,7 +3047,6 @@ cmd_next() {
         PREFIX "$prefix" \
         BUCKET "$bucket" \
         KIT "$kit" \
-        FILL_SIGNAL "$fill_signal" \
         FILL_PERCENT "$fill_percent" \
         RELEASE_TOKEN "none yet — acquire your own at ACTION ZERO and record it here" \
         BOARD_URL "$predecessor_board" \
@@ -3413,14 +3283,451 @@ cmd_next() {
             fi
         fi
     fi
+}
 
-    if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
-        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED naming any worker not relayed, then run chief.sh wrap and stop"
+update_release_token_in_doc() {
+    local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode="" arc=0
+    # swallow-ok: GNU stat -c falls back to BSD stat -f, then safe 600 if stat is unavailable
+    orig_mode="$(stat -c %a "$target" 2>/dev/null || stat -f %Lp "$target" 2>/dev/null || echo 600)"
+    ( umask 077 && TOK_VAL="$tok" awk '
+        BEGIN { state = 0; replaced = 0 }
+        state == 0 && !replaced && /^release_token:[[:space:]]/ {
+            print "release_token: " ENVIRON["TOK_VAL"]
+            replaced = 1
+            next
+        }
+        state == 0 && !replaced && /[Rr]elease token( is)?:/ { state = 1; print; next }
+        state == 1 && /^[[:space:]]*$/ { print; next }
+        state == 1 && /^[[:space:]]*```/ { state = 2; print; next }
+        state == 1 { state = 0 }
+        state == 2 && /^[[:space:]]*```/ { state = 0; print; next }
+        state == 2 {
+            match($0, /^[[:space:]]*/)
+            print substr($0, 1, RLENGTH) ENVIRON["TOK_VAL"]
+            state = 3
+            replaced = 1
+            next
+        }
+        state == 3 && /^[[:space:]]*```[[:space:]]*$/ { state = 0; print; next }
+        state == 3 { exit 2 }
+        { print }
+        END { if (!replaced || state != 0) exit 2 }
+    ' "$target" > "$tmp" ) || arc=$?
+    if [ "$arc" -ne 0 ]; then
+        rm -f "$tmp"
+        return "$arc"
+    fi
+    atomic_write "$target" < "$tmp" || { arc=$?; rm -f "$tmp"; return "$arc"; }
+    rm -f "$tmp"
+    chmod "$orig_mode" "$target" 2>/dev/null || true
+}
+
+copy_direction_companions() {
+    local src_dir="$1" dst_dir="$2" dir_block="$3"
+    local pointer comp_rel comp_tmp created=""
+    pointer="$(grep -m 1 '^Full original text' <<< "$dir_block")" || return 0
+    while IFS= read -r comp_rel; do
+        [ -n "$comp_rel" ] || continue
+        if [ -f "$src_dir/$comp_rel" ] && { [ -e "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ]; }; then
+            if [ ! -f "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ] || ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
+                err "refusing cross-bucket recover: direction companion $dst_dir/$comp_rel already exists with different text than $src_dir/$comp_rel"
+                return 1
+            fi
+        fi
+    done < <(printf '%s\n' "$pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    while IFS= read -r comp_rel; do
+        [ -n "$comp_rel" ] || continue
+        if [ -f "$src_dir/$comp_rel" ]; then
+            mkdir -p "$(dirname "$dst_dir/$comp_rel")"
+            comp_tmp="$dst_dir/$comp_rel.tmp.$$"
+            if ! cp "$src_dir/$comp_rel" "$comp_tmp"; then
+                rm -f "$comp_tmp"
+                if [ -n "$created" ]; then
+                    local cf
+                    while IFS= read -r cf; do [ -z "$cf" ] || rm -f "$cf"; done <<< "$created"
+                fi
+                err "could not copy direction companion $src_dir/$comp_rel"
+                return 1
+            fi
+            if [ ! -d "$dst_dir/$comp_rel" ] && [ ! -L "$dst_dir/$comp_rel" ] && ln "$comp_tmp" "$dst_dir/$comp_rel" 2>/dev/null && [ -f "$dst_dir/$comp_rel" ] && [ ! -L "$dst_dir/$comp_rel" ]; then
+                rm -f "$comp_tmp"
+                created="${created}${created:+$'\n'}${dst_dir}/${comp_rel}"
+            else
+                rm -f "$comp_tmp" "$dst_dir/$comp_rel/${comp_tmp##*/}" 2>/dev/null || true
+                if [ ! -f "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ] || ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
+                    if [ -n "$created" ]; then
+                        local cf
+                        while IFS= read -r cf; do [ -z "$cf" ] || rm -f "$cf"; done <<< "$created"
+                    fi
+                    err "refusing cross-bucket recover: direction companion $dst_dir/$comp_rel already exists with different text than $src_dir/$comp_rel"
+                    return 1
+                fi
+            fi
+        fi
+    done < <(printf '%s\n' "$pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+}
+
+recover_pred_lock_ok() {
+    local target="$1" lock_rc=0 lock_out=""
+    lock_out="$(HANDOVER_DIR="$root" bash "$repo/scripts/handover/queue-lock.sh" status "$target" 2>&1)" || lock_rc=$?
+    if [ "$lock_rc" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$lock_rc" -eq 12 ] && grep -q '^status: STALE-DEAD ' <<< "$lock_out"; then
+        return 0
+    fi
+    printf '%s\n' "$lock_out" >&2
+    err "refusing to recover $target — its queue lock is still held or not provably dead"
+    return 1
+}
+
+recovered_marker_note() {
+    local doc="$1" fallback="$2" line=""
+    if [ -f "${doc}.recovered" ] && [ ! -L "${doc}.recovered" ] && [ -r "${doc}.recovered" ]; then
+        IFS= read -r line < "${doc}.recovered" || [ -n "$line" ] || line=""
+    fi
+    printf '%s\n' "${line:-$fallback}"
+}
+
+cmd_start() {
+    local start_doc="${DOC_ARG:-${CHIEF_DOC:-}}"
+    [ -n "$start_doc" ] || { err "start requires a handover page path (pass <path> or --doc <path>)"; usage >&2; exit 1; }
+    [ -f "$start_doc" ] && [ -r "$start_doc" ] || { err "handover page does not exist or is not readable: $start_doc"; exit 1; }
+    local doc_dir doc_base doc_abs session
+    doc_dir="$(cd "$(dirname "$start_doc")" && pwd -P)"
+    doc_base="$(basename "$start_doc")"
+    doc_abs="$doc_dir/$doc_base"
+    session="${doc_base%.md}"
+    case "$session" in
+        ''|-*|*[!A-Za-z0-9._-]*)
+            err "invalid handover page name '$doc_base' for session id"
+            exit 1 ;;
+    esac
+    if [ -e "${doc_abs}.recovered" ]; then
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "$doc_abs" recorded))"
+        exit 1
+    fi
+
+    local start_pred=""
+    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md\([[:space:]].*\)\{0,1\}$/\1/p' "$doc_abs")"
+    [ -z "$start_pred" ] || CHIEF_BUS_PREDECESSOR="$start_pred"
+
+    local bus_opt=0 bus_cli bus_st
+    console_bus_opted_in || bus_opt=$?
+    if [ "$bus_opt" -eq 0 ]; then
+        bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
+        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
+        if [ -x "$bus_cli" ] && bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; then
+            err "refusing to start $doc_abs — bus session '$session' was already bound ($bus_st); run 'chief.sh recover \"$doc_abs\"' to create the next handover page"
+            exit 1
+        fi
+    fi
+
+    local launch_line
+    launch_line=$(launch_cmd "$session" "$doc_abs") || exit $?
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "would-doc: $doc_abs"
+        echo "would-session: $session"
+        echo "would-handover-dir: $doc_dir"
+        if [ -n "$project_dir" ]; then
+            echo "would-project: $project_dir"
+        fi
+        echo "would-launch: $launch_line"
+        return 0
+    fi
+
+    local lock_out release_token
+    if ! lock_out="$(HANDOVER_DIR="$root" QUEUE_LOCK_ON_BEHALF=1 bash "$repo/scripts/handover/queue-lock.sh" acquire "$doc_abs" 2>&1)"; then
+        printf '%s\n' "$lock_out" >&2
+        err "refusing second chief on $doc_abs — queue lock is already held"
+        exit 1
+    fi
+    release_token="$(printf '%s\n' "$lock_out" | sed -n 's/^release-token: //p')"
+    release_token="${release_token#\`}"
+    release_token="${release_token%\`}"
+    if [ -z "$release_token" ]; then
+        err "queue-lock acquire for $doc_abs reported success but printed no release-token line"
+        exit 1
+    fi
+    RECOVER_LOCK_DOC="$doc_abs"
+    RECOVER_LOCK_TOKEN="$release_token"
+    if [ -e "${doc_abs}.recovered" ]; then
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "$doc_abs" recorded))"
+        exit 1
+    fi
+    if ! update_release_token_in_doc "$doc_abs" "$release_token"; then
+        err "could not record release token in $doc_abs"
+        exit 1
+    fi
+    local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
+    console_metadata "$inbox"
+    RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""
+
+    echo "doc: $doc_abs"
+    echo "session: $session"
+    echo "handover-dir: $doc_dir"
+    if [ -n "$project_dir" ]; then
+        echo "project: $project_dir"
+    fi
+    printf '%s\n' "$lock_out"
+    echo "launch: $launch_line"
+}
+
+cmd_recover() {
+    [ -f "$console_template" ] || { err "missing template $console_template"; exit 2; }
+    local pred_doc
+    pred_doc="$(resolve_predecessor)" || { err "no predecessor handover page found under $state_dir for '$name' — pass <path> or --doc <path>"; exit 1; }
+    [ -f "$pred_doc" ] && [ -r "$pred_doc" ] || { err "predecessor handover page does not exist or is not readable: $pred_doc"; exit 1; }
+
+    local pred_dir pred_base pred_abs pred_stem pred_recovered target_dir rec_prefix rec_date rec_name start_letter
+    pred_dir="$(cd "$(dirname "$pred_doc")" && pwd -P)"
+    pred_base="$(basename "$pred_doc")"
+    pred_abs="$pred_dir/$pred_base"
+    pred_stem="${pred_base%.md}"
+    pred_recovered="${pred_abs}.recovered"
+    if [ "$PROJECT_GIVEN" -ne 1 ] && [ -z "$project_dir" ]; then
+        inherit_project_from_doc "$pred_abs"
+    fi
+
+    if [ -e "$pred_recovered" ]; then
+        err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_abs" recorded))"
+        exit 1
+    fi
+    recover_pred_lock_ok "$pred_abs" || exit 1
+
+    local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
+    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
+        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
+        if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
+            err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
+            exit 1
+        fi
+    fi
+
+    if [ "$BUCKET_GIVEN" -eq 1 ] || [ "$PROJECT_GIVEN" -eq 1 ]; then
+        target_dir="$state_dir"
+    else
+        target_dir="$pred_dir"
+    fi
+    rec_prefix="$prefix"
+    rec_date="$successor_date"
+    rec_name="$name"
+    start_letter="A"
+    if [[ "$pred_stem" =~ ^([A-Z0-9]+)-nextleg-([0-9]{4}-[0-9]{2}-[0-9]{2})([A-Z]{1,2})-(.+)$ ]]; then
+        [ -n "$PREFIX" ] || rec_prefix="${BASH_REMATCH[1]}"
+        [ "$DATE_GIVEN" -eq 1 ] || rec_date="${BASH_REMATCH[2]}"
+        if [ "$NAME_GIVEN" -ne 1 ]; then
+            rec_name="$(slugify "${BASH_REMATCH[4]}")"
+            case "$rec_name" in
+                chief|*-chief) ;;
+                *) rec_name="$name" ;;
+            esac
+        fi
+        if [ "$DATE_GIVEN" -ne 1 ]; then
+            start_letter="$(next_letter "${BASH_REMATCH[3]}")" || { err "predecessor '$pred_base' is already at letter ZZ — no successor letter available (past ZZ)"; exit 1; }
+        fi
+    fi
+
+    CHIEF_BUS_PREDECESSOR="$pred_stem"
+
+    local pred_live pred_dir_block pred_board pred_tracker carried_extra field fline
+    local rec_workers rec_lockless rec_queue rec_go rec_acked rec_pools
+    pred_live="$(awk '
+        $0 == "## Live state" { f = 1; print; next }
+        f && /^## / { exit }
+        f { print }
+    ' "$pred_abs")"
+    pred_dir_block="$(direction_block "$pred_abs" | sed '/./,$!d')"
+    [ -n "$pred_dir_block" ] || pred_dir_block="Carried from $pred_base."
+    if [ "$target_dir" != "$pred_dir" ]; then
+        local comp_pointer="" comp_check
+        comp_pointer="$(grep -m 1 '^Full original text' <<< "$pred_dir_block")" || comp_pointer=""
+        while IFS= read -r comp_check; do
+            [ -n "$comp_check" ] || continue
+            if [ -f "$pred_dir/$comp_check" ] && { [ -e "$target_dir/$comp_check" ] || [ -L "$target_dir/$comp_check" ]; }; then
+                if [ ! -f "$target_dir/$comp_check" ] || [ -L "$target_dir/$comp_check" ] || ! cmp -s "$pred_dir/$comp_check" "$target_dir/$comp_check"; then
+                    err "refusing cross-bucket recover: direction companion $target_dir/$comp_check already exists with different text than $pred_dir/$comp_check"
+                    exit 1
+                fi
+            fi
+        done < <(printf '%s\n' "$comp_pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    fi
+    pred_board="$(printf '%s\n' "$pred_live" | sed -n 's/^board:[[:space:]]*//p' | head -n 1)"
+    [ -n "$pred_board" ] || pred_board="none"
+    pred_tracker="$(printf '%s\n' "$pred_live" | sed -n 's/^tracker:[[:space:]]*//p' | head -n 1)"
+    [ -n "$pred_tracker" ] || pred_tracker="none"
+    carried_extra=""
+    for field in epics decisions priority versions tracker-plan release rm focus-version focus-plan; do
+        fline="$(grep -m 1 "^$field:" <<< "$pred_live")" || fline=""
+        case "$field" in
+            epics|decisions) [ -n "$fline" ] || fline="$field: none" ;;
+        esac
+        [ -z "$fline" ] || carried_extra="${carried_extra}${carried_extra:+$'\n'}${fline}"
+    done
+    rec_workers="$(seeded_live_field "$pred_live" workers)"
+    rec_lockless="$(printf '%s\n' "$pred_live" | sed -n '/^lockless:/p')"
+    rec_queue="$(seeded_live_field "$pred_live" queue)"
+    rec_go="$(seeded_live_field "$pred_live" "last GO")"
+    rec_acked="$(seeded_live_field "$pred_live" acked)"
+    rec_pools="$(printf '%s\n' "$pred_live" | sed -n '/^pool-disposition:/p')"
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        local letter="$start_letter" doc session launch_line
+        while [ -e "$target_dir/${rec_prefix}-nextleg-${rec_date}${letter}-${rec_name}.md" ]; do
+            letter="$(next_letter "$letter")" || { err "all letters A-Z, AA-ZZ (past ZZ) are taken in $target_dir"; exit 1; }
+        done
+        doc="$target_dir/${rec_prefix}-nextleg-${rec_date}${letter}-${rec_name}.md"
+        session="${rec_prefix}-nextleg-${rec_date}${letter}-${rec_name}"
+        launch_line=$(launch_cmd "$session" "$doc") || exit $?
+        echo "would-doc: $doc"
+        echo "would-session: $session"
+        echo "would-handover-dir: $target_dir"
+        echo "would-carried-from: $pred_abs"
+        if [ -n "$project_dir" ]; then
+            echo "would-project: $project_dir"
+        fi
+        echo "would-launch: $launch_line"
+        return 0
+    fi
+
+    local create_error
+    set -C
+    if ! create_error="$( { : > "$pred_recovered"; } 2>&1 )"; then
+        set +C
+        if [ -f "$pred_recovered" ] || [ -L "$pred_recovered" ]; then
+            err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_abs" "in progress"))"
+        else
+            err "could not record recovery marker $pred_recovered: $create_error"
+        fi
+        exit 1
+    fi
+    set +C
+    RECOVER_MARKER="$pred_recovered"
+    recover_pred_lock_ok "$pred_abs" || exit 1
+
+    mkdir -p "$target_dir"
+    local letter="$start_letter" doc claimed=0
+    set -C
+    while :; do
+        doc="$target_dir/${rec_prefix}-nextleg-${rec_date}${letter}-${rec_name}.md"
+        if create_error="$( { : > "$doc"; } 2>&1 )"; then
+            claimed=1
+            break
+        fi
+        if [ ! -f "$doc" ] && [ ! -L "$doc" ]; then
+            set +C
+            err "could not create handover page $doc: $create_error"
+            exit 1
+        fi
+        letter="$(next_letter "$letter")" || break
+    done
+    set +C
+    [ "$claimed" -eq 1 ] || { err "all letters A-Z, AA-ZZ (past ZZ) are taken in $target_dir"; exit 1; }
+    NEXT_STUB_DOC="$doc"
+
+    local session="${rec_prefix}-nextleg-${rec_date}${letter}-${rec_name}"
+    local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
+    local launch_line
+    launch_line=$(launch_cmd "$session" "$doc") || exit $?
+
+    local lock_out release_token
+    if ! lock_out="$(HANDOVER_DIR="$root" QUEUE_LOCK_ON_BEHALF=1 bash "$repo/scripts/handover/queue-lock.sh" acquire "$doc" 2>&1)"; then
+        printf '%s\n' "$lock_out" >&2
+        err "queue-lock acquire failed for $doc — refusing to recover without the lock"
+        exit 1
+    fi
+    release_token="$(printf '%s\n' "$lock_out" | sed -n 's/^release-token: //p')"
+    release_token="${release_token#\`}"
+    release_token="${release_token%\`}"
+    if [ -z "$release_token" ]; then
+        err "queue-lock acquire for $doc reported success but printed no release-token line"
+        exit 1
+    fi
+    RECOVER_LOCK_DOC="$doc"
+    RECOVER_LOCK_TOKEN="$release_token"
+
+    render_template "$console_template" "$doc" \
+        FLEET_MANIFEST "${doc%.md}.fleet.json" \
+        FLEET_MANIFEST_NOTE "none" \
+        AZ_FLAGS "" \
+        LETTER "$letter" \
+        PREDECESSOR "$pred_base" \
+        PREDECESSOR_HANDOFF "none" \
+        SESSION_NAME "$session" \
+        INBOX "$inbox" \
+        HANDOVER_ROOT "$root" \
+        STATE_DIR "$target_dir" \
+        REPO "$repo" \
+        PREFIX "$rec_prefix" \
+        BUCKET "$bucket" \
+        KIT "$kit" \
+        FILL_PERCENT "$fill_percent" \
+        RELEASE_TOKEN "$release_token" \
+        BOARD_URL "$pred_board" \
+        TRACKER_URL "$pred_tracker" \
+        CARRIED_LIVE_STATE "$carried_extra" \
+        CARRIED_DIRECTION "$pred_dir_block" \
+        MODEL "$model" \
+        PROJECT "$project_doc_value"
+
+    SL_workers="$rec_workers" SL_lockless="$rec_lockless" SL_queue="$rec_queue" SL_pools="$rec_pools" \
+    SL_last_GO="$rec_go" SL_acked="$rec_acked" awk '
+        $0 == "## Live state" { f = 1; print; next }
+        f && /^## / { f = 0 }
+        f && /^(workers|queue|last GO|acked): </ {
+            name = substr($0, 1, index($0, ":") - 1); v = ENVIRON["SL_" (name == "last GO" ? "last_GO" : name)]
+            if (v != "") print name ": " v; else print
+            if (name == "workers" && ENVIRON["SL_lockless"] != "") print ENVIRON["SL_lockless"]
+            if (name == "workers" && ENVIRON["SL_pools"] != "") print ENVIRON["SL_pools"]
+            next
+        }
+        { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
+    mv "$doc.seed" "$doc"
+
+    local pred_manifest="${pred_abs%.md}.fleet.json" next_manifest="${doc%.md}.fleet.json"
+    if [ -f "$pred_manifest" ] && [ -r "$pred_manifest" ]; then
+        if [ -e "$next_manifest" ] || [ -L "$next_manifest" ]; then
+            err "refusing to overwrite existing fleet manifest $next_manifest"
+            exit 1
+        fi
+        local next_manifest_tmp="${next_manifest}.tmp.$$"
+        cp "$pred_manifest" "$next_manifest_tmp" || { rm -f "$next_manifest_tmp"; err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
+        if ! ln "$next_manifest_tmp" "$next_manifest" 2>/dev/null || [ ! -f "$next_manifest" ] || [ -L "$next_manifest" ]; then
+            rm -f "$next_manifest_tmp" "$next_manifest/${next_manifest_tmp##*/}" 2>/dev/null || true
+            err "refusing to overwrite existing fleet manifest $next_manifest"
+            exit 1
+        fi
+        rm -f "$next_manifest_tmp"
+        NEXT_STUB_MANIFEST="$next_manifest"
+    fi
+
+    if [ "$target_dir" != "$pred_dir" ]; then
+        with_lock "$target_dir/.direction-companions.lock" copy_direction_companions "$pred_dir" "$target_dir" "$pred_dir_block" || exit 1
+    fi
+
+    printf '%s\n' "$doc" > "$pred_recovered"
+    console_metadata "$inbox"
+    NEXT_STUB_DOC=""; NEXT_STUB_MANIFEST=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
+    echo "doc: $doc"
+    echo "session: $session"
+    echo "handover-dir: $target_dir"
+    echo "carried-from: $pred_abs"
+    if [ -n "$project_dir" ]; then
+        echo "project: $project_dir"
+    fi
+    printf '%s\n' "$lock_out"
+    echo "launch: $launch_line"
+
+    local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${pred_stem}.md"
+    if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
+        echo "handover-mode: $pred_inbox.handover"
     fi
 }
 
 case "$CMD" in
     new) cmd_new ;;
+    start) cmd_start ;;
+    recover) cmd_recover ;;
     next) cmd_next ;;
 esac

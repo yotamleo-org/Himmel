@@ -4,20 +4,17 @@ Vendored-skill inventory for lean-skills@himmel.
 
 NOT the check-plugin-drift.sh class-2 format (that parses ONE
 upstream_repo/upstream_path/upstream_sha256 triple per plugin and would only
-ever check one of the 14 files below). Upstream advance for this plugin is
-detected at the RELEASE level instead, by two scripts/upstreams.json rows:
+ever check one of the 14 files below). The two sources use different references.
 
     superpowers-skills   obra/superpowers      synced_base 7.1.0
-    mattpocock-skills    mattpocock/skills     synced_base 1.3.2
+    mattpocock-skills    mattpocock/skills     ref 688f28b1fffc493a91d0d92f4a41ec1a8a853194
 
-A release-level check is the right grain here because we vendor whole skill
+A release-level check suits superpowers because we vendor whole skill
 DIRECTORIES (SKILL.md plus its companion prompts and scripts), not single
 files: a per-file sha pin would need ~36 gh calls per run and would still
-miss a companion file we had not enumerated. Neither row carries a
-`version_pin`, so scripts/upstreams/apply-drift-bump.sh reports them SKIP
-(manual) and never touches them — repair is a reviewed re-vendor, same
-discipline as the luna-* bundled-asset rows. Bumping synced_base without
-re-copying the trees would launder the signal this file exists to raise.
+miss a companion file we had not enumerated. For grilling, compare the
+commit in `scripts/plugin-upstreams.json` with upstream main so changes
+between releases are visible. Review and copy the skill before moving the pin.
 
 Everything below is copied VERBATIM except the `deviation=` rows at the end of
 this file, each a small recorded local patch. Do not edit vendored prose
@@ -40,13 +37,11 @@ vendored (3 of 15): using-superpowers (its SessionStart injection is the
 vendored references it, diagnosing-superpowers — transcript analysis for
 filing issues on superpowers itself.
 
-vendored_from=mattpocock/skills@d1478fcb140db0b93c0c8df17bcfd311844749d0 path=skills/productivity/grilling
+vendored_from=mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194 path=skills/productivity/grilling
 
-Re-vendor (2026-10-31): grilling re-vendored byte-for-byte at the commit of
-release tag v1.3.2 (an earlier pin had taken a head commit ahead of 1.3.1). The
-only change to the skill is one phrase in the facts paragraph (the sub-agent
-gets "a fresh context window"). The release-level scripts/upstreams.json row
-moves to 1.3.2.
+This revision requires every fact to be looked up before the interview ends,
+and no longer asks questions while a helper is still looking facts up. The one
+local change is the `ROUTE:` row below.
 
 grilling only. 0 of the plugin's 11 exposed skills were ever invoked in 1628
 local transcripts; grilling reaches us through the minerva hook's
@@ -178,9 +173,6 @@ lists them again, as the row above says. Both listings show every file, because 
 otherwise leave them empty. The never-committed section names ignored files too,
 and a move into the main repo root never goes onto an existing file. A re-vendor
 copies upstream over it: redo it.
-
-The grilling completion line also takes "every fact looked up" from
-`mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194`.
 
 ## Findings on obra/superpowers 7.1.0
 

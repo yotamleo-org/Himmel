@@ -109,12 +109,6 @@ test("the Fleet page mounts the Incoming queue after the Finished section, on th
   expect(src.slice(src.lastIndexOf("{", at), at + 80)).toContain("(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />");
 });
 
-test("the Incoming queue's real-page proof is present and drives the mounted widget", () => {
-  const e2e = readFileSync(join(import.meta.dir, "e2e/board-incoming.e2e.ts"), "utf8");
-  expect(e2e).toContain(".bd-incoming-row");
-  expect(e2e).toContain("#fleet-sec-finished");
-});
-
 test("the Fleet page passes board.sections_error to SectionsStrip and draws it as plain text only", () => {
   const fleet = readFileSync(join(SRC, "Fleet.tsx"), "utf8");
   expect(fleet).toContain("<SectionsStrip sections={board.sections} error={board.sections_error} />");

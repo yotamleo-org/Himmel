@@ -232,7 +232,7 @@ PY
 
     # shellcheck source=lib/hermetic-path.sh
     . "$here/lib/hermetic-path.sh" || exit 1
-    build_hermetic_bin "$TMP/bin" git jq node sh awk cat chmod cp cut date dirname env find grep head id \
+    build_hermetic_bin "$TMP/bin" git jq node sh awk cat chmod comm cp cut date dirname env find grep head id \
         ln ls mkdir mkfifo mktemp mv readlink rm rmdir sed sort tail tee tr uname wc xargs || exit 1
     printf '#!/bin/sh\necho "2.1.357 (Claude Code)"\n' > "$TMP/claude"
     chmod +x "$TMP/claude"

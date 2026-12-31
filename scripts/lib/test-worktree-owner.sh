@@ -63,12 +63,12 @@ SETUP_REPO="$TMP/setup-repo"
 new_repo "$SETUP_REPO"
 mkdir -p "$TMP/bin" "$SETUP_REPO/scripts/setup" "$SETUP_REPO/scripts/jira"
 cp "$ROOT/scripts/setup.sh" "$SETUP_REPO/scripts/"
-for tool in pre-commit npm node bun jq gh python3; do
+cp "$ROOT/scripts/setup/ensure-tools.sh" "$SETUP_REPO/scripts/setup/"
+for tool in pre-commit npm node bun jq gh python3 shfmt; do
     printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/$tool"
     chmod +x "$TMP/bin/$tool"
 done
 printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' >"$SETUP_REPO/scripts/lib/qmd-bin.sh"
-: >"$SETUP_REPO/scripts/lib/graphify-bin.sh"
 : >"$SETUP_REPO/scripts/setup/check-jira-key.sh"
 run_setup() { (cd "$SETUP_REPO" && PATH="$TMP/bin:$PATH" bash scripts/setup.sh </dev/null >"$TMP/setup.log" 2>&1); }
 run_setup; check "full setup finishes" 0 $?

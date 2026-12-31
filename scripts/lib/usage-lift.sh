@@ -6,15 +6,15 @@
 #   usage-lift.sh set [--standing] [cache]   record a window or standing lift
 #   usage-lift.sh show          print the lift file and whether it is valid now
 #   usage-lift.sh clear         remove it
+#   usage-lift.sh opted-out     rc 0 while the user's standing opt-out holds
 #
-# Sourced by usage-preflight.sh for `usage_lift_valid <cache>` (rc 0 = valid).
+# Sourced for `usage_opt_out` and `usage_lift_valid <cache>` (rc 0 = yes).
 # Operator-set only — nothing calls `set` automatically. Window lifts expire
 # at `until`, bounded by the current reset plus one second of API jitter.
-# A standing policy persists across resets, defaults both usage ceilings to 100,
-# follows the active account when set_by is the current user, and still
-# requires a future cache reset, a cache on the login's account and trusted mode.
-# Missing or malformed files fail toward the ceiling. Fleet caps and SKIPPED-*
-# tokens are unchanged; neither policy spends extra_usage.
+# The opt-out is a trusted standing file set by the current user: it holds on
+# every account and needs no usage reading. A standing file set by somebody else
+# counts only on its own account, with a live cache of that account.
+# Missing or malformed files fail toward the ceiling; no policy spends extra_usage.
 #
 # State file: ${USAGE_LIFT_FILE:-$HOME/.himmel/state/usage-lift.json}
 #   {"window":"seven_day","until":<epoch>,"account":"<hash>","set_by":..,"set_at":..}
@@ -53,11 +53,9 @@ _usage_lift_trusted() {
   [ $(( 8#$mode & 8#022 )) -eq 0 ] || return 1
 }
 
-_usage_lift_valid_one() {
-  local f="$1" cache="$2" win until acct cur now cached fields resets rs_epoch standing by_me followed=false
+_usage_lift_read() {
+  local f="$1" fields
   USAGE_LIFT_REASON=parse
-  USAGE_LIFT_STANDING=false
-  USAGE_LIFT_FOLLOWED=false
   [ -f "$f" ] || { USAGE_LIFT_REASON=missing; return 1; }
   command -v jq >/dev/null 2>&1 || return 1
   _usage_lift_trusted "$f" || { USAGE_LIFT_REASON=trust; return 1; }
@@ -80,14 +78,33 @@ _usage_lift_valid_one() {
   [ "$win" = "seven_day" ] || { USAGE_LIFT_REASON=window; return 1; }
   case "$until" in ''|*[!0-9]*) return 1 ;; esac
   [ -n "$acct" ] || return 1
+}
+
+usage_opt_out() {
+  # shellcheck disable=SC2034
+  local win until acct standing by_me
+  _usage_lift_read "$(usage_lift_file)" && [ "$standing" = true ] && [ "$by_me" = true ]
+}
+
+_usage_lift_valid_one() {
+  local f="$1" cache="$2" win until acct cur now cached resets rs_epoch standing by_me
+  USAGE_LIFT_STANDING=false
+  USAGE_LIFT_FOLLOWED=false
+  _usage_lift_read "$f" || return 1
+  cur=$(current_account_hash)
+  if [ "$standing" = true ] && [ "$by_me" = true ]; then
+    [ -z "$cur" ] || [ "$acct" = "$cur" ] || USAGE_LIFT_FOLLOWED=true
+    USAGE_LIFT_STANDING=true
+    USAGE_LIFT_REASON=""
+    return 0
+  fi
   now=$(date +%s)
   if [ "$standing" != true ] && [ "$until" -le "$now" ]; then USAGE_LIFT_REASON=expired; return 1; fi
-  cur=$(current_account_hash)
   [ -n "$cur" ] || { USAGE_LIFT_REASON=account; return 1; }
   if [ "$acct" != "$cur" ]; then
-    [ "$standing" = true ] || { USAGE_LIFT_REASON=account; return 1; }
-    [ "$by_me" = true ] || { USAGE_LIFT_REASON=set_by; return 1; }
-    followed=true
+    USAGE_LIFT_REASON=account
+    [ "$standing" != true ] || USAGE_LIFT_REASON=set_by
+    return 1
   fi
   [ -f "$cache" ] || return 1
   cached=$(jq -r 'if (.account|type)=="string" then .account else "" end' "$cache" 2>/dev/null)
@@ -98,8 +115,6 @@ _usage_lift_valid_one() {
   if [ "$standing" != true ] && [ "$until" -gt "$((rs_epoch+1))" ]; then USAGE_LIFT_REASON=window; return 1; fi
   # shellcheck disable=SC2034  # output-contract globals, read by sourcing callers (usage-preflight.sh)
   USAGE_LIFT_STANDING="$standing"
-  # shellcheck disable=SC2034
-  USAGE_LIFT_FOLLOWED="$followed"
   USAGE_LIFT_REASON=""
   return 0
 }
@@ -148,8 +163,11 @@ _usage_lift_cmd() {
     clear)
       rm -f "$f" && echo "usage-lift: cleared"
       ;;
+    opted-out)
+      usage_opt_out
+      ;;
     *)
-      echo "usage: usage-lift.sh set [--standing] [cache] | show [cache] | clear" >&2
+      echo "usage: usage-lift.sh set [--standing] [cache] | show [cache] | clear | opted-out" >&2
       return 2
       ;;
   esac

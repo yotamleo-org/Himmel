@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # test-list-enforced-rules.sh — tests for scripts/lint/list-enforced-rules.sh.
-#
-# The expected table is built from a fixture hook config and a fixture
-# pre-commit config, so the test pins the parse rather than today's hook set.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 
@@ -106,14 +101,14 @@ echo '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command"}]}]}}' > "$T/no-comman
 OUT="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/no-command.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "a command hook with no command fails closed (exit 2)"; else fail "command hook without command exit $RC"; fi
 
-OUT="$(bash "$GEN" --names 2>&1 | grep -x guard-subagent-model)"
-if [ "$OUT" = "guard-subagent-model" ]; then pass "real names list the plugin-only guard-subagent-model"; else fail "guard-subagent-model missing from the real names"; fi
+OUT="$(bash "$GEN" --names 2>&1 | grep -x block-agent-native-egress)"
+if [ "$OUT" = "block-agent-native-egress" ]; then pass "real names list the plugin-only block-agent-native-egress"; else fail "block-agent-native-egress missing from the real names"; fi
 
 OUT="$(bash "$GEN" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "real tree config parses"; else fail "real tree exit $RC: $OUT"; fi
 case "$OUT" in
-    *"| block-git-stash | PreToolUse | Bash |"*) pass "real table lists block-git-stash on Bash" ;;
-    *) fail "real table lacks block-git-stash" ;;
+    *"| block-destructive-commands | PreToolUse | Bash |"*) pass "real table lists block-destructive-commands on Bash" ;;
+    *) fail "real table lacks block-destructive-commands" ;;
 esac
 
 echo "list-enforced-rules: $PASS passed, $FAIL failed"

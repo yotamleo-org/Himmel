@@ -1,23 +1,4 @@
 // fleet.ts — every live session on one page, for GET /api/agui/fleet.
-//
-// The census is fleet.sh's (claude_sessions + each session's worker doc and its worker_tail_status); this joins each
-// census pid to the harness's ~/.claude/sessions/<pid>.json (its sessionId and busy/idle status), finds the
-// session's journal with sse.ts's resolveJournals, and folds the journal and its subagent transcripts through the
-// same mapper and reducer the per-run page uses, so a row's subagents and failures are the counts that page shows.
-// A session whose journal has not been written for RECENT_MS is not live and is left out; one with no journal
-// yet is listed bare. Read-only: nothing here writes.
-//
-// a row also carries its place in the agent graph (graphOf: the parent chief its own handover doc
-// names, and a chief's predecessor) with its in-process subagents, and its token usage (usageOf: the journal's
-// API usage records, per call, priced with the worker-burn weights and filled against its --autocompact ceiling).
-//
-// cloud sessions join as rows of role "cloud" (fleet-cloud.ts: the chief bucket's cloud-route.jsonl
-// plus one cached GitHub read), each under the chief its brief names, with its local shepherd worker under it.
-//
-// a row carries its lane and how it was found (laneOf: the launch record, never the model string), the
-// backend model, a cost row and an
-// eval row (the per-lane quality measure); the fleet carries the one codex bank reading they were priced against.
-//
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -28,7 +9,6 @@ import { Database } from "bun:sqlite";
 import { openReadOnly } from "../../state/open-readonly.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
-import { readActiveChief } from "../shift.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
 import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
@@ -342,7 +322,7 @@ const COUNTS_QUERY = `SELECT t.title AS title, COALESCE(pth.driver, pth.provider
   FROM orchestration_v2_projection_threads t
   LEFT JOIN orchestration_v2_projection_provider_threads pth ON pth.provider_thread_id = t.active_provider_thread_id
   WHERE t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%' AND t.archived_at IS NULL AND ${UNSETTLED} AND ${IN_PROJECT}`;
-type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null };
+type LineageRow = { id: string; title: string | null; instance: string | null; createdAt: string | null; updatedAt: string | null; parent: string | null; model: string | null; prs: string | null; worktree: string | null; run: string | null; queue?: T3Node["queue"] };
 type CountRow = { title: string | null; driver: string | null; instance: string | null; model: string };
 const RUNNING_RUN = new Set(["preparing", "running", "queued", "starting", "active"]), BLOCKED_RUN = new Set(["failed", "error", "blocked"]);
 
@@ -394,7 +374,11 @@ function countsOf(db: Database, scope: string | null, env: Record<string, string
 }
 
 const STORE_TTL_MS = 4_000, STORE_BUSY_MS = 3_000, STORE_KEEP = 4;
-export type ProviderLinks = { bound: { instance: string; thread: string }[]; natives: { native: string; thread: string }[] };
+export type ProviderLinks = {
+  bound: { instance: string; thread: string }[];
+  natives: { native: string; thread: string }[];
+  sessions: { sid: string; thread: string | null }[];
+};
 const BOUND_QUERY = `SELECT s.provider_instance_id AS instance, b.thread_id AS thread FROM orchestration_v2_projection_provider_sessions s
   JOIN orchestration_v2_projection_provider_session_bindings b ON b.provider_session_id = s.provider_session_id
   WHERE s.status <> 'stopped' AND s.provider_instance_id IS NOT NULL AND b.thread_id IS NOT NULL`;
@@ -403,9 +387,13 @@ const NATIVE_QUERY = `SELECT json_extract(p.payload_json, '$.nativeThreadRef.nat
   FROM orchestration_v2_projection_provider_threads p
   LEFT JOIN orchestration_v2_projection_provider_threads up ON up.provider_thread_id = json_extract(p.payload_json, '$.forkedFrom.providerThreadId')
   WHERE p.driver = 'codex' AND p.thread_id IS NOT NULL`;
+const SESSION_QUERY = `SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS sid,
+    CASE WHEN COUNT(DISTINCT thread_id) = 1 THEN MIN(thread_id) END AS thread
+  FROM orchestration_v2_projection_provider_threads
+  WHERE driver = 'claudeAgent' AND thread_id IS NOT NULL AND sid <> '' GROUP BY sid`;
 function linksOf(db: Database): ProviderLinks {
   const all = <T>(sql: string): T[] => { try { return db.query(sql).all() as T[]; } catch { return []; } };
-  return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY) };
+  return { bound: all(BOUND_QUERY), natives: all(NATIVE_QUERY), sessions: all(SESSION_QUERY) };
 }
 const OF_THESE = "thread_id IN (SELECT value FROM json_each(?))";
 const ASKS = ["secret_request", "link_request", "handoff_request", "feedback_request", "user_input_request", "approval_request"];
@@ -462,6 +450,24 @@ function projectScope(db: Database, project: string): string | null {
   if (!ids.length) throw new Error("no project matches");
   return JSON.stringify(ids);
 }
+function lineageOf(db: Database, scope: string | null) {
+  const rows = db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[];
+  try {
+    const queued = db.query(`SELECT thread_id, count(*) AS n, min(requested_at) AS oldest
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id IN (SELECT value FROM json_each(?)) AND status = 'queued'
+      GROUP BY thread_id`).all(JSON.stringify(rows.map((r) => r.id))) as { thread_id: string; n: number; oldest: string }[];
+    const byId = new Map(queued.map((r) => [r.thread_id, r]));
+    for (const row of rows) {
+      const q = byId.get(row.id);
+      row.queue = { count: q?.n ?? 0, oldest: timeOf(q?.oldest) };
+    }
+  } catch {
+    for (const row of rows) row.queue = null;
+  }
+  return rows;
+}
+
 function t3StoreOf(opts: { script: string; env: Record<string, string | undefined> }): StoreRead | null {
   const file = t3StoreFile(opts.env);
   if (!file) return null;
@@ -485,7 +491,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
       const version = (db.query("PRAGMA data_version").get() as { data_version: number }).data_version;
       if (!s.read || version !== s.version) {
         const scope = projectScope(db, projectOf(opts));
-        const rows = db.query(LINEAGE_QUERY).all(scope, scope) as LineageRow[];
+        const rows = lineageOf(db, scope);
         s.read = { rows, counts: countsOf(db, scope, opts.env, join(dirname(opts.script), "../lanes/plugin-profiles.json")), links: linksOf(db), waits: waitsOf(db, JSON.stringify(rows.map((r) => r.id))) };
         s.version = version;
         s.reads++;
@@ -510,6 +516,29 @@ function stateOfRun(id: string, run: string, prs: any[], waits: Waits): Pick<T3N
   return on ? { state: "waiting", waits: on } : { state: "finished" };
 }
 
+export type ActiveChief = { id: string; threadId: string | null; doc: string | null; registeredAt: number | null };
+
+export function readActiveChief(env: Record<string, string | undefined>): ActiveChief | null {
+  const dir = env.CP_STATE_DIR || (env.HOME ? join(env.HOME, ".himmel", "state", "cp") : "");
+  if (!dir) return null;
+  try {
+    const reg = JSON.parse(readFileSync(join(dir, "chief-target.json"), "utf8"));
+    if (!reg || reg.v !== 1 || !reg.chiefs || typeof reg.chiefs !== "object") return null;
+    const at = (e: Record<string, unknown>) => { const t = Date.parse(String(e.registered_at ?? "")); return Number.isFinite(t) ? t : null; };
+    const top = Object.entries(reg.chiefs as Record<string, Record<string, unknown>>)
+      .filter(([, e]) => e && typeof e === "object" && e.state === "active")
+      .sort(([, a], [, b]) => Number(b.primary === true) - Number(a.primary === true) || (at(b) ?? 0) - (at(a) ?? 0))[0];
+    if (!top) return null;
+    const [id, e] = top;
+    return {
+      id,
+      threadId: typeof e.threadId === "string" && e.threadId ? e.threadId : null,
+      doc: typeof e.doc === "string" && e.doc ? basename(e.doc).replace(/\.md$/, "") : null,
+      registeredAt: at(e),
+    };
+  } catch { return null; }
+}
+
 function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undefined>, redact: (s: string) => string): T3Tree | null {
   try {
     const ids = new Set(rows.map((r) => r.id));
@@ -530,6 +559,7 @@ function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undef
       const title = redact(String(r.title ?? "")).slice(0, 120), instance = r.instance ?? "";
       return {
         threadId: r.id, parent: parentOf.get(r.id) ?? null, title, instance: r.instance, model: typeof r.model === "string" && r.model ? r.model : null,
+        queue: r.queue,
         role: r.id === chiefThread ? "chief" : t3RoleOf({ title, instance, depth: roleDepth(r.id), kids: parents.has(r.id) }),
         ...stateOfRun(r.id, r.run ?? "", links, waits),
         createdAt: timeOf(r.createdAt), updatedAt: timeOf(r.updatedAt), ticket: /\b([A-Z][A-Z0-9]+-\d+)\b/.exec(title)?.[1] ?? null, prs,
@@ -724,7 +754,17 @@ async function loadedNatives(deps: OwnedDeps, pids: number[]): Promise<Set<strin
   return out;
 }
 
-export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: ProviderLinks = { bound: [], natives: [] }): Promise<OwnedPid[]> {
+function sessionIdOf(argv: string[]): string {
+  for (const flag of ["--session-id", "--resume"]) {
+    const i = argv.findIndex((a) => a === flag || a.startsWith(flag + "="));
+    if (i < 0) continue;
+    const id = argv[i] === flag ? argv[i + 1] ?? "" : argv[i].slice(flag.length + 1);
+    if (/^[0-9A-Za-z][0-9A-Za-z-]*$/.test(id)) return id;
+  }
+  return "";
+}
+
+export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: ProviderLinks = { bound: [], natives: [], sessions: [] }): Promise<OwnedPid[]> {
   const linux = deps.platform !== "darwin";
   const reg = await registryOf(deps);
   const bare = threads.filter((t) => !t.worktree);
@@ -800,6 +840,8 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
     linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
   const own = new Map<number, string | null>();
   const sessionLookups = new Map<string, Promise<string | null>>();
+  const sessionOwners = new Map(links.sessions.map(({ sid, thread }) => [sid, thread]));
+  const bareIds = new Set(bare.map((t) => t.id));
   await mapLimit([...owned.keys()], 16, async (pid) => {
     const chain = await ancestors(pid);
     let thread: string | null = null;
@@ -810,18 +852,21 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
       if (hits.length === 1) thread = hits[0].id;
     }
     if (!thread && bare.length) {
-      let sid = "";
       for (const cur of chain) {
-        sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
-        if (sid) break;
-      }
-      if (sid) {
+        const sid = sessionIdOf(await argvOf(cur));
+        if (!sid) continue;
+        const owner = sessionOwners.get(sid);
+        if (owner !== undefined) {
+          if (owner && bareIds.has(owner)) thread = owner;
+          break;
+        }
         let lookup = sessionLookups.get(sid);
         if (!lookup) {
           lookup = sessionThread(deps, sid, bare);
           sessionLookups.set(sid, lookup);
         }
         thread = await lookup;
+        if (thread) break;
       }
     }
     own.set(pid, thread);
@@ -1010,7 +1055,7 @@ const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release tok
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "luna-fb"];
+export const CADENCE_IDS = ["pipeline", "qmd", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "himmel-update", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
   const id = CADENCE_NAME.exec(name)?.[1];

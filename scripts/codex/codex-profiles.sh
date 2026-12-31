@@ -59,6 +59,7 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
         and ((.value | has("uiProfile") | not) or (.value.uiProfile | type == "boolean"))
         and ((.value.dropSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
         and ((.value.requireSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
+        and ((.value | has("expectedSkills") | not) or (.value.expectedSkills | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))))
         and ((.value.localSkills // []) | type == "array" and all(.[]; type == "object" and (.path | type == "string")
             and (.include | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))))
         and ((.value.mcpServers // {}) | type == "object" and all(to_entries[];
@@ -229,7 +230,7 @@ fetch_command() {
 }
 
 prepare() {
-    local p="$1" from d n rpath name dir out
+    local p="$1" from d n rpath name dir out missing
     out="$WORK/role-$p"
     mkdir -p "$out/skills"
     : > "$out/nolink"
@@ -283,6 +284,16 @@ prepare() {
     if ! find "$out/skills" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; > "$out/folders" ||
         ! jq -Rs 'split("\n") | map(select(length > 0)) | sort' "$out/folders" > "$out/folders.json"; then
         die 2 "profile '$p': cannot list staged skill folders"
+    fi
+    [ ! -s "$out/nolink" ] || return 0
+    missing="$(jq -r --arg p "$p" --slurpfile have "$out/folders.json" '
+        ((.profiles[$p].expectedSkills // []) - $have[0]) | join(", ")' "$REGISTRY")" || die 2 "cannot check expected skills for '$p'"
+    if [ -n "$missing" ]; then
+        case "$MODE" in
+            apply) echo "codex-profiles: profile '$p': missing expected skills: $missing" >&2 ;;
+            instance) die 2 "profile '$p': missing expected skills: $missing" ;;
+            *) printf 'missing expected skills: %s (install the plugin that supplies them)\n' "$missing" > "$out/unready" || exit 2 ;;
+        esac
     fi
 }
 
@@ -461,6 +472,8 @@ if [ "$MODE" = check ] && [ -z "$installed" ]; then
         case "$prepare_rc" in 0|2|3) ;; *) exit "$prepare_rc" ;; esac
         if [ -s "$WORK/role-$p/nofetch" ]; then
             why="pinned skill checkout not fetched (run: $(fetch_command "$p"))"
+        elif [ -s "$WORK/role-$p/unready" ]; then
+            why="$(cat "$WORK/role-$p/unready")"
         fi
         show_status "$p"
     done
@@ -481,6 +494,8 @@ for p in $roles; do
         why="profile '$p': pinned skill checkout not fetched (run: $(fetch_command "$p"))"
     elif [ -s "$WORK/role-$p/nolink" ]; then
         why="profile '$p': root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply)"
+    elif { [ "$MODE" = check ] || [ "$MODE" = smoke ]; } && [ -s "$WORK/role-$p/unready" ]; then
+        config_mode=check-selected
     else
         merge_skills "$p" || exit 2
     fi
@@ -522,13 +537,17 @@ config_rc=$?
 case "$config_rc" in 0|1) ;; *) exit "$config_rc" ;; esac
 [ "$config_rc" = 0 ] || [ -n "$config_status" ] || die 2 "the config check failed without a reason"
 why="${why:-$config_status}"
+check_failed=no
 for p in $SELECTED; do
-    if [ "$MODE" = smoke ] && [ -z "$why" ] && ! instance_matches "$p"; then
+    if [ -s "$WORK/role-$p/unready" ]; then
+        show_status "$p" "$(cat "$WORK/role-$p/unready")"
+        check_failed=yes
+    elif [ "$MODE" = smoke ] && [ -z "$why" ] && ! instance_matches "$p"; then
         show_status "$p" "no enabled T3 entry with the expected launchArgs"
-        smoke_failed=yes
-        continue
+        check_failed=yes
+    else
+        show_status "$p"
     fi
-    show_status "$p"
     if [ "$MODE" = dry-run ]; then
         echo "skills: $SHARED"
         jq -r '.[] | "  " + .' "$WORK/role-$p/folders.json" 2>/dev/null
@@ -537,5 +556,5 @@ for p in $SELECTED; do
 done
 [ "$MODE" = dry-run ] && exit 0
 [ -z "$why" ] || exit 1
-[ "${smoke_failed:-}" != yes ] || exit 1
+[ "$check_failed" = no ] || exit 1
 [ "$MODE" != smoke ] || run_smoke

@@ -280,19 +280,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">8</span> Graph choices <small>what to graph and who pays</small></summary>
-        <p class="intro">If graphify is installed, the installer asks which of your own repos to graph on this machine. On a first run, press Enter to skip it: nothing is saved, nothing else is asked and no job is armed.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="d">The himmel code graph comes from us with each update; you do not build it.</span>
-<span class="q">? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for none. Notes vaults cannot be added.</span>
-<span class="in">&gt; </span>
-<span>Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine&#39;s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.</span></pre></div>
-        <div class="means">
-          <div><h3>What you see</h3><ul><li>One question, and on a first run Enter means none; a re-run shows your stored answers and Enter keeps each. With a repo typed, it asks who pays first, the fallbacks in order, a cost cap when an API account is in the route, and whether to run the graph job once a day.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>Enter saves nothing and arms nothing. A typed answer is saved as graphify.choices in ~/.himmel/config.json, never in your answer profile, and only a typed yes arms the daily job.</li></ul></div>
-        </div>
-      </details>
-      <details class="sstep">
-        <summary><span class="n">9</span> Test VM <small>where risky steps are proved</small></summary>
+        <summary><span class="n">8</span> Test VM <small>where risky steps are proved</small></summary>
         <p class="intro">Some jobs change your machine on a timer, so himmel wants them proved on a throwaway test VM first. Tell it where that VM is.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? vm.mode — where VM-proof steps run [local|remote|none] (default: local)</span>
 <span>  1) local (recommended — press Enter) — the local test VM (ssh localhost:2222) — the default</span>
@@ -305,7 +293,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">10</span> Scheduled jobs <small>what runs on a timer</small></summary>
+        <summary><span class="n">9</span> Scheduled jobs <small>what runs on a timer</small></summary>
         <p class="intro">A menu of recurring jobs you can arm now. Only jobs whose requirement your answers meet are listed, and nothing arms unless you choose it.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? cadences — recurring scheduled jobs to arm now [doctor|none] (default: none)</span>
 <span>  1) doctor — daily himmel-doctor run from the primary checkout</span>
@@ -317,7 +305,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">11</span> Health data <small>privacy declaration</small></summary>
+        <summary><span class="n">10</span> Health data <small>privacy declaration</small></summary>
         <p class="intro">The installer always asks about a personal or medical vault. If you set up a companion vault, it asks about protected health information there first.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────</span>
 <span class="d">  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)</span>
@@ -333,7 +321,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">12</span> Telegram bridge <small>voice and text notes</small></summary>
+        <summary><span class="n">11</span> Telegram bridge <small>voice and text notes</small></summary>
         <p class="intro">An optional bridge that turns Telegram voice and text messages into vault notes, transcribed locally with whisper.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? configure the telegram bridge (voice/text ingestion)? [off|on] (default: off)</span>
 <span>  1) off (recommended — press Enter) — no telegram bridge configured</span>
@@ -345,7 +333,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">13</span> Secrets <small>tokens stay yours</small></summary>
+        <summary><span class="n">12</span> Secrets <small>tokens stay yours</small></summary>
         <p class="intro">Tokens and API keys stay out of the answers file. The installer can walk you through them: it shows each secret's status, then you keep, set or skip it. A value you type is hidden as you type and goes to a private file only you can read.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only) [run|skip] (default: skip)</span>
 <span>  1) run — show each secret status, then keep / set / skip it; a typed value goes to the 0600 store, never the answers file</span>
@@ -357,7 +345,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">14</span> Commit rules <small>tracker and ticket IDs</small></summary>
+        <summary><span class="n">13</span> Commit rules <small>tracker and ticket IDs</small></summary>
         <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
 <span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
@@ -378,7 +366,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">15</span> Safety guards <small>optional, this repo only</small></summary>
+        <summary><span class="n">14</span> Safety guards <small>optional, this repo only</small></summary>
         <p class="intro">himmel-guard is a separate plugin with five safety guards, off by default. The installer asks about it only when the scope is project.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project's .claude/settings.local.json only [yes|no] (default: no)</span>
 <span class="in">&gt; no</span></pre></div>
@@ -388,7 +376,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">16</span> Summary <small>nothing is installed before this</small></summary>
+        <summary><span class="n">15</span> Summary <small>nothing is installed before this</small></summary>
         <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
@@ -401,7 +389,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">17</span> Your config file <small>rules you can edit</small></summary>
+        <summary><span class="n">16</span> Your config file <small>rules you can edit</small></summary>
         <p class="intro">The commit rules you confirmed land in a plain file you can read and edit: ~/.himmel/himmel.conf. Re-running the installer updates those lines and leaves every other line alone.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="ok">himmelctl: wrote TRACKER, TICKET_ID_REQUIRED to ~/.himmel/himmel.conf</span>
 <span class="d"># the file</span>
@@ -413,7 +401,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">18</span> Your first session <small>the loop starts</small></summary>
+        <summary><span class="n">17</span> Your first session <small>the loop starts</small></summary>
         <p class="intro">The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ bash scripts/worktree.sh feat/my-first-change</span>
 <span class="in">$ cd .claude/worktrees/feat+my-first-change &amp;&amp; claude</span>
@@ -472,7 +460,7 @@
   var presets = {
     starter: { vault: 'none', handover: 'inline', alwaysOn: 'no', cadences: [] },
     luna: { vault: 'default-template', handover: 'inline', alwaysOn: 'no', cadences: [] },
-    operator: { vault: 'existing', handover: 'external', alwaysOn: 'yes', cadences: ['pipeline', 'qmd', 'graphmap'] },
+    operator: { vault: 'existing', handover: 'external', alwaysOn: 'yes', cadences: ['pipeline', 'qmd'] },
     custom: { vault: 'none', handover: 'inline', alwaysOn: 'no', cadences: [] }
   };
   var p = {};
@@ -524,13 +512,13 @@
   var cadenceRows = [
     { id: 'pipeline', req: 'vault', d: 'daily fetch-health/harvest/synthesize + weekly health runs against the vault' },
     { id: 'qmd', req: 'vault', d: 'daily qmd update+embed+completeness assert over every configured collection' },
-    { id: 'graphmap', req: 'vault', d: "hourly free structural (AST) refresh + daily semantic refresh of himmel's graphify graph; the luna graph is opt-in" },
     { id: 'drift-fix', req: 'none', d: 'nightly /drift-fix (bump auto-bumpable pins, open an ordinary PR)' },
     { id: 'upstream-watch', req: 'none', d: "daily scan of himmel's open upstream PRs/issues for a delta" },
     { id: 'security-audit', req: 'none', d: 'weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings' },
     { id: 'doctor', req: 'none', d: 'daily himmel-doctor run from the primary checkout' },
     { id: 'rollup', req: 'none', d: 'weekly (Monday 06:00) velocity, cost and health roll-up for the Fleet Trends tab and the Health page' },
-    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' }
+    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' },
+    { id: 'himmel-update', req: 'none', d: 'hourly: rebuild the built parts after your checkout has moved; pulls nothing' }
   ];
   // bin.js hideCadenceIds: starter offers only the doctor among the 'none' rows
   function offered() {
@@ -564,7 +552,7 @@
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
       means: function () {
-        var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
+        var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and two scheduled jobs: pipeline and qmd.', custom: 'No seeding at all. Every question starts from its plain default.' };
         return { see: ['Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.'], does: [d[p.profile]] };
       } },
     // source: bin.js SCOPE_HELP
@@ -610,11 +598,6 @@
       intro: 'Will this machine run work while you are away, such as scheduled jobs or AFK shifts?',
       term: function () { return menu('always-on machine (unattended/scheduled runs)', ['yes', 'no'], presets[p.profile].alwaysOn, help.alwaysOn).concat(answer(presets[p.profile].alwaysOn)); },
       means: function () { return { see: ['Two options.'], does: ['yes prints a hardening checklist for unattended machines; no prints a one-line pointer to it. Neither runs anything.'] }; } },
-    // source: bin.js askGraphChoices(); graph-choices.js first-question and NO_CHOICE_SENTENCE; asked only when graphify is installed
-    { id: 'graph', short: 'Graph choices', sub: 'what to graph and who pays', kind: 'ask',
-      intro: 'If graphify is installed, the installer asks which of your own repos to graph on this machine. On a first run, press Enter to skip it: nothing is saved, nothing else is asked and no job is armed.',
-      term: function () { return [['d', 'The himmel code graph comes from us with each update; you do not build it.'], ['q', '? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for none. Notes vaults cannot be added.']].concat(answer('')).concat([['', 'Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine\'s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.']]); },
-      means: function () { return { see: ['One question, and on a first run Enter means none; a re-run shows your stored answers and Enter keeps each. With a repo typed, it asks who pays first, the fallbacks in order, a cost cap when an API account is in the route, and whether to run the graph job once a day.'], does: ['Enter saves nothing and arms nothing. A typed answer is saved as graphify.choices in ~/.himmel/config.json, never in your answer profile, and only a typed yes arms the daily job.'] }; } },
     // source: bin.js askVm() + VM_HELP; asked only when an offered cadence has vm_proof
     { id: 'vm', short: 'Test VM', sub: 'where risky steps are proved', kind: 'ask',
       skip: function () { return hasVault() ? '' : 'Skipped on your path. This question appears only when a job that needs proof on a test VM is on offer, and the only such job (vault-stall) needs a companion vault.'; },

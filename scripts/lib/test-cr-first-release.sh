@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# Tests for scripts/lib/cr-first-release.sh and scripts/cr/cr-trigger-ledger.sh
-# Hermetic: gh is a stub driven by files in $S, so a
-# label write is recorded and the next call reads it back from the stubbed
-# timeline, exactly as GitHub would answer. CodeRabbit status rows are the real
-# captures in scripts/ci/fixtures/cr-first-measure-bundle.jsonl (cr-first-measure
-# --dump), re-wearing the bot identity the statuses API carries; the rate-limit
-# comment is the real PR 3215 reply.
+# Tests for scripts/lib/cr-first-release.sh and scripts/cr/cr-trigger-ledger.sh with a stubbed gh.
 set -uo pipefail
 
 unset GH_TOKEN GITHUB_TOKEN ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_DOC CR_FIRST_NOW CR_FIRST_CHEAP_RE \
@@ -486,6 +480,7 @@ reset; touch "$S/delete-real"; echo '[{"name":"not-ci:go"}]' > "$S/labels.json";
 eq "$(jq -r '[.[] | .event] | join(",")' "$S/events.json")" labeled "a label named not-ci:go is not ci:go: labeled only"
 
 LCLI="$SCRIPT_DIR/../cr/cr-trigger-ledger.sh"
+HCLI="$SCRIPT_DIR/../../scripts/handover/cr-trigger-ledger.sh"
 rm -f "$CR_FIRST_LEDGER" "$CR_FIRST_ALERTS"
 printf '{"pr":7,"head":"h7","ts":"2026-10-23T10:00:00Z","reviewers":[],"cheap_settled_at":"2026-10-23T09:59:00Z"}\n' | bash "$LCLI" append >/dev/null 2>&1
 bash "$LCLI" has 7 h7 >/dev/null 2>&1 && ok "ledger: has finds an appended line" || bad "ledger: has finds an appended line"
@@ -495,6 +490,30 @@ eq "$(bash "$LCLI" alert-once 'codex|down' 2>/dev/null; echo rc=$?)" "rc=0" "led
 eq "$(bash "$LCLI" alert-once 'codex|down' >/dev/null 2>&1; echo rc=$?)" "rc=1" "ledger: alert-once second time is a repeat"
 bash "$LCLI" alert-clear codex >/dev/null 2>&1
 eq "$(bash "$LCLI" alert-once 'codex|down' >/dev/null 2>&1; echo rc=$?)" "rc=0" "ledger: alert-clear <slug> reopens the slug's alerts"
+
+rm -f "$CR_FIRST_LEDGER" "$CR_FIRST_ALERTS"
+printf '{"pr":9,"head":"h9","ts":"2026-10-23T10:00:00Z","reviewers":[{"slug":"codex","verdict":"pass"}],"cheap_settled_at":"2026-10-23T09:59:00Z"}\n' | bash "$HCLI" append >/dev/null 2>&1
+bash "$HCLI" has 9 h9 >/dev/null 2>&1 && ok "moved scripts/handover/cr-trigger-ledger.sh: has finds appended line" || bad "moved scripts/handover/cr-trigger-ledger.sh: has finds appended line"
+h_list="$(bash "$HCLI" list 2>/dev/null)"
+grep -qF "PR #9 h9" <<< "$h_list" && ok "moved scripts/handover/cr-trigger-ledger.sh: list prints release summary" || bad "moved scripts/handover/cr-trigger-ledger.sh: list prints release summary"
+eq "$(bash "$HCLI" alert-once 'claude|down' 2>/dev/null; echo rc=$?)" "rc=0" "moved scripts/handover/cr-trigger-ledger.sh: alert-once first time is new"
+eq "$(bash "$HCLI" alert-once 'claude|down' >/dev/null 2>&1; echo rc=$?)" "rc=1" "moved scripts/handover/cr-trigger-ledger.sh: alert-once repeat suppressed"
+bash "$HCLI" alert-clear claude >/dev/null 2>&1
+eq "$(bash "$HCLI" alert-once 'claude|down' >/dev/null 2>&1; echo rc=$?)" "rc=0" "moved scripts/handover/cr-trigger-ledger.sh: alert-clear reopens alerts"
+h_help="$(bash "$HCLI" --help 2>/dev/null)"
+grep -qF "cr-trigger-ledger.sh alert-once <key>" <<< "$h_help" && ok "moved scripts/handover/cr-trigger-ledger.sh: --help prints usage" || bad "moved scripts/handover/cr-trigger-ledger.sh: --help prints usage"
+
+mkdir -p "$S/fwd/scripts/cr" "$S/fwd/scripts/handover"
+cp "$LCLI" "$S/fwd/scripts/cr/cr-trigger-ledger.sh"
+cat > "$S/fwd/scripts/handover/cr-trigger-ledger.sh" <<'SENTINEL'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+SENTINEL
+chmod +x "$S/fwd/scripts/handover/cr-trigger-ledger.sh"
+fwd_rc=0
+fwd_out="$(bash "$S/fwd/scripts/cr/cr-trigger-ledger.sh" alert-once "slug|with space" 2>&1)" || fwd_rc=$?
+eq "$fwd_rc:$fwd_out" "42:forwarded:alert-once|slug|with space" "old scripts/cr/cr-trigger-ledger.sh delegates to ../handover/cr-trigger-ledger.sh"
 
 reset; : > "$S/tok.log"; run T10580-token
 writes=$(grep -c -E -- '-X (POST|DELETE)' "$S/tok.log" 2>/dev/null || true)

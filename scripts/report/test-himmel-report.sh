@@ -22,6 +22,10 @@ nfiles() { find "$1" -type f | wc -l | tr -d ' '; }
 
 export HOME="$TMP/home"; mkdir -p "$HOME"
 unset HIMMEL_USER_REPORTS HIMMEL_REPORT_GH HIMMEL_REPORT_GITLEAKS 2>/dev/null || true
+# shellcheck source=../eval/worker-digest/fixtures/made-up-home.sh
+. "$REPO/scripts/eval/worker-digest/fixtures/made-up-home.sh"
+made_up_home "$HOME" || { echo "test-himmel-report: the made-up home cannot be built" >&2; exit 1; }
+mkdir -p "$TMP/noproj"
 
 CLEAN="$TMP/gitleaks-clean"; printf '#!/usr/bin/env bash\nexit 0\n' >"$CLEAN"; chmod +x "$CLEAN"
 export HIMMEL_REPORT_GITLEAKS="$CLEAN"

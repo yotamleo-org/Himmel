@@ -159,6 +159,11 @@ cp "$CSTATE/crontab" "$CSTATE/before"
 run arm
 assert_rc "re-arm exits 0" 0 "$RC"
 assert_contains "re-arm says already armed" "already armed" "$OUT"
+assert_contains "an armed job that nobody allowed says how to start it" "tmp-reap.sh --allow" "$OUT"
+export TMP_REAP_GO_FILE="$CSTATE/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
+echo test-machine > "$TMP_REAP_GO_FILE"
+run arm
+case "$OUT" in *"tmp-reap.sh --allow"*) fail "an allowed computer gets no hint" "$OUT" ;; *) pass "an allowed computer gets no hint" ;; esac
 cmp -s "$CSTATE/crontab" "$CSTATE/before" && pass "re-arm leaves the crontab byte-identical" || fail "re-arm leaves the crontab byte-identical"
 sed 's#^17 \* \* \* \* #5 * * * * #' "$CSTATE/crontab" >"$CSTATE/drifted" && cp "$CSTATE/drifted" "$CSTATE/crontab"
 run arm

@@ -282,14 +282,13 @@ runbook=$(printf '%s\n' "$out" | sed -n 's/^Step bodies (read then; or now if ha
 if [ -n "$runbook" ] && [ -f "$runbook" ]; then
     assert_pass "runbook path resolves to a file"
     rb=$(cat "$runbook")
-    assert_has "runbook keeps the tasklist-seed preamble" "seed your native tasklist" "$rb"
-    assert_has "runbook names TaskCreate"                 "TaskCreate"                "$rb"
-    assert_has "runbook is handover-conditional"          "resumed from a handover"   "$rb"
+    assert_has "runbook keeps the tasklist-seed preamble" "seed the tasklist"          "$rb"
+    assert_has "runbook is handover-conditional"          "started from a handover"   "$rb"
     for tok in plan execute prcheck pr ticket merge public handover; do
         assert_has "runbook documents the $tok worker" "^- \*\*$tok\*\*" "$rb"
     done
-    assert_has "runbook keeps the merge-on-green directive" "merge-on-green.sh"        "$rb"
-    assert_has "runbook marks the public step retired"      "RETIRED at the 2026-09-09 cutover" "$rb"
+    assert_has "runbook keeps the merge directive"          "gh pr merge --squash --auto" "$rb"
+    assert_has "runbook marks the public step retired"      "retired, nothing to run" "$rb"
 else
     assert_fail "runbook path does not resolve to a file (got: $runbook)"
 fi

@@ -3,6 +3,7 @@ import { type Admission, readAdmissionsTolerant } from '../commands/admissions-l
 import { recordsOnly, terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
+import { type StrandedEdge, strandedBlockers } from './stranded.js';
 import { byTime, type EventRow, type IssueSnap, type Lease, type OperatorRow, type RequestRow, type RulingRow } from './types.js';
 import { factsOf, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
@@ -24,6 +25,8 @@ export interface StateOut extends ReleaseState {
   asks_operator_keys: string[];
   unfinished_rulings: UnfinishedRuling[];
   remainder_conflicts: RemainderConflict[];
+  /** Open tickets of a declared version that wait on one in a later or no version; null when the mirror or the ledger cannot be read. It admits nothing. */
+  stranded_blockers: StrandedEdge[] | null;
   decision_drift: StatusRow[] | null;
 }
 
@@ -97,7 +100,9 @@ function reviewLists(l: Loaded): ReviewLists {
   for (const r of receipts) {
     const m = APART_GROUND.exec(r.ground);
     if (m) {
-      const t = JSON.stringify([r.key, r.op.to_v ?? r.op.from_v ?? 'backlog', m[1], m[2]]);
+      const version = r.op.to_v ?? 'backlog';
+      if (version === m[2]) continue;
+      const t = JSON.stringify([r.key, version, m[1], m[2]]);
       tuples.set(t, [...(tuples.get(t) ?? []), r]);
     } else if (!covered(r)) {
       if (listOf(r.ground) === 'chief') out.chief_placements.push({ key: r.key, ruling: r.id, reason: r.reason });
@@ -144,7 +149,7 @@ export function state(ctx: Ctx): StateOut {
   const empty = {
     admissions_today: {}, lease: null, requests: { open: [], claimed: [], oldest_open: null, pending_keys: [] }, current: null,
     heads: { rulings: '', operator: '', events: '', requests: '', mirror: null }, priority_review: [], chief_placements: [], asks_apart: [],
-    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], decision_drift: null,
+    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], stranded_blockers: null, decision_drift: null,
   };
   if ('unknown' in l) return { ...unknownState(ctx.release, l.unknown), ...empty };
   const mirror = readMirror(ctx.mirrorRoot);
@@ -190,6 +195,7 @@ export function state(ctx: Ctx): StateOut {
     asks_operator_keys: asksOperatorKeys(mirror.issues),
     unfinished_rulings: unfinished,
     remainder_conflicts: remainderConflicts(l, mirror.issues, ctx.release, unfinished),
+    stranded_blockers: issues === null ? null : strandedBlockers(l, issues),
     decision_drift: issues === null || s.status === 'UNKNOWN' ? null
       : decisionDrift(decisionStatus(l, (k) => issues.get(k)?.fixVersions, (k) => terminalOf(issues.get(k)))),
   };

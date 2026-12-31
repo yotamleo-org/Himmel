@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-detect-hook-dup.sh -- hermetic tests for detect-hook-dup.sh.
-# SC5:  warns iff a UNIVERSAL hook is wired at BOTH user + a NON-himmel project;
-#       stays SILENT in-repo (project == himmel's own settings.json).
-# SC11: the double-fire is benign -- a representative allow-case (auto-approve) and
-#       block-case (block-read-secrets) each yield the SAME decision when the hook
-#       runs twice on identical input (so wiring it at both scopes is harmless).
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"

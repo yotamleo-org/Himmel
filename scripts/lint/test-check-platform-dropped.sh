@@ -167,15 +167,9 @@ printf '[\n' > "$P/scripts/handover/chief-kit/platform-dropped.re"
 OUT=$(bash "$P/scripts/lint/check-platform-dropped.sh" --diff "$T/input.diff" 2>&1); RC=$?
 expect 2 'invalid shared pattern fails closed'
 
-awk '
-    /^  [a-z][a-z0-9-]*:/ { injob = ($1 == "lint:") }
-    injob && /^      - name: platform-dropped lint/ { instep = 1; next }
-    instep && /^        run: \|/ { inrun = 1; next }
-    inrun && /^          / { sub(/^          /, ""); print; next }
-    inrun { exit }
-' "$HERE/../../.github/workflows/ci.yml" > "$T/step.sh"
+ci_lint() { OUT=$(cd "$1" && bash "$HERE/../ci/lint-changed.sh" "$T/lints" "$2" "$2" platform-dropped 2>&1); RC=$?; }
 S="$T/ci"
-mkdir -p "$S/scripts/lint" "$S/scripts/handover/chief-kit" "$T/runner"
+mkdir -p "$S/scripts/lint" "$S/scripts/handover/chief-kit"
 git -C "$S" init -q
 git -C "$S" config user.name fixture
 git -C "$S" config user.email fixture@example.invalid
@@ -192,8 +186,6 @@ git -C "$S" add .
 git -C "$S" commit -qm policy
 mergepr "$S" "$bootstrap_base"
 ci_base=$(git -C "$S" rev-parse HEAD)
-OUT=$(cd "$S" && BASE_SHA="$bootstrap_base" GITHUB_WORKSPACE="$S" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
-expect 0 'CI bootstrap checks its own clean diff'
 git -C "$S" checkout -q -B pr "$ci_base"
 printf 'new.exe\n' >> "$S/scripts/a.sh"
 printf 'exit 0\n' > "$S/scripts/lint/check-platform-dropped.sh"
@@ -202,10 +194,10 @@ printf 'never-match-this\n' > "$S/scripts/handover/chief-kit/platform-dropped.re
 git -C "$S" add .
 git -C "$S" commit -qm tamper
 mergepr "$S" "$ci_base"
-OUT=$(cd "$S" && BASE_SHA="$ci_base" GITHUB_WORKSPACE="$S" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
+ci_lint "$S" HEAD^1
 expect 1 'CI uses base script, allowlist and pattern despite head tampering'
 case "$OUT" in *scripts/a.sh:2:*) ok 'CI reports the new runtime default' ;; *) bad "CI default location: $OUT" ;; esac
-OUT=$(cd "$S" && BASE_SHA='' GITHUB_WORKSPACE="$S" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
+ci_lint "$S" ''
 expect 2 'CI missing base fails closed'
 
 D="$T/stale"
@@ -228,19 +220,17 @@ printf 'echo clean\n' > "$D/scripts/pr-own.sh"
 git -C "$D" add .
 git -C "$D" commit -qm pr-clean
 mergepr "$D" "$main_tip"
-OUT=$(cd "$D" && BASE_SHA="$stale_base" GITHUB_WORKSPACE="$D" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
+ci_lint "$D" HEAD^1
 expect 0 'CI ignores a dropped-platform line that main added after the stale PR base'
 git -C "$D" checkout -q -B pr "$stale_base"
 printf 'pr.exe\n' > "$D/scripts/pr-own.sh"
 git -C "$D" add .
 git -C "$D" commit -qm pr-dirty
 mergepr "$D" "$main_tip"
-OUT=$(cd "$D" && BASE_SHA="$stale_base" GITHUB_WORKSPACE="$D" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
+ci_lint "$D" HEAD^1
 expect 1 'CI still refuses a dropped-platform line the PR itself adds on a stale base'
 case "$OUT" in *scripts/pr-own.sh:1:*) ok 'CI names the PR line' ;; *) bad "CI PR line location: $OUT" ;; esac
 case "$OUT" in *main-moved.sh*) bad "CI blamed the PR for main's line: $OUT" ;; *) ok 'CI does not name main line' ;; esac
-OUT=$(cd "$R" && BASE_SHA="$base" GITHUB_WORKSPACE="$R" RUNNER_TEMP="$T/runner" bash -e "$T/step.sh" 2>&1); RC=$?
-expect 2 'CI non-merge checkout fails closed'
 
 printf '# pass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

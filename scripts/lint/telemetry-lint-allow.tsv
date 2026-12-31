@@ -353,6 +353,7 @@ gate-edge	scripts/cr/impacted-suites.sh	eval "$cmd"	-	eval
 gate-edge	scripts/evidence/required.sh	node -e "$JS"	-	non-literal inline code
 gate-edge	scripts/handover/chief-kit/adopted-primary.sh	. "$(dirname "$0")/../../lib/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/adopted-primary.sh	bash "$(dirname "$0")/../register-state.sh"	scripts/handover/register-state.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/adopted-primary.sh	node "$(dirname "$0")/../../himmelctl/lib/state.js"	scripts/himmelctl/lib/state.js	unresolved word
 gate-edge	scripts/handover/chief-kit/chain-plan-core.sh	"$GH_READ_BIN"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/chain-plan-core.sh	${bound[@]+"${bound[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/chain-plan-core.sh	bash "${CHAIN_PLAN_PUSH_CHECK:-$SCRIPT_DIR/chain-push-check.sh}"	scripts/handover/chief-kit/chain-push-check.sh	unresolved word
@@ -363,11 +364,11 @@ gate-edge	scripts/handover/chief-kit/owe.sh	bash "$0"	scripts/handover/chief-kit
 gate-edge	scripts/handover/chief-kit/priority.sh	. "$REPO/scripts/lib/handover-path.sh"	scripts/lib/handover-path.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/priority.sh	. "$REPO/scripts/lib/user-slug.sh"	scripts/lib/user-slug.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/readiness-tools.mjs	import(url)))(clientUrl); } catch { throw new ReadinessError('client-unavailable', 'the primary Jira client could not be loaded'); }	scripts/jira/src/index.ts	non-literal import()
-gate-edge	scripts/handover/chief-kit/station-sync.sh	"$GH"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/station-sync.sh	"$SC"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/station-sync.sh	"$TO"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/station-sync.sh	"${UPDATE[@]}"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/station-sync.sh	"${UPGRADE[@]}"	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/station-sync.sh	bash "$d/station-sync.sh"	scripts/handover/station-sync.sh	unresolved word
+gate-edge	scripts/handover/station-sync.sh	"$GH"	-	variable or substitution in command position
+gate-edge	scripts/handover/station-sync.sh	"$SC"	-	variable or substitution in command position
+gate-edge	scripts/handover/station-sync.sh	"${UPDATE[@]}"	-	variable or substitution in command position
+gate-edge	scripts/handover/station-sync.sh	"${UPGRADE[@]}"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/vault-status.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 10}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/worker-doc-lock.sh	. "$(dirname "${BASH_SOURCE[0]}")/../../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/worker-jira-status.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
@@ -393,7 +394,6 @@ gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/loa
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
-gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word
 gate-edge	scripts/lib/interaction-call.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/interaction-gate.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60}	-	variable or substitution in command position
@@ -413,6 +413,7 @@ gate-edge	scripts/lib/wire-pretooluse-hooks.sh	. "$(dirname "${BASH_SOURCE[0]}")
 gate-edge	scripts/lib/wire-pretooluse-hooks.sh	. "$(dirname "${BASH_SOURCE[0]}")/unwire-pretooluse-hooks.sh"	scripts/lib/unwire-pretooluse-hooks.sh	unresolved word
 gate-edge	scripts/lib/wire-pretooluse-hooks.sh	bash "$3"	-	unresolved word
 gate-edge	scripts/lib/wire-pretooluse-hooks.sh	node "$2"	-	unresolved word
+gate-edge	scripts/lib/wire-pretooluse-hooks.sh	. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"	scripts/lib/settings-write.sh	unresolved word
 gate-edge	scripts/setup/dedupe-plugin-installs.sh	"$BIN"	-	variable or substitution in command position
 gate-edge	scripts/setup/dedupe-plugin-installs.sh	. "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh"	scripts/lib/prim.sh	unresolved word
 gate-edge	scripts/testing/test-unwired-hooks.sh	bash "$LINT"	scripts/testing/check-unwired-hooks.sh	unresolved word
@@ -420,8 +421,10 @@ gate-edge	scripts/ci/impacted-selection.sh	bash "$tools/scripts/ci/impacted-sele
 gate-edge	scripts/ci/impacted-selection.sh	bash "$tools/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/ci/impacted-selection.sh	trap "rm -rf '$tools'"	-	non-literal trap
 gate-edge	scripts/ci/live-witness.sh	"$@"	-	variable or substitution in command position
-gate-edge	scripts/cr/ci-fail-record.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
-gate-edge	scripts/cr/cr-trigger-ledger.sh	. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
+gate-edge	scripts/cr/ci-fail-record.sh	bash "$dir/handover/ci-fail-record.sh"	scripts/handover/ci-fail-record.sh	forwarder to moved helper
+gate-edge	scripts/cr/cr-trigger-ledger.sh	bash "$dir/handover/cr-trigger-ledger.sh"	scripts/handover/cr-trigger-ledger.sh	forwarder to moved helper
+gate-edge	scripts/handover/ci-fail-record.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/handover/cr-trigger-ledger.sh	. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	"$INTERACTION_GH"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$tl"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120}	-	variable or substitution in command position
@@ -457,6 +460,7 @@ gate-edge	scripts/lib/qmd-bin.sh	node "$probe"	-	unresolved word
 gate-edge	scripts/lib/qmd-bin.sh	node ../prebuild-install/bin.js	-	missing or untracked target
 gate-edge	scripts/lib/qmd-bin.sh	python3 -I "$_QMDBIN_LIB_DIR/qmd-collection-files.py"	scripts/lib/qmd-collection-files.py	unresolved word
 gate-edge	scripts/lib/unwire-pretooluse-hooks.sh	bash "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh"	scripts/lib/wire-pretooluse-hooks.sh	unresolved word
+gate-edge	scripts/lib/unwire-pretooluse-hooks.sh	. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"	scripts/lib/settings-write.sh	unresolved word
 gate-edge	scripts/lib/vm-mode.sh	. "$(dirname -- "${BASH_SOURCE[0]}")/vm-ssh-opts.sh"	scripts/lib/vm-ssh-opts.sh	unresolved word
 gate-edge	scripts/himmelctl/bin.js	require(path.join(__dirname, 'lib', SECRETS_MANIFEST.configKeys)).keys.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name));	scripts/himmelctl/lib/config-keys.json	non-literal require()
 gate-edge	scripts/himmelctl/lib/adopter-profile.js	import(pathToFileURL(path.join(lanesDir, 'probe.mjs')).href),	scripts/lanes/probe.mjs	non-literal import()

@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_GLOSSARY_PATH, loadGlossary, validateGlossary, uiStepName, uiWordName, formatDisplayLabel,
@@ -15,9 +15,9 @@ const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding:
 
 test('canonical glossary loads and validates', () => {
   const g = loadGlossary();
-  assert.equal(g.steps.length, 11);
+  assert.equal(g.steps.length, 10);
   assert.equal(g.words.length, 15);
-  assert.equal(loadGlossary(DEFAULT_GLOSSARY_PATH).steps.length, 11);
+  assert.equal(loadGlossary(DEFAULT_GLOSSARY_PATH).steps.length, 10);
 });
 
 test('unknown keys resolve to undefined', () => {
@@ -56,7 +56,7 @@ test('CLI', () => {
 
     const v = run('validate');
     assert.equal(v.status, 0);
-    assert.match(v.stdout, /11 steps, 15 words/);
+    assert.match(v.stdout, /10 steps, 15 words/);
     assert.equal(run('validate', '--file', bad).status, 2);
     assert.match(run('validate', '--file', noSteps).stderr, /"steps"/);
     assert.match(run('validate', '--file', dup).stderr, /duplicate/);
@@ -146,4 +146,20 @@ test('dump flushes its whole output to a slow pipe reader', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('only the single canonical glossary exists and carries stage and step labels', () => {
+  assert.equal(existsSync(join(dirname(DEFAULT_GLOSSARY_PATH), '../config-ui/public/ui-names.json')), false);
+  const g = loadGlossary();
+  assert.equal(g.stageLabels.todo, 'Not started');
+  assert.equal(g.stepLabels['todo/ready'], 'Ready to start');
+});
+
+test('validateGlossary rejects malformed stageLabels or stepLabels', () => {
+  const ok = { steps: [], words: [] };
+  assert.doesNotThrow(() => validateGlossary({ ...ok, stageLabels: { todo: 'Not started' }, stepLabels: { 'todo/ready': 'Ready to start' } }));
+  assert.throws(() => validateGlossary({ ...ok, stageLabels: [] }), /"stageLabels"/);
+  assert.throws(() => validateGlossary({ ...ok, stepLabels: 'x' }), /"stepLabels"/);
+  assert.throws(() => validateGlossary({ ...ok, stageLabels: { todo: '' } }), /stageLabels\.todo/);
+  assert.throws(() => validateGlossary({ ...ok, stepLabels: { 'todo/ready': 42 } }), /stepLabels/);
 });

@@ -1,7 +1,7 @@
 // The Setup page: which secrets are set (presence only, never a value), a form to set or remove one, the commit rules, and the Verify step.
 // A value lives in the password field until the request is sent and the field is cleared at once: it is never kept in
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
-import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderGraphChoices, renderReports, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
+import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
@@ -185,8 +185,8 @@ function tileValue(id, { setup, state, remote }) {
     const r = remote;
     return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
   }
-  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
-  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
+  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data;
+  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`].filter(Boolean).join(" · ");
 }
 
 function tileChip(id, { state, setup, remote }) {
@@ -213,7 +213,7 @@ export const SETUP_CHECKS = [
   { id: "C17", reason: "Every enabled skill has the API key it declares, and no ready toolkit is marked disabled in a doc." },
   { id: "C20", reason: "The running Node major matches the one .nvmrc pins; the hooks, the Jira tool and the test suites run on it." },
   { id: "C32", reason: "The hook that refuses a commit or push straight to main is installed, executable and has its target script." },
-  { id: "C39", reason: "On macOS a working timeout or gtimeout is on PATH; graph refresh runs unbounded without it." },
+  { id: "C39", reason: "A working timeout or gtimeout is on PATH; without one, commands are read without a time limit and jobs that need one run unbounded or are skipped." },
   { id: "C43", reason: "The user settings carry no bare rtk hook, which bypasses the rtk hook guard." },
   { id: "C46", reason: "Every plugin the settings enable is installed." },
   { id: "C53", reason: "The test VM mode resolves to a VM, and a remote VM answers at its host and port; otherwise every VM-proof hold stays held." },
@@ -254,7 +254,7 @@ function checkStrip(v) {
 const loading = (what) => `<p class="sub" role="status">loading ${what}…</p>`;
 const setupFailed = (setup) => (setup ? `<div class="nodata" role="alert">${esc(setup.error)}</div>` : loading("this install's setup"));
 
-const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only; the graph choices for your repos are on Project scope)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
+const ROLE_NOTE = { graphify: "every configured account; himmel itself starts no such run", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
 const BANK_STYLE = { "not configured": "off", unknown: "warn", "marked exhausted": "fail", "no room": "fail", "last resort": "warn", "no reading": "warn", "stale reading": "warn", room: "ok" };
 const ROLES_FILE = "~/.himmel/state/api-credit/roles.json";
 
@@ -301,7 +301,7 @@ function accountRows(d) {
     const mapped = d.ROLES.filter((role) => (map.roles[role] || []).includes(r.account));
     const roles = mapped.length
       ? `<span class="chips">${mapped.map((role) => `<span class="ro">${esc(role)}</span>`).join(" ")}</span>${r.configured === false ? ` <span class="det">skipped at pick time</span>` : ""}`
-      : map.state === "absent" && r.configured ? `<span class="det">graph pass (default)</span>` : "—";
+      : map.state === "absent" && r.configured ? `<span class="det">default order</span>` : "—";
     const tag = `<span class="st ${BANK_STYLE[r.tag] || "warn"}">${esc(r.tag)}${r.reason ? ` (${esc(r.reason)})` : ""}</span>`;
     const cap = r.cap_usd == null ? "—" : `$${esc(String(Number(r.cap_usd)))} cap`;
     const key = typeof r.key === "string" ? `<code>${esc(r.key)}</code>` : "—";
@@ -341,7 +341,7 @@ function multiAccounts({ state }) {
   const ls = (d.letters || []).map(esc), named = ls.length > 1 ? `${ls.slice(0, -1).join(", ")} or ${ls[ls.length - 1]}` : ls.join("");
   const intro = `<p class="sub">Which API account may serve each kind of run when a caller asks for <code>auto</code>. A run that names its account (${named}) is not affected. Roles never widen auto beyond the himmel repo.</p>`;
   let card = "";
-  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">Only the himmel graph pass uses auto, on any configured account. The judge runs on the subscription. A run that names ${named} is not affected. To let an account serve a role, use Edit roles.</p></div>`;
+  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">A run on auto may use any configured account, in the default order. The judge runs on the subscription. A run that names ${named} is not affected. To let an account serve a role, use Edit roles.</p></div>`;
   else if (map.state === "partial" || map.state === "invalid") {
     const n = map.errors.length;
     card = `<div class="card crit role-card" role="alert"><h3>${map.state === "partial" ? `Role map: ${n} error${n === 1 ? "" : "s"}; the other entries still apply` : "Role map: the whole file is ignored, the defaults apply"}</h3>
@@ -367,6 +367,7 @@ function secretsPanel({ setup, msgs, state }) {
   const jira = setup.secrets.filter((s) => isJira(s) && jiraShown(setup, s)).sort((a, b) => JIRA_ORDER.indexOf(a.name) - JIRA_ORDER.indexOf(b.name));
   return `<p class="sub">A secret you save here goes to this machine over a loopback connection, bound to this launch's token; it is never shown again. This page shows only whether each secret is set, never its value. With no browser available, ${copyCommand("himmelctl install")} asks for secrets in the terminal instead.</p>
     ${account(setup.account, msgs.account, true)}
+    ${setup.keyringAbsent ? `<p class="sub">This computer has no keyring; keys come from the file</p>` : ""}
     ${own.filter((s) => s.collect === "file").sort((a, b) => (a.required !== "required") - (b.required !== "required")).map((s) => secretRow(s, msgs[s.name], true)).join("")}
     ${jira.length ? `<h3>Jira · where tickets live</h3>${jira.map((s) => secretRow(s, msgs[s.name], true)).join("")}
       <p class="sub">Shown while the tracker is Jira; a value already saved stays listed so you can remove it. The tracker itself is chosen in the <a href="#/config?tile=tracker">Tracker tile</a>.</p>` : ""}
@@ -418,8 +419,7 @@ function scopePanel({ setup, feed, state, msgs }) {
     ${category("source-host", "Source code host", host)}
     ${telegramGroups(setup?.telegram, msgs.telegram, true)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
-    ${category("graph", "Code graph: what to graph, who pays and the fallbacks", `<div class="setgroup">${renderGraphChoices(state.graph)}</div>`)}
-    ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
+    ${category("machine", "This machine: worker limit and VM mode", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}</div>`)}
     ${category("answers", "Saved answers", group(["install-answers"]))}
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }

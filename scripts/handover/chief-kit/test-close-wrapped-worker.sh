@@ -50,7 +50,7 @@ export WORKER_SESSION_DIGEST_STATE_DIR="$W/never-digest-state" CLOSE_WRAPPED_WOR
 export WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
 mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
-LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$HERE/live-subagents.sh")"
+LSA_KMAX=2.1.341
 fails=0
 now_ms() { local n; n=$(date +%s%N 2>/dev/null); case "$n" in ''|*[!0-9]*) python3 -c 'import time; print(int(time.time()*1000))' ;; *) echo $((n / 1000000)) ;; esac; } # gnu-ok: %N probed, python3 fallback
 iso_hm() { date -d "$1" +%H:%M 2>/dev/null || { local e; e=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s) && date -r "$e" +%H:%M; }; } # gnu-ok: GNU -d, BSD -j -f/-r fallback
@@ -404,7 +404,7 @@ reset_calls
 rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
 not_contains "settle-live: no settle line" "$out" "settled attempt"
 check "settle-live: the attempt is untouched" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
-rm -rf "$W/proc/210"; pgrep_x_stub 201
+rm -rf "${W:?}/proc/210"; pgrep_x_stub 201
 
 T3R="$W/t3row"; mkdir -p "$T3R" "$W/sessions" "$W/proc/990301"
 T3DOC="$T3R/ACME-9-N7-t3-wrapped-2026-01-01.md"
@@ -432,7 +432,7 @@ check "t3 row: the fleet row is retired" "$(jq -r '.workers | length' "$T3FLEET"
 else
     echo "ok - t3 row skipped: no GNU timeout on this host"
 fi
-rm -rf "$W/proc/990301" "$W/sessions/990301.json"; pgrep_x_stub 201
+rm -rf "${W:?}/proc/990301" "$W/sessions/990301.json"; pgrep_x_stub 201
 
 mk_launched_attempt
 jq '.attempts = {}' "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
@@ -473,6 +473,21 @@ mk9607 "" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "9607 legacy doc: bullets written at the end of the file under an empty Results are refused -> rc 4" "$rc" "4"
+same_status() {
+    reset_calls
+    rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+    check "9640 $1: the closer's rc" "$rc" "$3"
+    [ "$3" = 0 ] || contains "9640 $1: the closer reads $2" "$out" "'$2', not WRAPPED"
+    check "9640 $1: the tick's reader reads $2" "$(bash -c '. "$1"; worker_tail_status "$2"' _ "$HERE/../../lib/worker-tail-status.sh" "$DOC")" "$2"
+}
+mk9607 "- 10:00 BLOCKED - need a ruling" "- wait for the WRAPPED bullet before closing"
+same_status "RESUME-shaped doc with BLOCKED" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after an unclosed fence" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 WRAPPED - done' "- a trap"
+same_status "WRAPPED after an unclosed fence" WRAPPED 0
+mk9607 $'- 09:00 WRAPPED - first wrap\n```\n## Summary\n```\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after a heading inside a closed fence" BLOCKED 4
 mk9607 "- 09:00 LIVE - resumed" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
@@ -638,7 +653,7 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "two-match: rc 5" "$rc" "5"
 check "two-match: kill never called" "$(cat "$CALLS")" ""
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 pgrep_x_stub 210
 
@@ -1037,7 +1052,7 @@ reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "wrapped-earlier-only: rc 4 (last bullet is LIVE, not WRAPPED)" "$rc" "4"
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 FULL_STEM="$(basename "$DOC" .md)"
 mkcmdline 220 claude -n "$FULL_STEM" work
 pgrep_x_stub 220
@@ -1046,7 +1061,7 @@ reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "full-stem-session: rc 0 (matched)" "$rc" "0"
 exact_count "full-stem-session: kill called exactly once with the matched pid" "$(cat "$CALLS")" "kill -TERM 220" "1"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 pgrep_x_stub 210
 
@@ -1278,7 +1293,7 @@ touch -t 200001010000 "$RP_CL/j2a" "$RP_CL/j2b"
 touch -t 200001010000 "$RP_ROOT/mog-run.old"
 RP_PROJ="$W/reap-projects/p"; mkdir -p "$RP_PROJ"
 printf '%s\n' "{\"customTitle\":\"$SESSION_NAME\",\"cwd\":\"$W\"}" > "$RP_PROJ/$RP_SID.jsonl"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 pgrep_x_stub 210
 mkdoc "- 10:00 WRAPPED - done" "- 09:50 READY - PR 2 abc GREEN"
@@ -1299,7 +1314,7 @@ check "reap: another session's dir untouched" "$([ -e "$RP_CL/-proj/$RP_OTHER/co
 check "reap: no fleet-wide fixture sweep" "$([ -e "$RP_ROOT/mog-run.old" ] && echo present || echo absent)" "present"
 
 mkdoc "- 10:00 WRAPPED - done" "- 09:50 READY - PR 7 abc GREEN"
-rm -rf "$W/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work; pgrep_x_stub 210
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work; pgrep_x_stub 210
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 CWL_REAP_STUB_RC=1 sweep_now
@@ -1307,14 +1322,14 @@ check "reap-fail: close still rc 0" "$rc" "0"
 check "reap-fail: the record says reap=failed:dry-run" "$(rec_field reap)" "failed:dry-run"
 exact_count "reap-fail: kill still called once" "$(cat "$CALLS")" "kill -TERM 210" "1"
 not_contains "reap-fail: no apply after a failed dry-run" "$(cat "$CALLS.reap")" "--apply"
-rm -rf "$W/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 sweep_now
 contains "reap-ok: dry-run is scoped to the worker's PR number (never the worker label)" "$(cat "$CALLS.reap")" "tmp-reap --judge 7"
 contains "reap-ok: apply follows a clean dry-run" "$(cat "$CALLS.reap")" "--apply"
 mkdoc "- 10:00 WRAPPED - done"
-rm -rf "$W/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 sweep_now
@@ -1322,7 +1337,7 @@ not_contains "reap-nopr: no judge scope without a PR" "$(cat "$CALLS.reap")" "--
 check "reap-nopr: no PR and no session id is no scope, never a guess" "$(rec_field reap)" "skipped:no-scope"
 
 mkdoc "- 10:00 WRAPPED - done" "- 09:50 READY - PR 7 abc GREEN"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 210 claude -n "$SESSION_NAME" work
 pgrep_x_stub 210
 reset_calls
@@ -1346,7 +1361,7 @@ dg_ledgers() {
 dg_rows() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 dg_close() {
     local o r
-    rm -rf "$W/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work; pgrep_x_stub 210
+    rm -rf "${W:?}/proc"; mkdir -p "$W/proc"; mkcmdline 210 claude -n "$SESSION_NAME" work; pgrep_x_stub 210
     printf '{"pid":210,"sessionId":"%s"}\n' "$1" > "$W/sessions/210.json"
     reset_calls
     r=0; o=$(CWL_KILL_REMOVES_PROC=1 CWL_PROJECTS_DIR="$DG_PROJ" run "$DOC" 2>&1) || r=$?
@@ -1373,7 +1388,11 @@ rc=0; out_c=$(dg_close "$DG_SID") || rc=$?
 contains "digest-c: the second close still reports digest=ok" "$out_c" "digest=ok fails="
 check "digest-c: the second close adds no eval-runs row" "$(dg_rows "$HIMMEL_EVAL_RUNS_LEDGER")" "1"
 check "digest-c: the second close adds no worker-failures row" "$(dg_rows "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER")" "$DG_N"
-bf_out=$(HOME="$W/bf-home" python3 "$LD/worker_ledger.py" backfill --since 2026-10-01 --projects "$DG_PROJ" --state-dir "$WORKER_SESSION_DIGEST_STATE_DIR" 2>&1)
+# shellcheck source=../../eval/worker-digest/fixtures/made-up-home.sh
+. "$LD/fixtures/made-up-home.sh"
+made_up_home "$W/bf-home"; check "digest-c setup: the made-up home is built" "$?" "0"
+mkdir -p "$W/bf-projects/$MUH_DIR"; cp "$DG_PROJ/-w/$DG_SID.jsonl" "$W/bf-projects/$MUH_DIR/"
+bf_out=$(HOME="$W/bf-home" python3 "$LD/worker_ledger.py" backfill --since 2026-10-01 --projects "$W/bf-projects" --state-dir "$WORKER_SESSION_DIGEST_STATE_DIR" 2>&1)
 contains "digest-c: backfill sees the closed session as already done" "$bf_out" "already=1 failures+=0 eval+=0"
 check "digest-c: backfill adds no row" "$(dg_rows "$HIMMEL_EVAL_RUNS_LEDGER") $(dg_rows "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER")" "1 $DG_N"
 
@@ -1441,7 +1460,7 @@ mkdir -p "$W/proc/999"
 out_p=$(CLAUDE_SESSIONS_PROC="$W/proc" WORKER_SESSION_DIGEST_SETTLE_MAX=0 bash "$STEP" --session "$DG_SID" --doc "$DOC" --projects "$DG_PROJ" --pid 999 2>&1)
 contains "digest-partial: the line says partial" "$out_p" "digest=partial fails="
 check "digest-partial: the row is partial" "$(jq -r .status "$HIMMEL_EVAL_RUNS_LEDGER" 2>/dev/null)" "partial"
-rm -rf "$W/proc/999"
+rm -rf "${W:?}/proc/999"
 
 dg_ledgers fb
 FB_DOC="$W/ACME-9-N1-demo-2026-10-06.md"
@@ -1518,7 +1537,7 @@ mkcdoc() {
     { echo "# chief BY"; echo; echo "Worktree: $WT/.claude/worktrees/demo"; echo
       echo "## Results (newest at the bottom)"; echo; echo "- 09:00 LIVE - starting"; echo "$1"; } > "$CDOC"
 }
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 230 claude -n "$CNAME" work
 mkcmdline 231 claude -n SOME-OTHER-SESSION work
 pgrep_x_stub 230 231
@@ -1563,7 +1582,7 @@ reset_calls
 rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
 check "console: two matching sessions -> rc 5" "$rc" "5"
 not_contains "console: two matches -> nothing signalled" "$(cat "$CALLS")" "kill"
-rm -rf "$W/proc/232"; pgrep_x_stub 230 231
+rm -rf "${W:?}/proc/232"; pgrep_x_stub 230 231
 
 CWL_SUBTREE_MODE=withheld
 reset_calls
@@ -1572,12 +1591,44 @@ unset CWL_SUBTREE_MODE
 check "console: a live non-harness child -> rc 6" "$rc" "6"
 not_contains "console: withheld -> nothing signalled" "$(cat "$CALLS")" "kill"
 
-rm -rf "$W/proc/230"; pgrep_x_stub 231
+rm -rf "${W:?}/proc/230"; pgrep_x_stub 231
 reset_calls
 rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
 check "console: zero live sessions -> rc 5, not CLOSED-ALREADY" "$rc" "5"
 contains "console: zero live sessions keeps the 'refusing - 0 live session' text" "$out" "refusing - 0 live session"
 not_contains "console: zero live sessions is not reported CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+
+mkcmdline 233 claude --output-format stream-json
+printf '233 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20\n' > "$W/proc/233/stat"
+mkdir -p "$W/t3cfg/sessions"
+printf '{"pid":233,"procStart":"777","entrypoint":"t3-code","name":"%s"}' "$CNAME" > "$W/t3cfg/sessions/233.json"
+pgrep_x_stub 231 233
+listed=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_CONFIG_DIR="$W/t3cfg" CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash "$HERE/../../telegram/chief-census.sh")
+contains "console: the census lists the registry-only chief" "$listed" "$(printf '233\t%s' "$CNAME")"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_CONFIG_DIR="$W/t3cfg" run --chief "$CDOC" 2>&1) || rc=$?
+check "console: a chief that only the session registry names -> rc 5" "$rc" "5"
+not_contains "console: a registry-only chief is never signalled" "$(cat "$CALLS")" "kill"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$W/t3cfg" run --chief "$CDOC" 2>&1) || rc=$?
+check "console: an exported registry switch names no chief for the close -> rc 5" "$rc" "5"
+not_contains "console: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
+
+SUBDOC="$W/ACME-9-sub-chief.md"
+printf '%s\n' '# ACME-9 sub chief' '' '## Results (newest at the bottom)' '' '- 10:00 WRAPPED - done' > "$SUBDOC"
+printf '{"pid":233,"procStart":"777","entrypoint":"t3-code","name":"ACME-9-sub-chief"}' > "$W/t3cfg/sessions/233.json"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "$SUBDOC" > "$W/bin/list-sub"
+chmod +x "$W/bin/list-sub"
+bash "$HERE/fleet-manifest.sh" add "$W/sub-fleet.json" --lane native "$SUBDOC"
+: > "$W/sub-chief.md"
+printf 'WRAPPED ACME-9-sub-chief.\n' > "$W/sub-msg"
+reset_calls
+rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$W/t3cfg" HIMMEL_FLAG_STACKED_SERIES=0 \
+    LE_LIST="$W/bin/list-sub" LE_STATION=/bin/true LE_LIVE=/bin/true LE_STATION_STATE="$W/no-station-state" \
+    CWL_SCRIPT="$HERE/worker-event.sh" run --doc "$W/sub-chief.md" --fleet "$W/sub-fleet.json" "$W/sub-msg" 2>&1) || rc=$?
+contains "worker-event: the close of a registry-only sub-chief runs" "$out" "HANDLED close-wrapped"
+not_contains "worker-event: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
+rm -rf "${W:?}/proc/233" "$W/t3cfg"
 mkcmdline 230 claude -n "$CNAME" work
 pgrep_x_stub 230 231
 
@@ -1585,7 +1636,7 @@ LSA_SID="11111111-2222-3333-4444-555555555555"
 LSA_PROJ="$W/lsa-projects"
 LSA_SUB="$LSA_PROJ/-fake/$LSA_SID/subagents"
 mkdir -p "$LSA_SUB" "$W/sessions"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s","message":{"content":"go"}}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 printf '{"agentType":"console-judge","description":"Judge j2212a","toolUseId":"toolu_J","requestShape":"background"}\n' > "$LSA_SUB/agent-aj1.meta.json"
 printf '{"type":"assistant","timestamp":"2026-10-09T00:01:00.000Z"}\n' > "$LSA_SUB/agent-aj1.jsonl"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
@@ -1636,10 +1687,6 @@ rc=0; out=$(lsa_run "$DOC" 2>&1) || rc=$?
 check "subagents: worker child finished -> rc 0" "$rc" "0"
 exact_count "subagents: worker child finished -> TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
 
-UNPROBED_BUCKET="$W/unprobed"
-UNPROBED_FLEET="$UNPROBED_BUCKET/chief.fleet.json"
-mkdir -p "$UNPROBED_BUCKET"
-jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$UNPROBED_FLEET"
 synth_finished_child() {
     printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$1" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
     printf '{"agentType":"brief-drafter","isBuiltIn":false,"description":"<text>","toolUseId":"toolu_SYN001","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-5","finished":true}\n' > "$LSA_SUB/agent-agentSYN001.meta.json"
@@ -1648,52 +1695,45 @@ synth_finished_child() {
 {"type":"queue-operation","operation":"enqueue","timestamp":"2000-01-01T00:06:53.521Z","content":"<task-notification>\n<task-id>agentSYN001</task-id>\n<tool-use-id>toolu_SYN001</tool-use-id>\n<output-file>T</output-file>\n<status>completed</status>\n<summary>T</summary>\n<note>T</note>\n<result>T</result>\n<usage><subagent_tokens>84469</subagent_tokens><tool_uses>17</tool_uses><duration_ms>109694</duration_ms></usage>\n</task-notification>"}
 EOF
 }
-PROBED_FLEET="$UNPROBED_BUCKET/probed.fleet.json"
-jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$PROBED_FLEET"
+mkdir -p "$W/versions"
+VERSION_FLEET="$W/versions/chief.fleet.json"
+jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$VERSION_FLEET"
 rm -f "$LSA_SUB/agent-aj1.meta.json" "$LSA_SUB/agent-aj1.jsonl"
-for probed in 2.1.333 2.1.341; do
-    synth_finished_child "$probed"
+for version in 2.1.341 2.1.999 4.0.0; do
+    synth_finished_child "$version"
     mkdoc "- 10:00 WRAPPED - done"
     reset_calls
-    rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
-    check "probed $probed: a worker whose child finished closes -> rc 0" "$rc" "0"
-    exact_count "probed $probed: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
-    not_contains "probed $probed: no unprobed-version refusal" "$out" "unprobed-version"
+    rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+    check "version $version: a worker whose child finished closes -> rc 0" "$rc" "0"
+    exact_count "version $version: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
 done
-synth_finished_child 2.1.341
+synth_finished_child 2.1.999
 head -n 1 "$LSA_PROJ/-fake/$LSA_SID.jsonl" > "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut"
 mv "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut" "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 mkdoc "- 10:00 WRAPPED - done"
 reset_calls
-rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
-check "probed 2.1.341: a worker whose child is still running is refused -> rc 7" "$rc" "7"
-contains "probed 2.1.341: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
-not_contains "probed 2.1.341: a running child is never signalled" "$(cat "$CALLS")" "kill"
+rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "version 2.1.999: a worker whose child is still running is refused -> rc 7" "$rc" "7"
+contains "version 2.1.999: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
+not_contains "version 2.1.999: a running child is never signalled" "$(cat "$CALLS")" "kill"
 
-for unprobed in 2.1.999 3.0.0; do
-    synth_finished_child "$unprobed"
-    reset_calls
-    rc=0; out=$(lsa_run --check --fleet "$UNPROBED_FLEET" "$DOC" 2>&1) || rc=$?
-    check "unprobed $unprobed --check reports the non-retryable refusal" "$rc" "11"
-    not_contains "unprobed $unprobed --check never signals" "$(cat "$CALLS")" "kill"
-    for attempt in first repeat; do
-        rc=0; out=$(lsa_run --fleet "$UNPROBED_FLEET" "$DOC" 2>"$W/unprobed.err") || rc=$?
-        check "unprobed $unprobed $attempt close reports the non-retryable refusal" "$rc" "11"
-        contains "unprobed $unprobed $attempt first stderr line names the cause for the waiter" "$(head -n 1 "$W/unprobed.err")" "unprobed-version=$unprobed"
-        contains "unprobed $unprobed $attempt first stderr line names the required action" "$(head -n 1 "$W/unprobed.err")" "live transcript probe"
-    done
-    check "unprobed $unprobed close preserves the worker's fleet entry" "$(jq '.workers | length' "$UNPROBED_FLEET")" "1"
-    not_contains "unprobed $unprobed closes never signal" "$(cat "$CALLS")" "kill"
-    check "unprobed $unprobed closes queue no close record" "$(rec_json)" ""
-done
-check "unprobed close writes no owed ledger" "$([ -e "$UNPROBED_BUCKET/owed.jsonl" ] && echo present || echo absent)" "absent"
+synth_finished_child 2.1.999
+rm "$LSA_SUB/agent-agentSYN001.meta.json" "$LSA_SUB/agent-agentSYN001.jsonl"
+reset_calls
+rc=0; out=$(lsa_run --check --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "missing entry: --check cannot decide -> rc 7" "$rc" "7"
+not_contains "missing entry: --check never says SAFE-TO-CLOSE" "$out" "SAFE-TO-CLOSE"
+rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "missing entry: the close cannot decide -> rc 7" "$rc" "7"
+contains "missing entry: the refusal names the call" "$out" "the Agent call toolu_SYN001"
+not_contains "missing entry: nothing is signalled" "$(cat "$CALLS")" "kill"
 
 rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 
 CX_HOME="$W/cx-home"; CX_CFG="$CX_HOME/.claude-codex"
 CX_SID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 mkdir -p "$CX_CFG/sessions" "$CX_CFG/projects/-fake/$CX_SID/subagents" "$CX_HOME/.claude"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s","message":{"content":"go"}}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
 printf '{"pid":240,"sessionId":"%s"}\n' "$CX_SID" > "$CX_CFG/sessions/240.json"
 printf 'HOME=%s\0CLAUDE_CONFIG_DIR=%s\0' "$CX_HOME" "$CX_CFG" > "$W/proc/240/environ"
 mkdoc "- 10:00 WRAPPED - done"
@@ -1703,9 +1743,9 @@ rc=0; out=$(HOME="$CX_HOME" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="" CWL_PROJECTS_DI
 check "claudex: session id + projects read from the worker's own CLAUDE_CONFIG_DIR -> rc 0" "$rc" "0"
 exact_count "claudex: TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
 not_contains "claudex: no 'no usable session id'" "$out" "no usable session id"
-rm -rf "$W/proc/240/environ"
+rm -rf "${W:?}/proc/240/environ"
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkdoc "- 10:00 WRAPPED - done"
 mkcmdline 260 claude -n "${SESSION_NAME}-r1" work
 pgrep_x_stub 260
@@ -1719,7 +1759,7 @@ reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "relaunch -r1 beside the original: 2 matches -> rc 5" "$rc" "5"
 check "relaunch -r1 beside the original: nothing signaled" "$(cat "$CALLS")" ""
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 262 claude -n "${SESSION_NAME}-rx" work
 mkcmdline 263 claude -n "${SESSION_NAME}-r" work
 mkcmdline 264 claude -n "${SESSION_NAME}-extra" work
@@ -1729,7 +1769,7 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "non -r<N> suffixes are not this worker: CLOSED-ALREADY rc 0" "$rc" "0"
 check "non -r<N> suffixes: nothing signaled" "$(cat "$CALLS")" ""
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 RDOC="$W/ACME-9-N7c-demo-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n' > "$RDOC"
 mkcmdline 290 claude -n ACME-9-N7-demo work
@@ -1740,7 +1780,7 @@ rc=0; out=$(run "$RDOC" 2>&1) || rc=$?
 check "resume N7c: the original N7 session is matched -> rc 0" "$rc" "0"
 exact_count "resume N7c: TERM sent to the original session only" "$(cat "$CALLS")" "kill -TERM 290" "1"
 not_contains "resume N7c: the N7b successor session is never signaled" "$(cat "$CALLS")" "kill -TERM 291"
-rm -rf "$W/proc/290"; pgrep_x_stub 291
+rm -rf "${W:?}/proc/290"; pgrep_x_stub 291
 reset_calls
 rc=0; out=$(run "$RDOC" 2>&1) || rc=$?
 check "resume N7c, original gone, N7b alive: CLOSED-ALREADY rc 0" "$rc" "0"
@@ -1753,7 +1793,7 @@ check "closed-already: the manifest keeps only the other worker" "$W/ACME-9-N2-o
 
 BDOC="$W/ACME-9-N7b-demo-2026-01-01.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n' > "$BDOC"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 290 claude -n ACME-9-N7-demo work
 pgrep_x_stub 290
 reset_calls
@@ -1763,7 +1803,7 @@ contains "plain N7b doc: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "plain N7b doc: the live N7 session is never signaled" "$(cat "$CALLS")" ""
 LDOC="$W/ACME-9-demo-legN7c-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n' > "$LDOC"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 290 claude -n ACME-9-demo-legN7-2026-01-01 work
 pgrep_x_stub 290
 reset_calls
@@ -1775,7 +1815,7 @@ ESW_SBR="$W/esw-sbR"; mkdir -p "$ESW_SBR/vault" "$ESW_SBR/proj" "$ESW_SBR/home" 
     printf '%s\n' "{\"customTitle\":\"ACME-9-N7-demo\",\"cwd\":\"$ESW_SBR/proj\",\"timestamp\":\"2026-06-17T00:00:00Z\"}"
     printf '%s\n' "{\"timestamp\":\"2026-06-17T00:00:00Z\",\"cwd\":\"$ESW_SBR/proj\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"line one\\nline two\"}]}}"
 } > "$W/esw-projectsR/sess-nR.jsonl"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 290 claude -n ACME-9-N7-demo work
 pgrep_x_stub 290
 reset_calls
@@ -1794,7 +1834,7 @@ HP="$W/ACME-9-N90-demo-2026-01-01.md"
 HS="$W/ACME-9-N90b-demo-2026-01-01-RESUME.md"
 HT="$W/ACME-9-N90c-demo-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results\n' > "$HS"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 390 claude -n ACME-9-N90b-demo-2026-01-01 work
 pgrep_x_stub 390
 # shellcheck disable=SC2016  # literal fixture token delimiters
@@ -1884,7 +1924,7 @@ EP="$W/ACME-9-N8-demo-2026-01-01.md"
 ES="$W/ACME-9-N8-demo-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results\n\n- 09:00 LIVE - started\n- 10:00 BLOCKED - context hand-off to %s\n' "$ES" > "$EP"
 printf '# worker\n\n## Results\n\n- 11:00 LIVE - resumed\n' > "$ES"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 331 claude -n ACME-9-N8-demo-2026-01-01 work
 pgrep_x_stub 331
 acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$ES" "cwl-test-holder" 2>&1)"
@@ -1901,7 +1941,7 @@ rm -f "$EP" "$ES"
 
 printf '# worker\n\n## Results\n' > "$HS"
 printf '# worker\n\n## Results\n\n- 09:00 LIVE - started\n- 10:00 BLOCKED - context hand-off to %s\n- 11:00 LIVE - working again\n- 12:00 BLOCKED - waiting on CI\n' "$HS" > "$HP"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 389 claude -n ACME-9-N90-demo-2026-01-01 work
 pgrep_x_stub 389
 reset_calls
@@ -1941,7 +1981,7 @@ mkcmdline 389 claude -n ACME-9-N90-demo-2026-01-01 work
 [ -z "$token" ] || HANDOVER_DIR="$W/handover-root" bash "$QL" release "$HS" "$token" >/dev/null 2>&1
 rm -f "$HP" "$HS"
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 390 claude -n ACME-9-N90b-demo-2026-01-01 work
 mkcmdline 391 claude -n ACME-9-N90c-demo-2026-01-01 work
 pgrep_x_stub 390 391
@@ -2011,7 +2051,7 @@ TK2="\`cwl-host-pid200\`"
 ORIG8="$W/ACME-9-N8-demo-2026-01-01.md"
 RES8="$W/ACME-9-N8-demo-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n' > "$ORIG8"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 330 claude -n ACME-9-N8-demo-2026-01-01-RESUME work
 pgrep_x_stub 330
 reset_calls
@@ -2040,7 +2080,7 @@ rc=0; out=$(run "$ORIG8" 2>&1) || rc=$?
 check "8424: original WRAPPED but RESUME doc lock held -> rc 3" "$rc" "3"
 check "8424: RESUME lock held: nothing signaled" "$(cat "$CALLS")" ""
 [ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$RES8" "$token" >/dev/null 2>&1
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 rm -f "$RES8"
 mkcmdline 331 claude -n ACME-9-N8-demo-2026-01-01 work
 pgrep_x_stub 331
@@ -2048,14 +2088,14 @@ reset_calls
 rc=0; out=$(run "$ORIG8" 2>&1) || rc=$?
 check "8424: original-stem session still closes a non-RESUME worker -> rc 0" "$rc" "0"
 exact_count "8424: original-stem session TERMed" "$(cat "$CALLS")" "kill -TERM 331" "1"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 332 claude -n ACME-9-N88-demo-2026-01-01-RESUME work
 pgrep_x_stub 332
 reset_calls
 rc=0; out=$(run "$ORIG8" 2>&1) || rc=$?
 check "8424: an unrelated -RESUME session: CLOSED-ALREADY rc 0" "$rc" "0"
 check "8424: an unrelated -RESUME session is never signaled" "$(cat "$CALLS")" ""
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 333 claude -n ACME-9-N8-demo-RESUME work
 pgrep_x_stub 333
 reset_calls
@@ -2064,7 +2104,7 @@ check "8424: undated <name>-RESUME session on the original doc -> rc 0" "$rc" "0
 exact_count "8424: undated -RESUME session TERMed" "$(cat "$CALLS")" "kill -TERM 333" "1"
 LORIG8="$W/ACME-9-demo-legN8-2026-01-01.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n' > "$LORIG8"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 334 claude -n ACME-9-N8-demo-RESUME work
 pgrep_x_stub 334
 reset_calls
@@ -2076,7 +2116,7 @@ ORIGL="$W/ACME-9-N18-demo-2026-01-01.md"
 RESL="$W/ACME-9-N18b-demo-2026-01-01-RESUME.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go, release-token %s\n- 10:00 WRAPPED - hand-off to %s\n- 11:00 LIVE - resumed, release-token %s\n- 12:00 WRAPPED - done\n' "$TK1" "$(basename "$RESL")" "$TK2" > "$ORIGL"
 printf '# worker\n\n## Results (newest at the bottom)\n' > "$RESL"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 340 claude -n ACME-9-N18b-demo-2026-01-01 work
 pgrep_x_stub 340
 reset_calls
@@ -2180,7 +2220,7 @@ rc=0; out=$(run "$ORIGL" 2>&1) || rc=$?
 check "8424: two successor RESUME docs -> rc 5" "$rc" "5"
 check "8424: two successors: nothing signaled" "$(cat "$CALLS")" ""
 rm -f "$RESL2" "$RESL"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 341 claude -n ACME-9-N18-demo-2026-01-01 work
 pgrep_x_stub 341
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - go, release-token %s\n- 10:00 WRAPPED - done\n- 10:30 LIVE - relocked, release-token %s\n\n## Notes\n\n- 11:00 WRAPPED - a note about the wrap\n' "$TK1" "$TK2" > "$ORIGL"
@@ -2206,7 +2246,7 @@ for sec in "Chief Rulings" "Console Rulings"; do
     exact_count "8424: plain doc below ## $sec: the N18 session TERMed once" "$(cat "$CALLS")" "kill -TERM 341" "1"
 done
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 JDOC="$W/ACME-9-judge-j7y-2026-01-01-RESUME.md"
 printf '# judge\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - judging\n- 10:00 WRAPPED - verdict written, lock released\n' > "$JDOC"
 mkcmdline 265 claude -n "ACME-9-judge-j7y" work
@@ -2216,7 +2256,7 @@ rc=0; out=$(run "$JDOC" 2>&1) || rc=$?
 check "judge: a WRAPPED judge doc closes its session -> rc 0" "$rc" "0"
 exact_count "judge: TERM sent to the judge pid" "$(cat "$CALLS")" "kill -TERM 265" "1"
 
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 SW_A="$W/ACME-9-N31-aaa-2026-01-01-RESUME.md"
 SW_B="$W/ACME-9-N32-bbb-2026-01-01-RESUME.md"
 SW_C="$W/ACME-9-N33-ccc-2026-01-01-RESUME.md"
@@ -2274,7 +2314,7 @@ contains "sweep: summary counts it skipped" "$out" "sweep: closed=0 refused=0 sk
 rc=0; run --sweep >/dev/null 2>&1 || rc=$?
 check "sweep: no --fleet manifest -> rc 2" "$rc" "2"
 
-rm -rf "$W/proc"; mkdir -p "$W/proc" "$W/bucket"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc" "$W/bucket"
 MS_PRED="$W/ACME-9-N41-pred-2026-01-01-RESUME.md"
 MS_CUR="$W/ACME-9-N42-cur-2026-01-01-RESUME.md"
 MS_HELD="$W/ACME-9-N43-held-2026-01-01-RESUME.md"
@@ -2365,7 +2405,7 @@ mkproc() {
     printf '%s (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 9%s 0 0\n' "$1" "$1" > "$W/proc/$1/stat"
     printf '{"pid":%s,"sessionId":"%s","procStart":"%s"}\n' "$1" "$3" "$4" > "$W/sessions/$1.json"
 }
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkproc 410 ACME-9-N60b-slice-RESUME "$SID_SHORT_RELAUNCH" 9410
 pgrep_x_stub 410
 reset_calls
@@ -2373,14 +2413,14 @@ rc=0; out=$(run "$SH_DOC" 2>&1) || rc=$?
 check "9542 a: a relaunch under a shortened name is found by its session id -> rc 0" "$rc" "0"
 not_contains "9542 a: it is not read as CLOSED-ALREADY while live" "$out" "CLOSED-ALREADY"
 exact_count "9542 a: exactly the proven pid is signaled" "$(cat "$CALLS")" "kill -TERM 410" "1"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkproc 411 ACME-9-N60b-slice-RESUME "$SID_OTHER_WORKER" 9411
 pgrep_x_stub 411
 reset_calls
 rc=0; out=$(run "$SH_DOC" 2>&1) || rc=$?
 check "9542 a: a live pid whose session id is another worker's is not signaled" "$(cat "$CALLS")" ""
 contains "9542 a: it reads as no live session" "$out" "CLOSED-ALREADY"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkproc 413 ACME-9-N60b-slice-RESUME "$SID_SHORT_RELAUNCH" 9413
 rm -f "$W/sessions/413.json"
 pgrep_x_stub 413
@@ -2395,7 +2435,7 @@ mkproc 413 ACME-9-N60b-slice-RESUME "$SID_SHORT_RELAUNCH" 111
 reset_calls
 rc=0; out=$(run "$SH_DOC" 2>&1) || rc=$?
 check "9542 a: a record left by a dead process (start time differs) is not signaled" "$(cat "$CALLS")" ""
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkproc 410 ACME-9-N60b-slice-RESUME "$SID_SHORT_RELAUNCH" 9410
 mkproc 412 ACME-9-N60b-other-RESUME "$SID_REFUSED_LONG" 9412
 pgrep_x_stub 410 412
@@ -2413,7 +2453,7 @@ pb_orig() {
     printf '# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - hand-off, resume brief %s\n- 11:00 LIVE - resumed, release-token `fixture-pid200`\n- 11:30 READY - PR 7 abc GREEN\n- %s WRAPPED - merged\n' "$PB_RES" "$wrapped_stamp" > "$PB_ORIG"
 }
 pb_res() { printf '# resume\n\n## Results\n\n- %s READY - PR 7 abc GREEN\n' "$1" > "$PB_RES"; }
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 420 claude -n ACME-9-N61-pair-2026-01-01 work
 pgrep_x_stub 420
 pb_orig 12:00; pb_res 11:35
@@ -2459,7 +2499,7 @@ N_RES="$W/ACME-9-N63-flags-2026-01-01-RESUME.md"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf '# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - halted. Resume brief: %s\n- 11:00 LIVE - resumed, release-token `fixture-pid200`\n- 11:43 READY - PR 7 abc GREEN\n- 11:50 WRAPPED - merged\n' "$N_RES" > "$N_ORIG"
 printf -- '---\nresume_cwd: /x\nsession_ids: %s\n---\n\n# resume brief\n\n## State\n\n- Branch b, PR 7 open.\n- READY bullet posted at abc GREEN (before the body-only edit).\n\n## Next steps\n\n1. Re-run the ready check.\n\n## Constraints\n\n- Queue lock released at WRAP.\n' "$SID_OTHER_WORKER" > "$N_RES"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 440 claude -n ACME-9-N63-flags-2026-01-01 work
 pgrep_x_stub 440
 reset_calls
@@ -2483,7 +2523,7 @@ G_OTHER="$W/ACME-9-N62-other-2026-01-01.md"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf '# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - halted. Resume: %s\n- 11:00 LIVE - leg N62b resumed, release-token fixture-pid200\n- 12:00 WRAPPED - merged\n' "$G_RES" > "$G_ORIG"
 printf -- '---\nresume_cwd: /x\n---\n\n# resume brief\n\n## State\n\n- Branch b, nothing open.\n' > "$G_RES"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 450 claude -n ACME-9-legN62b-slug-RESUME work
 pgrep_x_stub 450
 reset_calls
@@ -2527,7 +2567,7 @@ printf -- '---\nsession_ids: 124c9350-276c-45c9-9ff0-ef5d59f31d47\n---\n# worker
 printf -- '---\nsession_ids: %s\n---\n\n> **Prior art:** original brief %s and PR 4925 (worktree %s)\n\n## Results (newest at the bottom)\n- 17:56 bus-adopt: adopted: ACME-9502-N5106b-direction-companions-gate-2026-11-07 chief UP → UQ [via anchor]\n- 17:56 LIVE — resumed PR 4925 at a3060429; release-token `cachyos-x8664-pid811657` effort=medium model=claude-sonnet-5-5\n- 19:31 READY 4925 40b8054a1262a70fa1a8f3b0b7d53ea9116cc900 GREEN\n- 19:54 WRAPPED — PR 4925 squash-merged as 800c183ee; lock released\n' "$P_SID_RES" "$(basename "$P_ORIG")" "$WT/.claude/worktrees/demo" > "$P_RES"
 P_N_ORIG="ACME-9502-N5106-direction-companions-gate-2026-11-07"
 P_N_RES="ACME-9502-N5106b-direction-companions-gate-2026-11-07"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkcmdline 672480 claude -n "$P_N_ORIG" work
 mkcmdline 800917 claude -n "$P_N_RES" work
 pgrep_x_stub 672480 800917
@@ -2541,7 +2581,7 @@ rc=0; out=$(run "$P_ORIG" 2>&1) || rc=$?
 check "9542 pair: the WRAPPED original closes with its successor's window also live -> rc 0" "$rc" "0"
 exact_count "9542 pair: only the original's own-label pid is signaled" "$(cat "$CALLS")" "kill -TERM 672480" "1"
 not_contains "9542 pair: the successor's window is never signaled from the original" "$(cat "$CALLS")" "800917"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 672480 claude -n "$P_N_ORIG" work
 mkcmdline 672481 claude -n "${P_N_ORIG%-2026-11-07}" work
 mkcmdline 800917 claude -n "$P_N_RES" work
@@ -2551,7 +2591,7 @@ rc=0; out=$(run "$P_RES" 2>&1) || rc=$?
 check "9542 pair: three matches with one own-label still refuse -> rc 5" "$rc" "5"
 check "9542 pair: three matches signal nothing" "$(cat "$CALLS")" ""
 contains "9542 pair: the refusal names the live sessions that matched" "$out" "$P_N_ORIG (pid 672480)"
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 800917 claude -n "$P_N_RES" work
 mkcmdline 800918 claude -n "${P_N_RES%-2026-11-07}" work
 pgrep_x_stub 800917 800918
@@ -2559,7 +2599,7 @@ reset_calls
 rc=0; out=$(run "$P_RES" 2>&1) || rc=$?
 check "9542 pair: two own-label matches still refuse -> rc 5" "$rc" "5"
 check "9542 pair: two own-label matches signal nothing" "$(cat "$CALLS")" ""
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 672480 claude -n "$P_N_ORIG" work
 mkcmdline 672481 claude -n "${P_N_ORIG%-2026-11-07}" work
 pgrep_x_stub 672480 672481
@@ -2567,7 +2607,7 @@ reset_calls
 rc=0; out=$(run "$P_RES" 2>&1) || rc=$?
 check "9542 pair: two derived-only matches still refuse -> rc 5" "$rc" "5"
 check "9542 pair: two derived-only matches signal nothing" "$(cat "$CALLS")" ""
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 800917 claude -n "$P_N_RES" work
 mkproc 900001 ACME-9502-unrelated-name "$P_SID_RES" 9900001
 pgrep_x_stub 800917 900001
@@ -2575,7 +2615,7 @@ reset_calls
 rc=0; out=$(run "$P_RES" 2>&1) || rc=$?
 check "9542 pair: an own-label match plus an unrelated name proven by session id still refuse -> rc 5" "$rc" "5"
 check "9542 pair: that pair signals nothing" "$(cat "$CALLS")" ""
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 rm -f "$P_ORIG" "$P_RES"
 
@@ -2583,7 +2623,7 @@ S9648_ORIG="$W/ACME-9-N70-pair9648-2026-01-01.md"
 S9648_RES="$W/ACME-9-N70b-pair9648-2026-01-01-RESUME.md"
 S9648_SID_O="dddddddd-4444-4444-8444-dddddddddddd"
 S9648_SID_R="eeeeeeee-5555-4555-8555-eeeeeeeeeeee"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - context full, handing off\n' "$S9648_SID_O" > "$S9648_ORIG"
 # shellcheck disable=SC2016  # literal fixture token delimiters
@@ -2604,7 +2644,7 @@ not_contains "9648 1: the original window is never signaled from the RESUME doc"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - context full, handing off to N70b\n- 11:00 LIVE - resumed, release-token `fixture-pid200`\n- 12:00 WRAPPED - merged\n' "$S9648_SID_O" > "$S9648_ORIG"
 printf -- '---\nsession_ids: %s\n---\n# resume\n\n## Results\n\n' "$S9648_SID_R" > "$S9648_RES"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkproc 502 relaunch-short-name "$S9648_SID_R" 9502
 pgrep_x_stub 502
 reset_calls
@@ -2621,7 +2661,7 @@ check "9648 2: that signals nothing" "$(cat "$CALLS")" ""
 printf -- '---\nsession_ids: %s\n---\n# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - hand-off, resume brief %s\n' "$S9648_SID_O" "$S9648_RES" > "$S9648_ORIG"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# resume\n\n## Results\n\n- 11:00 LIVE - resumed, release-token `fixture-pid200`\n- 12:00 WRAPPED - merged\n' "$S9648_SID_R" > "$S9648_RES"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 reset_calls
 rc=0; out=$(run "$S9648_ORIG" 2>&1) || rc=$?
@@ -2632,19 +2672,19 @@ reset_calls
 rc=0; out=$(run "$S9648_ORIG" 2>&1) || rc=$?
 check "9648 3: a successor with no LIVE and WRAPPED of its own is no evidence of a finished hand-off, but nothing runs under its name: the original is closed already (9662) -> rc 0" "$rc" "0"
 contains "9648 3: that reads as CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - context full, handing off to N70b\n' > "$S9648_ORIG"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# resume\n\n## Results\n\n- 11:00 LIVE - resumed, release-token `fixture-pid200`\n- 12:00 WRAPPED - merged\n' "$S9648_SID_R" > "$S9648_RES"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkproc 502 relaunch-short-name "$S9648_SID_R" 9502
 pgrep_x_stub 502
 reset_calls
 rc=0; out=$(run "$S9648_ORIG" 2>&1) || rc=$?
 check "9648 4: an original doc with no session ids never signals the relaunch's window" "$(cat "$CALLS")" ""
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 rm -f "$S9648_ORIG" "$S9648_RES"
 
@@ -2655,14 +2695,14 @@ SID_R9662="11111111-7777-4777-8777-111111111111"
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n- 10:00 WRAPPED - PR 4242 open, hand-off to %s\n' "$SID_O9662" "$(basename "$R9662")" > "$O9662"
 printf -- '---\nsession_ids: %s\n---\n# resume\n\n## Results\n\n## State at hand-off\n\n- PR 4242 open\n' "$SID_R9662" > "$R9662"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkproc 510 ACME-9-N71-orphan9662-2026-01-01 "$SID_O9662" 9510
 pgrep_x_stub 510
 reset_calls
 rc=0; out=$(run "$O9662" 2>&1) || rc=$?
 check "9662 1: an unlaunched RESUME doc, original WRAPPED, its window live -> rc 0" "$rc" "0"
 exact_count "9662 1: the original's window is signaled once" "$(cat "$CALLS")" "kill -TERM 510" "1"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 reset_calls
 rc=0; out=$(run "$O9662" 2>&1) || rc=$?
@@ -2670,7 +2710,7 @@ check "9662 2: an unlaunched RESUME doc, the original's window already gone -> r
 contains "9662 2: that reads as CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "9662 2: nothing is signaled" "$(cat "$CALLS")" ""
 for booting in "ACME-9-N71b-orphan9662-2026-01-01" "ACME-9-N71b-orphan9662-2026-01-01-RESUME"; do
-    rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+    rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
     mkproc 510 ACME-9-N71-orphan9662-2026-01-01 "$SID_O9662" 9510
     mkproc 511 "$booting" "$SID_R9662" 9511
     pgrep_x_stub 510 511
@@ -2679,7 +2719,7 @@ for booting in "ACME-9-N71b-orphan9662-2026-01-01" "ACME-9-N71b-orphan9662-2026-
     check "9662 3: a live session named $booting -> rc 4" "$rc" "4"
     check "9662 3: $booting: nothing signaled" "$(cat "$CALLS")" ""
 done
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkproc 510 ACME-9-N71-orphan9662-2026-01-01 "$SID_O9662" 9510
 mkproc 512 short-boot-name "$SID_R9662" 9512
 pgrep_x_stub 510 512
@@ -2689,7 +2729,7 @@ check "9662 4: a live session proven by the RESUME doc's session id -> rc 4" "$r
 check "9662 4: that session id: nothing signaled" "$(cat "$CALLS")" ""
 # shellcheck disable=SC2016  # literal fixture token delimiters
 printf -- '---\nsession_ids: %s\n---\n# worker\n\n## Results\n\n- 09:00 LIVE - started, release-token `fixture-pid100`\n' "$SID_O9662" > "$O9662"
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 mkproc 510 ACME-9-N71-orphan9662-2026-01-01 "$SID_O9662" 9510
 pgrep_x_stub 510
 reset_calls
@@ -2700,7 +2740,7 @@ reset_calls
 rc=0; out=$(run "$R9662" 2>&1) || rc=$?
 check "9662 6: the unlaunched RESUME doc itself -> rc 4" "$rc" "4"
 check "9662 6: the RESUME doc: nothing signaled" "$(cat "$CALLS")" ""
-rm -rf "$W/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
+rm -rf "${W:?}/proc" "$W/sessions"; mkdir -p "$W/proc" "$W/sessions"
 pgrep_x_stub
 rm -f "$O9662" "$R9662"
 
@@ -2765,7 +2805,7 @@ STUB
 chmod +x "$W/bin/gh-fin"
 export CLOSE_WRAPPED_WORKER_GH="$W/bin/gh-fin" CWL_FIN_VIEW="$W/fin-view.json"
 fin_view() { printf '{"state":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T00:00:00Z"}\n' "$1" "$2" "$FIN_MERGE" > "$CWL_FIN_VIEW"; }
-rm -rf "$W/proc"; mkdir -p "$W/proc"
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"
 mkcmdline 410 claude -n "$SESSION_NAME" work
 pgrep_x_stub 410
 mkdoc "- 10:00 READY 55 $FIN_HEAD GREEN" "worktree: \`$FIN_WT\`"
@@ -2831,7 +2871,7 @@ check "finished: no existing worktree to prove clean is refused -> rc 10" "$rc" 
 rc=0; run --finished --chief "$DOC" >/dev/null 2>&1 || rc=$?
 check "finished: --finished with --chief is a usage error" "$rc" "2"
 mkdoc "- 10:00 READY 55 $FIN_HEAD GREEN" "worktree: \`$FIN_WT\`"
-rm -rf "$W/proc"; mkdir -p "$W/proc"; pgrep_x_stub
+rm -rf "${W:?}/proc"; mkdir -p "$W/proc"; pgrep_x_stub
 fin_manifest="$W/fin.fleet.json"
 bash "$HERE/fleet-manifest.sh" add "$fin_manifest" --lane native "$DOC" >/dev/null
 reset_calls
@@ -2856,7 +2896,7 @@ BK_SPENT='"actor":"proof","due":"2026-12-05","source_pr":9001,"proof_wake":{"kin
 bk_wakes() { owe_bk list --all --json | jq '[.[] | select(.proof_wake.kind == "now" and (.proof_wake.reason | startswith("escaped the wrap gate")))] | length'; }
 bk_sum() { cksum < "$BK/owed.jsonl"; }
 bk_start() {
-    rm -rf "$W/proc" "$FACTS_DIR" "$BK"; mkdir -p "$W/proc" "$FACTS_DIR" "$BK"
+    rm -rf "${W:?}/proc" "$FACTS_DIR" "$BK"; mkdir -p "$W/proc" "$FACTS_DIR" "$BK"
     BK_WT_LINE="${BK_WT_LINE-worktree: \`$WT/.claude/worktrees/demo\`}"
     BKDOC="$BK/${BK_DOC_STEM:-$BKSTEM}.md"
     printf '# ACME-9101 N19101 worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE - starting\n- 09:30 READY 9001 %s GREEN\n%s\n%s\n' "$BK_SHA" "$BK_WT_LINE" "$1" > "$BKDOC"

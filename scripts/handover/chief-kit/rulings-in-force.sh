@@ -227,8 +227,8 @@
 # prints a row), each store row of KEY as `<ref> <date> <in-force|done> <line> (verbatim <path>)`,
 # done when KEY is in closed-keys.txt, and each tg-<update> GO answer for KEY in
 # release/*/operator.jsonl as `tg-<n> <date> GO <answer> <from version> (<file> <row id>)`; else
-# `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape go-answer.ts
-# writes: keys exactly [KEY], op remove, a go object with exactly its seven fields of their
+# `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape the former phone
+# route wrote: keys exactly [KEY], op remove, a go object with exactly its seven fields of their
 # types (update the number in tg-<n>, request_sha256 64-hex) and answer move-out, and a 64-hex
 # mac and prev; a row of any other shape is skipped. A store row whose verbatim file is gone is not
 # printed; stderr says NOFILE <ref> <path>. Exit 0 with a

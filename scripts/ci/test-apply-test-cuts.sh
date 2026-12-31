@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the cut tool deletes only what a cut list names, refuses everything it cannot prove safe, and its dry run is the diff it then applies.
 # Layer: static scan and table test on the tool's own fixtures (no product code, no network).
-# Nearest existing test: scripts/ci/test-suite-tiers.sh lints the suite tables a cut edits; it never runs a cut, so it cannot hold the tool's refusals.
-# Seen failing: each refusal row goes red when its check is removed from apply-test-cuts.py (mutation run recorded in the PR).
-# Deterministic: a scratch tree per case, no fixed wait, no network, same result from the main checkout and a worktree; a missing JS parser is reported as SKIP.
-#
-# Usage: bash scripts/ci/test-apply-test-cuts.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 # shellcheck disable=SC2015,SC2016  # pass/skip never fail, so A && pass || fail is an if/else; fixture bodies are single-quoted so their $vars stay literal
 set -uo pipefail
 

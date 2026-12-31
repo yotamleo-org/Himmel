@@ -13,7 +13,8 @@ REPO_REAL="$(cd "$HERE/../../.." && pwd -P)"
 tmp="$(himmel_tmp_mkdir branch-owners)" || { echo "test-branch-owners: himmel_tmp_mkdir failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home"; mkdir -p "$HOME"
+export HOME="$tmp/home" TMPDIR="$tmp/tmp" HIMMEL_WORKTREE_LOG_DIR="$tmp/worktree-logs"; mkdir -p "$HOME" "$TMPDIR"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT CHIEF_CTL_ROLE_OK HIMMEL_CP_TOKEN_FILE INVOCATION_ID
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" HANDOVER_REGISTRY="$tmp/no-registry.json" BRIDGE_ROOT="$tmp/bridge"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
@@ -75,7 +76,7 @@ for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
 done
 mkdir -p "$R/.git/info"
 printf '/scripts/\n/docs/\n' >> "$R/.git/info/exclude"
-BO="$R/scripts/handover/chief-kit/branch-owners.py"
+BO="$R/scripts/handover/branch-owners.py"
 root="$tmp/handovers"; mkdir -p "$root"
 export HANDOVER_DIR="$root"
 
@@ -401,6 +402,68 @@ check "18 and the successor learns it, with the command" "$(names_in '^The list 
 reg six
 check "18 the script fails: registration warns and goes on" "$rc $(has 'registered c1') $(has 'warning: the list of local branches could not be made')" "0 yes yes"
 mv "$tmp/bo.kept" "$BO"
+
+mk "$tmp/rows"
+for b in held gone-thread merged-row; do sb "feat/demo-101-$b"; done
+for b in held gone-thread; do
+    s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"
+    printf 'thread %s\n' "$([ "$b" = held ] && echo thr-a || echo thr-old)" > "$(git -C "$tmp/tree-$b" rev-parse --absolute-git-dir)/himmel-owner"
+done
+rm -f "$root/branch-owners.tsv" "$root/branch-teams.tsv" "$root/branch-owners-proposed.tsv"
+scan
+check "19 no database: the rows change nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv() { HIMMEL_TMP_ROOT="$tmp" HIMMEL_STATE_DB_DIR="$tmp/db" "$@"; }
+dbenv node "$REPO_REAL/scripts/state/himmel-state.mjs" enable >/dev/null
+check "19 the fixture database is there" "$([ -s "$tmp/db/himmel-state.db" ] && echo yes)" yes
+dbenv rep
+check "19 an empty database changes nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv node --input-type=module -e '
+const [, tool, repo, head] = process.argv.slice(1);
+const { sync } = await import(tool);
+sync({ repo, seed: new Map([["feat/demo-101-merged-row", { head, state: "merged" }]]), scan: () => {} });
+' "$tmp" "$R/scripts/state/tree-rows.mjs" "$S" "$(sha feat/demo-101-merged-row)"
+check "19 the row of unshipped work says merged" "$(dbenv node "$R/scripts/state/tree-rows.mjs" list --state merged | cut -f 3 | grep -cx feat/demo-101-merged-row)" 1
+dbenv scan
+check "19 a row whose thread runs owns the branch without a line" "$(row feat/demo-101-held)" "OWNED no"
+check "19 a row whose thread is settled does not" "$(row feat/demo-101-gone-thread)" "NO-OWNER no"
+check "19 a row that says merged does not take unshipped work off the list" "$(row feat/demo-101-merged-row)" "NO-OWNER no"
+sb feat/demo-101-landed
+for b in landed merged-row; do s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"; done
+s remote add origin https://github.com/Acme/Rows.git
+printf '# nwo=Acme/Rows\n# scope=all\nAcme/Rows\tfeat/demo-101-landed\tmerged\t%s\n# complete rows=1\n' "$(sha feat/demo-101-landed)" > "$tmp/pr-cache"
+prc=0; (cd "$S" && GIT_ALLOW_PROTOCOL="file" dbenv bash "$R/scripts/worktree.sh" prune --pr-cache "$tmp/pr-cache" --apply) >"$tmp/prune.out" 2>&1 || prc=$?
+s remote remove origin; publish
+check "19 the clean-up removes the tree whose pull request is merged" "$prc $([ -d "$tmp/tree-landed" ] && echo kept || echo gone)" "0 gone"
+check "19 and keeps the tree and branch whose row alone says merged" "$(s rev-parse -q --verify feat/demo-101-merged-row >/dev/null && echo kept) $([ -d "$tmp/tree-merged-row" ] && echo kept)" "kept kept"
+[ -d "$tmp/tree-landed" ] && cat "$tmp/prune.out"
+touch "$FAKE_GH/threads-down"; rm -f "$(result | sed 's/\.json$/-threads.json/')"
+dbenv rep
+check "19 the threads were never read: a held branch is unchecked" "$(row feat/demo-101-held)" "UNCHECKED no"
+rm -f "$FAKE_GH/threads-down"
+printf 'not a database\n' > "$tmp/db/himmel-state.db"
+dbenv rep
+check "19 an unreadable database changes nothing" "$rc $(row feat/demo-101-held)" "0 NO-OWNER no"
+
+OLD_BO="$R/scripts/handover/chief-kit/branch-owners.py"
+fwd_rep_rc=0
+fwd_rep_out="$(python3 "$OLD_BO" report --repo "$S" --names "$names" 2>"$tmp/err")" || fwd_rep_rc=$?
+check "20 old chief-kit/branch-owners.py CLI works through the forwarder" "$fwd_rep_rc $(grep -c '^## ' <<<"$fwd_rep_out")" "0 1"
+fwd_imp="$(python3 - "$OLD_BO" "$S" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('bo_old', sys.argv[1]); bo = importlib.util.module_from_spec(spec); spec.loader.exec_module(bo)
+print(bo.result_base(sys.argv[2]) + '.json')
+PY
+)"
+check "20 old chief-kit/branch-owners.py module import exposes result_base" "$fwd_imp" "$(result)"
+mkdir -p "$tmp/fwd/chief-kit"
+cp "$OLD_BO" "$tmp/fwd/chief-kit/branch-owners.py"
+printf '%s\n' 'import sys; print("forwarded:" + "|".join(sys.argv[1:]), end=""); sys.exit(7)' > "$tmp/fwd/branch-owners.py"
+fwd_rc=0; fwd_out="$(python3 "$tmp/fwd/chief-kit/branch-owners.py" report --repo 'x y' 2>&1)" || fwd_rc=$?
+check "20 chief-kit/branch-owners.py forwards arguments and exit to ../branch-owners.py" "$fwd_rc:$fwd_out" "7:forwarded:report|--repo|x y"
+mv "$tmp/fwd/branch-owners.py" "$tmp/outside-bo.py"
+ln -s "$tmp/outside-bo.py" "$tmp/fwd/branch-owners.py"
+esc_rc=0; esc_out="$(python3 "$tmp/fwd/chief-kit/branch-owners.py" report --repo "$S" 2>&1)" || esc_rc=$?
+check "20 chief-kit/branch-owners.py refuses a ../branch-owners.py symlink outside its folder" "$esc_rc:$(grep -cF 'is not a file beside chief-kit' <<<"$esc_out")" "1:1"
 
 echo
 [ "$fails" -eq 0 ] && echo "test-branch-owners: all rows ok" || { echo "test-branch-owners: $fails FAILED"; exit 1; }

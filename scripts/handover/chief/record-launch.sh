@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # record-launch.sh <session> <mode> <source> <autocompact>
-#
-# Writes a chief's durable launch-context row. chief.sh puts this in front
-# of the `claude` command it prints, so the row is written by the command the
-# operator PASTES, immediately before claude starts -- never when the line is
-# only printed. A chief started from that line is the one launch path with no
-# launcher (headed-arm.sh and arm-resume.sh write their own row), and a row
-# written at print time would be a record for a chief nobody started: the
-# same fabricated-data defect as a test fixture, but under a real session name
-# and so indistinguishable from a true row.
-#
-# The row is the one chief_context_write_record writes for the arm paths, so
-# the reader (sc_launch_context) sees a single shape. Best-effort: a row that
-# cannot be written is said on stderr and the exit is still 0, because the next
-# thing in the pasted line is the chief itself and it must start regardless
-# (the reader then says `unknown`, never a proxy).
-#
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

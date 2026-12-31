@@ -1614,7 +1614,7 @@ sw_chain=$(printf '%s' "$SCAN_MASK" | sed -E -e 's@&&@@g' -e 's@[0-9]*>&[0-9-]?@
 case "$sw_chain" in
     *'|'*|*'&'*|*';'*|*$'\n'*|*'('*|*')'*|*'{'*|*'}'*|*'`'*|*'$'*) SW_CHAIN_PLAIN=0 ;;
 esac
-if printf '%s' "$SCAN_MASK" | grep -qE '(^|[;&|[:space:](])(if|then|elif|else|while|until|do|case|select|for)([[:space:]]|$)'; then
+if grep -qE '(^|[;&|[:space:](])(if|then|elif|else|while|until|do|case|select|for)([[:space:]]|$)' < <(printf '%s' "$SCAN_MASK"); then
     SW_CHAIN_PLAIN=0
 fi
 

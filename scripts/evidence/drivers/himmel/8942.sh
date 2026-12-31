@@ -15,7 +15,10 @@ cad="$PWD/failure-review-cadence.sh"
 
 w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/bin" "$w/projects/proj" "$w/work" || { echo "setup: no scratch directories"; exit 2; }
+. fixtures/made-up-home.sh || { echo "setup: no made-up home"; exit 2; }
+made_up_home "$w/home" || { echo "setup: the made-up home cannot be built"; exit 2; }
+unset CLAUDE_GLM_CONFIG_DIR
+mkdir -p "$w/bin" "$w/projects/$MUH_DIR" || { echo "setup: no scratch directories"; exit 2; }
 printf '#!/bin/sh\nexit 3\n' > "$w/bin/bun"
 printf '#!/bin/sh\necho PROCEED\n' > "$w/bin/preflight"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/quiet"
@@ -24,7 +27,7 @@ chmod +x "$w/bin/bun" "$w/bin/preflight" "$w/bin/quiet"
 sid=8942c1a5-0000-4000-8000-000000000001
 stamp="$(date -u -d '1 day ago' +%FT%T.000Z)"
 printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' \
-    "$stamp" "$w/work" "$sid" > "$w/projects/proj/$sid.jsonl"
+    "$stamp" "$MUH_PLAIN" "$sid" > "$w/projects/$MUH_DIR/$sid.jsonl"
 
 export HOME="$w/home" PATH="$w/bin:$PATH"
 export HIMMEL_EVAL_RUNS_LEDGER="$w/runs.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$w/failures.jsonl"

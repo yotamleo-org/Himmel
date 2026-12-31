@@ -13,6 +13,16 @@ source "$HERE/../lib/testlib-kp-stage.sh"
 FIX="$TMP/fixtures"
 kp_stage "$HERE/fixtures" "$FIX" HIMMEL || exit 1
 export HIMMEL_USER_REPORTS="$TMP/no-user-reports.jsonl"
+# shellcheck source=../worker-digest/fixtures/made-up-home.sh
+. "$HERE/../worker-digest/fixtures/made-up-home.sh"
+export HOME="$TMP/home"
+made_up_home "$HOME" || exit 1
+sid() { printf '00000000-0000-4000-8000-%012d' "$1"; }
+stage() { mkdir -p "$TMP/rec/$1/$MUH_DIR" && cp "$3" "$TMP/rec/$1/$MUH_DIR/$(sid "$2").jsonl" || exit 1; }
+stage proj 1 "$FIX/proj/-fx-leg/s1.jsonl"
+stage proj2 2 "$FIX/proj2/-fx-chain/s2.jsonl"
+stage proj2 3 "$FIX/proj2/-fx-chain/s3.jsonl"
+stage proj3 4 "$FIX/proj3/-fx-classes/s4.jsonl"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
@@ -21,7 +31,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2
 
 OUT="$TMP/out.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
-  --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT" --md "$TMP/out.md" >/dev/null 2>"$TMP/err"
+  --projects "$TMP/rec/proj" --docs "$FIX/docs" --json "$OUT" --md "$TMP/out.md" >/dev/null 2>"$TMP/err"
 eq "runs clean" "$?" "0"
 
 field() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$OUT" "$1"; }
@@ -51,7 +61,7 @@ case "$(cat "$TMP/out.md")" in
 esac
 
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --section \
-  --projects "$FIX/proj" --docs "$FIX/docs" >"$TMP/section.md" 2>"$TMP/err2"
+  --projects "$TMP/rec/proj" --docs "$FIX/docs" >"$TMP/section.md" 2>"$TMP/err2"
 case "$(cat "$TMP/section.md")" in
   *"- hook:guard-pr-check-literal / text-mentions-gate-path: 1 refusals (over-deny, prior 0, new)"*"- classifier / classifier-instruction-poisoning: 1 blocks, 15 hold min"*) pass "section: refusal line with trend and escalation line";;
   *) fail "section: refusal line with trend and escalation line: $(cat "$TMP/section.md")";;
@@ -59,19 +69,19 @@ esac
 
 OUT2="$TMP/out2.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
-  --projects "$FIX/proj2" --docs "$FIX/docs" --json "$OUT2" --md "$TMP/out2.md" >/dev/null 2>&1
+  --projects "$TMP/rec/proj2" --docs "$FIX/docs" --json "$OUT2" --md "$TMP/out2.md" >/dev/null 2>&1
 field2() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$OUT2" "$1"; }
 eq "rows after --now are excluded" "$(field2 '[c["count"] for c in d["by_class"] if c["class"]=="suite-slot-busy"]')" "[3]"
 eq "a recovery after --now does not resolve an in-window refusal" \
   "$(field2 '[c["median_recovery_min"] for c in d["by_class"] if c["class"]=="suite-slot-busy"]')" "[4.5]"
 eq "every refusal in a retry chain gets a recovery time" \
   "$(field2 '[c["median_recovery_min"] for c in d["by_class"] if c["class"]=="suite-slot-busy"]')" "[4.5]"
-python3 -I "$FRICTION" --repo "$REPO" --now notatime --projects "$FIX/proj2" --docs "$FIX/docs" >/dev/null 2>&1
+python3 -I "$FRICTION" --repo "$REPO" --now notatime --projects "$TMP/rec/proj2" --docs "$FIX/docs" >/dev/null 2>&1
 eq "an invalid --now is rejected" "$?" "2"
 
 OUT3="$TMP/out3.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
-  --projects "$FIX/proj3" --docs "$FIX/docs" --json "$OUT3" --md "$TMP/out3.md" >/dev/null 2>&1
+  --projects "$TMP/rec/proj3" --docs "$FIX/docs" --json "$OUT3" --md "$TMP/out3.md" >/dev/null 2>&1
 eq "the classes run exits 0" "$?" "0"
 eq "ci-wait stays out of the per-class table" "$(python3 -I -c 'import json,sys; print(sum(1 for c in json.load(open(sys.argv[1]))["by_class"] if c["source"]=="ci-wait"))' "$OUT3")" "0"
 field3() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$OUT3" "$1"; }
@@ -97,7 +107,7 @@ case "$(cat "$TMP/out3.md")" in
   *) fail "markdown reports ci-wait on its own line";;
 esac
 OUT4="$TMP/out4.json"; L4="$TMP/runs4.jsonl"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj3" --docs "$FIX/docs" \
+python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$TMP/rec/proj3" --docs "$FIX/docs" \
   --record --eval-ledger "$L4" --json "$OUT4" --md "$TMP/out4.md" >/dev/null 2>&1
 eq "the record run exits 0" "$?" "0"
 eq "ledger row: refusals exclude ci-wait" \
@@ -105,13 +115,13 @@ eq "ledger row: refusals exclude ci-wait" \
   "[$NROWS, 1, $NUNC, $NROWS]"
 
 L5="$TMP/runs5.jsonl"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj" --docs "$FIX/docs" \
+python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$TMP/rec/proj" --docs "$FIX/docs" \
   --record --eval-ledger "$L5" --md "$TMP/out5.md" >/dev/null 2>&1
 eq "tool calls: record run exits 0" "$?" "0"
 eq "ledger row: tool calls include success, failure and refusals, not the old result" \
   "$(python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["metrics"].get("tool_calls"))' "$L5")" "5"
 L6="$TMP/runs6.jsonl"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj2" --docs "$FIX/docs" \
+python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$TMP/rec/proj2" --docs "$FIX/docs" \
   --record --eval-ledger "$L6" --md "$TMP/out6.md" >/dev/null 2>&1
 eq "future-window tool calls: record run exits 0" "$?" "0"
 eq "ledger row: tool calls exclude results after --now across transcripts" \
@@ -132,7 +142,7 @@ eq "default_docs: an env root wins over the conf" "$(F_ENV_ROOT=/srv/fenv fdocs 
 eq "default_docs: neither set gives the old default" "$(fdocs "$FCF/empty")" "$FCF/home/Documents/luna/handovers/yotamleo/himmel"
 OUT7="$TMP/out7.json"
 ( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; export HIMMEL_CONFIG_DIR="$FCF/both"
-  python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT7" --md "$TMP/out7.md" >/dev/null 2>&1 )
+  python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$TMP/rec/proj" --docs "$FIX/docs" --json "$OUT7" --md "$TMP/out7.md" >/dev/null 2>&1 )
 eq "an explicit --docs wins over the conf" "$(python3 -I -c 'import json,sys; print(sum(r["doc_blocks"] for r in json.load(open(sys.argv[1]))["doc_classes"]))' "$OUT7")" "2"
 ( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; env PATH="$FCF/owned-empty" HOME="$FCF/home" HIMMEL_CONFIG_DIR="$FCF/both" "$FPY" -I -c '
 import sys
@@ -148,6 +158,38 @@ for prefix in quiet-run-usage quiet-run; do
   eq "missing-suite refusal under 'ERR $prefix:' is classified" \
     "$(cls "ERR $prefix: label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree)")" "suite-label-untracked-path"
 done
+
+echo "which sessions"
+W8="$TMP/which"; L8="$W8/records"; P8="$L8/$(made_up_dir "$MUH_PRIVATE")"; mkdir -p "$L8/$MUH_DIR" "$P8"
+cp "$FIX/proj/-fx-leg/s1.jsonl" "$L8/$MUH_DIR/$(sid 1).jsonl"
+cp "$FIX/proj/-fx-leg/s1.jsonl" "$L8/$MUH_DIR/$(sid 5).jsonl"; : >"$MUH_MARKS/$(sid 5)"
+cp "$FIX/proj/-fx-leg/s1.jsonl" "$P8/$(sid 6).jsonl"
+cat >"$W8/opened.py" <<'EOF'
+import os, runpy, sys
+script, root, opened = sys.argv[1], sys.argv[2], set()
+sys.addaudithook(lambda e, a: opened.add(os.path.basename(a[0])[:-6]) if e == "open" and str(a[0]).startswith(root) else None)
+sys.argv = [script] + sys.argv[3:]
+try:
+    runpy.run_path(script, run_name="__main__")
+except SystemExit as err:
+    print("rc=%s opened=%s" % (err.code or 0, ",".join(sorted(opened)) or "none"), file=sys.stderr)
+EOF
+run8() { python3 -I "$W8/opened.py" "$FRICTION" "$L8" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$L8" --docs "$W8/no-docs" "$@"; }
+run8 --json "$W8/out.json" --md "$W8/out.md" >/dev/null 2>"$W8/err"
+eq "a marked session and a private folder's session are never opened" "$(tail -n 1 "$W8/err")" "rc=0 opened=$(sid 1)"
+eq "they add no row, and both are counted as left out" \
+  "$(python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1]))["meta"]; print([m["tx_rows"], m["sessions_in"], m["sessions_left_out"], m["folders_left_out"]])' "$W8/out.json")" \
+  "[3, 1, 1, 1]"
+BROKEN="$L8/$MUH_DIR/$(sid 7).jsonl"; cp "$FIX/proj/-fx-leg/s1.jsonl" "$BROKEN"; chmod 000 "$BROKEN"
+if [ -r "$BROKEN" ]; then echo "  skip unreadable session: chmod 000 takes nothing away here"; else
+eq "the section counts only sessions that were read, not one that could not be opened" \
+  "$(run8 --section 2>/dev/null | grep -c '^- sessions: 1 read, 2 left out; folders of sessions left out: 1\.$')" "1"
+fi
+rm -f "$BROKEN"
+mv "$MUH_MARKS" "$MUH_MARKS.away"
+run8 --section --record --eval-ledger "$W8/runs.jsonl" >"$W8/none.out" 2>"$W8/none.err"
+eq "without the marks no session is opened and the run ends 2" "$(tail -n 1 "$W8/none.err")" "rc=2 opened=none"
+eq "without the marks it prints and records nothing" "$(cat "$W8/none.out" "$W8/runs.jsonl" 2>/dev/null)" ""
 
 echo "friction: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

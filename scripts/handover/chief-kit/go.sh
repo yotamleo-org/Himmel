@@ -813,7 +813,7 @@ if [ "$FORK_SET" -eq 0 ]; then
 fi
 
 if [ "$FORK_SET" -eq 0 ] && [ "$TRUST_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ] \
-   && printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes'; then
+   && grep -qx 'TRUST-PATH: yes' < <(printf '%s\n' "$READY_OUT"); then
     echo "go: refusing the plain GO for PR #$PR at $SHA - ready-check computed TRUST-PATH: yes (the diff touches a CI trust path). Have an independent judge rule GO on this head, then run: go.sh --trust-reviewed <judge qid> $PR $SHA. No GO written." >&2
     exit 8
 fi
@@ -833,7 +833,7 @@ fi
 
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     DTRUST=no
-    printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes' && DTRUST=yes
+    grep -qx 'TRUST-PATH: yes' < <(printf '%s\n' "$READY_OUT") && DTRUST=yes
     DISP_RC=0
     DISP_OUT=$(cd "$GATE_DIR" && bash "$HERE/cr-disposition.sh" check "$PR" "$SHA" --trust-path "$DTRUST" 2>&1) || DISP_RC=$?
     case "$DISP_RC" in

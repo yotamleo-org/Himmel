@@ -2,7 +2,7 @@
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
 #
-# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] --settings-file <path>
+# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--compose <a,b> --reason <why>] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
 #              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
 #              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
@@ -59,6 +59,8 @@ FILE=""
 ONLY=""
 MAINT=0
 CLOSE=0
+COMPOSE=""
+REASON=""
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
@@ -67,16 +69,20 @@ while [ $# -gt 0 ]; do
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
         --close-working-sessions) CLOSE=1; shift ;;
+        --compose) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
+        --reason) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
+    || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -113,6 +119,11 @@ fi
 
 CODEX_PROFILE_ROOT="$HOME/.himmel/codex-profiles"
 CALLER_CODEX_HOME="${CODEX_HOME:-}"
+only_missing_skills() {
+    grep -q '; installed; missing expected skills: ' "$1" &&
+        ! grep -qvE '^(OK codex_[^ ]+|NOT OK codex_[^;]+; installed; missing expected skills: .*)$' "$1"
+}
+
 codex_thread_home() {
     local h r
     r="$(cd "$1" 2>/dev/null && pwd -P)"
@@ -172,6 +183,11 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+COMPOSED=""
+if [ -n "$COMPOSE" ]; then
+    COMPOSED="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
+    ONLY=" claudeAgent_$(sed -n 's/^name //p' <<<"$COMPOSED")"
+fi
 WANT=" $ONLY "
 for oid in $ONLY; do
     case "$oid" in *_relay) WANT="$WANT${oid%_relay} " ;; esac
@@ -352,7 +368,7 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && { bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>"$WORK/refreshed.err" || only_missing_skills "$WORK/refreshed"; }; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
             echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2
@@ -511,6 +527,37 @@ bus_free() {
 SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
+add_made() {
+    local name csp full mp args
+    csp="$(sed -n 's/^settings //p' <<<"$1")"
+    full="$(sed -n 's/^mcp //p' <<<"$1")"
+    name="$(sed -n 's/^name //p' <<<"$1")"
+    { [ -n "$csp" ] && [ -n "$name" ]; } || die 2 "the profile maker named no file; nothing written"
+    [ "$full" != - ] || full=""
+    case "$csp$full" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
+    mp="$(bus_free "$name" "$full")" || die 2 "profile '$name': cannot write its T3 server list (nothing written)"
+    args="--settings $csp"
+    [ -z "$mp" ] || args="$args --mcp-config $mp --strict-mcp-config"
+    GEN="$(printf '%s' "$GEN" | jq --arg p "$name" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    [ "$mp" = "$full" ] || FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$name" --arg lean "$args" \
+        --arg full "--settings $csp --mcp-config $full --strict-mcp-config" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+}
+if [ -n "$COMPOSE" ]; then
+    add_made "$COMPOSED"
+else
+    MADE_ENTRIES="$(jq -r '(.providerInstances // {}) | to_entries[]
+      | select((.key | startswith("claudeAgent_x-")) and (.key | endswith("_relay") | not))
+      | .key as $k | .value | objects | .config | objects | .launchArgs | strings
+      | [scan("--settings ([^ ]+)")[0]] | select(length > 0) | "\($k) \(.[0])"' "$FILE")" || die 2 "jq failed"
+    while read -r mid msp; do
+        { [ -n "$mid" ] && wanted "$mid"; } || continue
+        if again="$(cd "$P" && node scripts/lanes/compose-profile.mjs --again "$msp")"; then
+            add_made "$again"
+        else
+            echo "provider-instances: '$mid' is kept as it is, because its profile cannot be made again from its parts" >&2
+        fi
+    done <<<"$MADE_ENTRIES"
+fi
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     ! no_entry "claudeAgent_$p" || continue
@@ -565,7 +612,7 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | reduce ($gen | keys_unsorted[]) as $p (.;
       ("claudeAgent_" + $p) as $id
       | (($pi | to_entries | map(select(.key != $id and .key != "claudeAgent" and (.key | endswith("_relay") | not)) | .value | basenames | index($p + ".json")) | any)) as $covered
-      | if $covered then .
+      | if $covered and ($p | startswith("x-") | not) then .
         else .providerInstances[$id] = (($pi[$id] // {"driver":"claudeAgent","displayName":("Claude (" + $p + ")"),"enabled":true})
               | .config = ((.config // {}) + {launchArgs: $gen[$p]}))
         end)
@@ -675,8 +722,7 @@ BACKSTOP_JQ='
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else ($caps + (if $id == "claudeAgent_graphify" then [{name:"ENABLE_TOOL_SEARCH",value:"false"}] else [] end)) as $defaults
-          | $env + [$defaults[] | select(.name as $n | $have | index($n) | not)] end))'
+        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
@@ -756,7 +802,7 @@ DROP_JQ='def config_written($h; $p):
     | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
     | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
     | {id: $id, own: (.value | type == "object" and .driver == $k.h
-        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment", "usageAccess"]) == []) and .enabled != false and (.usageAccess == null or .usageAccess == "allowed")
         and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \
@@ -849,7 +895,8 @@ say_waiting() {
     local cmd dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
-    jq -rn --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
+    [ -z "$COMPOSE" ] || cmd="$cmd --compose $(printf '%q' "$COMPOSE") --reason $(printf '%q' "$REASON")"
+    jq -rn --arg made "$COMPOSE" --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
         --arg file "$(printf '%q' "$dir/$(basename "$FILE")")" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
       ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
       | ([($x + $y) | keys[] | select($x[.] != $y[.])] - $held) as $written
@@ -866,7 +913,7 @@ say_waiting() {
         + ": " + ([$held[] | . + (if ($busy.instances[.] // 0) > 0 then " (\($busy.instances[.]))" else "" end)] | join(", "))
         + ". The next update tries again. To apply \(if $n == 1 then "it" else "them" end) now and close those sessions: \($cmd)"
         + (if ($held | index("claudeAgent_maintainer-hooks")) then " --maintainer-hooks" else "" end)
-        + ([$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("")) + " --settings-file " + $file' >&2 || die 2 "jq failed"
+        + (if $made != "" then "" else [$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("") end) + " --settings-file " + $file' >&2 || die 2 "jq failed"
 }
 if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 

@@ -93,6 +93,7 @@ async function adhocLink() {
   let s;
   try { s = JSON.parse(fs.readFileSync(adhocPath(), 'utf8')); } catch (_e) { return null; }
   if (!s || !Number.isInteger(s.port) || typeof s.token !== 'string' || !(await portOpen(s.port))) return null;
+  try { if (fs.statSync(path.join(path.dirname(adhocPath()), 'ui-login-changed')).mtimeMs > fs.statSync(adhocPath()).mtimeMs) return null; } catch (_e) { }
   return setupLink(s.port, s.token);
 }
 

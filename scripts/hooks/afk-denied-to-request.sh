@@ -15,8 +15,7 @@
 #
 # The on/off source is the root helper alone: `sudo -n /usr/local/libexec/himmel/afk-sudo mode`
 # must answer `enabled=true`, `run_enabled=true` and `classifier_requests=true` (the root config
-# flag the operator sets when going away; nothing user-writable turns it on), and
-# `grant_enabled=false` (with the grant kind on, approval-grant-request.sh owns the refusal).
+# flag the operator sets when going away; nothing user-writable turns it on).
 # Anything else (helper absent, sudo refused, the station off or locked down, the run kind or the
 # flag off): no helper request, no output, exit 0, exactly as before this hook.
 #
@@ -76,7 +75,6 @@ mode="$(sudo -n /usr/local/libexec/himmel/afk-sudo mode 2>/dev/null | sed -n 1p)
 case " $mode " in *" enabled=true "*) ;; *) exit 0 ;; esac
 case " $mode " in *" run_enabled=true "*) ;; *) exit 0 ;; esac
 case " $mode " in *" classifier_requests=true "*) ;; *) exit 0 ;; esac  # fail-open-ok: any answer but an exact classifier_requests=true files nothing
-case " $mode " in *" grant_enabled=false "*) ;; *) exit 0 ;; esac
 
 session="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error
 cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)" || exit 0  # swallow-ok: fail-open hook, no request on error

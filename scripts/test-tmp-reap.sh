@@ -18,6 +18,10 @@ trap cleanup EXIT
 REAL="$(cd "$T" && pwd -P)" || exit 1
 T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
+export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
+bash "$HERE/tmp-reap.sh" --allow </dev/null > /dev/null 2>&1 && { echo "FAIL: --allow without a terminal allowed the clean-up" >&2; exit 1; }
+echo test-machine > "$TMP_REAP_GO_FILE"
+echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
 fails=0
@@ -970,7 +974,7 @@ exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
 exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session.recent"
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
-absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
+exists "25. an old unused entry inside session.t3-* is kept" "$DK/session.t3-claudeAgent/stale/f"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"

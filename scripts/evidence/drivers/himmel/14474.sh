@@ -4,6 +4,7 @@
 # mutate: scripts/cr/clear-review-marker.sh::[ "$jg_fixed_ok" != 1 ] || floor_head="$review_head"
 # not-shown: a live headless floor review (https://docs.claude.com/en/docs/claude-code/headless), whose record is signed here by the reader's own signer from a fixture dispatch row, and the gate after a pull request exists
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

@@ -119,7 +119,7 @@ C91-api-policy-refusals|WARN|refused in the last 48 h
 C97-codex-mcp-literal-key|WARN|
 C117-telegram-old-keys|WARN|TELEGRAM_GROUP_CHAT_ID
 C122-user-scope|WARN|Bash(*)
-C38-uv-graphify|WARN|
+C38-uv|WARN|
 C78-shfmt|WARN|
 EOF
 

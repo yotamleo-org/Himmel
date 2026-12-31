@@ -101,16 +101,11 @@ critic-cleaned artifact.
 **Distribution:** ships in this plugin (skill + command + helper), so it installs
 system-wide and works in any repo, with no `superpowers` fork.
 
-**Skill-tool hook.** A `PreToolUse` hook (`hooks/hooks.json`,
-`matcher: "Skill"`) closes the no-`/minerva` bypass: when
-`lean-skills:brainstorming` or `lean-skills:writing-plans` is invoked by ANY
-path without going through `/minerva`, the hook injects a scoped directive so the
-critic loop still fires (spec-critic after brainstorming, plan-critic after
-writing-plans). It also routes `lean-skills:grilling` into minerva Stage 1a,
-so grill / stress-test / brainstorm all share one front door
-without forking the upstream plugin. It is advisory context, not a permission change, and is
-**fail-open** — it never blocks a Skill call. Disable it with
-`MINERVA_HOOK_DISABLE=1` in the shell that launched Claude Code.
+**Skill-tool hook.** When `lean-skills:brainstorming` or `lean-skills:writing-plans`
+runs without `/minerva`, a `PreToolUse` hook adds a directive to run the matching
+spec or plan critic. It also routes `lean-skills:grilling` into Stage 1a. The
+hook is advisory and fail-open. Disable it with `MINERVA_HOOK_DISABLE=1` in the
+shell that launched Claude Code. See the [hook reference](../../../docs/internals/enforcement.md#inject-minerva-criticsh--plugin-pretooluseskill-critic-injector).
 
 ## memory-compound — distil auto-memory into searchable substrate (`/memory-compound`)
 
@@ -146,15 +141,14 @@ invariant actually calls for (judgement/destructive → Fable; multi-step
 reasoning → Opus; well-specified implementation → Sonnet by default, or an
 explicit non-dormant lane; scoped research → Sonnet; bulk mechanical → Haiku,
 never spawns further), instead of leaving tier selection to per-dispatch
-judgement (the gap `/afk-shift` left: it dispatches with
-no model named at all).
+judgement.
 
 The refusal is a real mechanism, not prose: `scripts/lanes/fanout-plan.mjs`
 validates every item against the LIVE lane roster
 (`scripts/lanes/resolve.mjs --json`) and exits 1 — no plan emitted — on an
 unknown type, a lane absent from this machine's roster or marked dormant
 (implementation routes to native Claude subagents only), a `bulk` item
-asking to spawn further, or (the specific defect that produced the ticket) a
+asking to spawn further, or a
 `destructive: true` item routed to anything but `judgement`/Fable. The command
 shows the validated plan and confirms before dispatching, one `Agent` call per
 item, each brief carrying the context/why/done-looks-like triple, a RETASK
@@ -185,7 +179,7 @@ the chief bucket.
 The classifier (`scripts/lanes/cloud-route.mjs`, first match wins): BLOCKED for a
 ticket not To Do or a file held by an open PR or the chief's list; HOOK-BYPASS
 for `scripts/hooks/`; LOCAL-NATIVE for a trust path (`scripts/ci/ci-trust-paths.txt`),
-a Jira/qmd/graphify/luna/handover-state need, more than 3 asks, or no named file.
+a Jira/qmd/luna/handover-state need, more than 3 asks, or no named file.
 Every verdict carries a one-line reason, and one record per ticket (ticket, class,
 reason, brief path, time) is appended to `cloud-route.jsonl` in the bucket.
 Tests: `node --test scripts/lanes/tests/cloud-route.test.mjs` (fixture tickets,

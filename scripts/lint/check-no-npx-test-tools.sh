@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# Usage:  check-no-npx-test-tools.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD
-# Findings print as `path:line: npx test tool: <text>`.
-# Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): git or awk failed, the base
-# is unknown, or a changed path is quoted by git
+# check-no-npx-test-tools.sh — refuse an added line that runs vitest or tsc through npx.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-no-npx-test-tools.sh - refuses an added line under scripts/ or docs/ that
+runs vitest or tsc through npx.
+
+Usage: check-no-npx-test-tools.sh --range <base> [--tip <ref>]
+  <base> is compared with <ref> (default HEAD).
+Exit: 0 clean; 1 findings (path:line: npx test tool: text);
+      2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 export LC_ALL=C
 
 TOOL_RE='(^|[^A-Za-z0-9_.-])npx[ \t]+((-p|--package)[ \t]+[^ \t]+[ \t]+|-[^ \t]+[ \t]+)*(vitest|tsc)([^A-Za-z0-9_.-]|[.]([^A-Za-z0-9_-]|$)|$)'

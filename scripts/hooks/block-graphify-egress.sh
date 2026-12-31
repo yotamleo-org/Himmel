@@ -11,6 +11,7 @@
 #
 # The egress policy + all fail-closed logic live in the fence; this hook only
 # does the stdin parse + the word-boundary graphify gate.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-graphify-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
@@ -52,6 +53,11 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
 fi
 guard_cmdpos_grammar
 CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'"$EXEPFX"
+if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
+    # shellcheck source=lib/guard-unwrap.sh
+    . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-graphify-egress: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+fi
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;' | LC_ALL=C tr -d "'\"\\\\")
 case "$cmd_nq" in
     *graphify*) ;;
@@ -135,10 +141,4 @@ bash "$FENCE" "$cmd" 2>"$err_file"
 rc=$?
 cat "$err_file" >&2
 rm -f "$err_file"
-if [ "$rc" -eq 2 ]; then
-    echo "block-graphify-egress: for read-only queries use: (no cd, no relative target)" >&2
-    echo "  bash scripts/graphify/worker-graph.sh query \"<question>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh explain \"<symbol>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh path \"<A>\" \"<B>\"" >&2
-fi
 exit "$rc"

@@ -6,6 +6,35 @@
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1
 
+crontab_write() {
+    local bin="$1" limit="${CRONTAB_WRITE_TIMEOUT:-60}" pid note ticks=0 rc=0
+    if [ "${CRONTAB_WRITE_UNAME:-$(uname -s 2>/dev/null)}" = Darwin ]; then
+        note="    macOS may now ask to let Terminal change a scheduled job. Without an answer the write stops after ${limit}s and the crontab stays as it was. To cancel, or if you press Ctrl-C while the question is open, choose Don't Allow."
+        { echo "$note" >/dev/tty; } 2>/dev/null || echo "$note" >&2
+    fi
+    (trap - INT QUIT; exec "$bin" -) <&0 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$ticks" -ge $((limit * 10)) ]; then
+            kill "$pid" 2>/dev/null || true
+            ticks=0
+            while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 10 ]; do
+                sleep 0.1
+                ticks=$((ticks + 1))
+            done
+            kill -9 "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || rc=$?
+            [ "$rc" -ne 0 ] || return 0
+            echo "ERR crontab write: no answer within ${limit}s, stopped (on macOS this is a permission question nobody answered)" >&2
+            return 124
+        fi
+        sleep 0.1
+        ticks=$((ticks + 1))
+    done
+    wait "$pid" || rc=$?
+    return "$rc"
+}
+
 _crmw_locked() {
     local bin="$1" edit="$2" err new rc=0
     CRON_TAB=""
@@ -20,7 +49,7 @@ _crmw_locked() {
     fi
     new="$(mktemp "${TMPDIR:-/tmp}/crontab-rmw.XXXXXX")" || return 4
     "$edit" > "$new" || rc=$?
-    if [ "$rc" -eq 0 ] && ! "$bin" - < "$new"; then
+    if [ "$rc" -eq 0 ] && ! crontab_write "$bin" < "$new"; then
         echo "ERR crontab-locked-rmw: crontab install failed" >&2
         rc=4
     fi

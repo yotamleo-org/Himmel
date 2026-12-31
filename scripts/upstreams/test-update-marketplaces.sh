@@ -205,6 +205,31 @@ cp "$FIX3" "$TMP/profile/plugins/known_marketplaces.json"
 OUT10="$(HOME="$TMP/no-home" CLAUDE_CONFIG_DIR="$TMP/profile" DRIFT_KNOWN_MARKETPLACES='' HIMMEL_UPDATE_CLAUDE_BIN="$STUB4" bash "$SCRIPT" --check 2>&1)"; RC10=$?
 assert_eq "profile list: rc 0" "0" "$RC10"
 assert_contains "profile list: its rows are named" "bbb-broken" "$OUT10"
+
+echo ""
+echo "== test 11 (14580): only the call of an update from an old version refreshes himmel's plugins =="
+mkdir -p "$TMP/co/scripts/upstreams"
+cp "$SCRIPT" "$TMP/co/scripts/upstreams/update-marketplaces.sh"
+CALLS11="$TMP/calls11"; : >"$CALLS11"
+cat >"$TMP/co/scripts/himmel-update.sh" <<EOF
+echo "\$*" >> "$CALLS11"
+exit "\${STUB_UPDATE_RC:-0}"
+EOF
+LOG11="$TMP/log11"; : >"$LOG11"
+STUB11="$TMP/claude11.sh"; make_claude_stub "$STUB11" "$LOG11"
+run11() { env -u HIMMEL_UPDATE_MKT_RESULTS -u DRIFT_KNOWN_MARKETPLACES CLAUDE_CONFIG_DIR="$TMP/profile" "$@" 2>&1; }
+S11="$TMP/co/scripts/upstreams/update-marketplaces.sh"
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" HIMMEL_UPDATE_MKT_RESULTS= bash "$S11" >/dev/null
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" --check >/dev/null
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" ccc-last >/dev/null
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" DRIFT_KNOWN_MARKETPLACES="$FIX3" bash "$S11" >/dev/null
+assert_eq "a new update, a check, a named row and a list from a fixture do not start it" "" "$(cat "$CALLS11")"
+run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" bash "$S11" >/dev/null
+assert_eq "the old update's call starts it once" "--only plugin-refresh" "$(cat "$CALLS11")"
+: >"$LOG11"
+OUT11="$(run11 HIMMEL_UPDATE_CLAUDE_BIN="$STUB11" STUB_UPDATE_RC=1 bash "$S11")"
+assert_contains "a failed refresh is said" "run the update once more" "$OUT11"
+assert_contains "and the marketplaces are still updated" "ccc-last" "$(cat "$LOG11")"
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

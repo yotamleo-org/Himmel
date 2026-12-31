@@ -52,13 +52,10 @@
 ^scripts/eval/test-handover-cost\.sh$	legs-after	K5 test pins that the retired --legs-after flag is refused; leaves with the rename forwarders and read-both paths
 ^scripts/eval/worker-digest/worker_ledger\.py$	headed-arm-\(\?:worker\|leg\)	K5 legacy launch-line read; leaves with the rename forwarders and read-both paths
 ^docs/glossary\.md$	\| leg \(initiative sense\) \|	K5 glossary old-to-new map row (the old-name column); leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/denied-launch-alert\.sh$	headed-arm\(-leg	K5 old forwarder name in a launch-line match; leaves with the rename forwarders and read-both paths
 ^scripts/cr/test-pr-check-pair\.sh$	scripts/lanes/leg-\(pr-open	K5 matches the old forwarder paths; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/tests/test-lint\.sh$	retired leg-\*|OLD_PROFILE=	K5 test pins that the old leg-* profile ids are refused; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/lib/edges\.mjs$	rename carries	K5 comment on the reader that maps a stored leg role to worker; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/lib/identity\.mjs$	pre-rename .leg. maps	K5 comment on the role reader that maps the pre-rename role; leaves with the rename forwarders and read-both paths
-^scripts/graphify/test-anchor-seeds\.sh$	stop-leg\.sh	K5 test pins that an old script name resolves onto no lane-worker file; leaves with the rename forwarders and read-both paths
-^scripts/graphify/test-semantic-seeds\.sh$	old vocabulary \(leg|wave of legs	K5 test asks the old-vocabulary question and feeds the old-vocabulary corpus; leaves with the rename forwarders and read-both paths
 ^scripts/lanes/bench/scorecard/agg-postpin\.sh$	headed-arm-\(worker\|leg\)|worker\|chief\|leg\|console	K5 legacy launch-line and role reads; leaves with the rename forwarders and read-both paths
 ^scripts/lanes/bench/scorecard/fleet-scorecard\.sh$	\(\?:worker\|leg\)-burn|data\.get\("legs"\)	K5 legacy burn-line and manifest-key reads; leaves with the rename forwarders and read-both paths
 ^scripts/lanes/plugin-profiles\.mjs$	Old profile ids \(leg-\*	K5 comment on the old profile id map; leaves with the rename forwarders and read-both paths
@@ -70,7 +67,6 @@
 ^scripts/eval/autocompact-ab\.py$	pre-rename .?legs|"legs" in mdata|get\("legs"\)	K5 reads the pre-rename manifest array while legacy names are on; leaves with the rename forwarders and read-both paths
 ^scripts/eval/chief-load-inventory\.py$	\(\?:leg\|worker\)	K5 legacy script-name reads in the load classifier; leaves with the rename forwarders and read-both paths
 ^scripts/eval/compaction-handoff/compaction-defects\.py$	\(\?:worker\|leg\)-pr-open	K5 legacy forwarder-name read; leaves with the rename forwarders and read-both paths
-^scripts/eval/graphify-ab/summarize\.py$	\(\?:leg\|worker\)-graph	K5 legacy graph-script name read; leaves with the rename forwarders and read-both paths
 ^scripts/eval/retrieval-eval/retrieval-eval\.py$	\(\?:leg\|worker\)-graph	K5 legacy graph-script name read; leaves with the rename forwarders and read-both paths
 ^scripts/eval/profile-openings\.py$	\(\?:worker\|leg\)	K5 legacy launch-line read; leaves with the rename forwarders and read-both paths
 ^scripts/eval/worker-digest/worker-digest\.ts$	\(\?:leg\|worker\)-graph	K5 legacy graph-script name read; leaves with the rename forwarders and read-both paths
@@ -81,7 +77,7 @@
 ^scripts/eval/test-autocompact-ab\.sh$	pre-rename|"legs"|legs-array	K5 test pins that an old legs-array manifest still reads and is refused with the switch off; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/board\.mjs$	pre-rename .?legs:|\^legs:|older tick\.sh|field\.legs	K5 reads the pre-rename Live state line and the older tick field; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/chief-wait\.sh$	legs=|legset=|pre-rename .?legs|\.legs\)|field legs	K5 reads the pre-rename manifest array and the older tick fields; leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/fleet-manifest\.sh$	pre-rename .?legs|take .?legs|\.legs\)|has\("legs"\)	K5 reads and rewrites the pre-rename manifest array; leaves with the rename forwarders and read-both paths
+^scripts/handover/fleet-manifest\.sh$	pre-rename .?legs|take .?legs|\.legs\)|has\("legs"\)	K5 reads and rewrites the pre-rename manifest array; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/fleet\.mjs$	pre-rename .?legs:|\^legs:	K5 reads the pre-rename Live state line; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/handoff-facts\.sh$	pre-rename .?legs|\.legs\)|workers\|legs\)	K5 reads the pre-rename manifest array and field name; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/live-state\.sh$	pre-rename .?legs|\.legs\)|echo legs	K5 reads the pre-rename manifest array and Live state block; leaves with the rename forwarders and read-both paths
@@ -106,7 +102,6 @@
 ^scripts/handover/chief-kit/test-tracker\.sh$	pre-rename|old .?legs|"legs":|has\("legs"\)|legs array|legs:|stale legs|legs-key|twin legs|twin workers legs	K5 old-format manifest section pins the read and the refusal; leaves with the rename forwarders and read-both paths
 ^scripts/eval/chief-wake-classes\.py$	\(\?:leg\|worker\)|-\(\?:leg	K5 legacy script and path names read from older transcripts; leaves with the rename forwarders and read-both paths
 ^scripts/hooks/chief-precompact-snapshot\.sh$	live_field legs	K5 reads the pre-rename Live state line while legacy names are on; leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/denied-launch-alert\.sh$	headed-arm\(-leg\|-worker\)\?	K5 legacy launcher-name read in the denied-launch log filter; leaves with the rename forwarders and read-both paths
 ^scripts/ci/test-check-doc-literals\.sh$	tick\.sh --legs	K5 test pins that the retired tick flag is refused in a doc; leaves with the rename forwarders and read-both paths
 ^scripts/lib/test-override-env\.sh$	LEG\|WORKER	K5 the env scrub view still lists the old LEG_ prefix; leaves with the rename forwarders and read-both paths
 ^scripts/lib/test-rename-aliases\.sh$	^leg\|worker\|prose|--legs|--leg-|render-legs|legs\.sh|initiative-legs|launch-leg	K5 test pins that each old name, flag and forwarder is still mapped, refused or removed; leaves with the rename forwarders and read-both paths

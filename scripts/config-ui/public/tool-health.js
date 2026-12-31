@@ -26,7 +26,7 @@ const KIND_LABEL = { builtin: "built-in", mcp: "MCP", res: "MCP resource", skill
 const KINDS = Object.keys(KIND_LABEL);
 const SRC_LABEL = { core: "core", himmel: "himmel plugin", third: "third-party plugin", project: "project", user: "user", pkg: "MCP config", station: "station", unknown: "source unknown", before: "before the split" };
 const SRCS = Object.keys(SRC_LABEL);
-const SOURCE_NAME = { "hooks-project": "Hooks · project", "hooks-user": "Hooks · user", plugins: "Plugins", "plugin-items": "Plugin items", "project-claude": "Project .claude/", "user-claude": "User ~/.claude/", "mcp-user": "MCP · user config", "mcp-profiles": "MCP · launch profiles", "mcp-project": "MCP · project", "mcp-plugins": "MCP · plugins", "mcp-runtime": "MCP · runtime", core: "Core tools", clis: "Station CLIs", "rtk-history": "rtk history" };
+const SOURCE_NAME = { "hooks-project": "Hooks · project", "hooks-user": "Hooks · user", plugins: "Plugins", "plugin-items": "Plugin items", "project-claude": "Project .claude/", "user-claude": "User ~/.claude/", "mcp-user": "MCP · user config", "mcp-profiles": "MCP · launch profiles", "mcp-project": "MCP · project", "mcp-plugins": "MCP · plugins", "mcp-codex": "MCP · Codex config", "mcp-codex-project": "MCP · Codex project", "mcp-codex-plugins": "MCP · Codex plugins", "mcp-antigravity": "MCP · Antigravity", "mcp-runtime": "MCP · runtime", core: "Core tools", clis: "Station CLIs", "rtk-history": "rtk history" };
 const CORE_AGENTS = new Set(["general-purpose", "Explore", "Plan", "statusline-setup", "claude-code-guide", "claude"]);
 const COLLAPSED = { Skill: "skill", Agent: "agent", Task: "agent", mcp: "mcp" };
 const FILTERS = ["days", "team", "lane", "profile"];
@@ -205,13 +205,6 @@ function dailyRows(data) {
   }
   return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, copied: r ? r.copied : 0, rate: r ? ratio(booked(r), r.calls) : null, gap: !r }; });
 }
-function shiftDays(shift) {
-  const s = shift && shift.shift;
-  if (!s || !s.opened) return new Set();
-  const a = Date.parse(s.opened), b = s.closed ? Date.parse(s.closed) : Date.now(), out = new Set();
-  for (let t = Date.UTC(new Date(a).getUTCFullYear(), new Date(a).getUTCMonth(), new Date(a).getUTCDate()); t <= b; t += 86400000) out.add(new Date(t).toISOString().slice(0, 10));
-  return out;
-}
 function chartTop(max, kind) {
   if (kind === "bar") return max <= 4 ? 4 : Math.ceil(max / 10) * 10;
   if (!(max > 0)) return 0.02;
@@ -224,7 +217,6 @@ function chart(rows, value, max, label, kind) {
   const X = (i) => left + (i + 0.5) * step, Y = (v) => base - (v / top) * plot;
   const tick = (v) => (bar ? label(v) : `${(v * 100).toFixed(Math.max(1, Math.ceil(-Math.log10(top * 50))))}%`);
   const grid = [0, 1, 2].map((i) => `<line x1="${left}" y1="${base - (plot * i) / 2}" x2="${right}" y2="${base - (plot * i) / 2}" class="grid"/><text class="ax" x="${left - 6}" y="${base - (plot * i) / 2 + 4}" text-anchor="end">${esc(tick((top * i) / 2))}</text>`).join("");
-  const band = rows.map((r, i) => (r.shift ? `<rect x="${left + i * step}" y="${base - plot}" width="${step}" height="${plot}" class="shiftband"><title>AFK shift</title></rect>` : "")).join("");
   const dl = rows.map((r, i) => `<text class="dl" x="${X(i)}" y="168" text-anchor="middle"${rows.length > 14 ? " data-dense" : ""}>${esc(String(Number(r.day.slice(8, 10))))}</text>`).join("");
   let marks = "", line = "", prev = null;
   rows.forEach((r, i) => {
@@ -236,13 +228,12 @@ function chart(rows, value, max, label, kind) {
     marks += `<circle cx="${x}" cy="${y}" r="4" class="dot">${tip}</circle>`;
     prev = [x, y];
   });
-  return `<svg class="thchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(bar ? "Failures per day; exact values in the table" : "Failure rate per day; gaps have no calls recorded")}">${band}${grid}${line}${marks}${dl}</svg>`;
+  return `<svg class="thchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(bar ? "Failures per day; exact values in the table" : "Failure rate per day; gaps have no calls recorded")}">${grid}${line}${marks}${dl}</svg>`;
 }
 function dailyPanel(data, st) {
-  const rows = dailyRows(data), today = new Date(st.loadedAt || Date.now()).toISOString().slice(0, 10), shift = shiftDays(st.shift);
-  rows.forEach((r) => { r.shift = shift.has(r.day); });
+  const rows = dailyRows(data), today = new Date(st.loadedAt || Date.now()).toISOString().slice(0, 10);
   const maxF = Math.max(0, ...rows.map((r) => r.failures || 0)), maxR = Math.max(0, ...rows.map((r) => r.rate || 0));
-  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}${r.shift ? ' <span class="tag">AFK shift</span>' : ""}`)}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(pct(r.rate))}</tr>`));
+  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}`)}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(pct(r.rate))}</tr>`));
   return `<div class="th-charts"><figure class="card"><h3>Failures per day <span class="tag">failed calls</span></h3>${sub("A tall bar is the first thing to look into.")}${chart(rows, (r) => r.failures, maxF, String, "bar")}</figure><figure class="card"><h3>Failure rate per day <span class="tag">failed ÷ calls</span></h3>${sub("Tells a bad day from a busy one. A gap is a day with no calls recorded, not a healthy day.")}${chart(rows, (r) => r.rate, maxR, pct, "line")}</figure></div><details><summary>Exact values per day</summary>${table_}</details>`;
 }
 
@@ -387,10 +378,12 @@ function profilePanel(data) {
 function crossTabPanel(data) {
   const rows = (data.cross_tab || []).map((c) => `<tr data-cross-tab="${esc(`${c.team} ${c.lane} ${c.profile}`)}">${td(esc(TEAM_LABEL[c.team] || c.team))}${td(esc(c.lane))}${td(esc(profileName(c.profile)))}${td(num(c.sessions))}${td(num(c.calls))}${td(num(c.failures))}${td(num(c.denials))}</tr>`);
   const a = data.attribution || {};
+  const warning = a.role_unknown_sessions * 2 > a.sessions
+    ? `<p class="nodata">Most session roles are unknown (${num(a.role_unknown_sessions)} of ${num(a.sessions)}). Shares by role are incomplete.</p>` : "";
   const remainder = (a.remainder || []).map((r) => `${esc(r.kind)} (${num(r.sessions)} sessions, ${num(r.calls)} calls)`).join(", ");
   const note = isNum(a.lane_unknown_share) || isNum(a.profile_unknown_share)
     ? `<p class="nodata" data-attribution>Lane unknown: ${pct(a.lane_unknown_share)} of calls (${num(a.lane_unknown_sessions)} of ${num(a.sessions)} sessions). Launch profile unknown: ${pct(a.profile_unknown_share)} of calls.${remainder ? ` Lane remainder by kind of session: ${remainder}.` : ""}</p>` : "";
-  return `${sub("Every session's role, lane and launch profile come from its launch record at ingest. A session with no launch record reads unknown and names what kind of session it was; nothing is inferred.")}${table(["Role", "Lane", "Profile", "Sessions", "Calls", "Failures", "Denied"], rows, "No sessions in this window")}${note}`;
+  return `${warning}${sub("Every session's role, lane and launch profile come from its launch record at ingest. A session with no launch record reads unknown and names what kind of session it was; nothing is inferred.")}${table(["Role", "Lane", "Profile", "Sessions", "Calls", "Failures", "Denied"], rows, "No sessions in this window")}${note}`;
 }
 function candidatesPanel(data) {
   const rows = (data.drop_candidates || []).map((d) => `<tr data-candidate="${esc(`${d.profile} ${d.tool}`)}">${td(esc(d.profile))}${td(esc(d.tool))}${td(`${num(d.calls)} calls`)}${td(`${num(d.listing_tokens)} tokens per listing`)}</tr>`);
@@ -627,17 +620,37 @@ function invState(inv) {
   if (inv.state === "error" && !(inv.sources || []).length) return `<p class="nodata">Station scan could not load. <button class="btn" data-act="th-rescan">Retry</button></p>`;
   return "";
 }
+const agentsCell = (s) => {
+  const text = ((s && s.agents) || []).map((a) => `${a.agent}: ${a.from.join(", ")}`);
+  return [text.join(" "), `<div>${text.length ? text.map(esc).join("<br>") : "source unknown"}</div>`];
+};
+const onCell = (s) => {
+  const list = (s && s.agents) || [], on = list.filter((a) => a.on), off = list.filter((a) => !a.on);
+  const text = !list.length ? "—" : !off.length ? "on" : !on.length ? "off" : `on: ${on.map((a) => a.agent).join(", ")}; off: ${off.map((a) => a.agent).join(", ")}`;
+  return [text, esc(text)];
+};
+const ANSWER = { yes: ["ok", "answers"], no: ["fail", "no answer"], off: ["off", "off, no fault"], unchecked: ["", "not checked"] };
+const answerCell = (s) => {
+  if (!s || !s.answers) return ["—", "—"];
+  const [tone, word] = ANSWER[s.answers.state] || ANSWER.unchecked, why = s.answers.reason || "";
+  return [`${word} ${why}`, `<div><span class="pill${tone ? ` ${tone}` : ""}">${esc(word)}</span>${why ? ` <span class="dim">${esc(why)}</span>` : ""}</div>`];
+};
 function stationTab(data, inv, ui) {
   const wait = invState(inv);
   if (wait) return box("station", "Station inventory", "What this station has. AG-UI reads these files and commands, then fills the map.", wait, "First build");
   const found = (s) => (s.state === "ok" && s.found ? Object.entries(s.found).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") : s.state);
   const sources = (inv.sources || []).map((s) => [st_(SOURCE_NAME[s.id] || s.id), st_(s.reads), [s.state, esc(found(s))], st_(s.reason || "")]);
   const tools = data && data.tools || [];
-  const servers = new Map((inv.tools || []).filter((t) => t.kind === "mcp").map((t) => [t.name, t]));
-  for (const t of tools) if (/^mcp__/.test(t.tool)) { const s = t.tool.split("__")[1]; if (!servers.has(s)) servers.set(s, null); }
-  const mcp = [...servers].map(([name, it]) => {
-    const own = tools.filter((t) => t.tool.startsWith(`mcp__${name}__`)), calls = own.every((t) => isNum(t.calls)) ? own.reduce((n, t) => n + t.calls, 0) : null;
-    return [st_(name), st_(it ? (it.configured_in || []).join(", ") || it.source : "source unknown"), st_(!it ? "—" : it.loads_in_chief ? "yes" : "no"), sv(own.length), sv(own.length ? calls : isNum(data && data.totalCalls) ? 0 : null)];
+  const chief = new Map((inv.tools || []).filter((t) => t.kind === "mcp").map((t) => [t.name, t]));
+  const servers = new Map((inv.servers || []).map((s) => [s.name, s]));
+  for (const name of chief.keys()) if (!servers.has(name)) servers.set(name, null);
+  const known = new Set([...servers].flatMap(([name, s]) => (s && s.call_names) || [name]));
+  for (const t of tools) if (/^mcp__/.test(t.tool)) { const s = t.tool.split("__")[1]; if (!known.has(s)) servers.set(s, null); }
+  const mcp = [...servers].map(([name, s]) => {
+    const names = (s && s.call_names) || [name];
+    const own = tools.filter((t) => names.some((n) => t.tool.startsWith(`mcp__${n}__`))), calls = own.every((t) => isNum(t.calls)) ? own.reduce((n, t) => n + t.calls, 0) : null;
+    const it = chief.get(name);
+    return [st_(name), agentsCell(s), onCell(s), answerCell(s), st_(!it ? "—" : it.loads_in_chief ? "yes" : "no"), sv(own.length), sv(own.length ? calls : isNum(data && data.totalCalls) ? 0 : null)];
   });
   const heads = new Map((data && data.bash && data.bash.commands || []).map((c) => [c.head, c.calls]));
   const clis = (inv.clis || []).map((c) => [st_(c.name), st_(c.path || "absent"), st_(c.version || "—"), sv(heads.has(c.name) ? heads.get(c.name) : data && data.bash && data.bash.recorded ? 0 : null)]);
@@ -659,7 +672,7 @@ function stationTab(data, inv, ui) {
   const scan = `<div class="filters"><span>Scanned at ${at}</span>${inv.stale ? ` <span class="pill warn">Rescan failed (${esc(inv.stale)}); showing the scan from ${at}</span>` : ""}<button class="btn" data-act="th-rescan">Rescan</button></div>`;
   return `${box("station", "Station inventory", "What this station has. AG-UI reads these files and commands, then fills the map. A source it cannot find reads absent, never 0.", scan + tiles, "read-only scan")}
 ${box("sources", "Where AG-UI reads each source", "Which file or command feeds each count? MCP servers are read as names only, never their arguments or environment.", sortable("sources", ["Source", "Reads at runtime", "Found", "Note"], sources, ui, [1, 2, 3]))}
-${box("mcp", "MCP servers", "Which servers exist, and which load in a chief session?", sortable("mcp", ["Server", "Configured in", "Loads in chief", "Tools", "Calls"], mcp, ui, [1]))}
+${box("mcp", "Tool servers", "Which agent has which tool server, is it on, and does it answer now? A server with an address is asked without signing in. One that starts with each session is not started here.", sortable("mcp", ["Server", "Agents and origin", "On or off", "Answers now", "Loads in chief", "Tools", "Calls"], mcp, ui, [1, 3]))}
 ${box("clis", "Station CLIs", "Is every CLI the harness calls on PATH?", sortable("clis", ["CLI", "Path", "Version", "Bash calls"], clis, ui, [1]))}`;
 }
 const outsideKind = (k) => k === "hook" || k === "cli";

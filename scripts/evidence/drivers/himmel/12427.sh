@@ -3,6 +3,7 @@
 # not-shown: the promote and defer Suggestion rules, the NO-GO readers and the malformed-session refusals, which the unit suites cover
 # not-shown: the live /pr-check panel that writes these rows
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

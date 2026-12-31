@@ -89,6 +89,7 @@ export type T3Thread = {
 export type T3Counts = { total: number; byProvider: Record<string, number>; byRole: Record<string, number>; byProviderRole: Record<string, Record<string, number>> };
 export type T3Role = "chief" | "sub-chief" | "builder" | "judge" | "maintainer";
 export type T3Node = {
+  queue?: { count: number; oldest: number | null } | null;
   threadId: string; parent: string | null; title: string; role: T3Role; state: "running" | "waiting" | "blocked" | "finished";
   waits?: string;
   instance: string | null; model: string | null; createdAt: number | null; updatedAt: number | null; ticket: string | null;

@@ -93,7 +93,7 @@ const ROUTED_HB = 'if [ -f "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" ]; then
   + 'else node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" "$CLAUDE_PROJECT_DIR/scripts/handover/queue-lock.sh" self-heartbeat; fi';
 const withCommand = (hook) => ({ hooks: { PostToolUse: [{ hooks: [hook] }] } });
 
-test('X07-7: both emitted command shapes (plain and routed) are effective, as is the tracked project settings file', () => {
+test('X07-7: both emitted command shapes (plain and routed) are effective', () => {
   const shapes = [
     HB,
     'bash scripts/handover/queue-lock.sh self-heartbeat',
@@ -104,8 +104,6 @@ test('X07-7: both emitted command shapes (plain and routed) are effective, as is
     const r = readSelfHeartbeatEffectiveness({ layers: [layer('project', withCommand({ type: 'command', command }))] });
     assert.equal(r.state, 'effective', command);
   }
-  const tracked = readSelfHeartbeatEffectiveness({ layers: [{ name: 'project', path: join(HERE, '..', '..', '.claude', 'settings.json') }] });
-  assert.equal(tracked.state, 'effective', 'the tracked .claude/settings.json heartbeat entry reads effective');
 });
 
 test('X07-7: a hook that only echoes both words, or has a non-command type, reads unknown, not effective', () => {

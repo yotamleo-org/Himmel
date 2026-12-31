@@ -4,6 +4,7 @@
 # mutate: scripts/cr/review-round.sh::scripts/evidence/drivers/*) return 0 ;;
 # not-shown: the live /pr-check panel, and the tests and fixtures exclusions, which the unit suite covers
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

@@ -355,6 +355,7 @@ if [ "$((SECONDS - start))" -lt 3 ]; then assert_pass 'timer unavailable: skips 
 mkdir -p "$ROOT/scripts/eval/worker-digest" "$ROOT/scripts/lib"
 cp "$SOURCE_ROOT/scripts/eval/worker-digest/failure-review-cadence.sh" "$ROOT/scripts/eval/worker-digest/"
 cp "$SOURCE_ROOT/scripts/lib/resolve-user-home.sh" "$ROOT/scripts/lib/"
+cp "$SOURCE_ROOT/scripts/lib/crontab-locked-rmw.sh" "$SOURCE_ROOT/scripts/lib/prim.sh" "$ROOT/scripts/lib/"
 export FAKECRON_FILE="$TMP/fakecron.txt" FAILREV_CRONTAB="$TMP/fakecron" FAILREV_RUNNER_DIR="$TMP/frrunner"
 # shellcheck disable=SC2016 # the stub's own $1 and $FAKECRON_FILE stay literal
 printf '%s\n' '#!/bin/sh' 'case "$1" in' '    -l) if [ -f "$FAKECRON_FILE" ]; then cat "$FAKECRON_FILE"; else echo "no crontab for t" >&2; exit 1; fi ;;' '    -) cat > "$FAKECRON_FILE" ;;' '    *) exit 2 ;;' 'esac' > "$FAILREV_CRONTAB"

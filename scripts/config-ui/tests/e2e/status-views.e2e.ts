@@ -13,7 +13,7 @@ import { live } from "/status-live.js";
 import { waves } from "/status-waves.js";
 import { workflow } from "/status-workflow.js";
 const get = async (path) => (await fetch(path)).json();
-const model = { ...(await get("/api/status")), closed: (await get("/api/status?part=closed")).tickets, chain: await get("/chain-w21.json"), chainNotes: null };
+const model = { ...(await get("/api/status")), closed: (await get("/api/status?part=closed")).tickets, chain: await get("/chain-w21.json") };
 const views = { live, waves, workflow };
 let ui = { view: "live" };
 const go = (patch) => { ui = { ...ui, ...patch }; draw(); };
@@ -28,23 +28,10 @@ const HOST_HTML = `<!doctype html><meta name="viewport" content="width=device-wi
 ${["theme", "app", "status", "status-flow"].map((f) => `<link rel="stylesheet" href="/${f}.css">`).join("")}
 <nav><button>Live</button><button>Waves</button><button>Workflow</button></nav><div id="host"></div><script type="module" src="/w21-host.js"></script>`;
 
-/** The chain file, or a made-up one of 55 steps while the file is still the short stub. */
-function hostChain() {
-  const base = JSON.parse(readFileSync(join(__dirname, "../../public/chain-w21.json"), "utf8"));
-  if (Object.keys(base.nodes).length > 55) return base;
-  const kinds = ["todo", "agent", "built", "review", "checks", "go", "done"], nodes: Record<string, object> = {};
-  for (let i = 0; i < 52; i++) nodes[`n${i}`] = { t: `Step number ${i}`, c: kinds[i % 7], id: null, o: 100 + i, who: ["chief"], where: ["worktree"], back: i % 9 ? [] : [["s8", "it goes back"]] };
-  for (let i = 0; i < 6; i++) nodes[`a${i}`] = { t: `Change ${i}`, c: "across", id: null, back: [], planned: true };
-  const all = { ...base.nodes, ...nodes }, ids = Object.keys(all).filter((k) => !k.startsWith("a"));
-  const draw = (keys: string[], root: string) => `<svg class="pele ${root}" viewBox="0 0 640 ${Math.ceil(keys.length / 4) * 80}"><g class="pele-nodes">${keys.map((k, i) =>
-    `<g class="pele-node" data-id="${k}" transform="translate(${80 + (i % 4) * 160},${40 + Math.floor(i / 4) * 80})"><rect class="pele-r" x="-70" y="-25" width="140" height="50"/><text class="pele-label" text-anchor="middle"><tspan x="0" y="-8">000 tickets</tspan><tspan x="0" y="6">${(all[k] as { t: string }).t}</tspan><tspan x="0" y="20">Chief·Worktree</tspan></text></g>`).join("")}</g></svg>`;
-  return { ...base, nodes: all, looks: { all: draw(ids, "pele-root"), main: draw(ids.slice(0, 9), "pele-root-main") } };
-}
-
 let h: Harness, problems: string[] = [];
 test.afterEach(async () => { await h?.stop(); });
 
-async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
+async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model) {
   problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -52,15 +39,13 @@ async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
   const { origin } = new URL(h.url);
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
-    if (part === "chain") return route.fulfill({ json: null });
-    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
+    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
   });
   if (HOST) {
     const policy = (await page.request.get(`${origin}/`)).headers()["content-security-policy"];
     const send = (path: string, contentType: string, body: string) => page.route(`${origin}${path}`, (route) => route.fulfill({ body, contentType, headers: { "content-security-policy": policy } }));
     await send("/w21-host", "text/html", HOST_HTML);
     await send("/w21-host.js", "application/javascript", HOST_JS);
-    await send("/chain-w21.json", "application/json", JSON.stringify(hostChain()));
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(HOST ? `${origin}/w21-host` : `${h.url}&page=status`);
@@ -72,6 +57,20 @@ async function box(of: Locator) {
   return seen!;
 }
 const texts = (page: Page, selector: string) => page.locator(selector).allTextContents();
+
+test("Live marks a long queue or an old message and distinguishes empty from unknown", async ({ page }) => {
+  const now = Date.now();
+  const desk = (title: string, count: number, minutes: number) => ({ title, queue: { count, oldest: count ? now - minutes * 60_000 : null } });
+  await open(page, "Live", { ...model, generatedAt: new Date(now).toISOString(), desks: [
+    desk("Empty", 0, 0), desk("Review", 3, 5), desk("Build", 25, 2), desk("Lead", 1, 31),
+    desk("Boundary", 20, 30), { title: "Unknown", queue: null },
+  ] });
+  const rows = page.locator(".w21-desks li");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.filter({ hasText: "Review" })).toContainText("3 waiting · oldest 5 min");
+  await expect(rows.filter({ hasText: "Unknown" })).toContainText("not known");
+  await expect(page.locator(".w21-desks .w21-warn")).toHaveText([/Build.*25 waiting/, /Lead.*31 min/]);
+});
 
 test("Live fills three bands in order and names who is working", async ({ page }) => {
   await open(page, "Live");
@@ -125,43 +124,73 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
   expect(problems).toEqual([]);
 });
 
-test("Workflow draws 55 steps in four looks and opens a step", async ({ page }) => {
-  await open(page, "Workflow");
+test("Workflow draws today's state chart in four looks and opens a state's tickets or pull requests", async ({ page }) => {
+  const openPullRequests = [
+    { repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" },
+    { repo: "o/n", number: 8, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+    { repo: "o/n", number: 9, draft: false, step: "go/queue", ci: "green", ticket: null, scope: "unlinked" },
+    { repo: "o/n", number: 10, draft: false, step: "checks/failing", ci: "red", awaitingApproval: true, ticket: null, scope: "unlinked" },
+  ];
+  await open(page, "Workflow", {
+    ...model, prBase: "https://github.com/o/n", openPullRequests,
+    reviewFindings: [{ pr: 8, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
+    mainCi: { running: [], red: [{ id: "e1", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit"] }] },
+    shipped: { minutes: 25, changes: 3 },
+  });
   const look = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(55);
-  await expect(page.locator(".w21-acr .w21-kc")).toHaveCount(6);
-  await expect(page.locator('.w21-st[data-stage="built"] b')).toHaveText("–");
-  const building = page.locator('.pele-node[data-id="s8"]');
-  await expect(building).toContainText("1 ticket");
-  await expect(page.locator(".w21-kw")).not.toContainText("000 tickets");
-  await expect(building.locator(".w21-mk")).toHaveText("Agent · Worktree");
-  const bar = page.locator(".w21-wfsum");
-  for (const name of ["Who does it", "Where it runs"]) {
-    const select = bar.getByRole("combobox", { name });
-    await expect(select, name).toHaveCSS("appearance", "none");
-    expect((await box(select)).width, name).toBeLessThanOrEqual(180);
-    expect((await box(bar.locator("label").filter({ hasText: name }))).width, `${name} takes only the room it needs`).toBeLessThan(300);
-    await expect.poll(() => bar.locator("label").filter({ hasText: name }).evaluate((e) => getComputedStyle(e, "::before").content), `${name} has no amber dot`).toBe("none");
-  }
-  await building.click();
+  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(16);
+  await expect(page.locator('.pele-node[data-id="ready"]')).toContainText("4 tickets");
+  await expect(page.locator('.pele-node[data-id="passed"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="queue"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="operator"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="red-check"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="review"]')).toContainText("1 ticket");
+  await expect(page.locator('.pele-node[data-id="finding"]')).toContainText("1 finding");
+  await expect(page.locator('.pele-node[data-id="full-ci"]')).toContainText("0 runs");
+  await expect(page.locator('.pele-node[data-id="red-main"]')).toContainText("1 run");
+  await expect(page.locator(".w21-workflow .w21-took")).toContainText("typically 25 minutes");
+  await page.locator('.pele-node[data-id="red-check"]').click();
   await expect(page.locator(".w21-spop")).toBeVisible();
-  await expect(page.locator(".w21-spop > b")).toHaveText("Building");
-  await expect(page.locator(".w21-spop")).toContainText("Open 1 ticket in this step");
+  await expect(page.locator(".w21-spop")).toContainText("PR #8");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-spop")).toHaveCount(0);
-  await page.locator('.pele-node[data-id="s8"]').press("Enter");
-  await expect(page.locator(".w21-spop > b")).toHaveText("Building");
-
   await look("Main line");
-  const main = await page.locator(".w21-kw .pele-node").count();
-  expect(main).toBeGreaterThan(1);
-  expect(main).toBeLessThan(55);
+  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(10);
   await look("By short step");
-  await expect(page.locator(".w21-lnr .w21-kc")).toHaveCount(55);
-  await page.locator('.w21-kc[data-step="agent/building"]').press("Enter");
-  await expect(page.locator(".w21-spop")).toBeVisible();
+  await expect(page.locator(".w21-lnr .w21-kc")).toHaveCount(16);
   await look("How built");
-  await expect(page.locator(".w21-bdc")).toHaveCount(4);
-  await expect(page.locator(".w21-bd .w21-kc")).toHaveCount(61);
+  await expect(page.locator(".w21-bdc")).toHaveCount(2);
+  await expect(page.locator(".w21-bd .w21-kc")).toHaveCount(16);
+  await look("Whole chain");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const countMetrics = await page.evaluate(() => {
+    const svg = document.querySelector(".w21-kw svg") as SVGSVGElement;
+    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+    return [...svg.querySelectorAll(".pele-node")].map((n) => {
+      const rect = n.querySelector("rect")!.getBoundingClientRect();
+      const cnt = n.querySelector(".w21-cnt")!;
+      const tb = cnt.getBoundingClientRect();
+      return {
+        id: (n as HTMLElement).dataset.id,
+        fontPx: Number.parseFloat(getComputedStyle(cnt).fontSize) * scale,
+        heightPx: tb.height,
+        fits: tb.left >= rect.left - 1 && tb.right <= rect.right + 1,
+      };
+    });
+  });
+  expect(countMetrics).toHaveLength(16);
+  for (const m of countMetrics) {
+    expect(m.fontPx, `${m.id} rendered count font size`).toBeGreaterThanOrEqual(11);
+    expect(m.heightPx, `${m.id} rendered count height`).toBeGreaterThanOrEqual(11);
+    expect(m.fits, `${m.id} count fits inside node`).toBe(true);
+  }
+  await page.locator('.pele-node[data-id="backlog"]').click();
+  await expect(page.locator(".w21-spop")).toBeInViewport();
+  await expect(page.locator(".w21-spop")).toBeFocused();
+  if (!HOST) {
+    await page.locator('.w21-st[data-stage="go"]').click();
+    await expect(page.locator(".w21-pr-row")).toHaveCount(3);
+  }
   expect(problems).toEqual([]);
 });

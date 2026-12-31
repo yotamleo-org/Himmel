@@ -187,6 +187,19 @@ check "still one HIMMEL-Update line" 1 "$(grep -c '# HIMMEL-Update' "$FAKE_CRON"
 has "the line moved to :45" "45 * * * * " "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status says armed" "ARMED      HIMMEL-Update (cron)" <(printf '%s\n' "$out")
+printf '5 * * * * again # HIMMEL-Update\n' >> "$FAKE_CRON"
+AUTOUPD_PLATFORM=cron cad status
+has "status flags a doubled entry" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
+printf '# 6 * * * * old # HIMMEL-Update\n' >> "$FAKE_CRON"
+AUTOUPD_PLATFORM=cron cad status
+has "status does not count a commented-out copy" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
+cp "$FAKE_CRON" "$W/cron.keep"
+printf '# 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
+AUTOUPD_PLATFORM=cron cad status
+has "a commented-out line alone is not armed" "not armed" <(printf '%s\n' "$out")
+AUTOUPD_PLATFORM=cron cad disarm
+lacks "disarm removes a commented-out line left alone" "HIMMEL-Update" "$FAKE_CRON"
+cp "$W/cron.keep" "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad disarm
 check "disarm exits 0" 0 "$rc"
 lacks "disarm removes the line" "HIMMEL-Update" "$FAKE_CRON"
@@ -377,6 +390,12 @@ cad run
 check "the overlapping run exits 0" 0 "$rc"
 touch "$GATE"; wait "$first"
 check "only one updater ran" 1 "$(grep -c . "$STUB_UPD_LOG")"
+
+echo "== status prints the run log lines the health probe reads"
+STUB_UPD_RC=3 cad run
+AUTOUPD_PLATFORM=cron cad status
+has "status names the run log and its last write" "run log    $STATE/last-run.log (last write: $(date -r "$STATE/last" '+%Y-%m-%d %H:%M'))" <(printf '%s\n' "$out")
+has "status carries the run's exit code" "last line: [exit rc=3]" <(printf '%s\n' "$out")
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi

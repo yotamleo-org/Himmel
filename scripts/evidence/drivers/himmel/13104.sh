@@ -4,6 +4,7 @@
 # mutate: scripts/t3/provider-instances.sh::if any(.[]; type == "object" and .name == "HIMMEL_CONSOLE_LEG") then
 # shellcheck disable=SC2016
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 # not-shown: A real T3 thread (https://github.com/pingdotgg/t3code is not run).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

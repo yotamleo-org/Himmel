@@ -9,7 +9,7 @@ set -u
 
 SEQS=(
   "uninstall-on-clean||U A U"
-  "declined-restore|xfail-declined-restore|N A T U"
+  "declined-restore||N A T W"
 )
 
 run_sequences

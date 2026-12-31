@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the config layers in scripts/lib/load-dotenv.sh — the behaviour-config / gate-policy
-# split out of .env. Hermetic: every case runs with HOME pointed at a temp dir,
-# so the operator's real ~/.himmel is never read, except row (h), which proves
-# the policy dir ignores HOME, and row (i), which proves it fails closed.
-# Each case runs in its own $(...) subshell so exports stay scoped.
+# split out of .env.
 # shellcheck disable=SC2030,SC2031,SC2016,SC1090
 set -uo pipefail
 

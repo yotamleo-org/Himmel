@@ -35,6 +35,7 @@ cat > "$t/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$*" in
     "api repos/o/r/actions/runs/4711 --jq .run_attempt") echo "$PRESENT" ;;
+    "api repos/o/r/actions/runs/4711 --jq .conclusion") echo failure ;;
     "api --paginate repos/o/r/actions/runs/4711/jobs --jq "*) [ "$NAMES" = readable ] || exit 1; echo "- lint (failure)" ;;
     "run rerun 4711 --failed --repo o/r") echo repeated >> "$CALLS" ;;
     *) echo "unexpected: gh $*" >&2; exit 9 ;;

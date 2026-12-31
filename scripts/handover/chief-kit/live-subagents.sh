@@ -4,8 +4,6 @@
 # running, from OUTSIDE that session, so a chief never wraps, and a successor
 set -u
 
-KNOWN_MIN=2.1.295
-KNOWN_MAX=2.1.341
 SID="${CLAUDE_CODE_SESSION_ID:-}"
 PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 while [ "$#" -gt 0 ]; do
@@ -173,51 +171,84 @@ if ! [ -r "$parent" ]; then
     exit 2
 fi
 
-ver_cmp() {
-    awk -v a="$1" -v b="$2" 'BEGIN {
-        na = split(a, x, "."); nb = split(b, y, "."); n = (na > nb) ? na : nb
-        for (i = 1; i <= n; i++) { p = (i <= na) ? x[i] + 0 : 0; q = (i <= nb) ? y[i] + 0 : 0
-            if (p < q) { print -1; exit } if (p > q) { print 1; exit } }
-        print 0 }'
-}
-ver_in_range() {
-    grep -q -E '^[0-9]+(\.[0-9]+)*$' <<< "$1" || return 1
-    [ "$(ver_cmp "$1" "$KNOWN_MIN")" -ge 0 ] && [ "$(ver_cmp "$1" "$KNOWN_MAX")" -le 0 ]
-}
-versions="$(jq -R -r 'fromjson? | objects | .version? // empty | strings' "$parent" | sort -u)"
-if [ -z "$versions" ]; then
-    echo "live-subagents: unknown - session $SID has no subagent record and its transcript names no Claude Code version - cannot decide" >&2
+if ! launches="$(jq -n -r '
+    reduce inputs as $o ({turns: 0, open: {}, task: {}, ended: {}};
+        if ($o | type) != "object" or ($o.type | type) != "string" then error("not a record")
+        elif ($o.type | IN("user", "assistant") | not) then
+            if $o.type == "queue-operation" and $o.operation == "enqueue" then
+                reduce ($o.content | strings | select(test("<status>(completed|failed|killed|stopped)</status>") and test("</task-notification>\\s*$"))
+                        | capture("^\\s*<task-notification>\\s*<task-id>(?<task>[^<]+)</task-id>\\s*<tool-use-id>(?<id>[^<]+)</tool-use-id>")) as $n (.;
+                    .ended[$n.id + " " + $n.task] = true)
+            else . end
+        elif ($o.message | type) != "object" or ($o.message.content | type | IN("array", "string") | not) then error("a turn of another form")
+        elif $o.type == "assistant" and ($o.message.content | type) != "array" then error("a turn of another form")
+        else
+            .turns += 1
+            | if $o.forkedFrom != null then .
+              else
+                reduce ($o.message.content | arrays | .[]) as $c (.;
+                    if $o.type == "assistant" and $c.type == "tool_use" and ($c.name | IN("Agent", "Task", "Workflow")) then
+                        .open[$c.id] = $c.name
+                    elif $o.type == "user" and $c.type == "tool_result" then
+                        if $c.is_error == true then .ended[$c.tool_use_id] = true
+                        elif (($o.toolUseResult | objects | .agentId) // null) != null then .open[$c.tool_use_id] //= "Agent"
+                        elif (($o.toolUseResult | objects | .resumedAgentId) // null) != null then .open[$o.toolUseResult.resumedAgentId] = "SendMessage"
+                        elif .open[$c.tool_use_id] == "Workflow" then .task[$c.tool_use_id] = (($o.toolUseResult | objects | .taskId) // null)
+                        else . end
+                    else . end)
+              end
+        end)
+    | if .turns == 0 then error("no turn") else . end
+    | .ended as $ended | .task as $task
+    | .open | to_entries[] | select($ended[.key] or (.value == "Workflow" and $ended[.key + " " + ($task[.key] // "")]) | not) | "\(.key)\t\(.value)"' "$parent" 2>/dev/null)"; then
+    echo "live-subagents: transcript $parent holds no turn or a line of an unknown form - cannot decide" >&2
     exit 2
 fi
-while IFS= read -r v; do
-    if ! ver_in_range "$v"; then
-        printf 'live-subagents-unprobed-version=%s\n' "$v" >&2
-        echo "live-subagents: unknown - session $SID has no subagent record and its transcript is Claude Code $v, not a version this check was probed on ($KNOWN_MIN to $KNOWN_MAX) - cannot decide" >&2
-        exit 2
-    fi
-done <<EOF
-$versions
-EOF
 
 subdir="${parent%.jsonl}/subagents"
 if [ -e "$subdir" ] && ! { [ -d "$subdir" ] && [ -r "$subdir" ] && [ -x "$subdir" ]; }; then
     echo "live-subagents: unreadable registry $subdir - cannot decide" >&2
     exit 2
 fi
+entries="$(cat "$subdir"/agent-*.meta.json 2>/dev/null | jq -r '.toolUseId? // empty' 2>/dev/null
+    for meta in "$subdir"/agent-*.meta.json; do meta="${meta##*/agent-}"; printf '%s\n' "${meta%.meta.json}"; done)"
+while IFS=$'\t' read -r tuid name; do
+    [ -n "$tuid" ] || continue
+    if ! grep -q -x -F -e "$tuid" <<< "$entries"; then
+        echo "live-subagents: the $name call $tuid of session $SID has no entry in $subdir - cannot decide" >&2
+        exit 2
+    fi
+done <<EOF
+$launches
+EOF
+for child in "$subdir"/agent-*.jsonl; do
+    [ -f "$child" ] || continue
+    if ! [ -f "${child%.jsonl}.meta.json" ]; then
+        echo "live-subagents: child transcript $child has no registry entry - cannot decide" >&2
+        exit 2
+    fi
+done
 live=0
 for meta in "$subdir"/agent-*.meta.json; do
     [ -f "$meta" ] || continue
-    if ! fields=$(jq -r '[.toolUseId // "", .requestShape // "", .agentType // "?", .description // ""] | @tsv' "$meta" 2>/dev/null); then
+    if ! fields=$(jq -r 'def f($else): (strings | select(. != "")) // $else;
+        [(.toolUseId | f("-")), (.requestShape | f("-")), (.agentType | f("?")), (.description | f(""))] | @tsv' "$meta" 2>/dev/null); then
         echo "live-subagents: unreadable registry entry $meta - cannot decide" >&2
         exit 2
     fi
     IFS=$'\t' read -r tuid shape atype desc <<EOF
 $fields
 EOF
-    if [ -z "$tuid" ]; then
+    if [ "$tuid" = - ]; then
         echo "live-subagents: registry entry $meta names no toolUseId - cannot decide" >&2
         exit 2
     fi
+    case "$shape" in
+        foreground|background) ;;
+        *)
+            echo "live-subagents: registry entry $meta has the unknown request shape '$shape' - cannot decide" >&2
+            exit 2 ;;
+    esac
     aid="$(basename "$meta" .meta.json)"
     aid="${aid#agent-}"
     sm_ids=$(grep -F -e "$aid" "$parent" | jq -r --arg a "$aid" '
@@ -240,17 +271,27 @@ EOF
                 and any(.message.content[]?; .type == "tool_result" and .tool_use_id == $t))
             or ($s == "foreground" and .type == "user"
                 and any(.message.content[]?; .type == "tool_result" and (.tool_use_id as $u | $sm | index($u))
-                    and ((.content // "") | tostring | contains("Resumed agent. Its final report follows"))))
+                    and ((.content // "") | if type == "array" then ([.[] | .text? // empty] | join("\n")) else tostring end
+                        | test("^\\s*\\{\"success\":true,\"message\":\"Resumed agent\\. Its final report follows"))))
         ) | .timestamp // empty' 2>/dev/null | sort | tail -n 1)
-    child_at=""
-    if [ -f "${meta%.meta.json}.jsonl" ]; then
-        if ! child_ts=$(jq -r '.timestamp // empty' "${meta%.meta.json}.jsonl" 2>/dev/null); then
-            echo "live-subagents: unreadable child transcript ${meta%.meta.json}.jsonl - cannot decide" >&2
-            exit 2
-        fi
-        child_at=$(printf '%s\n' "$child_ts" | sort | tail -n 1)
+    if ! [ -f "${meta%.meta.json}.jsonl" ]; then
+        echo "live-subagents: registry entry $meta has no child transcript - cannot decide" >&2
+        exit 2
     fi
-    if [ -n "$done_at" ] && { [ -z "$child_at" ] || ! [[ "$child_at" > "$done_at" ]]; }; then
+    if ! child_ts=$(jq -r '.timestamp // empty' "${meta%.meta.json}.jsonl" 2>/dev/null); then
+        echo "live-subagents: unreadable child transcript ${meta%.meta.json}.jsonl - cannot decide" >&2
+        exit 2
+    fi
+    child_at=$(printf '%s\n' "$child_ts" | sort | tail -n 1)
+    if [ -z "$child_at" ]; then
+        echo "live-subagents: child transcript ${meta%.meta.json}.jsonl names no time - cannot decide" >&2
+        exit 2
+    fi
+    resumed_at=$(grep -F -e "$aid" "$parent" | jq -r --arg a "$aid" '
+        select(.type == "user" and (.toolUseResult | objects | .resumedAgentId) == $a
+            and (.toolUseResult.message | tostring | startswith("Resumed agent. Its final report follows") | not))
+        | .timestamp // empty' 2>/dev/null | sort | tail -n 1)
+    if [ -n "$done_at" ] && ! [[ "$child_at" > "$done_at" ]] && ! [[ "$resumed_at" > "$done_at" ]]; then
         continue
     fi
     echo "LIVE-SUBAGENT $aid $atype $desc"

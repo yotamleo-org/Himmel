@@ -70,8 +70,8 @@ only when you run it with `--contribute` from a git clone of himmel.
 - **Always-on machine:** `yes`. The installer prints the checklist for a
   machine that runs jobs while you are away; it does not change the machine
   itself.
-- **Scheduled jobs:** `pipeline`, `qmd` and `graphmap` picked: the notes
-  pipeline, the search index and the map.
+- **Scheduled jobs:** `pipeline` and `qmd` picked: the notes
+  pipeline and the search index.
 - **Telegram bridge:** `on`.
 
 Every answer is a setting you can change later. The

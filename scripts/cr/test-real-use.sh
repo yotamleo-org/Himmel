@@ -197,7 +197,7 @@ panel feat/e
 assert_eq "$rc" 8 "panel: a first pass with no packet stops before any critic"
 assert_has "$out" "review-round.sh refused the round on feat/e: the three-round cap or the real-use check" "panel: and names the real-use check"
 panel feat/e --full
-assert_has "$out" "means write review-packet.md" "panel: a --full refusal also points at the packet"
+assert_has "$out" "means write the note it names" "panel: a --full refusal also points at the packet"
 judge feat/e branch
 assert_eq "$(printf '%s\n' "$out" | tail -n 1 | grep -c 'there is no "real use" section')" 1 "judge: the last line says what is missing"
 assert_eq "$rc" 1 "judge: a branch spec with no packet is refused"
@@ -249,6 +249,28 @@ rm -f "$repo/review-packet.md"
 printf 'real use: none, because the change is text only\n' > "$tmp/wt-f/review-packet.md"
 judge feat/f 8
 assert_eq "$rc" 0 "judge: the packet is found in the branch's own worktree ($out)"
+
+packets="$HOME/himmel_tmp/review-packets"
+mkdir -p "$packets/feat"
+branch feat/g main docs/g.md
+git -C "$repo" checkout -q main
+git -C "$repo" worktree add -q "$tmp/wt-g" feat/g
+g_head="$(git -C "$repo" rev-parse feat/g)"
+ask_g() { out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$g_head" "$@" 2>&1)"; rc=$?; }
+ask_g --branch feat/g
+assert_has "$out" "Write $packets/feat/g.md:" "outside: a refusal names the place outside the worktree"
+printf 'real use: none, because the change is text only\n' > "$packets/feat/g.md"
+ask_g --branch feat/g
+assert_eq "$rc" 0 "outside: the note outside the worktree counts ($out)"
+ask_g
+assert_eq "$rc" 0 "outside: and is found from the head alone ($out)"
+printf 'real use: none, because\n' > "$tmp/wt-g/review-packet.md"
+ask_g --branch feat/g
+assert_eq "$rc" 0 "outside: it goes before an old one in the worktree ($out)"
+rm -f "$tmp/wt-g/review-packet.md"
+branch feat-g main docs/g2.md
+ask_g2="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat-g 2>&1)"; rc=$?
+assert_eq "$rc" 1 "outside: the note of another branch does not count ($ask_g2)"
 
 branch feat/old before scripts/test-old.sh
 start feat/old

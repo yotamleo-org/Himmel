@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/cr-disposition.sh::$VC_VETO}${VC_REFUSED
 # not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and a real judge's paper; the clear gate's judge routing is covered by test-clear-cr-marker.sh and the merge gate's pushback ruling by test-cr-disposition.sh
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

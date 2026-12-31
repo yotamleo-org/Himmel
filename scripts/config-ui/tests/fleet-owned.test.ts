@@ -59,7 +59,43 @@ test("12586: with a readable store a poll spawns neither thread reader; threads,
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "t3", thread: "thr-a" }, { pid: 9999, kind: "orphan" }]);
 });
 
-test("14535: a T3 wrapper under a live session is a wait that keeps its thread and shows the thread's title", async () => {
+test("Fleet lists a resumed worktree-less session and its child from the provider database without logs", async () => {
+  const h = host((w) => {
+    w.logs = {};
+    w.procs.find((p) => p.pid === 400)!.argv = ["claude", "--resume=sess-chief-1"];
+    w.procs.find((p) => p.pid === 401)!.argv = ["tool", "--resume", "unrelated"];
+  });
+  const db = new Database(h.db);
+  db.query("UPDATE orchestration_v2_projection_provider_threads SET payload_json=? WHERE thread_id=?")
+    .run(JSON.stringify({ nativeThreadRef: { nativeId: "sess-chief-1" } }), CHIEF);
+  db.close();
+  const r = reader(h);
+  const f = await r.read();
+  expect(r.spawned()).toEqual([]);
+  expect(f.t3Threads!.find((t) => t.threadId === CHIEF)!.pids).toEqual([400, 401]);
+});
+
+test("Fleet accepts split session flags in the log fallback and prefers an explicit session over its resume source", async () => {
+  for (const flags of [["--resume", "sess-chief-1"], ["--resume=source", "--session-id", "sess-chief-1"]]) {
+    const h = host((w) => { w.procs.find((p) => p.pid === 400)!.argv = ["claude", ...flags]; });
+    expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual(BASE_OWNED);
+  }
+});
+
+test("Fleet leaves a resumed session unassigned when two threads claim its native id", async () => {
+  const h = host((w) => {
+    w.threads.push({ id: "another", title: "Another session" });
+    w.procs.find((p) => p.pid === 400)!.argv = ["claude", "--resume=sess-chief-1"];
+  });
+  const db = new Database(h.db);
+  db.query("UPDATE orchestration_v2_projection_provider_threads SET payload_json=? WHERE thread_id IN (?,?)")
+    .run(JSON.stringify({ nativeThreadRef: { nativeId: "sess-chief-1" } }), CHIEF, "another");
+  db.close();
+  const f = await reader(h).read();
+  expect(f.t3Threads!.flatMap((t) => t.pids)).not.toContain(400);
+});
+
+test("14535:a T3 wrapper under a live session is a wait that keeps its thread and shows the thread's title", async () => {
   const f = await reader(host(), ["pid=201 owner=ACME-1_build_a age=40m session=4999"]).read();
   expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "wait", owner: "ACME-1 build a", thread: "thr-a" }]);
 });

@@ -15,7 +15,7 @@ export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_s
 
 
 const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
-  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level', 'drift']);
+  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level', 'drift', 'came_in', 'done', 'open']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness', 'data', 'log']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred', 'late']);
@@ -40,6 +40,7 @@ export const BODY_SPECS = {
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'pr.go_step': spec('number! head_sha! step! note'),
+  'version.count': spec('version! at! came_in! done! open!'),
   'merge.recorded': spec('repo! number! ticket! sha! contract! remaining slice repo_inferred'),
   'slice.added': spec('ticket! slice! spec!'),
   'config.write': spec('path! file! action! sha_before sha_after added removed changed backup script late'),
@@ -142,6 +143,12 @@ export function validateBody(kind, body) {
     if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
     if (!(out.number > 0 || (out.number === 0 && PRE_PR_STEPS.includes(body.step)))) throw new StateDbError('bad-body', 'invalid pr number');
     if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
+  }
+  if (kind === 'version.count') {
+    if (!out.version.trim()) throw new StateDbError('bad-body', 'invalid version');
+    const at = Date.parse(out.at);
+    if (!Number.isFinite(at) || new Date(at).toISOString() !== out.at) throw new StateDbError('bad-body', 'invalid time');
+    for (const k of ['came_in', 'done', 'open']) if (out[k] < 0) throw new StateDbError('bad-body', `invalid ${k}`);
   }
   if (kind.startsWith('config.')) {
     for (const k of SHA_FIELDS) if (out[k] !== undefined && !/^[0-9a-f]{64}$/.test(out[k])) throw new StateDbError('bad-body', `${kind}: ${k} is not a sha256`);
@@ -272,7 +279,9 @@ export const reducers = {
   'merge.recorded'(tx, { id, body: b }) {
     const repo = parseRepo(b.repo);
     if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
-    const inserted = tx.run('INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(repo,number,ticket) DO NOTHING',
+    const inserted = tx.run(`INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(repo,number,ticket) DO UPDATE SET slice=excluded.slice, contract=excluded.contract, remaining=excluded.remaining, event_id=excluded.event_id
+      WHERE (SELECT source FROM events WHERE id=merges.event_id)='github' AND (SELECT source FROM events WHERE id=excluded.event_id)<>'github'`,
       [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
     if (!inserted.changes || !b.slice) return;
     tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)
@@ -312,6 +321,7 @@ export const reducers = {
   },
   'ticket.proof_meta.set'() {},
   'pr.go_step'() {},
+  'version.count'() {},
   'config.write': (tx, row) => setConfigFile(tx, row, row.body.sha_after),
   'config.drift': (tx, row) => setConfigFile(tx, row, row.body.sha),
   'config.ack': (tx, row) => setConfigFile(tx, row, row.body.sha),
@@ -419,7 +429,7 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
-    if (b.state !== undefined && !['line', 'chieforder', 'branch', 'worktree'].includes(b.type) && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines, the order of work, branches, work trees and imported runs have an initial state');
+    if (b.state !== undefined && !['line', 'chieforder', 'branch', 'worktree', 'pull'].includes(b.type) && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines, the order of work, branches, work trees, pull requests and imported runs have an initial state');
     const data = { ...b.data };
     const owner = b.type === 'line' || b.state !== undefined ? data.owner : null;
     if (owner !== null) delete data.owner;

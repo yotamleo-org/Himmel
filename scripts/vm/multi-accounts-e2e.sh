@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # multi-accounts-e2e.sh -- VM e2e for the config UI's Multi accounts section (GET/POST /api/api-roles).
-#
-# Host mode (default): runs the guest half on a test VM through guest-exec.sh.
-#   bash scripts/vm/multi-accounts-e2e.sh <vm>
-# The guest must already hold this checkout (vmsdk.py <vm> clone <ref>, run from the primary checkout).
-#
-# Guest mode (--guest): starts the real config-ui server six times, once per role-map state, each on a
-# throwaway HOME and credit config, and asserts what the route answers, what auto routing reads
-# (api-roles.mjs accounts) and what the served page carries. Fourteen assertions in all, including the mode 600 check.
-# It never touches the guest's real ~/.himmel.
-#
-# Exit: 0 all passed; 1 an assertion failed; 2 bad inputs.
+# Exit: 0 all passed, 1 an assertion failed, 2 bad inputs.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -- "$HERE/../.." && pwd)"
 
+case "${1:-}" in
+  -h|--help)
+    cat <<'USAGE'
+multi-accounts-e2e.sh - VM check of the config UI's Multi accounts section.
+
+Usage:
+  multi-accounts-e2e.sh <vm>     run the check on a test VM that holds this checkout in ~/himmel
+                                 (vmsdk.py <vm> clone <ref>, from the primary checkout)
+  multi-accounts-e2e.sh --guest  the check itself, on the VM, with throwaway HOME folders
+Exit codes: 0 all passed, 1 a check failed, 2 usage or a missing tool.
+USAGE
+    exit 0 ;;
+esac
 if [ "${1:-}" != "--guest" ]; then
   [ "$#" -eq 1 ] || { echo "usage: multi-accounts-e2e.sh <vm> | --guest" >&2; exit 2; }
   exec bash "$REPO/scripts/vm/guest-exec.sh" "$1" --timeout 300 -- "cd ~/himmel && bash scripts/vm/multi-accounts-e2e.sh --guest"

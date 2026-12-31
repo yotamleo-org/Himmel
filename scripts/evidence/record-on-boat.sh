@@ -49,7 +49,7 @@ fi
 case "$place" in boat) service=Boat banner=BOAT ;; instabox) service=InstaBox banner=INSTABOX ;; *) usage ;; esac
 for t in gh "$place" jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
-mkdir -p "$out/stage" || refuse "scratch-unavailable"
+mkdir -p "$out" && mkdir "$out/stage" || refuse "scratch-unavailable"
 
 view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName)" || refuse "pr-metadata-unavailable"
 jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit, title}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
@@ -85,6 +85,7 @@ script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && com
 size="$(printf '%s' "$command_text" | wc -c)"
 [ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
 
+scan=(--pool record-scan --payload "$out/stage")
 if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null; then
     common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" &&
         git clone -q --bare --shared "$common" "$out/bundle.git" &&
@@ -92,7 +93,9 @@ if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null;
         git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$upstream" ||
         refuse "scratch-unavailable"
     rm -rf "$out/bundle.git"
+    scan+=(--commits "$upstream..$main")
 fi
+why="$(cd "$ROOT" && bash scripts/vm/boat/boat-pool.sh scan "${scan[@]}" -- "$command_text" 2>&1 </dev/null)" || refuse "scan-refused ${why##*$'\n'}"
 
 pool="ev-${number:0:12}"
 if [ "$place" = boat ]; then

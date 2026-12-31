@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::shard_ids="$shard_ids"$
 # not-shown: a live T3 thread list; a stub prints the JSON scripts/t3/thread-list.sh would (https://github.com/pingdotgg/t3code)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 

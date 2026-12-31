@@ -92,16 +92,16 @@ for f in $runner_libs; do
     fi
 done
 
-if cmp -s "$HOOKS_DIR/guard-judge-writes.sh" "$PLUGIN_ROOT/hooks/guard-judge-writes.sh"; then
-    ok "plugin guard-judge-writes.sh is byte-identical to scripts/hooks/guard-judge-writes.sh"
-else
-    bad "plugin guard-judge-writes.sh drifted from scripts/hooks/guard-judge-writes.sh"
-fi
-
 if cmp -s "$HOOKS_DIR/guard-rm-writes.sh" "$PLUGIN_ROOT/hooks/guard-rm-writes.sh"; then
     ok "plugin guard-rm-writes.sh is byte-identical to scripts/hooks/guard-rm-writes.sh"
 else
     bad "plugin guard-rm-writes.sh drifted from scripts/hooks/guard-rm-writes.sh"
+fi
+
+if cmp -s <(grep -v '^#' "$HOOKS_DIR/lib/hook-jq.sh") <(grep -v '^#' "$PLUGIN_ROOT/hooks/lib/hook-jq.sh"); then
+    ok "plugin lib/hook-jq.sh holds the same code as scripts/hooks/lib/hook-jq.sh"
+else
+    bad "plugin lib/hook-jq.sh drifted from scripts/hooks/lib/hook-jq.sh"
 fi
 
 for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh; do
@@ -197,22 +197,6 @@ if [ "$guard_rc" -eq 2 ] && grep -q 'root-equivalent container access' "$ERR"; t
 else
     bad "positive control: wired block-docker-privesc expected refusal, got exit $guard_rc: $(cat "$ERR")"
 fi
-
-for guard in guard-chief-dispatch guard-chief-foreground guard-chief-kill; do
-    MISSING_COMMAND="$(jq -r --arg g "$guard.sh" '.hooks.PreToolUse[] | .hooks[] | select(.command | contains($g)) | .command' "$HOOKS_JSON")"
-    printf '%s' "$PAYLOAD" | env \
-        CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
-        CLAUDE_PROJECT_DIR="$T/empty-project" \
-        HIMMEL_REPO= \
-        HIMMEL_CONSOLE=1 \
-        bash -c "$MISSING_COMMAND" >/dev/null 2>"$ERR"
-    missing_rc=$?
-    if [ "$missing_rc" -eq 2 ] && grep -q 'failing closed' "$ERR"; then
-        ok "$guard: a missing script blocks (exit 2) in a chief session"
-    else
-        bad "$guard: a missing script expected exit 2 'failing closed' in a chief session, got exit $missing_rc: $(cat "$ERR")"
-    fi
-done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

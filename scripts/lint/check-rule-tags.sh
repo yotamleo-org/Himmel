@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # Platform guard: Git Bash on Windows / any POSIX bash 3.2+.
-#
-# check-rule-tags.sh — every rule line of the always-loaded prose says whether the
-# harness enforces it. A rule line is a column-0 bullet (`- `, `* `; numbered items are procedure steps) outside
-# a code fence and outside the upstream-owned `## graphify` section; the item runs to
-# the first blank line, the next column-0 item or the next heading, and its LAST line
-# must end with one of:
-#   [enforced: <name>]   <name> is a row of the generated table
-#                        (scripts/lint/list-enforced-rules.sh --names)
-#   [prose]              nothing enforces it: the escalation backlog
-# Why: an agent cannot tell a hard rule from a soft one, and an operator cannot prune
-# prose safely; the tag makes both answers a grep. Doctrine: docs/internals/context-architecture.md.
-#
-# Usage:
-#   check-rule-tags.sh [--enforced-list <file>] [<file>...]
-#     no files            the tagged set: CLAUDE.md, docs/handover/worker-preface.md,
-#                         docs/handover/worker-preface-native.md, docs/handover/chief-template.md
-#     --enforced-list     newline-separated names instead of the generated ones (tests)
-# Exit: 0 clean · 1 findings (file:line: text) · 2 cannot evaluate (fail-closed)
+# check-rule-tags.sh — every rule line of the always-loaded prose says whether the harness enforces it.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-rule-tags.sh - every top-level bullet of the rule pages must end with
+[enforced: <name>] or [prose]. <name> is a row of
+scripts/lint/list-enforced-rules.sh --names.
+
+Usage: check-rule-tags.sh [--staged] [--enforced-list <file>] [<file>...]
+  --staged                pass at once when files are staged but none of them can
+                          change the result
+  --enforced-list <file>  read the allowed names from <file>, one per line
+  no files                CLAUDE.md, docs/handover/worker-preface.md,
+                          docs/handover/worker-preface-native.md and
+                          docs/handover/chief-template.md
+Code fences are skipped.
+Exit: 0 clean; 1 findings (file:line: text); 2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
@@ -89,10 +93,8 @@ for f in "${FILES[@]}"; do
         fence { next }
         /^#+[[:space:]]/ {
             check()
-            skip = ($0 ~ /^[[:space:]]*## graphify[[:space:]]*$/) ? 1 : (skip && $0 !~ /^## /) ? skip : 0
             next
         }
-        skip { next }
         { tokens($0) }
         /^[[:space:]]*$/ { check(); next }
         /^[-*][[:space:]]/ { check(); start = NR; first = substr($0, 1, 70); last = $0; next }

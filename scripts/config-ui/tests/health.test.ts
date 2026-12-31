@@ -287,12 +287,12 @@ test("a C40 backlog shows under Shared and as a non-counting note on the affecte
   expect(summarize(proj("himmel"), true, cached([shared("doctor:C12-gh-auth", "fail")])).notes).toEqual([]);
 });
 
-test("a feed saved under a non-himmel project carries no C33 or C70 rows", () => {
+test("a feed saved under a non-himmel project carries no row that judges himmel", () => {
   const home = mkdtempSync(join(tmpdir(), "feeds-9073-"));
   const env = { HOME: home };
   const body = JSON.stringify({ rows: [
-    r("doctor:C33-graph-stale", "warn", { scope: "project", repo: "himmel" }),
-    r("doctor:C70-graph-semantic", "warn", { scope: "project", repo: "himmel" }),
+    r("doctor:C99-graphify-rule", "warn", { scope: "project", repo: "himmel" }),
+    r("qmd-himmel-collection", "warn", { scope: "project", repo: "himmel" }),
     own("mine", "ok"), shared("doctor:C12-gh-auth", "ok"),
   ] });
   const ids = (name: string) => JSON.parse(readFileSync(join(home, ".himmel", "state", "config-ui", "feeds", `${name}.json`), "utf8")).rows.map((x: { id: string }) => x.id);
@@ -369,11 +369,11 @@ test("a short detail renders as before", () => {
 });
 
 test("the bundle table keeps the check and kind columns whole and lets only the detail wrap", async () => {
-  const f = feed(r("doctor:C70-graph-freshness", "warn", { scope: "project", installed: { state: "present", detail: longDetail } }));
+  const f = feed(r("doctor:C98-secret-store", "warn", { scope: "project", installed: { state: "present", detail: longDetail } }));
   const html = renderHealth(f, null, { tab: "all" });
   expect(html).toContain('<table class="data chk">');
   const tr = /<tr><td><span class="pill[^>]*>[^<]*<\/span><\/td>(.*?)<\/tr>/s.exec(html)![1];
-  expect(tr).toContain('<td class="id">doctor:C70-graph-freshness</td>');
+  expect(tr).toContain('<td class="id">doctor:C98-secret-store</td>');
   expect(tr).toContain(`<td class="wrap">${longDetail}</td>`);
   expect(tr).toMatch(/<td class="kind">[^<]+<\/td>$/);
   expect(await cssRule(".data.chk th,.data.chk td")).toContain("overflow-wrap:normal");

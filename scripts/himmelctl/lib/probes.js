@@ -756,12 +756,16 @@ function collectHookCommands(hooksArray) {
   return commands;
 }
 
+function runsHimmelHook(command, name) {
+  return command.replaceAll('\\', '/').includes(`scripts/hooks/${name}.sh`);
+}
+
 function projectLayerOwnsTrio(item, ctx) {
   try {
     const projectFile = path.join(ctx.repoRoot, item.probe.file);
     const data = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
     const commands = collectHookCommands(getDotPath(data, item.probe.key));
-    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => c.indexOf(m) !== -1)) ? projectFile : null;
+    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => runsHimmelHook(c, m))) ? projectFile : null;
   } catch (_e) {
     return null;
   }
@@ -772,7 +776,7 @@ function probeSettingsHooks(item, ctx) {
   const ownedByProject = (why) => {
     const projectFile = ctx.scope === 'user' && !ctx.ignoreProjectLayer ? projectLayerOwnsTrio(item, ctx) : null;
     return projectFile
-      ? { actual: 'present', detail: `guardrail-mode=project: the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
+      ? { actual: 'present', detail: `the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
       : null;
   };
   let data;
@@ -782,7 +786,7 @@ function probeSettingsHooks(item, ctx) {
     return (e.code === 'ENOENT' && ownedByProject(`no ${filePath}`)) || { actual: 'absent', detail: `cannot read/parse ${filePath}` };
   }
   const commands = collectHookCommands(getDotPath(data, item.probe.key));
-  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => c.indexOf(m) !== -1));
+  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => runsHimmelHook(c, m)));
   if (found.length === PRETOOLUSE_MARKERS.length) {
     const allow = getDotPath(data, 'permissions.allow');
     const n = Array.isArray(allow) ? allow.length : 0;
@@ -792,6 +796,9 @@ function probeSettingsHooks(item, ctx) {
     return { actual: 'present', detail: `${filePath}; ${allowNote}` };
   }
   if (found.length === 0) {
+    if (ctx.ignoreProjectLayer && commands.some((c) => runsHimmelHook(c, 'block-edit-on-main'))) {
+      return { actual: 'degraded', detail: `block-edit-on-main remains in ${filePath}` };
+    }
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);
@@ -1027,8 +1034,7 @@ function onDemandRegistryPath(ctx) {
 
 function probeMcpRegistered(item, ctx) {
   const primary = probeMcpConfigFile(item, ctx, mcpConfigPath(ctx));
-  const registryHolds = ctx.scope !== 'project' || item.probe.server === 'graphify';
-  if (!registryHolds || primary.actual !== 'absent' || primary.configError) return primary;
+  if (ctx.scope === 'project' || primary.actual !== 'absent' || primary.configError) return primary;
   const registryPath = onDemandRegistryPath(ctx);
   if (!fs.existsSync(registryPath)) return primary;
   const fromRegistry = probeMcpConfigFile(item, ctx, registryPath);
@@ -1326,124 +1332,9 @@ function probeCmdCadenceArmed(item, ctx) {
   return { actual: 'degraded', detail: `cadence_runner_stamp: unexpected rc=${r.status} (probe wiring likely broken)` };
 }
 
-function probeGuardrailBlockStatus(item, ctx) {
-  const scriptPath = path.resolve(ctx.repoRoot, item.probe.script);
-  const r = spawnProbeSync(process.execPath, [scriptPath, 'status', '--json'], { env: ctx.env || process.env, encoding: 'utf8' });
-  if (r.timedOut) return { actual: 'degraded', detail: `cmd:guardrail_block_status probe timed out after ${probeTimeoutSecs(r)}s` };
-  if (r.error) return { actual: 'degraded', detail: `spawn error: ${r.error.message}` };
-  if (r.status !== 0) {
-    const stderr = (r.stderr || '').trim();
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json exited rc=${r.status}${stderr ? `: ${stderr}` : ''}` };
-  }
-  const out = (r.stdout || '').trim();
-  let parsed;
-  try {
-    parsed = JSON.parse(out);
-  } catch (_e) {
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json produced unparseable output: ${out || '(empty)'}` };
-  }
-  if (!parsed || typeof parsed.mode !== 'string' || !Array.isArray(parsed.hooks) || parsed.hooks.length === 0) {
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json missing expected 'mode'/'hooks' fields: ${out || '(empty)'}` };
-  }
-  if (parsed.mode !== 'global') return { actual: 'absent', detail: `guardrail-mode=${parsed.mode}` };
-  const guardrailEntryIsFullyValid = (h) => Boolean(h)
-    && h.present === true
-    && h.entryCount === 1
-    && (h.nonCanonicalCount || 0) === 0
-    && h.matcherMatches === true
-    && h.bashResolves === true
-    && h.nodeResolves === true
-    && h.wrapperResolves === true
-    && h.scriptResolves === true
-    && h.wrapperMatchesAnchor === true
-    && h.scriptMatchesAnchor === true;
-  const recomputedComplete = parsed.hooks.every(guardrailEntryIsFullyValid);
-  if (parsed.complete === true) {
-    if (!recomputedComplete) {
-      return { actual: 'degraded', detail: `guardrail-block.mjs status --json declares complete=true but its own hooks[] entries do not all independently support it — self-contradictory payload, not trusted: ${out}` };
-    }
-    const v2SummaryPresent = typeof parsed.attestationComplete === 'boolean'
-      || typeof parsed.contentIntegrityComplete === 'boolean'
-      || typeof parsed.auditAnchorComplete === 'boolean'
-      || typeof parsed.anchorMatchesAudit === 'boolean';
-    const v2PerHookPresent = parsed.hooks.some((h) => h && (
-      h.wrapperIntegrity !== undefined || h.scriptIntegrity !== undefined
-      || h.wrapperMatchesAuditAnchor !== undefined || h.scriptMatchesAuditAnchor !== undefined));
-    if (!(v2SummaryPresent || v2PerHookPresent)) {
-      return { actual: 'degraded', detail: 'guardrail-mode=global, v1 complete, but producer emitted no attestation-v2 fields — stale checkout or stripped output; guardrail content integrity UNVERIFIED' };
-    }
-    const v2SummaryComplete = typeof parsed.attestationComplete === 'boolean'
-      && typeof parsed.contentIntegrityComplete === 'boolean'
-      && typeof parsed.auditAnchorComplete === 'boolean'
-      && typeof parsed.anchorMatchesAudit === 'boolean';
-    const v2PerHookComplete = parsed.hooks.every((h) => h && (
-      h.wrapperIntegrity !== undefined
-      && Array.isArray(h.wrapperLibIntegrity) && h.wrapperLibIntegrity.length > 0
-      && h.scriptIntegrity !== undefined
-      && h.wrapperMatchesAuditAnchor !== undefined
-      && h.scriptMatchesAuditAnchor !== undefined));
-    if (!(v2SummaryComplete && v2PerHookComplete)) {
-      return { actual: 'degraded', detail: `guardrail-mode=global, v1 complete, but attestation v2 payload is incomplete — some v2 fields present but the set is not whole (self-contradictory payload, not trusted): ${out}` };
-    }
-    const healthyIntegrity = (i) => i && typeof i === 'object' && i.verdict === 'healthy';
-    const recomputedContentIntegrity = parsed.hooks.every((h) => healthyIntegrity(h.wrapperIntegrity) && healthyIntegrity(h.scriptIntegrity)
-      && h.wrapperLibIntegrity.every(healthyIntegrity));
-    const recomputedAuditAnchor = parsed.anchorMatchesAudit === true
-      && parsed.hooks.every((h) => h.wrapperMatchesAuditAnchor === true && h.scriptMatchesAuditAnchor === true);
-    const recomputedAttestation = recomputedComplete && recomputedContentIntegrity && recomputedAuditAnchor;
-    const summaryImplied = parsed.complete === true && parsed.contentIntegrityComplete === true && parsed.auditAnchorComplete === true;
-    const flagsConsistent = parsed.attestationComplete === summaryImplied
-      && parsed.contentIntegrityComplete === recomputedContentIntegrity
-      && parsed.auditAnchorComplete === recomputedAuditAnchor;
-    if (recomputedAttestation && parsed.attestationComplete === true && flagsConsistent) {
-      return { actual: 'present', detail: `guardrail-mode=global — all ${parsed.hooks.length} guardrail hooks present, correctly matched, and resolving (attestation v2 complete: content-integrity + audit-anchor verified)` };
-    }
-    const v2Problems = [];
-    if (!flagsConsistent) v2Problems.push('self-contradictory attestation v2 payload — summary flags disagree with their own parts, not trusted');
-    if (parsed.anchorMatchesAudit === false) v2Problems.push('audit anchor diverges from self-checkout (anchor.repo does not match auditAnchor.repo)');
-    for (const h of parsed.hooks) {
-      const name = (h && h.basename) ? h.basename : '?';
-      if (!healthyIntegrity(h && h.wrapperIntegrity)) v2Problems.push(`${name}: content integrity not verified — wrapper (${(h && h.wrapperIntegrity && h.wrapperIntegrity.reason) || 'unknown'})`);
-      for (const lib of h.wrapperLibIntegrity) {
-        if (!healthyIntegrity(lib)) v2Problems.push(`${name}: content integrity not verified — wrapper lib ${(lib && lib.relativePath) || '?'} (${(lib && lib.reason) || 'unknown'})`);
-      }
-      if (!healthyIntegrity(h && h.scriptIntegrity)) v2Problems.push(`${name}: content integrity not verified — script (${(h && h.scriptIntegrity && h.scriptIntegrity.reason) || 'unknown'})`);
-      if (h && h.wrapperMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — wrapper (expected ${h.auditWrapperPath})`);
-      if (h && h.scriptMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — script (expected ${h.auditScriptPath})`);
-    }
-    return { actual: 'degraded', detail: `guardrail-mode=global, v1 complete, but attestation v2 not satisfied — ${v2Problems.join('; ')}` };
-  }
-  const problems = parsed.hooks
-    .filter((h) => !(h && h.present && h.entryCount === 1 && (h.nonCanonicalCount || 0) === 0
-      && h.matcherMatches && h.bashResolves && h.nodeResolves && h.wrapperResolves && h.scriptResolves
-      && h.wrapperMatchesAnchor && h.scriptMatchesAnchor))
-    .map((h) => {
-      if (!h || !h.present) {
-        const label = `${h && h.basename ? h.basename : '?'}: missing`;
-        if (h && typeof h.nonCanonicalCount === 'number' && h.nonCanonicalCount > 0) {
-          return `${label} (canonical entry absent, but ${h.nonCanonicalCount} non-canonical entr${h.nonCanonicalCount === 1 ? 'y' : 'ies'} referencing this guardrail's identity ${h.nonCanonicalCount === 1 ? 'is' : 'are'} still wired and runtime-relevant)`;
-        }
-        return label;
-      }
-      const reasons = [];
-      if (typeof h.entryCount === 'number' && h.entryCount > 1) reasons.push(`${h.entryCount} duplicate entries wired (expected exactly 1)`);
-      if (typeof h.nonCanonicalCount === 'number' && h.nonCanonicalCount > 0) reasons.push(`${h.nonCanonicalCount} non-canonical entr${h.nonCanonicalCount === 1 ? 'y' : 'ies'} reference this guardrail's identity outside the generated shape (still runtime-relevant)`);
-      if (!h.matcherMatches) reasons.push(`matcher mismatch (configured '${h.matcher}', expected '${h.expectedMatcher}')`);
-      const broken = ['bash', 'node', 'wrapper', 'script'].filter((part) => !h[`${part}Resolves`]);
-      if (broken.length > 0) reasons.push(`${broken.join('/')} path does not resolve`);
-      const anchorMismatches = [];
-      if (h.wrapperMatchesAnchor === false) anchorMismatches.push(`wrapper (expected ${h.anchorWrapperPath})`);
-      if (h.scriptMatchesAnchor === false) anchorMismatches.push(`script (expected ${h.anchorScriptPath})`);
-      if (anchorMismatches.length > 0) reasons.push(`does not match trust anchor: ${anchorMismatches.join(', ')}`);
-      return `${h.basename}: ${reasons.join('; ')}`;
-    });
-  const summary = problems.length > 0 ? problems.join('; ') : 'guardrail-block.mjs status --json reports complete=false with no per-hook gap identified';
-  return { actual: 'degraded', detail: `guardrail-mode=global but incomplete — ${summary}` };
-}
-
-// the token in its own path (https://api.telegram.org/bot<TOKEN>/getMe), so
 const RUNTIME_TAG = 'runtime:';
 const WIRING_TAG = 'wiring:';
+
 function redactToken(text, token) {
   if (!text || !token) return text;
   return text.split(token).join('[REDACTED]');
@@ -2607,7 +2498,6 @@ const PROBES = {
   'telegram-access': probeTelegramAccess,
   'cmd:codex_provisioned': probeCmdCodexProvisioned,
   'cmd:cadence_armed': probeCmdCadenceArmed,
-  'cmd:guardrail_block_status': probeGuardrailBlockStatus,
   'cmd:hermes_checkout': probeCmdHermesCheckout,
   'cmd:telegram_getme': probeTelegramGetMe,
   'cmd:whisper_ready': probeWhisperReady,

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1561,6 +1561,166 @@ test("N12 the ledger's own lock answers and reports as before, byte for byte", (
   utimesSync(lock, new Date(0), new Date(0));
   assert.equal(aged(call({}).stderr),
     `api credit-state: reclaimed a stale empty ledger lock ${lock} (age Ns, holder unrecorded not running)\n`);
+});
+
+test('credit writes preserve a foreign lock sidecar and leave the ledger intact', () => {
+  for (const shape of ['record', 'symlink', 'hardlink', 'old-guard', 'keyed-guard']) {
+    const { f, ledger, at } = layout();
+    const foreign = at('other.json');
+    writeFileSync(foreign, shape === 'hardlink' ? '4242\n' : '{"existing":true}\n');
+    const pidFile = `${ledger}.pid`;
+    if (shape === 'record') renameSync(foreign, pidFile);
+    if (shape === 'symlink') symlinkSync(foreign, pidFile);
+    if (shape === 'hardlink') linkSync(foreign, pidFile);
+    if (shape.endsWith('guard')) {
+      staleLock(ledger);
+      const guard = shape === 'old-guard' ? `${ledger}.reclaim` : guardOf(ledger, 0);
+      staleLock(guard);
+      renameSync(foreign, `${guard}.pid`);
+    }
+    const before = everything(f.dir);
+    const answer = f.call('reserve', ['--id', 'job2', '--usd', '0.01']);
+    assert.deepEqual(everything(f.dir), before, shape);
+    assert.deepEqual([answer.verdict, answer.reason], ['BANK-UNKNOWN', 'lock-path-in-use'], shape);
+  }
+});
+
+test('a credit write checks the sidecar again after creating the lock', () => {
+  const { f, ledger, at } = layout();
+  const preload = at('sidecar.mjs');
+  const contents = '{"existing":true}\n';
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const mkdir = fs.mkdirSync;
+fs.mkdirSync = (path, ...args) => {
+  const result = mkdir(path, ...args);
+  if (path === ${JSON.stringify(ledger)}) fs.writeFileSync(path + '.pid', ${JSON.stringify(contents)});
+  return result;
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('reserve', ['--id', 'job2', '--usd', '0.01'])],
+    { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(`${ledger}.pid`, 'utf8'), contents);
+  assert.equal(readFileSync(f.paths.state, 'utf8'), LEDGER);
+  assert.equal(JSON.parse(r.stdout).reason, 'lock-path-in-use');
+  assert.equal(existsSync(ledger), false);
+});
+
+test('credit recovery accepts a guard sidecar unlinked during read-only inspection', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const guard = guardOf(ledger, 0);
+  mkdirSync(guard);
+  writeFileSync(`${guard}.pid`, '99999999\n');
+  const preload = at('release.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const open = fs.openSync;
+let released = false;
+fs.openSync = (path, flags, ...args) => {
+  const fd = open(path, flags, ...args);
+  if (!released && path === ${JSON.stringify(`${guard}.pid`)} && !(flags & fs.constants.O_CREAT)) {
+    released = true;
+    fs.unlinkSync(path);
+    fs.rmdirSync(${JSON.stringify(guard)});
+  }
+  return fd;
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')],
+    { env: { ...f.env, HIMMEL_API_LOCK_WAIT_MS: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).verdict, 'PROCEED', r.stdout);
+  assert.equal(existsSync(guard), false);
+  assert.equal(existsSync(`${guard}.pid`), false);
+  assert.equal(existsSync(ledger), false);
+  assert.match(readFileSync(`${ledger}.pid`, 'utf8'), /^[1-9]\d*\n$/);
+});
+
+test('credit recovery preserves a file moved into an old guard sidecar path during inspection', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const guard = guardOf(ledger, 0);
+  staleLock(guard);
+  const sidecar = `${guard}.pid`;
+  writeFileSync(sidecar, '99999999\n');
+  const record = at('other.json');
+  const contents = '{"existing":true}\n';
+  writeFileSync(record, contents);
+  const preload = at('replace.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const { openSync, closeSync } = fs;
+let inspected;
+fs.openSync = (path, ...args) => {
+  const fd = openSync(path, ...args);
+  if (path === ${JSON.stringify(sidecar)} && !fs.existsSync(${JSON.stringify(ledger)})) inspected = fd;
+  return fd;
+};
+fs.closeSync = (fd) => {
+  closeSync(fd);
+  if (fd === inspected) {
+    inspected = undefined;
+    fs.renameSync(${JSON.stringify(record)}, ${JSON.stringify(sidecar)});
+  }
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).verdict, 'PROCEED', r.stdout);
+  assert.equal(readFileSync(sidecar, 'utf8'), contents);
+});
+
+test('credit recovery distinguishes a reused PID from a live lock holder', () => {
+  const { f, ledger } = layout();
+  staleLock(ledger);
+  const pidFile = `${ledger}.pid`;
+  writeFileSync(pidFile, `${process.pid}\n`);
+  f.env.HIMMEL_API_LOCK_WAIT_MS = '0';
+  assert.equal(f.call('status').reason, 'ledger-locked-or-unwritable');
+  const beforeHolderStarted = Date.now() / 1000 - process.uptime() - 300;
+  utimesSync(pidFile, beforeHolderStarted, beforeHolderStarted);
+  assert.equal(f.call('status').verdict, 'PROCEED');
+  assert.equal(existsSync(ledger), false);
+  assert.match(readFileSync(pidFile, 'utf8'), new RegExp(`^(?!${process.pid}\\n)[1-9]\\d*\\n$`));
+});
+
+for (const stale of [false, true]) {
+  test(`credit recovery reuses a read-only PID sidecar ${stale ? 'beside a stale lock' : 'without a lock directory'}`, () => {
+    const { f, ledger } = layout();
+    if (stale) staleLock(ledger);
+    const pidFile = `${ledger}.pid`;
+    writeFileSync(pidFile, '99999999\n');
+    chmodSync(pidFile, 0o400);
+    assert.equal(f.call('status').verdict, 'PROCEED');
+    assert.equal(existsSync(ledger), false);
+    assert.equal(statSync(pidFile).mode & 0o200, 0o200);
+    assert.match(readFileSync(pidFile, 'utf8'), /^(?!99999999\n)[1-9]\d*\n$/);
+  });
+}
+
+test('credit recovery preserves a file moved into the ledger sidecar path while recovering a read-only PID', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const sidecar = `${ledger}.pid`;
+  writeFileSync(sidecar, '99999999\n');
+  chmodSync(sidecar, 0o400);
+  const record = at('other.json');
+  const contents = '{"existing":true}\n';
+  writeFileSync(record, contents);
+  const preload = at('replace.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const { fchmodSync, unlinkSync } = fs;
+const replace = () => fs.renameSync(${JSON.stringify(record)}, ${JSON.stringify(sidecar)});
+fs.fchmodSync = (fd, ...args) => { replace(); return fchmodSync(fd, ...args); };
+fs.unlinkSync = (path, ...args) => {
+  if (path === ${JSON.stringify(sidecar)}) replace();
+  return unlinkSync(path, ...args);
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(sidecar, 'utf8'), contents);
+  assert.equal(readFileSync(f.paths.state, 'utf8'), LEDGER);
+  assert.equal(JSON.parse(r.stdout).reason, 'lock-path-in-use');
 });
 
 import './api-affinity.test.mjs';

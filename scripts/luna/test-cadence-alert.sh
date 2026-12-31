@@ -32,26 +32,23 @@ alert() {
     cat "$TMP/sent.msg" 2>/dev/null || true
 }
 
-msg=$(alert qmd-reindex rc-5 /tmp/q.log)
-assert_has "A1 rc-5 quotes the remaining hash count" "Cause: 370 unique hashes still need vectors" "$msg"
-assert_has "A1b rc-5 quotes the last provider error" "last provider error: embed: request failed status=503 provider=DeepInfra" "$msg"
-
-msg=$(alert qmd-reindex rc-5 /tmp/q.log "my own cause")
-assert_has "A2 an explicit cause wins" "Cause: my own cause" "$msg"
-assert_lacks "A2b the state file is not quoted over it" "370 unique hashes" "$msg"
-
-msg=$(alert qmd-reindex rc-3 /tmp/q.log)
-assert_has "A3 another rc keeps the default cause" "Cause: unknown, see log" "$msg"
-
-msg=$(alert graphmap-luna rc-5 /tmp/g.log)
-assert_has "A4 another worker keeps the default cause" "Cause: unknown, see log" "$msg"
-
 printf 'ts=2026-10-31T01:05:00Z\nrc=0\nremaining=0\nlast_error=none\nsummary=0 unique hashes still need vectors\n' >"$TMP/clean-state"
-msg=$(STATE_FILE=clean-state alert qmd-reindex rc-5 /tmp/q.log)
-assert_has "A6 a clean run's state is not quoted for an rc-5 alert" "Cause: unknown, see log" "$msg"
-
-msg=$(alert qmd-reindex rc-5)
-assert_has "A7 rc-5 with no log argument still quotes the state under nounset" "Cause: 370 unique hashes still need vectors" "$msg"
+summary='370 unique hashes still need vectors; last provider error: embed: request failed status=503 provider=DeepInfra'
+for worker in qmd-reindex graphmap-luna; do
+    for reason in rc-5 rc-3; do
+        for state in reindex-state clean-state absent; do
+            for args in none log cause; do
+                set -- "$worker" "$reason"
+                want="unknown, see log"
+                [ "$worker:$reason:$state" != qmd-reindex:rc-5:reindex-state ] || want="$summary"
+                [ "$args" = none ] || set -- "$@" /tmp/q.log
+                [ "$args" != cause ] || { set -- "$@" "my own cause"; want="my own cause"; }
+                msg=$(STATE_FILE=$state alert "$@")
+                assert_has "A1 cause of $worker $reason with $state, given $args" "|$worker: $reason. Cause: $want. Do: " "|$msg"
+            done
+        done
+    done
+done
 
 cat >"$TMP/bad-sender.sh" <<EOF
 #!/usr/bin/env bash
@@ -59,11 +56,6 @@ printf '%s\n' "\$1" >"$TMP/sent.msg"
 exit 1
 EOF
 chmod +x "$TMP/bad-sender.sh"
-msg=$(SENDER="$TMP/bad-sender.sh" alert qmd-reindex rc-5 /tmp/q.log)
-assert_has "A8 a sender that writes the message then fails is reported as a failed alert" "ALERT-EXIT-1" "$msg"
-
-msg=$(STATE_FILE=absent alert qmd-reindex rc-5 /tmp/q.log)
-assert_has "A5 no state file keeps the default cause" "Cause: unknown, see log" "$msg"
 
 printf '#!/usr/bin/env bash\nexit 77\n' >"$TMP/refused-sender.sh"
 chmod +x "$TMP/refused-sender.sh"
@@ -167,26 +159,76 @@ else
     echo "SKIP R1-R3: the recovery rows need jq"
 fi
 
-skipcall() {
-    CADENCE_ALERT_FILE="$TMP/skip-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/skip-sent" CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak" \
-        CADENCE_ALERT_SEND_CMD="$TMP/skip-sender.sh" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/skip-send-failed" bash "$SINK" "$@" >/dev/null 2>&1
-}
-skiprows() { local n; n="$(grep -c "^[^ ]* $1 " "$TMP/skip-alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
-skipsends() { local n; n="$(grep -c . "$TMP/skip-sent.log" 2>/dev/null)"; echo "${n:-0}"; }
-printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$1\" >>\"$TMP/skip-sent.log\"" >"$TMP/skip-sender.sh"; chmod +x "$TMP/skip-sender.sh"
-skipcall skip w-a BANK-STALE "$TMP/w.log"
-assert_has "S1 a first skip writes one row with the verdict and the log" "1:0" "$(skiprows w-a):$(skipsends)"
-assert_has "S1b the row carries the verdict" " w-a skipped:BANK-STALE $TMP/w.log" "$(cat "$TMP/skip-alerts.log" 2>/dev/null)"
-skipcall skip w-a BANK-UNKNOWN "$TMP/w.log"
-assert_has "S2 a second skip in a row writes a row and reaches the chief once" "2:1" "$(skiprows w-a):$(skipsends)"
-assert_has "S2b the chief message names the cadence and the verdict" "[CRITICAL] w-a: skipped-in-a-row. Cause: BANK-UNKNOWN" "$(cat "$TMP/skip-sent.log" 2>/dev/null)"
-skipcall skip w-a BANK-STALE "$TMP/w.log"
-assert_has "S3 a third skip writes a row and does not send again" "3:1" "$(skiprows w-a):$(skipsends)"
-skipcall skip w-b "" "$TMP/b.log"
-assert_has "S4 another cadence has its own streak, and an empty verdict is named" "1:1" "$(skiprows w-b):$(skipsends)"
-assert_has "S4b the empty verdict is written as <none>" "w-b skipped:<none> $TMP/b.log" "$(cat "$TMP/skip-alerts.log" 2>/dev/null)"
-skipcall clear w-a; skipcall skip w-a BANK-STALE "$TMP/w.log"
-assert_has "S5 clear resets the streak: the next skip is a first skip, no send" "4:1" "$(skiprows w-a):$(skipsends)"
+if command -v node >/dev/null 2>&1; then
+    mkdir -p "$TMP/nodb/.himmel/state/cadence-alert-sent"
+    : >"$TMP/nodb/.himmel/state/cadence-alert-sent/worker-a.0123456789abcdef"
+    nodb_err=$(HOME="$TMP/nodb" env -u CADENCE_ALERT_FILE -u CADENCE_ALERT_DEDUPE_DIR -u CADENCE_ALERT_STREAK_DIR -u HIMMEL_STATE_DB_DIR bash "$SINK" clear worker-a 2>&1)
+    nodb_left=$(find "$TMP/nodb/.himmel/state/cadence-alert-sent" -type f 2>/dev/null | wc -l | tr -d ' ')
+    assert_has "R6 clear under a throwaway HOME with no state db leaves no marker and no stderr" "left=0 err=|" "left=$nodb_left err=$nodb_err|"
+else
+    echo "SKIP R6: needs node"
+fi
+
+W="$TMP/walk"; mkdir -p "$W"
+cat >"$W/sender.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >>"$W/msg"
+exit "\$WALK_ANSWER"
+EOF
+chmod +x "$W/sender.sh"
+seed=13437 broken=0 repeats=0 retries=0
+streak=(0 0) skip_sent=(0 0) fail_sent=(0 0) undelivered=(0 0) mark=no
+pick() { seed=$(((seed * 1103515245 + 12345) % 2147483648)); picked=$((seed / 65536 % $1)); }
+for step in $(seq 1 160); do
+    pick 2; i=$picked; worker="walk-$i"
+    pick 3; case "$picked" in 0) answer=0 ;; 1) answer=1 ;; *) answer=77 ;; esac
+    pick 3; case "$picked" in 0) verdict=BANK-STALE ;; 1) verdict=BANK-UNKNOWN ;; *) verdict="" ;; esac
+    pick 7; case "$picked" in 0) event=clear ;; 1 | 2) event=fail ;; *) event=skip ;; esac
+    want_msg="" want_row=""
+    case "$event" in
+        clear) set -- clear "$worker"; streak[i]=0 skip_sent[i]=0 fail_sent[i]=0 undelivered[i]=0 ;;
+        fail)
+            set -- fail "$worker" rc-1 "$TMP/w.log" "it broke"
+            want_row="$worker rc-1 $TMP/w.log"
+            if [ "${fail_sent[i]}" = 0 ]; then want_msg="$worker: rc-1. Cause: it broke."; else repeats=$((repeats + 1)); fi ;;
+        skip)
+            set -- skip "$worker" "$verdict" "$TMP/w.log"
+            want_row="$worker skipped:${verdict:-<none>} $TMP/w.log"
+            streak[i]=$((streak[i] + 1))
+            if [ "${streak[i]}" -ge 2 ]; then
+                if [ "${skip_sent[i]}" = 0 ]; then want_msg="[CRITICAL] $worker: skipped-in-a-row. Cause: ${verdict:-<none>}, so"; else repeats=$((repeats + 1)); fi
+            fi ;;
+    esac
+    want_rc=0
+    if [ -n "$want_msg" ]; then
+        [ "${undelivered[i]}" = 0 ] || retries=$((retries + 1))
+        if [ "$answer" = 0 ]; then
+            if [ "$event" = fail ]; then fail_sent[i]=1; else skip_sent[i]=1; fi
+            undelivered[i]=0 mark=no
+        else
+            want_rc=1 undelivered[i]=1
+            [ "$answer" = 77 ] || mark=yes
+        fi
+    fi
+    rm -f "$W/msg" "$W/alerts.log"
+    got_rc=0
+    WALK_ANSWER=$answer CADENCE_ALERT_FILE="$W/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$W/sent" CADENCE_ALERT_STREAK_DIR="$W/streak" \
+        CADENCE_ALERT_SEND_CMD="$W/sender.sh" CADENCE_ALERT_SEND_FAILED_MARK="$W/send-failed" CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 \
+        bash "$SINK" "$@" >/dev/null 2>&1 || got_rc=$?
+    got_msg="$(cat "$W/msg" 2>/dev/null)"
+    got_row="$(cut -d' ' -f2- "$W/alerts.log" 2>/dev/null)"
+    got_mark=no; [ ! -e "$W/send-failed" ] || got_mark=yes
+    ok=1
+    if [ -n "$want_msg" ]; then case "$got_msg" in *$'\n'*) ok=0 ;; "$want_msg"*) ;; *) ok=0 ;; esac; else [ -z "$got_msg" ] || ok=0; fi
+    [ "$got_row" = "$want_row" ] && [ "$got_rc" = "$want_rc" ] && [ "$got_mark" = "$mark" ] || ok=0
+    if [ "$ok" = 0 ]; then
+        broken=$((broken + 1))
+        echo "  step $step, $* answered $answer: wanted rc $want_rc, mark $mark, row '$want_row', message '$want_msg'; got rc $got_rc, mark $got_mark, row '$got_row', message '$got_msg'"
+    fi
+done
+assert_has "S1 every step of the walk follows the law" "broken=0" "broken=$broken"
+if [ "$repeats" -ge 10 ] && [ "$retries" -ge 10 ]; then pass "S2 the walk met held-back repeats and retries after an undelivered alert"
+else fail "S2 the walk met held-back repeats and retries after an undelivered alert" "repeats=$repeats retries=$retries"; fi
 
 leaked="$(find "$HOME/.himmel" -type f 2>/dev/null)"
 if [ -z "$leaked" ]; then pass "S6 no skip-streak state lands under the home directory"; else fail "S6 no skip-streak state lands under the home directory" "$leaked"; fi

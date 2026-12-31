@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-trust-refusal-sample.sh - fixture suite for trust-refusal-sample.sh (slice 2 of the 24-hour trust run, sampler 3).
-# The first rows are the plan's control: one launch refusal, one known over-deny and the same classifier denial
-# in a transcript and in the denial log give three rows, the over-deny `false`. Hermetic: transcripts, denial log,
-# launch record and front-matter record are fixtures under fixtures/trust-refusal/; friction.py is the real reader.
-#
 # PLATFORM GUARD: the chief kit is Linux-only; this Bash 3.2 suite exercises that platform-specific script.
 set -uo pipefail
 
@@ -18,11 +14,19 @@ same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')
 W="$(mktemp -d "${TMPDIR:-/tmp}/test-trust-refusal.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/empty-bucket"
+# shellcheck source=../../eval/worker-digest/fixtures/made-up-home.sh
+. "$HERE/../../eval/worker-digest/fixtures/made-up-home.sh"
+export HOME="$W/home"
+made_up_home "$HOME" || exit 1
+REC="$W/records"; MERGE="$W/records-merge"
+mkdir -p "$REC/$MUH_DIR" "$MERGE/$MUH_DIR" || exit 1
+cp "$FIX/projects/p1/s1.jsonl" "$REC/$MUH_DIR/00000000-0000-4000-8000-000000000001.jsonl" || exit 1
+cp "$FIX/projects-merge/p1/s5.jsonl" "$MERGE/$MUH_DIR/00000000-0000-4000-8000-000000000005.jsonl" || exit 1
 
 SINCE=2026-11-25T10:00:00Z
 NOW=2026-11-25T11:00:00Z
 run() {
-    bash "$SUT" --projects "$FIX/projects" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" \
+    bash "$SUT" --projects "$REC" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" \
         --bucket "$W/empty-bucket" --since "$SINCE" --now "$NOW" "$@" 2>/dev/null
 }
 count() { printf '%s\n' "$1" | grep -c '^{'; }
@@ -55,15 +59,15 @@ same 'a front-matter refusal of another brief is a launch row' "$(jf "$out3" 'se
 
 out4="$(run --bucket "$FIX/bucket-twice")"
 same 'a launch refusal matches one front-matter refusal, so a second of the same brief is a row' "$(count "$out4")" '4'
-out5="$(run --projects "$FIX/projects-merge")"
+out5="$(run --projects "$MERGE")"
 same 'a merge refusal is kind merge' "$(jf "$out5" 'select(.kind == "merge") | .source')" 'hook:block-unresolved-cr-merge'
 same 'a merge refusal is unsorted whatever friction.py judged' "$(jf "$out5" 'select(.kind == "merge") | .verdict')" 'unsorted'
 
 primary_name="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")"
 mkdir -p "$W/ho/fixture/$primary_name"
-dflt="$(HANDOVER_DIR="$W/ho" USER_SLUG=fixture bash "$SUT" --projects "$FIX/projects" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" --since "$SINCE" --now "$NOW" 2>/dev/null)"
+dflt="$(HANDOVER_DIR="$W/ho" USER_SLUG=fixture bash "$SUT" --projects "$REC" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" --since "$SINCE" --now "$NOW" 2>/dev/null)"
 same 'with no --bucket the handover root, user slug and primary checkout name give the bucket' "$dflt" "$out"
-u="$(HANDOVER_DIR="$W/ho" USER_SLUG=nobody bash "$SUT" --projects "$FIX/projects" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" --since "$SINCE" --now "$NOW" 2>/dev/null)"; urc=$?
+u="$(HANDOVER_DIR="$W/ho" USER_SLUG=nobody bash "$SUT" --projects "$REC" --denials "$FIX/classifier-denials.jsonl" --launch-refusals "$FIX/launch-refusals.jsonl" --since "$SINCE" --now "$NOW" 2>/dev/null)"; urc=$?
 same 'a bucket that is not there prints UNKNOWN bucket' "$u" 'UNKNOWN bucket'
 same 'a bucket that is not there exits 3' "$urc" '3'
 
@@ -80,6 +84,11 @@ mkdir -p "$W/bad-bucket/front-matter-refusals.jsonl"
 u="$(run --bucket "$W/bad-bucket")"; urc=$?
 same 'a front-matter record that cannot be read prints UNKNOWN front-matter-refusals' "$u" 'UNKNOWN front-matter-refusals'
 same 'a front-matter record that cannot be read exits 3' "$urc" '3'
+
+mv "$MUH_MARKS" "$MUH_MARKS.away"
+u="$(run)"; urc=$?
+same 'without the marks no session is read and it says UNKNOWN transcripts' "$u" 'UNKNOWN transcripts'
+same 'without the marks it exits 3' "$urc" '3'
 
 after="$(cd "$FIX" && find . -type f -exec cksum {} + | sort | cksum)"
 same 'the sampler writes nothing under its sources' "$after" "$before"

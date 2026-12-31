@@ -108,7 +108,7 @@ set -e
 [ "$rcAB" -eq 0 ] || fail "case a/b: gaps should exit 0 even with gaps present (got rc=$rcAB): $outAB"
 grepq "$outAB" -i 'not a gap' || fail "case a: expected group (a) to label an off answer as a choice, not a gap (got: $outAB)"
 grepq "$outAB" -i 'always-on' || fail "case a: expected the always-on field to appear as an off-by-choice gap (got: $outAB)"
-grepq "$outAB" -F 'Armed cadences beyond the pipeline family (graphmap, qmd, drift-fix, ggs) (covered by the wizard)' || fail "case b: expected a reference-only item to be listed by its label (got: $outAB)"
+grepq "$outAB" -F 'Armed cadences beyond the pipeline family (qmd, drift-fix, ggs) (covered by the wizard)' || fail "case b: expected a reference-only item to be listed by its label (got: $outAB)"
 grepq "$outAB" -E 'HIMMEL-[0-9]' && fail "case b: the text report must not print internal ticket keys (got: $outAB)"
 echo "ok: case a/b — an all-off profile surfaces group (a) as a labelled choice and group (b) by label, no ticket key; exit 0"
 

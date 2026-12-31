@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# test-template-nostash-hooks.sh.
-#
-# 1. Mechanism: on a stashing `pre-commit install` hook, a tracked file
-#    rewritten by another process DURING the hook (Obsidian autosave, in
-#    production) makes the stash reapply fail and silently discards the
-#    committing session's own unstaged edit. The stash-free wrapper
-#    (`pre-commit run --files <staged>`) never stashes, so it cannot lose it.
-#    This exercises the REAL `pre-commit` binary and the REAL
-#    install-nostash-hooks.sh output -- not a hand-rolled stand-in for
-#    either -- so a regression in either one is actually caught.
-#
-#    Caveat that both RED and GREEN below demonstrate: pre-commit's own
-#    whole-tree `_get_diff()` check in pre_commit/commands/run.py reports
-#    "files were modified by this hook" and fails the commit whenever ANY
-#    tracked file changes during the hook's run, independent of the
-#    stash/no-stash mechanism. So the wrapper does not make the race-losing
-#    commit succeed -- it only stops the STASH from destroying the
-#    concurrent writer's edit. The adopter-facing behaviour is: the write
-#    survives, but the commit attempt fails and must be retried.
-#
-# 2. Wiring: a vault freshly scaffolded from templates/luna-second-brain/
-#    must install the wrapper for pre-commit/commit-msg, not the stashing
-#    `pre-commit install`.
-#
-# Usage: bash scripts/test-template-nostash-hooks.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# A commit through the vault template's stash-free hooks never loses another writer's edit.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

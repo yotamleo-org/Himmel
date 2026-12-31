@@ -1,106 +1,625 @@
-// Promise: Workflow says nothing about weak spots by itself, and draws what this station's private file brings as plain text.
+// Promise: the Workflow view shows today's state chart with main line and side ways, live counts, clickable details and nothing of the old way.
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { workflow } from "../public/status-workflow.js";
+import { CLEAR, breakdown } from "../public/status-breakdown.js";
+import { prBucket } from "../public/status.js";
 import fixture from "./fixtures/status-model.json";
 
-const PUBLIC = join(import.meta.dir, "../public");
-const chain = JSON.parse(readFileSync(join(PUBLIC, "chain-w21.json"), "utf8"));
-
+const kebab = (k: string) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 class El {
-  attrs: Record<string, string> = {};
-  dataset: Record<string, string> = {};
-  style = { setProperty() {} };
+  attrs = new Map<string, string>();
   children: (El | string)[] = [];
-  className = "";
-  onclick: (() => void) | null = null;
+  styles: Record<string, string> = {};
+  value = "";
+  type = "";
+  href = "";
+  tabIndex = 0;
+  focused = false;
+  scrolled = false;
+  onclick?: (() => void) | null;
+  onchange?: (() => void) | null;
+  listeners: Record<string, ((ev: any) => void)[]> = {};
+  style = { setProperty: (k: string, v: string) => { this.styles[k] = v; } };
   constructor(public tag: string) {}
-  get classList() { return { add: (c: string) => { this.className += ` ${c}`; } }; }
-  setAttribute(k: string, v: string) { this.attrs[k] = v; }
-  append(...kids: (El | string)[]) { this.children.push(...kids); }
-  get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  get className() { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  get classList() {
+    return {
+      add: (c: string) => {
+        const cur = this.className.split(" ").filter(Boolean);
+        if (!cur.includes(c)) this.className = [...cur, c].join(" ");
+      },
+      contains: (c: string) => this.className.split(" ").filter(Boolean).includes(c),
+    };
+  }
+  dataset = new Proxy({}, {
+    get: (_, k: string) => this.attrs.get(kebab(k)),
+    set: (_, k: string, v) => { this.attrs.set(kebab(k), String(v)); return true; },
+  }) as Record<string, string>;
+  setAttribute(k: string, v: unknown) { this.attrs.set(k, String(v)); }
+  getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+  removeAttribute(k: string) { this.attrs.delete(k); }
+  addEventListener(type: string, fn: (ev: any) => void) { (this.listeners[type] ??= []).push(fn); }
+  focus() { this.focused = true; }
+  scrollIntoView() { this.scrolled = true; }
+  click() {
+    this.onclick?.();
+    for (const fn of this.listeners.click ?? []) fn({});
+  }
+  append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
+  replaceChildren(...kids: (El | string)[]) { this.children = kids.filter((k) => k !== ""); }
+  set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
+  get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(" "); }
   set textContent(text: string) { this.children = [String(text)]; }
   all(): El[] { return this.children.flatMap((c) => (typeof c === "string" ? [] : [c, ...c.all()])); }
-  querySelector(selector: string) { const key = /data-k="([^"]+)"/.exec(selector)![1]; return this.all().find((e) => e.dataset.k === key) ?? null; }
+  byClass(cls: string) { return this.all().filter((e) => e.className.split(" ").includes(cls)); }
+  querySelectorAll(selector: string) {
+    const parts = selector.split(",").map((s) => s.trim());
+    return this.all().filter((e) => parts.some((s) => {
+      const m = /^\[([\w-]+)="([^"]+)"\]$/.exec(s);
+      if (m) return e.attrs.get(m[1]) === m[2];
+      return s[0] === "." ? e.className.split(" ").includes(s.slice(1)) : e.tag === s;
+    }));
+  }
+  querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
 }
-const g = globalThis as any, before = { document: g.document, raf: g.requestAnimationFrame };
+
+const g = globalThis as any;
+const prevDoc = g.document;
+const prevRaf = g.requestAnimationFrame;
+const prevCs = g.getComputedStyle;
+let rafQueue: (() => void)[] = [];
 beforeAll(() => {
-  g.document = { createElement: (tag: string) => new El(tag) };
-  g.requestAnimationFrame = () => 0;
-});
-afterAll(() => { g.document = before.document; g.requestAnimationFrame = before.raf; });
-
-const draw = (chainNotes: unknown, ui: object = {}, extra: object = {}): El =>
-  workflow({ ...structuredClone(fixture.model), closed: fixture.closed.tickets, chain, chainNotes, ...extra } as any, { wv: "lanes", wn: "s8", ...ui }, () => {}) as any;
-const has = (root: El, cls: string) => root.all().filter((e) => e.className.split(" ").includes(cls));
-
-test("without the private file nothing hints at gaps", () => {
-  const plain = draw(null);
-  for (const empty of [undefined, {}, { legend: {}, marks: {}, sections: [] }]) expect(draw(empty).textContent).toBe(plain.textContent);
-  expect(has(plain, "w21-mark")).toEqual([]);
-  expect(has(plain, "w21-section")).toEqual([]);
-  const said = [plain, ...["built", "lanes"].flatMap((wv) => Object.keys(chain.nodes).map((wn) => draw(null, { wv, wn })))].flatMap((r) => [r.textContent, ...r.all().map((e) => (e as any).title ?? "")]).join("\n");
-  const code = ["status-live.js", "status-waves.js", "status-workflow.js", "status-flow.css"].map((f) => readFileSync(join(PUBLIC, f), "utf8")).join("\n");
-  for (const text of [said, code]) {
-    expect(text).not.toMatch(/\bgaps?\b(?!\s*:)|audit found|rules? (that )?breaks?|held (by(?! another agent)|only)|leaves? when|instructions only|only an instruction|only advises|not (blocked|enforced)|no rule|bypass|lets .{1,30} through|can merge|nothing (stops|checks|wires)|nobody is told|no route|your decision|found a fault|whether code\b|never ticked off|a ticket nobody started|can be closed while|looks like one/i);
-  }
-});
-
-test("a supplied mark and section are drawn as text", () => {
-  const notes = {
-    legend: { m1: ["Mark <b>one</b>", "Tip <i>one</i>"] },
-    marks: { Building: ["m1"] },
-    sections: [{ step: "Building", title: "Title <u>two</u>", rows: [{ mark: "m<s>1</s>", text: "Row <img src=x onerror=alert(1)>" }] }, { step: null, title: "Page <em>three</em>", rows: [{ mark: "", text: "Last" }] }],
+  g.document = {
+    createElement: (tag: string) => new El(tag),
+    createElementNS: (_: string, tag: string) => new El(tag),
   };
-  const plain = draw(null), root = draw(notes), card = root.all().find((e) => e.dataset.k === "s8")!;
-  expect(card.textContent).toContain("Mark <b>one</b>");
-  expect(has(root, "w21-wfsum")[0].textContent).toContain("Mark <b>one</b>");
-  const [own, page] = has(root, "w21-section").map((s) => s.textContent);
-  expect(own).toBe("Title <u>two</u>m<s>1</s>Row <img src=x onerror=alert(1)>");
-  expect(page).toBe("Page <em>three</em>Last");
-  expect(new Set(root.all().map((e) => e.tag))).toEqual(new Set(plain.all().map((e) => e.tag)));
+  g.requestAnimationFrame = (fn: () => void) => { rafQueue.push(fn); return rafQueue.length; };
+});
+afterAll(() => {
+  g.document = prevDoc;
+  g.requestAnimationFrame = prevRaf;
+  g.getComputedStyle = prevCs;
 });
 
-test("Planned and Being built come from the Jira status of the ticket that adds the step", () => {
-  const node = (key?: string) => ({ ...chain, nodes: { ...chain.nodes, z1: { t: "New step", c: "todo", id: null, o: 7, who: [], where: [], back: [], key } } });
-  const cls = (c: unknown, extra: object = {}) => draw(null, { wn: "" }, { chain: c, ...extra }).all().find((e) => e.dataset.k === "z1")!.className;
-  expect(cls(node())).toContain("w21-k-code");
-  expect(cls(node("PROJ-104"))).toContain("w21-k-plan");
-  expect(cls(node("PROJ-8"))).toContain("w21-k-wip");
-  expect(cls(node("PROJ-13"))).toContain("w21-k-code");
+const pr = (number: number, over: object = {}) => ({
+  repo: "example/repo", number, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked", ...over,
+});
+const makeModel = (over: object = {}) => ({
+  ...structuredClone(fixture.model),
+  closed: structuredClone(fixture.closed.tickets),
+  prBase: "https://github.com/example/repo",
+  openPullRequests: [],
+  reviewFindings: [],
+  mainCi: { running: [], red: [] },
+  shipped: null,
+  ...over,
+});
+const draw = (over: object = {}, ui: Record<string, any> = {}, go = (_p: any) => {}): El => workflow(makeModel(over) as any, ui as any, go as any) as any;
+const svgNodes = (root: El) => root.byClass("pele-node");
+const nodeById = (root: El, id: string) => svgNodes(root).find((e) => e.dataset.id === id);
+
+test("Whole chain draws today's 10 main-line states and 6 side ways, and nothing of the old way", () => {
+  const root = draw();
+  const ids = svgNodes(root).map((e) => e.dataset.id);
+  expect(ids).toEqual([
+    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
+    "hold", "finding", "conflict", "red-check", "operator", "red-main",
+  ]);
+  expect(root.all().filter((e) => e.tag === "svg")).toHaveLength(1);
+  expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic/i);
+  expect(nodeById(root, "passed")!.textContent).toContain("Checks passed");
+  expect(nodeById(root, "queue")!.textContent).toContain("Merge queue");
+  expect(root.textContent).toContain("Whole chain");
+  expect(root.textContent).toContain("Main line");
+  expect(root.textContent).toContain("By short step");
+  expect(root.textContent).toContain("How built");
 });
 
-test("a planned step is Planned without the private file, and the file brings its ticket and the planned changes", () => {
-  const nodes = { ...chain.nodes, p1: { t: "New step", c: "todo", id: null, o: 7, who: [], where: [], back: [], planned: true } };
-  const open = (chainNotes: unknown, wn = "p1", changes: object = {}) => draw(chainNotes, { wn }, { chain: { ...chain, nodes, changes } });
-  const cls = (root: El) => root.all().find((e) => e.dataset.k === "p1")!.className, said = (root: El) => has(root, "w21-sd")[0].textContent;
-  for (const none of [null, {}, { keys: {}, changes: {} }]) {
-    expect(cls(open(none))).toContain("w21-k-plan");
-    expect(said(open(none))).not.toContain("Open the ticket that adds it");
-    expect(said(open(none, "s8"))).not.toContain("would change this step");
+test("Main line, By short step and How built each draw their own look", () => {
+  const main = draw({}, { wv: "main" });
+  expect(svgNodes(main).map((e) => e.dataset.id)).toEqual([
+    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
+  ]);
+
+  const lanes = draw({}, { wv: "lanes" });
+  expect(lanes.byClass("w21-lnr").length).toBeGreaterThanOrEqual(6);
+  expect(lanes.byClass("w21-kc")).toHaveLength(16);
+
+  const built = draw({}, { wv: "built" });
+  expect(built.byClass("w21-bdc")).toHaveLength(2);
+  expect(built.byClass("w21-kc")).toHaveLength(16);
+});
+
+test("all 16 states show real numeric live counts including Review finding, Full test run, Red main, Merge queue and Ready without design tickets", () => {
+  const openPullRequests = [
+    pr(1, { ci: "running", step: "checks/running", ticket: "PROJ-10", scope: "here" }),
+    pr(2, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
+    pr(3, { ci: "green", step: "go/green", ticket: "PROJ-12", scope: "here" }),
+    pr(4, { draft: true, step: "review/open", ci: "unknown", ticket: "PROJ-9", scope: "here" }),
+    pr(5, { step: "review/conflict", ci: "green" }),
+    pr(6, { ci: "unknown", step: "checks/unknown" }),
+    pr(7, { step: "checks/parked", ci: "green" }),
+    pr(8, { step: "go/queue", ci: "unknown" }),
+    pr(9, { step: "go/green", ci: "green", note: "Also in the merge queue" }),
+    pr(10, { step: "checks/failing", ci: "red", awaitingApproval: true }),
+  ];
+  const root = draw({
+    openPullRequests,
+    reviewFindings: [{ pr: 2, repo: "example/repo", ticket: "PROJ-11", cause: "missing proof" }],
+    mainCi: {
+      running: [{ id: 501, workflow: "main-full.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }],
+      red: [{ id: "e3", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit-shard"] }],
+    },
+  });
+  expect(nodeById(root, "backlog")!.textContent).toContain("1 ticket");
+  expect(nodeById(root, "ready")!.textContent).toContain("4 tickets");
+  expect(nodeById(root, "build")!.textContent).toContain("1 ticket");
+  expect(nodeById(root, "review")!.textContent).toContain("1 ticket");
+  expect(nodeById(root, "finding")!.textContent).toContain("1 finding");
+  expect(nodeById(root, "hold")!.textContent).toContain("2 items");
+  expect(nodeById(root, "upload")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "checks")!.textContent).toContain("2 pull requests");
+  expect(nodeById(root, "red-check")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "conflict")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "queue")!.textContent).toContain("2 pull requests");
+  expect(nodeById(root, "operator")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "merged")!.textContent).toContain("1 ticket");
+  expect(nodeById(root, "full-ci")!.textContent).toContain("1 run");
+  expect(nodeById(root, "red-main")!.textContent).toContain("1 run");
+  for (const id of ["finding", "full-ci", "red-main"]) {
+    expect(nodeById(root, id)!.classList.contains("w21-k-rep")).toBe(true);
   }
-  expect(said(open({ keys: { p1: "PROJ-104" } }))).toContain("Open the ticket that adds it");
-  expect(cls(open({ keys: { p1: "PROJ-104" } }))).toContain("w21-k-plan");
-  expect(cls(open({ keys: { p1: "PROJ-8" } }))).toContain("w21-k-wip");
-  expect(cls(open({ keys: { p1: "PROJ-13" } }))).toContain("w21-k-code");
-  const planned = (root: El) => has(root, "w21-planned").map((e) => e.textContent);
-  expect(planned(open({ changes: { Building: ["PROJ-104", "PROJ-9"] } }, "s8"))).toEqual(["PROJ-104", "PROJ-9"].map((key) => expect.stringContaining(key)));
-  expect(planned(open({ keys: {} }, "s8", { Building: ["PROJ-9"] }))).toEqual([expect.stringContaining("PROJ-9")]);
+  for (const id of ["red-check", "conflict", "red-main"]) {
+    expect(nodeById(root, id)!.dataset.bad).toBe("1");
+  }
+
+  const zero = draw();
+  expect(nodeById(zero, "finding")!.textContent).toContain("0 findings");
+  expect(nodeById(zero, "full-ci")!.textContent).toContain("0 runs");
+  expect(nodeById(zero, "red-main")!.textContent).toContain("0 runs");
+  expect(nodeById(zero, "operator")!.textContent).toContain("0 pull requests");
 });
 
-test("a step whose record was not read shows a dash and says so when it is opened", () => {
-  const stages = (count: number | null) => ({ stages: structuredClone(fixture.model.stages).map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "todo/held" ? { ...x, count } : x)) })) });
-  const said = (count: number | null) => { const root = draw(null, { wn: "x6" }, stages(count)); return [root.all().find((e) => e.dataset.k === "x6")!.textContent, has(root, "w21-sd")[0].textContent]; };
-  expect(said(2)[0]).toStartWith("2 tickets");
-  expect(said(null)[0]).toStartWith("–");
-  expect(said(null)[1]).toContain("Its record could not be read");
-  expect(said(0)[1]).not.toContain("could not be read");
+test("Ready to start excludes in-design tickets such as PROJ-2 and matches its Breakdown drill-down", () => {
+  const patches: any[] = [];
+  const model = makeModel();
+  const root = workflow(model as any, { wn: "ready" } as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+  expect(nodeById(root, "ready")!.textContent).toContain("4 tickets");
+  const pop = root.byClass("w21-spop")[0];
+  expect(pop.byClass("w21-pop-item")).toHaveLength(4);
+  expect(pop.textContent).not.toContain("PROJ-2");
+  pop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const bd = breakdown(model as any, patches.at(-1), () => {}) as unknown as El;
+  const rows = bd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort();
+  expect(rows).toEqual(["PROJ-3", "PROJ-4", "PROJ-6", "PROJ-7"]);
 });
 
-test("a joined step counts its parts,and what is not read yet is a dash", () => {
-  const nodes = { a: { t: "Both", c: "todo", id: "part", o: 1, back: [] }, b: { t: "Owed", c: "done", id: "owedDone", o: 2, back: [] } };
-  const text = (closed: unknown) => draw(null, { wn: "" }, { chain: { ...chain, nodes }, closed }).all().filter((e) => e.dataset.k).map((e) => e.textContent);
-  expect(text(null)).toEqual(["2 ticketsBoth", "–Owed"]);
-  expect(text([{ ...fixture.closed.tickets[0], owed: 1 }])).toEqual(["2 ticketsBoth", "1 ticketOwed"]);
+test("Waiting for the operator separates approval-blocked PRs from Red check and ignores unrelated Needs you asks", () => {
+  const openPullRequests = [
+    pr(20, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
+    pr(21, { ci: "red", step: "checks/failing", awaitingApproval: true, ticket: null, scope: "unlinked" }),
+    pr(22, { ci: "green", step: "go/green", awaitingApproval: true, ticket: "PROJ-101", scope: "elsewhere" }),
+  ];
+  const model = makeModel({ openPullRequests });
+  const root = workflow(model as any, { wn: "operator" } as any, () => {}) as unknown as El;
+  expect(nodeById(root, "red-check")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "operator")!.textContent).toContain("2 pull requests");
+  expect(nodeById(root, "passed")!.textContent).toContain("0 pull requests");
+  const pop = root.byClass("w21-spop")[0];
+  expect(pop.byClass("w21-pop-item")).toHaveLength(2);
+  expect(pop.textContent).toContain("PR #21");
+  expect(pop.textContent).toContain("PR #22");
+  expect(pop.textContent).not.toContain("Confirm that a report from last January still opens");
+  expect(pop.textContent).not.toContain("PR #20");
+});
+
+test("Merge queue counts queued PRs across check states independently of Checks passed without double-counting or losing any PR", () => {
+  const openPullRequests = [
+    pr(3, { ci: "green", step: "go/green", ticket: "PROJ-12", scope: "here" }),
+    pr(8, { ci: "unknown", step: "go/queue" }),
+    pr(9, { ci: "running", step: "checks/running", note: "Also in the merge queue" }),
+    pr(10, { ci: "green", step: "go/green", autoMerge: true }),
+    pr(11, { ci: "green", step: "go/queue" }),
+    pr(12, { ci: "none", step: "review/open" }),
+    pr(13, { ci: "running", step: "checks/running" }),
+  ];
+  const root = draw({ openPullRequests }, { wn: "queue" });
+  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "queue")!.textContent).toContain("4 pull requests");
+  expect(nodeById(root, "upload")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "checks")!.textContent).toContain("1 pull request");
+  const pop = root.byClass("w21-spop")[0];
+  expect(pop.byClass("w21-pop-item")).toHaveLength(4);
+  for (const n of [8, 9, 10, 11]) expect(pop.textContent).toContain(`PR #${n}`);
+  expect(pop.textContent).not.toContain("PR #3");
+});
+
+test("every short-step count equals the exact number of rows opened when clicked, including unlinked, out-of-version and blocked items", () => {
+  const blockedTicket = {
+    ...structuredClone(fixture.model.tickets[7]),
+    key: "PROJ-88",
+    title: "Blocked worker start",
+    step: "agent/blocked",
+    prs: [],
+    sessions: [],
+  };
+  const openPullRequests = [
+    pr(201, { draft: true, step: "review/open", ci: "none", ticket: "PROJ-9", scope: "here" }),
+    pr(202, { step: "review/conflict", ci: "green", ticket: null, scope: "unlinked" }),
+    pr(203, { step: "checks/running", ci: "running", ticket: "PROJ-10", scope: "here" }),
+    pr(204, { step: "checks/failing", ci: "red", ticket: "PROJ-101", scope: "elsewhere" }),
+    pr(205, { step: "checks/failing", ci: "red", ticket: null, scope: "unlinked" }),
+    pr(206, { step: "go/green", ci: "green", ticket: "PROJ-12", scope: "here" }),
+    pr(207, { step: "go/queue", ci: "running", ticket: null, scope: "unlinked" }),
+    pr(208, { step: "checks/failing", ci: "red", awaitingApproval: true, ticket: "PROJ-102", scope: "elsewhere" }),
+    pr(209, { step: "checks/parked", ci: "green", ticket: null, scope: "unlinked" }),
+  ];
+  const model = makeModel({
+    tickets: [...structuredClone(fixture.model.tickets), blockedTicket],
+    openPullRequests,
+    reviewFindings: [{ pr: 205, repo: "example/repo", ticket: null, cause: "diff issue" }],
+    mainCi: {
+      running: [{ id: 700, workflow: "main-full.yml", status: "in_progress", at: "2026-01-15T11:50:00.000Z" }],
+      red: [{ id: "e7", runId: 699, workflow: "ci.yml", commit: "123456789", checks: ["lint"] }],
+    },
+  });
+
+  const stageCounts = (root: El) => Object.fromEntries(
+    root.byClass("w21-st").map((e) => [e.dataset.stage, Number(e.querySelector("b")!.textContent.replaceAll(",", ""))]),
+  );
+  const root = workflow(model as any, {} as any, () => {}) as unknown as El;
+  const counts = stageCounts(root);
+  expect(counts).toEqual({ todo: 8, agent: 1, built: 2, review: 2, checks: 3, go: 3, done: 3 });
+
+  for (const stageId of ["todo", "agent", "built", "review", "checks", "go", "done"]) {
+    const patches: any[] = [];
+    const w = workflow(model as any, {} as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+    w.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.click();
+    const patch = patches.at(-1);
+    if (patch.view === "breakdown") {
+      const bd = breakdown(model as any, patch, () => {}) as unknown as El;
+      const ticketRows = bd.all().filter((e) => e.className.split(" ").includes("w21-cols"));
+      const prRows = bd.all().filter((e) => e.className.split(" ").includes("w21-pr-row"));
+      expect(ticketRows.length + prRows.length).toBe(counts[stageId]);
+      if (stageId === "review") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#201", "example/repo#202"]);
+      if (stageId === "checks") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#203", "example/repo#204", "example/repo#205"]);
+      if (stageId === "go") expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#206", "example/repo#207", "example/repo#208"]);
+      if (stageId === "todo") {
+        expect(ticketRows.map((r) => r.dataset.ticket)).toContain("PROJ-88");
+        expect(ticketRows.map((r) => r.dataset.ticket)).not.toContain("PROJ-2");
+        expect(prRows.map((r) => r.dataset.pr)).toEqual(["example/repo#209"]);
+      }
+    } else {
+      const reopened = workflow(model as any, patch as any, () => {}) as unknown as El;
+      const pop = reopened.byClass("w21-spop")[0];
+      expect(pop.byClass("w21-pop-item")).toHaveLength(counts[stageId]);
+    }
+  }
+
+  const quietDoneModel = makeModel({ openPullRequests });
+  const quietPatches: any[] = [];
+  const quietRoot = workflow(quietDoneModel as any, {} as any, ((p: any) => quietPatches.push(p)) as any) as unknown as El;
+  expect(stageCounts(quietRoot).done).toBe(1);
+  quietRoot.byClass("w21-st").find((e) => e.dataset.stage === "done")!.click();
+  const quietBd = breakdown(quietDoneModel as any, quietPatches.at(-1), () => {}) as unknown as El;
+  expect(quietBd.all().filter((e) => e.className.split(" ").includes("w21-cols"))).toHaveLength(1);
+});
+
+test("unread sources show dashes on affected states and stage sums", () => {
+  const readingGh = draw({
+    openPullRequests: null,
+    sources: { ...fixture.model.sources, github: { state: "reading", stale: false } },
+  });
+  for (const id of ["upload", "checks", "red-check", "conflict", "passed", "queue", "operator", "hold"]) {
+    expect(nodeById(readingGh, id)!.textContent).toContain("–");
+    expect(nodeById(readingGh, id)!.textContent).not.toContain("0 ");
+  }
+  const stripOf = (root: El, stageId: string) => root.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.textContent;
+  expect(stripOf(readingGh, "todo")).toContain("–");
+  expect(stripOf(readingGh, "go")).toContain("–");
+  expect(readingGh.textContent).toContain("The open pull requests are still being read.");
+
+  const t3Err = draw({
+    sources: { ...fixture.model.sources, t3: { state: "error", stale: false } },
+  });
+  expect(nodeById(t3Err, "review")!.textContent).toContain("–");
+  expect(stripOf(t3Err, "built")).toContain("–");
+
+  const dbErr = draw({
+    reviewFindings: null,
+    sources: { ...fixture.model.sources, db: { state: "error", stale: false } },
+  });
+  expect(nodeById(dbErr, "finding")!.textContent).toContain("–");
+  expect(stripOf(dbErr, "built")).toContain("–");
+
+  const mainCiErr = draw({ mainCi: null });
+  expect(nodeById(mainCiErr, "full-ci")!.textContent).toContain("–");
+  expect(nodeById(mainCiErr, "red-main")!.textContent).toContain("–");
+  expect(stripOf(mainCiErr, "done")).toContain("–");
+
+  const closedReading = draw({ closed: null });
+  expect(nodeById(closedReading, "merged")!.textContent).toContain("–");
+  expect(stripOf(closedReading, "done")).toContain("–");
+
+  const noTicketSources = draw({
+    tickets: [],
+    closed: [],
+    sources: { ...fixture.model.sources, jira: { state: "error", stale: false }, db: { state: "error", stale: false } },
+  });
+  for (const id of ["backlog", "ready", "build", "merged"]) {
+    expect(nodeById(noTicketSources, id)!.textContent).toContain("–");
+    expect(nodeById(noTicketSources, id)!.textContent).not.toContain("0 ");
+  }
+  expect(stripOf(noTicketSources, "done")).toContain("–");
+});
+
+test("details expand beyond 12 pull requests when Show all is clicked", () => {
+  const openPullRequests = Array.from({ length: 15 }, (_, i) => pr(100 + i, { ci: "red", step: "checks/failing" }));
+  const patches: any[] = [];
+  const collapsed = draw({ openPullRequests }, { wn: "red-check" }, (p) => patches.push(p));
+  const pop = collapsed.byClass("w21-spop")[0];
+  expect(pop.byClass("w21-pop-item")).toHaveLength(12);
+  const moreBtn = pop.all().find((e) => e.tag === "button" && e.textContent.includes("Show all 15 pull requests"))!;
+  expect(moreBtn).toBeDefined();
+  moreBtn.click();
+  expect(patches.at(-1)).toEqual({ wa: "1" });
+
+  const expanded = draw({ openPullRequests }, { wn: "red-check", wa: "1" }, (p) => patches.push(p));
+  const expPop = expanded.byClass("w21-spop")[0];
+  expect(expPop.byClass("w21-pop-item")).toHaveLength(15);
+  expect(expPop.textContent).toContain("PR #114");
+});
+
+test("clicking a state opens its tickets, pull requests or runs and navigates cleanly", () => {
+  const openPullRequests = [
+    pr(2, { ci: "red", step: "checks/failing", ticket: "PROJ-11", scope: "here" }),
+  ];
+  const patches: any[] = [];
+  const root = draw({ openPullRequests }, { wn: "red-check" }, (p) => patches.push(p));
+  const pop = root.byClass("w21-spop")[0];
+  expect(pop).toBeDefined();
+  expect(pop.textContent).toContain("Red check");
+  expect(pop.textContent).toContain("PR #2");
+  expect(pop.textContent).toContain("PROJ-11");
+  const openBtn = pop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!;
+  openBtn.click();
+  expect(patches.at(-1)).toEqual({ ...CLEAR, view: "breakdown", step: "wf/red-check" });
+
+  const revPatches: any[] = [];
+  const revRoot = draw({ openPullRequests }, { wn: "review" }, (p) => revPatches.push(p));
+  const revPop = revRoot.byClass("w21-spop")[0];
+  expect(revPop.textContent).toContain("PROJ-9");
+  revPop.all().find((e) => e.tag === "button" && e.textContent.includes("PROJ-9"))!.click();
+  expect(revPatches.at(-1)).toEqual({ t: "PROJ-9" });
+
+  const findRoot = draw({ reviewFindings: [{ pr: 2, repo: "example/repo", ticket: "PROJ-11", cause: "bad check" }] }, { wn: "finding" });
+  expect(findRoot.byClass("w21-spop")[0].textContent).toContain("PR #2");
+  expect(findRoot.byClass("w21-spop")[0].textContent).toContain("bad check");
+
+  const redMainRoot = draw({ mainCi: { running: [], red: [{ id: "e9", runId: 909, workflow: "ci.yml", commit: "deadbeef1", checks: ["shell-unit"] }] } }, { wn: "red-main" });
+  expect(redMainRoot.byClass("w21-spop")[0].textContent).toContain("Run #909");
+  expect(redMainRoot.byClass("w21-spop")[0].textContent).toContain("shell-unit");
+});
+
+test("on a phone layout opening a state scrolls and focuses the details panel", () => {
+  rafQueue = [];
+  g.getComputedStyle = () => ({ position: "relative" });
+  const root = draw({}, { wn: "backlog" });
+  const pop = root.byClass("w21-spop")[0];
+  expect(pop).toBeDefined();
+  for (const fn of rafQueue) fn();
+  expect(pop.scrolled).toBe(true);
+  expect(pop.focused).toBe(true);
+});
+
+test("single-argument workflow(model) updates looks and opens details in place", () => {
+  const root = workflow(makeModel({ openPullRequests: [pr(42, { ci: "red", step: "checks/failing" })] }) as any) as unknown as El;
+  expect(svgNodes(root)).toHaveLength(16);
+  nodeById(root, "red-check")!.click();
+  expect(root.byClass("w21-spop")).toHaveLength(1);
+  expect(root.byClass("w21-spop")[0].textContent).toContain("PR #42");
+  const mainBtn = root.all().find((e) => e.tag === "button" && e.textContent.trim() === "Main line")!;
+  mainBtn.click();
+  expect(svgNodes(root)).toHaveLength(10);
+  const wholeBtn = root.all().find((e) => e.tag === "button" && e.textContent.trim() === "Whole chain")!;
+  wholeBtn.click();
+  expect(svgNodes(root)).toHaveLength(16);
+});
+
+test("filters dim states that do not match kind, who or where", () => {
+  const byKind = draw({}, { wk: "code" });
+  expect(nodeById(byKind, "backlog")!.classList.contains("w21-dim")).toBe(true);
+  expect(nodeById(byKind, "finding")!.classList.contains("w21-dim")).toBe(true);
+
+  const byWho = draw({}, { ww: "GitHub Actions" });
+  expect(nodeById(byWho, "checks")!.classList.contains("w21-dim")).toBe(false);
+  expect(nodeById(byWho, "full-ci")!.classList.contains("w21-dim")).toBe(false);
+  expect(nodeById(byWho, "build")!.classList.contains("w21-dim")).toBe(true);
+});
+
+test("measured ship time appears only when model.shipped is set", () => {
+  expect(draw().byClass("w21-took")).toHaveLength(0);
+  const measured = draw({ shipped: { minutes: 25, changes: 12 } });
+  expect(measured.byClass("w21-took").map((e) => e.textContent.trim())).toEqual([
+    "From upload to merged: typically 25 minutes, over 12 changes merged in the last 24 hours.",
+  ]);
+});
+
+test("PR drill-down hides ticket-only filters and keeps PR search working", () => {
+  const openPullRequests = [
+    pr(203, { step: "checks/running", ci: "running", ticket: "PROJ-10", scope: "here" }),
+    pr(204, { step: "checks/failing", ci: "red", ticket: "PROJ-101", scope: "elsewhere" }),
+    pr(205, { step: "checks/failing", ci: "red", ticket: null, scope: "unlinked" }),
+  ];
+  const model = makeModel({ openPullRequests });
+  const patches: any[] = [];
+  const bd = breakdown(model as any, { step: "wf/checks,wf/red-check" } as any, (p: any) => patches.push(p)) as unknown as El;
+  expect(bd.byClass("w21-filters")[0].dataset.mode).toBe("pr");
+  for (const label of ["Jira priority", "Ticket type", "Blocked", "Proof owed", "Jira status", "Jira label", "Area", "Promise", "Epic or area", "Group by"]) {
+    expect(bd.textContent).not.toContain(label);
+  }
+  expect(bd.all().some((e) => e.tag === "input" && e.getAttribute("aria-label") === "Find a pull request")).toBe(true);
+  expect(bd.byClass("w21-pr-row")).toHaveLength(3);
+
+  const narrowed = breakdown(model as any, { step: "wf/checks,wf/red-check", q: "#204" } as any, () => {}) as unknown as El;
+  expect(narrowed.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#204"]);
+
+  bd.all().find((e) => e.tag === "button" && e.textContent.includes("Clear the step filter"))!.click();
+  expect(patches.at(-1)).toEqual({ step: "" });
+  const restored = breakdown(model as any, { step: "" } as any, () => {}) as unknown as El;
+  expect(restored.textContent).toContain("Jira priority");
+  expect(restored.textContent).toContain("Blocked");
+  expect(restored.textContent).toContain("Proof owed");
+
+  const heldModel = makeModel({
+    openPullRequests: [
+      pr(209, { step: "checks/parked", ci: "green", ticket: null, scope: "unlinked" }),
+      pr(210, { step: "checks/parked", ci: "green", ticket: "PROJ-10", scope: "here" }),
+      pr(211, { step: "checks/parked", ci: "green", ticket: "PROJ-5", scope: "here" }),
+    ],
+  });
+  const holdPatches: any[] = [];
+  const holdWf = workflow(heldModel as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(holdWf, "hold")!.textContent).toContain("3 items");
+  holdWf.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const heldUnfiltered = breakdown(heldModel as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(heldUnfiltered.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket)).toEqual(["PROJ-5"]);
+  expect(heldUnfiltered.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#209", "example/repo#210"]);
+  const heldFiltered = breakdown(heldModel as any, { step: "todo/waits,checks/parked,wf/hold", prio: "Highest" } as any, () => {}) as unknown as El;
+  expect(heldFiltered.byClass("w21-pr-row")).toHaveLength(0);
+  const heldBlocked = breakdown(heldModel as any, { step: "todo/waits,todo/held,todo/locked,agent/blocked,checks/parked,wf/hold", blocked: "1" } as any, () => {}) as unknown as El;
+  expect(heldBlocked.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket)).toEqual(["PROJ-5"]);
+  expect(heldBlocked.byClass("w21-pr-row")).toHaveLength(0);
+});
+
+test("drilling down from Workflow clears prior search and ticket filters so Breakdown matches the clicked count", () => {
+  const openPullRequests = [
+    pr(203, { step: "checks/running", ci: "running", ticket: "PROJ-10", scope: "here" }),
+    pr(204, { step: "checks/failing", ci: "red", ticket: "PROJ-101", scope: "elsewhere" }),
+  ];
+  const model = makeModel({ openPullRequests });
+  const dirtyUi = {
+    q: "does-not-match-anything",
+    prio: "Highest",
+    type: "Bug",
+    blocked: "1",
+    owed: "1",
+    promise: "2",
+    group: "area:Reports",
+    jira: "To Do",
+    label: "docs",
+    area: "Platform",
+    dropped: "1",
+    hide: "todo,checks",
+  };
+  for (const [stageId, expectedCount] of [["todo", 6], ["checks", 2], ["done", 1]] as const) {
+    const patches: any[] = [];
+    const w = workflow(model as any, dirtyUi as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+    w.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.click();
+    const merged = { ...dirtyUi, ...patches.at(-1) };
+    const bd = breakdown(model as any, merged, () => {}) as unknown as El;
+    const count = bd.all().filter((e) => e.className.split(" ").includes("w21-cols")).length + bd.byClass("w21-pr-row").length;
+    expect(count).toBe(expectedCount);
+  }
+  const detailPatches: any[] = [];
+  const detailRoot = workflow(model as any, { ...dirtyUi, wn: "ready" } as any, ((p: any) => detailPatches.push(p)) as any) as unknown as El;
+  detailRoot.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const detailBd = breakdown(model as any, { ...dirtyUi, ...detailPatches.at(-1) }, () => {}) as unknown as El;
+  expect(detailBd.all().filter((e) => e.className.split(" ").includes("w21-cols"))).toHaveLength(4);
+});
+
+test("outside text stays plain text and never parses as HTML", () => {
+  const evil = "<img src=x onerror=alert(1)>";
+  const m = makeModel();
+  m.tickets[7].title = evil;
+  m.reviewFindings = [{ pr: null, repo: "example/repo", ticket: "PROJ-8", cause: evil }];
+  const root = workflow(m as any, { wn: "finding" } as any, () => {}) as unknown as El;
+  expect(root.textContent).toContain(evil);
+  expect(root.all().filter((e) => e.tag === "img")).toEqual([]);
+});
+
+test("merged pull requests are excluded from active Workflow buckets and Breakdown PR drill-downs", () => {
+  const active = pr(301, { ci: "green", step: "go/green", ticket: "PROJ-12", scope: "here" });
+  const mergedPullStep = pr(302, { ci: "green", step: "go/green", pullStep: "Merged", ticket: "PROJ-10", scope: "here" });
+  const mergedStep = pr(303, { ci: "green", step: "done/merged", ticket: null, scope: "unlinked" });
+  const mergedDoneQueued = pr(304, { ci: "green", step: "done", autoMerge: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(active)).toBe("passed");
+  expect(prBucket(mergedPullStep)).toBeNull();
+  expect(prBucket(mergedStep)).toBeNull();
+  expect(prBucket(mergedDoneQueued)).toBeNull();
+
+  const model = makeModel({ openPullRequests: [active, mergedPullStep, mergedStep, mergedDoneQueued] });
+  const root = workflow(model as any, {} as any, () => {}) as unknown as El;
+  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "queue")!.textContent).toContain("0 pull requests");
+  expect(root.textContent).toContain("1 open pull request stands in the chart now.");
+
+  const bd = breakdown(model as any, { step: "wf/passed,wf/queue" } as any, () => {}) as unknown as El;
+  expect(bd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#301"]);
+});
+
+test("Waiting for you and awaitingApproval precede checks/parked while genuinely held pull requests stay in On hold", () => {
+  const prWait = pr(311, { step: "checks/parked", ci: "green", pullStep: "Waiting for you", ticket: "PROJ-10", scope: "here" });
+  const prHeld = pr(312, { step: "checks/parked", ci: "green", pullStep: "On hold", ticket: "PROJ-11", scope: "here" });
+  const prApprovalParked = pr(313, { step: "checks/parked", ci: "green", awaitingApproval: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(prWait)).toBe("operator");
+  expect(prBucket(prApprovalParked)).toBe("operator");
+  expect(prBucket(prHeld)).toBe("hold");
+
+  const tickets = structuredClone(fixture.model.tickets).map((t) => (
+    t.key === "PROJ-10" ? { ...t, step: "checks/parked", prs: [prWait] }
+      : t.key === "PROJ-11" ? { ...t, step: "checks/parked", prs: [prHeld] }
+        : t
+  ));
+  const model = makeModel({ tickets, openPullRequests: [prWait, prHeld, prApprovalParked] });
+
+  const opPatches: any[] = [];
+  const opRoot = workflow(model as any, { wn: "operator" } as any, ((p: any) => opPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(opRoot, "operator")!.textContent).toContain("2 pull requests");
+  expect(nodeById(opRoot, "hold")!.textContent).toContain("2 tickets");
+  const opPop = opRoot.byClass("w21-spop")[0];
+  expect(opPop.textContent).toContain("PR #311");
+  expect(opPop.textContent).toContain("PR #313");
+  expect(opPop.textContent).not.toContain("PR #312");
+  opPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const opBd = breakdown(model as any, opPatches.at(-1), () => {}) as unknown as El;
+  expect(opBd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#311", "example/repo#313"]);
+
+  const holdPatches: any[] = [];
+  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  const holdPop = holdRoot.byClass("w21-spop")[0];
+  expect(holdPop.textContent).toContain("PROJ-5");
+  expect(holdPop.textContent).toContain("PROJ-11");
+  expect(holdPop.textContent).not.toContain("PROJ-10");
+  expect(holdPop.textContent).not.toContain("PR #313");
+  holdPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const holdBd = breakdown(model as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
+  expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
+});
+
+test("a ticket whose only pull request is a parked draft stays in On hold and in its Breakdown drill-down", () => {
+  const draftParked = pr(321, { step: "checks/parked", ci: "none", draft: true, ticket: "PROJ-11", scope: "here" });
+  const draftOnHold = pr(322, { step: "review/open", ci: "none", draft: true, pullStep: "On hold", ticket: null, scope: "unlinked" });
+  const draftWaiting = pr(323, { step: "checks/parked", ci: "none", draft: true, pullStep: "Waiting for you", ticket: null, scope: "unlinked" });
+  const draftPlain = pr(324, { step: "review/open", ci: "none", draft: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(draftParked)).toBe("hold");
+  expect(prBucket(draftOnHold)).toBe("hold");
+  expect(prBucket(draftWaiting)).toBe("upload");
+  expect(prBucket(draftPlain)).toBe("upload");
+
+  const tickets = structuredClone(fixture.model.tickets).map((t) => (t.key === "PROJ-11" ? { ...t, step: "checks/parked", prs: [draftParked] } : t));
+  const model = makeModel({ tickets, openPullRequests: [draftParked] });
+  const holdPatches: any[] = [];
+  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(holdRoot, "hold")!.textContent).toContain("2 tickets");
+  expect(nodeById(holdRoot, "upload")!.textContent).toContain("0 pull requests");
+  const holdPop = holdRoot.byClass("w21-spop")[0];
+  expect(holdPop.textContent).toContain("PROJ-11");
+  holdPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const holdBd = breakdown(model as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
+  expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });

@@ -413,6 +413,25 @@ test('a call-failed alert with no chief inbox still pages the operator', () => {
   assert.equal(existsSync(join(root, 'consoles', 'gone-chief.md')), false, 'a missing chief inbox was created');
 });
 
+test('a live T3 chief takes a call failure before an armed inbox or the operator', () => {
+  for (const [t3Rc, output, paged] of [[0, BUDGET_CAP, 0], [1, BUDGET_CAP, 1], [0, CREDIT_LOW, 1]]) {
+    const f = fixture();
+    const root = chiefBridge(f, ['test-chief']);
+    const bin = join(f.dir, 'bin');
+    const bun = join(bin, 'bun');
+    const log = join(f.dir, 't3.log');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(root, 'consoles', 'live-chief.json'), '{}');
+    writeFileSync(bun, '#!/bin/bash\n[ "$3" = alert ] || exit 2\n[ -z "$ANTHROPIC_API_KEY" ] || exit 1\ncat > "$T3_LOG"\nexit "$T3_RC"\n', { mode: 0o700 });
+    f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', PATH: `${bin}:${f.env.PATH}`,
+      T3_SEND_BIN: bun, T3_RC: String(t3Rc), T3_LOG: log, STUB_OUT: output, STUB_RC: '1' });
+    if (output === CREDIT_LOW) assert.equal(existsSync(log), false);
+    else assert.match(readFileSync(log, 'utf8'), /^\[api-lane call-failed\]/);
+    assert.equal(alerts(f).length, paged);
+    assert.equal(inboxText(root, 'test-chief'), '');
+  }
+});
+
 test('an operator-actionable failure (credit gone, key rejected) pages the operator even with a chief inbox', () => {
   for (const out of [CREDIT_LOW, JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' })]) {
     const f = fixture();
@@ -636,6 +655,14 @@ test('a stdin prompt whose API call failed is replayed byte for byte on the subs
   keyNowhere(f, r);
 });
 
+async function stopCall(first, done, stub) {
+  first.kill('SIGTERM');
+  assert.equal(await closeWithin(first, done, 10000), 143, 'the launcher did not exit on TERM');
+  const deadline = performance.now() + 1000;
+  while (alive(stub) && performance.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
+}
+
 test('the scratch prompt file is gone after success, a refusal before and after the buffer, and an ordinary failure', () => {
   const ok = fixture();
   const a = ok.run(STDIN_ONLY, withStdin(ok), { input: PROMPT });
@@ -769,8 +796,7 @@ test('a launcher stopped while it buffers a stdin prompt removes the scratch fil
   while (promptFiles(f).length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
   assert.equal(promptFiles(f).length, 1, 'the scratch file never appeared');
   child.kill('SIGTERM');
-  const code = await Promise.race([done, new Promise((r) => setTimeout(() => r('hung'), 10000))]);
-  if (code === 'hung') child.kill('SIGKILL');
+  const code = await closeWithin(child, done, 10000);
   assert.notEqual(code, 'hung', 'the launcher outlived its TERM');
   assert.deepEqual(promptFiles(f), [], 'left behind after a stop while buffering');
   assert.equal(f.called(), false);
@@ -812,7 +838,7 @@ test('a launcher stopped during the subscription fallback still writes the fallb
     while (!existsSync(`${f.paths.log}.fb`) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     assert.equal(fbCalls(f), 1, 'the fallback never started');
     child.kill('SIGTERM');
-    const code = await Promise.race([done, new Promise((r) => setTimeout(() => r('hung'), 10000))]);
+    const code = await closeWithin(child, done, 10000);
     assert.equal(code, 143);
     const last = rows(f).at(-1);
     assert.equal(last.lane, 'sub-fallback');
@@ -851,9 +877,7 @@ test('the scratch prompt file is gone after the launcher is terminated mid-call'
     while (!ready() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     stub = Number(/^stub_pid=(\d+)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1]);
     assert.equal(promptFiles(f).length, 1, 'no scratch file while the call runs');
-    first.kill('SIGTERM');
-    await Promise.race([done, new Promise((r) => setTimeout(r, 10000))]);
-    assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
+    await stopCall(first, done, stub);
     assert.deepEqual(promptFiles(f), [], 'left behind after a signal stop');
   } finally { rmSync(hold, { force: true }); if (stub && alive(stub)) process.kill(stub, 'SIGKILL'); }
 });
@@ -960,9 +984,7 @@ test('a launcher terminated mid-call stops the call and settles its reservation'
     while (!ready() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     assert.equal(f.status().reserved_usd, '0.100000');
     stub = Number(/^stub_pid=(\d+)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1]);
-    first.kill('SIGTERM');
-    await Promise.race([done, new Promise((r) => setTimeout(r, 10000))]);
-    assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
+    await stopCall(first, done, stub);
     assert.equal(f.status().reserved_usd, '0.000000');
   } finally { rmSync(hold, { force: true }); if (stub && alive(stub)) process.kill(stub, 'SIGKILL'); }
 });

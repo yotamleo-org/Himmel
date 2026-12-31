@@ -5,8 +5,7 @@ Audience: contributor. The user page is
 committed beside it.
 
 `docs/setup/profiles/` holds committed **v2 install-profile** files
-(`schemaVersion: 2`; see `scripts/install/capture-operator-profile.mjs`'s
-header comment for the exact shape). Filename suffix `.install-profile.json`
+(`schemaVersion: 2`; `loadProfile` in `scripts/himmelctl/bin.js` checks the shape). Filename suffix `.install-profile.json`
 is load-bearing: a CI glob elsewhere (the schema-validation CI job)
 matches it across that directory.
 

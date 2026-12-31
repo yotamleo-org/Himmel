@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-pages-workflow.sh -- static suite for Pages
-# source is build_type=workflow, so pages.yml must deploy once a day plus on
-# demand, never on every push (the legacy branch build redeployed the site on
-# every push to main, ~30 deployments in 12 h). Properties asserted over the
-# workflow text:
-#   1. triggers are exactly a daily schedule (cron 17 3 * * *) plus
-#      workflow_dispatch (no push, no pull_request, no tags);
-#   2. three jobs: build, docs-check (calls docs-check.yml with contents:read
-#      and packages:read, no if, no with, no secrets) and deploy (needs: [build,
-#      docs-check], no status function in its if). The workflow token is
-#      contents:read only and the build job holds no write permission; the
-#      deploy job holds pages:write + id-token:write;
-#   3. build job: checkout with persist-credentials:false, `npm ci --ignore-scripts`
-#      and `npm run build` in one step with working-directory: site, then the
-#      upload-pages-artifact step (after the build) whose own with.path is
-#      site/dist; deploy job: configure-pages + deploy-pages, no repo code;
-#      docs/.nojekyll exists;
-#   4. concurrency group pages, never cancelling a running deploy;
-#   5. a timeout-minutes on each job; the workflow is not named `CI`
-#      (cut-tag.sh keys on a workflow named exactly CI); workflow_dispatch
-#      takes no inputs, so a manual run cannot skip a job.
-# Mutation controls prove each check can fail; no network.
-#
-# Usage: bash scripts/ci/test-pages-workflow.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-pages-workflow.sh: pins pages.yml: daily or dispatched deploys, least privilege.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -177,19 +153,15 @@ CI_WF="${CI_YML:-$ROOT/.github/workflows/ci.yml}"
 GATE=doc-invariants__docs-links
 
 check_ci() {
-    local f="$1" s quick gstep on_block g_line st_line
+    local f="$1" s quick gstep g_line st_line
     [ -f "$f" ] || { echo "ci-workflow-missing"; return; }
     s=$(strip_comments "$f")
-    on_block=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s")
-    grep -qE '^  pull_request:' <<< "$on_block" || echo "ci-no-pull-request"
-    grep -qE '^[[:space:]]+paths(-ignore)?:' <<< "$on_block" && echo "ci-trigger-path-filter"
     quick=$(job_of ci-quick <<< "$s")
     grep -qE '^    if: \$\{\{ !cancelled\(\) \}\}$' <<< "$quick" || echo "ci-quick-job-gated"
     gstep=$(step_of "id: $GATE\\n" <<< "$quick")
     [ -n "$gstep" ] || { echo "no-docs-links-step"; return; }
     grep -qE '^        if: \$\{\{ !cancelled\(\) \}\}$' <<< "$gstep" || echo "docs-links-step-gated"
     grep -qE 'continue-on-error' <<< "$gstep" && echo "docs-links-step-soft"
-    grep -qE '^          PR_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$' <<< "$gstep" || echo "docs-links-no-base"
     grep -qE "contains\\(fromJSON\\('\\[\"success\",\"skipped\"\\]'\\), steps\\.$GATE\\.outcome\\)" <<< "$(grep -E '^      doc-invariants: ' <<< "$quick")" || echo "docs-links-not-in-group-output"
     g_line=$(grep -nE "id: $GATE\$" <<< "$quick" | head -1 | cut -d: -f1)
     st_line=$(grep -nE 'id: doc-invariants__stage$' <<< "$quick" | head -1 | cut -d: -f1)
@@ -202,7 +174,7 @@ gate_script() {
 }
 
 got=$(check_ci "$CI_WF")
-if [ -z "$got" ]; then ok "ci.yml runs the docs link check on a pull request"; else bad "ci.yml violates: ${got//$'\n'/ }"; fi
+if [ -z "$got" ]; then ok "ci.yml runs the docs link check in the full run"; else bad "ci.yml violates: ${got//$'\n'/ }"; fi
 
 ctmp=$(mktemp -d -t pages-ci.XXXXXX) || exit 1
 trap 'rm -rf "$ctmp" "${tmp:-}"' EXIT
@@ -211,13 +183,10 @@ ci_mutate() {
     out=$(check_ci "$ctmp/ci.yml")
     if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected"; fi
 }
-ci_mutate ci-no-pull-request "s#^  pull_request:#  pull_request_x:#"
-ci_mutate ci-trigger-path-filter "s#^  pull_request:#  pull_request:\n    paths-ignore: ['docs/**']#"
 ci_mutate ci-quick-job-gated "/^  ci-quick:/,/^    steps:/s#^    if: .*#    if: \${{ github.event_name != 'pull_request' }}#"
 ci_mutate no-docs-links-step "s#id: $GATE\$#id: doc-invariants__other#"
 ci_mutate docs-links-step-gated "/id: $GATE\$/,/run:/s#if: .*#if: \${{ !cancelled() \&\& github.event_name != 'pull_request' }}#"
 ci_mutate docs-links-step-soft "s#id: $GATE\$#id: $GATE\n        continue-on-error: true#"
-ci_mutate docs-links-no-base "/id: $GATE\$/,/run:/s#PR_BASE_SHA:#OTHER_SHA:#"
 ci_mutate docs-links-not-in-group-output "s#steps\.$GATE\.outcome#steps.x.outcome#"
 ci_mutate docs-links-after-orphan-checkout "s#id: doc-invariants__stage\$#id: doc-invariants__x#"
 
@@ -248,33 +217,21 @@ gate_run() {
     { fxgit add -A && fxgit commit -qm "$1"; } || exit 1
     rm -rf "$fx/site/dist"
     : > "$ctmp/npm.log"
-    gate_out=$(cd "$fx" && PATH="$ctmp/bin:$PATH" NPM_LOG="$ctmp/npm.log" NPM_BUILD_FAILS="${5:-}" PR_BASE_SHA="$4" bash -e -c "$script" 2>&1)
+    gate_out=$(cd "$fx" && PATH="$ctmp/bin:$PATH" NPM_LOG="$ctmp/npm.log" NPM_BUILD_FAILS="${4:-}" PR_BASE_SHA="" bash -e -c "$script" 2>&1)
     gate_rc=$?
 }
 if [ -z "$script" ]; then
     bad "the $GATE step has no run block to exercise"
 else
     dead_link='<a href="/Himmel/no-such/">x</a>'
-    gate_run dead docs/page.html "$dead_link" "$base_sha"
-    if [ "$gate_rc" -ne 0 ] && grep -qF 'index.html: dead route /Himmel/no-such/' <<< "$gate_out"; then ok "a docs PR with a dead local link fails and names page and target"; else bad "a docs PR with a dead link: rc=$gate_rc out: $gate_out"; fi
+    gate_run dead docs/page.html "$dead_link"
+    if [ "$gate_rc" -ne 0 ] && grep -qF 'index.html: dead route /Himmel/no-such/' <<< "$gate_out"; then ok "a page with a dead local link fails and names page and target"; else bad "a page with a dead link: rc=$gate_rc out: $gate_out"; fi
     if [ "$(tr '\n' ';' < "$ctmp/npm.log")" = "ci --ignore-scripts;run build;" ]; then ok "the gate installs without lifecycle scripts, then builds"; else bad "npm calls: $(tr '\n' ';' < "$ctmp/npm.log")"; fi
-    gate_run live docs/page.html '<a href="/Himmel/">again</a>' "$base_sha"
-    if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a docs PR with live links builds and passes"; else bad "a clean docs PR: rc=$gate_rc out: $gate_out"; fi
-    for p in site/x.mjs scripts/docs-site/x.mjs $'docs/caf\xc3\xa9.md'; do
-        gate_run in-scope "$p" x "$base_sha"
-        if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a diff of $p builds"; else bad "a diff of $p: rc=$gate_rc out: $gate_out"; fi
-    done
-    gate_run other scripts/other.sh x "$base_sha"
-    if [ "$gate_rc" -eq 0 ] && [ ! -s "$ctmp/npm.log" ]; then ok "a diff with no docs, site or docs-site path skips the build"; else bad "an unrelated diff: rc=$gate_rc npm: $(cat "$ctmp/npm.log") out: $gate_out"; fi
-    gate_run unreadable docs/page.html "$dead_link" 0000000000000000000000000000000000000000
-    if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "an unreadable base still builds and checks links (fail closed)"; else bad "an unreadable base: rc=$gate_rc out: $gate_out"; fi
-    gate_run nobase docs/page.html "$dead_link" ""
-    if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "a run with no PR base (cron, dispatch) builds and checks links"; else bad "a no-base run: rc=$gate_rc out: $gate_out"; fi
-    for b in 0000000000000000000000000000000000000000 ""; do
-        gate_run fallback scripts/other.sh x "$b"
-        if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "an unrelated diff with base '$b' still builds"; else bad "an unrelated diff with base '$b': rc=$gate_rc out: $gate_out"; fi
-    done
-    gate_run buildfail docs/page.html x "$base_sha" 1
+    gate_run live docs/page.html '<a href="/Himmel/">again</a>'
+    if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a site with live links builds and passes"; else bad "a clean site: rc=$gate_rc out: $gate_out"; fi
+    gate_run other scripts/other.sh x
+    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "a full run builds the site after a change elsewhere"; else bad "a change elsewhere: rc=$gate_rc out: $gate_out"; fi
+    gate_run buildfail docs/page.html x 1
     if [ "$gate_rc" -eq 7 ]; then ok "a failing site build fails the gate with npm's status"; else bad "a failing build: rc=$gate_rc out: $gate_out"; fi
 fi
 

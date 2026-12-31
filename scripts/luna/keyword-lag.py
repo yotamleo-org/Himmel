@@ -2,7 +2,7 @@
 """Measure how long a merge takes to reach qmd's keyword index, per merge.
 
   keyword-lag.py tick --index <index.sqlite> --state <dir> [--collection luna]
-  keyword-lag.py --report --days N [--half graph] [--state <dir>]
+  keyword-lag.py --report --days N [--state <dir>]
 
 `tick` keeps a cursor over first-parent merges on main that touch a file the
 himmel collection indexes (or luna when --collection luna is used with
@@ -24,8 +24,7 @@ older than 30 days (by merged_at) are trimmed.
 `--report` reads a window that ends 24 h before it runs and prints the
 denominator, the headline share within the bound with no exclusions, the second
 share after dropping the merges whose bound overlaps a period the bound does not
-cover, and each share's Wilson 95% interval. `--half graph` prints the same for
-the graph half from the post-merge-graph flow rows' from..to range.
+cover, and each share's Wilson 95% interval.
 
 Seams: PMR_PRIMARY (the checkout), PMR_NOW (epoch seconds, or a file holding
 them), QMD_CONFIG_DIR / XDG_CONFIG_HOME (qmd's index.yml),
@@ -49,11 +48,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COLLECTION = "himmel"
 LEDGER_NAME = "keyword-lag.jsonl"
 KEYWORD_BOUND_SECS = 39 * 60
-GRAPH_BOUND_SECS = 45 * 60
 UNCONFIRMED_SECS = 24 * 3600
 TRIM_SECS = 30 * 86400
-GRAPH_SLOW_SECS = 300
-GRAPH_FLOOR_SECS = 3600
 ZERO_OID = "0" * 40
 BLOB_SHA256 = {}
 
@@ -426,7 +422,7 @@ def print_lines(title, bound_mins, merges, drop_rules, days, end):
     print("dropped: " + " ".join("%s=%d" % (name, count) for name, count in dropped.items()))
 
 
-def report(days, half, state, now):
+def report(days, state, now):
     end = now - UNCONFIRMED_SECS
     start = end - days * 86400
     runs = read_flow(now)
@@ -435,34 +431,6 @@ def report(days, half, state, now):
         return [(r["start"], r["end"]) for r in runs if r["flow"] == flow]
 
     reindex = spans("qmd-reindex")
-    if half == "graph":
-        repo = repo_path()
-        merges = {}
-        for line in git(repo, "log", "--first-parent", "--format=%H %ct", "--since=@%d" % (start - 86400), "refs/heads/main").split("\n"):
-            if line:
-                sha, _, stamp = line.partition(" ")
-                if start <= int(stamp) <= end:
-                    merges[sha] = [int(stamp), None]
-        for run in runs:
-            if run["flow"] != "post-merge-graph" or not run["ok"] or not run["note"] or ".." not in run["note"]:
-                continue
-            lo, _, hi = run["note"].partition("..")
-            try:
-                covered = git(repo, "rev-list", "--first-parent", "%s..%s" % (lo, hi)).split()
-            except Refused:
-                continue
-            for sha in covered:
-                if sha in merges:
-                    lag = run["end"] - merges[sha][0]
-                    if merges[sha][1] is None or lag < merges[sha][1]:
-                        merges[sha][1] = lag
-        floors = [(r["start"], r["start"] + GRAPH_FLOOR_SECS) for r in runs
-                  if r["flow"] == "post-merge-graph" and r["ok"] and r["end"] - r["start"] > GRAPH_SLOW_SECS]
-        rules = [("reindex", lambda at, b: any(overlaps(s, at, b) for s in reindex)),
-                 ("failure_streak", lambda at, b: any(overlaps(s, at, b) for s in failure_streaks(runs, "post-merge-graph", now))),
-                 ("slow_floor", lambda at, b: any(overlaps(s, at, b) for s in floors))]
-        print_lines("graph-lag report", GRAPH_BOUND_SECS // 60, sorted((v[0], v[1]) for v in merges.values()), rules, days, end)
-        return 0
     merges = []
     try:
         with open(ledger_path(state), encoding="utf-8") as fh:
@@ -498,7 +466,7 @@ def report(days, half, state, now):
 
 def usage():
     print("usage: keyword-lag.py tick --index <index.sqlite> --state <dir> [--collection luna]\n"
-          "       keyword-lag.py --report --days N [--half graph] [--state <dir>]", file=sys.stderr)
+          "       keyword-lag.py --report --days N [--state <dir>]", file=sys.stderr)
     return 2
 
 
@@ -525,14 +493,12 @@ def main(argv):
         except Refused as err:
             print("keyword-lag: ERR %s" % err, file=sys.stderr)
             return 1
-    opts = flag_values(argv, {"--report", "--days", "--half", "--state"})
+    opts = flag_values(argv, {"--report", "--days", "--state"})
     if not opts or "--report" not in opts or not opts.get("--days", "").isdigit() or int(opts["--days"]) < 1:
-        return usage()
-    if opts.get("--half", "graph") != "graph":
         return usage()
     state = opts.get("--state") or os.path.join(os.path.expanduser("~"), ".himmel", "state", "post-merge-refresh")
     try:
-        return report(int(opts["--days"]), opts.get("--half"), state, now_secs())
+        return report(int(opts["--days"]), state, now_secs())
     except Refused as err:
         print("keyword-lag: ERR %s" % err, file=sys.stderr)
         return 1

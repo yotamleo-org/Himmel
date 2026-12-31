@@ -62,7 +62,7 @@ rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
 caps() { printf '{"policy":{"HIMMEL_BUILD_WIP_CAP":%s,"HIMMEL_PARKED_PR_CAP":%s}}\n' "$1" "$2" > "$HOME/.himmel/config.json"; }
 
 open="$(pool)"
-check "with no config the default caps show; a worker whose ticket has an open PR counts as parked, not as a build" "# pool-budget build=1/20 parked=2/30" "$(budget "$open")"
+check "with no config the default caps show; a worker whose ticket has an open PR counts as parked, not as a build" "# pool-budget build=1/- parked=2/-" "$(budget "$open")"
 check "the budget line stands directly above the pool line" "# pool-budget" "$(printf '%s\n' "$open" | grep -B1 '^# pool=' | head -n 1 | cut -d' ' -f1-2)"
 check "the fixture lists its fresh ticket" "LOCAL $KP-31" "$(rows "$open" | cut -f1,2 | tr '\t' ' ')"
 

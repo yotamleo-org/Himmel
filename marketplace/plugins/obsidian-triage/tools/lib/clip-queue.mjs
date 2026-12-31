@@ -77,6 +77,16 @@ export function replaceIfUnchanged(path, raw, out) {
   }
 }
 
+/** Revert only while the clip still contains the bytes this writer wrote. */
+export function undoClipWrite(path, written, original) {
+  try {
+    if (replaceIfUnchanged(path, Buffer.from(written, "utf8"), original)) return "reverted";
+    return "clip changed after write; left in place";
+  } catch (e) {
+    return `revert failed: ${e.message}`;
+  }
+}
+
 export function queueClipNote(notePath, { env = process.env, stamp = true } = {}) {
   const path = resolve(notePath);
   if (stamp) {

@@ -112,6 +112,8 @@
 .w21-sg{min-width:30px;padding:0 7px;border-radius:4px;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;background:color-mix(in srgb,var(--s) 46%,var(--surface))}
 .w21-sg.w21-of{min-width:78px}
 .w21-hint{margin:0;padding:2px 20px 10px;font-size:12.5px;color:var(--muted)}
+.w21-live>b,.w21-desks{margin:0 20px}
+.w21-desks{margin-bottom:12px;padding-left:18px}
 
 .w21-cap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px 8px;font-size:13px;color:var(--muted)}
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
@@ -151,13 +153,16 @@
 .w21-order{padding:16px 20px;border-bottom:1px solid var(--rule)}
 .w21-order h2{margin:0 0 8px;font-size:16px;font-weight:600}
 .w21-order p{margin:0;color:var(--muted)}
-.w21-order ol{margin:0;padding-left:24px}
+.w21-order ol{margin:0;padding-left:4ch;overflow-wrap:anywhere}
 .w21-order li{padding:5px 0}
 .w21-order li>div{display:inline-block;width:calc(100% - 110px);vertical-align:top}
 .w21-order li>div>b{display:block;font-weight:500}
 .w21-order small{display:flex;flex-wrap:wrap;gap:0 8px;font:11px/1.6 var(--font-mono)}
-.w21-order li>span{display:inline-block;width:100px;text-align:right;color:var(--muted);font-size:13px}
+.w21-order li>span{display:inline-block;vertical-align:top;width:100px;text-align:right;color:var(--muted);font-size:13px}
 .w21-order li>span[data-state="being built"],.w21-order li>span[data-state="in review"]{color:var(--beta)}
+@media (max-width:600px){
+  .w21-order li>div,.w21-order li>span{display:block;width:auto;text-align:left}
+}
 .w21-status>h1{padding:16px 20px 0}
 
 .w21-pop,.w21-tip{position:absolute;z-index:6;pointer-events:none;border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);box-shadow:0 10px 30px color-mix(in srgb,var(--bg) 60%,transparent)}
@@ -223,6 +228,7 @@
 .w21-written.w21-warn{color:var(--beta)}
 
 .w21-now{padding:0 20px 28px}
+.w21-credit{margin:18px 20px 0;padding:12px 16px;border:1px solid var(--beta);border-radius:12px;background:var(--surface);font-weight:600}
 .w21-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px 0 6px}
 .w21-answers section{padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}
 .w21-answers section[data-answer="you"]{border-left:3px solid var(--c-amber)}
@@ -230,7 +236,46 @@
 .w21-answers p{margin:0;font-size:17px;line-height:1.45;overflow-wrap:anywhere}
 .w21-answers p.w21-written{margin-top:10px;font-size:13px}
 .w21-answers .w21-btn{margin-top:12px}
+.w21-status .w21-goal{margin:0 0 6px;color:var(--muted);font-size:14px;font-weight:600}
+.w21-goal+h1{max-width:none}
+.w21-plan{display:flex;flex-wrap:wrap;gap:26px 24px;padding:18px 0 6px}
+.w21-plan>p{flex-basis:100%;margin:0}
+.w21-plan section{flex:1 1 280px;min-width:0;margin:0}
+.w21-plan section[data-top="front"]{flex-basis:100%}
+.w21-plan h2{margin:0;font-size:14px;font-weight:600}
+.w21-plan section:not([data-top="front"]) h2{padding-bottom:8px;border-bottom:1px solid var(--line-2)}
+.w21-plan section[data-waits] h2::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--c-amber)}
+.w21-plan p,.w21-plan ul{margin:6px 0 0;overflow-wrap:anywhere}
+.w21-plan section>ol,.w21-plan ul{padding:0;list-style:none}
+.w21-plan ul li{padding:2px 0}
+.w21-plan small{display:block;margin-top:6px;color:var(--muted);font-size:13px}
+.w21-plan .w21-btn{margin-top:12px}
+.w21-plan section>ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px;margin:10px 0 0}
+.w21-plan section>ol li{padding:10px 14px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--surface)}
+.w21-plan section>ol li::before{content:attr(value);display:block;margin-bottom:4px;color:var(--muted);font-size:14px;font-weight:600}
+.w21-plan section>ol b{display:block;font-size:17px;font-weight:600;line-height:1.35}
+.w21-plan ol li{overflow-wrap:anywhere}
+.w21-plan ol p{margin:2px 0 0;color:var(--muted)}
+.w21-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px}
+.w21-tag{display:inline-block;padding:1px 7px;border:1px solid var(--line-2);border-radius:999px;font-size:12px;font-weight:500;line-height:1.4;color:var(--muted);background:var(--surface-2);max-width:100%;overflow-wrap:anywhere}
+.w21-tag[data-state="being built"]{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.w21-tag[data-state="merging"],.w21-tag[data-state="in review"]{color:var(--ship);background:var(--ship-soft);border-color:color-mix(in srgb,var(--ship) 40%,transparent)}
+.w21-tag[data-state="waits for you"]{color:var(--beta);background:var(--beta-soft);border-color:color-mix(in srgb,var(--beta) 45%,transparent)}
+.w21-prio{font-size:12px;font-weight:500;line-height:1.4;color:var(--muted)}
+.w21-prio[data-prio="Highest"]{color:var(--crit);font-weight:600}
+.w21-prio[data-prio="High"]{color:var(--beta)}
+.w21-next{margin-top:12px}
+.w21-next summary{cursor:pointer;color:var(--accent);font-weight:500}
+.w21-next ol{margin:8px 0 0;padding-left:4ch}
+.w21-next li{padding:5px 0}
+.w21-next li .w21-tags{margin:4px 0 2px}
+.w21-next li p{font-size:13px}
+.w21-parked-more{margin-top:6px}
+.w21-parked-more summary{cursor:pointer;color:var(--accent);font-weight:500}
+.w21-parked-more ul{margin:4px 0 0}
+@media (min-width:901px){.w21-plan section[data-top="you"]{order:1}}
 .w21-block{padding:22px 0 0}
+.w21-head+.w21-block{padding:22px 20px 14px;border-bottom:1px solid var(--rule)}
 .w21-block h2{margin:0;font-size:18px;font-weight:600}
 .w21-count{color:var(--muted);font-weight:500}
 .w21-block>p{margin:4px 0 0;max-width:90ch;color:var(--muted);font-size:14px}
@@ -244,6 +289,8 @@
 .w21-block li details p{margin:2px 0 0}
 .w21-block li>span{text-align:right;font-size:13px;white-space:nowrap}
 .w21-block>.w21-btn{margin-top:10px}
+.w21-block>.w21-over{margin-top:10px;color:var(--muted);font-size:14px}
+.w21-block>.w21-over>summary{width:max-content;cursor:pointer}
 .w21-block>.w21-filters{padding:12px 0 4px}@media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
 
 .w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}

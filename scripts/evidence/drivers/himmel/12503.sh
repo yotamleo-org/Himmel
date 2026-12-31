@@ -11,11 +11,17 @@ W="$(tmpdir)" || { echo "EVIDENCE-CLAIM fails: no scratch dir"; exit 1; }
 trap 'rm -rf "$W"' EXIT
 command -v python3 >/dev/null 2>&1 || { echo "setup: python3 is absent"; exit 2; }
 
-mkdir -p "$W/p/proj" "$W/s" "$W/runner" "$W/home"
-ln -s "$W/gone.jsonl" "$W/p/proj/4670b000-0000-4000-8000-0000000000a9.jsonl" || { echo "setup: no symlink"; exit 2; }
-echo "1. the listing holds one journal whose file is gone"
+. scripts/eval/worker-digest/fixtures/made-up-home.sh || { echo "setup: no made-up home"; exit 2; }
+made_up_home "$W/home" || { echo "setup: the made-up home cannot be built"; exit 2; }
+mkdir -p "$W/p/$MUH_DIR" "$W/s" "$W/runner" "$W/bin"
+journal="$W/p/$MUH_DIR/4670b000-0000-4000-8000-0000000000a9.jsonl"
+printf '{"type":"user","timestamp":"2026-12-05T10:00:00.000Z","cwd":"%s"}\n' "$MUH_PLAIN" >"$journal"
+printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$journal" >"$W/bin/bun"
+chmod +x "$W/bin/bun" || { echo "setup: no digest stub"; exit 2; }
+echo "1. the only journal is deleted while its digest runs"
 rc=0
-python3 -I scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 --projects "$W/p" \
+env -u CLAUDE_GLM_CONFIG_DIR HOME="$W/home" PATH="$W/bin:$PATH" \
+    python3 -I scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-12-01 --projects "$W/p" \
     --failures-ledger "$W/f.jsonl" --eval-ledger "$W/e.jsonl" --state-dir "$W/s" >"$W/out" 2>&1 || rc=$?
 grep '^backfill:' "$W/out" | sed "s#$W#\$W#g" | cut -c1-150 | sed 's/^/   /'
 echo "   exit $rc (want 0)"
@@ -36,7 +42,7 @@ done
 days="$(cat "$W"/runner/failure-review-cadence.log* | sed -n 's/^\[day \([0-9]\)\]$/\1/p' | sort -u | tr '\n' ' ')"
 echo "   runs still readable: $days(want 1 2 3 4)"
 
-if [ "$rc" = 0 ] && grep -q "failed=0" "$W/out" && [ "$days" = "1 2 3 4 " ]; then
+if [ "$rc" = 0 ] && grep -q "journals=1 .*failed=0" "$W/out" && [ ! -e "$journal" ] && [ "$days" = "1 2 3 4 " ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi

@@ -554,7 +554,7 @@ record_kept() {
 
 CP_REL=".obsidian/community-plugins.json"
 
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 declare -a PLAN
 declare -a PLAN_PATHS
@@ -877,6 +877,21 @@ process() {
         fi
     fi
 
+    local retired_row retired_dry=-n
+    [ "$execute" = 1 ] && retired_dry=""
+    for rel in "${RETIRED_PS1_FILES[@]}"; do
+        dst="$VAULT_DIR/$rel"
+        [ -e "$dst" ] || [ -L "$dst" ] || continue
+        retired_row=REPORT
+        retired_ps1_shipped "$rel" && git -C "$VAULT_DIR" rm -q ${retired_dry:+"$retired_dry"} -- "$rel" >/dev/null 2>&1 && retired_row=REMOVE
+        if [ "$retired_row" = REMOVE ]; then
+            plan_row REMOVE "$rel" " (retired Windows script)"; n_remove=$((n_remove+1))
+        else
+            plan_row REPORT "$rel" " (retired Windows script, edited or not tracked by git — kept; delete it yourself if you do not use it)"; n_report=$((n_report+1))
+            [ "$execute" = 1 ] && echo "  kept: retired Windows script $rel" >&2
+        fi
+    done
+
     claude_threeway "$execute"
     case "$CLAUDE_MERGE_RESULT" in
         copied)   plan_row WRITE-NEW _CLAUDE.md; n_threeway=$((n_threeway+1)) ;;
@@ -893,12 +908,47 @@ process() {
     esac
 }
 
+RETIRED_PS1_FILES=(
+    "scripts/setup.ps1"
+    "scripts/upgrade.ps1"
+    "scripts/test-upgrade.ps1"
+    "scripts/test-vault-git.ps1"
+    "scripts/test-vault-sweeper.ps1"
+    "scripts/vault-autosync.ps1"
+    "scripts/Test-SalusOverlay.ps1"
+    "scripts/lib/Salus-Overlay.ps1"
+)
+
+RETIRED_PS1_BLOBS="
+26d03d257c543a701aa1703a5c4d70e2c1f88d69 9bcfea52b4d522dbd234a0f98e5e5b95e11bf3af d80babba114480ccb1c856fa6d16b909b6268ad2 f0168674dc7312bc371255c99d17f9c8d0729e7a
+3dbad8296f74e155bb9f3fbec8b6ac1a24c0b383 5290f4b5d5f4c8b1fbe7db4f6db77589f50adc9b 52b0ad31bc6175d9c2a343736f7cb68587dbfb65 66fd5189b665135e90ea99fed2ae421a994d3071
+75f6ee06e1cf62d4485a0cf226395baa32426830 76dfad9cae94e68d047405b28ac09a49e856ad5e 7a7fac30b3aab12022b33c9437387e643cd309e6 b176ac0ac15de5fc841356540dda87e4cf5f3dba
+b19658828f418c04f8656b5a0729b3bc9f21310c f1d062dee87208e36071cae8d377492ac2a379c1 fd969b085ad4cd5fa3b4f20677527feca05507da
+33baa48b6be05f0ede413b72c821aa5da2a70aaf 52a76f9628c7146bb6125462d06d7ccf23a56006 5ffd22d72f1e7116d6f68412fe4edb20b8dfffa4 e212c36da04e5d54708ac251648277c376ac6170
+19000513131acf6c050f01e35bde49518927a97a 641321c3fff2d65d6fbf8994034d1216092d6c3a 9c63f06c06342871ab9f3370c2e188ffa5b28e89 afecb711349ef177e7934a3502ac8c3a9f6603d3
+f0696869384f15321191fa8d1db894b3c85767c0 fb740cb467f012968c494fcc28f96f2c669fc21d
+612f1a773cb4b4ebe33bbec1703da0d25af6a376 6f114bb05bb661f9351a1e2f7d49a437add6175e 769833b25d4a1737758f14d0bd1effd1d103290f 7a779e0b81587d5c470dd83af27a733d8d87acbf
+92606fdd3fff3e0bf049801456d990294ad40761 c5eba1ab7240318635af74381b82d2f0d253d6ad
+4f263c289431b9153afd1e406e8ad34e00e85dc8 98b31b2a3d28f31b00eeca1828862ba12b3d8e43
+0fbb7fefd5a55a9305948de587144e37d782ba47 6e69cb5f1e1c40635ab2bd55f323453580fdb801 bb301e3c42d9bace0bf3cec2292ae64fefe2fd9d ef48e074fddfb4fa781a01f0b98cca1d301d5544
+67d95e2bbdcf4c2334b1df0bdbe87e9e19346d2c 86814162834f32a1e368d14dc9ea90a609cb8d4c 8866f09dbabe94c3ea1862bf71981492ffc7f677 89e7bcab310c0db555cd7c6b4b8e32c49f65f13b
+d1db8a3be03d46f94963d69562333305a896d8c4 debf0c487950fbaa5d575ee463ae3dad42ad6a24
+"
+
+retired_ps1_shipped() {
+    local rel="$1" p blob
+    for p in scripts scripts/lib "$rel"; do [ ! -L "$VAULT_DIR/$p" ] || return 1; done
+    blob="$(git -C "$VAULT_DIR" rev-parse -q --verify ":./$rel" 2>/dev/null)" && [ -n "$blob" ] || return 1
+    [ "$(git -C "$VAULT_DIR" hash-object -- "$rel" 2>/dev/null)" = "$blob" ] || return 1
+    grep -qwF -- "$blob" <<< "$RETIRED_PS1_BLOBS"
+}
+
 process 0
 
 if [ "${#PLAN[@]}" -eq 0 ]; then
     echo "No template-owned files differ — vault content is current. Writing version stamp."
 else
-    echo "Plan ($((n_write)) write, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
+    echo "Plan ($((n_write)) write, $n_remove remove, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
     printf '  %s\n' "${PLAN[@]}"
     [ "$PLAN_PATHS_OUT" = 1 ] && printf 'PLAN-PATH\t%s\n' "${PLAN_PATHS[@]}"
 fi
@@ -933,7 +983,8 @@ if [ -z "$KEPT_FILE" ] || [ ! -e "$KEPT_FILE" ]; then
     exit 2
 fi
 PLAN=()
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+PLAN_PATHS=()
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 CLAUDE_MERGE_RESULT=""
 process 1

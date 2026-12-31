@@ -1,11 +1,13 @@
 // The Status page: its frame, its reads and its state. app.js makes one and drives it.
-import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
-import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
+import { STATUS_VIEWS, DROPPED, ago, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
+import { CLEAR, breakdown, depth, match, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
-import { live } from "./status-live.js";
-import { nowView, totalLine, writtenLine } from "./status-now.js";
-import { droppedBlock } from "./status-dropped.js";
+import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
+import { READY, partitionWork, weigh, withItems } from "./status-items.js";
+import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
+import { droppedBlock, dropsFor, listsDropped } from "./status-dropped.js";
+import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
@@ -36,6 +38,7 @@ const pathOf = (host, el) => {
   for (let e = el; e !== host; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
   return path;
 };
+const KEEP_OPEN = [".w21-next", ".w21-parked-more"];
 /** Where the reader is: the scrolled boxes, the window and the focused control. */
 function remember(host) {
   const nth = new Map(), boxes = [], el = host.contains(document.activeElement) && document.activeElement !== host ? document.activeElement : null;
@@ -45,10 +48,11 @@ function remember(host) {
     if (e.scrollLeft || e.scrollTop) boxes.push([cls, n, e.scrollLeft, e.scrollTop]);
   }
   const text = el?.matches("input") ? [el.selectionStart, el.selectionEnd] : null;
-  return { boxes, x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
+  return { boxes, open: KEEP_OPEN.filter((s) => !!host.querySelector(`${s}[open]`)), x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
 }
 function recall(host, was, moved) {
   if (!moved) {
+    for (const s of was.open) host.querySelector(s)?.setAttribute("open", "");
     for (const [cls, n, left, top] of was.boxes) {
       const e = [...host.querySelectorAll("*")].filter((x) => (x.getAttribute("class") ?? "") === cls)[n];
       if (e) { e.scrollLeft = left; e.scrollTop = top; }
@@ -73,9 +77,9 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, stepTimes = null, more = {}, shownModel = null;
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
-  const asked = { chain: false, notes: false, times: false, more: new Set() };
+  const asked = { chain: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
@@ -87,7 +91,7 @@ export function statusPage(page) {
     if (now) ui = { ...ui, ...now };
     land();
   };
-  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, chainNotes, stepTimes, more }; };
+  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more }; };
 
   function crumbsOf(m) {
     const home = [m.version ? versionName(m.version) : "All tickets", () => go({ ...CLEAR, t: "", sub: "", view: "breakdown" })];
@@ -117,44 +121,139 @@ export function statusPage(page) {
     for (const [scope, label] of [["here", m.version ? "This version" : "With a ticket"], ["elsewhere", "Other versions or no version"], ["unlinked", "No known ticket"]]) {
       const group = rows.filter((p) => p.scope === scope);
       if (!group.length) continue;
-      const items = make("ul");
+      const items = make("ul"), now = Date.now();
       for (const p of group) {
-        const row = make("li");
-        row.append(prLink(m, p), p.draft ? " · Draft" : "", " · ", stepLabel(m, p.step));
-        if (p.ticket) row.append(" · ", jiraLink(m, p.ticket));
+        const row = make("li"), stepText = p.pullStep ?? stepLabel(m, p.step);
+        const parts = [prLink(m, p), p.draft && !p.pullStep ? "Draft" : "", stepText, p.who && `for ${p.who}`, Number.isFinite(Date.parse(p.since ?? "")) && ago(p.since, now), p.ticket && jiraLink(m, p.ticket)].filter(Boolean);
+        row.append(...parts.flatMap((x, i) => (i ? [" · ", x] : [x])));
         items.append(row);
       }
       box.append(make("h2", "", `${label} · ${fmt(group.length)}`), items);
     }
     return box;
   }
-  function countLine(m) {
+  function inColumns(m, seen) {
+    const table = withItems(m), zoom = table.stages.find((s) => s.id === seen.zoom && s.id !== "done");
+    const cols = zoom ? [zoom] : columns(table, seen), rows = kept(table, seen);
+    return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
+  }
+  function otherVersionsBox(m, otherRows, otherTickets) {
+    const box = make("section", "w21-order w21-other-list");
+    box.setAttribute("aria-label", "In other versions");
+    const items = m.work ? otherRows : otherTickets;
+    const grouped = new Map();
+    for (const r of items) {
+      const v = r.version ?? "none";
+      if (!grouped.has(v)) grouped.set(v, []);
+      grouped.get(v).push(r);
+    }
+    const order = [...(m.versions ?? []).map((v) => v.name).filter((n) => grouped.has(n)), ...[...grouped.keys()].filter((n) => !(m.versions ?? []).some((v) => v.name === n))];
+    const repo = m.prBase?.split("/").slice(-2).join("/") ?? "";
+    const now = Date.now();
+    for (const ver of order) {
+      const rows = grouped.get(ver), head = make("h2"), ul = make("ul");
+      head.append(`${versionName({ name: ver })} · ${fmt(rows.length)} `, btn("w21-lnk", `Open ${versionName({ name: ver })}`, () => go({ v: ver, showOther: false })));
+      for (const r of rows) {
+        const li = make("li"), info = make("div"), meta = make("small");
+        if (m.work) {
+          const state = make("span", "", r.stage || (r.state === "open" ? "not started" : r.state));
+          const bits = [r.key && btn("w21-lnk", r.key, () => go({ v: ver, t: r.key, showOther: false })), ...r.prs.map((n) => prLink(m, { repo, number: n })), r.who || "Nobody has it", Number.isFinite(Date.parse(r.since ?? "")) && ago(r.since, now)].filter(Boolean);
+          meta.append(...bits.flatMap((x, i) => (i ? [" · ", x] : [x])));
+          info.append(make("b", "", r.text), meta);
+          li.append(info, state);
+        } else {
+          const state = make("span", "", stepLabel(m, r.step));
+          const bits = [btn("w21-lnk", r.key, () => go({ v: ver, t: r.key, showOther: false })), ...(r.prs ?? []).map((p) => prLink(m, p)), Number.isFinite(Date.parse(r.changed ?? "")) && ago(r.changed, now)].filter(Boolean);
+          meta.append(...bits.flatMap((x, i) => (i ? [" · ", x] : [x])));
+          info.append(make("b", "", r.title), meta);
+          li.append(info, state);
+        }
+        ul.append(li);
+      }
+      box.append(head, ul);
+    }
+    return box;
+  }
+  function followUpCounts(c) {
+    if (ui.view !== "breakdown") return [];
+    const out = [];
+    if (c.remainder) out.push(make("span", "w21-unfinished", `${fmt(c.remainder)} with leftover work`));
+    if (c.residual) out.push(make("span", "w21-extras", `${fmt(c.residual)} found in review`));
+    return out;
+  }
+  function countLine(m, seen) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
+    if (ui.view === "live") {
+      const d = liveData(m, seen), vName = m.version ? versionName(m.version) : "", inVer = vName ? ` in ${vName}` : "";
+      const of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "", by = ui.who ? ` ${ui.who === "none" ? "without an owner" : `with ${ui.who}`}` : "";
+      const asTicket = (t) => ({ type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0, ...t });
+      const inBand = (t) => (t.sessions ?? []).some((s) => s.kind !== "chief") || stageOf(t.step) !== "todo" || READY.has(t.step);
+      const otherSeen = { ...seen, epics: null, promise: "" };
+      const otherTickets = m.work ? [] : (m.otherLive ?? []).filter((t) => (d.stage ? stageOf(t.step) === d.stage.id : inBand(t)) && match(asTicket(t), otherSeen));
+      const otherCount = m.work ? d.otherRows.length : otherTickets.length;
+      const otherBtn = otherCount ? [(() => {
+        const b = btn("w21-lnk w21-other-versions", `in other versions: ${fmt(otherCount)}`, () => go({ showOther: !ui.showOther }));
+        b.setAttribute("aria-expanded", String(!!ui.showOther));
+        return b;
+      })()] : [];
+      const share = !filtered && !ui.place && !ui.who ? [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`] : [];
+      const head = make("span", "w21-live-count");
+      if (m.work) {
+        if (d.visible < d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), d.count === d.tracks
+            ? ` of ${fmt(d.tracks)} rows of open work${inVer}${of}${by}`
+            : ` of ${fmt(d.tracks)} tracks · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else if (d.count !== d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "track" : "tracks"} · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "row" : "rows"} of open work${inVer}${of}${by}`);
+        }
+        const parts = d.bands ? [make("span", "", `${fmt(weigh(d.bands.now))} worked on now`), make("span", "", `${fmt(weigh(d.bands.queue))} waiting in a queue`), make("span", "", `${fmt(weigh(d.bands.next))} next in line`)] : [];
+        return {
+          count: inColumns(m, seen),
+          sub: [...share, head, ...parts, ...(m.work.lost ? [make("span", "w21-warn", `${fmt(m.work.lost)} left out`)] : []), ...otherBtn],
+          other: ui.showOther && otherCount ? otherVersionsBox(m, d.otherRows, []) : null,
+        };
+      }
+      head.append(make("b", "", fmt(d.visible)), d.visible < d.tracks
+        ? ` of ${fmt(d.tracks)} open tickets${inVer}`
+        : ` ${d.visible === 1 ? "open ticket" : "open tickets"}${inVer}`);
+      return {
+        count: inColumns(m, seen),
+        sub: [...share, head, ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : []), ...otherBtn],
+        other: ui.showOther && otherCount ? otherVersionsBox(m, [], otherTickets) : null,
+      };
+    }
     if (!filtered) {
-      const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      const all = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
       const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
-      if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
-      return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
+      if (m.work && ui.view === "waves") return { count: all, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(partitionWork(m).here ?? m.work, ui)], other: null };
+      return { count: all, sub: [...share, make("span", "", many(k.open, "open ticket")), ...followUpCounts(k), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])], other: null };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
-    const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
-      : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown"]
-        : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`)];
-    return { count: (s) => c.stage[s.id] ?? 0, sub };
+    const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read", ...followUpCounts(c)]
+      : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown", ...followUpCounts(c)]
+        : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`), ...followUpCounts(c)];
+    return { count: (s) => c.stage[s.id] ?? 0, sub, other: null };
   }
   function notStarted(m) {
     const rows = ui.view === "breakdown" && m.closed && !ui.step ? rowsOf(m, ui) : [], still = rows.filter((r) => r.counts.open && !r.counts.moving).length;
     const word = { promise: "promises", prio: "priorities", group: "epics and areas" }[rows[0]?.field];
     return still ? [make("span", "", `${fmt(still)} of ${fmt(rows.length)} ${word} not started`)] : [];
   }
-  function orderBox({ title, rows, unread }) {
+  function orderBox({ title, rows, unread }, drops) {
     const box = make("section", "w21-order");
     const groups = rows.some((r) => r.place) ? [["In front", "front"], ["Behind", "behind"], ["Parked", "parked"]].map(([head, place]) => [head, rows.filter((r) => r.place === place)]) : [[title, rows]];
     if (unread) box.append(make("h2", "", title), make("p", "", "The record of this order could not be read."));
-    for (const [head, group] of groups.filter(([, g]) => g.length)) box.append(make("h2", "", head), orderList(group));
+    for (const [head, group] of groups.filter(([, g]) => g.length)) box.append(make("h2", "", head), orderList(group, drops));
+    if (drops.rest.length) {
+      const rest = make("ol");
+      rest.append(...drops.rest);
+      box.append(make("h2", "", "Dropped work on no line"), rest);
+    }
     return box;
   }
-  function orderList(rows) {
+  function orderList(rows, drops) {
     const list = make("ol");
     for (const row of rows) {
       const keys = make("small");
@@ -164,7 +263,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), ...drops.under(row).map((text) => make("p", "", text)), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);
@@ -186,15 +285,16 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
     }
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m, seen, go)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
-    const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
+    const { count, sub, other } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
+    const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
@@ -233,7 +333,8 @@ export function statusPage(page) {
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
-    host.replaceChildren(...(shownModel ? content(shownModel) : waiting()));
+    const lapse = shownModel?.credit ? [make("p", "w21-credit w21-warn", shownModel.credit)] : [];
+    host.replaceChildren(...lapse, ...(shownModel ? content(shownModel) : waiting()));
     keepStream(has(ui.t) && !host.querySelector(".w21-subpage") ? ui.t : "", host);
     const h1 = host.querySelector("h1");
     if (h1) h1.tabIndex = -1;
@@ -248,6 +349,8 @@ export function statusPage(page) {
     if (!old || !shownModel) return draw();
     const now = Date.now();
     old.replaceWith(sourceLine(shownModel, at, now, failed));
+    const desks = host.querySelector(".w21-desks");
+    if (desks) desks.replaceWith(deskMessages(shownModel, now)[1]);
     for (const e of host.querySelectorAll("[data-since]")) e.textContent = span(now - Date.parse(e.dataset.since));
   }
 
@@ -266,6 +369,7 @@ export function statusPage(page) {
     ui = next;
     if (after !== before) history[changed.every((k) => k === "q" || k === "dq") ? "replaceState" : "pushState"](null, "", after);
     if (newVersion) {
+      next.showOther = false;
       answer = closed = null;
       failed = unknown = "";
       compose();
@@ -275,7 +379,7 @@ export function statusPage(page) {
     else extras();
   }
 
-  /** What only some pages need: the chain file, its private notes, and the titles of one ticket's merged pull requests. */
+  /** What only some pages need: the chain file and the titles of one ticket's merged pull requests. */
   function extras() {
     const once = async (flag, get, put) => {
       if (asked[flag]) return;
@@ -288,9 +392,7 @@ export function statusPage(page) {
       compose();
       draw();
     };
-    if (ui.view === "workflow" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
-    if (ui.view === "workflow" && !has(ui.t)) once("notes", () => ask(queryOf("", { part: "chain" })), (v) => { chainNotes = v; });
-    if (ui.view === "workflow" && !has(ui.t)) once("times", () => fetch("/api/step-times", { headers: { "X-Himmel-Token": page.token }, cache: "no-store" }), (v) => { stepTimes = v; });
+    if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
   }
   async function readTicket(key) {
@@ -359,13 +461,13 @@ export function statusPage(page) {
       etag = r.headers.get("ETag") ?? "";
       if (stale && first) {
         answer = next;
-        settle(name);
+        settle(name, v);
       }
       if (stale) await readClosed(name, gen);
       if (gen !== reads) return;
       answer = next;
       asked.more.clear();
-      settle(name);
+      settle(name, v);
     }
     report();
   }
@@ -373,11 +475,11 @@ export function statusPage(page) {
     const needs = needsOf(true);
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
-  function settle(name) {
+  function settle(name, asked) {
     compose();
-    const view = ui.view;
-    land();
-    if ((ui.v !== name || ui.view !== view) && readAddress()) {
+    adopt();
+    const now = readAddress();
+    if (now && (now.v === asked || now.v === name) && (now.v !== name || now.view !== ui.view)) {
       ui.v = name;
       history.replaceState(null, "", addressOf(ui));
     }
@@ -430,7 +532,10 @@ export function statusPage(page) {
     if (left?.address === addressOf(ui)) recall(host, left.was, false);
     left = null;
     if (!answer || failed || versionOf(answer) !== ui.v) load();
-    else extras();
+    else {
+      extras();
+      if (answer.owed?.reading) load();
+    }
     return () => {
       clearInterval(timer);
       clearTimeout(again);

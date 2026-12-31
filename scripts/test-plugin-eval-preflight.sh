@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/plugin-eval-preflight.sh. Non-billing:
-# never invokes the real `claude plugin eval`, only ever a PATH-stub `claude`.
-#
+# Smoke test for scripts/plugin-eval-preflight.sh; only ever a stub `claude`, nothing is billed.
 # Platform guard: POSIX bash 3.2+ and coreutils.
 set -uo pipefail
 

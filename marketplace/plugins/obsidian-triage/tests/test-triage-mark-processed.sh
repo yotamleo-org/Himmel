@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # Functional tests for tools/triage-mark-processed.py — the ONE
 # path /triage-clips may use to mark a clip processed (Phase 7) and move it to
-# Clippings/_evidence/ (Phase 8). The 2026-10-07 cadence run fanned triage out
-# to parallel subagents that marked and moved clips through their own helpers,
-# skipping the stale-read SHA check and the ln-based move. These tests pin the
-# tool's refusals (no SHA, wrong SHA) and its end state on a hermetic temp
-# vault. Fixtures only — never the live vault.
+# Clippings/_evidence/ (Phase 8).
 
 set -u -o pipefail
 

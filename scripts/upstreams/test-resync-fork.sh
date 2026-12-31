@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-resync-fork.sh — hermetic suite for the fork-resync
 # auditor.
-#
-# Fully offline: every case builds TWO real local git repos under a temp dir
-# (a fake "upstream" and a clone of it standing in for the himmel "fork"),
-# points a synthetic scripts/upstreams.json at them via local filesystem
-# paths (git treats a local path as an ordinary remote — clone/fetch/push all
-# work with zero network), and lets the script exercise genuine git rebase
-# behaviour against them. No gh, no real qmd/tobi repos, no writes to any
-# remote the operator owns.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -347,6 +337,54 @@ if grep -qF "\"ref\":\"$tag\"" "$root/marketplace/.claude-plugin/marketplace.jso
 else
   fail "marketplace tag pin changed unexpectedly"
 fi
+rm -rf "$root"
+
+echo "[test-resync-fork] a higher version on an older side branch is not the latest release"
+root=$(mktemp -d -t resync-release.XXXXXX) || exit 1
+make_repos additive "$root"
+sha=$(git -C "$root/fork" rev-parse HEAD)
+make_registry "$root" "$sha"
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet --allow-empty -m "old release" || exit 1
+git -C "$root/upstream" tag v2.0.0 || exit 1
+git -C "$root/upstream" tag -a v3.0.0-rc1 -m preview || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "newer stable release selected"; else fail "default target: rc=$rc: $out"; fi
+assert_contains "$out" "rebase:         CLEAN onto 1.1.0" "release date wins over version number"
+make_registry "$root" "$sha" "1.1.0"
+out=$(run_resync "$root" fakefork --target v2.0.0 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "older side branch refused"; else fail "old target: rc=$rc: $out"; fi
+assert_contains "$out" "--target" "the refusal explains how to select a newer release"
+make_registry "$root" "$sha"
+git -C "$root/upstream" tag -a v1.2.0 -m "tagged late" || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "release tagged after an old commit accepted"; else fail "late tag: rc=$rc: $out"; fi
+assert_contains "$out" "onto v1.2.0" "the tag's date is the release date"
+make_registry "$root" "$sha" "1.1.0"
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+git -C "$root/upstream" commit --quiet --allow-empty -m "maintenance release" || exit 1
+GIT_COMMITTER_DATE="2037-01-01T00:00:00Z" git -C "$root/upstream" tag -a v1.0.9 -m maintenance || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+assert_contains "$out" "onto v1.2.0" "a later release of an older line is not picked"
+make_registry "$root" "$sha" "1.1.0"
+out=$(run_resync "$root" fakefork --target v1.2.0 --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "a late tag off the current base passes the date check"; else fail "late tag off base: rc=$rc: $out"; fi
+assert_contains "$out" "rebase:         CLEAN onto v1.2.0" "the late tag reaches the rebase"
+make_registry "$root" "$sha"
+git -C "$root/upstream" checkout --quiet 1.1.0 || exit 1
+GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet --allow-empty -m "slow clock" || exit 1
+git -C "$root/upstream" tag v1.3.0 || exit 1
+out=$(run_resync "$root" fakefork --target v1.3.0 --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "release built on the current base accepted despite an older date"; else fail "descendant with old date: rc=$rc: $out"; fi
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+git -C "$root/upstream" commit --quiet --allow-empty -m "undated release" || exit 1
+undated=$(printf 'object %s\ntype commit\ntag v1.4.0\n\nno tagger\n' "$(git -C "$root/upstream" rev-parse HEAD)" \
+  | git -C "$root/upstream" hash-object -t tag -w --stdin --literally) || exit 1
+git -C "$root/upstream" update-ref refs/tags/v1.4.0 "$undated" || exit 1
+make_registry "$root" "$sha" "1.1.0"
+out=$(run_resync "$root" fakefork --target v1.4.0 --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "a tag with no date off the current base is refused"; else fail "undated tag: rc=$rc: $out"; fi
+assert_contains "$out" "BACKWARDS" "the undated tag is refused by the date check"
 rm -rf "$root"
 
 echo "[test-resync-fork] --target overrides the auto-picked latest tag"

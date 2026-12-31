@@ -1,9 +1,4 @@
 // Every UI page keeps one top bar and one identity header, and a Fleet chief page links back to Fleet.
-// The real `himmelctl ui --agui` over the fleet fixture (both documents on one server: the config chief at / and the AG-UI
-// app at /agui/). The test walks Shift, Morning report, Fleet, a Fleet chief page and Health through the bar and asserts
-// the same page links and position, and the version line, Build details and scope line, on each; then the back control.
-// Needs agui-web/dist (`cd scripts/config-ui/agui-web && bun install && bun run build`); a missing bundle FAILS here.
-// E2E_SHOTS=<dir> saves shell-<page>.png for each page.
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -49,9 +44,10 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   };
 
   await page.goto(`${origin}/#t=${token}&page=shift`);
-  await identity("shift", "shift");
-  await openPage(page, "report");
-  await identity("report", "report");
+  await identity("status", "status");
+  await page.goto("about:blank");
+  await page.goto(`${origin}/#t=${token}&page=report`);
+  await identity("report-redirect", "status");
   await openPage(page, "fleet");
   await expect(page.locator("main.fleet")).toBeVisible();
   await identity("fleet", "fleet");
@@ -73,8 +69,8 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await openPage(page, "health");
   await identity("health", "health");
 
-  const first = seen.shift;
-  for (const name of ["report", "fleet", "chief", "health"]) {
+  const first = seen.status;
+  for (const name of ["report-redirect", "fleet", "chief", "health"]) {
     const s = seen[name];
     expect(s.pages, `${name}: the rail entries`).toEqual(first.pages);
     expect(s.rail, `${name}: the rail box`).toEqual(first.rail);
@@ -86,7 +82,7 @@ const aguiOnly = async (feed: object | null) => {
   h = await bootAgui("", { fleet: true, feed });
   return h.url;
 };
-const RAIL = ["shift", "report", "fleet", "health", "docs"];
+const RAIL = ["fleet", "health", "docs"];
 
 test("a failed report still draws the AG-UI rail and an identity header with no data", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
@@ -124,7 +120,7 @@ test("the config chief and the AG-UI page opened together share one report probe
   const sampler = setInterval(() => { peak = Math.max(peak, probes()); }, 100); // t13b-ok: a test sampler, cleared in the finally below
   try {
     const other = await context.newPage();
-    await Promise.all([page.goto(`${origin}/#t=${token}&page=shift`), other.goto(agui)]);
+    await Promise.all([page.goto(`${origin}/#t=${token}&page=config`), other.goto(agui)]);
     await expect(other.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
     await expect(page.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
     expect(peak, "the held report was seen running, once").toBe(1);
@@ -149,11 +145,11 @@ test("three areas hold every page, and each opens its first one", async ({ page 
     await page.goto("about:blank");
     await page.goto(url);
     await expect(page.locator("#pages [data-open-area]")).toHaveText(["Status", "Configuration", "Telemetry"]);
-    for (const id of ["board", "shift", "report"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
+    for (const id of ["board", "fleet"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
     const pages = await pagesByArea(page);
-    expect(pages.status).toEqual(["status", "board"]);
+    expect(pages.status).toEqual(["status", "board", "judges"]);
     expect(pages.configuration).toEqual(["config", "agentsetup"]);
-    expect(pages.telemetry).toEqual(expect.arrayContaining(["shift", "report", "fleet", "health"]));
+    expect(pages.telemetry).toEqual(expect.arrayContaining(["fleet", "health"]));
     const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
     expect(Object.values(pages).flat().sort()).toEqual(every.filter((id) => id !== "docs").sort());
     for (const area of AREAS) {

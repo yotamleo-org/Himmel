@@ -55,7 +55,7 @@ Why this shape:
   bakes its `-c` path into `.git/hooks/pre-commit`, and installing over a
   pre-commit-generated hook replaces it (no `.legacy` copy; only a non-pre-commit
   hook is backed up that way). So for a fork with its own
-  `.pre-commit-config.yaml` (core and graphify), adopting this core stops that
+  `.pre-commit-config.yaml` (core), adopting this core stops that
   config running unless its hooks are merged in (see "Adopting a fork").
 - Zero scripts: gitleaks and `no-commit-to-branch` are upstream repos, the
   ticket check is a `pygrep` regex. Nothing to vendor or keep in sync.
@@ -74,7 +74,6 @@ forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
 | qmd | main | TypeScript | none | oxlint | yes |
 | core (home-assistant) | dev | Python | `.pre-commit-config.yaml` | prettier | yes |
 | claude-hud | main | JavaScript | none | `.editorconfig` | yes |
-| graphify | v8 | Python | `.pre-commit-config.yaml` | `pyproject.toml` | yes |
 | home-assistant.io | current | HTML | none | `.editorconfig` | yes |
 | hermes-agent | main | Python | none | eslint, prettier | yes |
 | codex-plugin-cc | main | JS / Python | none | none | yes |
@@ -95,7 +94,7 @@ Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
    scratch repo).
 6. Open the fork PR through the himmel flow (judge, signed GO, chief merge).
 
-A fork with its own `.pre-commit-config.yaml` (core, graphify) must keep its
+A fork with its own `.pre-commit-config.yaml` (core) must keep its
 hooks running: append that file's `repos:` entries to `.himmel/pre-commit-config.yaml`
 (keeping the fork's file itself untouched, so rebases stay clean) before step 4,
 and re-do the merge when upstream changes its config.

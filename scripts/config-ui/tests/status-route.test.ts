@@ -2,10 +2,11 @@
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { startServer } from "../server";
+import { readMainCi } from "../status-reader";
 import type { Closed, StatusModel } from "../status-types";
 // @ts-ignore the fixture is plain ESM
 import { addEvents, ghPr, HEAD, issue, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
@@ -28,11 +29,11 @@ function boot(o: Opts = {}) {
   undo.push(() => s.stop());
   const raw = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
   const ask: typeof raw = async (...request) => {
-    for (let i = 0; !request[0]?.includes("part=chain") && i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
+    for (let i = 0; i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
     return raw(...request);
   };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
-  return { dir, db, src, clock, env, ask, model };
+  return { dir, db, src, clock, env, port: s.port, ask, model };
 }
 const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
 
@@ -40,7 +41,7 @@ test("the answer joins the sources, with Jira first", async () => {
   const { model, ask } = boot(), m = await model();
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/held", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
-  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, remainder: 0, residual: 0, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
   expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
@@ -67,11 +68,12 @@ function withRecords() {
   const page = (ts: number) => `leg=x\ncount=2\nclass=SHIP-STEP\nts=${ts}\n`, claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
   const files: [number, object][] = [[31, {}], [32, {}], [33, { labels: ["phase:design"] }], [34, {}], [35, {}], [36, PROG], [37, PROG], [38, { labels: ["phase:build"] }], [39, { labels: ["phase:build"] }], [40, PROG], [41, PROG], [42, PROG], [43, PROG], [44, {}]];
   for (const [n, x] of files) put(join(src.mirror, `PROJ-${n}.md`), issue(n, `Row ${n}`, x));
-  seedGithub(dirname(b.db.env.GH_CMD), [34, 35].map((n) => ghPr(n, `feat/proj-${n}-x`, `feat: [PROJ-${n}] row`)));
+  seedGithub(dirname(b.db.env.GH_CMD), [34, 35].map((n) => ghPr(n, `feat/proj-${n}-x`, `feat: [PROJ-${n}] row`, { headRefOid: HEAD })));
   addEvents(b.dir, ({ pr, hold }: any) => [
     ["ticket.held", "PROJ-31", hold("PROJ-31", "gate", "2030-01-01T00:00:00Z")], ["ticket.held", "PROJ-32", hold("PROJ-32", "file-collision", "2030-01-01T00:00:00Z")],
     ...[34, 35].map((n) => ["pr.seen", `o/n#${n}`, pr("o/n", n, `feat/proj-${n}-x`, { head: HEAD })]),
-    ["queue.held", "wave-a.md", { doc: "wave-a.md", name: "34" }], ["pr.go_step", "PROJ-35", { number: 35, head_sha: HEAD, step: "go-signed", note: "not for the page" }],
+    ["row.open", "pull-34", { id: "pull-34", type: "pull", data: { repo: "o/n", number: 34, ticket: "PROJ-34", head: HEAD, step: "On hold", since: "2026-01-15T11:00:00Z", waits_for: "chief", hold_reason: "Held for review", checks: "none", conflict: "no", queued: "no", merged_at: "" } }],
+    ["pr.go_step", "PROJ-35", { number: 35, head_sha: HEAD, step: "go-signed", note: "not for the page" }],
   ]);
   put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
   put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
@@ -195,7 +197,7 @@ test("every source has the same bytes after the reads", async () => {
   const { ask, src, db } = boot(), dirs = [db.root, src!.mirror, src!.repo, src!.t3, src!.state, src!.bucket];
   const files = () => Object.fromEntries(dirs.map((d) => [d, Object.fromEntries(Object.entries(hashes(d)).filter(([f]) => !/-(wal|shm)$/.test(f)))]));
   const before = files();
-  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1", "?part=chain", "?version=none"]) await (await ask(q)).arrayBuffer();
+  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1", "?version=none"]) await (await ask(q)).arrayBuffer();
   expect(files()).toEqual(before);
 });
 
@@ -368,18 +370,11 @@ test("a large answer is compressed when the browser accepts it, and not otherwis
   expect(zipped.headers.get("content-security-policy")).toBe(plain.headers.get("content-security-policy"));
 });
 
-test("part=chain returns the private file, and refuses a request without the token", async () => {
-  const { ask, model, src } = boot(), file = join(src!.bucket, "specs/status/chain-w21.private.json"), notes = { legend: { x: ["Label", "Tip"] }, marks: { Building: ["x"] }, sections: [{ step: "Building", title: "T", rows: [{ mark: "x", text: "planted" }] }], keys: { p1: "PROJ-10" }, changes: { Building: ["PROJ-21"] } };
-  const none = await ask("?part=chain");
-  expect([none.status, await none.json()]).toEqual([200, null]);
-  mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, JSON.stringify(notes));
-  expect(await (await ask("?part=chain")).json()).toEqual(notes);
-  expect((await model()).outside["PROJ-10"]).toMatchObject({ done: true, version: "v1.9.0" });
-  const without = await ask("?part=chain", { "x-himmel-token": "" });
-  expect(without.status).toBe(401);
-  expect(await without.text()).not.toContain("planted");
-  expect((await ask("", {}, { method: "POST" })).status).toBe(405);
+test("the time to merged comes from the state database and the merged history", async () => {
+  const b = boot(), created = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  addEvents(b.dir, ({ pr }: any) => [["pr.seen", "o/n#101", pr("o/n", 101, "proj-1-open-on-today", { created_at: created })]]);
+  addEvents(b.dir, () => [["pr.gone", "o/n#101", { repo: "o/n", number: 101 }]]);
+  expect((await b.model()).shipped).toEqual({ minutes: 120, changes: 1 });
 });
 
 test("the Jira address is sent without an account, and a private value in a title is masked", async () => {
@@ -420,36 +415,302 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
 });
 
-test("13085: a row with no ticket stays in its place with its title and no state word", async () => {
-  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", undefined], ["Loading is slow", "being built"]]);
+test("13085: a row with no ticket stays in its place with its title, its state not known", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", "not known"], ["Loading is slow", "being built"]]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
     { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
-    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6", "PROJ-8"] },
+    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", wait: "PROJ-21 to be on main", keys: ["PROJ-6", "PROJ-8"] },
   ] });
 });
 
-test("13085: a row says nothing when the page knows no reason for it to wait", async () => {
+test("14220: a row says 'not known' when the page knows no reason for it to wait", async () => {
   const quiet: [string, string[]][] = [["No sign of anything", ["PROJ-7"]], ["Not in the Jira copy", ["PROJ-999"]], ["A design is being written", ["PROJ-9"]], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"]]];
-  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys })));
+  expect((await orderOf(quiet)).rows).toStrictEqual(quiet.map(([title, keys]) => ({ title, keys, state: "not known" })));
 });
 
-test("13085: a blocked row says nothing when the sessions or the database cannot be read", async () => {
+test("14220: a blocked row is 'not known' when the sessions or the database cannot be read", async () => {
   for (const missing of [{ env: { T3CODE_HOME: join(tmpdir(), "no-such-t3") } }, { db: { absent: true } }]) {
-    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"] }]);
+    expect((await orderOf([["Reports wait", ["PROJ-6"]]], missing)).rows).toEqual([{ title: "Reports wait", keys: ["PROJ-6"], state: "not known" }]);
   }
 });
 
-test("the step times are served from the station's state folder, and only there", async () => {
-  const dir = scratch(), { ask, env } = boot({ env: { HOME: dir } });
-  const get = () => ask("", { "x-himmel-token": TOKEN });
-  await get();
-  const url = async (headers: Record<string, string>) => fetch(new URL("/api/step-times", (await get()).url), { headers });
-  expect(await (await url({ "x-himmel-token": TOKEN })).json()).toBeNull();
-  mkdirSync(join(env.HOME!, ".himmel/state/config-ui"), { recursive: true });
-  writeFileSync(join(env.HOME!, ".himmel/state/config-ui/steps.json"), JSON.stringify({ written: "w", note: "n", steps: [{ name: "Merge", before: 3, now: 2 }] }));
-  expect((await (await url({ "x-himmel-token": TOKEN })).json()).steps).toEqual([{ name: "Merge", before: 3, now: 2 }]);
-  expect((await url({})).status).toBe(401);
+test("14220: a row with one ticket on main and a silent one says part on main, and counts them", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-1", "PROJ-7"]]])).rows).toStrictEqual([{ title: "Counting is wrong", keys: ["PROJ-1", "PROJ-7"], state: "part on main", onMain: "1 of 2 on main" }]);
+});
+
+test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.json", async () => {
+  const { port } = boot();
+  const res = await fetch(`http://127.0.0.1:${port}/ui-names.json`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toContain("application/json");
+  const canonical = JSON.parse(readFileSync(join(import.meta.dir, "../../lib/ui-names.json"), "utf8"));
+  expect(await res.json()).toEqual(canonical);
+});
+
+async function waitMainCi(b: ReturnType<typeof boot>, ready = (m: StatusModel) => m.mainCi !== null) {
+  let raw = await (await b.ask()).text();
+  let m = JSON.parse(raw) as StatusModel;
+  for (let i = 0; i < 80 && !ready(m); i++) {
+    await Bun.sleep(25);
+    raw = await (await b.ask()).text();
+    m = JSON.parse(raw) as StatusModel;
+  }
+  return { raw, m };
+}
+
+test("GET /api/status reads active ci.yml runs on main and reconciles red-main without leaking SHAs or paths", async () => {
+  const b = boot();
+  const cpDir = join(b.db.home, ".himmel/state/cp");
+  const cadence = join(b.db.home, ".himmel/state/ci-cadence.cache");
+  mkdirSync(cpDir, { recursive: true });
+  writeFileSync(cadence, "1768478400\nmain-full.yml\tcompleted\tsuccess\t1768478000\t9001\n");
+  seedGithub(b.dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count")], [
+    { databaseId: 9050, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 8810, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 2, repo: "o/n",
+    episodes: [
+      { id: "e1", first: HEAD, runs: [{ id: 8800, attempt: 1, wf: "ci.yml" }], checks: ["old"], state: "past" },
+      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`], state: "open" },
+    ],
+  }));
+  const { raw, m } = await waitMainCi(b);
+  expect(m.mainCi?.running).toEqual([{ id: 9050, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
+  expect(raw).not.toContain(HEAD);
+  expect(raw).not.toContain(b.dir);
+
+  seedGithub(b.dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count")], [
+    { databaseId: 9060, status: "completed", conclusion: "success", createdAt: "2026-01-15T12:05:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 8810, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  b.clock.ahead = 6 * 60_000;
+  const { m: repaired } = await waitMainCi(b);
+  expect(repaired.mainCi?.running).toEqual([]);
+  expect(repaired.mainCi?.red).toEqual([]);
+
+  writeFileSync(join(cpDir, "red-main.json"), "{ bad json");
+  const corrupt = await b.model();
+  expect(corrupt.mainCi).toBeNull();
+});
+
+test("readMainCi reconciles open episodes against green runs and falls back from empty episode files to station checks or failed runs", () => {
+  const dir = scratch();
+  const cpDir = join(dir, "cp");
+  const stDir = join(dir, "station-checks");
+  mkdirSync(cpDir, { recursive: true });
+  mkdirSync(stDir, { recursive: true });
+  const env = { HOME: dir, CP_STATE_DIR: cpDir, STATION_CHECK_STATE_DIR: stDir };
+  const plain = (s: unknown) => String(s);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 1, repo: "o/n",
+    episodes: [{ id: "e1", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" }],
+  }));
+  const clearedByGreenRun = readMainCi(env, "o/n", plain, [
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(clearedByGreenRun?.red).toEqual([]);
+
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t2\t1768478000\t0\t1\tMain is red: CI run 8810 failed.\n");
+  const clearedByStation = readMainCi(env, "o/n", plain, null);
+  expect(clearedByStation?.red).toEqual([]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({ v: 1, seq: 1, repo: "o/n", episodes: [] }));
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8990 failed at commit deadbeef1.\n");
+  const fromStation = readMainCi(env, "o/n", plain, []);
+  expect(fromStation?.red).toEqual([{ id: "main", runId: 8990, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8990 failed at commit deadbeef1."] }]);
+
+  rmSync(join(stDir, "red-main.tsv"));
+  const fromLatestFail = readMainCi(env, "o/n", plain, [
+    { id: 9100, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:10:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(fromLatestFail?.red).toEqual([{ id: "run-9100", runId: 9100, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 3, repo: "o/n",
+    episodes: [
+      { id: "e-tree", first: HEAD, runs: [{ id: 8811, wf: "main-tree-checks.yml" }], checks: ["main-tree"], state: "open" },
+      { id: "e-guard", first: HEAD, runs: [{ id: 8812, wf: "ci.yml" }], guard: 8813, checks: ["guard-corpus-full"], state: "open" },
+      { id: "e-ci", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" },
+    ],
+  }));
+  const afterCiGreen = readMainCi(env, "o/n", plain, [
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(afterCiGreen?.red.map((r) => r.id)).toEqual(["e-tree", "e-guard"]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 4, repo: "o/n",
+    episodes: [{ id: "e-rerun", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" }],
+  }));
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8810 failed at commit deadbeef1.\n");
+  const afterSameIdRerun = readMainCi(env, "o/n", plain, [
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:25:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(afterSameIdRerun?.red).toEqual([]);
+});
+
+test("readMainCi keeps a newer live ci.yml failure when an older mixed episode is still open", () => {
+  const dir = scratch();
+  const cpDir = join(dir, "cp");
+  const stDir = join(dir, "station-checks");
+  mkdirSync(cpDir, { recursive: true });
+  mkdirSync(stDir, { recursive: true });
+  const env = { HOME: dir, CP_STATE_DIR: cpDir, STATION_CHECK_STATE_DIR: stDir };
+  const plain = (s: unknown) => String(s);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 5, repo: "o/n",
+    episodes: [{
+      id: "e-mixed",
+      first: HEAD,
+      runs: [{ id: 8810, wf: "ci.yml" }, { id: 8950, wf: "main-tree-checks.yml" }],
+      checks: ["unit", "main-tree"],
+      state: "open",
+    }],
+  }));
+
+  const withNewCiFail = readMainCi(env, "o/n", plain, [
+    { id: 8900, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:40:00Z", headSha: "b".repeat(40), event: "push" },
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "push" },
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(withNewCiFail?.red).toEqual([
+    { id: "e-mixed", runId: 8950, workflow: "main-tree-checks.yml", commit: HEAD.slice(0, 9), checks: ["unit", "main-tree"] },
+    { id: "run-8900", runId: 8900, workflow: "ci.yml", commit: "bbbbbbbbb", checks: ["failure"] },
+  ]);
+
+  const sameCiFailInMixed = readMainCi(env, "o/n", plain, [
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(sameCiFailInMixed?.red).toEqual([
+    { id: "e-mixed", runId: 8950, workflow: "main-tree-checks.yml", commit: HEAD.slice(0, 9), checks: ["unit", "main-tree"] },
+    { id: "run-8810", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] },
+  ]);
+
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768479000\t0\t1\tMain is red: CI run 8900 failed at commit bbbbbbbbb.\n");
+  const withStationAndLive = readMainCi(env, "o/n", plain, [
+    { id: 8900, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:40:00Z", headSha: "b".repeat(40), event: "push" },
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(withStationAndLive?.red.map((r) => [r.id, r.runId])).toEqual([["e-mixed", 8950], ["main", 8900]]);
+
+  rmSync(join(stDir, "red-main.tsv"));
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 6, repo: "o/n",
+    episodes: [{
+      id: "e-ci",
+      first: HEAD,
+      runs: [{ id: 8810, wf: "ci.yml" }],
+      checks: ["unit"],
+      state: "open",
+    }],
+  }));
+  const sameCiFailInPlain = readMainCi(env, "o/n", plain, [
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(sameCiFailInPlain?.red).toEqual([
+    { id: "e-ci", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["unit"] },
+  ]);
+});
+
+test("failed PR lookup on a cold load still preserves live main CI runs and station-check failures", async () => {
+  const b = boot();
+  const stDir = join(b.db.home, ".himmel/state/station-checks");
+  mkdirSync(stDir, { recursive: true });
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8991 failed at commit deadbeef1.\n");
+  const runRows = join(b.dir, "gh-runs-only.json");
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9055, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; exit 0; fi\necho 'HTTP 502: bad gateway' >&2\nexit 1\n`, { mode: 0o755 });
+  const { m } = await waitMainCi(b, (x) => x.mainCi !== null && x.sources.github.state !== "reading");
+  expect(m.sources.github.state).toBe("error");
+  expect(m.openPullRequests).toBeNull();
+  expect(m.mainCi?.running).toEqual([{ id: 9055, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(m.mainCi?.red).toEqual([{ id: "main", runId: 8991, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8991 failed at commit deadbeef1."] }]);
+});
+
+test("failed main-CI refresh clears stale running and failed runs instead of keeping them fresh forever", async () => {
+  const b = boot();
+  const prRows = join(b.dir, "gh-prs-refresh.json");
+  const runRows = join(b.dir, "gh-runs-refresh.json");
+  writeFileSync(prRows, JSON.stringify([ghPr(12, "proj-2-review", "feat: [PROJ-2] count")]));
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9200, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 9190, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "push" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
+
+  const { m: initial } = await waitMainCi(b, (x) => x.mainCi !== null && x.sources.github.state !== "reading");
+  expect(initial.sources.github.state).toBe("ok");
+  expect(initial.mainCi?.running).toEqual([{ id: 9200, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(initial.mainCi?.red).toEqual([{ id: "run-9190", runId: 9190, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
+
+  const failed = join(b.dir, "run-lookup-failed");
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then touch '${failed}'; echo 'HTTP 502: bad gateway' >&2; exit 1; fi\ncat '${prRows}'\n`, { mode: 0o755 });
+  b.clock.ahead = 2 * 60_000;
+  const { m: failedRefresh } = await waitMainCi(b, (x) => x.mainCi === null);
+  expect(existsSync(failed)).toBe(true);
+  expect(failedRefresh.sources.github.state).toBe("ok");
+  expect(failedRefresh.openPullRequests?.map((p) => p.number)).toEqual([12]);
+  expect(failedRefresh.mainCi).toBeNull();
+
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9210, status: "completed", conclusion: "success", createdAt: "2026-01-15T12:15:00.000Z", headSha: HEAD, event: "push" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
+  b.clock.ahead += 6 * 60_000;
+  const { m: recovered } = await waitMainCi(b);
+  expect(recovered.mainCi?.running).toEqual([]);
+  expect(recovered.mainCi?.red).toEqual([]);
+});
+
+test("pull row hold_reason is redacted and path-filtered in the /api/status answer", async () => {
+  const secret = "s3cr3t-hold-0123456789";
+  const b = boot({ env: { SOME_API_TOKEN: secret } });
+  seedGithub(b.dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", { headRefOid: HEAD })]);
+  addEvents(b.dir, () => [[
+    "row.open", "pull-12",
+    { id: "pull-12", type: "pull", data: { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "On hold", since: "2026-01-15T11:00:00Z", waits_for: "chief", hold_reason: `See ${b.dir}/notes/plan.md and ~/priv.txt for ${secret}`, checks: "passed", conflict: "no", queued: "no", merged_at: "" } },
+  ]]);
+  const text = await (await b.ask()).text(), m = JSON.parse(text) as StatusModel;
+  expect(text).not.toContain(secret);
+  expect(text).not.toContain(b.dir);
+  expect(text).not.toContain("~/priv.txt");
+  const prRow = m.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 12);
+  expect(prRow?.note).toStartWith("See (file) and (file) for ");
+});
+
+test("slow main-CI run polling does not delay publishing GitHub pull requests", async () => {
+  const b = boot();
+  const gate = join(b.dir, "release-runs");
+  const prRows = join(b.dir, "gh-prs-fast.json");
+  const runRows = join(b.dir, "gh-runs-slow.json");
+  writeFileSync(prRows, JSON.stringify([ghPr(12, "proj-2-review", "feat: [PROJ-2] count")]));
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9301, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]));
+  writeFileSync(
+    b.db.env.GH_CMD,
+    `#!/bin/sh\nif [ "$1" = "run" ]; then\n  while [ ! -e '${gate}' ]; do [ -d '${b.dir}' ] || exit 1; sleep 0.05; done\n  cat '${runRows}'\nelse\n  cat '${prRows}'\nfi\n`,
+    { mode: 0o755 },
+  );
+  const { m: published } = await waitMainCi(b, (x) => x.sources.github.state === "ok");
+  expect(published.sources.github.state).toBe("ok");
+  expect(published.openPullRequests?.map((p) => p.number)).toEqual([12]);
+  expect(typeof published.sources.github.at).toBe("string");
+  expect(published.mainCi).toBeNull();
+
+  const ghAt = published.sources.github.at;
+  writeFileSync(gate, "");
+  const { m: withMainCi } = await waitMainCi(b);
+  expect(withMainCi.mainCi).not.toBeNull();
+  expect(withMainCi.mainCi?.running).toEqual([{ id: 9301, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(withMainCi.sources.github.at).toBe(ghAt);
 });

@@ -30,7 +30,10 @@ for it exists, suspect the rule's path glob before its wording.
 2. Build one checklist from the feed lines it printed (field meanings:
    [`docs/internals/known-findings.md`](../../docs/internals/known-findings.md)),
    one item per line, in this order:
-   - `STALE` — the CodeRabbit learning must be deleted in the CodeRabbit UI.
+   - `STALE` — delete the CodeRabbit learning in the CodeRabbit UI, keep it with
+     a recorded reason, or assign a new class id (a new class id leaves the old
+     learning in the export, where it keeps counting as `STALE` until deleted in
+     the UI; keeping it with a reason does not remove it from the count; step 4).
    - `DUPLICATE` — read the group (it matches on the first 12 words only); if
      the rows state the same rule keep one and delete the rest, else keep all.
    - `DEFERRED` — keep; confirm the row's ticket still matches its text.
@@ -49,11 +52,14 @@ for it exists, suspect the rule's path glob before its wording.
    its structural correction into the existing restructure ticket or cadence
    proposal. Keep the entry until the implementation PR proves the check on
    historical evidence and a correct control.
-4. Do not finish while any `STALE` row is undeleted. Record each row's decision
-   (deleted / kept with reason / new class id) in the worker doc, not in the CSV or
-   the JSON. Deleting in the CodeRabbit UI does not change the CSV you already
-   have: download a fresh export, re-run step 1 with it, and check that
-   `stale_rows` has dropped to what you kept.
+4. Do not finish while any `STALE` row lacks a recorded decision. Record each
+   row's decision (deleted / kept with reason / new class id) in the worker doc,
+   not in the CSV or the JSON. Assigning a new class id leaves the old learning
+   in the export, so it keeps counting as `STALE` until deleted in the
+   CodeRabbit UI; keeping it with a reason does not remove it from the count. Deleting in the
+   CodeRabbit UI does not change the CSV you already have: after any UI
+   deletions, download a fresh export, re-run step 1 with `--learnings`, and
+   check that `stale_rows` has dropped to the rows kept in CodeRabbit.
 5. `bash "$HIMMEL_REPO/scripts/cr/test-known-findings.sh"` must stay green (the
    test is not shipped to adopted projects); if ids changed,
    paste the output of `bash scripts/cr/known-findings.sh --list` over the class

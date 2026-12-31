@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Regression: frontmatter-only enrich of a NON-thin @ tweet whose `author:` heads
 # a YAML block-list must PRESERVE the author list (not delete the key and orphan
-# its `  - "@handle"` items into invalid YAML). Surfaced by the live backfill:
-# 31 such clips failed `yaml parse; reverted` because author/title (now in
-# FM_KEYS) were deleted on the undefined-marker path.
+# its `  - "@handle"` items into invalid YAML).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

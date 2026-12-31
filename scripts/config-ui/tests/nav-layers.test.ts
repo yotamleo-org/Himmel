@@ -24,8 +24,8 @@ const n = nav as any;
 const areasOf = (html: string) => [...html.matchAll(/data-open-area="([^"]+)"/g)].map((m) => m[1]);
 const AREA_IDS = ["status", "configuration", "telemetry"];
 const idsOf = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, workflow: false, cost: false };
-const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
+const ABSENT = { fleet: false, toolhealth: false, cost: false };
+const PRESENT = { fleet: true, toolhealth: true, cost: true };
 
 function machine(maintainer: boolean, extra?: (dir: string, env: Record<string, string | undefined>) => void) {
   const dir = mkdtempSync(join(tmpdir(), "nav-layers-"));
@@ -62,7 +62,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -71,13 +71,13 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "fleet", "toolhealth", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, and no area goes with it", () => {
     const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
-    expect(only({ cost: true })).toEqual(["status", "config", "board", "cost", "health", "agentsetup", "docs"]);
+    expect(only({ cost: true })).toEqual(["status", "config", "board", "judges", "cost", "health", "agentsetup", "docs"]);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(AREA_IDS);
   });
@@ -93,10 +93,10 @@ describe("test-nav-layers", () => {
   });
 
   test("the landing follows the layers: a hidden page lands on Configure", () => {
-    expect(n.landingPage("shift", ABSENT)).toBe("config");
+    expect(n.landingPage("toolhealth", ABSENT)).toBe("config");
     expect(n.landingPage("cost", ABSENT)).toBe("config");
     expect(n.landingPage("health", ABSENT)).toBe("health");
-    expect(n.landingPage("shift", PRESENT)).toBe("shift");
+    expect(n.landingPage("toolhealth", PRESENT)).toBe("toolhealth");
   });
 
   test("GET /api/layers only tests that each page's files exist: it scans no route ledger and no T3 store", async () => {
@@ -116,7 +116,7 @@ describe("test-nav-layers", () => {
   test("Cost shows for the sources the Cost page reads: a rotated records segment or T3 turns, else it is hidden", () => {
     const dir = mkdtempSync(join(tmpdir(), "nav-layers-cost-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const cost = (env: Record<string, string>) => layersOf({ HOME: join(dir, "home"), ...env }, join(dir, "rounds")).cost;
+    const cost = (env: Record<string, string>) => layersOf({ HOME: join(dir, "home"), ...env }).cost;
     const store = join(dir, "usage"), t3 = join(dir, "t3", "userdata");
     mkdirSync(store); mkdirSync(t3, { recursive: true });
     expect(cost({ HIMMEL_USAGE_STORE: store, T3CODE_HOME: join(dir, "t3") })).toBe(false);
@@ -137,9 +137,9 @@ describe("test-nav-layers", () => {
 
   test("the current page stays on the rail while the layers are unknown or say absent", () => {
     for (const layers of [undefined, ABSENT]) {
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "shift", layers }))).toContain("shift");
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "toolhealth", layers }))).toContain("toolhealth");
       expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "fleet", layers }))).toContain("fleet");
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("shift");
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("toolhealth");
     }
   });
 
@@ -157,12 +157,10 @@ describe("test-nav-layers", () => {
 const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
-  renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
+  renderToolHealth: () => "", toolHealthLoader: () => ({ state: { data: null, loading: false, error: null }, load: () => {} }), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
-  renderShift: () => "",
-  renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,
 };
@@ -196,15 +194,15 @@ function landed(page: string) {
 
 describe("test-nav-layers landing", () => {
   test("a page= landing on a hidden page opens Configure once the layers answer", async () => {
-    const app = landed("shift");
-    expect(app.page()).toBe("shift");
+    const app = landed("toolhealth");
+    expect(app.page()).toBe("toolhealth");
     await app.answer(ABSENT);
     expect(app.page()).toBe("config");
     expect(app.urls.at(-1)).toBe("/#/config");
   });
 
   test("a user who moved to another page before GET /api/layers answered is never bounced to Configure", async () => {
-    const app = landed("shift");
+    const app = landed("toolhealth");
     app.go("#/cost");
     const seen = app.urls.length;
     await app.answer(ABSENT);
@@ -242,7 +240,7 @@ describe("test-nav-layers login", () => {
     for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s: string) => (s === 'a[href^="/agui/"]' ? link : null) } });
     await settle();
     expect(idsOf(el("#pages").innerHTML)).toContain("cost");
-    expect(idsOf(el("#pages").innerHTML)).toContain("shift");
+    expect(idsOf(el("#pages").innerHTML)).toContain("toolhealth");
   });
 
   test("a slow signed-out 401 that lands after the signed-in 200 does not overwrite it", async () => {
@@ -278,6 +276,6 @@ describe("test-nav-layers login", () => {
     release();
     await settle();
     expect(idsOf(el("#pages").innerHTML)).toContain("cost");
-    expect(idsOf(el("#pages").innerHTML)).toContain("shift");
+    expect(idsOf(el("#pages").innerHTML)).toContain("toolhealth");
   });
 });

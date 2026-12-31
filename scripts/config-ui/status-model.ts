@@ -3,15 +3,19 @@ import { createHash } from "node:crypto";
 import type { T3Node } from "./agui-web/src/fleet-model";
 import type { LedgerRow, OwedItem, PrRead } from "./board";
 import CHAIN from "./public/chain-w21.json";
-import UI from "./public/ui-names.json";
+import UI from "../lib/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { liveRows, operatorItems } from "./status-asks";
 import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
+import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
-import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import { alertsOf } from "./status-alerts";
+import { offTrackBlockersOf } from "./status-blockers";
+import { stageOf, waitOf } from "../state/order-tables.mjs";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
-import { recordLines, wayOf } from "./status-way";
+import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -37,12 +41,11 @@ export type Facts = {
   waits?: Waits;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
-  /** The tickets of the planned chain steps, from the private chain file. */
-  planned?: string[];
   /** The overlay of the fill-order record, as its own export gave it. */
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
+  mainCi?: MainCi | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -58,7 +61,7 @@ type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: bool
 const STAGES: Row[] = [
   ["todo", [["backlog", true], ["design", true], ["sign", true], ["signed", true], ["ready", true], ["waits", true], ["held", true], ["locked", true], ["part", true], ["last", true], ["proof", true], ["decide", true], ["brief", false]]],
   ["agent", [["dispatch", false], ["building", true], ["blocked", true], ["testing", false], ["stuck", false], ["parked", false]]],
-  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["limit", false], ["prepush", false], ["rebase", false], ["held", false]]],
+  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["prepush", false], ["rebase", false], ["held", false]]],
   ["review", [["open", true], ["threads", false], ["conflict", true]]],
   ["checks", [["running", true], ["failing", true], ["unknown", true], ["parked", true]]],
   ["go", [["green", true], ["queue", true], ["ready", false], ["check", false], ["judge", false], ["signed", true]]],
@@ -93,7 +96,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
 
 const KIND_WORDS: [Session["kind"], string[]][] = [
   ["build", ["build", "builder", "ship", "shipper", "fix", "implement", "implementer", "execute", "unblock", "merge"]],
-  ["review", ["critic", "judge", "review", "reviewer"]],
+  ["review", ["critic", "judge", "reader", "review", "reviewer"]],
   ["design", ["spec", "design", "plan", "minerva", "research"]],
 ];
 const KIND_OF = new Map(KIND_WORDS.flatMap(([kind, words]) => words.map((w) => [w, kind] as const)));
@@ -116,36 +119,77 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase
 
 const keysIn = (text: string, any = false) => (text.match(any ? /\b[a-z][a-z0-9]*-\d+/gi : /\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []).map((k) => k.toUpperCase());
 
+const ROW_STEP: Partial<Record<NonNullable<Pr["pullStep"]>, StepId>> = {
+  Draft: "review/open",
+  "Clashes with main": "review/conflict",
+  "A check failed": "checks/failing",
+  "Checks running": "checks/running",
+  "Checks passed": "go/green",
+  "Queued to merge": "go/queue",
+  "On hold": "checks/parked",
+  "Waiting for you": "checks/parked",
+};
+
+const ROW_CI: Partial<Record<NonNullable<Pr["pullStep"]>, Pr["ci"]>> = {
+  "A check failed": "red",
+  "Checks running": "running",
+  "Checks passed": "green",
+  "Queued to merge": "green",
+};
+const CHECKS_CI: Record<string, Pr["ci"]> = { failed: "red", running: "running", passed: "green", none: "none" };
+
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
-function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
+function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>, plain?: (s: string) => string): Pr[] {
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
   for (const p of Object.values(f.workers ?? {}).flat()) {
     if (!(p.ci in stepOfRecord) || !p.head) continue;
     const id = `${p.pr}@${p.head}`, word = p.ci as keyof typeof stepOfRecord;
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
-  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = new Set((f.db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
-  const queued = new Set((f.db?.queue ?? []).map((q) => `${q.repo}#${q.pr}`.toLowerCase()));
+  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = parkedMap(f.db?.parked);
+  const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
   const own = new Map(saved.filter((p) => same(p.repo, slug)).map((p) => [p.number, p]));
   const rows = github && slug ? [
     ...Array.from(github, ([number, pr]) => {
       const old = own.get(number);
-      return { repo: old?.repo ?? slug, number, draft: pr.draft, branch: pr.branch, ticket: old?.ticket, head: old?.head ?? "" };
+      return { repo: old?.repo ?? slug, number, draft: pr.draft, dbDraft: old?.draft ?? pr.draft, branch: pr.branch, ticket: old?.ticket, head: old?.head ?? "" };
     }),
-    ...saved.filter((p) => !same(p.repo, slug) || (f.sources.github.state === "error" && !github.has(p.number))),
-  ] : saved;
+    ...saved.filter((p) => !same(p.repo, slug) || (f.sources.github.state === "error" && !github.has(p.number))).map((p) => ({ ...p, dbDraft: p.draft })),
+  ] : saved.map((p) => ({ ...p, dbDraft: p.draft }));
+  const ghFresh = f.sources.github.state === "ok";
   return rows.map((p) => {
-    const mine = same(p.repo, f.slug), live = mine ? f.github?.get(p.number) : undefined, inQueue = queued.has(`${p.repo}#${p.number}`.toLowerCase());
+    const mine = same(p.repo, f.slug), rawLive = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
+    const { head: prHead, staleGh } = resolveHead(ghFresh, p.head, rawLive?.head, f.db?.headSeen?.get(ref) ?? f.db?.headSince?.get(ref), f.sources.github.at);
+    const live = staleGh ? undefined : rawLive;
+    const pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
-    const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : inQueue ? "go/queue" : word === "none" ? "review/open" : "checks/unknown";
-    const ticket = [p.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
-    const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
+    const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : word === "none" ? "review/open" : "checks/unknown";
+    const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(rawLive?.title ?? "")].find(known) ?? null;
+    const hold = holdMatch(parked, p.repo, [p.number, p.ticket, ticket]), held = hold.held;
+    const prDraft = live ? live.draft : p.dbDraft;
+    const derived = pullStepOf({ row: pRow, gh: live, ghFresh, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), heldSince: hold.since, draft: prDraft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
-    const step: StepId = !REPLACEABLE.has(seen) || inQueue ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
+    const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
+    const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : isDraft ? "review/open" : go && !prDraft ? "go/signed" : seen;
+    const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
+    const step: StepId = rowStep ?? baseStep;
+    const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : prDraft;
+    const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
+    const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
+    const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
+    const pullStep = derived ? derived.step : undefined;
+    const rowCi = !ghFresh && derived?.fromRow && !("merged" in derived) ? (ROW_CI[derived.step] ?? CHECKS_CI[pRow?.checks ?? ""]) : undefined;
+    const resolvedCi: Pr["ci"] = rowCi ?? word;
     return {
-      repo: p.repo, number: p.number, draft: p.draft, step, ci: word, ...(inQueue && step !== "go/queue" ? { note: "Also in the merge queue" } : {}),
+      repo: p.repo, number: p.number, draft, step, ci: resolvedCi,
+      ...(note ? { note } : {}),
+      ...(since ? { since } : {}),
+      ...(who ? { who } : {}),
+      ...(pullStep ? { pullStep } : {}),
+      ...(live?.awaitingApproval ? { awaitingApproval: true as const } : {}),
+      ...(live?.autoMerge ? { autoMerge: true as const } : {}),
       ticket,
     };
   });
@@ -167,6 +211,14 @@ function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): 
 }
 
 const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if (list) list.push(v); else of.set(k, [v]); };
+
+function shippedOf(f: Facts, now: number): StatusModel["shipped"] {
+  const merged = new Map((f.recent ?? []).filter((m) => now - (m.at ?? 0) < 86_400_000).map((m) => [m.number, m.at!]));
+  const took = (f.db?.gone ?? []).filter((g) => same(g.repo, f.slug) && merged.has(g.number!))
+    .map((g) => (merged.get(g.number!)! - Date.parse(g.created ?? "")) / 60_000).filter((m) => m >= 0).sort((a, b) => a - b);
+  const half = took.length >> 1;
+  return took.length ? { minutes: Math.round(took.length % 2 ? took[half] : (took[half - 1] + took[half]) / 2), changes: took.length } : null;
+}
 
 function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
@@ -201,6 +253,9 @@ const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
 
+const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
+const isRemainder = (labels: string[]) => labels.includes("remainder");
+const isResidual = (labels: string[]) => !isRemainder(labels) && labels.some((l) => RESIDUAL_LABEL.test(l));
 const PLACES: OrderPlace[] = ["front", "behind", "parked"];
 function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   const placed = rows.filter((r) => PLACES.includes(r.state as OrderPlace));
@@ -208,7 +263,89 @@ function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   return placed.map((r) => ({
     title: plain(String(r.body.what)), keys: String(r.body.tickets ?? "").split(",").map((k) => k.trim()).filter(Boolean), place: r.state as OrderPlace,
     ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}),
+    ...waitWords(r.body, plain),
   }));
+}
+
+const TYPED: Record<string, OrderState> = { merging: "in review", "being built": "being built" };
+/** What a line says about itself: what it waits for in plain words, and the state its chief typed. */
+function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: string; typed?: OrderState } {
+  const wait = waitOf(typeof body.runs === "string" ? body.runs : ""), stage = stageOf(typeof body.sentence === "string" ? body.sentence : "", false).stage;
+  const [, kind, rest] = /^(merged|ended|word):(.+)$/.exec(wait ?? "") ?? [];
+  const words = kind === "merged" ? `${rest} to be on main` : kind === "ended" ? "another session to end" : kind === "word" ? `word from ${rest}` : wait;
+  return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
+}
+
+type Verdict = NonNullable<DbFacts["verdicts"]>[number];
+
+function reviewerRoleOf(v: Pick<Verdict, "role" | "name" | "qid">): string {
+  const explicit = (v.role ?? "").trim().toLowerCase();
+  if (explicit) return explicit;
+  const text = `${v.name ?? ""} ${v.qid ?? ""}`.toLowerCase();
+  if (/\breader\b|(?:^|[-_])reader(?:$|[-_0-9])/.test(text)) return "reader";
+  return "judge";
+}
+
+function unresolvedVerdicts(matching: Verdict[]): Verdict[] {
+  const latestByRole = new Map<string, Verdict>();
+  for (const v of matching) {
+    const role = reviewerRoleOf(v);
+    const prev = latestByRole.get(role);
+    if (!prev || (v.at ?? "") > (prev.at ?? "")) latestByRole.set(role, v);
+  }
+  return [...latestByRole.values()].filter((v) => v.verdict === "NO-GO");
+}
+
+function causesOf(unresolved: Verdict[], plain: (s: string) => string): string | null {
+  const causes = [...new Set(unresolved.map((v) => v.cause).filter((c): c is string => Boolean(c)).map(plain))];
+  return causes.length ? causes.join("; ") : null;
+}
+
+function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) => string): ReviewFinding[] | null {
+  if (f.sources.db.state === "error") return null;
+  const verdicts = f.db?.verdicts ?? [];
+  if (!verdicts.length) return [];
+  const dbPrs = new Map((f.db?.prs ?? []).map((p) => [`${p.repo.toLowerCase()}#${p.number}`, p]));
+  const repoMatches = (vRepo: string | null, prRepo: string) => !vRepo || same(vRepo, prRepo) || same(vRepo, prRepo.split("/").pop() ?? "");
+  const out: ReviewFinding[] = [];
+  const seenTickets = new Set<string>();
+  const prVerdictsByTicket = new Map<string, Verdict[]>();
+  for (const p of prs) {
+    const dbPr = dbPrs.get(`${p.repo.toLowerCase()}#${p.number}`);
+    const live = same(p.repo, f.slug) ? f.github?.get(p.number) : undefined;
+    const head = live?.head || dbPr?.head || "";
+    const branch = live?.branch || dbPr?.branch || "";
+    const matching = verdicts.filter((v) => {
+      if (!repoMatches(v.repo, p.repo)) return false;
+      if (head && v.head && v.head !== head) return false;
+      if (v.pr !== null) return v.pr === p.number;
+      return (Boolean(head) && v.head === head)
+        || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
+    });
+    const sameDashboardRepo = !f.slug || repoMatches(p.repo, f.slug);
+    if (p.ticket && matching.length && sameDashboardRepo) {
+      const list = prVerdictsByTicket.get(p.ticket) ?? [];
+      list.push(...matching);
+      prVerdictsByTicket.set(p.ticket, list);
+    }
+    const unresolved = unresolvedVerdicts(matching);
+    if (unresolved.length) {
+      out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: causesOf(unresolved, plain) });
+      if (p.ticket && sameDashboardRepo) seenTickets.add(p.ticket);
+    }
+  }
+  for (const t of tickets) {
+    if (seenTickets.has(t.key)) continue;
+    const ticketOnly = verdicts.filter((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
+    if (!ticketOnly.length) continue;
+    const unresolved = unresolvedVerdicts([...(prVerdictsByTicket.get(t.key) ?? []), ...ticketOnly])
+      .filter((v) => v.pr === null);
+    if (unresolved.length) {
+      out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: causesOf(unresolved, plain) });
+      seenTickets.add(t.key);
+    }
+  }
+  return out;
 }
 
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
@@ -232,12 +369,22 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const dbTickets = new Map((db?.tickets ?? []).map((t) => [t.key, t]));
   if (!f.jira) for (const p of db?.prs ?? []) if (p.ticket && !dbTickets.has(p.ticket)) dbTickets.set(p.ticket, { key: p.ticket, state: "none", malformed: false });
   const known = (key: string) => (f.jira ? issues.has(key) : dbTickets.has(key));
-  const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
+  const mergedPrs = new Set([...(f.recent ?? []).map((m) => m.number), ...Array.from(f.git?.values() ?? []).flat().map((m) => m.number)]);
+  const prs = openPrs(f, known, mergedPrs, plain), sessions = runningSessions(f, prs, known);
   const prWords = (p: { draft?: boolean; conflict?: boolean; ci?: string }) => (p.draft ? "draft" : p.conflict ? "conflict" : !p.ci || p.ci === "unknown" || p.ci === "none" ? "open" : `checks ${p.ci}`);
-  const extra = [...(f.github ?? [])].filter(([n]) => !prs.some((p) => same(p.repo, f.slug) && p.number === n))
+  const livePrs = prs.filter((p) => p.pullStep !== "Merged");
+  const extra = [...(f.github ?? [])].filter(([n, g]) => !g.merged && !mergedPrs.has(n) && !prs.some((p) => same(p.repo, f.slug) && p.number === n))
     .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
-  const links = { busy: new Set(sessions.keys()), prs: f.sources.github.state === "ok" ? [...prs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null };
+  const linksPrs = f.sources.github.state === "ok" ? [...livePrs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null;
+  const prTicket = new Map([...prs.filter((p) => same(p.repo, f.slug) && p.ticket).map((p) => [p.number, p.ticket!] as const), ...extra.filter((p) => p.ticket).map((p) => [p.number, p.ticket!] as const)]);
+  const rowVersion = !f.jira ? () => null : (key: string | null, rowPrs: number[]) => {
+    const k = key ?? rowPrs.map((n) => prTicket.get(n)).find(Boolean) ?? null;
+    const i = k ? issues.get(k) : undefined;
+    return i ? versionFor(i) ?? i.fv.at(-1)! : NO_VERSION;
+  };
+  const links = { busy: new Set(sessions.keys()), prs: linksPrs, versionOf: rowVersion };
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
+  const alerts = alertsOf(db?.rows ?? [], plain);
   for (const p of work?.audit?.pieces ?? []) {
     if (p.ticket && !known(p.ticket)) p.ticket = null;
     const i = p.ticket ? issues.get(p.ticket) : undefined;
@@ -245,7 +392,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
   const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
-  for (const p of prs) if (p.ticket) push(prsOf, p.ticket, p);
+  for (const p of prs) if (p.ticket && p.pullStep !== "Merged") push(prsOf, p.ticket, p);
   for (const h of db?.holds ?? []) push(holdsOf, h.ticket, h.kind);
   for (const r of f.owed ?? []) if (typeof r.key === "string" && isOwedProof(r as OwedRow)) owedOf.set(r.key, (owedOf.get(r.key) ?? 0) + 1);
 
@@ -271,15 +418,28 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     if (step === "done/merged") return "merged";
     if (/^(review|checks|go)\//.test(step)) return "in review";
     if (step.startsWith("agent/")) return "being built";
-    return step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
+    if (step === "todo/part" || db?.partial.has(key) || f.git?.get(key)?.length) return "part on main";
+    return (step === "todo/waits" || i.blockedBy.some(isOpenKey) || holdsOf.has(key)) && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
-  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined =>
-    states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built"
-      : states.every((s) => s === "merged" || s === "waits") ? "waits" : undefined;
-  /** A row stays when its tickets say nothing, so the numbers on the page are the record's. */
-  const withState = <T extends { keys: string[] }>(r: T) => {
-    const states = r.keys.map(orderState).filter((s) => s !== null), state = states.length ? rowState(states) : undefined;
-    return { ...r, ...(state ? { state } : {}) };
+  /** The state of the open rest; the tickets that are on main are counted beside it. */
+  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined => {
+    const rest = states.filter((s) => s !== "merged");
+    if (!rest.length) return states.length ? "merged" : undefined;
+    return rest.includes("in review") ? "in review" : rest.includes("being built") ? "being built" : rest.every((s) => s === "waits") ? "waits"
+      : rest.length < states.length || rest.includes("part on main") ? "part on main" : undefined;
+  };
+  /** What a row waits for when its line names nothing: the open tickets that block its own, else a hold. */
+  const blockedOn = (keys: string[]) => {
+    const open = [...new Set(keys.flatMap((k) => issues.get(k)?.blockedBy.filter(isOpenKey) ?? []))];
+    if (open.length) return `${open.join(", ")} to be on main`;
+    return keys.some((k) => holdsOf.has(k)) ? "a hold on the ticket" : undefined;
+  };
+  /** Every row says a state. A row stays when its tickets say nothing, so the numbers on the page are the record's. */
+  const withState = <T extends { keys: string[]; wait?: string; typed?: OrderState }>({ typed, wait, ...r }: T) => {
+    const states = r.keys.map(orderState).filter((s) => s !== null), merged = states.filter((s) => s === "merged").length;
+    const state = rowState(states) ?? (r.keys.length && !states.length ? "let go" : wait ? "waits" : typed ?? "not known");
+    const on = wait ?? (state === "waits" ? blockedOn(r.keys) : undefined);
+    return { ...r, state, ...(on && state !== "merged" && state !== "let go" ? { wait: on } : {}), ...(merged && merged < states.length ? { onMain: `${merged} of ${states.length} on main` } : {}) };
   };
   const lines = db?.rows.filter((r) => r.type === "line") ?? [];
   const placed = linesOf(lines, f.plain);
@@ -302,6 +462,17 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
 
   const all = [...tickets, ...closed], shown = new Set(all.map((t) => t.key)), isClosed = new Set(closed.map((t) => t.key));
+  const hasOrderLines = placed.length > 0 || (!lines.length && !!f.order && !f.order.unread && f.order.rows.length > 0);
+  const linedKeys = new Set(
+    placed.length
+      ? placed.filter((r) => r.place === "front" || r.place === "behind").flatMap((r) => r.keys)
+      : (!lines.length && f.order && !f.order.unread ? f.order.rows.flatMap((r) => r.keys) : []),
+  );
+  const offTrackBlockers = offTrackBlockersOf({
+    issues, versions: list, viewedVersion: name, noVersion: NO_VERSION,
+    versionFor: (_key, i) => versionFor(i as Issue),
+    tickets, work, hasOrderLines, linedKeys, plain,
+  });
   const outside: Record<string, Outside> = {};
   const mention = (key: string, extra?: Pick<Outside, "parent" | "blockedBy">) => {
     const i = issues.get(key);
@@ -314,7 +485,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   if (work) for (const r of [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting]) {
     for (const a of r.after) if ("key" in a) mention(a.key);
   }
-  for (const k of f.planned ?? []) mention(k);
   for (const [key, i] of issues) {
     if (shown.has(key)) continue;
     if (i.parent && shown.has(i.parent)) mention(key, { parent: i.parent });
@@ -349,9 +519,29 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   };
   const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
+  const otherLive: OtherLive[] = [];
+  if (f.jira) {
+    for (const [key, i] of issues) {
+      if (shown.has(key) || !isOpen(bucketOf(i))) continue;
+      const v = versionFor(i);
+      if (!v || !totals.has(v)) continue;
+      const ownPrs = prsOf.get(key) ?? [], ownSessions = sessions.get(key) ?? [], holds = holdsOf.get(key) ?? [];
+      const step = stepOf(i, { prs: ownPrs, sessions: ownSessions, openBlockers: i.blockedBy.filter(isOpenKey), held: holds.length > 0, record: recordOf(key, holds) });
+      if (step.startsWith("done/")) continue;
+      otherLive.push({
+        key, title: i.title || key, version: v, step, prs: ownPrs, sessions: ownSessions, changed: i.upd,
+        type: i.type, priority: i.priority, area: i.sector, labels: i.labels,
+        parent: i.parent && issues.get(i.parent)?.type === "Epic" ? i.parent : null,
+        jira: i.sn, promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, ...(marked.has(key) ? { dropped: true as const } : {}),
+      });
+    }
+  }
   const model: StatusModel = {
+    top: topOf(db?.rows ?? [], db?.orderLog === null ? null : db?.orderLog ?? [], plain, now),
+    desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: queue ?? null })),
     order: order ?? null,
     work,
+    ...(alerts.length ? { alerts } : {}),
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
@@ -360,13 +550,20 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
       steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
-      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length, owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
+      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
+      remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
+      owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
       openPrs: prs.filter((p) => p.ticket && shown.has(p.ticket)).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
-    way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
+    reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
+    mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
+    ...(f.jira ? { otherLive } : {}),
+    shipped: shippedOf(f, now),
+    way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
     promises: f.promises?.list ?? [], tickets, outside,
+    ...(offTrackBlockers.length ? { offTrackBlockers } : {}),
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
     asks: needs.ready, notReady: needs.notReady, owed,
@@ -376,7 +573,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
 
 function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: string) => boolean>, owedOf: Map<string, number>, noCause: string[], now: number): Note[] {
   const refOf = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`, uniq = (l: string[]) => [...new Set(l)];
-  const failing = prs.filter((p) => p.ci === "red"), holds = f.db?.holds ?? [];
+  const failing = prs.filter((p) => p.ci === "red" && p.pullStep !== "Merged"), holds = f.db?.holds ?? [];
   const inThread = new Set((f.t3 ?? []).flatMap((t) => [...t.prs.map((p) => p.number), ...[...t.title.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1]))]));
   const bots = new Set((f.db?.prs ?? []).filter((p) => /dependabot/i.test(p.author) || p.branch.startsWith("dependabot/")).map(refOf));
   const hasAgent = (p: Pr) => same(p.repo, f.slug) && (inThread.has(p.number) || !!f.github?.get(p.number)?.bot);

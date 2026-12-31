@@ -164,11 +164,6 @@ glmgit-
 glmmain-
 glmmain2-
 glmshared-
-graphify-bin.
-graphify-bin-sete.
-graphify-refresh-lock
-graphify-seed-config.
-graphmap-cadence.
 gskip-
 himmel-
 himmelctl-

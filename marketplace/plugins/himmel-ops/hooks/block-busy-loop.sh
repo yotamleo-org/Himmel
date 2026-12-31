@@ -32,8 +32,8 @@
 #               binary, oversized or tracked file is skipped.
 #
 # Delivered by the himmel-ops PLUGIN lane so it fires in every repo, not only
-# a himmel checkout. It sources nothing and its message names no repo script,
-# because an adopter repo has neither. This file is the only copy of the rule.
+# a himmel checkout. Its message names no repo script,
+# because an adopter repo has none. This file is the only copy of the rule.
 #
 # A `;` inside a quoted span is blanked before the loop match, so a loop head
 # such as `while [ "$x" != ";" ]` is still read as one head. The command
@@ -55,6 +55,7 @@
 set -uo pipefail
 
 [ "${BUSY_LOOP_BYPASS:-0}" = "1" ] && exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-busy-loop.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat 2>/dev/null) || exit 0

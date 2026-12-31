@@ -188,6 +188,7 @@ function renderCostPhases(model, view) {
   return `<section class="card"><div class="card-h"><h2>Claude cost by phase, at list prices · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
     `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${basisNote(model)}` +
+    (model.roleNote ? `<p class="nodata">${esc(model.roleNote)}</p>` : "") +
     `<div class="tw"><table class="tbl ph" aria-label="Claude cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +

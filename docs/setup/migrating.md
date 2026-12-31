@@ -258,12 +258,12 @@ files.
 
 A guard hook wired from two settings layers (user settings, project settings, an enabled plugin) runs twice per matching call: two bash startups, and two rows from a hook that logs. Each hook has one owner:
 
-| Where the session runs | Owner | How the other layer stays quiet |
-|---|---|---|
-| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
-| An adopted repo with no project entry | The user layer | The install wires the hooks there, and they run in every repo. |
+| Where the session runs | Owner |
+|---|---|
+| Inside a himmel checkout | The project layer (`.claude/settings.json`). An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
+| A project you gave himmel (adopted at project scope) | That project's own `.claude/settings.json` and the `settings.local.json` beside it. |
 
-A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh ~/.claude/settings.json`. After that, a project without an install of its own has no guard. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
+A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN. Running twice is slower but harmless: leave the raw user entry until the given-scopes migration removes it, because unwiring it by hand first leaves projects without it.
 
 `inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh --sessionstart ~/.claude/settings.json`. Keep `--sessionstart`: without it the command removes the guards for tool calls from your user settings too.
 

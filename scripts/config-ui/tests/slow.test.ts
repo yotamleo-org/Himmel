@@ -31,10 +31,8 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
-  renderShift: () => "",
-  renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
   STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
 };
@@ -94,7 +92,7 @@ test("a slow /api/run (over 10 s) still returns its result to the client", async
   const dir = mkdtempSync(join(tmpdir(), "cfgui-run-"));
   dirs.push(dir);
   const [home, cad, state] = ["home", "cad", "state"].map((d) => { mkdirSync(join(dir, d), { recursive: true }); return join(dir, d); });
-  const rel = "scripts/luna/graphmap-cadence.sh";
+  const rel = "scripts/luna/qmd-cadence.sh";
   mkdirSync(join(cad, "scripts/luna"), { recursive: true });
   copyFileSync(join(import.meta.dir, "stub-cadence.sh"), join(cad, rel));
   const repo = join(dir, "repo");
@@ -106,10 +104,10 @@ test("a slow /api/run (over 10 s) still returns its result to the client", async
   stops.push(() => s.stop());
   const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${s.port}${path}`, { method: "POST", body: JSON.stringify(body),
     headers: { ...H, Origin: `http://127.0.0.1:${s.port}`, "Content-Type": "application/json" } });
-  const ARM = { action: "cadence.arm", target: "graphmap" };
+  const ARM = { action: "cadence.arm", target: "qmd" };
   expect((await feed(s.port)).status).toBe(200);
   const pv = await (await post("/api/preview", ARM)).json();
-  const r = await post("/api/run", { previewId: pv.previewId, ...ARM, consent: "graphmap" });
+  const r = await post("/api/run", { previewId: pv.previewId, ...ARM, consent: "qmd" });
   expect(r.status).toBe(200);
   expect((await r.json()).rc).toBe(0);
   expect((await feed(s.port)).status).toBe(200);
@@ -122,7 +120,7 @@ test("a /api/run rejected before it starts leaves the shared feed run alone", as
   dirs.push(join(count, ".."));
   const { port } = boot({ CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_SLEEP: "300", STUB_FEED_COUNT: count });
   expect((await feed(port)).status).toBe(200);
-  const r = await fetch(`http://127.0.0.1:${port}/api/run`, { method: "POST", body: JSON.stringify({ previewId: "nope", action: "cadence.arm", target: "graphmap" }),
+  const r = await fetch(`http://127.0.0.1:${port}/api/run`, { method: "POST", body: JSON.stringify({ previewId: "nope", action: "cadence.arm", target: "qmd" }),
     headers: { ...H, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" } });
   expect(r.status).toBe(409);
   expect((await feed(port)).status).toBe(200);
@@ -141,7 +139,7 @@ test("page: a slower, older feed load never repaints over a newer one", async ()
     render: (f: { id?: string } | null) => { if (f) painted.push(f.id ?? "?"); return ""; }, renderNav: () => "",
     document: { querySelector: el, querySelectorAll: () => [], getElementById: el, activeElement: null, addEventListener() {} },
     location: { hash: "", pathname: "/", search: "" }, history: { replaceState() {} },
-    fetch: (url: string) => url === "/api/agui/fleet" || url === "/api/fleet-token" || url === "/api/mode" || url === "/api/vm" || url === "/api/review-gate" || url === "/api/fleet-cap" || url === "/api/report-settings" || url === "/api/setup" || url === "/api/sources" || url === "/api/layers" || url === "/api/api-roles" || url === "/api/graph-choices" || url === "/api/status" ? Promise.resolve({ status: 401, ok: false, json: async () => ({ error: "stub" }) }) : new Promise((res) => {
+    fetch: (url: string) => url === "/api/agui/fleet" || url === "/api/fleet-token" || url === "/api/mode" || url === "/api/vm" || url === "/api/review-gate" || url === "/api/fleet-cap" || url === "/api/setup" || url === "/api/sources" || url === "/api/layers" || url === "/api/api-roles" || url === "/api/status" ? Promise.resolve({ status: 401, ok: false, json: async () => ({ error: "stub" }) }) : new Promise((res) => {
       const ok = (b: string) => res({ status: 200, ok: true, json: async () => ({ id: b }) });
       if (first) { first = false; ok("initial"); } else waiting.push(ok);
     }),

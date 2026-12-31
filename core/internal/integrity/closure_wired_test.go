@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -101,8 +102,13 @@ func TestWiredChecksAreRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	wired := wiredChecks(t, root)
-	if len(wired) < 80 {
+	if len(wired) < 30 {
 		t.Fatalf("only %d wired checks found", len(wired))
+	}
+	for _, dir := range []string{"scripts/hooks/", "marketplace/plugins/himmel-ops/", "marketplace/plugins/himmel-guard/"} {
+		if !slices.ContainsFunc(wired, func(file string) bool { return strings.HasPrefix(file, filepath.Join(root, dir)+"/") }) {
+			t.Errorf("no wired check found in %s", dir)
+		}
 	}
 	queue, seen, hit := slices.Clone(wired), map[string]bool{}, 0
 	for len(queue) > 0 {

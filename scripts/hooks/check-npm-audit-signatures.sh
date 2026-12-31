@@ -2,15 +2,39 @@
 # Pre-push hook: verify npm package signatures via `npm audit signatures`.
 # Catches tampered tarballs and registry-substitution attacks that plain
 # `npm audit` does not detect.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
+# shellcheck source=scripts/lib/git-clean.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/git-clean.sh"
+git_env_scrub
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+
+listing="$(mktemp -t npmsig.XXXXXX)" || { echo "ERROR: mktemp failed — cannot enumerate packages to verify." >&2; exit 1; }
+trap 'rm -f "$listing"' EXIT
+if ! {
+    git ls-files -z ':(glob)**/package.json' ':(exclude,glob)**/node_modules/**' ':(exclude)scripts/lanes/bench/fixtures/*' &&
+        { [ ! -d scripts ] || find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*' -print0; }
+} >"$listing" || ! (export LC_ALL=C; sort -zu -o "$listing" "$listing"); then
+    echo "ERROR: the package folders could not be listed — cannot enumerate packages to verify." >&2
+    exit 1
+fi
 pkgs=()
-while IFS= read -r _line; do pkgs+=("$_line"); done < <(find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*')
+while IFS= read -r -d '' _line; do
+    if [ ! -e "$_line" ] && [ ! -L "$_line" ] && [ ! -d "$(dirname "$_line")/node_modules" ]; then
+        echo "→ npm audit signatures: skipping $(dirname "$_line") — package.json is not on disk and nothing is installed there"
+        continue
+    fi
+    pkgs+=("$_line")
+done <"$listing"
 
 if [ ${#pkgs[@]} -eq 0 ]; then
-    echo "→ npm audit signatures: no package.json found under scripts/ — nothing to verify"
+    echo "→ npm audit signatures: no package.json found — nothing to verify"
     exit 0
 fi
+
+echo "→ npm audit signatures: package folders read:"
+for pkg in "${pkgs[@]}"; do echo "     $(dirname "$pkg")"; done
 
 NPM_MIN_MAJOR=11
 npm_checked=0
@@ -53,6 +77,13 @@ for pkg in "${pkgs[@]}"; do
     fi
     if grep -q '"bun install' "$dir/package.json" 2>/dev/null; then
         echo "→ npm audit signatures: skipping $dir — package.json scripts use 'bun install' (bun package, not npm)"
+        continue
+    fi
+
+    if [ ! -e "$pkg" ] && [ ! -L "$pkg" ]; then
+        echo "ERROR: $pkg is missing, but $dir/node_modules is there — its packages cannot be verified." >&2
+        echo "       Restore the file (git checkout -- $pkg) or remove $dir/node_modules." >&2
+        fail=1
         continue
     fi
 

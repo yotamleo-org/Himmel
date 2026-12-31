@@ -54,6 +54,9 @@ assert_eq "C4 another cadence kind goes to Telegram even with a chief live" "0 0
 rc="$(chief_case cadence:vault-stall-repair "$CHIEF_LINE" "vault-stall REPAIRED: x")"
 assert_eq "C5 a stall repair goes to the live chief" \
     "0 1 X-chief|vault-stall REPAIRED: x 0" "$rc $(count "$TMP/inbox.log") $(cat "$TMP/inbox.log") $(count "$TMP/sent.log")"
+rc="$(chief_case cadence:for-you "$CHIEF_LINE" "msg five")"
+assert_eq "C11 a stall that is kept as an alert row goes to the live chief too" \
+    "0 1 X-chief|msg five 0" "$rc $(count "$TMP/inbox.log") $(cat "$TMP/inbox.log") $(count "$TMP/sent.log")"
 rc=0
 bash "$SINK" 2>/dev/null || rc=$?
 assert_eq "C6 empty message: rejected (2)" "2" "$rc"
@@ -67,6 +70,29 @@ if [ "$(uname -s)" = Linux ]; then
     assert_eq "C7 the guard skips the chief (sweep never ran, no inbox) and Telegram's refusal exits 77" \
         "77 0 0" "$rc $(count "$TMP/swept.log") $(count "$TMP/inbox.log")"
 fi
+
+mkdir -p "$TMP/bin" "$TMP/bridge/consoles"
+printf '{}\n' > "$TMP/bridge/consoles/live-chief.json"
+cat > "$TMP/bin/bun" <<'EOF'
+#!/usr/bin/env bash
+[ "$3" = alert ] || exit 2
+cat > "$BRIDGE_ROOT/t3.log"
+exit "${T3_RC:-0}"
+EOF
+chmod +x "$TMP/bin/bun"
+export PATH="$TMP/bin:$PATH" BRIDGE_ROOT="$TMP/bridge" T3_SEND_BIN="$TMP/bin/bun"
+rc="$(chief_case cadence:vault-stall "$CHIEF_LINE" 'stall for T3')"
+assert_eq "C8 the live T3 chief takes the stall first" \
+    '0 0 0 stall for T3' "$rc $(count "$TMP/inbox.log") $(count "$TMP/sent.log") $(cat "$BRIDGE_ROOT/t3.log")"
+rc="$(T3_RC=1 chief_case cadence:vault-stall-repair "$CHIEF_LINE" 'repair for T3')"
+assert_eq "C9 an unconfirmed T3 send goes to the operator" \
+    '0 0 1 repair for T3' "$rc $(count "$TMP/inbox.log") $(count "$TMP/sent.log") $(cat "$BRIDGE_ROOT/t3.log")"
+home_bridge="$TMP/home/.claude/handover/bridge"
+mkdir -p "$home_bridge/consoles"
+printf '{}\n' > "$home_bridge/consoles/live-chief.json"
+rc="$(unset BRIDGE_ROOT T3_SEND_BIN HIMMEL_TEST_FIXTURE; export HOME="$TMP/home"; chief_case cadence:vault-stall "$CHIEF_LINE" 'from a suite')"
+assert_eq "C10 a suite with a stub inbox and no bridge root never reaches the home T3 chief" \
+    '0 1 0' "$rc $(count "$TMP/inbox.log") $(count "$home_bridge/t3.log")"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-chief ($0)"; else echo "FAIL: vault-stall-chief — $FAILED failed ($0)" >&2; exit 1; fi

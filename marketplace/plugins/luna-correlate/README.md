@@ -57,6 +57,7 @@ The `signals.dashboard` tool runs a **lag-swept, multi-series, FDR-controlled** 
 
 1. **Lag sweep** — each series×factor pair is tested at lags −`lagWindow`..+`lagWindow`
    days (default ±3); the lag with the highest |r| (absolute Pearson correlation) among lags meeting min-n is selected as the best lag (its p-value is then computed and FDR-corrected).
+   The p-value comes from the exact t-distribution, because a normal approximation is biased for small samples.
 2. **Era split** — `sleep_hours` and `rhr_bpm` are split at the Fitbit→Galaxy
    boundary (`2025-01-01`) before correlation, so the era step-change in sensor
    baselines does not contaminate results. The default `hrv_ms` series is not split.

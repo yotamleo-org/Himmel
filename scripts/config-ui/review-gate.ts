@@ -1,7 +1,4 @@
-// the config UI's read and write of the review gate. The effective reviewer set comes from the ONE resolver
-// (scripts/lib/critics-config.sh), so this page cannot disagree with the gate. The only file ever written is a
-// critics.local.json overlay: a candidate overlay is resolved first, and nothing lands unless the resolver and the
-// "one hard reviewer" rule accept it. The base scripts/cr/critics.json is a trust path and is never opened for write.
+// the config UI's read and write of the review gate.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";

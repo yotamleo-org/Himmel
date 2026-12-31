@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/orphan-check.sh.
-#
-# Usage: bash scripts/cr/test-orphan-check.sh
-#
-# Exit codes:
-#   0 -- all cases passed
-#   1 -- at least one case failed
+# test-orphan-check.sh: suite for orphan-check.sh.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

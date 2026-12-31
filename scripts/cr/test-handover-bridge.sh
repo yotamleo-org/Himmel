@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/handover-bridge.sh.
-#
-# Hermetic: every test sets CR_LEDGER to a private temp file, so
-# ledger-append.sh/handover-bridge.sh's git-common-dir default is never
-# reached and the real ledger/HOME are never touched. --head/--branch never
-# need a real git repo either (handover-bridge.sh does plain string equality
-# on the ledger's own "head" field, it never re-derives or resolves via git).
-#
-# Usage: bash scripts/cr/test-handover-bridge.sh
-#
-# Exit codes:
-#   0 -- all cases passed
-#   1 -- at least one case failed
+# test-handover-bridge.sh: suite for handover-bridge.sh; private temp ledger.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
