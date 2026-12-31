@@ -14,6 +14,7 @@ scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3
 scripts/ci/test-nightly-catch.sh	run	1
+scripts/ci/test-pick-parts.sh	run	6
 scripts/ci/test-pick-tests.sh	run	1
 scripts/ci/test-plan-shards.sh	run	5
 scripts/ci/test-pr-plan.sh	long	6	over 5 seconds
@@ -21,6 +22,7 @@ scripts/ci/test-run-shell-tests-cap-alert.sh	long	120	over 5 seconds
 scripts/ci/test-run-shell-tests-ledger-fresh.sh	long	150	over 5 seconds
 scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
+scripts/ci/test-scan-scope.sh	run	2
 scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
 scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
 scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
