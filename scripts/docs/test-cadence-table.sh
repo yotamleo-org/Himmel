@@ -294,5 +294,19 @@ else
     bad "17 mixed eol" "rc=$rc"
 fi
 
+f_u2028=$(fixture u2028)
+python3 -I - "$f_u2028/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+open(p, "w", encoding="utf-8").write("# Cadences\n\nProse\u2028<!-- BEGIN GENERATED cadence-table -->\n<!-- END GENERATED cadence-table -->\n")
+PY
+err=$(bash "$GEN" --check --root "$f_u2028" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"standalone"* ]]; then
+    ok "18 marker after U+2028 inside prose is rejected"
+else
+    bad "18 U+2028 inline marker" "rc=$rc: $err"
+fi
+
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]
