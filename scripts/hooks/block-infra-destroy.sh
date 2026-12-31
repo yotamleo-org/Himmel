@@ -18,8 +18,8 @@
 # Accepted limits (prefer an over-deny to a miss; this is a floor, not a wall):
 #   * a SQL client rule scans the whole command text once the command word is a
 #     SQL client, so `psql -c 'select 1'; echo "drop table"` over-denies;
-#   * a destroy verb carried as DATA to another executor (`ssh host terraform
-#     destroy`, `kubectl exec pod -- psql ...`, `xargs`) is not read; and a SQL
+#   * a destroy verb carried as DATA to an executor guard-unwrap.sh does not
+#     list (`kubectl exec pod -- psql ...`) is not read; and a SQL
 #     file run by `psql -f x.sql` is not read (only inline or heredoc SQL);
 #   * `terraform plan -destroy` and read forms pass; `apply -destroy` denies;
 #   * a command word held in a variable (`$T destroy`) is unreadable, so it is

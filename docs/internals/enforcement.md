@@ -2700,10 +2700,10 @@ function body), and to a `find`/`fd` exec flag (`-exec`, `-execdir`, `-ok`,
 Routine git/gh/mv/cp, non-recursive `rm`, `curl` without a remote-exec pipe,
 and normal `git status`/`commit`/`push` are all allowed.
 
-Deliberately NOT a general shell parser: quoted-payload wrappers (`bash -c
-"rm -rf /"`, `su -c`, `env -S`) and the wrappers that `guard_cmdpos_grammar`
-does not model (`setsid`, `stdbuf`, `flock`, …) are an
-accepted residual gap — this
+Deliberately NOT a general shell parser: quoted payloads, wrappers and commands
+started by another program are read by the shared step
+([below](#command-guards-judge-what-another-program-starts)), and what that step
+does not list is an accepted residual gap — this
 hook plus the auto-mode classifier are the outer defense layers, not an
 arms race against every wrapper permutation. Fails CLOSED on missing `jq`
 or malformed/truncated JSON (a security floor, not a convenience hook — the
@@ -6643,6 +6643,18 @@ for reading secrets, for infrastructure, for graph-tool egress and for `git stas
 (`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
+
+### Command guards judge what another program starts
+
+`guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
+table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh`, `rsync`, `tar`, `git` and `docker`/`podman`. The
+command found there goes through the same guard as if it had been typed alone. This also holds for a command that
+runs on another host or in a container. A new program is a new row in the table, in both copies, never a rule in one guard.
+
+Known limits: only what stands in the command line as a plain command is read. Program text in a language of its
+own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
+are not in the table are not read.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
