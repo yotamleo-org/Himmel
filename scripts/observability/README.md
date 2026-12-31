@@ -156,8 +156,10 @@ Hook-chain budget pressure is read from
 `.claude/logs/hook-chain-skips.jsonl`. By default the exporter folds the
 primary checkout's own log together with every worktree's log
 (`.claude/worktrees/*/.claude/logs/hook-chain-skips.jsonl`, summing per-action
-counts across all of them) — a worktree session writes to its OWN
-`.claude/logs`, invisible to the primary checkout's log otherwise. `RUN_HOOK_CHAIN_SKIP_LOG` overrides this to mean exactly one
+counts across all of them). A session in a linked worktree of Himmel writes to
+the primary checkout's log, so its rows stay when the worktree is removed; the
+worktree logs hold older rows and other writers. Rows a test run wrote
+(`origin: test`) are not counted. `RUN_HOOK_CHAIN_SKIP_LOG` overrides this to mean exactly one
 file — the same override `scripts/hooks/run-hook-with-bash.js`'s own writer
 honors, so it is the shared escape hatch for pointing both the writer and the
 reader at one log when they run from different roots. Each row records one

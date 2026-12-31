@@ -3578,12 +3578,14 @@ test('a made-up session id is a test run even without the test variables', () =>
   withChain((dir) => {
     const project = makeTmpDir('hook-bash-origin-project-');
     try {
-      for (const session_id of ['h9-grok-1', 'ev-1', PROGRAM_SESSION, `agent-${PROGRAM_SESSION}`]) {
+      const calls = [{ session_id: 'h9-grok-1' }, { session_id: 'ev-1' }, { tool_use_id: 'c1' },
+        {}, { session_id: `agent-${PROGRAM_SESSION}` }, { session_id: '20261231_010203_ab12cd' }];
+      for (const call of calls) {
         spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
-          { encoding: 'utf8', input: CALL_PAYLOAD({ session_id }), env: withoutLogOverrides(project) });
+          { encoding: 'utf8', input: CALL_PAYLOAD(call), env: withoutLogOverrides(project) });
       }
       const rows = jsonlRows(join(project, '.claude', 'logs', 'hook-runs.jsonl'));
-      assert.deepEqual(rows.map((r) => r.origin), ['test', 'test', 'production', 'production']);
+      assert.deepEqual(rows.map((r) => r.origin), ['test', 'test', 'test', 'production', 'production', 'production']);
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
@@ -3599,8 +3601,14 @@ test('a run in a linked worktree logs into the primary checkout, so removing the
       mkdirSync(join(primary, '.git', 'worktrees', 'linked'), { recursive: true });
       mkdirSync(linked);
       writeFileSync(join(linked, '.git'), `gitdir: ${join(primary, '.git', 'worktrees', 'linked')}\n`);
-      spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
+      const run = () => spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
         { encoding: 'utf8', input: CALL_PAYLOAD(), env: withoutLogOverrides(linked) });
+      run();
+      assert.equal(jsonlRows(join(linked, '.claude', 'logs', 'hook-runs.jsonl')).length, 1,
+        'another repository keeps its rows in the worktree, where its readers look');
+      mkdirSync(join(primary, 'scripts', 'hooks'), { recursive: true });
+      writeFileSync(join(primary, 'scripts', 'hooks', 'run-hook-with-bash.js'), '');
+      run();
       rmSync(linked, { recursive: true, force: true });
       assert.equal(jsonlRows(join(primary, '.claude', 'logs', 'hook-runs.jsonl')).length, 1);
     } finally {
@@ -3617,6 +3625,7 @@ test('a skip with neither a session nor a call id leaves the project skip log al
       const run = (input) => spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'hang.sh')],
         { encoding: 'utf8', input, env: { ...withoutLogOverrides(project), RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' } });
       run(PAYLOAD);
+      run(CALL_PAYLOAD({ session_id: 'ev-1' }));
       assert.equal(existsSync(skipLog), false, 'a fixture payload writes no skip row');
       run(CALL_PAYLOAD());
       assert.equal(jsonlRows(skipLog).length, 1, 'a real call still writes its skip row');

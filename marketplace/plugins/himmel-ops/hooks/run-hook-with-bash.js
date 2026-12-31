@@ -506,7 +506,7 @@ function chainLogDir() {
   try {
     const link = /^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(path.join(projectDir, '.git'), 'utf8'));
     const primary = link && /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(projectDir, link[1]));
-    if (primary && fs.statSync(primary[1]).isDirectory()) home = primary[1];
+    if (primary && fs.existsSync(path.join(primary[1], 'scripts', 'hooks', 'run-hook-with-bash.js'))) home = primary[1];
   } catch (_e) {
     home = projectDir;
   }
@@ -519,7 +519,7 @@ function skipLogPath() {
 }
 
 function logChainSkip(row) {
-  if (!process.env.RUN_HOOK_CHAIN_SKIP_LOG && !row.sessionId && !row.callId) return;
+  if (!process.env.RUN_HOOK_CHAIN_SKIP_LOG && (row.origin !== 'production' || (!row.sessionId && !row.callId))) return;
   try {
     const file = skipLogPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -580,12 +580,14 @@ function newInvocationId() {
   return crypto.randomBytes(6).toString('hex');
 }
 
-const PROGRAM_SESSION_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const PROGRAM_SESSION_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|^\d{8}_\d{6}_[0-9a-f]+$/i;
 
 function chainOrigin(hookInput) {
   if (process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG) return 'test';
   const session = hookInput && hookInput.session_id;
-  return typeof session === 'string' && session && !PROGRAM_SESSION_SHAPE.test(session) ? 'test' : 'production';
+  if (typeof session === 'string' && session && !PROGRAM_SESSION_SHAPE.test(session)) return 'test';
+  const { callId } = callIdentity(hookInput);
+  return callId !== null && callId.length < 4 ? 'test' : 'production';
 }
 
 function bashParseFailure(script, stderr) {
