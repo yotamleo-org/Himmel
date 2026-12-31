@@ -286,6 +286,17 @@ change refused each of these); or a push whose words a
 quote, heredoc or open bracket carries across lines. Each misses the floor and reaches the
 operator's phone ask instead.
 
+A known writer only writes its text argument down, so the four other rules do not read that text. The writers are
+`append-results.sh` (its bullet, unless it is a `READY-TO-SIGN` one), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
+Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, and `--desc` and `--description` of `create` and `edit`).
+A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
+one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the
+root-owned config names in `helper_update.checkout`. A shell line with an operator, a `$`, a backtick or a backslash
+outside single quotes, or with any other assignment in front, is judged whole. The program, every other argument, the
+text of every other file the request names and the stdin are judged as before; the script's own text is judged line by
+line. `main-history`, `oversize` and `never_remote_extra` still read everything. The request then goes to the operator,
+never past them.
+
 Config `never_remote_extra` only adds fnmatch patterns. A match answers
 `result=never-remote rule=<name>` (exit 5), is ledgered, and gives the operator no
 notice. It runs at request time and again at exec time.

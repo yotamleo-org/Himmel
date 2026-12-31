@@ -241,7 +241,7 @@ mkroute "$WORK/r-off" false no; mkroute "$WORK/r-on" true yes; mkroute "$WORK/r-
 out=$(OWE_AFKSUDO_ROOT="$WORK/r-off" bash "$OWE" add --bucket "$OT" --chief Z --kind step --text "$OPTXT" --metadata "$OPMETA" 2>&1); rc=$?
 check "10970 R1 a dead op route refuses with exit 2" "$rc" 2
 contains "10970 R1 prints the route's failure line" "$out" "helper_update is not enabled in the config"
-contains "10970 R1 prints the one unblocking command" "$out" "sudoedit /etc/himmel/afk-sudo.json"
+contains "10970 R1 prints the one unblocking command" "$out" "sudoedit $WORK/r-off/etc/himmel/afk-sudo.json"
 check "10970 R1 appends nothing" "$(wc -l < "$OT/owed.jsonl" 2>/dev/null | tr -d ' ')" 0
 out=$(OWE_AFKSUDO_ROOT="$WORK/r-hu-on-no-op" bash "$OWE" add --bucket "$OT" --chief Z --kind step --text "$OPTXT" --metadata "$OPMETA" 2>&1); rc=$?
 check "10970 R1b op not installed with helper_update on refuses" "$rc" 2

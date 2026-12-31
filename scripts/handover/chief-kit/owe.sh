@@ -227,13 +227,13 @@ check_op_route() {
     [ "${#route_ops[@]}" -gt 0 ] || return 0
     cfg="${OWE_AFKSUDO_ROOT:-}/etc/himmel/afk-sudo.json"
     ops="${OWE_AFKSUDO_ROOT:-}/usr/local/libexec/himmel/ops"
-    enable="run sudoedit /etc/himmel/afk-sudo.json, set helper_update.repo, helper_update.checkout and helper_update.enabled (docs/internals/afk-sudo.md), then send /op helper-update commit=<sha> to install the op"
+    enable="run sudoedit $cfg, set helper_update.repo, helper_update.checkout and helper_update.enabled (docs/internals/afk-sudo.md), then send /op helper-update commit=<sha> to install the op"
     if ! cfgv=$(jq -c '[(.ops.enabled == true), (.helper_update.enabled == true)]' "$cfg") || [ -z "$cfgv" ]; then
         echo "owe: afk-sudo route unknown: cannot read $cfg; the owed row for op '${route_ops[0]}' was not filed" >&2
         exit 2
     fi
     if [ "$cfgv" = '[false,false]' ] || [ "$cfgv" = '[false,true]' ]; then
-        echo "owe: ops is not enabled in the config; the owed row for op '${route_ops[0]}' was not filed; to unblock: set ops.enabled to true with sudoedit /etc/himmel/afk-sudo.json" >&2
+        echo "owe: ops is not enabled in the config; the owed row for op '${route_ops[0]}' was not filed; to unblock: set ops.enabled to true with sudoedit $cfg" >&2
         exit 2
     fi
     for op in "${route_ops[@]}"; do

@@ -12,6 +12,7 @@ any reason but a missing name or a name under a non-directory), is refused as `o
 there is no shell syntax or word order to model and no shape list to keep closing; main-history tests the same forms
 one command at a time (`units`), so words spread over a lint's arguments or a brief's lines are not a push.
 For a brief-lint run alone, guards-off reads a text line by line for commands that change a guard file, not for a mention.
+For one plain call of a known writer (`WRITERS`), the text it writes down is data for every rule but main-history.
 Co-occurrence over-blocks (an unrelated `main` next to `git push -f`); that cost
 is accepted.
 """
@@ -19,6 +20,7 @@ import fnmatch
 import hashlib
 import os
 import re
+import shlex
 import stat
 
 TRIM = "\"'`;&|(){}<>,"
@@ -92,6 +94,13 @@ PROTECTED = ("main", "master", "*/main", "*/master", "*:main", "*:master", "refs
 HIMMEL_DIRS = ("/etc/himmel", "/usr/local/libexec/himmel", "/var/lib/himmel", "/var/log/himmel")
 GUARD_FILES = ("*/.claude/settings*.json", "*/scripts/hooks", "*/scripts/hooks/*")
 GUARD_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions")
+APPEND_RESULTS = "scripts/handover/chief-kit/append-results.sh"
+OWE = "scripts/handover/chief-kit/owe.sh"
+JIRA = "scripts/jira/dist/index.js"
+WRITERS = ((APPEND_RESULTS, "bash"), (OWE, "bash"), (JIRA, "node"))
+OWE_TEXT = ("--text", "--reason", "--ruling")
+JIRA_TEXT = ("--desc", "--description")
+PLAIN_LINE = re.compile(r"""(?:[A-Za-z0-9_./:@%+,= \t-]|'[^'\0]*'|"[^"$`\\\0]*")*""")
 LINT_FLAGS = ("--core-only", "--judge", "--skip-bucket")
 LINT_SCRIPT = "scripts/handover/chief-kit/brief-lint.sh"
 LAUNCHERS = (("bash",), ("/bin/bash",), ("/usr/bin/bash",), ("/usr/bin/env", "bash"))
@@ -329,6 +338,46 @@ def _lints(argv, cwd, trust, cmd):
     return body.decode("utf-8", "replace") if hashlib.sha256(body).hexdigest() == pin else None
 
 
+def _written(writer, args):
+    """The indexes of the arguments the writer only writes down. An argument that starts with `-` is none, and neither is
+    a READY-TO-SIGN bullet, whose file names append-results.sh hands on to be read."""
+    if writer == APPEND_RESULTS:
+        found = [1] if len(args) == 2 and "READY-TO-SIGN" not in args[1] else []
+    elif writer == JIRA and args[:1] == ["comment"]:
+        found = [2] if len(args) > 2 and not args[1].startswith("-") else []
+    else:
+        flags = OWE_TEXT if writer == OWE else JIRA_TEXT if args[:1] in (["create"], ["edit"]) else ()
+        found = [i for i in range(1, len(args)) if args[i - 1] in flags]
+    return {i for i in found if not args[i].startswith("-")}
+
+
+def _writer_sets(argv, texts, cwd, home, checkout, cmd):
+    """The word sets of a request that is one plain call of a known writer inside `checkout`, else None: the call without
+    the text it writes down, with every other file copy and the stdin, and then each line of the writer itself."""
+    line = argv[2] if cmd is None and len(argv) == 3 and argv[:2] == ["bash", "-c"] else cmd
+    if line is not None:
+        if not PLAIN_LINE.fullmatch(line):
+            return None
+        argv = shlex.split(line)
+    if argv and re.fullmatch(r"JIRA_PROJECT_KEY=[A-Z][A-Z0-9]*", argv[0]):
+        argv = argv[1:]
+    if not checkout or len(argv) < 2:
+        return None
+    root, script = os.path.realpath(checkout), os.path.realpath(os.path.join(cwd, argv[1]))
+    writer = next((w for w, program in WRITERS if argv[0] == program and script == os.path.join(root, w)), None)
+    if writer is None:
+        return None
+    try:
+        with open(script, "rb") as f:
+            body = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    written = _written(writer, argv[2:])
+    call = argv[:2] + [a for i, a in enumerate(argv[2:]) if i not in written]
+    return ([word_set(call, [t for t in texts if t not in (cmd, body)], cwd, home)]
+            + [word_set([], [part], cwd, home) for part in body.replace("\\\n", "").split("\n")])
+
+
 def _guard_word(words, cwd, home):
     for w in words:
         forms = _forms(w, False, cwd, home)
@@ -413,11 +462,13 @@ RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-histor
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 
-def check(argv, texts, cwd, home, extra=(), trust=None, cmd=None):
+def check(argv, texts, cwd, home, extra=(), trust=None, cmd=None, checkout=None):
     """The name of the first rule the request trips, else None. `extra` only adds patterns; `trust` pins the
-    brief-lint.sh that is excepted, and `cmd` is the command string when the request is one."""
+    brief-lint.sh that is excepted, `cmd` is the command string when the request is one, and `checkout` is the one
+    whose `WRITERS` are known."""
     ws = word_set(argv, texts, cwd, home)
-    if ws is None:
+    sets = _writer_sets(argv, texts, cwd, home, checkout, cmd) or [ws]
+    if ws is None or None in sets:
         return "oversize"
     for name, rule in RULES:
         script = _lints(argv, cwd, trust, cmd) if rule is _guards_off else None
@@ -425,7 +476,7 @@ def check(argv, texts, cwd, home, extra=(), trust=None, cmd=None):
             own = word_set(argv, [], cwd, home)
             if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts if t != script):
                 return name
-        elif rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
+        elif any(rule(s, home) for s in ([units(argv, texts, cwd, home)] if rule is _main_history else sets)):
             return name
     if any(isinstance(p, str) and p and _any(ws, (p,)) for p in extra):
         return "extra"
