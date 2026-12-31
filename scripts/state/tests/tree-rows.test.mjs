@@ -517,5 +517,7 @@ test('T29 a merge and delete while the other computer is being read closes no ro
   const g = `git -C '${s.repo}' -c user.name=t -c user.email=t@t`;
   fs.writeFileSync(path.join(s.root, 'during'), `${g} commit -q --allow-empty -m 'feat: a (#5)' && ${s.publish} && ${g} reset -q --keep HEAD~1 && ${g} branch -q -D squashed\n`);
   s.pass('--ssh', 'other');
+  assert.equal(s.git('-C', s.hub, 'log', '-1', '--format=%s', 'main'), 'feat: a (#5)');
+  assert.equal(s.git('branch', '--list', 'squashed'), '');
   assert.equal(s.branch('squashed', '--host', 'other').state, 'underway');
 });
