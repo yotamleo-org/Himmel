@@ -669,7 +669,7 @@ run_local_uninstall >/dev/null; rc_noid=$?
 check "local_unresolved_identity_refused: no shared file and an unresolved checkout leaves the local file as found" \
   "$([ "$rc_noid" -ne 0 ] && echo nonzero) $(cmp -s "$CASE_LOCAL" "$CASE_DIR/noid.before" && echo intact)" "nonzero intact"
 
-echo "==== HIMMEL-13999: a git hook, payload or launcher the user edited is kept ===="
+echo "==== a git hook, payload or launcher the user edited is kept ===="
 _seed13999() {
   new_case "$1"
   H13999="$CASE_DIR/cwd/.git/hooks"
