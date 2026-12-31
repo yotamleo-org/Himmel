@@ -7,6 +7,7 @@ import (
 
 const (
 	kit        = "scripts/handover/chief-kit/"
+	inbox      = "scripts/handover/rulings-inbox.sh"
 	jira       = "scripts/jira/dist/index.js"
 	kitFlags   = " --line --words --title --desc --description --comment "
 	jiraFlags  = " --line --words --title --desc --description --why --comment --summary "
@@ -40,7 +41,7 @@ func (g *guard) vouchedFor(p string) bool {
 	}
 	rel := strings.TrimPrefix(p, root+"/")
 	switch {
-	case star(kit+"*.sh", rel):
+	case star(kit+"*.sh", rel), rel == inbox:
 		if _, ok := g.output("git", "--literal-pathspecs", "-C", root, "ls-files", "--error-unmatch", "--", rel); !ok {
 			return false
 		}
@@ -174,7 +175,7 @@ func (g *guard) readHostText() (h hostText) {
 			}
 		}
 		flags(jiraFlags)
-	case isScript(script, kit+"*.sh"):
+	case isScript(script, kit+"*.sh"), isScript(script, inbox):
 		flags(kitFlags)
 	case script == "gh":
 		if first != 1 || text(0) != "gh" || n <= 2 {
