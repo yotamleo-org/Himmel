@@ -407,10 +407,9 @@ marker or a reply), never for the send's success.
 run as one uid, so anything the uid can do a compromised session's Bash can do.
 A stored record is therefore data only (§3b).
 
-- **T1, forged sender:** the sender is stamped from the bound pid (the launcher
-  binds the session name to its pid at launch), so the API cannot
-  forge it. A same-uid process can still rewrite
-  `peers/*.json` or append to a log directly (T6).
+- **T1, forged sender:** the sender of an old record was stamped from the pid
+  the launcher had bound to the session name; no launcher binds one now. A
+  same-uid process can still rewrite `peers/*.json` or append to a log directly (T6).
 - **T4, a tool result or peer impersonating a ruling:** no record is a ruling, so
   text that claims to be one is declined. What remains is the model's discipline,
   the same discipline the file inbox relies on today.
