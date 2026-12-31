@@ -1274,8 +1274,11 @@ function adoptUnpinnedLib(context) {
     if (!tip) return deny(`the anchor ref ${current.anchor_ref} could not be resolved`);
     const inRecorded = (args) => gitInRecordedRepo(current.git_dir, args);
     if (!onAnchorLine(inRecorded, tip, relPath, actual)) return deny('it is on no commit of the anchor line');
+    const asked = anchorTipNow(current.git_dir, current.anchor_ref)
+      ? '' : gitStdout(inRecorded(['rev-parse', '--verify', '--quiet', current.anchor_ref]));
     const basis = repinBasis(current, relPath);
     const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
+      if ((anchorTipNow(current.git_dir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
       try {
         persistIntegrityRecord(recordPath, { ...held, pins: { ...recordPins(held), [relPath]: actual } });
       } catch (_e) {
