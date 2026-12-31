@@ -10,7 +10,7 @@
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
-(^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
+(^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh scripts/ci/test-impacted-selection.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
 ^marketplace/plugins/(himmel-ops/hooks|obsidian-triage/tools)$	no-test-command
