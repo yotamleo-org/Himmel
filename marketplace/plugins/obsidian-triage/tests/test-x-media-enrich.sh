@@ -42,7 +42,10 @@ setlocal enabledelayedexpansion
 echo %*| findstr /C:"transcribe.py" >nul
 if not errorlevel 1 (
   if defined X_TEST_NO_AUDIO ( exit /b 0 )
-  if defined X_TEST_WHISPER_FAIL ( exit /b 1 )
+  if defined X_TEST_WHISPER_FAIL (
+    if defined X_TEST_HOLD_SNAP if defined X_TEST_HOLD_PATH copy /y "%X_TEST_HOLD_PATH%" "%X_TEST_HOLD_SNAP%" >nul 2>&1
+    exit /b 1
+  )
   echo THIS IS THE FIXED TRANSCRIPT
   exit /b 0
 )
@@ -91,6 +94,7 @@ cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 echo %*| findstr /C:"0:a:0" >nul
 if not errorlevel 1 (
+  if defined X_TEST_AUDIO_PROBE_LOG echo %*>>"%X_TEST_AUDIO_PROBE_LOG%"
   REM exit /b 1 inside a parenthesized block returns 0 to the parent on some
   REM cmd.exe builds; `exit 1` (full cmd exit) propagates the non-zero code the
   REM tool's _has_audio_stream needs to take the soundless screenshot path.
@@ -415,16 +419,16 @@ assert "hold: without the file the held clip is written" ok "$a"
 assert "hold: without the file no audio-stream probe runs" ok "$a"
 : > "$hold"
 VH3="$tmp/vault-hold3"; make_x_vault "$VH3" 6603 "$VIDEO_MEDIA"
-printf '\n### Transcript notes\nplaceholder\n' >> "$VH3/Clippings/clip.md"
+printf '\n## Notes\n### Transcript\n### Transcript notes\nplaceholder\n' >> "$VH3/Clippings/clip.md"
 full3="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$VH3/Clippings/clip.md" | tr -d '\r')"
 rm -f "$tmp/hold4.snap"
 X_TEST_WHISPER_FAIL=1 X_TEST_HOLD_PATH="$hold" X_TEST_HOLD_SNAP="$tmp/hold4.snap" run_tool "$VH3" >"$tmp/hold4.out" 2>&1
 [ "$(tr -d '\r' < "$tmp/hold4.snap" 2>/dev/null)" = "$full3" ] && a=ok || a="$(cat "$tmp/hold4.snap" 2>/dev/null)"
 assert "hold: failed clip claimed the hold before transcription failed" ok "$a"
-grep -q '^### Transcript$' "$VH3/Clippings/clip.md" && a=no || a=ok
-assert "hold: a failed transcription writes no transcript" ok "$a"
+grep -q '^## Crawled content$' "$VH3/Clippings/clip.md" && a=crawled || a=ok
+assert "hold: a failed transcription writes no crawled transcript section" ok "$a"
 [ -f "$hold" ] && [ ! -s "$hold" ] && a=ok || a=no
-assert "hold: a clip left without a transcript gives the claim back even with a similar heading" ok "$a"
+assert "hold: a clip left without a crawled transcript gives the claim back" ok "$a"
 VH4="$tmp/vault-hold4"; mkdir -p "$VH4/Clippings"
 printf -- '---\ntitle: "fail"\nsource: "https://x.com/u/status/6604"\ntype: tweet\ndate_clipped: 2026-06-28\n---\n# fail\n%s\n' "$VIDEO_MEDIA" > "$VH4/Clippings/a-fail.md"
 printf -- '---\ntitle: "held"\nsource: "https://x.com/u/status/6605"\ntype: tweet\ndate_clipped: 2026-06-27\n---\n# held\n%s\n' "$VIDEO_MEDIA" > "$VH4/Clippings/b-held.md"

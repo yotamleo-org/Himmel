@@ -1876,14 +1876,24 @@ def _sound_held(clip: str) -> bool:
     return names[:1] != [clip]
 
 
+def _has_crawled_transcript(text: str) -> bool:
+    norm = text.replace("\r\n", "\n")
+    m = re.search(r"(?m)^## Crawled content\b", norm)
+    if not m:
+        return False
+    rest = norm[m.end():]
+    nxt = re.search(r"(?m)^## (?!Crawled content)", rest)
+    section = rest[:nxt.start()] if nxt else rest
+    return re.search(r"(?m)^### Transcript[ \t]*$", section) is not None
+
+
 def _release_sound_hold(clip: Path):
     """Empties the hold again when the clip it names got no transcript, so there
     is nothing to check by eye and the next video with sound may claim it."""
     hold = _sound_hold_file()
     try:
         if (hold.read_text(encoding="utf-8").split("\n")[0] != str(clip)
-                or re.search(r"(?m)^### Transcript[ \t]*$",
-                             clip.read_text(encoding="utf-8").replace("\r\n", "\n"))):
+                or _has_crawled_transcript(clip.read_text(encoding="utf-8"))):
             return
         os.close(os.open(hold, os.O_WRONLY | os.O_TRUNC))
     except FileNotFoundError:
