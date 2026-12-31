@@ -45,7 +45,7 @@ if [ -n "${STUB_PEERS:-}" ]; then
     done
     echo "peers=$seen"
 fi
-if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then echo $$ > "$TMP/hold.pid"; sleep 30; fi
+if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then (echo held >&9; read -r -t 30 <> "$TMP/hold"; : > "$TMP/survived"); : > "$TMP/survived"; fi
 [ "${STUB_NORECEIPT:-}" = "$side" ] || echo "{\"side\":\"$side\"}" > "$out/side.json"
 if [ "${STUB_FAIL:-}" = "$side" ]; then
     echo "EVIDENCE-REFUSED claim-mismatch side=$side exit=1" >&2
@@ -101,14 +101,17 @@ STUB_NORECEIPT=before run_sides 3
 assert_eq "missing receipt: exit 2" 2 "$RC"
 assert_has "missing receipt: named" "$ERR" "receipt-missing side=before"
 
-rm -f "$TMP/hold.pid"
-(STUB_HOLD=1 exec bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out3" --ticket TEST-1 --driver-ref "$A" --jobs 3 "${SPECS[@]}" >/dev/null 2>&1) &
+mkfifo "$TMP/alive" "$TMP/hold" || exit 1
+(STUB_HOLD=1 exec bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out3" --ticket TEST-1 --driver-ref "$A" --jobs 3 "${SPECS[@]}" >/dev/null 2>&1) 9>"$TMP/alive" &
 helper=$!
-for _ in $(seq 1 100); do [ -s "$TMP/hold.pid" ] && break; sleep 0.1; done
+exec 8<"$TMP/alive"
+held=""
+read -r -t 60 held <&8
 kill -TERM "$helper" 2>/dev/null
 wait "$helper" 2>/dev/null
-held=$(cat "$TMP/hold.pid" 2>/dev/null)
-if [ -n "$held" ] && ! kill -0 "$held" 2>/dev/null; then ok "interrupt: no orphan side"; else bad "interrupt: side $held survived"; kill "$held" 2>/dev/null; fi
+cat <&8 > /dev/null
+exec 8<&-
+if [ "$held" = held ] && [ ! -e "$TMP/survived" ]; then ok "interrupt: no orphan side"; else bad "interrupt: a side survived or never started (started: '$held')"; fi
 
 rm -rf "$TMP/out4"
 bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out4" --ticket TEST-1 --driver-ref "$A" "before,fails,$A" "before,holds,$B" >/dev/null 2>"$TMP/dup.err"

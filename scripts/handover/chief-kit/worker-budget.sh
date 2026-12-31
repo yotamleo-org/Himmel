@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# worker-budget.sh - a worker's live cost budget. Prints one line
-#   worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD
-# cost-eq is the worker-burn.sh figure (the line worker-pr-open.sh puts in the PR body),
-# read from the worker's own transcript while it runs. SOFT: send the chief a
-# FINDING quoting the line. HARD: WRAP with a resume brief. The defaults are the
-# soft 2000k and hard 4700k (operator decision 470, "new price, 2000/4700"): the earlier
-# flat-price 3000k / 7000k scaled by the 0.678 per-model to flat price ratio of the whole
-# worker ledger. That ratio is an aggregate approximation: one worker's model mix can still
-# cross a limit it did not before (60M Haiku cache reads cost 6000k at both prices). On that
-# ledger (n=3294, 2026-11-03) today's rows hit 926 soft and 114 hard; these limits hit 957 and
-# 118. They are not percentiles of the new prices. WORKER_COST_SOFT_K / WORKER_COST_HARD_K override them,
-# in thousands of cost-eq.
-#
-# usage: worker-budget.sh [--title <worker name> | --from-line "<worker-burn.sh output>"]
-# --from-line judges a worker-burn line the caller already has (tick.sh --burn), with no transcript scan.
-# Session: CONTEXT_FILL_TRANSCRIPT, else --title (worker-burn.sh matches the newest
-# transcript whose customTitle is that name), else CLAUDE_CODE_SESSION_ID.
-# Exit: 0 OK, 4 SOFT, 3 HARD, 2 anything unmeasurable: bad arguments, no session,
-# an unreadable transcript, no assistant call, a --from-line it cannot parse, or
-# no scratch file. Never prints verdict=OK for input it could not measure.
-#
-# Run it in an ordinary Bash call, not inside a Monitor (same as context-fill.sh).
+# worker-budget.sh - a worker's live cost budget.
 # Platform guard: POSIX bash 3.2+, no mapfile.
+# Exit: 0 OK, 2 nothing could be measured, 3 HARD, 4 SOFT.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+worker-budget.sh - what a worker has cost so far, against its two limits.
+
+usage: worker-budget.sh [--title <worker name> | --from-line "<worker-burn.sh line>"]
+
+Prints one line: worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD
+It reads the transcript in CONTEXT_FILL_TRANSCRIPT, else the newest one named --title, else the
+current session. --from-line judges a line you already have and reads no transcript.
+SOFT: send the chief a FINDING with this line. HARD: wrap with a resume brief.
+Run it in an ordinary Bash call, not in a Monitor.
+
+env:  WORKER_COST_SOFT_K  default 2000 (thousand cost-eq)
+      WORKER_COST_HARD_K  default 4700
+exit: 0 OK; 4 SOFT; 3 HARD; 2 nothing could be measured (this help too, so it never reads as OK)
+HELP
+        exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SOFT_DEFAULT=2000

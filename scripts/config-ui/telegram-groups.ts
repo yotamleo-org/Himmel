@@ -10,7 +10,7 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
   "needs-you": "Needs you", errors: "Errors", "go-grants": "Go grants", "sign-in": "Sign-in requests", "spec-copy": "Spec copy",
 };
 const GROUP_WHY: Record<RouteGroup, string> = {
-  "needs-you": "Lines that wait for your answer.", errors: "Failures and alerts.", "go-grants": "Where you answer a bypass ask with go CODE.",
+  "needs-you": "Lines that wait for your answer.", errors: "Failures and alerts.", "go-grants": "Not in use: no message goes here.",
   "sign-in": "Sign-in links to open.", "spec-copy": "A copy of each spec page, for reading.",
 };
 const GROUP_ID = /^-[1-9][0-9]{0,15}$/;
