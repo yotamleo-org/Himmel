@@ -1004,7 +1004,29 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
   { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
-if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> WARN (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'dedupe-plugin-installs\.sh.*--plugin himmel-ops@himmel' && ! grepq "$out" -- '--scope project' && ! grepq "$out" 'cd '; then pass "C13 -> WARN (stale project pin skipped, safe dedupe remedy given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$REPO_ROOT", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" },
+  { "scope": "local", "projectPath": "$t/wt-stale", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" } ] } }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+c13_dedupe_n="$(printf '%s\n' "$c13_rem" | grep -o 'dedupe-plugin-installs\.sh' | wc -l | tr -d ' ')"
+if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--plugin himmel-ops@himmel' && [ "$c13_dedupe_n" -eq 1 ] && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" -- '--scope local' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale repo-root project/local pins use one dedupe remedy, never cd or --scope project/local)"; else fail "C13 stale repo-root pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" } ] } }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" 'claude plugin uninstall himmel-ops@himmel --scope user' && ! grepq "$c13_rem" 'cd ' && ! grepq "$c13_rem" 'dedupe-plugin-installs\.sh'; then pass "C13 -> WARN (stale user pin keeps user-scope uninstall remedy)"; else fail "C13 stale user pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
+EOF
 cat > "$sv/hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/served-gone-hook.sh\"; [ -f \"$h\" ] && exec bash \"$h\"'" } ] } ] } }
 EOF
