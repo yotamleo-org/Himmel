@@ -174,7 +174,7 @@ its file, so the thread names the file itself, once at the start and again when 
 moves (after a handover, for example):
 
 ```bash
-bash scripts/handover/chief-kit/thread-doc.sh set --thread <own thread id> --doc <absolute path>
+bash scripts/handover/thread-doc.sh set --thread <own thread id> --doc <absolute path>
 ```
 
 After a compaction the hook then prints one line with that path and, when the file has
