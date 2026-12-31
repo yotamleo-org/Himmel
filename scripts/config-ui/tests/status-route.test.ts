@@ -544,6 +544,49 @@ test("14220: readMainCi reconciles open episodes against green runs and falls ba
   expect(afterSameIdRerun?.red).toEqual([]);
 });
 
+test("14220: readMainCi keeps a newer live ci.yml failure when an older mixed episode is still open", () => {
+  const dir = scratch();
+  const cpDir = join(dir, "cp");
+  const stDir = join(dir, "station-checks");
+  mkdirSync(cpDir, { recursive: true });
+  mkdirSync(stDir, { recursive: true });
+  const env = { HOME: dir, CP_STATE_DIR: cpDir, STATION_CHECK_STATE_DIR: stDir };
+  const plain = (s: unknown) => String(s);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 5, repo: "o/n",
+    episodes: [{
+      id: "e-mixed",
+      first: HEAD,
+      runs: [{ id: 8810, wf: "ci.yml" }, { id: 8950, wf: "main-tree-checks.yml" }],
+      checks: ["unit", "main-tree"],
+      state: "open",
+    }],
+  }));
+
+  const withNewCiFail = readMainCi(env, "o/n", plain, [
+    { id: 8900, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:40:00Z", headSha: "b".repeat(40), event: "push" },
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "push" },
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(withNewCiFail?.red).toEqual([
+    { id: "e-mixed", runId: 8950, workflow: "main-tree-checks.yml", commit: HEAD.slice(0, 9), checks: ["unit", "main-tree"] },
+    { id: "run-8900", runId: 8900, workflow: "ci.yml", commit: "bbbbbbbbb", checks: ["failure"] },
+  ]);
+
+  const sameCiFail = readMainCi(env, "o/n", plain, [
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(sameCiFail?.red.map((r) => r.id)).toEqual(["e-mixed"]);
+
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768479000\t0\t1\tMain is red: CI run 8900 failed at commit bbbbbbbbb.\n");
+  const withStationAndLive = readMainCi(env, "o/n", plain, [
+    { id: 8900, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:40:00Z", headSha: "b".repeat(40), event: "push" },
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "push" },
+  ]);
+  expect(withStationAndLive?.red.map((r) => [r.id, r.runId])).toEqual([["e-mixed", 8950], ["main", 8900]]);
+});
+
 test("14220: failed PR lookup on a cold load still preserves live main CI runs and station-check failures", async () => {
   const b = boot();
   const stDir = join(b.db.home, ".himmel/state/station-checks");

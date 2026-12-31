@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 type Env = Record<string, string | undefined>;
-type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string; title?: string; summary?: string; text?: string };
+type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
 export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; awaitingApproval?: true; autoMerge?: true };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 export type GhMainCiRun = { id: number; workflow: string; status: string; conclusion: string | null; at: string | null; headSha: string; event: string };
@@ -15,8 +15,6 @@ const LIMIT = 200, RUN_LIMIT = 20, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
 const GH_READ = fileURLToPath(new URL("../lib/gh-read.sh", import.meta.url));
 const RED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE"]), GREEN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 const APPROVAL_CHECK = /(?:^|\/)codeowner-review-gate$/;
-const APPROVAL_ERROR = /codeowner-review-gate:\s*ERROR\b|\bHTTP\s+[45]\d\d\b|\bscript\b.*\bfetch\b|\bfetch\b.*\bscript\b/i;
-const APPROVAL_FAIL = /codeowner-review-gate:\s*FAIL\b|code-owner approval.*required/i;
 
 /** GitHub keeps the check of an earlier run beside its re-run; only the newest of a name counts. */
 export function ciOf(checks: Check[]): GhPr["ci"] {
@@ -25,18 +23,14 @@ export function ciOf(checks: Check[]): GhPr["ci"] {
   return words.some((w) => RED.has(w)) ? "red" : words.every((w) => GREEN.has(w)) ? "green" : "running";
 }
 
-function latestChecks(checks: Check[]): { id: string; word: string; check: Check }[] {
-  const newest = new Map<string, { at: string; word: string; check: Check }>();
+function latestChecks(checks: Check[]): { id: string; word: string }[] {
+  const newest = new Map<string, { at: string; word: string }>();
   for (const c of checks) {
     const word = (c.state ?? (c.status === "COMPLETED" ? c.conclusion : "")) || "PENDING", done = RED.has(word) || GREEN.has(word);
     const id = `${c.workflowName ?? ""}/${c.name ?? c.context ?? ""}`, at = done ? c.startedAt ?? "" : "9", old = newest.get(id);
-    if (!old || at >= old.at) newest.set(id, { at, word, check: c });
+    if (!old || at >= old.at) newest.set(id, { at, word });
   }
-  return [...newest.entries()].map(([id, x]) => ({ id, word: x.word, check: x.check }));
-}
-
-function checkNote(c: Check): string {
-  return [c.title, c.summary, c.text].filter(Boolean).join("\n");
+  return [...newest.entries()].map(([id, x]) => ({ id, word: x.word }));
 }
 
 export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecision?: string | null, outsideOrBot = false): boolean {
@@ -44,14 +38,11 @@ export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecisi
   const reviewRequired = reviewDecision === "REVIEW_REQUIRED";
   if (ci === "green") return reviewRequired;
   if (ci !== "red") return false;
+  if (!reviewRequired && !outsideOrBot) return false;
   const newest = latestChecks(checks);
   const red = newest.filter((x) => RED.has(x.word));
   if (!red.length || !red.every((x) => APPROVAL_CHECK.test(x.id) && x.word === "FAILURE")) return false;
-  if (!newest.filter((x) => !APPROVAL_CHECK.test(x.id)).every((x) => GREEN.has(x.word))) return false;
-  const notes = red.map((x) => checkNote(x.check)).filter(Boolean);
-  if (notes.some((n) => APPROVAL_ERROR.test(n))) return false;
-  if (notes.some((n) => APPROVAL_FAIL.test(n))) return true;
-  return reviewRequired || outsideOrBot;
+  return newest.filter((x) => !APPROVAL_CHECK.test(x.id)).every((x) => GREEN.has(x.word));
 }
 
 function pageOf(text: string) {

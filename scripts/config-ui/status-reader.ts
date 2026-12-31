@@ -252,6 +252,8 @@ export function readMainCi(
   }
 
   let hasOpenCiEpisode = false;
+  const openCiRunIds = new Set<number>();
+  let maxOpenCiRunId = 0;
   if (existsSync(files.redJson)) {
     try {
       const redJsonMtimeMs = statSync(files.redJson).mtimeMs;
@@ -263,7 +265,8 @@ export function readMainCi(
           const runs = Array.isArray(ep.runs) ? ep.runs : [];
           const rawChecks = Array.isArray(ep.checks) ? ep.checks.map(String) : [];
           const hasGuard = (Number(ep.guard) || 0) > 0 || rawChecks.some((c) => c === "guard-corpus-full");
-          const hasCiRun = !runs.length || runs.some((r) => !r?.wf || r.wf === "ci.yml");
+          const ciRuns = runs.filter((r) => !r?.wf || r.wf === "ci.yml");
+          const hasCiRun = !runs.length || ciRuns.length > 0;
           const onlyCi = !hasGuard && runs.every((r) => !r?.wf || r.wf === "ci.yml");
           const maxRunId = runs.reduce((m, r) => (Number.isSafeInteger(r?.id) && Number(r!.id) > m ? Number(r!.id) : m), 0);
           if (onlyCi && latestGreen && (!maxRunId || maxRunId <= latestGreen.id)) continue;
@@ -272,6 +275,13 @@ export function readMainCi(
             if (tsvExists && tsvRed.length === 0 && tsvMtimeMs > redJsonMtimeMs) continue;
           }
           if (hasCiRun) hasOpenCiEpisode = true;
+          for (const r of ciRuns) {
+            if (Number.isSafeInteger(r?.id)) {
+              const id = Number(r!.id);
+              openCiRunIds.add(id);
+              if (id > maxOpenCiRunId) maxOpenCiRunId = id;
+            }
+          }
           const lastRun = runs.at(-1);
           red.push({
             id: String(ep.id ?? ""),
@@ -287,11 +297,25 @@ export function readMainCi(
     }
   }
 
-  if (!hasOpenCiEpisode) {
-    const activeTsv = tsvRed.filter((item) => !(latestGreen && (!item.runId || item.runId <= latestGreen.id)));
-    if (activeTsv.length) {
-      red.push(...activeTsv);
-    } else if (latestDeciding && latestDeciding.conclusion && FAILED_CONCLUSION.has(latestDeciding.conclusion)) {
+  const activeTsv = tsvRed.filter((item) => {
+    if (latestGreen && (!item.runId || item.runId <= latestGreen.id)) return false;
+    if (!hasOpenCiEpisode) return true;
+    return maxOpenCiRunId > 0 && item.runId !== null && item.runId > maxOpenCiRunId;
+  });
+  if (activeTsv.length) {
+    red.push(...activeTsv);
+    for (const item of activeTsv) {
+      if (item.runId !== null) {
+        openCiRunIds.add(item.runId);
+        if (item.runId > maxOpenCiRunId) maxOpenCiRunId = item.runId;
+      }
+    }
+  }
+
+  if (latestDeciding && latestDeciding.conclusion && FAILED_CONCLUSION.has(latestDeciding.conclusion)) {
+    const coveredByOpen = openCiRunIds.has(latestDeciding.id) || (maxOpenCiRunId > 0 && latestDeciding.id <= maxOpenCiRunId);
+    const coveredByUnnumberedTsv = activeTsv.length > 0 && openCiRunIds.size === 0;
+    if (!coveredByOpen && !coveredByUnnumberedTsv) {
       red.push({
         id: `run-${latestDeciding.id}`,
         runId: latestDeciding.id,

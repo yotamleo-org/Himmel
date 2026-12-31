@@ -365,24 +365,22 @@ test("14220: readMainCiRuns reads active ci.yml runs on main including workflow_
   expect(await readMainCiRuns({ GH_CMD: join(dir, "none") }, "o/n")).toEqual({ absent: "the gh program is not on this machine" });
 });
 
-test("14220: approval-only checks require REVIEW_REQUIRED without timeouts or infra errors, and per-role verdicts stay independent on one head", () => {
+test("14220: approval-only checks classify from real gh pr list fields without timeouts or non-FAILURE conclusions, and per-role verdicts stay independent on one head", () => {
   const ok = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS", startedAt: "2026-01-15T10:00:00Z" };
   const gateFail = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
   const gateTimeout = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "TIMED_OUT", startedAt: "2026-01-15T10:00:00Z" };
+  const gateStartupFail = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "STARTUP_FAILURE", startedAt: "2026-01-15T10:00:00Z" };
   const gateError = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "ERROR", startedAt: "2026-01-15T10:00:00Z" };
   const gateCancelled = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "CANCELLED", startedAt: "2026-01-15T10:00:00Z" };
-  const gateMissingText = { ...gateFail, text: "codeowner-review-gate: FAIL — outside contributor; code-owner approval at the current head is required" };
-  const gateErrorText = { ...gateFail, text: "codeowner-review-gate: ERROR — gh api repos/o/n/pulls/61 failed: HTTP 502" };
   const unitFail = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
   expect(awaitingApprovalOf([ok, gateFail], "red", "REVIEW_REQUIRED")).toBe(true);
   expect(awaitingApprovalOf([ok, gateFail], "red", null)).toBe(false);
   expect(awaitingApprovalOf([ok, gateFail], "red", "", true)).toBe(true);
   expect(awaitingApprovalOf([ok, gateFail], "red", "CHANGES_REQUESTED", true)).toBe(false);
-  expect(awaitingApprovalOf([ok, gateMissingText], "red", null)).toBe(true);
-  expect(awaitingApprovalOf([ok, gateErrorText], "red", "REVIEW_REQUIRED")).toBe(false);
-  expect(awaitingApprovalOf([ok, gateErrorText], "red", "", true)).toBe(false);
   expect(awaitingApprovalOf([ok, gateFail], "red", "APPROVED")).toBe(false);
   expect(awaitingApprovalOf([ok, gateTimeout], "red", "REVIEW_REQUIRED")).toBe(false);
+  expect(awaitingApprovalOf([ok, gateTimeout], "red", "", true)).toBe(false);
+  expect(awaitingApprovalOf([ok, gateStartupFail], "red", "REVIEW_REQUIRED")).toBe(false);
   expect(awaitingApprovalOf([ok, gateError], "red", "REVIEW_REQUIRED")).toBe(false);
   expect(awaitingApprovalOf([ok, gateCancelled], "red", "REVIEW_REQUIRED")).toBe(false);
   expect(awaitingApprovalOf([unitFail, gateFail], "red", "REVIEW_REQUIRED")).toBe(false);
