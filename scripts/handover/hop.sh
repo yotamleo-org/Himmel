@@ -306,6 +306,11 @@ _hop_resolve_model() {
             return 3
             ;;
     esac
+    if [ -n "${HIMMEL_SESSION_MODEL:-}" ] && ! _hop_is_native_claude_model "$HIMMEL_SESSION_MODEL"; then
+        hop_non_native_lane="non-claude-model"
+        hop_non_native_model="$HIMMEL_SESSION_MODEL"
+        return 3
+    fi
 
     cache="${HIMMELCTL_CACHE_DIR:-}"
     [ -z "$cache" ] && [ -n "${HOME:-}" ] && cache="$HOME/.claude/himmel"

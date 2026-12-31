@@ -413,6 +413,11 @@ rc=$?
 assert_rc "T25x HOP_MODEL does not bypass non-native fallback bus log rc=2" 2 "$rc"
 assert_not_contains "T25x non-native fallback log with HOP_MODEL prints no command" "claude --settings" "$out"
 
+out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_SESSION_MODEL=gpt-6.1-sol CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl" HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25x non-native HIMMEL_SESSION_MODEL refuses even with transcript and HOP_MODEL rc=2" 2 "$rc"
+assert_not_contains "T25x non-native HIMMEL_SESSION_MODEL prints no command" "claude --settings" "$out"
+
 printf 'claude\0--model\0opus\0' > "$TMP/t25y-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5154 SESSION_NAME_CMDLINE_FILE="$TMP/t25y-cmdline" ANTHROPIC_MODEL="opus[1m]" CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID9.jsonl" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
