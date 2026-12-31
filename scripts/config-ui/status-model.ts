@@ -11,6 +11,7 @@ import type { GhPr } from "./status-github";
 import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
+import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
@@ -461,6 +462,17 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
 
   const all = [...tickets, ...closed], shown = new Set(all.map((t) => t.key)), isClosed = new Set(closed.map((t) => t.key));
+  const hasOrderLines = placed.length > 0 || (!lines.length && !!f.order && !f.order.unread && f.order.rows.length > 0);
+  const linedKeys = new Set(
+    placed.length
+      ? placed.filter((r) => r.place === "front" || r.place === "behind").flatMap((r) => r.keys)
+      : (!lines.length && f.order && !f.order.unread ? f.order.rows.flatMap((r) => r.keys) : []),
+  );
+  const offTrackBlockers = offTrackBlockersOf({
+    issues, versions: list, viewedVersion: name, noVersion: NO_VERSION,
+    versionFor: (_key, i) => versionFor(i as Issue),
+    tickets, work, hasOrderLines, linedKeys, plain,
+  });
   const outside: Record<string, Outside> = {};
   const mention = (key: string, extra?: Pick<Outside, "parent" | "blockedBy">) => {
     const i = issues.get(key);
@@ -551,6 +563,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
     promises: f.promises?.list ?? [], tickets, outside,
+    ...(offTrackBlockers.length ? { offTrackBlockers } : {}),
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
     asks: needs.ready, notReady: needs.notReady, owed,
