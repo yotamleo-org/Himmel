@@ -30,9 +30,6 @@
 #                              HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 is exported
 #   cr-reset          <pr>     scripts/cr/cr-reset.sh: back up and reset the PR
 #                              branch's review-round counters
-#   close-wrapped     <N-label|-> chief-kit/close-wrapped-worker.sh on that worker,
-#                              or on every fleet worker (it refuses unless the
-#                              lock is free and the tail is WRAPPED)
 #   relaunch-chief  <name>   `chief.sh next --name <name>` (no --arm), then wake
 #                              the chief's thread; *_OK scrubbed (no bypass flag)
 #   restart-bridge    -        restart telegram-bridge.service 3 s from now, so
@@ -52,7 +49,7 @@
 #   (allow-rule: 20 registry missing / 26 id not in the registry or its entry is
 #   not one clean line of text / 27 target unreadable, not the expected shape, or
 #   the write failed)
-#   0 done / 1 bad input (close-wrapped: a named close refused) / 2 unknown
+#   0 done / 1 bad input / 2 unknown
 #   op / 5, 12, 13 also relayed from cr-reset.sh / 12 PR not revertable (not merged, or
 #   not on the default branch) / 13 gh or fetch failed / 18 merge or ff failed
 #   / 25 revert merged but its record could not be written
@@ -87,7 +84,7 @@ if [ -n "${CLAUDECODE:-}" ]; then
 fi
 
 case "$OP" in
-    station-status|revert-main|repin-hooks|launch-worker|cr-reset|close-wrapped|relaunch-chief|restart-bridge|allow-rule) ;;
+    station-status|revert-main|repin-hooks|launch-worker|cr-reset|relaunch-chief|restart-bridge|allow-rule) ;;
     *) echo "ERR break-glass: unknown op: $OP" >&2; exit 2 ;;
 esac
 
@@ -389,39 +386,6 @@ op_cr_reset() {
     bash "${BREAK_GLASS_CR_RESET:-$PRIMARY/scripts/cr/cr-reset.sh}" "$ARG"
 }
 
-op_close_wrapped() {
-    local label="$ARG" fleet docs doc closer closed=0 refused=0 out
-    if [ "$label" != "-" ]; then
-        valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
-    fi
-    fleet="$(fleet_manifest)" || return 23
-    if [ "$label" = "-" ]; then
-        docs="$(jq -r "$FLEET_WORKERS"'[]?.doc' "$fleet" 2>/dev/null)" \
-            || { echo "ERR break-glass: cannot read $(basename "$fleet")" >&2; return 23; }
-    else
-        docs="$(jq -r --arg l "$label" "$FLEET_WORKERS"'[]? | select(.label == $l) | .doc' "$fleet" 2>/dev/null)" \
-            || { echo "ERR break-glass: cannot read $(basename "$fleet")" >&2; return 23; }
-        if [ "$(printf '%s' "$docs" | grep -c .)" -ne 1 ]; then
-            echo "ERR break-glass: $label does not name exactly one worker in $(basename "$fleet")" >&2
-            return 23
-        fi
-    fi
-    closer="${BREAK_GLASS_CLOSE_CMD:-bash $PRIMARY/scripts/handover/chief-kit/close-wrapped-worker.sh}"
-    while IFS= read -r doc; do
-        [ -n "$doc" ] || continue
-        # shellcheck disable=SC2086 # the seam is a command line by design
-        if out="$(cd "$PRIMARY" && $closer --fleet "$fleet" "$doc" 2>&1)"; then
-            closed=$((closed + 1)); echo "closed $(basename "$doc")"
-        else
-            refused=$((refused + 1))
-            [ "$label" = "-" ] || echo "refused $(basename "$doc"): $(printf '%s' "$out" | tail -n 1)"
-        fi
-    done <<< "$docs"
-    echo "closed=$closed left=$refused"
-    [ "$label" = "-" ] && return 0
-    [ "$refused" -eq 0 ] || return 1
-}
-
 op_relaunch_chief() {
     local name="$ARG" cmd out rc=0 doc thread state msg
     [ "$name" = "-" ] && name="console"
@@ -531,7 +495,6 @@ case "$OP" in
     repin-hooks) sync_primary ;;
     launch-worker) op_launch_worker ;;
     cr-reset) op_cr_reset ;;
-    close-wrapped) op_close_wrapped ;;
     relaunch-chief) op_relaunch_chief ;;
     restart-bridge) op_restart_bridge ;;
     allow-rule) op_allow_rule ;;

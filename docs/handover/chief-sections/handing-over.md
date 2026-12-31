@@ -28,16 +28,12 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
 3. The successor starts itself once no `` `<...>` `` is left in the HANDOFF, or
    in 5 min; a `touch` of the `armed:` signal path only starts it sooner.
-4. **Re-brief every live worker before you release, never by hand.**
-   `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
-   `--no-relay-on-live`) is the waiter's batch, else run
-   `relay-batch.sh <this doc> --successor <it>` once: a bus record relays each native
-   worker, an inbox relay plus a bus notice each claudex one. A failed or absent
-   record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
-   worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
-   `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Quote only the token its row prints. Never re-run it (it resends). It carries
-   no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
+4. **Re-brief every live worker before you release.**
+   Once the successor holds its lock (`WAKE relay-on-live`, set by `next` unless
+   `--no-relay-on-live`), send each live worker's thread one `t3_thread_send`,
+   `mode: "steer"`, with the text of `handing-over-runbook.md`, its own token from
+   `bash scripts/handover/chief-kit/worker-token.sh current <doc>`. It carries no fresh token. Send each once;
+   a send that fails is that worker's `unrelayed`. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
    successor sends those the token-chain form; this list beats the block's
    `AFTER RELAYED` line).

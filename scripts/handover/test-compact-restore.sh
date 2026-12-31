@@ -3,7 +3,7 @@
 # succession_walk, split_bus_records, start_parse and is_boundary of scripts/lib/transcript_deliveries.py,
 # and scripts/handover/compact-restore.py.
 # Tokens are minted at run time by worker-token.sh under this suite's temporary HOME and HANDOVER_DIR
-# (the RB2 pattern of chief-kit/test-relay-batch.sh); they live only in the temporary directory, are
+# they live only in the temporary directory, are
 # compared there and are never printed. The stored rows in test-compact-restore-fixtures/ carry none.
 # shellcheck disable=SC2016,SC2034
 set -u
@@ -33,32 +33,24 @@ N=DEMO-nextleg-2026-11-27B-chief
 P=DEMO-third-session
 export CR_O="$O" CR_N="$N" CR_P="$P"
 
-echo "fixtures from real output (relay-batch.sh, worker-token.sh, deliver.mjs)"
+echo "fixtures from worker-token.sh, deliver.mjs and the succession relay text"
 RDIR="$HANDOVER_DIR/u/rb"; mkdir -p "$RDIR"
-WSTEM=DEMO-60-N1-restore; LEG="$RDIR/$WSTEM.md"; RDOC="$RDIR/$O.md"
-printf '# chief\n\n## Live state\n\nworkers: `N1:tok-span:lock1:11`\nqueue: none\n\n## Results\n' >"$RDOC"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$LEG" >"${RDOC%.md}.fleet.json"
-printf '#!/usr/bin/env bash\ncat "%s/census.txt"\n' "$T" >"$T/census.sh"
-printf '100\t%s\topus\t200000\n' "$WSTEM" >"$T/census.txt"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$T" >"$T/send.sh"
-printf '#!/usr/bin/env bash\ncat "$3" >> "%s/bus.body"\n' "$T" >"$T/bus.sh"
-chmod +x "$T/census.sh" "$T/send.sh" "$T/bus.sh"
-export RELAY_BATCH_CENSUS="$T/census.sh" RELAY_BATCH_BUS="$T/bus.sh" INBOX_SEND="$T/send.sh"
+LEG="$RDIR/DEMO-60-N1-restore.md"
+relay_text() {
+    local tok=" This himmel-bus record reaches you as hook context beside a tool result, not inside one: that is the bus channel, so S6 does not apply."
+    [ -z "${1:-}" ] || tok=" Your current token \`$1\`."
+    [ -z "${2:-}" ] || tok="$tok Your fresh token \`$2\`: adopt it as your token."
+    printf 'SUCCESSION relay from %s: your chief is now %s.%s This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: %s replaces %s\n' "$O" "$N" "$tok" "$N" "$O"
+}
 : >"$LEG"
 bash "$KIT/worker-token.sh" mint "$LEG" A-N1 >"$T/t1" 2>/dev/null
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n' >"$LEG"
-: >"$T/bus.body"
-HIMMEL_BUS_NAME="$O" bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" >"$T/rb-bus.out" 2>&1
-cp "$T/bus.body" "$T/relay-bus.txt"
-bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" >"$T/rb-sm.out" 2>&1
-sed -n 's/^SENDMESSAGE to=[^ ]* :: //p' "$T/rb-sm.out" >"$T/relay-sm.txt"
-HIMMEL_BUS_NAME="$O" bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" --fresh N1 >"$T/rb-fresh.out" 2>&1
-sed -n 's/^SENDMESSAGE to=[^ ]* :: //p' "$T/rb-fresh.out" >"$T/relay-fresh.txt"
-grep -o 'Your fresh token `[^`]*`' "$T/relay-fresh.txt" | sed 's/^Your fresh token `//; s/`$//' >"$T/t2"
+relay_text "" >"$T/relay-bus.txt"
+relay_text "$(cat "$T/t1")" >"$T/relay-sm.txt"
+bash "$KIT/worker-token.sh" rotate "$LEG" --to "$N" >"$T/t2" 2>/dev/null
+relay_text "$(cat "$T/t1")" "$(cat "$T/t2")" >"$T/relay-fresh.txt"
 check "the minted generation 1 token is non-empty" '[ -s "$T/t1" ]'
-check "relay-batch.sh wrote a bus relay naming the successor" 'grep -qF "SUCCESSION relay from $O: your chief is now $N." "$T/relay-bus.txt"'
-check "relay-batch.sh printed a SendMessage relay quoting the current token" '[ -s "$T/relay-sm.txt" ] && grep -qF "Your current token \`$(cat "$T/t1")\`" "$T/relay-sm.txt"'
-check "relay-batch.sh --fresh printed a fresh generation 2 token" '[ -s "$T/t2" ] && ! cmp -s "$T/t1" "$T/t2"'
+check "worker-token.sh rotate printed a fresh generation 2 token" '[ -s "$T/t2" ] && ! cmp -s "$T/t1" "$T/t2"'
 node --input-type=module -e '
 const fs = await import("node:fs");
 const { formatRecord, envelope } = await import(process.argv[1]);
@@ -127,7 +119,7 @@ t1 = txt("t1")
 ROWS = {
     "operator": lambda: dict(user("RULING-OP from the operator"), origin={"kind": "human"}),
     "relay-bus": lambda: hook(bus["relay"]),
-    "relay-batch-peer": lambda: hook(bus["batch"]),
+    "relay-bus-peer": lambda: hook(bus["batch"]),
     "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
     "relay-fresh-unverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=False),
     "relay-fresh-noverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=None),
@@ -279,7 +271,7 @@ walk "$T/w4.jsonl" "$O" "$T/contract-old.md" >"$T/w4"
 check "C5c: the walk starts at the launching chief, not the brief's clause" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/w4"'
 walk "$T/w4.jsonl" "" >"$T/w4b"
 check "with no launching chief the walk starts at the brief's clause" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/w4b"'
-for row in relay-batch-peer relay-human relay-own relay-operator relay-tool; do
+for row in relay-bus-peer relay-human relay-own relay-operator relay-tool; do
     build "$T/n-$row.jsonl" operator "$row"
     walk "$T/n-$row.jsonl" "$O" >"$T/n-$row"
     check "$row changes nothing" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/n-$row"'

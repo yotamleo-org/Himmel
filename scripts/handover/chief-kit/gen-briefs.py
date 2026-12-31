@@ -121,11 +121,11 @@ read-secrets relaunch, a bypass launch, a go code, a throwaway repo, a GO file; 
 until the entry carries `"staged": true`, then its brief carries a `Staging needed before launch` block. `staged` is refused on any
 other kind and on any value but true or false.
 
-Worktrees: every new-branch worker of the wave gets its worktree from ONE call, `scripts/handover/chief-kit/worktrees-parallel.sh
---no-prune <branch>...` from --repo (prune once, fetch once, fan-out 4). A worker whose line is not OK is HELD: one `HELD <label> <branch>
+Worktrees: every new-branch worker of the wave gets its worktree from its own `scripts/worktree.sh new <branch> --no-prune` call
+from --repo, one after another. A worker whose call fails is HELD: one `HELD <label> <branch>
 worktree: <reason>` line, no brief or launcher for it, and the other workers proceed (exit 1 only when no worker is left). An adopted
---repo keeps one `_new-worktree.sh` call per worker (worktrees-parallel.sh makes worktrees with worktree.sh, not the adapter).
-(GEN_BRIEFS_PARALLEL_CMD replaces the one call, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
+--repo keeps one `_new-worktree.sh` call per worker (the adapter makes the worktree, not worktree.sh).
+(GEN_BRIEFS_WAVE_CMD replaces the worktree.sh calls, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
 --no-worktree skips it, but refuses a worker whose worktree does not exist yet and prints the
 worktree.sh line to run; it never creates one).
 Before the first worktree the wave's room is read with `scripts/_new-worktree.sh --room` (not with --no-worktree; a worker whose
@@ -133,7 +133,7 @@ worktree exists takes no room). A wave that does not fit under the ceiling gets 
 free, and starts all the same; nothing is removed to make room, and the ceiling guard may still refuse a tree past it when that
 tree is made. With the worktree_ceiling guard off (the default) the room is not read. A guard state or a room that cannot be
 read is warned about and counts as off. GEN_BRIEFS_ROOM_CMD replaces the room call (tests); with
-GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_PARALLEL_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
+GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_WAVE_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
 A worker with `worktree_mode: resume` (or `inherited.mode: resume` and no `worktree_mode`) is a branch that already exists, so its
 worktree comes back through `scripts/worktree.sh resume <branch>` (an adopter: `_new-worktree.sh <branch> --resume --no-install`;
 GEN_BRIEFS_WORKTREE_CMD is then called as `$CMD <branch> resume`). The call prints `RESUMED <path> <branch> <sha> <state>`; no brief
@@ -2791,25 +2791,18 @@ def new_worktree_argv(ctx, branch):
     return ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', branch, '--no-install']
 
 
-def wave_worktrees(ctx, rows, par_cmd):
-    branches = [l['branch'] for l in rows]
-    argv = ([par_cmd] if par_cmd else ['bash', ctx['kit'] + '/scripts/handover/chief-kit/worktrees-parallel.sh']) + ['--no-prune'] + branches
-    try:
-        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True)
-        out, err, rc = r.stdout, r.stderr, r.returncode
-    except OSError as e:
-        out, err, rc = '', str(e), 127
-    said = {}
-    for s in out.splitlines():
-        w = s.split(None, 2)
-        if len(w) >= 2 and w[0] in ('OK', 'FAIL') and w[1] in branches:
-            said[w[1]] = (w[0], w[2] if len(w) > 2 else '')
-    tail = (err.strip().splitlines() or ['rc=%d' % rc])[-1][:120]
+def wave_worktrees(ctx, rows, wave_cmd):
+    base = [wave_cmd] if wave_cmd else ['bash', ctx['kit'] + '/scripts/worktree.sh', 'new']
     held = {}
     for l in rows:
-        verdict, why = said.get(l['branch'], ('FAIL', 'no result line (%s)' % tail))
-        print('%s worktree: %s' % (l['label'], 'OK' if verdict == 'OK' else 'FAIL ' + why[:90]))
-        if verdict != 'OK':
+        try:
+            r = subprocess.run(base + [l['branch'], '--no-prune'], cwd=ctx['repo'], capture_output=True, text=True)
+            said, rc = (r.stdout + r.stderr).strip().splitlines(), r.returncode
+        except OSError as e:
+            said, rc = [str(e)], 127
+        why = next((s[4:] for s in reversed(said) if s.startswith('ERR ')), said[-1] if said else 'rc=%d' % rc)[:120]
+        print('%s worktree: %s' % (l['label'], 'OK' if rc == 0 else 'FAIL ' + why[:90]))
+        if rc != 0:
             held[l['label']] = why
     return held
 
@@ -3092,15 +3085,15 @@ def main():
     live_overlap_gate(ctx)
 
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
-    par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
-    batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
-    if not a.no_worktree and trees_to_make(workers) and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
+    wave_cmd = os.environ.get('GEN_BRIEFS_WAVE_CMD')
+    batched = not a.no_worktree and not adapter and bool(wave_cmd or not wt_cmd)
+    if not a.no_worktree and trees_to_make(workers) and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or wave_cmd)):
         check_room(ctx, workers)
     held = {}
     if batched:
         wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]
         if wave:
-            held = wave_worktrees(ctx, wave, par_cmd)
+            held = wave_worktrees(ctx, wave, wave_cmd)
     for l in workers:
         if l['label'] in held:
             print('HELD %s %s worktree: %s; no brief or launcher written for it' % (l['label'], l['branch'], held[l['label']]))
@@ -3123,7 +3116,7 @@ def main():
                     die('worktree %s: the resume call did not report a RESUMED line for branch %s at HEAD %s (got %s); no brief written for %s or the workers after it' % (
                         l['wt'], l['branch'], head or '(no HEAD)', m.group(0) if m else 'none', l['label']))
                 l['resumed'] = (m.group(3), m.group(4))
-            elif not wt_cmd and not par_cmd:
+            elif not wt_cmd and not wave_cmd:
                 anc = subprocess.run(['git', '-C', l['wt'], 'merge-base', '--is-ancestor', a.base, 'HEAD'], capture_output=True)
                 if anc.returncode != 0:
                     die('worktree %s is not based on %s; no brief written for %s or the workers after it' % (l['wt'], a.base, l['label']))

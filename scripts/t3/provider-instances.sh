@@ -206,7 +206,7 @@ else
 fi
 
 NOENTRY='{}'
-RETIRED='{}'
+RETIRED='{"claudeAgent_t3-relay":true}'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
@@ -513,7 +513,7 @@ put_list() {
 
 bus_free() {
     local p="$1" src="$2" has=false body
-    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+    if [ -f "$src" ]; then
         has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
     fi
     if [ "$has" != '"true"' ]; then

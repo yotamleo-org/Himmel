@@ -54,7 +54,7 @@ for f in "$PREFACE" "$BRIEF" "$CALIB" "$GUARD" "$JUDGE" "$SECTION"; do
     lacks "$n: no mode switch" "$f" '--context-guard compact'
     lacks "$n: no off-switch file" "$f" 'context-defaults-off'
 done
-has   "preface names close-wrapped-worker.sh as the session end" "$PREFACE" "the chief's \`close-wrapped-worker.sh\` ends the session"
+has   "preface names wrap-merged.sh as the retiring step" "$PREFACE" "the chief retires you with \`wrap-merged.sh\`"
 lacks "preface does not tell a worker to exit its own session" "$PREFACE" 'closable-window banner, and \*\*exit\*\*'
 
 if [ "$fails" -gt 0 ]; then

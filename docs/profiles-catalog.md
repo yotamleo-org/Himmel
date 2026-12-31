@@ -48,7 +48,6 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | readiness | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh readiness)" --mcp-config "$(bash scripts/lanes/profile-settings.sh readiness --mcp-config)" --strict-mcp-config` |
 | release-manager | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh release-manager)" --mcp-config "$(bash scripts/lanes/profile-settings.sh release-manager --mcp-config)" --strict-mcp-config` |
 | signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)" --mcp-config "$(bash scripts/lanes/profile-settings.sh signer --mcp-config)" --strict-mcp-config` |
-| t3-relay | launch | - | - | enable: -; deny: Agent, Task | himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh t3-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh t3-relay --mcp-config)" --strict-mcp-config` |
 | telegram | launch | - | - | enable: obsidian-triage@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
 | user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, pstack@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
 | worker-bus | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-bus)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-bus --mcp-config)" --strict-mcp-config` |
@@ -165,7 +164,6 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_readiness` | Claude | readiness | no | Restricted readiness probe |
 | `claudeAgent_release-manager` | Claude | release-manager | no | Jira release manager |
 | `claudeAgent_signer` | Claude | signer | no | Slim spec signer |
-| `claudeAgent_t3-relay` | Claude | t3-relay | no | T3 thread bus relay |
 | `claudeAgent_telegram` | Claude | telegram | no | Telegram bridge session |
 | `claudeAgent_user` | Claude | user | no | Interactive operator full toolkit |
 | `claudeAgent_worker-docs` | Claude | worker-docs | no | Minerva software specs, implementation plans & docs |

@@ -33,57 +33,26 @@ that `next --arm` printed and hand your live workers over by name.
 **Re-brief your live workers before you release**. Each
 worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
-you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
---successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
-second time. That run starts no model call. It sends each native worker one himmel-bus relay record naming
-the successor (the bus proves you sent it, so the record carries no token), and each claudex
-worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
-fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
-token for a worker in Live state: send it from your own session. A failed claudex
-notice record prints only `BUS-RELAY-FAIL`: that worker already has its inbox relay. A
-worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE` when
-its record fails, when the chief has no bus identity, when it is a claudex worker, or
-when its session does not resolve: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
-`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. So does a `FAILED-INBOX` line (its claudex inbox send
-failed). `BUS-RELAY <label> ok` means the bus stored the record, not that the
-worker saw it: delivery needs the worker's `HIMMEL_BUS_NAME` hooks, so the
-successor's `WAKE succession partial` is the backstop for one that never quotes back. The worker
-session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
-waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the
-relay: never re-run it (a retry resends the claudex inbox relays). Unless you pass
-`--fresh <label>`, it never carries a fresh token, and a relay with none is
-complete (the worker keeps its own): native and claudex workers are not rotated on a
-bus succession, and `WAKE relay-on-live` passes no `--fresh`. A successor that wants fresh
-tokens before any batch ran has the outgoing chief run `relay-batch.sh <this doc> --successor <it>`
-once with one `--fresh <label>` per worker (that run removes the waiter's marker). A fresh token comes
-only from `--fresh`, from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
+you relay each worker to it from your own thread. `next` leaves every chief a `WAKE relay-on-live`
+unless it passed `--no-relay-on-live`. Send each live worker's thread one `t3_thread_send`,
+`mode: "steer"`, once:
+
+```text
+SUCCESSION relay from <you>: your chief is now <successor>. Your current token `<token>`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: <successor> replaces <you>
+```
+
+The worker's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
+waiter tallies it). The relay carries no fresh token: the worker keeps its own. A fresh token comes
+only from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
 (below); never make one by hand for a worker the record covers.
-Each token the run quotes is the record's current one (`worker-token.sh current <doc>`), the
-`## Live state` span only when the record has none; `UNRESOLVED <label> (token record
-unreadable)` or `(no usable token)` sent nothing. `--fresh` rotates that worker's record at
-the send, and a rotation already pending to the successor is offered again without the flag;
-`FRESH-REFUSED <label> (<reason>)` relays the worker as with no `--fresh`. After it hands a
-fresh token over, the run records the delivery (`worker-token.sh sent <doc> --to <successor>`); if that
-record fails it prints `SENT-UNMARKED <label> (<reason>)`, the worker still has the token, and the
-rotation stays pending until you run that `sent` line yourself. With a fresh
-token, the `SENDMESSAGE` line and the claudex inbox
-relay quote the current token and the fresh one, and a native worker owed a fresh token gets
-that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
-bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
-worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
-includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines: send the
-`SENDMESSAGE` relays first, then that line to the successor,
-naming every worker still unrelayed (n alone does not say which). A batch that fails or
-times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
-`RELAYED` line. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
-then send `RELAYED <n> of <m>` yourself, n the delivered lines. When the batch lists idle T3 threads
-that no manifest watches, its `RELAYED` line ends ` t3-waiting=<TICKET>@<threadId>[,…]`, a snapshot at the hand-over
-(n and m never count threads); copy that suffix onto a hand-sent line. A `T3-WAITING-UNREAD rc=<n>` line is sent with `RELAYED` as it stands:
-the successor's own wake covers the threads.
+Each token you quote is the record's current one (`worker-token.sh current <doc>`), the
+`## Live state` span only when the record has none; with neither, that worker is unrelayed.
+When every send is done, send the successor `RELAYED <n> of <m>` (n the sends that went
+through), naming every worker still unrelayed (n alone does not say which).
 The quote-backs are the successor's to tally; you do not wait for them.
 
 **Before any hand relay, run `worker-token.sh gen <doc>`.** With a rotation pending to the
-successor, relay by SendMessage or inbox quoting `current` and the pending token
+successor, relay by direct message quoting `current` and the pending token
 (`worker-token.sh rotate <doc> --to <successor>` prints it again), never by bus record.
 Take the current token from `worker-token.sh current <doc>`, never from the span (the
 span only when `current` exits 1: no usable record).
@@ -127,10 +96,8 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-Relay cost eval (`scripts/eval/relay-cost/`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
-
 **Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
-line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
+line is the whole tail: relay each worker, then send `RELAYED` to the successor
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
 the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
@@ -155,9 +122,7 @@ subagent, a judge subagent above all, dies with its parent session and its verdi
 with it. Wrap with `chief.sh wrap <your doc> <release-token> '<line>'`: it
 writes `WRAPPED` and releases the lock, and refuses (exit 4, nothing written)
 while `chief-kit/live-subagents.sh` finds a running child of this session or
-cannot tell. The successor's `close-wrapped-worker.sh --chief` holds the same
-line from the outside: exit 7 means the predecessor still has a live subagent;
-retry once it finishes. Every judge subagent persists its verdict with
+cannot tell. Every judge subagent persists its verdict with
 `write-verdict.sh` under `verdicts/<qid>/`, trust path or not, and the HANDOFF
 lists the open judge subagents (`next` fills in the children still running), so a
 successor reads a verdict instead of re-running the judge. A child that ended

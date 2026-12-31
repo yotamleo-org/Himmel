@@ -58,7 +58,7 @@ usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pend
        fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
        fleet-manifest.sh retire <manifest> [--apply]
        fleet-manifest.sh census <doc>
---lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a thread bound by scripts/t3/relay-bind.sh), ...
+--lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a T3 thread), ...
 add writes a pending row for a doc no session ever ran on (no marker bullet, free lock, no claude on it), with or without --pending
 add accepts --thread <threadId|pending>, --kind ask|task and --notice pending:0..3|sent|failed for one doc at a time
 USAGE

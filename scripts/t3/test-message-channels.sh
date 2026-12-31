@@ -13,7 +13,7 @@ row M1 'himmel-bus|mcp__himmel-bus|mcp__plugin_himmel-bus|bus-deliver|BUS_STORE_
 row M2 'peerSend|peerInbox|peerLedger|drainPeerInbox|followPeerInbox|framePeerLine|appendChained|readPast|withChainLock|sendToSession|readContext|appendContext|bus\.ts send'
 row M3 'consoleInboxPath|inbox-follow\.sh'
 row M5a 'relay-bind|relay-launch|relay_instances|t3-relay|t3 set|\.t3_thread([^_A-Za-z]|$)|t3_thread["'"'"']|t3_tombstones'
-row M5b 'HIMMEL_CONSOLE_RELAY|guard-relay-writes|chief-relay'
+row M5b 'HIMMEL_CONSOLE_RELAY|chief-relay'
 row M6 'cp-events|native-waiter'
 row M8 'sendText|bus-idle-waker'
 row M11 'inbox-send\.sh|claudex-inbox|inbox-audit\.sh|notify-chief-on-prompt'

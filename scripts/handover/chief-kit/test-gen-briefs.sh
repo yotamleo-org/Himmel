@@ -243,18 +243,8 @@ if command -v flock >/dev/null 2>&1; then
 printf '%s\n' "$out" | grep '^bash scripts/handover/chief-kit/fleet-manifest.sh add ' > "$WORK/adds.txt"
 while IFS= read -r addline; do (cd "$REPO_ROOT" && eval "$addline" >/dev/null 2>&1); done < "$WORK/adds.txt"
 cp "$BUCKET/fleet.json" "$WORK/chief.fleet.json" 2>/dev/null
-# shellcheck disable=SC2016  # the backticks are literal markers in the Live state
-printf '## Live state\nworkers: `N901:tok1:lock:1` `N902:tok2:lock:2`\n' > "$WORK/chief.md"
-cat > "$WORK/census.sh" <<EOC
-#!/usr/bin/env bash
-printf '1\t$KP-9001-N901-plain-fix-2026-10-08\tm\t0\n2\t$KP-9002-N902-hook-fix-2026-10-08\tm\t0\n'
-EOC
-rb="$(RELAY_BATCH_CENSUS="$WORK/census.sh" bash "$HERE/relay-batch.sh" "$WORK/chief.md" --successor X-chief 2>&1)"
-lacks "relay-batch on a gen-briefs-built manifest prints no UNRESOLVED-LANE" "$rb" "UNRESOLVED-LANE"
-has "relays the first worker" "$rb" "SENDMESSAGE to=$KP-9001-N901-plain-fix-2026-10-08"
-has "and relays the second worker" "$rb" "SENDMESSAGE to=$KP-9002-N902-hook-fix-2026-10-08"
 else
-  echo "SKIP relay-batch rows (no flock on this host, so fleet-manifest.sh writes no row)"
+  echo "SKIP manifest add rows (no flock on this host, so fleet-manifest.sh writes no row)"
 fi
 side="$(cat "$BUCKET/fleet.launchers.sha256" 2>/dev/null)"
 sha_of() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
@@ -2843,13 +2833,8 @@ test_generator_wave_one_worktree_call() {
     cat > "$pwt" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$PAR_LOG"
-for b in "$@"; do
-    case "$b" in --*) continue ;; esac
-    w="$PWD/.claude/worktrees/$(printf '%s' "$b" | tr / +)"
-    if [ "$b" = "${PAR_FAIL:-}" ]; then echo "FAIL $b worktree add failed"; continue; fi
-    mkdir -p "$w"; echo "OK $b $w"
-done
-[ -z "${PAR_FAIL:-}" ]
+if [ "$1" = "${PAR_FAIL:-}" ]; then echo "ERR worktree add failed" >&2; exit 1; fi
+mkdir -p "$PWD/.claude/worktrees/$(printf '%s' "$1" | tr / +)"
 EOF
     cat > "$rwt" <<'EOF'
 #!/usr/bin/env bash
@@ -2871,13 +2856,13 @@ rows[4]["worktree_mode"]="resume"
 json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$KP"
     wvgo() {
         rm -rf "$wb" "$REPO/.claude/worktrees"; : > "$WT_LOG"; : > "$WORK/par.log"
-        env "$@" PAR_LOG="$WORK/par.log" GEN_BRIEFS_PARALLEL_CMD="$pwt" GEN_BRIEFS_WORKTREE_CMD="$rwt" python3 "$SUT" "$WORK/wv.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$wb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+        env "$@" PAR_LOG="$WORK/par.log" GEN_BRIEFS_WAVE_CMD="$pwt" GEN_BRIEFS_WORKTREE_CMD="$rwt" python3 "$SUT" "$WORK/wv.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$wb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
     }
     t="$(wvgo PAR_FAIL=)"; rc=$?
     [ "$rc" = 0 ] && pass "$id W1 a wave of 4 new rows and 1 resume row generates" || fail "$id W1 rc=$rc: $t"
-    [ "$(wc -l < "$WORK/par.log")" -eq 1 ] && pass "$id W1 exactly one worktrees-parallel call" || fail "$id W1 calls: $(cat "$WORK/par.log")"
-    has "$id W1 the one call carries every new branch, no-prune" "$(cat "$WORK/par.log")" "--no-prune fix/wv-1 fix/wv-2 fix/wv-3 fix/wv-4"
-    lacks "$id W1 the resume row is not in the batch" "$(cat "$WORK/par.log")" "fix/wv-5"
+    [ "$(wc -l < "$WORK/par.log")" -eq 4 ] && pass "$id W1 one call per new branch" || fail "$id W1 calls: $(cat "$WORK/par.log")"
+    has "$id W1 the calls carry every new branch in order, no-prune" "$(paste -sd, "$WORK/par.log")" "fix/wv-1 --no-prune,fix/wv-2 --no-prune,fix/wv-3 --no-prune,fix/wv-4 --no-prune"
+    lacks "$id W1 the resume row is not among them" "$(cat "$WORK/par.log")" "fix/wv-5"
     [ "$(cat "$WT_LOG")" = "fix/wv-5|resume" ] && pass "$id W1 the resume row keeps its own resume call, new rows make none" || fail "$id W1 per-row log: $(cat "$WT_LOG")"
     set -- "$wb"/launch/launch-N98*.sh
     [ "$#" = 5 ] && [ -e "$1" ] && pass "$id W1 all five launchers written" || fail "$id W1 launchers: $(ls "$wb")"
@@ -2885,7 +2870,7 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$
     [ "$rc" = 0 ] && pass "$id W2 one FAIL row does not stop the wave" || fail "$id W2 rc=$rc: $t"
     has "$id W2 the FAIL row is HELD, naming label and reason" "$t" "HELD N982 fix/wv-2 worktree: worktree add failed"
     [ ! -e "$wb/launch/launch-N982.sh" ] && [ -e "$wb/launch/launch-N981.sh" ] && [ -e "$wb/launch/launch-N983.sh" ] && [ -e "$wb/launch/launch-N984.sh" ] && [ -e "$wb/launch/launch-N985.sh" ] && pass "$id W2 the HELD row has no launcher, the other four do" || fail "$id W2 launchers: $(ls "$wb")"
-    [ "$(wc -l < "$WORK/par.log")" -eq 1 ] && pass "$id W2 still one call" || fail "$id W2 calls: $(cat "$WORK/par.log")"
+    [ "$(wc -l < "$WORK/par.log")" -eq 4 ] && pass "$id W2 the rows after the failed one are still asked for" || fail "$id W2 calls: $(cat "$WORK/par.log")"
 }
 test_generator_wave_one_worktree_call
 
@@ -3003,11 +2988,10 @@ EOF
     printf '%b' "$guard" > "$def/scripts/lib/worktree-ceiling.sh"
     printf '#!/usr/bin/env bash\necho "room $*" >> "$SEAM_LOG"\necho "ROOM live=3 ceiling=3"\n' > "$def/scripts/_new-worktree.sh"
     printf '#!/usr/bin/env bash\necho "worktree $*" >> "$SEAM_LOG"\n' > "$def/scripts/worktree.sh"
-    printf '#!/usr/bin/env bash\necho "parallel $*" >> "$SEAM_LOG"\n' > "$def/scripts/handover/chief-kit/worktrees-parallel.sh"
     rm -rf "$rb"; : > "$WORK/seam.log"
     t="$(unset GEN_BRIEFS_WORKTREE_CMD; SEAM_LOG="$WORK/seam.log" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$def" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$(head -n 1 "$WORK/seam.log")" = 'room --room' ] && [ "$(grep -c '^parallel --no-prune ' "$WORK/seam.log")" = 1 ] && pass "$id R17b without seams: --room is read once, then the one worktree call" || fail "$id R17b rc=$rc log=$(cat "$WORK/seam.log"): $t"
-    [ "$(grep -c '^worktree ' "$WORK/seam.log")" = 0 ] && [ "$(grep -c '^room ' "$WORK/seam.log")" = 1 ] && pass "$id R17b and no clean-up is started" || fail "$id R17b log=$(cat "$WORK/seam.log")"
+    [ "$(head -n 1 "$WORK/seam.log")" = 'room --room' ] && [ "$(grep -c '^worktree new fix/room-[123] --no-prune$' "$WORK/seam.log")" = 3 ] && pass "$id R17b without seams: --room is read once, then one worktree call per branch" || fail "$id R17b rc=$rc log=$(cat "$WORK/seam.log"): $t"
+    [ "$(grep -c '^worktree ' "$WORK/seam.log")" = 3 ] && [ "$(grep -c '^room ' "$WORK/seam.log")" = 1 ] && pass "$id R17b and no clean-up is started" || fail "$id R17b log=$(cat "$WORK/seam.log")"
     has "$id R17b the full room is warned" "$t" "gen-briefs: warn: wave needs 3 worktrees, 0 free under the ceiling 3; the wave starts"
 
     local adp="$WORK/room-adp"

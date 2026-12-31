@@ -5,8 +5,8 @@
 #   budget-nudge.sh <fleet manifest>
 #
 # A live worker is a manifest row that is not lockless and not WRAPPED (queue lock free and
-# its newest marker bullet WRAPPED, or replaced by a named successor), the fleet relay-batch.sh
-# counts. A native row is sent to its one live `claude -n <name>` session (candidates: its full
+# its newest marker bullet WRAPPED, or replaced by a named successor).
+# A native row is sent to its one live `claude -n <name>` session (candidates: its full
 # doc stem, then worker_identity's names), a claudex row to its doc stem. Each gets ONE record
 # with a fixed text: the budget is back, continue the next step of your own handover doc; scope,
 # token and chief are unchanged. It carries no token and widens nothing: the bus proves the sender.

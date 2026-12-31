@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lanes/lib/worker-cost-row.sh - one worker's cost ledger row.
 #
-# Source this file; it defines functions and runs nothing. close-wrapped-worker.sh
-# appends the row at wrap; the ledger lives at
+# Source this file; it defines functions and runs nothing. The ledger lives at
 # <handover root>/.ledger/leg-cost.jsonl (override: WORKER_SESSION_COST_LEDGER).
 #
 #   worker_cost_ledger_path [doc|stem]  prints the ledger path (under the doc's root)

@@ -13,8 +13,8 @@ the relays below follow in the very next turn.
    doc. Then, before your first dispatch, read the HANDOFF's hand-filled sections
    (`## Rulings and judgement notes`, `## Wrapped this shift`, `## Open operator items`)
    and any HANDOFF section the digest marks `over the digest budget` or `+N more`.
-   The predecessor sends exactly one relay at hand-over (the relay-on-live wake, or
-   `relay-batch.sh` once); a worker it names as not relayed is the by-hand case below.
+   The predecessor relays each worker once at hand-over; a worker it names as not relayed is the
+   by-hand case below.
 
    **Wake-once succession (step 9).** A worker's quote-back is its own `SUCCESSION
    accepted` Results bullet (no token in it); it sends a `SendMessage` only on a
@@ -36,19 +36,12 @@ the relays below follow in the very next turn.
    Take the current token from `worker-token.sh current <doc>` and the fresh one from
    `worker-token.sh rotate <doc> --to <itself>` (your own session name); once you have sent
    both, run `worker-token.sh sent <doc> --to <itself>` (until then the rotation stays pending
-   even after the worker's bullet names you). The only other
-   source of a fresh token is `relay-batch.sh --fresh <label>`; a worker that quotes back a
+   even after the worker's bullet names you). A worker that quotes back a
    token the record does not list is repaired with `worker-token.sh reissue <doc>`
    (`handing-over-runbook.md`), never a token made by hand. Only for a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)
    take the current token from its span or brief (it can be stale after a rotation) and mint the fresh one by hand.
-   **Then close the predecessor's window.** Once its doc's lock is
-   free and its last Results bullet reads `WRAPPED`, run
-   `bash scripts/handover/chief-kit/close-wrapped-worker.sh --chief <predecessor doc>`
-   (same checks as a worker: it refuses while the lock is held, the tail is not
-   `WRAPPED`, or not exactly one live session carries its name; exit 6 means
-   retry shortly; exit 7 means it still has a live subagent, a judge subagent
-   whose verdict would die with it: retry once it finishes).
-   Left open, the wrapped session is idle-compacted at full cost.
+   The predecessor's thread needs no closing: T3 closes its process once it sits idle, and a
+   chief-role thread is never settled (`t3-threads.md`).
    **Before you re-dispatch any judge the predecessor asked**, read the
    HANDOFF's open judge subagents and each qid's `verdicts/<qid>/` file: a written
    verdict is the answer; only a qid with no file and no running child is

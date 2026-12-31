@@ -429,7 +429,7 @@ holdout=<label>:<pr>[,...] follows unclosed= and is ABSENT unless a worker reads
 (below) AND its newest marker bullet is `LIVE — HOLD-OUTSIDE pr=<n> owes: <what>`: a window waiting on an
 outside event it should have closed. A busy worker, or one whose newest marker moved on, is never flagged.
 An `ACTION holdout=...` line names the close-and-watch command (fleet-manifest.sh watch <manifest> add
-<pr> ..., then close the window); chief-wait.sh wakes `WAKE pr-watch <pr>` when the watched PR moves.
+<pr> ..., then fleet-manifest.sh remove and a thread settle); chief-wait.sh wakes `WAKE pr-watch <pr>` when the watched PR moves.
 
 workers= reads a worker's lock as FRESH or STALE (held),
 IDLE-HELD (held, but its readable session transcript has no activity for TICK_IDLE_MIN
@@ -5724,8 +5724,8 @@ else
     fi
     [ -z "$stale_attempts_listing" ] || printf '%s\n' "$stale_attempts_listing"
     if [ -n "$holdout_summary" ]; then
-        printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n> and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)\n' \
-            "$holdout_summary" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}" "${WORKERS_FROM:-<manifest>}"
+        printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n>, then bash %q remove %q <doc> and settle its thread (chief-wait wakes you as WAKE pr-watch)\n' \
+            "$holdout_summary" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}"
     fi
     [ -z "$unsigned_lines" ] || printf '%s' "$unsigned_lines"
     [ -z "$untracked_lines" ] || printf '%s\n' "$untracked_lines"

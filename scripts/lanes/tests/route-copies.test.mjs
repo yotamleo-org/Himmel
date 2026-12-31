@@ -98,16 +98,6 @@ test('estimate to effort: effort-route.mjs gives the rule and effort the router 
   }
 });
 
-test('relay model: relay-launch.sh prints the model the router gives the relay', () => {
-  const bin = join(home, 't3');
-  const brief = join(home, 'relay-brief.md');
-  writeFileSync(bin, '#!/bin/sh\necho "[]"\n');
-  chmodSync(bin, 0o755);
-  writeFileSync(brief, 'brief\n');
-  const block = run(BASH_BIN, [join(REPO, 'scripts', 't3', 'relay-launch.sh'), '--brief', brief], { T3_SEND_BIN: bin, T3_RELAY_MODEL: '' });
-  assert.equal(block.match(/^model: (.*)$/m)?.[1], ask('relay').model);
-});
-
 test('tier effort: the bridge row passes the effort lanes.json describes for its tier', () => {
   const row = ask('telegram-run');
   assert.equal(row.effort_sent, LANES.find((l) => l.id === row.alias).effort);

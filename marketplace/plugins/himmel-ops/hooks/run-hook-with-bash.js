@@ -378,7 +378,6 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'guard-outside-issue-create.sh',
   'block-edit-live-settings.sh',
   'block-write-into-main-checkout.sh',
-  'guard-relay-writes.sh',
   'block-edit-on-main.sh',
   'guard-memory-capture.sh',
   'block-bare-qmd-query.sh',

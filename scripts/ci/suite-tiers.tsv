@@ -402,7 +402,6 @@ scripts/handover/chief-kit/test-chain-push-check.sh	local	behaviour suite, offli
 scripts/handover/chief-kit/test-chain-state.sh	local	new, behaviour suite for chain-state.mjs (board v4 chains), no gate role
 scripts/handover/chief-kit/test-cancel-runs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ci-guardrail.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/chief-kit/test-close-wrapped-worker.sh	pr	trust-path
 scripts/handover/chief-kit/test-compacted-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-chief-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	local	flow:worker-round-trip
@@ -470,7 +469,6 @@ scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-k.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-go.sh	pr	trust-path
-scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-run-suite.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (series ledger L0)
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
@@ -767,7 +765,6 @@ scripts/hooks/test-guard-worker-context-handoff.sh	pr	guard
 scripts/hooks/test-guard-worker-wakeup.sh	pr	guard
 scripts/hooks/test-guard-memory-capture.sh	pr	guard
 scripts/hooks/test-guard-pr-check-literal.sh	pr	guard
-scripts/hooks/test-guard-relay-writes.sh	pr	guard
 scripts/hooks/test-guard-rm-writes.sh	pr	guard
 scripts/hooks/test-guard-subagent-model.sh	pr	guard
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	pr	guard
@@ -1279,7 +1276,6 @@ scripts/handover/chief-kit/test-series-next.sh	local	behaviour suite, new (serie
 scripts/handover/chief-kit/test-holds.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-publish.sh	local	behaviour suite, new (series-publish.sh, slice S2c)
 scripts/jira/test-empty-sector-check.sh	local	behaviour suite, new (empty-sector-check.sh)
-scripts/eval/relay-cost/test-relay-cost.sh	local	behaviour suite, new (relay-cost eval checker, pricing, runner)
 scripts/handover/test-morning-report-cadence.sh	local	behaviour suite, new (morning-report-cadence.sh)
 scripts/test-himmel-doctor-morning-report.sh	local	behaviour suite, new (doctor C86-morning-report)
 scripts/handover/chief-kit/test-size-override.sh	pr	trust-path
@@ -1330,5 +1326,4 @@ scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, mo
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
 scripts/ci/test-check-double-start.sh	pr	guard

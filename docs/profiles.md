@@ -94,7 +94,7 @@ You don't need to choose these. They are listed so that you know a name when you
 | `maintainer-hooks` | Work on Himmel's own guard files. Only you or a chief can start it | Claude |
 | `operator` | A normal Claude session without profile settings. In T3 Code that is the built-in Claude entry | Claude |
 | `worker-bus` | For the message bus between sessions, not needed for normal work | Claude, Antigravity |
-| `chief-relay`, `t3-relay` | For the message bus between sessions, not needed for normal work | Claude |
+| `chief-relay` | For the message bus between sessions, not needed for normal work | Claude |
 
 ## Start a session with a profile
 

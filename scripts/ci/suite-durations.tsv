@@ -472,7 +472,6 @@ scripts/handover/chief-kit/test-chain-plan.sh	3
 scripts/handover/chief-kit/test-chain-push-check.sh	6
 scripts/handover/chief-kit/test-chain-state.sh	6
 scripts/handover/chief-kit/test-ci-guardrail.sh	15
-scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
 scripts/handover/chief-kit/test-compacted-check.sh	1
 scripts/handover/chief-kit/test-chief-budget.sh	3
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	45
@@ -536,7 +535,6 @@ scripts/handover/chief-kit/test-ready-check-j.sh	271
 scripts/handover/chief-kit/test-ready-check-k.sh	320
 scripts/handover/chief-kit/test-ready-check.sh	347
 scripts/handover/chief-kit/test-ready-go.sh	133
-scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-run-suite.sh	1
 scripts/handover/chief-kit/test-series-ledger.sh	6
 scripts/handover/chief-kit/test-shepherd.sh	2
@@ -819,7 +817,6 @@ scripts/hooks/test-guard-worker-context-handoff.sh	77
 scripts/hooks/test-guard-worker-wakeup.sh	0
 scripts/hooks/test-guard-memory-capture.sh	5
 scripts/hooks/test-guard-pr-check-literal.sh	97
-scripts/hooks/test-guard-relay-writes.sh	10
 scripts/hooks/test-guard-rm-writes.sh	4
 scripts/hooks/test-guard-subagent-model.sh	110
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	3
@@ -1329,7 +1326,6 @@ scripts/handover/chief-kit/test-series-next.sh	24
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-series-publish.sh	48
 scripts/jira/test-empty-sector-check.sh	0
-scripts/eval/relay-cost/test-relay-cost.sh	18
 scripts/handover/test-morning-report-cadence.sh	2
 scripts/test-himmel-doctor-morning-report.sh	1
 scripts/handover/chief-kit/test-tick-repair.sh	286
@@ -1366,7 +1362,6 @@ scripts/handover/chief-kit/test-chief-wait-lease.sh	35
 scripts/handover/chief-kit/test-chief-wait-owed.sh	45
 scripts/handover/chief-kit/test-chief-wait-unclosed.sh	62
 scripts/handover/chief-kit/test-close-facts.sh	1
-scripts/handover/chief-kit/test-close-sweep.sh	87
 scripts/handover/chief-kit/test-critic-findings.sh	14
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
@@ -1454,7 +1449,6 @@ scripts/handover/chief-kit/test-tick-mon.sh	5
 scripts/handover/chief-kit/test-tick-parked.sh	43
 scripts/handover/chief-kit/test-version-counts-check.sh	2
 scripts/handover/chief-kit/test-waiting-ask-drift.sh	1
-scripts/handover/chief-kit/test-worktrees-parallel.sh	18
 scripts/handover/chief/test-chief-digest.sh	20
 scripts/handover/test-hop-brief.sh	8
 scripts/himmelctl/test/test-himmelctl-bypass.sh	1
@@ -1487,7 +1481,6 @@ scripts/remote-setup/test-remote-setup-guide.sh	2
 scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0
 scripts/t3/test-provider-instances.sh	106
-scripts/t3/test-relay-bind.sh	161
 scripts/t3/test-t3-guard-conformance.sh	138
 scripts/t3/test-t3-send.sh	19
 scripts/t3/test-thread-list.sh	1

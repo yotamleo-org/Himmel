@@ -122,7 +122,6 @@ guard-merge-compound.sh|taken out of the hook lists on purpose, the program stay
 guard-outside-issue-create.sh|taken out of the hook lists on purpose, the program stays
 guard-pr-check-literal.sh|taken out of the hook lists on purpose, the program stays
 guard-readiness-tools.sh|taken out of the hook lists on purpose, the program stays
-guard-relay-writes.sh|taken out of the hook lists on purpose, the program stays
 guard-retask-channel.sh|taken out of the hook lists on purpose, the program stays
 guard-rm-writes.sh|taken out of the hook lists on purpose, the program stays
 guard-subagent-model.sh|taken out of the hook lists on purpose, the program stays

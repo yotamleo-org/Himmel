@@ -5,13 +5,13 @@
 #   succession-tracker.sh <chief doc> --successor <session> [--relayed <label>[,<label>...]]
 #
 # The inherited set is the chief doc's `## Live state` `legs:` entries (the same parse
-# relay-batch.sh uses). Each worker's doc comes from the fleet manifest next to the chief doc
+# the chief kit uses). Each worker's doc comes from the fleet manifest next to the chief doc
 # (<chief doc stem>.fleet.json) or the rows `chief.sh next` moved out of it (<chief doc
 # stem>.fleet.moved.json). Per worker it prints one state:
 #   quoted-back  the worker's LATEST `SUCCESSION accepted:` Results bullet names --successor as
 #                the incoming chief (the worker took this chief over)
 #   relayed      no such bullet yet, but the worker is listed in --relayed (the predecessor's
-#                relay-batch.sh output, which a script cannot observe being sent)
+#                relays, which a script cannot observe being sent)
 #   missing      anything else: no bullet, a bullet naming another chief, an ambiguous
 #                line, a worker with no manifest row. An ambiguous line is never accepted.
 #   own          the worker's brief names --successor as its console: the successor dispatched it,

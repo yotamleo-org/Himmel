@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/wrap-merged.sh - a worker's MERGED and
 # WRAPPED in one call. Replaces the chief's separate turns: check the merge,
-# close the window, drop the worker from the fleet, pull the primary, log it,
-# re-render the board.
+# drop the worker from the fleet, pull the primary, log it, re-render the board.
 #
 # Usage: wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc> [--pr <n>]
+#        wrap-merged.sh --doc <chief doc> --fleet <manifest> --unmerged <worker doc>
+# --unmerged retires a WRAPPED worker with no merged PR: step retire, then the board.
 #
 # Steps, in order; the first failure stops the run, names the step on stderr and
 # exits with the rc shown. A failure after pr-state proved the merge still re-renders
@@ -13,21 +14,17 @@
 #                 unreadable; rc 2 if no PR can be found). <n> is --pr, else the newest `READY <n>` / `PR <n>`
 #                 in the worker doc. The sha recorded is mergeCommit.oid - never
 #                 the head a worker's own READY bullet names, which is the PR head.
-#   2. close      close-wrapped-worker.sh --fleet <manifest> <worker doc>, ALWAYS - the
-#                 manifest is never proof of a closed window. Its rc is
-#                 propagated: 1 plumbing/manifest, 3 lock held, 4 not WRAPPED,
-#                 5 session count, 6 subtree alive, 7 subagent alive, 11 an owed proof of the merge is not
-#                 settled (its PROOF-ESCAPED backstop could not wake it; the step line names exit 11) or the
-#                 transcript version needs a live probe (the generic message). The one
-#                 exception is a re-run: rc 5 whose message says "0 live
-#                 session(s)" (lock free and tail WRAPPED already proven) means
-#                 the window is gone, so the entry is retired with
-#                 `fleet-manifest.sh remove` (rc 1 if that fails) and the run
-#                 goes on. <worker doc> is resolved to its absolute physical path.
+#   2. retire     the queue lock on <worker doc> is free (rc 3); its newest `## Results` marker-bullet (the
+#                 `## Chief Rulings` / `## Console Rulings` sections count) is WRAPPED or HALTED (rc 4); no
+#                 session-scratchpad clone the doc names holds a commit on no remote (rc 8;
+#                 WM_FETCH_TIMEOUT, default 30 s); proof-validate.py records the proof handoff (rc 9); an owed
+#                 proof of a merged PR is woken (PROOF-ESCAPED) or refuses (rc 11); ended launch attempts are
+#                 settled; `fleet-manifest.sh remove` (rc 1). <worker doc> is resolved to its absolute
+#                 physical path.
 #   3. pull       git -C <primary> fetch origin main into refs/remotes/origin/main, then merge --ff-only that ref (rc 5).
 #   4. log        one chief-doc bullet, skipped when `MERGED #<n> → <sha8>`
 #                 is already in the doc (rc 6):
-#                 MERGED #<n> → <sha8> (<label>, <ticket> <status>). <label> WRAPPED, window closed.
+#                 MERGED #<n> → <sha8> (<label>, <ticket> <status>). <label> WRAPPED.
 #                 <status> is read with the Jira CLI `get`; this script never
 #                 transitions a ticket. An unreadable status is `?`.
 #   4b. worktree  best effort, never fails the wrap: the worker doc's resume_cwd, when it is a
@@ -57,7 +54,7 @@
 # A re-run therefore finishes whatever an earlier run stopped before, and writes
 # nothing twice. Calls the existing chief-kit scripts and modifies none.
 #
-# Test seams (env): WM_GH WM_CLOSE WM_GIT WM_BOARD WM_JIRA WM_PRIMARY.
+# Test seams (env): WM_GH WM_GIT WM_BOARD WM_JIRA WM_PRIMARY WM_FETCH_TIMEOUT PROOF_WAKE_PYTHON.
 # Platform guard: Linux bash 3.2+ (fleet-manifest.sh needs flock + jq).
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -76,19 +73,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/flock.sh
 . "$HERE/../../lib/flock.sh" || exit 2
 git_env_scrub
+# shellcheck source=scripts/lib/worker-tail-status.sh
+. "$HERE/../../lib/worker-tail-status.sh" || exit 2
 # shellcheck source=scripts/lib/jira-project.sh
 . "$HERE/../../lib/jira-project.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH="${WM_GH:-$GH_READ_BIN}"
 GIT="${WM_GIT:-git}"
-if [ -n "${WM_CLOSE:-}" ]; then CLOSE=("$WM_CLOSE"); else CLOSE=(bash "$HERE/close-wrapped-worker.sh"); fi
 if [ -n "${WM_BOARD:-}" ]; then BOARD=("$WM_BOARD"); else BOARD=(node "$HERE/board.mjs"); fi
 if [ -n "${WM_TRACKER_PY:-}" ]; then TRACKER=("$WM_TRACKER_PY"); else TRACKER=(python3 "$HERE/tracker.py"); fi
 if [ -n "${WM_FOCUS:-}" ]; then FOCUS=("$WM_FOCUS"); else FOCUS=(bash "$HERE/focus-refresh.sh"); fi
 if [ -n "${WM_WORKTREE:-}" ]; then WORKTREE=("$WM_WORKTREE"); else WORKTREE=(bash "$HERE/../../worktree.sh"); fi
 
-usage() { echo "usage: wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc> [--pr <n>]" >&2; exit 2; }
+usage() { echo "usage: wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc> [--pr <n>] | --unmerged <worker doc>" >&2; exit 2; }
 BOARD_ON_FAIL=""
 fail()  {
     echo "wrap-merged: step $1 failed: $2" >&2
@@ -96,12 +94,13 @@ fail()  {
     exit "$3"
 }
 
-DOC=""; FLEET=""; WORKER=""; PR=""
+DOC=""; FLEET=""; WORKER=""; PR=""; UNMERGED=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --doc|--fleet|--pr) [ "$#" -ge 2 ] || usage
             case "$1" in --doc) DOC="$2" ;; --fleet) FLEET="$2" ;; --pr) PR="$2" ;; esac
             shift 2 ;;
+        --unmerged) UNMERGED=1; shift ;;
         -*) usage ;;
         *) [ -z "$WORKER" ] || usage; WORKER="$1"; shift ;;
     esac
@@ -109,6 +108,159 @@ done
 { [ -n "$DOC" ] && [ -n "$FLEET" ] && [ -n "$WORKER" ]; } || usage
 { [ -f "$DOC" ] && [ -f "$WORKER" ]; } || { echo "wrap-merged: chief doc or worker doc is not a file" >&2; exit 2; }
 WORKER="$(cd "$(dirname "$WORKER")" && pwd -P)/${WORKER##*/}"
+# shellcheck source=scripts/handover/chief-kit/close-facts.sh
+. "$HERE/close-facts.sh" || fail retire "cannot load close-facts.sh" 3
+
+results_tail_status() {
+    local tmp out
+    if ! grep -qE '^## Results( |$)' "$1"; then worker_tail_status "$1"; return; fi
+    tmp="$(mktemp "${TMPDIR:-/tmp}/wrap-merged-results.XXXXXX")" || return 1
+    awk '/^## Results( |$)/ { seen = 1; keep = 1; next } /^## / { keep = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next } keep' "$1" > "$tmp" \
+        || { rm -f "$tmp"; return 1; }
+    out="$(worker_tail_status "$tmp")"
+    rm -f "$tmp"
+    printf '%s' "$out"
+}
+
+scratch_clone_check() {
+    local raw paths clones="" orig stripped path root d up below g dir remotes remote out err unpushed
+    local rc=0 tmo="${WM_FETCH_TIMEOUT:-30}"
+    raw="$(grep -oE '[^[:space:]`"'"'"'()<>,;*]*/claude-[0-9]+/[^/[:space:]]+/[^/[:space:]]+/scratchpad/[^[:space:]`"'"'"'()<>,;*]+' "$WORKER")" || rc=$?
+    [ "$rc" -le 1 ] || fail retire "cannot scan $WORKER for session-scratchpad clones (grep rc=$rc)" 8
+    paths="$(printf '%s\n' "$raw" | sort -u)" || fail retire "cannot sort the session-scratchpad paths named in $WORKER" 8
+    while IFS= read -r orig; do
+        [ -n "$orig" ] || continue
+        stripped="$orig"
+        while :; do case "$stripped" in *[.:!?]) stripped="${stripped%?}" ;; *) break ;; esac; done
+        for path in "$orig" "$stripped"; do
+            root="${path%%/scratchpad/*}/scratchpad"
+            d="$path"
+            while [ "$d" != "$root" ] && [ ! -d "$d" ]; do d="${d%/*}"; done
+            [ "$d" != "$root" ] || continue
+            up="$d"
+            while [ "$up" != "$root" ] && [ -n "$up" ]; do
+                if [ -e "$up/.git" ]; then clones="$clones$up"$'\n'; break; fi
+                up="${up%/*}"
+            done
+            below="$(find "$d" -maxdepth 3 -type d -name .git -prune)" \
+                || fail retire "cannot scan $d, named by the doc, for session-scratchpad clones; fix its permissions or move the clones under ~/.himmel/scratch" 8
+            while IFS= read -r g; do
+                [ -n "$g" ] && clones="$clones${g%/.git}"$'\n'
+            done <<EOF
+$below
+EOF
+        done
+    done <<EOF
+$paths
+EOF
+    clones="$(printf '%s' "$clones" | sort -u)" || fail retire "cannot sort the session-scratchpad clones named in $WORKER" 8
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        case "$tmo" in ''|*[!0-9]*) tmo=0 ;; esac
+        [ "$tmo" -gt 0 ] || fail retire "WM_FETCH_TIMEOUT must be a positive integer (seconds); it bounds the remote refresh of $dir" 8
+        err=""
+        if ! remotes="$(git_clean -C "$dir" remote 2>&1)"; then
+            err="cannot list remotes: $remotes"
+        else
+            while IFS= read -r remote; do
+                [ -n "$remote" ] || continue
+                if ! out="$(GIT_TERMINAL_PROMPT=0 timeout -k 5 "$tmo" git -c core.hooksPath=/dev/null -C "$dir" fetch --prune --quiet -- "$remote" 2>&1)"; then  # gnu-ok: Linux-only kit
+                    err="remote $remote: $out"
+                    break
+                fi
+            done <<EOF
+$remotes
+EOF
+        fi
+        [ -z "$err" ] || fail retire "cannot inspect the session-scratchpad clone $dir the doc names: cannot refresh its remote branches first (git failed: $err); fix the remote or move the clone under ~/.himmel/scratch" 8
+        unpushed="$(git_clean -C "$dir" rev-list -n 1 --all --not --remotes 2>&1)" \
+            || fail retire "cannot inspect the session-scratchpad clone $dir the doc names (git failed: $unpushed); fix it or move the clone under ~/.himmel/scratch" 8
+        [ -z "$unpushed" ] \
+            || fail retire "the doc names the session-scratchpad clone $dir, which holds commits on no remote (e.g. $unpushed); push them to a staging branch or move the clone under ~/.himmel/scratch" 8
+    done <<EOF
+$clones
+EOF
+}
+
+proof_backstop() {
+    local label="$1" bucket="$2" repo merged nwo spool pr sha ts rc out ids="" id line first_pr="" unsettled=""
+    local -a pr_args=()
+    local py="${PROOF_WAKE_PYTHON:-python3}"
+    [[ $label =~ ^N[0-9]+[a-z]*$ ]] || return 0
+    [ -n "$(doc_ready_prs "$WORKER")" ] || return 0
+    repo="$(doc_repo "$WORKER")"
+    [ -n "$repo" ] || fail retire "owed proof state not settled: cannot resolve the repo for $WORKER: no named worktree resolves and the bucket has no registry repo; add the bucket to the handover registry or name the worktree in the doc" 11
+    merged="$(CLOSE_FACTS_GH="$GH" doc_merged_prs "$repo" "$WORKER")" \
+        || fail retire "owed proof state not settled: cannot read the merge state of the PRs in $WORKER (gh could not be read or timed out); retry shortly" 11
+    [ -n "$merged" ] || return 0
+    nwo="$(origin_nwo "$repo")" || fail retire "owed proof state not settled: cannot resolve the GitHub repo of $WORKER" 11
+    spool="$(. "$HERE/../../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" \
+        || fail retire "owed proof state not settled: cannot resolve the spool path of $WORKER" 11
+    while read -r pr sha ts; do
+        [ -n "$pr" ] || continue
+        [ -n "$first_pr" ] || first_pr="$pr"
+        pr_args+=(--pr "$pr" --merge-sha "$sha" --merge-ts "$ts")
+    done <<EOF
+$merged
+EOF
+    out="$("$py" "$HERE/proof_wake.py" check --backstop --pull --label "$label" --bucket "$bucket" --doc "$WORKER" --repo "$nwo" --spool "$spool" "${pr_args[@]}" 2>&1)"; rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        12) ;;
+        *) printf '%s\n' "$out" >&2
+           fail retire "owed proof state not settled: the owed-proof state of $WORKER could not be read (rc $rc); run it, rewake it, or rebuild it from PR #$first_pr's body" 11 ;;
+    esac
+    while IFS= read -r line; do
+        case "$line" in
+            "BLOCKING "*)
+                id="$(printf '%s' "$line" | awk '{print $2}')"
+                if [[ $id =~ ^o[1-9][0-9]*$ ]]; then ids="$ids $id"; else unsettled="${unsettled:-${line#BLOCKING }}"; fi ;;
+        esac
+    done <<EOF
+$out
+EOF
+    if [ -n "$unsettled" ]; then
+        printf '%s\n' "$out" >&2
+        fail retire "owed proof state not settled: $unsettled; run it, rewake it, or rebuild it from PR #$first_pr's body" 11
+    fi
+    for id in $ids; do
+        bash "$HERE/owe.sh" rewake --bucket "$bucket" --id "$id" --wake now --reason "escaped the wrap gate ($label)" >/dev/null \
+            || fail retire "owed proof state not settled: $id; run it, rewake it, or rebuild it from PR #$first_pr's body (owe.sh rewake refused it)" 11
+    done
+    if ! out="$("$py" "$HERE/proof_wake.py" check --backstop --bucket "$bucket" --doc "$WORKER" --repo "$nwo" --spool "$spool" "${pr_args[@]}" 2>&1)"; then
+        printf '%s\n' "$out" >&2
+        fail retire "owed proof state not settled:${ids:- none named}; run it, rewake it, or rebuild it from PR #$first_pr's body" 11
+    fi
+    echo "PROOF-ESCAPED $label${ids} → wake now"
+}
+
+retire_worker() {
+    local label marker settled id
+    label="$(worker_label "$WORKER")"
+    bash "$HERE/../queue-lock.sh" status "$WORKER" >/dev/null 2>&1 \
+        || fail retire "the queue lock on $WORKER is not free" 3
+    marker="$(results_tail_status "$WORKER")" || fail retire "cannot read the ## Results section of $WORKER" 4
+    worker_terminal_tail "$marker" free \
+        || fail retire "the last Results marker-bullet of $WORKER is '${marker:-<none>}', not WRAPPED" 4
+    scratch_clone_check
+    python3 "$HERE/proof-validate.py" --bucket "$(dirname "$FLEET")" --doc "$WORKER" --label "$label" \
+        || fail retire "proof-handoff persistence failed" 9
+    proof_backstop "$label" "$(dirname "$WORKER")"
+    settled="$(python3 -I "$HERE/../../lib/fleet_runtime.py" ended-attempts --doc "$WORKER" --manifest "$FLEET")" || settled=""
+    for id in $(printf '%s' "$settled" | jq -r '.settled[]?'); do echo "wrap-merged: settled attempt $id"; done
+    bash "$HERE/fleet-manifest.sh" remove "$FLEET" "$WORKER" >/dev/null \
+        || fail retire "fleet-manifest.sh remove failed - run: fleet-manifest.sh remove $FLEET $label" 1
+}
+
+if [ "$UNMERGED" -eq 1 ]; then
+    retire_worker
+    board_rc=0
+    "${BOARD[@]}" --doc "$DOC" --changed || board_rc=$?
+    case "$board_rc" in 0|3) ;; *) fail board "board.mjs --doc $DOC --changed" 7 ;; esac
+    echo "wrap-merged: retired $WORKER without a merge"
+    exit 0
+fi
+
 
 if [ -z "$PR" ]; then
     PR="$(grep -E '^- .*(READY|PR) #?[0-9]+' "$WORKER" | tail -n 1 | grep -oE '(READY|PR) #?[0-9]+' | tail -n 1 | grep -oE '[0-9]+')" || PR=""
@@ -123,8 +275,6 @@ fi
 [ -n "$PRIMARY" ] || fail primary "cannot resolve the primary checkout" 5
 if [ -n "${WM_JIRA:-}" ]; then jira=("$WM_JIRA"); else jira=(node "$PRIMARY/scripts/jira/dist/index.js"); fi
 
-# shellcheck source=scripts/handover/chief-kit/close-facts.sh
-. "$HERE/close-facts.sh" || fail pr-state "cannot load close-facts.sh" 3
 merged="$(CLOSE_FACTS_GH="$GH" pr_merged_commit "$PRIMARY" "$PR")" || fail pr-state "cannot read PR #$PR (gh could not be read or timed out)" 3
 if [ -z "$merged" ]; then
     state="$(cd "$PRIMARY" && GH_READ_QUIET=1 "$GH" pr view "$PR" --json state 2>/dev/null | jq -r '.state // empty' 2>/dev/null)"
@@ -141,23 +291,7 @@ ticket=""; label=""
 [[ $base =~ -(N[0-9]+)- ]] && label="${BASH_REMATCH[1]}"
 [ -n "$label" ] || label="${base%.md}"
 
-errf="$(mktemp "${TMPDIR:-/tmp}/wrap-merged-close.XXXXXX")" || fail close-wrapped-worker "mktemp failed" 1
-"${CLOSE[@]}" --fleet "$FLEET" "$WORKER" 2>"$errf"; rc=$?
-cat "$errf" >&2
-if [ "$rc" -eq 5 ] && grep -Fq 'refusing - 0 live session(s)' "$errf"; then
-    rm -f "$errf"
-    echo "wrap-merged: no live session for $WORKER - window already closed"
-    bash "$HERE/fleet-manifest.sh" remove "$FLEET" "$WORKER" "$label" >/dev/null \
-        || fail close-wrapped-worker "window already closed but fleet-manifest.sh remove failed - run: fleet-manifest.sh remove $FLEET $label" 1
-else
-    unsettled=0
-    if [ "$rc" -eq 11 ] && grep -Fq 'owed proof state not settled' "$errf"; then unsettled=1; fi
-    rm -f "$errf"
-    if [ "$unsettled" -eq 1 ]; then
-        fail close-wrapped-worker "close-wrapped-worker.sh exited 11: an owed proof of this merge is not settled and could not be woken; run it, rewake it, or rebuild it from the PR body (named above), then re-run" 11
-    fi
-    [ "$rc" -eq 0 ] || fail close-wrapped-worker "close-wrapped-worker.sh exited $rc" "$rc"
-fi
+retire_worker
 
 { "$GIT" -C "$PRIMARY" fetch origin +refs/heads/main:refs/remotes/origin/main && "$GIT" -C "$PRIMARY" merge --ff-only refs/remotes/origin/main; } \
     || fail pull "git -C $PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main, then merge --ff-only refs/remotes/origin/main" 5
@@ -169,7 +303,7 @@ else
     if [ -n "$ticket" ]; then
         got="$(JIRA_PROJECT_KEY="${ticket%%-*}" "${jira[@]}" get "$ticket" 2>/dev/null | head -n 1 | cut -f3)" && [ -n "$got" ] && status="$got"
     fi
-    text="MERGED #$PR → $sha8 ($label, ${ticket:-no-ticket} $status). $label WRAPPED, window closed."
+    text="MERGED #$PR → $sha8 ($label, ${ticket:-no-ticket} $status). $label WRAPPED."
     bash "$HERE/append-results.sh" "$DOC" "$text" || fail log "append-results.sh" 6
 fi
 

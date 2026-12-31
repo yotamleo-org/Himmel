@@ -6,10 +6,10 @@ FRESH	yes	no	FRESH	working	none
 STALE	yes	yes	STALE	lock heartbeat stale	look at the window; take the lock over or reap it
 STALE-DEAD	yes	yes	STALE-DEAD	holder dead, lock not freed	queue-lock.sh status --sweep --reap-dead, then relaunch or wrap
 IDLE-HELD	yes	no	IDLE-HELD	idle, lock held	look at the window; nudge or wrap
-CLOSABLE	no	yes	CLOSABLE	wrapped, window still open	close-wrapped-worker.sh <doc>
+CLOSABLE	no	yes	CLOSABLE	wrapped, window still open	settle its thread (t3_thread_organize), or close its window by hand
 WRAPPED	no	no	WRAPPED	wrapped	none
 FREE	no	yes	FREE	lock lost	read the doc; relaunch from a resume brief or wrap
-HALTED-SWEPT	no	yes	FREE	halted, lock free	close the window if one is open (close-wrapped-worker.sh <doc>; it refuses when a successor is named); relaunch from a resume brief only if the ticket's work is unfinished
+HALTED-SWEPT	no	yes	FREE	halted, lock free	settle its thread, or close its window by hand, if one is open; relaunch from a resume brief only if the ticket's work is unfinished
 PARKED-USAGE	no	yes	FREE	parked on usage	relaunch with RESUMED once usage lifts
 NOLIVE	no	yes	NOLIVE	never went LIVE	relaunch the worker
 FORKED	no	yes	FORKED	continued in another session	adopt the continued session or relaunch

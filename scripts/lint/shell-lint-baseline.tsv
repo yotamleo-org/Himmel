@@ -213,7 +213,6 @@ scripts/handover/auto-commit.sh	mktemp	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	10	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
-scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	1
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
@@ -391,8 +390,6 @@ scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
-scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
-scripts/hooks/guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
 scripts/hooks/inject-initiative.sh	gnu-flag	1
@@ -465,7 +462,6 @@ scripts/hooks/test-guard-identical-denied-retry.sh	mktemp	1
 scripts/hooks/test-guard-memory-capture.sh	mktemp	1
 scripts/hooks/test-guard-pr-check-literal.sh	bash32	6	process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/hooks/test-guard-pr-check-literal.sh	gnu-flag	2
-scripts/hooks/test-guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/test-inject-initiative.sh	errexit	1
 scripts/hooks/test-inject-initiative.sh	mktemp	1
 scripts/hooks/test-inject-where-are-we.sh	mktemp	1

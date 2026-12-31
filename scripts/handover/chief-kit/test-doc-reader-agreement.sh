@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-doc-reader-agreement.sh - the chief-kit readers parse the same handover
-# docs independently (tick.sh, board.mjs, fleet.mjs, close-wrapped-worker.sh, the
+# docs independently (tick.sh, board.mjs, fleet.mjs, the
 # shared worker-tail-status.sh), and test-chief-kit-e2e.sh feeds them only
 set -uo pipefail
 
@@ -21,7 +21,7 @@ N_CHIEF=24
 N_WORKER=176
 JOBS="${DRA_JOBS:-8}"
 ABSENT=""
-for r in board.mjs fleet.mjs close-wrapped-worker.sh; do [ -f "$CK/$r" ] || ABSENT="$ABSENT $r"; done
+for r in board.mjs fleet.mjs; do [ -f "$CK/$r" ] || ABSENT="$ABSENT $r"; done
 
 if [ "${1:-}" = --one ]; then
     kind="${2%%$'\t'*}"; doc="${2#*$'\t'}"; base="${doc##*/}"
@@ -52,13 +52,6 @@ if [ "${1:-}" = --one ]; then
         . "$READERS/scripts/lib/worker-tail-status.sh"
         v="$(worker_tail_status "$doc")"
         printf 'shared-tail\t%s\t%s\n' "$base" "${v:-?}"
-        ;;
-    close-worker)
-        HANDOVER_DIR="${DRA_CLOSE_ROOT:-${HANDOVER_DIR:-}}" HANDOVER_REGISTRY="${DRA_CLOSE_REG:-${HANDOVER_REGISTRY:-}}" \
-            CLOSE_FACTS_GH="${DRA_CLOSE_GH:-${CLOSE_FACTS_GH:-}}" bash "$CK/close-wrapped-worker.sh" --check "$doc" >/dev/null 2>&1
-        rc=$?
-        case "$rc" in 4) v=unfinished ;; 0) v=finished ;; *) v="rc$rc" ;; esac
-        printf 'close-tail\t%s\t%s\n' "$base" "$v"
         ;;
     esac
     exit 0
@@ -112,18 +105,8 @@ export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export BOARD_TRANSCRIPTS="$W/tx" CR_LEDGER="$W/no-cr" BOARD_MIRROR="$W/no-mirror"
 export BOARD_KNOWN_FINDINGS="$W/no-known-findings"
-export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export WORKER_SESSION_JIRA_STATUS=0
 export DRA_TICK_STUB="$W/bin/tickstub" DRA_TMP="$W/out" DRA_READERS="$READERS"
-
-mkdir -p "$W/closerepo" || exit 1
-if ! git init -q "$W/closerepo" || ! git -C "$W/closerepo" remote add origin https://github.com/owner/repo.git; then
-    fail "close fixture repo"; echo "FAILED: $fails"; exit 1
-fi
-printf '{"repos":{"himmel":{"path":"%s"}}}\n' "$W/closerepo" > "$W/close-registry.json"
-printf '#!/usr/bin/env bash\necho "{\\"state\\":\\"OPEN\\"}"\n' > "$W/bin/gh-open"
-chmod +x "$W/bin/gh-open"
-export DRA_CLOSE_ROOT="$W/gen" DRA_CLOSE_REG="$W/close-registry.json" DRA_CLOSE_GH="$W/bin/gh-open"
 
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$W/facts-bank.sh"
 printf '#!/usr/bin/env bash\necho "#5 [DEMO-1] stub pr (feat/x)"\n' > "$W/facts-prs.sh"
@@ -159,7 +142,7 @@ if [ $? -eq 96 ]; then fail "tick.sh exited 96, run this suite from a linked wor
 t0=$SECONDS
 {
     for d in "${CONS[@]}"; do printf '%s\t%s\n' tick-chief "$d"; printf '%s\t%s\n' board-chief "$d"; printf '%s\t%s\n' fleet-chief "$d"; done
-    for d in "${WORKERS[@]}"; do printf '%s\t%s\n' close-worker "$d"; printf '%s\t%s\n' tail-worker "$d"; done
+    for d in "${WORKERS[@]}"; do printf '%s\t%s\n' tail-worker "$d"; done
 } | xargs -d '\n' -P "$JOBS" -I{} bash "$0" --one {} 2>/dev/null | sort > "$W/readers.tsv" &
 bg=$!
 
@@ -220,10 +203,6 @@ for row in csv.reader(open(expect), delimiter="\t"):
         got = read.get(("shared-tail", doc), "<no output>")
         if got != tail:
             disagree(doc, "worker-tail-status", got, tail)
-        got = read.get(("close-tail", doc), "<no output>")
-        want = "finished" if tail in ("WRAPPED", "HALTED") else "unfinished"
-        if "close-wrapped-worker.sh" not in absent and got != want:
-            disagree(doc, "close-wrapped-worker", got, want)
         if "board.mjs" in absent:
             pass
         elif board_pr is None:
@@ -296,7 +275,6 @@ printf -- '---\nkey: ACME-901\ntype: Task\nstatus: In Progress\nstatusCategory: 
 printf 'v9.0.1\tfalse\t-\tfalse\nv9.0.2\tfalse\t-\tfalse\n' > "$M1A/mirror.versions.tsv"
 
 m1a_hf()   { bash "$CK/handoff-facts.sh" workers "$M1A/chief-$1.md" --repo "$READERS" 2>&1; }
-m1a_cw()   { bash "$CK/close-wrapped-worker.sh" --check --sweep --fleet "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_ps()   { env PATH="$M1A/bin:$PATH" PR_STALL_NOW=2026-10-31T12:00:00Z bash "$CK/pr-stall.sh" --repo x/y --manifest "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_vsa()  { env VSA_GH_CMD="$M1A/bin/gh-empty" bash "$CK/version-status-audit.sh" --mirror "$M1A/mirror" --workers-from "$M1A/chief-$1.fleet.json" 2>&1; }
 m1a_row() {
@@ -306,7 +284,6 @@ m1a_row() {
     if grep -Eq -- "$refused" <<< "$off" && [ "$off" != "$new" ]; then pass "m1a: $name refuses the old legs manifest"; else fail "m1a: $name still reads legs: [$off] want /$refused/"; fi
 }
 m1a_row handoff-facts m1a_hf '^- N901: LIVE' 'unavailable'
-m1a_row close-wrapped-worker m1a_cw '^sweep: closed=1 refused=0 skipped=1$' '^sweep: closed=0 refused=0 skipped=0$'
 m1a_row pr-stall m1a_ps '^STALL 7 conflict N901 ' '^STALL 7 conflict - '
 m1a_row version-status-audit m1a_vsa 'ACME-901.*OWNED' 'UNKNOWN'
 

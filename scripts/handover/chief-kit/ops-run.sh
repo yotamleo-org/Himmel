@@ -18,7 +18,7 @@
 # timeout; 2 refused/usage.
 #
 # What it never runs: go.sh, verdict-go.sh, write-verdict.sh, inbox-send.sh,
-# relay-batch.sh, anything that mints, rotates, quotes or adopts a token, writes
+# anything that mints, rotates, quotes or adopts a token, writes
 # a GO or rules. `action-zero.sh --acquire` is refused: a lock the ops session
 # took would belong to the ops session, not the chief. The script name is a
 # basename on the allowlist below; a path, `..` or an unlisted name is REFUSED
@@ -43,7 +43,7 @@ refuse() {
 }
 
 case "$name" in
-    ready-check.sh|close-wrapped-worker.sh|worker-event.sh|wrap-merged.sh|action-zero.sh|next-dispatchable.sh|board.mjs|check-ci.sh) ;;
+    ready-check.sh|worker-event.sh|wrap-merged.sh|action-zero.sh|next-dispatchable.sh|board.mjs|check-ci.sh) ;;
     *) refuse "not-on-allowlist" ;;
 esac
 if [ "$name" = "action-zero.sh" ]; then

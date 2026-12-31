@@ -1159,17 +1159,17 @@
             },
             {
               "k": "ok",
-              "q": "Is the relay delivered to every running worker? (the relay counts each worker it reached or printed a message for)",
-              "by": "the relay",
+              "q": "Is every running worker told? (one message to each worker's thread)",
+              "by": "the old chief",
               "outcome": {
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The old chief sends any printed message, then wraps; the new chief carries on from step 1.",
+              "next": "The old chief then wraps; the new chief carries on from step 1.",
               "source": {
-                "file": "scripts/handover/chief-kit/relay-batch.sh",
-                "line": 344,
-                "text": "echo \"RELAYED $sent of $total\""
+                "file": "docs/handover/chief-sections/handing-over-runbook.md",
+                "line": 41,
+                "text": "SUCCESSION relay from <you>: your chief is now <successor>."
               },
               "reach": {
                 "kind": "clone",

@@ -12,7 +12,7 @@
 #   # orphan finished <name> pr=<n> merged=<sha>
 #                                           a live listed worker whose doc names a merged PR (the newest
 #                                           `READY <n>` / `PR <n>` bullet) and whose tail is not WRAPPED;
-#                                           close-wrapped-worker.sh --finished closes it
+#                                           have it write WRAPPED, then wrap-merged.sh retires it
 #   # orphan thread <id> <reason>           --t3: unsettled, has a parent, its chain reaches no --chief
 #   # unknown thread <id> <reason>          --t3: missing parent or loop (--census --also, at most five rounds)
 # --fleet: a session is listed when its name, or its name without a trailing -r<N>, is one of

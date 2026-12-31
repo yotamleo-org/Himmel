@@ -45,7 +45,6 @@ jobs:
             scripts/handover/chief-kit/test-inbox-audit.sh
             scripts/handover/chief-kit/test-inbox-send.sh
             scripts/handover/chief-kit/test-launch-confirm.sh
-            scripts/handover/chief-kit/test-relay-batch.sh
             scripts/handover/chief-kit/test-status-drift-b.sh
             scripts/handover/chief-kit/test-status-drift.sh
             scripts/handover/chief-kit/test-succession-tracker.sh

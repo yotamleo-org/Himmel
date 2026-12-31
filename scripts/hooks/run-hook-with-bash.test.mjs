@@ -577,7 +577,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-outside-issue-create.sh',
       'guard-pr-check-literal.sh',
       'guard-readiness-tools.sh',
-      'guard-relay-writes.sh',
     ].sort(),
   );
 });

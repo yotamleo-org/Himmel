@@ -20,8 +20,7 @@ if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/l
 fi
 
 ROUTES="Instead:
-  close a worker:  bash scripts/handover/chief-kit/close-wrapped-worker.sh <doc>
-  reap a window:   bash scripts/handover/chief-kit/close-wrapped-worker.sh --reap-window <pid>
+  end a worker:    settle its thread (t3_thread_organize, action settle)
   stop a worker's runaway processes:  bash scripts/handover/chief-kit/stop-worker-processes.sh <scratchpad dir> --live
 A kill word that is only mentioned (a search for it, a message that quotes it) is refused too: search for [k]ill, or pass the text by file.
 Bypass for one session: relaunch with CHIEF_KILL_OK=1 in the launching shell (a per-call prefix does not reach this hook)."

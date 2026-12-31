@@ -20,14 +20,13 @@ export const OPS: Record<string, { script: string | null }> = {
   "repin-hooks": { script: "repin-hooks" },
   "launch-worker": { script: "launch-worker" },
   "cr-reset": { script: "cr-reset" },
-  "close-wrapped": { script: "close-wrapped" },
   "relaunch-chief": { script: "relaunch-chief" },
   "restart-bridge": { script: "restart-bridge" },
   "allow-rule": { script: "allow-rule" },
 };
 export const KNOWN_OPS = new Set(Object.keys(OPS));
 
-export const BREAK_GLASS_OPS = new Set(["station-status", "revert-main", "repin-hooks", "launch-worker", "cr-reset", "close-wrapped", "relaunch-chief", "restart-bridge", "allow-rule"]);
+export const BREAK_GLASS_OPS = new Set(["station-status", "revert-main", "repin-hooks", "launch-worker", "cr-reset", "relaunch-chief", "restart-bridge", "allow-rule"]);
 export const EXPLICIT_ONLY_OPS = new Set(["merge-public", "launch-bypass-worker", "cr-grant-delta", ...BREAK_GLASS_OPS]);
 
 export const CONFIRM_OPS = new Set([...BREAK_GLASS_OPS].filter((op) => op !== "station-status"));

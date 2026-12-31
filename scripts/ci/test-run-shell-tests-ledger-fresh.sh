@@ -82,7 +82,6 @@ scripts/eval/lane-quality/test-lane-quality.sh	99
 scripts/eval/lane-quality/test-trajectory.sh	8
 scripts/eval/mcp-tasks-probe/test-probe.sh	10
 scripts/eval/qmd-quality/test-qmd-burst-proof.sh	10
-scripts/eval/relay-cost/test-relay-cost.sh	16
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
 scripts/eval/review-panel/test-review-panel.sh	854
 scripts/eval/routing/test-score.sh	17
@@ -111,7 +110,6 @@ scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-pool.sh	379
 scripts/handover/chief-kit/test-chief-wait-r0.sh	362
 scripts/handover/chief-kit/test-chief-wait.sh	353
-scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
 scripts/handover/chief-kit/test-cr-disposition.sh	214
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-fleet.sh	15
@@ -131,7 +129,6 @@ scripts/handover/chief-kit/test-ready-check-j.sh	271
 scripts/handover/chief-kit/test-ready-check-k.sh	320
 scripts/handover/chief-kit/test-ready-check.sh	347
 scripts/handover/chief-kit/test-ready-go.sh	133
-scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-series-next.sh	21
 scripts/handover/chief-kit/test-series-publish.sh	48
 scripts/handover/chief-kit/test-status-drift-b.sh	81
@@ -227,7 +224,6 @@ scripts/hooks/test-guard-bus-store.sh	20
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-implementor-dispatch.sh	276
 scripts/hooks/test-guard-pr-check-literal.sh	105
-scripts/hooks/test-guard-relay-writes.sh	15
 scripts/hooks/test-guard-worker-context-handoff.sh	77
 scripts/hooks/test-hook-chain-latency.sh	112
 scripts/hooks/test-hook-construct-scaling.sh	80

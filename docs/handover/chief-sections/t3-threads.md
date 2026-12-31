@@ -15,12 +15,6 @@ its subagent children too.
   `HIMMEL_T3_CHIEF_TITLES` (newline-separated; default `Manage T3 Code Sync`).
   This binds the operator's own T3 UI as well. A released or settled thread is
   not lost: it is woken from outside (below).
-- **A relay is launched on demand and runs no keepalive.** When you need one, or the
-  last one has gone silent, run `bash scripts/t3/relay-launch.sh`: it refuses a second
-  live relay and prints the launch block (provider `claudeAgent_t3-relay`, model, title,
-  brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
-  holds no background task, so T3 closes it 120 s after its last turn and you
-  launch a fresh one. [`docs/internals/t3-relay.md`](../../internals/t3-relay.md).
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -108,36 +102,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 `worker-request`). **No relay thread or relay session is needed**: the hand-briefed
 "T3 relay (light)" threads are not part of this path.
 
-- **Turning it on is one field, off by default.** The operator lists base instance ids
-  in `~/.himmel/config.json`, beside `.t3.instance_allowlist`:
-  `{"t3": {"relay_instances": ["claudeAgent_worker-impl", "antigravity"]}}`. Run
-  `himmel-update` (it runs `provider-instances.sh --apply`) and T3 offers a
-  "<name> + chief relay" copy of each listed instance
-  ([`t3-provider-instances.md`](../../internals/t3-provider-instances.md)). Starting a thread
-  on that copy is the one click. With the field absent or `[]` nothing is generated, the
-  binder exits before any T3 call, and nothing is bound. Turning the field off stops new
-  binds only: a bound thread stays until `relay-bind.sh unbind` or it ages out.
-- **Path A, a thread you launch for a ticket: prepare, launch, attach.**
-  1. `bash scripts/t3/relay-bind.sh prepare --manifest <chief>.fleet.json --ticket <KEY-n>
-     --label N<k> --slug <slug> --writes <file>...` writes the thread's doc beside the
-     manifest (`<KEY>-N<k>-t3-<slug>-<date>.md`), adds its `t3` lane row, and prints the
-     command block for the brief.
-  2. Launch the thread on its `_relay` instance through the guarded `mcp__t3-code__`
-     launch tool (the chief session must have it), with the brief and that command
-     block as its first message. Never use Bash `t3 thread start`.
-  3. `bash scripts/t3/relay-bind.sh attach --manifest <m> --doc <doc> --thread <threadId>`
-     records the threadId the launch returned.
-  The row then wakes like any worker's: `WAKE worker-ready <label> pr=<n> head=<head>`,
-  `worker-blocked`, `worker-finding`, `worker-request`.
-- **Path B, a thread the operator opens on a "+ chief relay" instance.** The waiter runs
-  `relay-bind.sh scan` once per `CHIEF_WAIT_T3_RELAY_SEC` (default 120) and binds an idle
-  thread: it writes a `T3ASK-<id>-<date>.md` doc, adds an `ask` row and sends the thread
-  the doc path. A bound thread is for asks; ticket work goes through path A. `BOUND` and
-  `UNBOUND` join the housekeeping digest as kind `t3-relay`. These wake once as
-  `WAKE t3-relay <kind> <threadId|list|stem>`: `ask-thread-pr` (an ask thread now has a
-  linked PR), `bind-gave-up`, `bind-refused`, `owner-taken`, and `list-failed` (three
-  `t3 thread list` failures in a row).
-- **A READY wake does not depend on the relay.** A T3 worker opens its PR with
+- **A READY wake comes from the worker itself.** A T3 worker opens its PR with
   `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file> --notify-ready [--chief-thread <id>]`.
   A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent
   through T3 completion. Any other worker sends the chief `READY pr= url= head=` to the thread
@@ -150,10 +115,6 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   Classify a round stop on that `OFFLINE-STOP` token, not on the exit code alone: restore the
   network or `gh` auth and re-run the same start command. A diverged base is a real refusal
   and prints no such line; a base GitHub does not have yet reads like an outage.
-- **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
-  on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
-  nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
-  question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
 - **Reply with `t3-send.sh`.** Answer a thread with
   `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId; a thread that is still
   working gets `t3_thread_send` with `mode: "steer"`. It is information
@@ -165,15 +126,6 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7
   means stop; do not repeat the send without the flag
   ([rules](../../internals/t3-tool-call-rules.md#escalation-policy)).
-- **Ownership follows the live chief.** One chief binds path B at a time. The owner is
-  the chief whose queue lock is held; when it is released or gone, the next chief to run
-  a scan takes over by itself and prints `OWNER-TAKEN`. A manifest that descends from the
-  old owner inherits its bindings; a sibling chief takes binding rights only, with no
-  rows. A chief that is not the owner gets no bind (the waiter stays silent). Path A
-  needs no ownership.
-- **Act only on the stem ticket's PR.** A path A thread may open a PR only for the ticket
-  key in its doc stem. Merge or review only a PR whose title carries that key; any other
-  PR a T3 thread opens is not yours to act on.
 
 ### Stamp the author model of a T3 thread
 

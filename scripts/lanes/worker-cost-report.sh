@@ -4,7 +4,7 @@
 # Usage: worker-cost-report.sh [--since YYYY-MM-DD] [--by class|model|ticket]
 #
 # Reads <handover root>/.ledger/leg-cost.jsonl (override: WORKER_SESSION_COST_LEDGER), the
-# one row per wrapped worker close-wrapped-worker.sh appends. Prints one tab-separated
+# one row per wrapped worker. Prints one tab-separated
 # line per group: group, n, median, p80, max, total - all cost-eq (token
 # equivalents, lib/burn-weights.sh), rounded to integers. Median of an even n is
 # the mean of the middle two; p80 is nearest-rank (the ceil(0.8*n)-th value).

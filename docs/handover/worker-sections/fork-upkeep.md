@@ -26,7 +26,7 @@ Name the clone path and the staging branch in your `WRAPPED` or `RESUME` doc.
 
 ## The wrap check
 
-`close-wrapped-worker.sh` refuses (exit 8) to close a worker whose doc names a
+`wrap-merged.sh` refuses (exit 8) to retire a worker whose doc names a
 session-scratchpad clone that holds commits on no remote. Fix it by pushing the
 commits to the staging branch, or by moving the clone under `~/.himmel/scratch/`,
 then re-run.

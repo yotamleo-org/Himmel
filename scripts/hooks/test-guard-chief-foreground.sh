@@ -83,7 +83,7 @@ for s in append-results.sh go.sh write-verdict.sh fleet-manifest.sh; do
 done
 
 expect "chief, absolute path via bash: denied" 2 \
-    "$(run_hook yes "bash /repo/scripts/handover/chief-kit/close-wrapped-worker.sh worker" absent)"
+    "$(run_hook yes "bash /repo/scripts/handover/chief-kit/wrap-merged.sh worker" absent)"
 expect "chief, node script (board.mjs): denied" 2 \
     "$(run_hook yes "node scripts/handover/chief-kit/board.mjs" absent)"
 expect "chief, direct path execution: denied" 2 \
@@ -368,7 +368,7 @@ while IFS= read -r line; do
 done < "$LIST"
 [ "$bad_rows" -eq 0 ] && ok "every list row is an existing kit script"
 
-for s in wrap-merged.sh close-wrapped-worker.sh ready-check.sh verdict-go.sh action-zero.sh board.mjs; do
+for s in wrap-merged.sh ready-check.sh verdict-go.sh action-zero.sh board.mjs; do
     if grep -qxF "$s" "$LIST"; then ok "list names $s"; else bad "list lacks the ticket's named script $s"; fi
 done
 

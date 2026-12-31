@@ -35,7 +35,6 @@ This page shows no proof state. Run `node scripts/lanes/profile-matrix.mjs --sta
 | `telegram` | not-applicable: bound to the one Telegram poller and its token | not-applicable: bound to the one Telegram poller and its token |
 | `bare` | hand: `antigravity` (via antigravity); unsupported: field:contextMode, field:contextBudget | hand: `codex` (via codex); unsupported: field:contextMode, field:contextBudget |
 | `chief-relay` | not-applicable: deniedRoles | not-applicable: deniedRoles |
-| `t3-relay` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 | `console-judge` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 | `release-manager` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 | `graphify` | not-applicable: Graphify invokes the Claude subscription adapter | not-applicable: Graphify invokes the Claude subscription adapter |

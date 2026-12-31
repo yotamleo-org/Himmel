@@ -60,7 +60,6 @@ scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-launch-confirm.sh	long	8	over 5 seconds
 scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable.sh	long	910	over 5 seconds
-scripts/handover/chief-kit/test-relay-batch.sh	long	143	over 5 seconds
 scripts/handover/chief-kit/test-status-drift-b.sh	long	67	over 5 seconds
 scripts/handover/chief-kit/test-status-drift.sh	long	78	over 5 seconds
 scripts/handover/chief-kit/test-succession-tracker.sh	long	13	over 5 seconds

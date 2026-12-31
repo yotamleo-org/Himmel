@@ -54,8 +54,6 @@ function validateReadinessSpec(errors, name, spec) {
 
 const TOOL_TRIM_PROTECTED = new Set(['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'Task', 'REPL']);
 const BARE_TOOL_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
-const RELAY_SHAPED_PROFILES = new Set(['t3-relay']);
-const RELAY_DENIABLE = new Set(['Agent', 'Task']);
 
 const VM_LAUNCH_RULE_RE = /^Bash\(bash scripts\/vm\/launch-guest\.sh:\*\)$/;
 function validateVmLaunchAllow(errors, rules) {
@@ -290,14 +288,14 @@ function checkNoDuplicates(errors, ids, message) {
 function validateToolTrim(errors, name, spec) {
   if (spec.denyTools === undefined && spec.disableWorkflows === undefined) return;
   if (name !== 'bare' && name !== 'chief' && name !== 'signer' && !WORKER_SESSION_PROFILES.has(name)) {
-    if (spec.denyTools !== undefined && !RELAY_SHAPED_PROFILES.has(name)) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles, relay-shaped profiles, chief and signer`);
+    if (spec.denyTools !== undefined) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles, chief and signer`);
     if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles, chief and signer`);
   }
   if (spec.denyTools !== undefined) {
     if (!Array.isArray(spec.denyTools) || !spec.denyTools.every((t) => typeof t === 'string' && BARE_TOOL_RE.test(t))) {
       errors.push(`profile "${name}" denyTools must be an array of bare tool names (a scoped rule leaves the definition in the payload)`);
     } else {
-      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t) && !(RELAY_SHAPED_PROFILES.has(name) && RELAY_DENIABLE.has(t))) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
+      for (const t of spec.denyTools) if (TOOL_TRIM_PROTECTED.has(t)) errors.push(`profile "${name}" denyTools names ${t}, a tool a worker works through`);
     }
   }
   if (spec.disableWorkflows !== undefined && typeof spec.disableWorkflows !== 'boolean') errors.push(`profile "${name}" disableWorkflows must be a boolean`);

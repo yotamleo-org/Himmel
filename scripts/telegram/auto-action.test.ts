@@ -88,7 +88,7 @@ test("delta grant carries backup names through result and sanitized audit", asyn
 });
 
 test("OPS table seeds the closed op allow-list", () => {
-  expect([...KNOWN_OPS].sort()).toEqual(["allow-rule", "arm-resume", "close-wrapped", "cr-grant-delta", "cr-reset", "launch-bypass-worker", "launch-worker", "merge-public", "relaunch-chief", "repin-hooks", "restart", "restart-bridge", "revert-main", "station-status"]);
+  expect([...KNOWN_OPS].sort()).toEqual(["allow-rule", "arm-resume", "cr-grant-delta", "cr-reset", "launch-bypass-worker", "launch-worker", "merge-public", "relaunch-chief", "repin-hooks", "restart", "restart-bridge", "revert-main", "station-status"]);
   expect(OPS["arm-resume"].script).toBe("arm-resume");
   expect(OPS["merge-public"].script).toBe("merge-public");
 });

@@ -136,8 +136,8 @@ Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the defau
 --context standard or CHIEF_CONTEXT=standard opts down to the standard context.
 
 next leaves a marker beside the outgoing console's inbox; its chief-wait.sh waiter
-then wakes the outgoing console ONCE, when the successor holds its queue lock, with
-relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
+then wakes the outgoing console ONCE, when the successor holds its queue lock,
+so the outgoing console need not ask before
 relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
 --relay-on-live is the default and stays accepted.
 next --arm fires the successor's start signal itself: a detached watcher touches it

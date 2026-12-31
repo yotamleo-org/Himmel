@@ -1431,7 +1431,7 @@ mkdir -p "$NB"
 NB_WORKERS="worker-impl worker-docs worker-vm worker-e2e chief"
 NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
-env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
+env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
 expect_eq "nobus: apply with the real profiles exits 0" "$?" 0
 rm -f "$CFG"
 mcp_of() { launch_args "$NB_S" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p'; }
@@ -1443,7 +1443,6 @@ for p in $NB_WORKERS; do
     expect_eq "nobus: $p file is named by its content" "${d##*/}" "mcp-$(sha12 "$(cat "$f")")"
     expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
 done
-expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
 expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
 shared="$(env -u CLAUDECODE bash "$REALREPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)"
 expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
@@ -1495,14 +1494,14 @@ NB_L="$NB/later.json"; printf '{"providerInstances":{}}' > "$NB_L"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
 nb_apply() { env T3_PI_PROFILES="$1" bash "$RGEN" --apply --settings-file "$NB_L" >/dev/null 2>&1; }
 later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')" 2>/dev/null; }
-nb_apply worker-impl,t3-relay
-nb_apply t3-relay
+nb_apply worker-impl,chief
+nb_apply chief
 expect_eq "nobus: an apply without the role exits 0" "$?" 0
 expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
 expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
 jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
 expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
-nb_apply t3-relay
+nb_apply chief
 expect_eq "nobus: the apply that makes it anew exits 0" "$?" 0
 expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
 
@@ -1571,7 +1570,7 @@ for t in crontab atq at; do printf '#!/bin/sh\nexit 0\n' > "$NB/bin/$t"; chmod +
 env PATH="$NB/bin:$PATH" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" HIMMEL_PROFILE_GC_REF_FILES="$NB_S" bash "$HERE/../lanes/gc-launch-profiles.sh" >/dev/null 2>&1
 expect_eq "nobus: gc exits 0" "$?" 0
 expect_fail "nobus: control: gc removes a list nothing names" test -e "$NB_PROF/mcp-ffffffffffff"
-for p in $NB_WORKERS t3-relay worker-impl_relay; do
+for p in $NB_WORKERS worker-impl_relay; do
     expect_ok "nobus: gc keeps the list the $p entry names" test -f "$(mcp_of "claudeAgent_$p")"
 done
 
@@ -2064,6 +2063,7 @@ RT="$T/retired"; mkdir -p "$RT"
 rt_seed() {
     jq -n '{providerInstances:{
         "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_t3-relay":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/t3-relay.json --mcp-config /x/mcp-0123456789ab/t3-relay.mcp.json --strict-mcp-config"}},
         "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
         "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
         "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
@@ -2073,7 +2073,7 @@ rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"
 rt_seed
 out="$(bash "$GEN" --apply --settings-file "$RT/settings.json" 2>&1)"; rc=$?
 expect_eq "Rt apply with no open thread exits 0" "$rc" 0
-for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; do
+for id in claudeAgent_worker-gcp claudeAgent_worker-bus claudeAgent_t3-relay antigravity_lane-impl; do
     expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
 done
 expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true

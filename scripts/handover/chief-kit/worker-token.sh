@@ -11,7 +11,7 @@
 #                         token while only its dispatch (with its v:2 fence) exists
 #                         and the doc is absent; completes a matching lone fence
 #   rotate <doc> --to <S> the next generation, pending until `sent` and S's handshake bullet; prints its token
-#   sent <doc> --to <S>   relay-batch.sh's delivery proof: the fresh token reached the worker
+#   sent <doc> --to <S>   the chief's delivery proof: the fresh token reached the worker
 #   reissue <doc>         the next generation after a bad relay, pending to nobody; only `set` confirms it
 #   current <doc>         the current token
 #   gen <doc>             current=<n|-> pending=<n|->:<to|-> state=<state>, no token

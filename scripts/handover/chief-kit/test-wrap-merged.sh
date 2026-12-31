@@ -3,26 +3,28 @@
 # shellcheck disable=SC2015,SC2016  # SC2016: the case-12 stubs are written with literal $ for the stub to expand; SC2015: A && B || C is intentional in check()/the final line, as in test-append-results.sh
 # scripts/handover/chief-kit/test-wrap-merged.sh - suite for wrap-merged.sh
 # the one-call MERGED + WRAPPED for a worker. Hermetic: gh, git,
-# close-wrapped-worker.sh, board.mjs and the Jira CLI are stubs (the WM_* seams);
-# fleet-manifest.sh and append-results.sh are real, against temp files.
+# board.mjs and the Jira CLI are stubs (the WM_* seams);
+# fleet-manifest.sh, append-results.sh, queue-lock.sh, proof-validate.py and
+# proof_wake.py are real, against temp files.
 #
 # Cases:
 #   1. usage: missing --doc / --fleet / worker doc            -> rc 2
 #   2. happy path: PR read from the worker doc, bullet carries mergeCommit.oid's
-#      first 8 chars (NOT the head oid the worker reported), close + pull + board
-#      each called once, ticket status read, Jira never transitioned -> rc 0
+#      first 8 chars (NOT the head oid the worker reported), pull + board
+#      each called once, worker off the manifest, ticket status read, Jira never transitioned -> rc 0
 #   3. --pr overrides the doc's PR
 #   4. PR not MERGED                                       -> rc 3, nothing else ran
-#   5. close refusal (rc 4) propagates, names the step; no pull, no bullet
-#   6. re-run (close reports 0 sessions): close asked again, entry retired, no duplicate bullet, rc 0
+#   5. worker not WRAPPED                                  -> rc 4, names the step; no pull, no bullet
+#   6. re-run over a retired worker: no duplicate bullet, rc 0
 #   7. pull failure                                        -> rc 5, no bullet
 #   8. no PR in the doc and no --pr                        -> rc 2
-#   9. manifest failure (inside close, or retiring an entry) -> rc 1, no pull, no bullet
+#   9. manifest failure                                    -> rc 1, no pull, no bullet
 #  10. relative / symlinked-dir worker path resolves to the manifest's absolute form
-#  11. WRAPPED, absent from the manifest, window alive     -> close still asked; its
-#      refusal (rc 6, or 2 sessions rc 5) propagates, no pull, no bullet
-#  12. checkout path with a space: default close/board commands still run
+#  11. queue lock held                                     -> rc 3, no pull, no bullet
+#  12. checkout path with a space: the default board command still runs
 #  13. board failure -> rc 7;  14. append failure -> rc 6, the board still re-rendered
+#  31. HALTED and Rulings-section tails; 32. scratchpad clones (rc 8); 33. --unmerged and the proof
+#      handoff (rc 9); 34. owed-proof backstop (rc 11); 35. ended launch attempts are settled
 #
 # Platform guard: Linux bash 3.2+ (fleet-manifest.sh needs flock + jq).
 KP=HIMMEL
@@ -59,12 +61,6 @@ else
     printf '{"state":"%s","headRefOid":"%s","mergeCommit":null,"mergedAt":null}\n' "$WM_PR_STATE" "$WM_HEAD_OID"
 fi
 EOF
-cat > "$W/bin/close" <<'EOF'
-#!/usr/bin/env bash
-echo "close $*" >> "$WM_CALLS"
-[ -z "${WM_CLOSE_ERR:-}" ] || echo "$WM_CLOSE_ERR" >&2
-exit "${WM_CLOSE_RC:-0}"
-EOF
 cat > "$W/bin/git" <<'EOF'
 #!/usr/bin/env bash
 echo "git $*" >> "$WM_CALLS"
@@ -86,7 +82,7 @@ EOF
 sed -i.kpbak "s/@@KP@@/$KP/g" "$W/bin/jira"; rm -f "$W/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$W"/bin/*
 
-export WM_GH="$W/bin/gh" WM_CLOSE="$W/bin/close" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
+export WM_GH="$W/bin/gh" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
 export WM_PRIMARY="$W/primary" WM_CALLS="$W/calls" WM_HEAD_OID="$HEAD_OID" WM_MERGE_OID="$MERGE_OID"
 mkdir -p "$W/primary"
 git -C "$W/primary" init -q
@@ -107,11 +103,10 @@ fixture() {
     WORKER="$W/$KP-5594-N2034-wrap-merged-2026-10-14.md"
     rm -f "$MANIFEST" "$MANIFEST.lock"
     printf '# chief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE chief\n' > "$CHIEF"
-    printf '# worker\nRETASK token x\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE x\n- 10:30 READY 777 %s GREEN\n- 10:40 WRAPPED\n' "$HEAD_OID" > "$WORKER"
+    printf '# worker\nRETASK token x\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE x\n- 10:30 PR 777 opened\n- 10:40 WRAPPED\n' > "$WORKER"
     bash "$HERE/fleet-manifest.sh" add "$MANIFEST" --lane native "$WORKER" >/dev/null || { echo "FAIL: fixture manifest add" >&2; exit 1; }
-    export WM_PR_STATE=MERGED WM_CLOSE_RC=0 WM_PULL_RC=0 WM_BOARD_RC=0 WM_CLOSE_ERR=""
+    export WM_PR_STATE=MERGED WM_PULL_RC=0 WM_BOARD_RC=0
 }
-NO_SESSION='close-wrapped-worker: refusing - 0 live session(s) matched worker names [x] (need exactly 1)'
 run() { rc=0; out="$(bash "$SCRIPT" "$@" 2>&1)" || rc=$?; calls="$(cat "$WM_CALLS")"; }
 
 fixture
@@ -123,18 +118,18 @@ fixture
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "2: rc 0" "$rc" 0
 contains "2: gh asked about PR 777" "$calls" "pr view 777"
-contains "2: close called with --fleet and the worker doc" "$calls" "close --fleet $MANIFEST $WORKER"
+check "2: the worker is off the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
 contains "2: primary fetched origin main into its tracking ref" "$calls" "git -C $WM_PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main"
 contains "2: primary fast-forwarded to the tracking ref" "$calls" "git -C $WM_PRIMARY merge --ff-only refs/remotes/origin/main"
 lacks "2: never a pull (it reads FETCH_HEAD)" "$calls" " pull"
 contains "2: board re-rendered with --changed" "$calls" "board --doc $CHIEF --changed"
-check "2: close, fetch, merge and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 4
+check "2: fetch, merge and board each ran exactly once" "$(grep -c -e '^git ' -e '^board ' "$WM_CALLS")" 3
 bullet="$(tail -n 1 "$CHIEF")"
 contains "2: bullet records mergeCommit.oid[0:8]" "$bullet" "MERGED #777 → abcdef01"
 lacks "2: bullet never carries the head oid" "$bullet" "11111111"
 contains "2: bullet names label + ticket status" "$bullet" "N2034"
 contains "2: bullet names ticket status" "$bullet" "$KP-5594 In Review"
-contains "2: bullet says window closed" "$bullet" "WRAPPED, window closed."
+contains "2: bullet says wrapped" "$bullet" "N2034 WRAPPED."
 lacks "2: bullet has no >" "$bullet" ">"
 lacks "2: Jira never transitioned" "$calls" "jira transition"
 
@@ -144,7 +139,7 @@ contains "3: gh asked about PR 888" "$calls" "pr view 888"
 contains "3: bullet names #888" "$(tail -n 1 "$CHIEF")" "MERGED #888"
 
 fixture
-printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 PR 111 opened\n- 10:30 READY 222 %s GREEN\n- 10:40 WRAPPED\n' "$HEAD_OID" > "$WORKER"
+printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 PR 111 opened\n- 10:30 PR 222 opened\n- 10:40 WRAPPED\n' > "$WORKER"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "3b: rc 0" "$rc" 0
 contains "3b: prints the merged PR (newest bullet)" "$out" "wrap-merged: merged pr=222 sha="
@@ -154,14 +149,15 @@ WM_PR_STATE=OPEN run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "4: rc 3" "$rc" 3
 contains "4: names the step" "$out" "pr-state"
 contains "4: keeps the OPEN wording worker-event.sh keys its close-only fallback on" "$out" "step pr-state failed: PR #777 is 'OPEN', not MERGED"
-lacks "4: close not called" "$calls" "close "
+check "4: the worker stays on the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST" | grep -c .)" 1
 lacks "4: an unmerged PR re-renders no board" "$calls" "board "
 check "4: chief doc unchanged" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 
 fixture
-WM_CLOSE_RC=4 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "5: close rc 4 propagates" "$rc" 4
-contains "5: names the step" "$out" "close-wrapped-worker"
+printf -- '- 10:50 LIVE resumed\n' >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "5: a worker that is not WRAPPED: rc 4" "$rc" 4
+contains "5: names the step" "$out" "step retire failed"
 lacks "5: no pull" "$calls" "pull"
 check "5: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
 contains "5: a failed step after a merged PR still re-renders the board" "$calls" "board --doc $CHIEF --changed"
@@ -169,11 +165,10 @@ contains "5: a failed step after a merged PR still re-renders the board" "$calls
 fixture
 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 : > "$WM_CALLS"
-WM_CLOSE_RC=5 WM_CLOSE_ERR="$NO_SESSION" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "6: re-run rc 0" "$rc" 0
 check "6: exactly one MERGED bullet" "$(grep -c 'MERGED #777' "$CHIEF")" 1
-contains "6: close asked again, never skipped" "$calls" "close --fleet $MANIFEST $WORKER"
-check "6: the stale manifest entry is retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
+check "6: the manifest entry stays retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
 
 fixture
 WM_PULL_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
@@ -185,14 +180,8 @@ WM_PULL_RC=1 WM_BOARD_RC=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "7: a failing board after a failed pull keeps the pull's rc" "$rc" 5
 
 fixture
-WM_CLOSE_RC=1 WM_CLOSE_ERR='close-wrapped-worker: session closed but fleet manifest update failed' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "9: rc 1" "$rc" 1
-contains "9: names the step" "$out" "close-wrapped-worker"
-lacks "9: no pull" "$calls" "pull"
-check "9: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
-fixture
 printf 'not json' > "$MANIFEST"
-WM_CLOSE_RC=5 WM_CLOSE_ERR="$NO_SESSION" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "9: manifest remove failure rc 1" "$rc" 1
 contains "9: names the manual step" "$out" "fleet-manifest.sh remove"
 lacks "9: no pull" "$calls" "pull"
@@ -209,38 +198,32 @@ cd "$W" || exit 1
 run --doc "$CHIEF" --fleet "$MANIFEST" "${WORKER##*/}"
 cd "$HERE" || exit 1
 check "10: relative worker path rc 0" "$rc" 0
-contains "10: close ran for the absolute path" "$calls" "close --fleet $MANIFEST $WORKER"
+check "10: the absolute manifest entry is retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
 fixture
 ln -s "$W" "$W/dirlink"
 run --doc "$CHIEF" --fleet "$MANIFEST" "$W/dirlink/${WORKER##*/}"
-contains "10: symlinked dir resolves, close ran" "$calls" "close --fleet $MANIFEST $WORKER"
+check "10: symlinked dir resolves, the entry is retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
 rm -f "$W/dirlink"
 
 fixture
-bash "$HERE/fleet-manifest.sh" remove "$MANIFEST" "$WORKER" >/dev/null 2>&1 || { echo "FAIL: fixture manifest remove" >&2; exit 1; }
-WM_CLOSE_RC=6 WM_CLOSE_ERR='close-wrapped-worker: refusing - subtree alive' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "11: rc 6 propagates" "$rc" 6
-contains "11: close was asked" "$calls" "close --fleet $MANIFEST $WORKER"
-contains "11: a refused close says so on the line the waiter reads as retryable" "$out" "wrap-merged: step close-wrapped-worker failed"
+lock_out="$(bash "$HERE/../queue-lock.sh" acquire "$WORKER" wm-test 2>&1)"
+token="$(printf '%s' "$lock_out" | sed -n "s/.*release-token: \`\([^\`]*\)\`.*/\\1/p")"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "11: a held queue lock: rc 3" "$rc" 3
+contains "11: names the step" "$out" "step retire failed"
 lacks "11: no pull" "$calls" "pull"
 check "11: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
-lacks "11: never says window closed" "$out" "window already closed"
-WM_CLOSE_RC=5 WM_CLOSE_ERR='close-wrapped-worker: refusing - 2 live session(s) matched' run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "11: 2 sessions rc 5" "$rc" 5
-lacks "11: 2 sessions: no pull" "$calls" "pull"
-check "11: 2 sessions: no bullet" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"
+bash "$HERE/../queue-lock.sh" release "$WORKER" "$token" >/dev/null 2>&1 || { echo "FAIL: fixture lock release" >&2; exit 1; }
 
 fixture
 SP="$W/sp ace"
 mkdir -p "$SP/scripts/handover" "$SP/scripts/lib"
 cp -R "$HERE" "$SP/scripts/handover/chief-kit"
 cp -R "$HERE/../../lib/." "$SP/scripts/lib/"
-printf '#!/usr/bin/env bash\necho "close $*" >> "$WM_CALLS"\n' > "$SP/scripts/handover/chief-kit/close-wrapped-worker.sh"
 printf 'import { appendFileSync } from "node:fs"\nappendFileSync(process.env.WM_CALLS, "board " + process.argv.slice(2).join(" ") + "\\n")\n' > "$SP/scripts/handover/chief-kit/board.mjs"
-rc=0; out="$(env -u WM_CLOSE -u WM_BOARD -u WM_JIRA bash "$SP/scripts/handover/chief-kit/wrap-merged.sh" --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER" 2>&1)" || rc=$?
+rc=0; out="$(env -u WM_BOARD -u WM_JIRA bash "$SP/scripts/handover/chief-kit/wrap-merged.sh" --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER" 2>&1)" || rc=$?
 calls="$(cat "$WM_CALLS")"
 check "12: space-path default commands rc 0" "$rc" 0
-contains "12: default close ran" "$calls" "close --fleet $MANIFEST $WORKER"
 contains "12: default board ran" "$calls" "board --doc $CHIEF --changed"
 
 fixture
@@ -616,8 +599,9 @@ contains "13521: the line names the first ignored file" "$(printf '%s\n' "$out" 
 wt_add feat+c feat/c
 WT_C="$WTR/.claude/worktrees/feat+c"
 wt_fixture "$WT_C"
-WM_CLOSE_RC=4 run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "29: a refused close prunes nothing" "$(is_dir "$WT_C")" yes
+printf -- '- 10:50 LIVE resumed\n' >> "$WORKER"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "29: a refused retire prunes nothing" "$(is_dir "$WT_C")" yes
 wt_fixture "$WT_C"
 WM_PR_STATE=OPEN run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "29: an unmerged PR prunes nothing" "$(is_dir "$WT_C")" yes
@@ -682,18 +666,107 @@ check "30b: a diverged primary fails the step, rc 5" "$rc" 5
 contains "30b: names the step" "$out" "step pull failed"
 
 fixture
-WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing - owed proof state not settled: o1; run it, rewake it, or rebuild it from PR #777's body" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "11532-wrap-merged-exit-11: the code passes through" "$rc" 11
-contains "11532-wrap-merged-exit-11: names the step and exit 11" "$out" "step close-wrapped-worker failed: close-wrapped-worker.sh exited 11"
-contains "11532-wrap-merged-exit-11: says an owed proof is unsettled" "$out" "an owed proof of this merge is not settled"
-contains "11532-wrap-merged-exit-11: keeps the close's own line" "$out" "owed proof state not settled: o1"
-lacks "11532-wrap-merged-exit-11: no pull" "$calls" "fetch origin"
-lacks "11532-wrap-merged-exit-11: no MERGED bullet" "$(tail -n 1 "$CHIEF")" "MERGED #777"
-contains "11532-wrap-merged-exit-11: the board is still re-rendered" "$calls" "board --doc $CHIEF --changed"
+printf -- '- 10:50 HALTED fleet pause\n' >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "31: a HALTED tail with a free lock retires" "$rc" 0
 fixture
-WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing to signal pid 5 - unprobed-version=9.9" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "11532-wrap-merged-exit-11: an unprobed-version exit 11 passes through too" "$rc" 11
-lacks "11532-wrap-merged-exit-11: and is not called an owed proof" "$out" "an owed proof of this merge"
+printf -- '\n## Notes\n\n- 11:00 LIVE not the tail\n\n## Chief Rulings\n\n- 11:05 LIVE resumed by ruling\n' >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "31: a later LIVE in a Rulings section refuses" "$rc" 4
+
+SCR="$W/claude-$(id -u)/proj/sess/scratchpad"
+mkdir -p "$SCR"
+git init -q -b main --bare "$W/scr-remote.git"
+git init -q -b main "$SCR/forkclone"
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t git -C "$SCR/forkclone" commit -q --allow-empty -m rebased
+fixture
+printf -- '- 10:50 WRAPPED fork clone: `%s`.\n' "$SCR/forkclone" >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "32: a scratchpad clone with unpushed commits: rc 8" "$rc" 8
+contains "32: names the clone" "$out" "$SCR/forkclone"
+lacks "32: no pull" "$calls" "pull"
+check "32: the worker stays on the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST" | grep -c .)" 1
+git -C "$SCR/forkclone" remote add origin "$W/scr-remote.git"
+git -C "$SCR/forkclone" push -q origin main 2>/dev/null
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "32: the same clone once pushed: rc 0" "$rc" 0
+git clone -q "$W/scr-remote.git" "$SCR/refclone" 2>/dev/null
+git -C "$SCR/refclone" checkout -q -b topic
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t git -C "$SCR/refclone" commit -q --allow-empty -m topic-only
+git -C "$SCR/refclone" push -q origin topic 2>/dev/null
+git -C "$W/scr-remote.git" branch -D topic >/dev/null
+fixture
+printf -- '- 10:50 WRAPPED fork clone: **%s**\n' "$SCR/refclone" >> "$WORKER"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "32: the remote branch was deleted since the last fetch: rc 8" "$rc" 8
+contains "32: refused for its unpushed commit" "$out" "holds commits on no remote"
+git -C "$SCR/refclone" remote set-url origin "$W/no-such-remote.git"
+run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "32: an unreachable remote: rc 8" "$rc" 8
+contains "32: says the refresh failed" "$out" "cannot refresh"
+WM_FETCH_TIMEOUT=x run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "32: a bad fetch timeout: rc 8" "$rc" 8
+contains "32: names the variable" "$out" "WM_FETCH_TIMEOUT"
+
+fixture
+WM_PR_STATE=OPEN run --doc "$CHIEF" --fleet "$MANIFEST" --unmerged "$WORKER"
+check "33: --unmerged retires without a merge: rc 0" "$rc" 0
+check "33: the worker is off the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
+lacks "33: no PR read" "$calls" "pr view"
+lacks "33: no pull" "$calls" "git "
+contains "33: the board is re-rendered" "$calls" "board --doc $CHIEF --changed"
+PKEY="$KP-9848"
+PDOC="$W/$PKEY-N990-proof.md"
+export PROOF_MIRROR_DIR="$W/absent-mirror"
+fixture
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+bash "$HERE/fleet-manifest.sh" add "$MANIFEST" --lane native "$PDOC" >/dev/null || { echo "FAIL: fixture manifest add" >&2; exit 1; }
+PROOF_OWE_BIN=/bin/false run --doc "$CHIEF" --fleet "$MANIFEST" --unmerged "$PDOC"
+check "33: a proof handoff that cannot be written: rc 9" "$rc" 9
+check "33: the proof worker stays on the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST" | grep -c 9848)" 1
+run --doc "$CHIEF" --fleet "$MANIFEST" --unmerged "$PDOC"
+check "33: rc 0 once it can be written" "$rc" 0
+check "33: the proof is pending in the ledger" "$(jq -r 'select(.action == "validate-proof") | .validation' "$W/owed.jsonl" 2>/dev/null)" pending
+unset PROOF_MIRROR_DIR
+
+BK="$W/handover-root/u/bk"
+BKDOC="$BK/$KP-9101-N19101-fixture-2026-12-01.md"
+mkdir -p "$BK"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/bk-jira"
+chmod +x "$W/bin/bk-jira"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/gh-nobody"
+chmod +x "$W/bin/gh-nobody"
+owe_bk() { OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 bash "$HERE/owe.sh" "$@" --bucket "$BK"; }
+bk_fixture() {
+    fixture
+    printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:30 READY 777 %s GREEN\n%s\n- 10:00 WRAPPED - done\n' "$HEAD_OID" "$1" > "$BKDOC"
+    bash "$HERE/fleet-manifest.sh" add "$MANIFEST" --lane native "$BKDOC" >/dev/null || { echo "FAIL: fixture manifest add" >&2; exit 1; }
+}
+bk_run() { OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 PROOF_WAKE_NOW=1796126400 TICKET_STATUS_STATE_DIR="$W/state" PROOF_WAKE_GH="$W/bin/gh-nobody" run --doc "$CHIEF" --fleet "$MANIFEST" "$BKDOC"; }
+bk_fixture "resume_cwd: $W/primary"
+rid="$(owe_bk add --chief c --kind step --key "$KP-9101" --text "run the live proof" --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":777}')"
+bk_run
+check "34: an owed proof of the merged PR: rc 0" "$rc" 0
+contains "34: PROOF-ESCAPED names the label and the row" "$out" "PROOF-ESCAPED N19101 $rid → wake now"
+bk_fixture ""
+bk_run
+check "34: no repo to read the merge state from: rc 11" "$rc" 11
+contains "34: says why" "$out" "owed proof state not settled: cannot resolve the repo"
+lacks "34: no pull" "$calls" "fetch origin"
+
+fixture
+fleet_env() { HOME="$W/settle-home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" "$@"; }
+mkdir -p "$W/settle-home"
+rm -f "$MANIFEST" "$W/fleet-control.json"
+fleet_env bash "$HERE/fleet-manifest.sh" control init "$MANIFEST" --target 2 >/dev/null
+fleet_env bash "$HERE/fleet-manifest.sh" add "$MANIFEST" --lane native --pending "$WORKER" >/dev/null
+who="$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo mac-boot)" '{host:$h,boot:$b,pid:999999,start:"1"}')"
+jq --arg d "$WORKER" --arg m "$MANIFEST" --argjson w "$who" \
+    '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:"wm-settle",keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
+    "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
+HOME="$W/settle-home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "35: rc 0" "$rc" 0
+if [ -r /proc/self/stat ]; then contains "35: says it settled attempt one" "$out" "settled attempt one"; fi
 
 check "28: no case wrote the default mirror's versions file" "$SENT_BEFORE" "$(cksum < "$SENT" 2>/dev/null)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails FAILED"; exit 1; }

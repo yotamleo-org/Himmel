@@ -263,7 +263,7 @@ capability or second factor.
 **Break-glass ops.** For an operator away from the station:
 `/station-status`, `/revert-main <pr>`, `/repin-hooks`,
 `/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
-`/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]` and
+`/relaunch-chief [<name>]` and
 `/restart-bridge` and `/allow-rule <id>`. Each is off until named individually in
 `TELEGRAM_AUTO_ACTIONS`. Every op except `/station-status` runs only after the
 operator sends back a one-time `/confirm <code>`, in the same chat within 5

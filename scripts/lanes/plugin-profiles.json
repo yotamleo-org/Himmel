@@ -146,7 +146,6 @@
     "Bash(bash scripts/handover/chief-kit/chief-wait.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/tick.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/headed-arm-worker.sh:*)": "fleet",
-    "Bash(bash scripts/handover/chief-kit/close-wrapped-worker.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/launch-cloud.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-next.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-publish.sh:*)": "fleet",
@@ -655,23 +654,13 @@
     "chief-relay": {
       "purpose": "Headed chief bus relay",
       "gateAllow": true,
-      "_comment": "Sonnet relay of a split chief. No plugins, no MCP servers. drop removes every non-floor id registry.base now carries (lean-skills@himmel as of the lean-skills change -- a relay has no business brainstorming/TDD-ing, it only forwards) so this profile resolves to floor-only, same shape as bare but with gateAllow. Its write-deny hook (guard-relay-writes.sh) keys off HIMMEL_CONSOLE_RELAY, not this profile.",
+      "_comment": "Sonnet relay of a split chief. No plugins, no MCP servers. drop removes every non-floor id registry.base now carries (lean-skills@himmel as of the lean-skills change -- a relay has no business brainstorming/TDD-ing, it only forwards) so this profile resolves to floor-only, same shape as bare but with gateAllow.",
       "enable": [],
       "drop": ["lean-skills@himmel"],
       "mcpServers": [],
       "contextBudget": 35000,
       "contextMode": "standard",
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
-    },
-    "t3-relay": {
-      "purpose": "T3 thread bus relay",
-      "_comment": "The on-demand T3 relay (operator decision 1219): a T3 thread on the claudeAgent_t3-relay provider instance that scripts/t3/provider-instances.sh generates from this entry. Allow-list: the floor plugins and the himmel-bus MCP server (its send and read tools via mcpAllow) and nothing else; T3 serves its own t3-code tools to every thread. drop removes lean-skills, the one non-floor id registry.base carries. No gateAllow (a relay has no gate-shaped calls), no keepalive, no background waits: docs/internals/t3-relay.md. Launched through scripts/t3/relay-launch.sh.",
-      "enable": [],
-      "drop": ["lean-skills@himmel"],
-      "mcpServers": ["himmel-bus"],
-      "denyTools": ["Agent", "Task"],
-      "contextBudget": 45000,
-      "contextMode": "standard"
     },
     "console-judge": {
       "purpose": "Read-only PR judge & trust reviewer",

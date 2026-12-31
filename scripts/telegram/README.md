@@ -74,7 +74,7 @@ and one `auto-action-audit.log` line per attempt. `auto-action.sh` hands them to
 `break-glass.sh`, which owns their rc space. Every op is off by default and
 **must be named individually** in `TELEGRAM_AUTO_ACTIONS`; the `=1`/`all`
 aliases never enable one. The names are: `station-status`, `revert-main`,
-`repin-hooks`, `launch-worker`, `cr-reset`, `close-wrapped`, `relaunch-chief`,
+`repin-hooks`, `launch-worker`, `cr-reset`, `relaunch-chief`,
 `restart-bridge`, `allow-rule`.
 
 Every op except `/station-status` is **confirm-coded**. The bridge replies with
@@ -95,7 +95,6 @@ written to the audit log (results: `confirm-issued`, `confirm-refused`,
 | `/repin-hooks` | Fast-forwards the primary checkout to origin (clean, on the default branch, no divergence), then checks `scripts/hooks` and `scripts/guardrails` match origin (rc 24 if not). |
 | `/launch-worker <N-label> [--hook-bypass]` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree, or starts a fresh one from the `launch-<label>.sh` that `<fleet>.launchers.sha256` records (`gen-briefs.py` writes that line when it writes the launcher into its bucket). A launcher runs only if its sha256 still matches, and only a linked worktree of the primary checkout is resumed. `--hook-bypass` is accepted only for a sha256-recorded launcher; a manifest worker is refused with it. |
 | `/cr-reset <pr>` | Runs `scripts/cr/cr-reset.sh`. For an open, same-repo PR, under the review-counter lock, it backs up `.head`, `.round` and `.delta` with timestamp suffixes, and that is the reset. |
-| `/close-wrapped [<N-label>]` | Runs `close-wrapped-worker.sh` for that worker, or for every fleet worker. That script's own checks (lock free, tail `WRAPPED`) still decide; no pids are taken. |
 | `/relaunch-chief [<name>]` | `chief.sh next --name <name>` (default `console`; `chief.sh` accepts only `chief` or a name ending in `-chief`, so register the chief under such a name) from the primary, then wakes that chief's T3 thread onto the new doc. The same thread is woken; a dead or full one is not replaced. |
 | `/restart-bridge` | Restarts `telegram-bridge.service` (systemd user unit) from a detached transient timer, 3 s later, so the reply goes out first. |
 | `/allow-rule <id>` | Adds the one rule `allow-rules.json` maps `<id>` to into the primary's untracked local settings file; idempotent, backed up. |

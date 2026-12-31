@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # worker-tail-status.sh — the ONE marker-bullet parser.
 #
-# tick.sh's tails= and close-wrapped-worker.sh's WRAPPED gate both read a worker
+# tick.sh's tails= and wrap-merged.sh's WRAPPED gate both read a worker
 # doc's newest status bullet; before this file they used two different
-# regexes, and close-wrapped-worker.sh's cruder one refused a `WRAPPED:` bullet
+# regexes, and the old close gate's cruder one refused a `WRAPPED:` bullet
 # (colon-suffixed) that tick.sh correctly accepted as WRAPPED. One parser,
 # sourced by both, so they can never drift apart again.
 #

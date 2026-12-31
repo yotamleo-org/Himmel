@@ -5110,7 +5110,7 @@ station and the word is ordinary in himmel (claude skills).
 
 The refusal is `permissionDecision: deny` plus exit 2. It names each live claude
 (`claude pid=<n> session=<name>`) or the reason the command was not understood, and points to
-`close-wrapped-worker.sh <doc>`, `close-wrapped-worker.sh --reap-window <pid>` and
+settling a worker's thread (`t3_thread_organize`) and
 `stop-worker-processes.sh <scratchpad dir> --live`. It fails closed in a chief session: no `jq`,
 an unparseable payload, an unreadable process table or a `claude_sessions` return other than 0
 is a deny that says which.

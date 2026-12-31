@@ -163,11 +163,11 @@ if ! printf '%s\n' "$step9" | grep -qF -- '{{LETTER}} LIVE'; then pass 'ACTION Z
 
 handing="$(cat "$DOCS/handover/chief-sections/handing-over.md")"
 contains 'template Handing over: the outgoing chief re-briefs the workers' "$handing" 're-brief'
-contains 'template Handing over: the relay goes through relay-batch.sh (bus record + SendMessage)' "$handing" 'relay-batch.sh <this doc> --successor <it>'
+contains 'template Handing over: the relay goes to each worker thread' "$handing" 't3_thread_send'
 contains 'template Handing over: the relay-on-live wake path is named' "$handing" 'WAKE relay-on-live'
-contains 'template Handing over: the relay run is never repeated' "$(flat "$handing")" 'never re-run it'
-contains 'template Handing over: relay-batch carries no fresh token' "$(flat "$handing")" 'carries no fresh token'
-if ! flat "$handing" | grep -iqF -- 'and the fresh one if the successor issued one'; then pass 'template Handing over: relay-batch is not said to carry the fresh token'; else fail 'template Handing over: relay-batch is not said to carry the fresh token (stale text present)'; fi
+contains 'template Handing over: each relay is sent once' "$(flat "$handing")" 'Send each once'
+contains 'template Handing over: the relay carries no fresh token' "$(flat "$handing")" 'carries no fresh token'
+if ! flat "$handing" | grep -iqF -- 'and the fresh one if the successor issued one'; then pass 'template Handing over: the relay is not said to carry the fresh token'; else fail 'template Handing over: the relay is not said to carry the fresh token (stale text present)'; fi
 before 'template Handing over: RELAYED goes to the successor BEFORE the wrap' "$handing" 'RELAYED' 'chief.sh wrap'
 
 live="$(section "$CHIEF" '^## Live state'; cat "$DOCS/handover/chief-sections/live-state.md")"
@@ -175,10 +175,10 @@ contains 'Live state: a nonce is updated only AFTER the worker quote-back' "$liv
 
 running="$(section "$DOCS/handover/chief-sections/handing-over-runbook.md" '^## Handing over')"
 contains 'running-a-chief Handing over: the outgoing chief re-briefs the workers' "$running" 're-brief'
-contains 'running-a-chief Handing over: the relay goes through relay-batch.sh' "$(flat "$running")" 'relay-batch.sh <this doc> --successor <it>'
+contains 'running-a-chief Handing over: the relay goes to each worker thread' "$(flat "$running")" 't3_thread_send'
 contains 'running-a-chief Handing over: the relay-on-live wake path is named' "$running" 'WAKE relay-on-live'
-contains 'running-a-chief Handing over: the relay run is never repeated' "$(flat "$running")" 'never re-run it'
-contains 'running-a-chief Handing over: relay-batch never carries a fresh token' "$(flat "$running")" 'never carries a fresh token'
+contains 'running-a-chief Handing over: each relay is sent once' "$(flat "$running")" "\`mode: \"steer\"\`, once"
+contains 'running-a-chief Handing over: the relay carries no fresh token' "$(flat "$running")" 'carries no fresh token'
 if ! flat "$running" | grep -iqF -- 'MAY issue one per worker session'; then pass 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay'; else fail 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay (stale text present)'; fi
 contains 'running-a-chief Handing over: the LIVE release rule keeps the did-not-quote-back exception' "$running" 'did not quote back'
 contains 'template Handing over: the successor sends any still unrelayed worker the token-chain form' "$(flat "$handing")" 'successor sends those the token-chain form'

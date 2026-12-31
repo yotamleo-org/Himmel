@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/test-live-subagents.sh - suite:
 # live-subagents.sh (the detector) and the wrap gate it backs,
-# `chief.sh wrap`. The close gate's cases live in test-close-wrapped-worker.sh
-# beside the rest of that script's cases.
+# `chief.sh wrap`.
 #
 # Hermetic: a fake ${CLAUDE_CONFIG_DIR}/projects tree holding one parent
 # transcript and its subagents/ registry, shaped like Claude Code 2.1.295's

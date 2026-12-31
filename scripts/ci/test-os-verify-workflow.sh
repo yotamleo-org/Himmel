@@ -202,7 +202,6 @@ scripts/eval/worker-digest/test-failure-review.sh
 scripts/eval/worker-digest/test-failure-router.sh
 scripts/eval/worker-digest/test-worker-digest.sh
 scripts/handover/chief-kit/test-append-results.sh
-scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/himmelctl/test/test-config-feed.sh

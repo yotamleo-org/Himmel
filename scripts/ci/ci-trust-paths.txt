@@ -165,7 +165,6 @@
 ^\.codex/hooks\.json$
 ^marketplace/plugins/[^/]+/hooks/hooks\.json$
 ^scripts/handover/chief-kit/(test-)?close-facts\.sh$
-^scripts/handover/chief-kit/(test-)?close-sweep\.sh$
 # The one authoritative supported-model list and its cross-registry gate.
 ^scripts/models/model-data\.mjs$
 ^scripts/models/supported-models\.json$

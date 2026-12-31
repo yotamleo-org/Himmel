@@ -591,13 +591,13 @@ from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
 (an add by hand needs `--lane <lane>`, the lane the worker runs on; `headed-arm-worker.sh --fleet` passes its own),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
 Pass `--fleet <manifest>` before the positional arguments to
-`chief-kit/headed-arm-worker.sh` and `chief-kit/close-wrapped-worker.sh` to keep
+`chief-kit/headed-arm-worker.sh` to keep
 that manifest updated automatically: launch adds its doc only after a successful
-handoff; close removes its doc only on a successful close (including benign
-prune skips). Failed/refused launches and closes leave the manifest unchanged.
-Without the flag, both verbs keep their existing behavior. Dry-run launches
+handoff, and `wrap-merged.sh` removes it when it retires the worker.
+A failed or refused launch leaves the manifest unchanged.
+Without the flag, the launch keeps its existing behavior. Dry-run launches
 never update the manifest. An update failure returns nonzero and reports that
-the launch/close already happened; it does not undo it. Nonces remain chief-only
+the launch already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
@@ -641,13 +641,12 @@ environment; the switch passes to successor chiefs through the environment.
 - Two launches with no host take turns through a claim,
   `tabs-<chief name>.host.lock`, with the same stale rule as a launch's own claim.
   One opens the host; the other waits for it and tabs into it.
-- The tab's process is the worker itself, so closing a worker
-  (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
+- The tab's process is the worker itself, so ending a worker's claude process
+  closes only its tab. A
   crashed worker leaves only its own tab dead. The window and the other tabs
   stay up either way. The window closes by itself once its last worker and its
   placeholder `sleep` (60 seconds) have both ended.
-- A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
-  which refuses while anything still runs in it. A bare `kill` of a window pid
+- A window is closed by hand, once nothing runs in it. A bare `kill` of a window pid
   ends every worker tab in it.
 - A worker falls back to a window of its own, never lost and never recorded,
   when the host window does not come up (`WARN: tab host window ... did not come
@@ -666,4 +665,4 @@ environment; the switch passes to successor chiefs through the environment.
 - The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
   `HIMMEL-` windows matching it.
 - Limits: the tick's dead-window sweep does not close a host window. A host
-  left holding only dead tabs is reaped with `--reap-window`.
+  left holding only dead tabs is closed by hand.

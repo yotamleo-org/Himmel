@@ -4,7 +4,7 @@
 #: the shell half of the Telegram break-glass ops. Everything is
 # a fixture: a bare origin + primary clone + linked worktree under mktemp, a
 # fake HOME, and stubs for gh, systemctl, the bank preflight, the T3 send and thread lookup,
-# chief.sh and close-wrapped-worker.sh. No real launch, merge or restart.
+# chief.sh. No real launch, merge or restart.
 # BREAK_GLASS_SUT / CR_RESET_SUT override the scripts under test (RED control).
 set -uo pipefail
 
@@ -114,7 +114,7 @@ export OTHER_GUARD_OK=1 TELEGRAM_BOT_TOKEN=secret-token-fixture
 
 bg() { (unset CLAUDECODE; bash "$SUT" "$@") 2>"$TMP/err"; }
 
-for op in station-status revert-main repin-hooks launch-worker cr-reset close-wrapped relaunch-chief restart-bridge allow-rule; do
+for op in station-status revert-main repin-hooks launch-worker cr-reset relaunch-chief restart-bridge allow-rule; do
     out=$(CLAUDECODE=1 bash "$SUT" "$op" 1 - 2>&1); rc=$?
     assert_rc "B1 $op refuses the agent marker" 19 "$rc"
 done
@@ -349,30 +349,7 @@ jq '{schema, legs: .workers}' "$FLEET" > "$OLDF"
 rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null
 assert_rc "L25 the old array is not read" 23 "$?"
 
-cat > "$TMP/bin/closer" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$CLOSE_LOG"
-case "$3" in */ACME-1-N7-*) exit 0 ;; *) echo "refusing: last marker is LIVE" >&2; exit 3 ;; esac
-EOF
-chmod +x "$TMP/bin/closer"
-export BREAK_GLASS_CLOSE_CMD="$TMP/bin/closer" CLOSE_LOG="$TMP/close.log"
-out=$(bg close-wrapped - -); rc=$?
-assert_rc "C1 close-wrapped over the fleet succeeds even when some workers refuse" 0 "$rc"
-assert_contains "C2 it closes the wrapped worker" "closed ACME-1-N7-x-2026-10-09.md" "$out"
-assert_contains "C3 and counts the rest as left" "closed=1 left=4" "$out"
-assert_contains "C4 each close goes through close-wrapped-worker.sh --fleet" "--fleet $FLEET $BUCKET/ACME-1-N8-x-2026-10-09.md" "$(cat "$CLOSE_LOG")"
-out=$(bg close-wrapped N8 -); rc=$?
-assert_rc "C5 a named worker that is not wrapped is refused" 1 "$rc"
-assert_contains "C6 with the closer's reason" "last marker is LIVE" "$out"
-bg close-wrapped N5 - >/dev/null; assert_rc "C7 a label naming two workers is refused" 23 "$?"
-bg close-wrapped N7 - >/dev/null; assert_rc "C8 a named wrapped worker closes" 0 "$?"
 BAD="$TMP/bad/HIMMEL-nextleg-2026-10-09ZX-roadmap-console.fleet.json"; mkdir -p "${BAD%/*}"; echo '{"legs":[' > "$BAD"
-: > "$CLOSE_LOG"
-BREAK_GLASS_FLEET="$BAD" bg close-wrapped - - >/dev/null
-assert_rc "C9 a malformed manifest refuses the fleet-wide close" 23 "$?"
-assert_contains "C10 it says the manifest is unreadable" "cannot read" "$(cat "$TMP/err")"
-BREAK_GLASS_FLEET="$BAD" bg close-wrapped N7 - >/dev/null
-assert_contains "C11 and a named close says so too" "cannot read" "$(cat "$TMP/err")"
 BREAK_GLASS_FLEET="$BAD" bg launch-worker N7 - >/dev/null
 assert_rc "C12 launch-worker on a malformed manifest is refused" 23 "$?"
 assert_contains "C13 without falling through to a launcher" "cannot read" "$(cat "$TMP/err")"
