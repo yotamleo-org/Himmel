@@ -22,11 +22,20 @@ script.
 
 ## What it does, in order
 
-The numbered sequence (fetch, `built_at_commit` from the shipped blob, `rev-list --count` staleness, the no-tracked-graph skip and its `published-channel` exception, AST refresh, publish PR, auto-merge, ledger rows) and why a failing refresh short-circuits the rest are in the header of `scripts/graphify/graph-cadence.sh`. `--semantic` keeps the AST rebuild the semantic step builds on; an unreadable `graph.json` object (corrupt clone) is not the retired-path skip.
+1. Fetch `origin` in the primary checkout; a fetch never touches its working tree or branch.
+2. Read `built_at_commit` from the graph that `origin/main` ships, not from the file on disk.
+3. Count how far behind it is with `git rev-list --count <built_at_commit>..origin/main`. Never add `--merges`: every pull request is squashed, so that count is always 0 and the run would never fire.
+4. Below the threshold: stop, `skipped`. When `origin/main` tracks no graph and `--semantic` is off, nothing would use a rebuild: a live graph that is newer than the graph-data branch and has a semantic layer is published there without a model call (`published-channel`), else the run is `skipped`.
+5. Run `ast-update.sh` on the dedicated worktree, and `semantic-update.sh` after it with `--semantic`.
+6. Run `graph-publish.sh` from that worktree, which opens or refreshes the pull request. When `origin/main` tracks no graph, a `--semantic` run that promoted a new graph publishes it to the graph-data branch instead (`published-channel`) and skips step 7.
+7. Run `merge-on-green.sh` with `ARMAUTOMERGE=1`. It does not wait for a CodeRabbit review.
+8. Write the ledger rows.
+
+A failing step stops the run, because each later step only works on what the earlier one made; publishing after a failed refresh could open a pull request with no real content. `--semantic` keeps the AST rebuild the semantic step builds on; an unreadable `graph.json` object (corrupt clone) is not the retired-path skip.
 
 ## Where it runs — the dedicated worktree
 
-Why every mutating step runs in the dedicated worktree `~/.claude/graph-cadence/<corpus-slug>`, how it is synced to `origin/main` and the proof that the primary checkout stays untouched: the `WHY A DEDICATED WORKTREE` block in the header of `scripts/graphify/graph-cadence.sh` and test 6 of `test-graph-cadence.sh`.
+The refresh and the publishing run in the dedicated worktree `~/.claude/graph-cadence/<corpus-slug>`, reset to `origin/main` on each run. `graph-publish.sh` switches the branch of the repo it runs in and `ast-update.sh` writes tracked files, so either one in the primary checkout would disturb the sessions that work there. Test 6 of `test-graph-cadence.sh` proves that the primary checkout stays untouched. One write goes there on purpose: after a good `--semantic` pass the run copies `graph.json`, `semantic-manifest.json` and `semantic-runs.jsonl` into its `graphify-out/`, under the promote lock.
 
 **Never `/tmp`**: a cleanup sweep reaping a live worktree registration out
 from under git's `.git/worktrees/<name>` bookkeeping leaves the primary
@@ -88,7 +97,16 @@ Two ledgers, both written every run:
    `published-channel` row sets all three from the commit the publish carried;
    see [How far behind the published graph is](#how-far-behind-the-published-graph-is).
 
-   `action` is one of `skipped | failed | refreshed | published | published-channel | merged`; the `ACTION CLASSIFICATION` block in the header of `scripts/graphify/graph-cadence.sh` defines each; `published-channel` is the graph-data publish (see [Sharing the graph](#sharing-the-graph--the-graph-data-branch)).
+   `action` is one of:
+
+   | action | meaning |
+   |---|---|
+   | `skipped` | below the threshold, another live run holds the pipeline lock, or no tracked graph and nothing newer to publish |
+   | `failed` | a step failed, or the pipeline lock is stale; the error text is in the row |
+   | `refreshed` | the refresh ran and there was nothing new to publish |
+   | `published` | the pull request is up but not merged yet (`merge-on-green.sh` exit 14 or 15); any other exit of it is `failed` |
+   | `merged` | refreshed, published and merged |
+   | `published-channel` | the graph went to the graph-data branch, or the branch already held it (see [Sharing the graph](#sharing-the-graph--the-graph-data-branch)) |
 
 2. **The standard flow-run ledger** (`~/.himmel/flow-runs.jsonl` by default,
    `scripts/lib/flow-run-ledger.sh`) — a `start`/`end` row pair under flow
@@ -173,7 +191,11 @@ the failed files for backoff and exits 5 without retrying via direct Claude.
 
 On `claude-api`, `semantic-update.sh` passes graphify `--token-budget` derived from `GRAPHIFY_API_CALL_BUDGET_USD`
 (30000 tokens per USD, capped at graphify's 60000), so a chunk fits one lane call; the default 1.00 USD gives
-30000. The estimate line prints the cap, the chunk size and the expected per-chunk cost.
+30000. The estimate line prints the cap, the chunk size and the expected per-chunk cost. The default of 1.00 USD
+belongs to the default effort `high` (`GRAPHIFY_API_EFFORT`): at 0.50 USD and 60000 tokens a high-effort call ran into
+the per-call budget stop. In the comparison of 16 October 2026 `low` and `medium` missed more facts, and `max` cost
+over five times as much. The extraction cache is kept apart (`cache/semantic-r1`), because `semantic-update.sh` adds two
+requirements to graphify's prompt and an answer cached without them must not be replayed.
 
 In batch mode the run cap (`--max-run-usd`, default 15.00, or `GRAPHIFY_API_RUN_BUDGET_USD`) is a hard ceiling, not a
 planning input. The batch is sized with the client's own per-request bound (`semantic-batch.mjs bound`: the prompt's
@@ -219,7 +241,12 @@ explicit `GRAPHIFY_MAX_CONCURRENCY` wins, and an ollama-cloud model keeps 6.
 
 One station pays for the semantic pass and publishes the result.
 
-**Publishing.** The headers of `scripts/graphify/publish-graph-channel.sh` (the two fires that reach it, what it publishes, when it refuses, the scan, the alert, the unchanged-graph skip), `graph-data-status.sh` (the lag test) and `graph-cadence.sh` (the lag and held alerts, the promote-lock wait) say the rest. `/graph-publish` runs it.
+**Publishing.** The headers of `scripts/graphify/publish-graph-channel.sh` (the two fires that reach it, what it publishes, when it refuses, the scan, the alert, the unchanged-graph skip) and `graph-data-status.sh` (the lag test) say the rest. `/graph-publish` runs it.
+While `origin/main` tracks no graph, every ledger write of `graph-cadence.sh` also raises or clears two alerts:
+`graph-data-<slug>` while the branch is older than `GRAPH_CADENCE_DATA_MAX_AGE_DAYS` (default 2) and the live graph is
+newer, and `graph-semantic-<slug>-held` while the shrink guard holds a file in two merge runs in a row. After a clean
+semantic step the graph is copied into the primary checkout under the promote lock; when the lock is still held after
+`GRAPH_CADENCE_PROMOTE_LOCK_WAIT` seconds (default 300) that is a skip, and the next run retries.
 
 **Size.** GitHub refuses a file above 100 MB (104857600 bytes). The published
 `graph.json` is written without the blanks after commas and colons; the data

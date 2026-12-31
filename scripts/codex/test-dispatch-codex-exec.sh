@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for dispatch-codex-exec.sh.
-# No real codex install: CODEX_BIN injects a stub that records its
-# argv/cwd/order. Asserts the lane invariants: critic-model default (unless caller-named), the
-# --background refusal, the workspace-redirect/sandbox-widening deny-list,
-# and the --reasoning-effort passthrough.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

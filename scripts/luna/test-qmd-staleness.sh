@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Unit tests for scripts/luna/qmd-staleness.sh.
-#
-# The guard is a pure READ: it runs `qmd status` and classifies the result. So
-# every case here drives a FAKE qmd that prints a canned report, which makes the
-# suite hermetic — no real qmd, no index, no network — and lets us assert the
-# fail-closed paths that a live index can never produce on demand (a reworded
-# report, an unparseable age).
-#
-# Two of the fixtures are VERBATIM captures taken 2026-07-27 from the host
-# (fresh, complete) and from a second station (1d stale, 1193 chunks pending).
-# Parsing is coupled to human-readable output because `qmd status` has no
-# machine format, so pinning the real shape is the only thing standing between
-# a future rewording and a silent all-clear.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
