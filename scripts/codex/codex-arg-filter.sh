@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: text-only argument filter; never calls codex itself
-# scripts/codex/codex-arg-filter.sh - the codex-exec passthrough-args filter,
-# extracted from dispatch-codex-exec.sh so the exec and any sibling
-# dispatchers share ONE decision source (never two prose-synced
-# copies of a security filter).
-#
-# Contract:
-#   Caller MAY set (before calling; defaults preserve the exec lane's
-#   byte-identical messages):
-#     CAF_SELF_NAME       message prefix (default dispatch-codex-exec.sh)
-#     CAF_SCOPE_NOUN      "worktree" | "clone" (default worktree)
-#     CAF_CONTAINER_FLAG  "--worktree" | "--clone" (default --worktree)
-#     CAF_ADDDIR_HINT     --add-dir refusal hint (default names the ACL preflight)
-#   codex_filter_passthrough_args "$@"
-#     rc=0: CAF_NEW_ARGS (array), CAF_HAVE_MODEL, CAF_HAVE_SANDBOX,
-#           and CAF_REASONING_EFFORT are set.
-#     rc=1: a refusal was printed to stderr; caller exits 2.
-#
-# Bash 3.2 safe.
+# codex-arg-filter.sh - sourced: codex_filter_passthrough_args "$@" sets the CAF_* results and returns 0, or prints a refusal and returns 1.
 # shellcheck disable=SC2034 # CAF_* globals are the sourced function output contract.
-
 # shellcheck source=../lib/codex-unsafe-flags.sh
 if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh"; }; then
     echo "codex-arg-filter.sh: cannot load lib/codex-unsafe-flags.sh" >&2

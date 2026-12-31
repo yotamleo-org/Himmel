@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/harness-links.sh - link shared user skills (~/.agents/skills) into set-up T3 harness homes.
-#
-# Usage: harness-links.sh [--dry-run | --apply | --check]
-#   --dry-run  (default) print planned link actions; create and remove nothing.
-#   --apply    link shared skills into set-up harness homes when the target exists, keeping
-#              foreign files/links (KEPT), removing own Antigravity link when skill count exceeds
-#              SPARE or own registry-target Claude link when dangling, and leaving unapproved
-#              Claude user skills untouched with NEEDS-APPROVAL (C122-user-scope warns if linked).
-#              A name on the list's agentsOnlySkills reaches only the harnesses that link the whole
-#              ~/.agents/skills dir; Claude neither links it nor reports it.
-#              Prints "(no change)" when nothing changed.
-#   --check    print OK, INFO (not set up) or WARN lines per harness; exit 0 when every set-up
-#              harness is linked, KEPT (non-dangling) or has no ~/.agents/skills source, 1 when a
-#              link is missing or dangling, a registry target is missing, NEEDS-APPROVAL or > SPARE.
-# Exit codes:
-#   0  ok (all linked or KEPT; --apply and --dry-run also exit 0 on WARN / NEEDS-APPROVAL)
-#   1  --check found a missing or dangling link, missing registry target, NEEDS-APPROVAL or SPARE block
-#   2  usage, missing jq/node/python3, malformed registry/manifest/scope list, symlinked or unreadable home,
-#      rules file link, whole-directory or cross-harness Claude skills link, or link target in a worktree or outside primary checkout / ~/.agents/skills
-#   96 chokepoint seam guard refusal
-# Seams (registered in scripts/chokepoints.json):
-#   T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
 # Platform: POSIX bash 3.2+, jq (and node on --apply; python3 when /proc/self/fd is absent).
+# Exit: 0 ok, 1 --check found a problem, 2 usage, missing tool, bad input or refused path, 96 seam guard refusal.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -44,6 +24,25 @@ while [ $# -gt 0 ]; do
             [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check"
             MODE="${1#--}"
             shift
+            ;;
+        -h|--help)
+            cat <<'USAGE'
+harness-links.sh - link the shared user skills (~/.agents/skills) into every harness home that is set up.
+
+Usage: harness-links.sh [--dry-run | --apply | --check]     (default: --dry-run)
+  --dry-run  print the planned changes
+  --apply    make them; a link or file that himmel does not own is kept. Two of its own links are
+             removed: a Claude link from the registry whose target is gone, and Antigravity's link when
+             there are more skills than it can take
+  --check    one OK, INFO or WARN line per harness
+
+NEEDS-APPROVAL: a Claude skill that is not on scripts/lib/approved-user-scope.json; it is not linked.
+Names under agentsOnlySkills there are never linked for Claude and not reported.
+Overrides for tests: T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
+Exit codes: 0 ok, 1 --check found a missing or dangling link, a missing target, too many skills or
+NEEDS-APPROVAL, 2 usage, a missing tool, bad input or a refused path, 96 seam guard refusal.
+USAGE
+            exit 0
             ;;
         *)
             die 2 "usage: harness-links.sh [--dry-run | --apply | --check] (got '$1')"

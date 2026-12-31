@@ -1,7 +1,4 @@
-// Gemini API launcher and batch runner fixtures: a local stub server, dummy keys and a temp roster. No live call.
-// Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage
-// (cached input and thinking tokens included), a batch not priced at the table's batch rate, a key in any output,
-// on a URL, or taken from the environment, a rejected key left unmarked.
+// Gemini API launcher and batch runner fixtures: a local stub server, dummy keys and a temp roster.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);

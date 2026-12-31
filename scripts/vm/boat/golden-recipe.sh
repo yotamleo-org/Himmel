@@ -5,7 +5,6 @@ trap 'exit 1' ERR
 stage() { echo "stage $1 at ${SECONDS}s" >&2; }
 
 sudo apt-get update -qq
-# NodeSource nodejs bundles npm and conflicts with the npm package: https://github.com/nodesource/distributions
 sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -qq git curl jq shellcheck python3 nodejs unzip ca-certificates bubblewrap openssh-client iproute2 >/dev/null
 command -v npm >/dev/null
 
