@@ -10,7 +10,8 @@ cat <<'EOF'
 Usage:
   bash scripts/cr/doc-freshness-advisory.sh
 
-Relative calls, including --help, use the version in the anchor checkout.
+A relative call, also with --help, runs the version in the checkout HIMMEL_REPO names and
+exits 2 when that is unset. An absolute path runs this file.
 
 Stdout contract - same three shapes the fence printed, ASCII only:
   Doc-freshness (advisory) - mapped sources changed without their docs:

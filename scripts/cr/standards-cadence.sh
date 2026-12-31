@@ -28,7 +28,7 @@ Approval: CodeRabbit rule and critic rule (.coderabbit.yaml, critics.json) = ope
 Expiry: a proposal lasts 14 days. A class listed in an older file (>= 14 days) that is proposed again is
   REFIRED; one that is not is EXPIRED; one promoted (rung_since) or removed since is BUILT.
 Promoted classes (`rung_since` set) show real findings per week before and after promotion; a class whose
-  rate does not fall is demoted to restructure (S5).
+  rate does not fall is listed with the advice to demote it to restructure (S5).
 Env: KNOWN_FINDINGS_FILE, CR_LEDGER (both passed through), HANDOVER_DIR (via scripts/lib/handover-path.sh),
      STANDARDS_CADENCE_TODAY (YYYY-MM-DD, test injection).
 Exit: 0, 2 usage / missing input.

@@ -27,16 +27,18 @@ A pair is (area, class). area = the finding's directory cut to its first three
 segments; class = the `class=` id an amend row carries, else known-findings.sh --classify's
 (unattributed rows are never counted; `new:<slug>` counts as `new-<slug>`).
 The placeholder labels class-unclassified and class-unattributed never count either.
-In the rolling window (--days, default 14) a class fires when either holds:
-  - one pair appears in >= 5 distinct merged PRs and >= 2 of them deferred it;
-  - >= 3 open, not-yet-folded residuals carry its `class-<id>` label, or one
+A class fires when either holds:
+  - in the rolling window (--days, default 14) one pair appears in >= 5 distinct merged PRs
+    and >= 2 of them deferred it;
+  - >= 3 open, not-yet-folded residuals of any age carry its `class-<id>` label, or one
     does beside an already folded sibling (a fold that failed half way is retried).
 Per fired class, in order:
   1. a ticket labelled restructure-class-<id> exists  -> comment the evidence;
   2. the class has a member of the structural-fix epic (--members) -> label the member, comment;
   3. else file one ticket in the epic (at most 2 new per rolling week).
 Then every open residual of the class is folded into that ticket: a Relates
-link, the folded-into-<KEY> label and a RED row in the ticket's Proof. A folded
+link, the folded-into-<KEY> label and a RED row, in the Proof of a new ticket or in a
+comment on an existing one. A folded
 residual stays open and keeps its version.
 
 Env: JIRA_PROJECT_KEY (required); JIRA_CMD (Jira CLI override, word-split);
