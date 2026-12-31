@@ -110,7 +110,7 @@ for name in os.listdir(d):
         sys.exit(1)
     if gone.fullmatch(status.strip()) or gone.fullmatch((category or "").strip()):
         continue
-    isres = any(res.search(x) for x in labels)
+    isres = "remainder" not in labels and any(res.search(x) for x in labels)
     for v in fixv:
         open_n[v] = open_n.get(v, 0) + 1
         res_n[v] = res_n.get(v, 0) + (1 if isres else 0)
@@ -198,7 +198,8 @@ for line in sys.stdin:
     if gone.fullmatch(f[2].strip()):
         continue
     o += 1
-    if len(f) >= 5 and any(res.search(x) for x in f[-1].split(",")):
+    lbls = [x.strip() for x in f[-1].split(",")] if len(f) >= 5 else []
+    if "remainder" not in lbls and any(res.search(x) for x in lbls):
         r += 1
 print(o, r)
 ')" || fail2 "cannot read the jira list output for $v"
