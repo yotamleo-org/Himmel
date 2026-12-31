@@ -93,6 +93,7 @@ run_cadence_posix() {
     UPSTREAMWATCH_PLATFORM=posix \
     HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
     HIMMEL_PROVENANCE_DIR="$state/provenance" \
+    HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
     bash "$CADENCE" "$@"
 }
 
@@ -107,6 +108,7 @@ run_cadence_posix_anchor() {
       UPSTREAMWATCH_PLATFORM=posix \
       HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
       HIMMEL_PROVENANCE_DIR="$state/provenance" \
+      HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
       bash "$CADENCE" "$@" )
 }
 
@@ -357,6 +359,7 @@ run_cadence_posix_handover() {
       UPSTREAMWATCH_PLATFORM=posix \
       HIMMEL_OBSERVABILITY_CONFIG="$state/observability.json" \
       HIMMEL_PROVENANCE_DIR="$state/provenance" \
+      HIMMEL_CRONTAB_LOCK="$state/cron.lock" \
       bash "$CADENCE" "$@" )
 }
 

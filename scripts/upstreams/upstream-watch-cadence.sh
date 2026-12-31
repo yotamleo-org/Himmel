@@ -51,6 +51,8 @@ fi
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
 # shellcheck source=../cadence-cron.sh
 . "$SCRIPT_DIR/../cadence-cron.sh" || exit 4
+# shellcheck source=../lib/flock.sh
+. "$SCRIPT_DIR/../lib/flock.sh" || exit 4
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/observability-registry.sh
@@ -447,15 +449,12 @@ cmd_arm_locked() {
     if ! mv -f "$tmp_runner" "$runner"; then
         rm -f "$tmp_runner" 2>/dev/null || true
         if [ ! -e "$runner" ]; then
-            local rb_cur rb_tab rb_ok=0
-            if rb_cur=$("$CRONTAB_BIN" -l 2>/dev/null) && rb_tab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX); then
-                printf '%s\n' "$rb_cur" | grep -vF "# $TASK_NAME" > "$rb_tab" || true
-                if cron_install "$rb_tab" 2>/dev/null; then
-                    rb_ok=1
-                    observability_unregister_cadence upstream-watch "$TASK_NAME" 2>/dev/null || true
-                fi
-            fi
-            if [ "$rb_ok" -eq 1 ]; then
+            # shellcheck disable=SC2329
+            rb_drop_entry() {
+                [ -z "$CRON_TAB" ] || printf '%s\n' "$CRON_TAB" | awk -v tag="# $TASK_NAME" 'index($0, tag) == 0'
+            }
+            if crontab_locked_rmw "$CRONTAB_BIN" rb_drop_entry; then
+                observability_unregister_cadence upstream-watch "$TASK_NAME" || true
                 echo "ERR upstream-watch-cadence: failed to publish runner to $runner — cadence NOT armed" >&2
             else
                 echo "ERR upstream-watch-cadence: crontab updated, but failed to publish runner to $runner — re-run with --force or disarm" >&2
