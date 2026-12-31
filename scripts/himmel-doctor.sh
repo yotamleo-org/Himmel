@@ -640,8 +640,14 @@ EOF_CMDS
     elif [ -n "$unverified" ]; then
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
-        [ "$stale_user" -eq 0 ] || stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
-        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }dry-run, then add --apply: HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale entries directly from $(printf '%q' "$installed"))"
+        if [ "$stale_user" -ne 0 ]; then
+            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ]; then
+                stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
+            else
+                stale_fix="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_DIR_R") claude plugin uninstall himmel-ops@himmel --scope user"
+            fi
+        fi
+        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }prune gone-path himmel pins (dry-run, then add --apply): HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale himmel-ops@himmel entries directly from $(printf '%q' "$installed"))"
         emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"

@@ -1005,7 +1005,9 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
-if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$t/claude/plugins/installed_plugins.json" && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale project pin skipped, safe registry-only prune remedy given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+c13_q_inst="$(printf '%q' "$t/claude/plugins/installed_plugins.json")"
+c13_q_cdir="$(printf '%q' "$t/claude")"
+if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale project pin skipped, safe registry-only prune remedy given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
 cat > "$t/claude/plugins/installed_plugins.json" <<EOF
 { "version": 2, "plugins": { "himmel-ops@himmel": [
   { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
@@ -1015,7 +1017,7 @@ EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
 c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
 c13_dedupe_n="$(printf '%s\n' "$c13_rem" | grep -o 'dedupe-plugin-installs\.sh' | wc -l | tr -d ' ')"
-if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" 'claude plugin uninstall himmel-ops@himmel --scope user' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$t/claude/plugins/installed_plugins.json" && [ "$c13_dedupe_n" -eq 1 ] && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" -- '--scope local' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale repo-root project/local pins use one registry-only prune remedy, keep user-scope remedy, never cd or --scope project/local)"; else fail "C13 stale repo-root pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" -F "CLAUDE_CONFIG_DIR=$c13_q_cdir claude plugin uninstall himmel-ops@himmel --scope user" && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && [ "$c13_dedupe_n" -eq 1 ] && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" -- '--scope local' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale repo-root project/local pins use one registry-only prune remedy, keep user-scope remedy, never cd or --scope project/local)"; else fail "C13 stale repo-root pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
 cat > "$t/claude/plugins/installed_plugins.json" <<EOF
 { "version": 2, "plugins": { "himmel-ops@himmel": [
   { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
