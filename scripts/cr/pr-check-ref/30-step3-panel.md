@@ -30,7 +30,7 @@
    >
    > **Do not read liveness from the transcript's file mtime** — it kept advancing while the content was frozen and byte-identical, which is exactly what made a prior status check report "wrote 45 min ago" on a 3-hour-dead session. The reliable test is **max in-content `timestamp` + file size**.
 
-   **The first pass lives in `scripts/cr/panel-first-pass.sh`** (what it does in order, its step 0 head record and every exit code: its header, `:1-120`). Substitute step 0's printed `branch=` literal; the head comes from the record step 0 saved, so if you type a `--head`, paste step 0's full `head=` value:
+   **The first pass lives in `scripts/cr/panel-first-pass.sh`** (what it does in order, its step 0 head record and every exit code: its `--help`). Substitute step 0's printed `branch=` literal; the head comes from the record step 0 saved, so if you type a `--head`, paste step 0's full `head=` value:
    ```bash
    bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>'
    ```
