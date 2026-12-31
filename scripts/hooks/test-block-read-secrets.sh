@@ -2332,6 +2332,16 @@ assert_rc "11982 ctl sed --in-place" 0 "$(run_case "$(j_bash 'sed --in-place s/a
 assert_rc "11982 ctl sed -e then -i" 0 "$(run_case "$(j_bash "sed -E -e 's/a b/c/' -i .env")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl awk -i inplace" 0 "$(run_case "$(j_bash "awk -v x=1 -i inplace '{print}' .env")")"
 assert_rc "11982 ctl grep -i" 2 "$(run_case "$(j_bash 'grep -i a .env')")"
+assert_rc "11982 P1" 2 "$(run_case "$(j_bash "sed -i.bak 'w /dev/stdout' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P2" 2 "$(run_case "$(j_bash "sed -i 's/a/b/w /dev/stderr' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P3" 2 "$(run_case "$(j_bash "sed -i -e 's/a/b/' -e 'e cat .env' notes.txt .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P4" 2 "$(run_case "$(j_bash "awk -i inplace '{print > \"/dev/stderr\"}' .env")")"
+assert_rc "11982 P5" 2 "$(run_case "$(j_bash "sed 's/a/b/' -i .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl delete a line" 0 "$(run_case "$(j_bash "sed -i '/^KEY=/d' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl BSD empty suffix" 0 "$(run_case "$(j_bash "sed -i '' 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl two edits" 0 "$(run_case "$(j_bash "sed -i -E 's|a|b|g;s/c/d/' .env 2>/dev/null")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl quoted value" 0 "$(run_case "$(j_bash "sed -i \"s/^KEY=.*/KEY=v/\" .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl append" 0 "$(run_case "$(j_bash "sed -i '\$a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
 rm -rf "$TMP11982"
 
 JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"

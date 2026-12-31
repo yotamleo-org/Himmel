@@ -134,8 +134,8 @@
 #     it, which no real invocation of such a flag looks like (a file-reading
 #     flag always takes a value, so it is never the last/only token) — is
 #     structurally unreachable. The jq program word is exempt only as a
-#     single-quoted program that holds no dollar sign and no backtick; every
-#     other form gets the full scan.
+#     quoted program that holds no dollar sign and no backtick; every other
+#     form gets the full scan.
 #   * A quoted PATTERN containing whitespace (`grep 'foo .env' file.txt`)
 #     is split into multiple tokens by this tokenizer's naive IFS word-split
 #     BEFORE the quote check ever runs (the header above already says
@@ -657,29 +657,47 @@ rs_edits_in_place() {
     for w in ${words[@]+"${words[@]}"}; do
         case "$prog:${w//[\'\"\\]/}" in sed:--d*|*awk:*inplace::*) return 1 ;; esac
     done
+    local found='' first='' explicit='' ended='' bare='' s script q='[[:space:]]*' addr sub one
+    local redir='^[0-9&]*[<>]'
+    local -a scripts=()
     for ((j = 0; j < k; j++)); do
         w=${words[j]//$'\r'/}
-        if ! { [ "${#w}" -ge 2 ] && [ "${w:0:1}" = "'" ] && [ "${w: -1}" = "'" ] \
+        if [ -n "$found" ] && [[ $w =~ $redir ]]; then
+            case "$w" in *\<|*\>) skip=drop ;; esac
+            continue
+        fi
+        if [ -z "$found" ] && ! { [ "${#w}" -ge 2 ] && [ "${w:0:1}" = "'" ] && [ "${w: -1}" = "'" ] \
             && [[ ${w:1:${#w}-2} != *\'* ]]; }; then
             case "$w" in \#*|*\$*|*\`*|*\{*|*\<*|*\>*|*\\) return 1 ;; esac
         fi
         d=${w//[\'\"\\]/}
+        s=${w//[\'\"]/}
         case "$skip" in
-            value) skip=''; continue ;;
+            value|drop) skip=''; continue ;;
+            script) skip=''; scripts[${#scripts[@]}]=$s; continue ;;
             include)
                 skip=''
                 [ "$d" = inplace ] && break
                 continue ;;
         esac
-        [ "$d" != -- ] || return 1
+        if [ "$d" = -- ] && [ -z "$ended" ]; then
+            [ -n "$found" ] || return 1
+            ended=1; continue
+        fi
         if [ "$prog" = sed ]; then
+            if [ -n "$ended" ]; then
+                [ -n "$first" ] || first=$s
+                continue
+            fi
             case "$d" in
-                --in-place) return 0 ;;
-                --in-place=*)
-                    if is_secret_path "${d#*=}"; then return 1; fi
-                    return 0 ;;
-                --expression|--file|--line-length) skip=value ;;
-                --expression=*|--file=*|--line-length=*) ;;
+                --in-place|--in-place=*)
+                    [ -n "$found" ] || [ -z "$first" ] || return 1
+                    case "$d" in *=*) if is_secret_path "${d#*=}"; then return 1; fi ;; esac
+                    found=1 ;;
+                --expression) skip=script; explicit=1 ;;
+                --expression=*) scripts[${#scripts[@]}]=${s#*=}; explicit=1 ;;
+                --line-length) skip=value ;;
+                --line-length=*) ;;
                 --quiet|--silent|--posix|--regexp-extended|--separate|--unbuffered|--null-data|--follow-symlinks|--sandbox) ;;
                 --*) return 1 ;;
                 -?*)
@@ -687,12 +705,23 @@ rs_edits_in_place() {
                     while [ -n "$rest" ]; do
                         c=${rest:0:1}; rest=${rest:1}
                         case "$c" in
-                            i) return 0 ;;
+                            i)
+                                [ -n "$found" ] || [ -z "$first" ] || return 1
+                                found=1
+                                if [ -z "$rest" ]; then bare=$j; else rest=''; fi ;;
                             n|E|r|s|u|z|b) ;;
-                            e|f|l) [ -n "$rest" ] || skip=value; rest='' ;;
+                            e)
+                                explicit=1
+                                if [ -n "$rest" ]; then scripts[${#scripts[@]}]=${s#*e}; else skip=script; fi
+                                rest='' ;;
+                            l) [ -n "$rest" ] || skip=value; rest='' ;;
                             *) return 1 ;;
                         esac
                     done ;;
+                *)
+                    if [ -z "$s" ]; then continue; fi
+                    if [ "$bare" = "$((j - 1))" ] && [[ $d =~ ^\.[A-Za-z0-9_~]+$ ]]; then continue; fi
+                    [ -n "$first" ] || first=$s ;;
             esac
             continue
         fi
@@ -723,10 +752,24 @@ rs_edits_in_place() {
             *) return 1 ;;
         esac
     done
+    if [ "$prog" = sed ]; then
+        [ -n "$found" ] || return 1
+        [ -n "$explicit" ] || [ -z "$first" ] || scripts=("$first")
+        addr='([0-9]+|\$|/([^/\]|\\.)*/I?)'
+        sub='s(/([^/\]|\\.)*/([^/\]|\\.)*/|[|]([^|\]|\\.)*[|]([^|\]|\\.)*[|]|#([^#\]|\\.)*#([^#\]|\\.)*#|,([^,\]|\\.)*,([^,\]|\\.)*,)[gpiImM0-9]*'
+        one="$q($addr(,$addr)?)?$q!?$q($sub|y/([^/\]|\\.)*/([^/\]|\\.)*/|[dpq=]|[aic]\\\\?${q}[^[:space:];/]*)$q"
+        one="^$one(;$one)*;?$q\$"
+        for script in ${scripts[@]+"${scripts[@]}"}; do
+            [[ $script =~ $one ]] || return 1
+        done
+        return 0
+    fi
     [ "$j" -lt "$k" ] || return 1
     for w in "${words[@]}"; do
         d=${w//[\'\"\\]/}
         if [ -e "$d" ] && [ ! -f "$d" ]; then return 1; fi
+        if [[ $w =~ $redir ]]; then continue; fi
+        case "$d" in */dev/*|*/proc/*|*system*|*\|*|*\>*|*@*|-f*|--file*|-l*|--load*) return 1 ;; esac
     done
     return 0
 }
