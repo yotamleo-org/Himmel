@@ -94,6 +94,7 @@ discover_folders() {
               */*) d="${f%/*}" ;;
               *) d="." ;;
             esac
+            printf '%s\n' "$d"
             found_pkg=""
             anc="$d"
             while [ "$anc" != "." ]; do
@@ -111,7 +112,6 @@ discover_folders() {
             else
               case "$d" in
                 */tests|*/test|*/e2e) printf '%s\n' "${d%/*}" ;;
-                *) printf '%s\n' "$d" ;;
               esac
             fi
           fi
@@ -186,6 +186,7 @@ resolve_file() {
 
 check_folder_static() {
   local root="$1" dir="$2" folder_abs bunfig setup_real preload_real p resolved idx=0 idx_setup=0 idx_preload=0 preloads
+  local resolved_list="" anc anc_bunfig anc_preloads ap anc_resolved
   if [ "$dir" = "." ]; then
     folder_abs="$root"
   else
@@ -201,6 +202,7 @@ check_folder_static() {
     [ -n "$p" ] || continue
     idx=$((idx + 1))
     resolved="$(resolve_file "$folder_abs" "$p")" || { printf '%s: preload path does not resolve: %s\n' "$dir" "$p"; return 1; }
+    resolved_list="${resolved_list}${resolved}"$'\n'
     if [ "$resolved" = "$setup_real" ]; then
       idx_setup=$idx
     elif [ "$resolved" = "$preload_real" ]; then
@@ -219,6 +221,25 @@ check_folder_static() {
     printf '%s: vitest.setup.ts must precede bun-test-preload.ts in preload\n' "$dir"
     return 1
   fi
+  anc="$dir"
+  while [ "$anc" != "." ]; do
+    case "$anc" in
+      */*) anc="${anc%/*}" ;;
+      *) anc="." ;;
+    esac
+    [ "$anc" = "." ] && break
+    anc_bunfig="$root/$anc/bunfig.toml"
+    [ -f "$anc_bunfig" ] || continue
+    anc_preloads="$(extract_preloads "$anc_bunfig")"
+    while IFS= read -r ap; do
+      [ -n "$ap" ] || continue
+      anc_resolved="$(resolve_file "$root/$anc" "$ap")" || continue
+      if ! printf '%s' "$resolved_list" | grep -qxF -- "$anc_resolved"; then
+        printf '%s: missing ancestor preload %s (from %s/bunfig.toml)\n' "$dir" "$ap" "$anc"
+        return 1
+      fi
+    done <<< "$anc_preloads"
+  done
   return 0
 }
 
@@ -243,7 +264,7 @@ for dir in "${FOLDERS[@]}"; do
 done
 
 NEW_REPO="$SCRATCH/new-folder-repo"
-mkdir -p "$NEW_REPO/scripts/jira/live" "$NEW_REPO/scripts/unconfigured" "$NEW_REPO/scripts/nested-new/tests" "$NEW_REPO/pkg-new/tests" || exit 1
+mkdir -p "$NEW_REPO/scripts/jira/live" "$NEW_REPO/scripts/unconfigured" "$NEW_REPO/scripts/nested-new/tests" "$NEW_REPO/pkg-new/tests" "$NEW_REPO/pkg-with-cfg/sub/deep" || exit 1
 cp "$REPO_ROOT/scripts/jira/vitest.setup.ts" "$NEW_REPO/scripts/jira/vitest.setup.ts" || exit 1
 cp "$REPO_ROOT/scripts/jira/bun-test-preload.ts" "$NEW_REPO/scripts/jira/bun-test-preload.ts" || exit 1
 cp "$REPO_ROOT/scripts/jira/live/project-guard.ts" "$NEW_REPO/scripts/jira/live/project-guard.ts" || exit 1
@@ -253,9 +274,12 @@ printf 'import { test } from "bun:test";\ntest("x", () => {});\n' > "$NEW_REPO/s
 printf '{"name":"pkg-new","scripts":{"test":"bun test"}}\n' > "$NEW_REPO/pkg-new/package.json"
 printf '[install]\nminimumReleaseAge = 259200\n' > "$NEW_REPO/pkg-new/bunfig.toml"
 printf 'import { test } from "bun:test";\ntest("x", () => {});\n' > "$NEW_REPO/pkg-new/tests/probe.test.ts"
+printf '{"name":"pkg-with-cfg","scripts":{"test":"bun test"}}\n' > "$NEW_REPO/pkg-with-cfg/package.json"
+printf '[test]\npreload = ["../scripts/jira/vitest.setup.ts", "../scripts/jira/bun-test-preload.ts"]\n' > "$NEW_REPO/pkg-with-cfg/bunfig.toml"
+printf 'import { test } from "bun:test";\ntest("x", () => {});\n' > "$NEW_REPO/pkg-with-cfg/sub/deep/probe.test.ts"
 
 new_discovered="$(discover_folders "$NEW_REPO")"
-for missing_dir in scripts/unconfigured scripts/nested-new pkg-new; do
+for missing_dir in scripts/unconfigured scripts/nested-new scripts/nested-new/tests pkg-new pkg-new/tests pkg-with-cfg/sub/deep; do
   if printf '%s\n' "$new_discovered" | grep -qxF -- "$missing_dir"; then
     if check_folder_static "$NEW_REPO" "$missing_dir" >/dev/null 2>&1; then
       fail "new folder without preload should fail: $missing_dir"
@@ -344,9 +368,22 @@ if [ -n "$BUN_BIN" ]; then
   done
 
   stub_commander="$SCRATCH/stub-commander.ts"
+  leave_writes="$SCRATCH/leave-writes.log"
+  : > "$leave_writes"
   cat > "$stub_commander" <<'EOF'
+import fsDefault from 'node:fs';
 import { mock } from 'bun:test';
+
+const real = { ...fsDefault };
+const logPath = process.env.LEAVE_WRITE_LOG ?? '';
+const writeFileSync = (...args: Parameters<typeof real.writeFileSync>) => {
+  if (logPath) real.appendFileSync(logPath, `${String(args[0])}\n`);
+  return real.writeFileSync(...args);
+};
+fsDefault.writeFileSync = writeFileSync;
 mock.module('commander', () => ({ InvalidArgumentError: Error, Command: class {} }));
+mock.module('node:fs', () => ({ ...real, writeFileSync, default: fsDefault }));
+mock.module('fs', () => ({ ...real, writeFileSync, default: fsDefault }));
 EOF
   leave_log="$SCRATCH/leave-refuse.log"
   rc=0
@@ -354,13 +391,18 @@ EOF
     cd "$REPO_ROOT/scripts/jira/src/release" && \
     env -u HIMMEL_CONFIG_DIR -u HANDOVER_DIR -u BRIDGE_ROOT -u HIMMEL_RELEASE_STATE_DIR \
       HOME="$STAND_IN_HOME" TMPDIR="$BUN_TMP" HIMMEL_SECRETS_KEYRING=off HIMMEL_ADMISSIONS_LEDGER="$BUN_TMP/ledger.jsonl" \
+      LEAVE_WRITE_LOG="$leave_writes" \
       "$BUN_BIN" test --preload "$stub_commander" ./leave.test.ts
   ) >"$leave_log" 2>&1 || rc=$?
-  if [ "$rc" -ne 0 ] && grep -q 'writes the mirror under HOME' "$leave_log" && [ ! -e "$STAND_IN_HOME/.himmel/state/jira-mirror/ACME.versions.tsv" ]; then
-    pass "leave.test.ts refuses a non-test HOME without writing versions.tsv"
+  if [ "$rc" -ne 0 ] && grep -q 'writes the mirror under HOME' "$leave_log" && ! grep -Eq 'Ran [1-9][0-9]* tests?' "$leave_log" && [ ! -s "$leave_writes" ]; then
+    pass "leave.test.ts refuses a non-test HOME before any test or write runs"
   else
-    fail "leave.test.ts did not refuse a non-test HOME (rc=$rc)"
+    fail "leave.test.ts did not refuse a non-test HOME before writing (rc=$rc)"
     sed -n '1,20p' "$leave_log" >&2
+    if [ -s "$leave_writes" ]; then
+      printf 'recorded writeFileSync targets:\n' >&2
+      cat "$leave_writes" >&2
+    fi
   fi
 elif [ "${HIMMEL_REQUIRE_BUN_TEST:-}" = 1 ]; then
   fail "runtime canary cases cannot run: bun is missing and HIMMEL_REQUIRE_BUN_TEST=1"
