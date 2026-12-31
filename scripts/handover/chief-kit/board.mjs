@@ -234,9 +234,9 @@ try {
         readTick(String(e.stdout || ''));
     }
 }
-const stoppedAt = timedOut && parts.length ? parts[parts.length - 1].name : '';
-if (parts.length) {
-    const times = parts.slice(1).map((p, i) => `${parts[i].name}=${p.ms - parts[i].ms}ms`);
+const stoppedAt = timedOut ? parts.at(-1)?.name || 'setup' : '';
+if (parts.length || timedOut) {
+    const times = parts.map((p, i) => `${i ? parts[i - 1].name : 'setup'}=${p.ms - (i ? parts[i - 1].ms : 0)}ms`);
     console.error(`board: tick parts ${[...times, ...(stoppedAt ? [`stalled=${stoppedAt}`] : [])].join(' ')}`);
 }
 if (timedOut) {

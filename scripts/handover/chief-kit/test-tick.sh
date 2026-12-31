@@ -1127,7 +1127,7 @@ contains 'a date-suffixed worker doc still resolves its --burn transcript' "$dat
 parts_out="$(TICK_PROGRESS=1 bash "$SUT" --emit-fp --workers "$KP-111-legN61")"
 parts_names="$(printf '%s\n' "$parts_out" | awk '$1 == "#" && $2 == "tick-part" { printf "%s ", $4 }')"
 case "$parts_names" in
-    'workers prs pool checks usage fleet rest output ') pass 'a tick asked for progress names each part in order' ;;
+    'workers prs pool checks usage fleet rest output end ') pass 'a tick asked for progress names each part in order' ;;
     *) fail "tick parts not named in order (got '$parts_names')" ;;
 esac
 contains 'a tick asked for progress still prints its line' "$parts_out" 'TICK '

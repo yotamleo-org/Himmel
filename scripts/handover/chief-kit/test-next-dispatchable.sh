@@ -119,8 +119,6 @@ printf 'scripts/lib/alpha.sh\n' > "$WORK/held.txt"
 hl="$(run --held "$WORK/held.txt" --workers-from "$WORK/fleet.json")"
 has "--held lists a colliding ticket" "$hl" "HIMMEL-1	"
 has "--held prints the overlap" "$hl" "# overlap HIMMEL-1 scripts/lib/alpha.sh with held list"
-printf 'scripts/lib/alpha.sh\tleg 7\n' > "$WORK/held-who.txt"
-has "--held names the holder its line carries" "$(run --held "$WORK/held-who.txt" --workers-from "$WORK/fleet.json")" "scripts/lib/alpha.sh with leg 7"
 
 bash "$SUT" --bogus >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "an unknown flag is a usage error (rc 2)" || fail "unknown flag rc=$rc"

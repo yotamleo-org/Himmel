@@ -334,6 +334,7 @@ same 'a stalled tick exits 3, not 0 and not a hang' "$stall_rc" 3
 if [ "$stall_secs" -lt 15 ]; then pass 'a stalled tick fails inside the bound'; else fail "a stalled tick took ${stall_secs}s"; fi
 contains 'the failure line names the blocking read' "$(cat "$W/stall.err")" 'board: tick.sh did not finish within'
 contains 'the failure line names the cause' "$(cat "$W/stall.err")" 'stalled'
+contains 'a tick that stalls before its first part says so' "$(cat "$W/stall.err")" 'stalled=setup'
 same 'a stalled tick prints no CHANGED/UNCHANGED line' "$(cat "$W/stall.out")" ''
 if [ ! -e "$W/stall-board.json" ]; then pass 'a stalled tick leaves the previous board alone (it reads STALE)'; else fail 'a stalled tick wrote a board'; fi
 same 'the tick is told its own deadline, inside the board bound' "$(cat "$W/argv-stall.log")" '30'
@@ -349,6 +350,7 @@ contains 'the board names the interrupted part' "$partial" '"tick_stopped_at": "
 contains 'a partial board has no fresh fingerprint' "$partial" '"board_fp": null'
 contains 'the log times the completed pool read' "$(cat "$W/partial.err")" 'pool=40ms'
 contains 'the log names the stalled part' "$(cat "$W/partial.err")" 'stalled=usage'
+contains 'the log times the set-up before the first part' "$(cat "$W/partial.err")" 'setup=40ms'
 
 cat > "$W/bin/tick-stub-slow-full" <<'STUB'
 #!/usr/bin/env bash
