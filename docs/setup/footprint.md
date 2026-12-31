@@ -69,7 +69,7 @@ A starter install, `--with-qmd` and the `luna` profile set these up.
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes it only if install created it and you answer yes when asked. The index stays | `qmd-fork` |
-| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
+| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed once the search tool it leads to is gone, while it still carries himmel's marker; kept and named while the tool stays; an install writes it again when it is missing; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
 Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
