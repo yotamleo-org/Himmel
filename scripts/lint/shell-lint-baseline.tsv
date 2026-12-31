@@ -640,7 +640,7 @@ scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/sandbox-run.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/lib/session-name.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/lib/session-name.sh	gnu-flag	3	pre-existing GNU-only pattern in redirection or option bundle baselined
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/lib/suite-semaphore.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -899,7 +899,7 @@ scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/test-tmp-reap.sh	gnu-flag	18	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/test-tmp-reap.sh	gnu-flag	19	pre-existing GNU-only pattern in redirection or option bundle baselined
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-uninstall-standalone.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/test-unlanded-work.sh	mktemp	25
@@ -922,6 +922,7 @@ scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
 scripts/verify/cgroup-run-vm.sh	gnu-flag	5	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/verify/t3code-on-vm.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
