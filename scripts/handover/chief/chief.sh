@@ -3296,14 +3296,17 @@ update_release_token_in_doc() {
 
 copy_direction_companions() {
     local src_dir="$1" dst_dir="$2" dir_block="$3"
-    local comp_rel comp_tmp created=""
+    local pointer comp_rel comp_tmp created=""
+    pointer="$(grep -m 1 '^Full original text' <<< "$dir_block")" || return 0
     while IFS= read -r comp_rel; do
         [ -n "$comp_rel" ] || continue
-        if [ -f "$src_dir/$comp_rel" ] && [ -e "$dst_dir/$comp_rel" ] && ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
-            err "refusing cross-bucket recover: direction companion $dst_dir/$comp_rel already exists with different text than $src_dir/$comp_rel"
-            return 1
+        if [ -f "$src_dir/$comp_rel" ] && { [ -e "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ]; }; then
+            if [ ! -f "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ] || ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
+                err "refusing cross-bucket recover: direction companion $dst_dir/$comp_rel already exists with different text than $src_dir/$comp_rel"
+                return 1
+            fi
         fi
-    done < <(printf '%s\n' "$dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    done < <(printf '%s\n' "$pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
     while IFS= read -r comp_rel; do
         [ -n "$comp_rel" ] || continue
         if [ -f "$src_dir/$comp_rel" ]; then
@@ -3318,12 +3321,12 @@ copy_direction_companions() {
                 err "could not copy direction companion $src_dir/$comp_rel"
                 return 1
             fi
-            if ln "$comp_tmp" "$dst_dir/$comp_rel" 2>/dev/null; then
+            if [ ! -d "$dst_dir/$comp_rel" ] && [ ! -L "$dst_dir/$comp_rel" ] && ln "$comp_tmp" "$dst_dir/$comp_rel" 2>/dev/null && [ -f "$dst_dir/$comp_rel" ] && [ ! -L "$dst_dir/$comp_rel" ]; then
                 rm -f "$comp_tmp"
                 created="${created}${created:+$'\n'}${dst_dir}/${comp_rel}"
             else
-                rm -f "$comp_tmp"
-                if ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
+                rm -f "$comp_tmp" "$dst_dir/$comp_rel/$(basename "$comp_tmp")" 2>/dev/null || true
+                if [ ! -f "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ] || ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
                     if [ -n "$created" ]; then
                         local cf
                         while IFS= read -r cf; do [ -z "$cf" ] || rm -f "$cf"; done <<< "$created"
@@ -3333,7 +3336,7 @@ copy_direction_companions() {
                 fi
             fi
         fi
-    done < <(printf '%s\n' "$dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    done < <(printf '%s\n' "$pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
 }
 
 recover_pred_lock_ok() {
@@ -3497,14 +3500,17 @@ cmd_recover() {
     pred_dir_block="$(direction_block "$pred_abs" | sed '/./,$!d')"
     [ -n "$pred_dir_block" ] || pred_dir_block="Carried from $pred_base."
     if [ "$target_dir" != "$pred_dir" ]; then
-        local comp_check
+        local comp_pointer="" comp_check
+        comp_pointer="$(grep -m 1 '^Full original text' <<< "$pred_dir_block")" || comp_pointer=""
         while IFS= read -r comp_check; do
             [ -n "$comp_check" ] || continue
-            if [ -f "$pred_dir/$comp_check" ] && [ -e "$target_dir/$comp_check" ] && ! cmp -s "$pred_dir/$comp_check" "$target_dir/$comp_check"; then
-                err "refusing cross-bucket recover: direction companion $target_dir/$comp_check already exists with different text than $pred_dir/$comp_check"
-                exit 1
+            if [ -f "$pred_dir/$comp_check" ] && { [ -e "$target_dir/$comp_check" ] || [ -L "$target_dir/$comp_check" ]; }; then
+                if [ ! -f "$target_dir/$comp_check" ] || [ -L "$target_dir/$comp_check" ] || ! cmp -s "$pred_dir/$comp_check" "$target_dir/$comp_check"; then
+                    err "refusing cross-bucket recover: direction companion $target_dir/$comp_check already exists with different text than $pred_dir/$comp_check"
+                    exit 1
+                fi
             fi
-        done < <(printf '%s\n' "$pred_dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+        done < <(printf '%s\n' "$comp_pointer" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
     fi
     pred_board="$(printf '%s\n' "$pred_live" | sed -n 's/^board:[[:space:]]*//p' | head -n 1)"
     [ -n "$pred_board" ] || pred_board="none"
@@ -3644,10 +3650,14 @@ cmd_recover() {
 
     local pred_manifest="${pred_abs%.md}.fleet.json" next_manifest="${doc%.md}.fleet.json"
     if [ -f "$pred_manifest" ] && [ -r "$pred_manifest" ]; then
+        if [ -e "$next_manifest" ] || [ -L "$next_manifest" ]; then
+            err "refusing to overwrite existing fleet manifest $next_manifest"
+            exit 1
+        fi
         local next_manifest_tmp="${next_manifest}.tmp.$$"
         cp "$pred_manifest" "$next_manifest_tmp" || { rm -f "$next_manifest_tmp"; err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
-        if ! ln "$next_manifest_tmp" "$next_manifest" 2>/dev/null; then
-            rm -f "$next_manifest_tmp"
+        if ! ln "$next_manifest_tmp" "$next_manifest" 2>/dev/null || [ ! -f "$next_manifest" ] || [ -L "$next_manifest" ]; then
+            rm -f "$next_manifest_tmp" "$next_manifest/$(basename "$next_manifest_tmp")" 2>/dev/null || true
             err "refusing to overwrite existing fleet manifest $next_manifest"
             exit 1
         fi
