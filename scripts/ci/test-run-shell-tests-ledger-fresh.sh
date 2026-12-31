@@ -76,7 +76,6 @@ scripts/docs/test-docs-dropped-terms.sh	23
 scripts/eval/compaction-handoff/test-compaction-ab.sh	18
 scripts/eval/graphify-ab/test-graphify-ab.sh	9
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	53
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
 scripts/eval/lane-quality/test-lane-quality.sh	99
 scripts/eval/lane-quality/test-trajectory.sh	8
@@ -118,8 +117,6 @@ scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	16
-scripts/handover/chief-kit/test-headed-arm-worker.sh	87
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
@@ -155,12 +152,8 @@ scripts/handover/chief/test-chief-b.sh	271
 scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	20
 scripts/handover/chief/test-chief.sh	241
-scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-generate-morning-briefing.sh	37
 scripts/handover/test-handover-root-dotenv.sh	10
-scripts/handover/test-headed-arm-tabs.sh	75
-scripts/handover/test-headed-arm.sh	265
-scripts/handover/test-konsole-macos.sh	27
 scripts/handover/test-merge-fork-pr.sh	24
 scripts/handover/test-merge-forward-check.sh	14
 scripts/handover/test-merge-on-green-jira-end-state.sh	26
@@ -228,7 +221,6 @@ scripts/hooks/test-run-hook-with-bash-unroll.sh	29
 scripts/hooks/test-session-end-timeout-budget.sh	12
 scripts/hooks/test-stop-chief-idle-guard.sh	20
 scripts/hooks/test-telegram-session-end.sh	16
-scripts/lanes/test-lane-canary.sh	12
 scripts/lanes/test-worker-pr-open.sh	64
 scripts/lanes/tests/test-stop-worker.sh	20
 scripts/lib/test-afk-sudo.sh	113

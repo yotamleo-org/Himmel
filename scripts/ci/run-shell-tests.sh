@@ -420,7 +420,6 @@ packaging/aur/test-pkgbuild.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
-scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
@@ -439,7 +438,6 @@ scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
-scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -449,7 +447,6 @@ scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
-scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh
@@ -1817,6 +1814,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
+[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -3240,7 +3238,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac

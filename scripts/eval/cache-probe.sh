@@ -1,55 +1,57 @@
 #!/usr/bin/env bash
-# scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session
-# transcripts. READ-ONLY: it only reads the JSONL files you give
-# it, prints a deterministic report, and exits with a verdict code. It is the
-# check behind docs/internals/prompt-cache.md - a cache claim is not TRUE until
-# one of these modes (or a fixture scenario in test-cache-probe.sh) shows it.
-#
-# Usage:
-#   cache-probe.sh invalidation --event <epoch|YYYY-MM-DDTHH:MM:SSZ|@file> \
-#                  [--turns N] [--min-turns N] <session.jsonl>...
-#       Did the event invalidate the prompt cache of the sessions live across
-#       it? Per session: cache_read vs cache_creation for the N turns before
-#       and after; only the FIRST transition after the event is judged (a
-#       prefix change shows on the next turn, so a later rewrite is unrelated).
-#       A transition is a full-prefix REWRITE when cache_read
-#       collapses (< half the previous turn's) while cache_creation carries the
-#       load; a rewrite is then explained away as `compacted` (a
-#       compact_boundary row between the turns, or the context shrank > 25%)
-#       or `ttl` (the gap to the previous turn reached the session's cache TTL),
-#       and only an unexplained one is `invalidated`.
-#         exit 0 not-invalidated (>= 1 kept session, no invalidated one)
-#         exit 1 invalidated     (any session invalidated)
-#         exit 2 inconclusive    (no session both sides of the event, or every
-#                                 live one was explained by compaction/ttl)
-#   cache-probe.sh idle-gap <session.jsonl>...
-#       Does an idle gap past the TTL re-pay the prefix, and a shorter one not?
-#       The TTL is per session: 3600s when the last cache write used the 1h
-#       tier (usage.cache_creation.ephemeral_1h_input_tokens), else 300s.
-#         exit 0 ttl-consistent | 1 ttl-inconsistent | 2 inconclusive
-#       Each counted warm_rewrote also prints a `rewrite-cause` line: entrypoint,
-#       restart=yes when a SessionStart:resume sits between the two turns, what
-#       the new request changed against the previous one (tools-removed/added/
-#       changed, system-changed, message-changed:<first index>,
-#       history-truncated:<new length>, from the transcript's api-request rows;
-#       no-request-rows when either turn has no request row of its own), and
-#       the thinking_drop as <reason>:<blocks>@<first message index>.
-#   cache-probe.sh first-turn <session.jsonl>...
-#       Does a session's first request read a warm shared prefix
-#       (cache_read_input_tokens > 0), or start cold?
-#         exit 0 warm-start (>= half the sessions) | 1 cold-start | 2 no sessions
-#   exit 64 = usage error (bad mode/flag/event, unreadable file).
-#
-# Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
-# (cache_read / (input + cache_read + cache_creation) over the turns used).
-# Rows are deduplicated by message.id (a message streams as several rows that
-# repeat one usage object) and sorted by timestamp. Needs bash 3.2+ and jq.
-#
+# scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session transcripts, read-only.
 
 set -u
 
 usage() {
-  sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//' >&2
+  cat >&2 <<'USAGE'
+scripts/eval/cache-probe.sh - measure prompt-cache behaviour from session
+transcripts. READ-ONLY: it only reads the JSONL files you give
+it, prints a deterministic report, and exits with a verdict code. It is the
+check behind docs/internals/prompt-cache.md - a cache claim is not TRUE until
+one of these modes (or a fixture scenario in test-cache-probe.sh) shows it.
+
+Usage:
+  cache-probe.sh invalidation --event <epoch|YYYY-MM-DDTHH:MM:SSZ|@file> \
+                 [--turns N] [--min-turns N] <session.jsonl>...
+      Did the event invalidate the prompt cache of the sessions live across
+      it? Per session: cache_read vs cache_creation for the N turns before
+      and after; only the FIRST transition after the event is judged (a
+      prefix change shows on the next turn, so a later rewrite is unrelated).
+      A transition is a full-prefix REWRITE when cache_read
+      collapses (< half the previous turn's) while cache_creation carries the
+      load; a rewrite is then explained away as `compacted` (a
+      compact_boundary row between the turns, or the context shrank > 25%)
+      or `ttl` (the gap to the previous turn reached the session's cache TTL),
+      and only an unexplained one is `invalidated`.
+        exit 0 not-invalidated (>= 1 kept session, no invalidated one)
+        exit 1 invalidated     (any session invalidated)
+        exit 2 inconclusive    (no session both sides of the event, or every
+                                live one was explained by compaction/ttl)
+  cache-probe.sh idle-gap <session.jsonl>...
+      Does an idle gap past the TTL re-pay the prefix, and a shorter one not?
+      The TTL is per session: 3600s when the last cache write used the 1h
+      tier (usage.cache_creation.ephemeral_1h_input_tokens), else 300s.
+        exit 0 ttl-consistent | 1 ttl-inconsistent | 2 inconclusive
+      Each counted warm_rewrote also prints a `rewrite-cause` line: entrypoint,
+      restart=yes when a SessionStart:resume sits between the two turns, what
+      the new request changed against the previous one (tools-removed/added/
+      changed, system-changed, message-changed:<first index>,
+      history-truncated:<new length>, from the transcript's api-request rows;
+      no-request-rows when either turn has no request row of its own), and
+      the thinking_drop as <reason>:<blocks>@<first message index>.
+  cache-probe.sh first-turn <session.jsonl>...
+      Does a session's first request read a warm shared prefix
+      (cache_read_input_tokens > 0), or start cold?
+        exit 0 warm-start (>= half the sessions) | 1 cold-start | 2 no sessions
+  exit 64 = usage error (bad mode/flag/event, unreadable file).
+
+Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
+(cache_read / (input + cache_read + cache_creation) over the turns used).
+Rows are deduplicated by message.id (a message streams as several rows that
+repeat one usage object) and sorted by timestamp. Needs bash 3.2+ and jq.
+
+USAGE
   exit 64
 }
 die() { echo "cache-probe: $*" >&2; exit 64; }

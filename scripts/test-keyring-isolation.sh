@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # test-keyring-isolation.sh — a test run never reaches the operator's real keyring.
-#
-# WHY: setup-secret.test.ts POSTs a fixture JIRA_API_TOKEN to an in-process server; the store's
-# keyring child used to inherit the test process's environment, so a bare `bun test` wrote the
-# fixture into the real user-scope keyring item. Every row runs with a recording `secret-tool` and
-# `busctl` first on PATH and a dead session bus, so it cannot touch a real keyring, and counts the
-# recorded `store` calls. The recorder does NOT set KSTUB_STORE: a process that names a stub keyring
-# that way is exempt from the NODE_ENV=test fail-closed in resolve-secrets.mjs, and these rows test
-# the processes that name none. Nothing here writes into the repo tree.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"

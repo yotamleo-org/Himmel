@@ -704,7 +704,8 @@ the notification policy (`provisioning/alerting/policies.yaml`) — the
 default route (12h repeat) to the contact point, plus
 a nested `severity = warn` route on the SAME contact point at a 168h (7d)
 repeat, so a warn-severity alert still delivers but far less often than a
-page.
+page. The datasource file deletes the `Prometheus` datasource before it creates
+it, because a leftover one with another uid stops Grafana at startup.
 
 **`noDataState` policy:** no rule in `provisioning/alerting/rules.yaml` uses
 `noDataState: NoData`. `HimmelFlowRunStalled` keeps `KeepLast` so scrape gaps

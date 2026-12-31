@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-#
+# test-ship-loop-measure.sh: suite for ship-loop-measure.py.
 # Platform guard: bash 3.2-safe; needs python3 only.
 # Usage: bash scripts/ci/test-ship-loop-measure.sh
-# Exit codes: 0 all rows passed; 1 at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

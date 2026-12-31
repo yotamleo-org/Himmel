@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # test-claude-headless-trap.sh — Two concerns, both about
-# claude-headless.sh's EXIT/INT/TERM trap doing process-tree damage:
-#
-#   A. The trap must never kill a pid it did not launch. `CLAUDE_PID` is
-#      exported into every subprocess by an interactive Claude Code session,
-#      and `finalize_on_exit` used to read exactly that name — so every
-#      PRE-LAUNCH refusal path (which exits before the launch assigns it)
-#      killed the session that ran the wrapper. Observed twice on 2026-09-04.
-#   B. kill_tree must be bounded. It used to fork a fresh `ps` at every
-#      recursion level with no visited set, which is what turned a busy
-#      process table into a bash SIGSEGV.
-#
-# Hermetic: no live `claude` call, no real session pid is ever named. The
-# only pids this suite touches are throwaway sleepers it spawned itself.
-# Bash 3.2 safe.
+# claude-headless.sh's EXIT/INT/TERM trap doing process-tree damage
 # shellcheck disable=SC2012  # registry ids are UUIDs; ls-over-glob is fine here
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

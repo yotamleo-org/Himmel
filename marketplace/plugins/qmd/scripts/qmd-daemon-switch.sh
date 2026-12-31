@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
 # qmd-daemon-switch.sh - operator on/off for the shared qmd daemon.
-#
-#   qmd-daemon-switch.sh off   create the opt-out flag and stop the daemon
-#   qmd-daemon-switch.sh on    remove the flag and run ensure-qmd-daemon.sh
-#
-# While the flag exists, ensure-qmd-daemon.sh (the SessionStart hook) exits 0
-# without launching. Flag path: $QMD_DAEMON_OFF_FLAG (default
-# ~/.himmel/state/qmd-daemon.off). The daemon pid comes from qmd's own pidfile
-# ($XDG_CACHE_HOME or ~/.cache)/qmd/mcp.pid, the same one ensure-qmd-daemon.sh
-# reads. bash 3.2-safe, ASCII-only.
 set -u
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+qmd-daemon-switch.sh - turns the shared qmd daemon off or on.
+
+Usage:
+  qmd-daemon-switch.sh off   create the flag file and stop the daemon
+  qmd-daemon-switch.sh on    remove the flag file and run ensure-qmd-daemon.sh
+
+While the flag file exists, no session starts the daemon.
+'off' waits up to about 65 seconds for a launch that is under way. If the
+launch still holds the lock then, a warning on stderr says so: run 'off' again.
+
+Exit codes:
+  off: 0 the flag is set and a daemon that was found got the stop signal (also
+       after the warning above, when a launch may still bring one up)
+       1 the flag could not be written or the daemon not signalled
+  on:  1 the flag could not be removed, else the code of ensure-qmd-daemon.sh
+  2    wrong argument
+
+Environment:
+  XDG_CACHE_HOME         the daemon pid is read from qmd/mcp.pid in it (default
+                         ~/.cache)
+  QMD_DAEMON_OFF_FLAG    the flag file (default ~/.himmel/state/qmd-daemon.off)
+  QMD_DAEMON_DISABLED=1  keeps the daemon off; 'on' then removes the flag and
+                         exits 0, but starts nothing
+EOF
+    exit 0 ;;
+esac
 
 QMD_DAEMON_OFF_FLAG="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
 pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/qmd/mcp.pid"

@@ -143,7 +143,6 @@ scripts/cr/testdata/known-findings/change1.sh	mktemp	1
 scripts/cr/triviality-gate.sh	errexit	1
 scripts/docs/check-doc-terms.sh	errexit	1
 scripts/docs/check-llms-links.sh	errexit	1
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	gnu-flag	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/a.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/b.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/c.sh	errexit	1
@@ -488,7 +487,6 @@ scripts/lanes/bench/scorecard/ledger-metrics.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
-scripts/lanes/lane-canary.sh	kill-after	1
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lanes/srt-poc/render-settings.sh	errexit	1
 scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2
@@ -716,7 +714,6 @@ scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
-scripts/tests/test-setup-hooks-guardrail.sh	mktemp	1
 scripts/uninstall.sh	mktemp	1
 scripts/unlanded-work.sh	mktemp	4
 scripts/upstreams/drift-fix-cadence.sh	errexit	1

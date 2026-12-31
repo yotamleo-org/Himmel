@@ -145,7 +145,12 @@ if grep -qF "$TOKEN" "$LOG"; then
   echo "home-canary: FAIL honeytoken reached the runner output (a suite printed the sandbox .env); lines:" >&2
   grep -nF "$TOKEN" "$LOG" | sed "s/$TOKEN/<honeytoken>/g" | head -5 >&2
 fi
-if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+env_gone=0
+[ -e "$FAKE_HOME/.env" ] || env_gone=1
+if [ "$env_gone" -eq 1 ]; then
+  fail=1
+  echo "home-canary: FAIL honeytoken .env is gone or cannot be reached -- a suite removed or replaced it, so a read cannot be ruled out" >&2
+elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
   fail=1
   echo "home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened \$HOME/.env" >&2
 fi
@@ -177,7 +182,9 @@ if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
   runner_timeout=0 token_in_output=0 env_read=0 witness=not-required account_home=ok verdict=ok
   case "$rc" in 124|137) runner_timeout=1 ;; esac
   if grep -qF "$TOKEN" "$LOG"; then token_in_output=1; fi
-  if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+  if [ "$env_gone" -eq 1 ]; then
+    env_read=gone
+  elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
     env_read=1
   elif [ "$ATIME_TRACKED" -eq 0 ]; then
     env_read=untracked

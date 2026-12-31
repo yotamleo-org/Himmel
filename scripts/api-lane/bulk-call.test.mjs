@@ -1,8 +1,4 @@
-// Bulk-call bridge fixtures. Dummy key and a stub claude only: no provider call, no real
-// credential. Breaks caught: a worker or relay launching the call on its own authority, a tool grant wider than
-// Read/Glob/Grep (or one that can spawn), a non-Haiku model or an over-ceiling budget, a site outside the asked
-// files kept, a tool denial hidden behind rc=0, a reply that is not the JSON object kept, a cancel that leaves
-// the call running, a refused launch that skips the alert or the subscription fallback.
+// Bulk-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);

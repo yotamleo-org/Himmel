@@ -1,7 +1,4 @@
-// Tests for scripts/lib/project-mode.mjs. Walks the same two
-// tables as test-project-mode.sh, so the JS and shell resolvers cannot drift:
-// fixtures/project-modes.tsv and fixtures/forge-origins.tsv.
-// Run: node --test scripts/lib/project-mode.test.mjs
+// Tests for scripts/lib/project-mode.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

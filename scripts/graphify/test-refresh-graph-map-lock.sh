@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-refresh-graph-map-lock.sh — interleaved two-process test for
-# refresh-graph-map.sh's exclusive per-out-dir promote lock. Hermetic: stubs
-# graphify (GRAPHIFY_MAP_BIN), no network, no real vault.
-# Run: bash scripts/graphify/test-refresh-graph-map-lock.sh
+# refresh-graph-map.sh's exclusive per-out-dir promote lock.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 # shellcheck disable=SC2016  # the heredoc report fixture is literal on purpose (no expansion wanted)
 set -u
