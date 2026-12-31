@@ -229,6 +229,22 @@ if grep -qF '# OLD-RUNNER-SENTINEL' "$pstate2/bat/upstream-watch.sh" && [ "$(cks
 else
   fail "posix force install-fail: existing runner was overwritten despite failed crontab write"
 fi
+pstate2b=$(new_scratch_posix); proot2b=$(make_root); mv "$proot2b" "$pstate2b/root"
+mkdir -p "$pstate2b/failmv"
+cat > "$pstate2b/failmv/mv" <<'MVEOF'
+#!/usr/bin/env bash
+case "$*" in *upstream-watch.sh*) exit 1 ;; esac
+exec /bin/mv "$@"
+MVEOF
+chmod +x "$pstate2b/failmv/mv"
+out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix mv-fail: rc=4"; else fail "posix mv-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "crontab updated, but failed to publish runner" "posix mv-fail: prints retry guidance"
+if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix mv-fail: stray staged runner left behind"
+else
+  pass "posix mv-fail: staged runner cleaned up"
+fi
 
 echo "== test: POSIX disarm removes cron entry AND registry entry =="
 out=$(run_cadence_posix "$pstate" disarm 2>&1); rc=$?
