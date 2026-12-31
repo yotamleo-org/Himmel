@@ -1780,8 +1780,8 @@ assert "backfill re-probes a text-only article once" 0 "$(wc -l <"$tmp/ba-fxt.co
 echo "Test: --backfill-articles re-probes inside X_MEDIA_BUDGET_S and resumes"
 cat > "$tmp/bin/fxt-text-slow" <<'STUB'
 #!/usr/bin/env bash
-echo "$1" >>"$X_TEST_FXT_URLS"
 sleep "${X_TEST_FXT_SLEEP:-0}"
+echo "$1" >>"$X_TEST_FXT_URLS"
 cat "$X_TEST_FXT_JSON"
 STUB
 chmod +x "$tmp/bin/fxt-text-slow"
@@ -1854,7 +1854,7 @@ X_MEDIA_FXT_CMD="$tmp/bin/fxt-hang" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_to
 rc=$?
 took=$((SECONDS - t0))
 assert "probe cut by budget exits 0" 0 "$rc"
-[ "$took" -lt 8 ] && a=ok || a="took ${took}s"
+[ "$took" -lt 5 ] && a=ok || a="took ${took}s"
 assert "probe timeout is cut at the remaining budget" ok "$a"
 grep -qF 'x-media-fetch: 1 not started (budget 2s spent' "$tmp/pt.out" && a=ok || a="$(cat "$tmp/pt.out")"
 assert "probe cut by budget counts the clip as not started" ok "$a"
@@ -1871,7 +1871,7 @@ X_MEDIA_NO_SLEEP='' X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VRL" >"$tmp
 rc=$?
 took=$((SECONDS - t0))
 assert "rate-limit wait cut by budget exits 0" 0 "$rc"
-[ "$took" -lt 8 ] && a=ok || a="took ${took}s"
+[ "$took" -lt 5 ] && a=ok || a="took ${took}s"
 assert "per-clip rate-limit wait is cut at the remaining budget" ok "$a"
 grep -qF 'x-media-fetch: 0 selected, 0 enriched, 0 partial, 0 failed' "$tmp/rl.out" && a=ok || a="$(cat "$tmp/rl.out")"
 assert "per-clip wait that spends the budget starts no clip" ok "$a"

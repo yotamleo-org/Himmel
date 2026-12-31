@@ -1728,8 +1728,10 @@ def reprobe_no_video(args) -> int:
             time.sleep(_cap(PROBE_DELAY_S))
         if _budget_spent():
             break
-        probed += 1
         result, duration = _probe_logged(x, relpath)
+        if result == "error" and _budget_spent():
+            break
+        probed += 1
         if args.backfill_articles and result in ("no-video", "gone"):
             text, has_crlf = read_clip(p)
             _fm, fm_raw, body, present = parse_frontmatter(text)
