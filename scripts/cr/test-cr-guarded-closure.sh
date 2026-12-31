@@ -101,10 +101,7 @@ pin_mismatch() {
   [ "$got" = "$want" ] || printf '%s -> %s: %s extractor sites, pinned x%s\n' "$parent" "$target" "$got" "$want"
 }
 
-NOT_RUN="scripts/cr/pr-check-prepublish.sh -> marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs x1
-scripts/cr/pr-check-prepublish.sh -> scripts/testing/test-documented-commands.sh x1
-scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
-scripts/cr/pr-check-prepublish.sh -> scripts/lanes/test-keep-floor.sh x1
+NOT_RUN="scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
 scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
@@ -133,10 +130,11 @@ scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
-scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
+scripts/cr/pr-check-offbox-keeper.sh -> scripts/test-tarball-install-vm.sh x1
 scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3"
 
@@ -323,13 +321,8 @@ while IFS= read -r pin; do
 done <<< "$DIST_PRIMARY"
 
 prepublish="$DIR/pr-check-prepublish.sh"
-# shellcheck disable=SC2016
-check "$(grep -cF 'node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"' "$prepublish")" 1 "prepublish uses anchor ticket policy"
-# shellcheck disable=SC2016
-check "$(grep -cF 'bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"' "$prepublish")" 1 "prepublish uses anchor command harness"
 check "$(grep -cF "bash \"\$main/scripts/guardrails/leak-classes.sh\"" "$prepublish") $(grep -cF "leak-classes.sh" "$prepublish")" "1 1" "prepublish runs the leak scan only from its copy of main"
 check "$(grep -cF "git archive \"\$base\" scripts/guardrails " "$prepublish") $(grep -cE "(^|[^[:alnum:]_])main=" "$prepublish")" "1 1" "prepublish fills that copy from the base alone"
-check "$(grep -oE "\\\$\\{?floor([^[:alnum:]_]|\$)" "$prepublish" | grep -c .) $(grep -cF "! grep -Fxq -- \"\$floor\" \"\$tmp/local\"; then return" "$prepublish")" "3 1" "prepublish names the floor suite only to order the planned list"
 offbox="$DIR/pr-check-offbox.sh"
 while read -r sites target; do
   # shellcheck disable=SC2016
@@ -338,7 +331,7 @@ done <<'EOF'
 3 scripts/vm/boat/boat-pool.sh
 2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
-2 scripts/machine-setup/installer-pins.sh
+1 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
 1 scripts/qa/qa-model-replay.mjs
 EOF

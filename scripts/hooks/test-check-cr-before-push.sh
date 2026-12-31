@@ -1974,12 +1974,6 @@ if [ "$rc" -eq 0 ] && [ ! -f "$bk_marker" ] && [[ "$out" == *"worktree backup re
 else
     fail "backup: expected rc=0, the exemption message and no marker" "rc=$rc marker-exists=$([ -f "$bk_marker" ] && echo yes || echo no) out: $out"
 fi
-bk_re='^claude/backup-[0-9]+-[A-Za-z0-9._+-]+$'
-if grep -qF -- "$bk_re" "$HOOK" && grep -qF -- "$bk_re" "$SCRIPT_DIR/check-cr-marker-on-pr-create.sh"; then
-    pass "backup: the push hook and the pr-create hook carry the same backup pattern"
-else
-    fail "backup: the two hooks must carry the same backup pattern" "pattern: $bk_re"
-fi
 for bk_branch in claude/feature-x claude/backup-x claude/backup-6584 claude/backup-6584- claude/backup-abc-slug claude/backup-6584-a/b claude/backup2-6584-x feat/claude/backup-6584-x; do
     bk_push "$bk_branch"
     if [ "$rc" -eq 0 ] && [ -f "$bk_marker" ]; then
@@ -2325,17 +2319,12 @@ git -C "$REPO" config user.email fixture
 export HIMMEL_REPO="$REPO"
 mkdir -p "$REPO/scripts/"{cr,lib,ci,testing,handover/chief-kit}
 cp "$SCRIPT_DIR/../cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim,tests-github}.sh "$REPO/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim,sha256-bin,portable-timeout}.sh "$REPO/scripts/lib/"
 for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-check.sh lib/ticket-status.sh cr/impacted-suites.sh; do
     echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
 done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
 printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
-while IFS= read -r dep; do
-    [ ! -e "$REPO/scripts/$dep" ] || continue
-    mkdir -p "$REPO/scripts/${dep%/*}"
-    echo 'exit 0' > "$REPO/scripts/$dep"
-done < <(awk '/^(tree|base) / {print $2;for(i=4;i<=NF;i++)print $i}' "$REPO/scripts/cr/pr-check-prepublish.sh")
 git -C "$REPO" add .
 git -C "$REPO" commit -qm base
 git -C "$REPO" push -q origin main
@@ -2353,11 +2342,7 @@ active_push() {
     if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
         [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push ${4:-$3}"; else fail "active push ${4:-$3} rc=$rc" "$out"; fi
 }
-stamp() {
-    printf '%s\n' 'v 1' 'branch topic' "head $tip" "base $base" "inputs $tip${tip:0:24} $tip${tip:0:24} -" \
-        'step range-gates 0' 'step documented-commands skip' 'step suites 0 0' 'step coderabbit skip' 'step evidence skip' 'step body 0' 'step review 0' > "$certificate"
-    printf '{"kind":"impacted","branch":"topic","head":"%s","status":"ok"}\n' "$tip" > "$REPO/.git/cr-critic-scores.jsonl"
-}
+stamp() { printf '%s\n' 'short 1' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
 stamp
 active_push 0 "$Z40" "certified topic"
 active_push 0 "$tip" "certified topic"
@@ -2373,16 +2358,11 @@ old=$tip
 echo more >> "$REPO/work.sh"
 git -C "$REPO" commit -qam more
 tip=$(git -C "$REPO" rev-parse HEAD)
-active_push 2 "$old" stale-head
+active_push 2 "$old" "run: bash" "refuses a newer commit"
 stamp
-sed "s/^base .*/base $old/" "$certificate" > "$TMP_ROOT/stale"
-cp "$TMP_ROOT/stale" "$certificate"
-active_push 2 "$old" stale-base
-stamp
-: > "$REPO/.git/cr-critic-scores.jsonl"
-active_push 2 "$old" impacted
+active_push 0 "$old" "certified topic" "takes the newer commit once it is checked"
 rm "$certificate"
-active_push 2 "$old" missing-certificate
+active_push 2 "$old" "run: bash" "refuses a commit without a record"
 SKIP_CR=1 active_push 0 "$old" WARNING
 git -C "$REPO" checkout -q main
 active_push 2 "$old" prepublish

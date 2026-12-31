@@ -974,7 +974,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_present")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (3/3): (got: $outSHp)"
+echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (2/2): (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | contains("permissions.allow: 0 entries") and contains("intentional") and contains("auto-approve-safe-bash")' >/dev/null \
   || fail "settings-hooks present detail must state the empty permissions.allow is intentional (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | (contains("ships none") | not) and contains("install writes none") and contains("reference content")' >/dev/null \
@@ -986,8 +986,8 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_degraded")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/3): (got: $outSHd)"
-echo "$outSHd" | jq -e '.detail | contains("block-edit-on-main")' >/dev/null \
+echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/2): (got: $outSHd)"
+echo "$outSHd" | jq -e '.detail | contains("block-read-secrets")' >/dev/null \
   || fail "settings-hooks degraded detail should name a missing marker (got: $outSHd)"
 outSHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -996,7 +996,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_absent")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/3): (got: $outSHa)"
+echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/2): (got: $outSHa)"
 echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
@@ -2737,21 +2737,6 @@ console.log(JSON.stringify(runProbe(item, ctx)));
   echo "ok: cmd:cadence_armed — an existing-but-unreadable dir reads degraded, distinguished from genuinely unarmed (absent)"
 fi
 
-gc_armed_dir="$work/gc-armed-dir"; mkdir -p "$gc_armed_dir"
-cat > "$gc_armed_dir/graphmap-luna.sh" <<'SH'
-# himmel-cadence-runner-format: 7
-SH
-outGCp=$("$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'graphmap-cadence');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { GRAPHMAP_BAT_DIR: '$(winpath "$gc_armed_dir")' }) };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outGCp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:cadence_armed (graphmap-cadence) present via GRAPHMAP_BAT_DIR: (got: $outGCp)"
-echo "ok: cmd:cadence_armed envVar wiring — graphmap-cadence routes to its OWN dir"
-
 gb_node_stub="$work/gb-node-stub"; : > "$gb_node_stub"; chmod +x "$gb_node_stub"
 gb_bash_stub="$work/gb-bash-stub"; : > "$gb_bash_stub"; chmod +x "$gb_bash_stub"
 gb_settings_present="$work/gb-settings-present/.claude"; mkdir -p "$gb_settings_present"
@@ -3968,11 +3953,42 @@ echo "$outCCb" | jq -e '.actual == "degraded" and (.detail | test("stale"; "i") 
 echo "ok: cadence real-runs (b) — armed but last run older than twice the interval reads stale"
 cc_clean
 
-cc_arm_all; cc_fresh_logs; echo '[exit rc=1]' > "$cc_bat/pipeline-fetch-health.log"
+cc_arm_all; cc_fresh_logs; printf 'ERR no room on the disk\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
 outCCc=$(run_cc "$work/cc-enabled.json")
 echo "$outCCc" | jq -e '.actual == "degraded" and (.detail | test("failing"; "i") and contains("rc=1"))' >/dev/null \
   || fail "cadence real-runs (c): a last line of [exit rc=1] should read degraded/failing (got: $outCCc)"
 echo "ok: cadence real-runs (c) — armed but the last run exited non-zero reads failing"
+echo "$outCCc" | jq -e '.detail | contains("ERR no room on the disk")' >/dev/null \
+  || fail "cadence real-runs (c2): a failed job must carry its last error line (got: $outCCc)"
+echo "ok: cadence real-runs (c2) — a failed job carries its last error line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR the key was refused\n[PIPELINE-WORKER-FAILED harvest]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc3=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc3" | jq -e '.detail | contains("last error: ERR the key was refused")' >/dev/null \
+  || fail "cadence real-runs (c3): a failure marker must not stand in for the error above it (got: $outCCc3)"
+echo "ok: cadence real-runs (c3) — the line above a failure marker is the error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc4=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc4" | jq -e '.detail | contains("ERR from the run before") | not' >/dev/null \
+  || fail "cadence real-runs (c4): a failed run with no output must not borrow an earlier run's line (got: $outCCc4)"
+echo "ok: cadence real-runs (c4) — a run with no output names no error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[PIPELINE-WORKER-FAILED cd-vault]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc5=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc5" | jq -e '.actual == "degraded" and (.detail | contains("cd-vault") and (contains("ERR from the run before") | not))' >/dev/null \
+  || fail "cadence real-runs (c5): a silent failure must not borrow the run before it (got: $outCCc5)"
+echo "ok: cadence real-runs (c5) — a failure with no output of its own names no earlier line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf '== 2026-01-01T00:00:00Z run start\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc6=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc6" | jq -e '.actual == "degraded" and (.detail | contains("rc=1") and (contains("run start") | not))' >/dev/null \
+  || fail "cadence real-runs (c6): a run's start line is not its error (got: $outCCc6)"
+echo "ok: cadence real-runs (c6) — a start line is not an error"
 cc_clean
 
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
@@ -5675,46 +5691,6 @@ echo "$outCRf" | jq -e '.actual == "degraded" and (.detail | contains("rc=3"))' 
   || fail "cadence-runs-qmd: a failed update rc=3 must still read degraded (got: $outCRf)"
 echo "ok: cadence-runs-qmd — busy rc=75 reads present, failure rc=3 reads degraded"
 
-sed -E "s/\(last write: [0-9-]+ [0-9:]+\)/(last write: $cr_fresh)/" "$cr_fix/graphmap.txt" > "$cr_cur"
-outCRg=$(run_cr graphmap)
-echo "$outCRg" | jq -e '.actual == "degraded" and (.detail | contains("HIMMEL-GraphPublish-Himmel")) and ((.detail | contains("HIMMEL-GraphMapAst-Himmel")) | not)' >/dev/null \
-  || fail "cadence-runs-graphmap: the real rc=3 publish run must be named and the healthy tasks must not (got: $outCRg)"
-echo "ok: cadence-runs-graphmap — the real failing publish run is named alone"
-
-cr_gm_rc4() {
-  local _t _rc
-  printf 'graphmap-cadence status:\n'
-  for _t in HIMMEL-GraphMap-Luna HIMMEL-GraphMap-Himmel HIMMEL-GraphMapAst-Luna HIMMEL-GraphMapAst-Himmel; do
-    _rc=0; [ "$_t" = "$1" ] && _rc=${2:-4}
-    printf 'ARMED      %s (cron: 05 00 * * *) -> graphify update\n  run log    ~/.claude/graphmap-cadence/%s.log (last write: %s)\n             last line: [exit rc=%s]\n' "$_t" "$_t" "$cr_fresh" "$_rc"
-  done
-}
-for cr_t in HIMMEL-GraphMap-Luna HIMMEL-GraphMap-Himmel; do
-  cr_gm_rc4 "$cr_t" > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e '.actual == "present"' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=4] (chunk cap, resumable) must read present (got: $outCR4)"
-  cr_gm_rc4 "$cr_t" 5 > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e --arg t "$cr_t" '.actual == "degraded" and (.detail | contains($t + " (last run: [exit rc=5])"))' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=5] must read degraded and name the task, proving the task is judged (got: $outCR4)"
-done
-for cr_t in HIMMEL-GraphMapAst-Luna HIMMEL-GraphMapAst-Himmel; do
-  cr_gm_rc4 "$cr_t" > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e --arg t "$cr_t" '.actual == "degraded" and (.detail | contains($t + " (last run: [exit rc=4])"))' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=4] must still read degraded and name the task (got: $outCR4)"
-done
-echo "ok: cadence-runs-graphmap — rc=4 is clean on the two refresh tasks, still failing on the AST tasks"
-
-cr_variant "$cr_fix/graphmap.txt" healthy | sed -E 's/^ARMED( +)HIMMEL-GraphMapAst-Luna/not armed\1HIMMEL-GraphMapAst-Luna/' > "$cr_cur"
-grep -q '^not armed  *HIMMEL-GraphMapAst-Luna' "$cr_cur" || fail "cadence-runs-graphmap: the Luna-off fixture must carry no armed Luna task"
-! grep -q '^ARMED .*Luna' "$cr_cur" || fail "cadence-runs-graphmap: the Luna-off fixture still arms a Luna task"
-outCRl=$(run_cr graphmap)
-echo "$outCRl" | jq -e '.actual == "present" and ((.detail | contains("Luna")) | not)' >/dev/null \
-  || fail "cadence-runs-graphmap: a station with every Luna graph task off must read present and name no Luna task (got: $outCRl)"
-echo "ok: cadence-runs-graphmap — a Luna-off station reads present and names no Luna task"
-
 printf '#!/usr/bin/env bash\necho "crontab: denied" >&2\nexit 1\n' > "$cr_root/scripts/luna/qmd-cadence.sh"
 outCRe=$(run_cr qmd)
 echo "$outCRe" | jq -e '.actual == "degraded" and (.detail | contains("rc=1"))' >/dev/null \
@@ -5754,10 +5730,6 @@ cr_variant "$cr_fix/qmd.txt" healthy | sed -E "s/\(cron: [^)]*\)/(cron: 00 05 * 
 outCRq=$(run_cr qmd)
 echo "$outCRq" | jq -e '.actual == "present"' >/dev/null \
   || fail "cadence-runs-qmd: a daily-armed reindex last run 10h ago is healthy (got: $outCRq)"
-cr_variant "$cr_fix/graphmap.txt" healthy | sed -E "s|(HIMMEL-GraphPublish-Himmel \(cron: [0-9]+ )[^ ]+|\1*/6|; s/(graphmap-publish-himmel\.log \(last write: )[0-9-]+ [0-9:]+\)/\1$cr_10h)/" > "$cr_cur"
-outCRp=$(run_cr graphmap)
-echo "$outCRp" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cadence-runs-graphmap: a publish armed every 6h last run 10h ago is not stale (got: $outCRp)"
 echo "ok: cadence-runs — the interval follows the armed cron, not the manifest default"
 
 envp_item='{"name":"XAI_API_KEY","probe":{"type":"env-present"}}'

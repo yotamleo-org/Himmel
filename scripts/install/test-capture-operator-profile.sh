@@ -74,7 +74,7 @@ module.exports = { V1_LANES };
 EOF
 
 cat > "$FIX_REPO/scripts/himmelctl/lib/cadence-registry.json" <<'EOF'
-{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" }, { "id": "graphmap" } ] }
+{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" } ] }
 EOF
 
 cat > "$FIX_REPO/scripts/guardrails/lib.sh" <<'EOF'
@@ -256,9 +256,7 @@ const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const c = j.profile.cadences;
 const problems = [];
 if (c.pipeline !== 'armed') problems.push('pipeline should be armed (FetchHealth present), got ' + c.pipeline);
-for (const id of ['graphmap','qmd']) {
-  if (c[id] !== 'off') problems.push(id + ' should be off, got ' + c[id]);
-}
+if (c.qmd !== 'off') problems.push('qmd should be off, got ' + c.qmd);
 console.log(problems.join('|'));
 " <<< "$outA")
 if [ -z "$cadenceCheck" ]; then pass "case e: cadence armed/off reflects the stubbed crontab"; else fail "case e: cadence detection" "$cadenceCheck"; fi
@@ -439,19 +437,17 @@ fi
 matchCadenceOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '0 * * * * /usr/bin/HIMMEL-GraphMap-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
+const text = '0 * * * * /usr/bin/HIMMEL-Qmd-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
 const { cadences, taskDetail } = matchCadenceGroups(text);
 const problems = [];
-if (cadences.graphmap !== 'armed') problems.push('graphmap should be armed, got ' + cadences.graphmap);
 if (cadences.qmd !== 'armed') problems.push('qmd should be armed, got ' + cadences.qmd);
 if (cadences.pipeline !== 'armed') problems.push('pipeline should be armed, got ' + cadences.pipeline);
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off, got ' + cadences['drift-fix']);
-if (JSON.stringify(taskDetail.graphmap) !== JSON.stringify(['HIMMEL-GraphMap-Refresh'])) problems.push('graphmap taskDetail should be just the token, got ' + JSON.stringify(taskDetail.graphmap));
-if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the token (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
+if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Refresh', 'HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the tokens (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
 console.log(problems.join('|'));
 " 2>&1) || true
 if [ -z "$matchCadenceOut" ]; then
-  pass "case n: matchCadenceGroups matches POSIX prefix groups (graphmap/qmd) by token, taskDetail names-only (no full cron line)"
+  pass "case n: matchCadenceGroups matches the POSIX prefix group (qmd) by token, taskDetail names-only (no full cron line)"
 else
   fail "case n: matchCadenceGroups prefix matching" "$matchCadenceOut"
 fi
@@ -515,7 +511,7 @@ fi
 commentedCronOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups, filterCommentedLines, EXTRA_KNOWN_TASKS } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-GraphMap-Refresh\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
+const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-Pipeline-FetchHealth\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
 const { cadences } = matchCadenceGroups(text);
 const activeLines = filterCommentedLines(text);
 const extraArmedTasks = EXTRA_KNOWN_TASKS.filter((n) => activeLines.some((line) => line.includes(n))).sort();
@@ -524,7 +520,7 @@ const commentedExtra = EXTRA_KNOWN_TASKS.filter((n) => filterCommentedLines(comm
 const problems = [];
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off (commented-out line), got ' + cadences['drift-fix']);
 if (cadences['qmd'] !== 'off') problems.push('qmd should be off (indented commented-out line), got ' + cadences['qmd']);
-if (cadences['graphmap'] !== 'armed') problems.push('graphmap should be armed (a real active line), got ' + cadences['graphmap']);
+if (cadences['pipeline'] !== 'armed') problems.push('pipeline should be armed (a real active line), got ' + cadences['pipeline']);
 if (commentedExtra.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should not be in extraArmedTasks (commented-out line), got ' + JSON.stringify(commentedExtra));
 if (!extraArmedTasks.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should be in extraArmedTasks (active line), got ' + JSON.stringify(extraArmedTasks));
 console.log(problems.join('|'));
@@ -831,16 +827,20 @@ else
   fail "case ff: quoted-nonempty token" "$qNonemptyCheck"
 fi
 
-envOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" run_json)
-envCheck=$("$node_bin" -e "
-const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-console.log(j.profile.bridge.enabled === true ? '' : 'bridge.enabled should be true for the token in the file TELEGRAM_ENV names');
-" <<< "$envOut")
-if [ -z "$envCheck" ]; then
-  pass "case ff: the .env file TELEGRAM_ENV names is the one read"
-else
-  fail "case ff: TELEGRAM_ENV file" "$envCheck"
-fi
+check_telegram_env() {
+  local envOut
+  if envOut=$(HOME="$1" USERPROFILE="$1" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$2" run_json) &&
+    "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === true ? 0 : 1)' <<< "$envOut"; then
+    pass "case ff: $3"
+  else
+    fail "case ff: $3"
+  fi
+}
+check_telegram_env "$HOME" "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "capture reads the absolute TELEGRAM_ENV path"
+dollarHome="$work/"'home-$&'
+mkdir -p "$dollarHome"
+cp "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "$dollarHome/bridge.conf"
+check_telegram_env "$dollarHome" \~/bridge.conf "tilde expansion keeps a literal dollar sequence in the home path"
 
 WHISPER_TEST_MODEL="$work/whisper/ggml-large-v3-turbo.bin"
 touch "$WHISPER_TEST_MODEL"

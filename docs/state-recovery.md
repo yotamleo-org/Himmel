@@ -1,4 +1,4 @@
-# Recover the state database through migration 003
+# Recover the state database through migration 004
 
 Use the primary checkout on Linux. Keep file ownership of the work list
 unchanged. Stop the feed, hourly ledger job, row and GO writers, and other
@@ -33,6 +33,10 @@ Do not take the expected hash from the damaged or incomplete history.
 
 ## Restore offline
 
+A client that opened the database before it was moved and is still running has
+its writes refused with `database-moved`. Start it again after the checks at the
+end of this section.
+
 Preserve the failed database and any `-wal`, `-shm` and `-journal` files
 together outside the database directory. Leave the destination empty.
 Set `copy` to the absolute path of the verified backup or retained
@@ -48,7 +52,7 @@ node scripts/state/himmel-state.mjs health "$ledger"
 ```
 
 The command checks the copy against the matching prefix of the export. It
-takes a history of `001`, `002` and at most `003`, and refuses a migration
+takes a history of `001`, `002` and at most `004`, and refuses a migration
 file that differs from the released one. It applies each later migration at
 its recorded event. It discards caches including the old lease, replays later events,
 checks the result and installs it without overwriting existing files.

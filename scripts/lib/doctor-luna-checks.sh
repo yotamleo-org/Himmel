@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA, QMD and graph freshness.
+# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA and QMD freshness.
 
 _luna_now() { printf '%s' "${HIMMEL_DOCTOR_NOW:-$(date +%s)}"; }
 _luna_state_dir() { printf '%s' "${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}"; }
@@ -19,7 +19,7 @@ _luna_uncommented() {
 }
 
 _luna_pipeline_installed() {
-    local tab rc f tag=''
+    local f tag=''
     case "${1:-}" in pipeline-harvest) tag=Harvest ;; pipeline-synthesize) tag=Synthesize ;; esac
     case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
     if [ -n "${1:-}" ]; then
@@ -27,12 +27,23 @@ _luna_pipeline_installed() {
     else
         for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
     fi
-    tab=$(LC_ALL=C "${PIPELINE_CRONTAB:-crontab}" -l 2>&1); rc=$?
+    _luna_cron_entry "${PIPELINE_CRONTAB:-crontab}" "HIMMEL-Pipeline-$tag"
+}
+
+_luna_cron_entry() {
+    local tab rc
+    tab=$(LC_ALL=C "$1" -l 2>&1); rc=$?
     case "$rc:$tab" in
-        0:*) printf '%s\n' "$tab" | _luna_uncommented "HIMMEL-Pipeline-$tag"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
+        0:*) printf '%s\n' "$tab" | _luna_uncommented "$2"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
         1:*[Nn]o\ crontab*) return 1 ;;
         *) return 2 ;;
     esac
+}
+
+_luna_clip_installed() {
+    case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
+    [ ! -f "${CLIP_RELEVANCE_RUNNER_DIR:-${HOME:-}/.claude/clip-relevance-cadence}/clip-relevance-cadence.sh" ] || return 0
+    _luna_cron_entry "${CLIP_RELEVANCE_CRONTAB:-crontab}" HIMMEL-ClipRelevance
 }
 
 luna_check_heartbeats() {
@@ -83,7 +94,9 @@ luna_check_heartbeats() {
 
 luna_check_clip_relevance() {
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-clip-relevance "jq missing — job status file not read"; return; }
-    local f now rc status err run_ts age fix
+    local f now rc status err run_ts age fix here=0
+    _luna_clip_installed || here=$?
+    [ "$here" != 1 ] || { emit INFO C135-luna-clip-relevance "not switched on here: no runner and no crontab entry for clip-relevance" "bash $REPO_ROOT/scripts/luna/clip-relevance-cadence.sh status"; return; }
     f="$(_luna_jobs_dir)/clip-relevance.json"
     fix="bash $REPO_ROOT/scripts/statusline/usage-cache-producer.sh && bash $REPO_ROOT/scripts/lib/usage-preflight.sh   # refresh the usage bank cache, expect PROCEED; then run ~/.claude/clip-relevance-cadence/clip-relevance-cadence.sh"
     if [ ! -f "$f" ]; then
@@ -249,30 +262,23 @@ _luna_head_lag() {
     printf '%s' $(( $(_luna_now) - first ))
 }
 
-_luna_check_head() {
-    local name="$1" label="$2" pmr fails sha lag
+luna_check_index_freshness() {
+    local pmr fails sha lag remedy="bash $REPO_ROOT/scripts/luna/post-merge-cadence.sh status   # shows the refresh tick and its log"
     pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
-    fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
+    fails=$(head -n 1 "$pmr/keyword.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
     if [ "$fails" -ge 3 ]; then
-        emit FAIL C138-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd refresh failed $fails times in a row" "$remedy"
         return 0
     fi
-    [ -f "$pmr/${name}_head_sha" ] || return 1
-    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
-    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
+    [ -f "$pmr/qmd_head_sha" ] || { emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha watermark"; return 0; }
+    sha=$(head -n 1 "$pmr/qmd_head_sha" 2>/dev/null | tr -d ' \t\r\n')
+    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "qmd watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
     if [ "$lag" -gt 3600 ]; then
-        emit FAIL C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 60m)" "$remedy"
     elif [ "$lag" -gt 900 ]; then
-        emit WARN C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit WARN C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 15m)" "$remedy"
     else
-        emit OK C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main"
+        emit OK C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main"
     fi
-}
-
-luna_check_index_freshness() {
-    local any=1
-    _luna_check_head qmd keyword && any=0
-    _luna_check_head graphify graph && any=0
-    [ "$any" = 0 ] || emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
 }

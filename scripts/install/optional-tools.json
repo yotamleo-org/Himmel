@@ -140,7 +140,7 @@
       "sendsDataOffMachine": true,
       "install": {
         "kind": "user",
-        "note": "install the CLI and sign in once"
+        "note": "run bash scripts/machine-setup/install-higgsfield.sh, then sign in once with higgsfield auth login"
       }
     },
     {

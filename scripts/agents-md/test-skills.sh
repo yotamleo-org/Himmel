@@ -582,18 +582,6 @@ wrap "$TMP/nogit"
 rc_is 2 "T15 outside any git repo"
 if [ ! -e "$TMP/node.log" ]; then ok "T15 node is never started outside a repo"; else bad "T15 node started outside a repo"; fi
 
-printf '\nT16 the pre-commit entry\n'
-block="$(awk '/^      - id: agents-skills-fresh$/ { on = 1; print; next } on && /^      - id: / { exit } on { print }' "$REPO/.pre-commit-config.yaml")"
-if [ -z "$block" ]; then
-    bad "T16 no agents-skills-fresh entry in .pre-commit-config.yaml"
-else
-    case "$block" in *"entry: bash scripts/agents-md/check-skills-fresh.sh"*) ok "T16 the entry runs the wrapper" ;; *) bad "T16 the entry does not run the wrapper" ;; esac
-    case "$block" in *"always_run: true"*) ok "T16 always_run: true" ;; *) bad "T16 no always_run: true" ;; esac
-    case "$block" in *"pass_filenames: false"*) ok "T16 pass_filenames: false" ;; *) bad "T16 no pass_filenames: false" ;; esac
-    case "$block" in *"language: system"*) ok "T16 language: system" ;; *) bad "T16 no language: system" ;; esac
-fi
-if [ "$(grep -c 'id: agents-skills-fresh' "$REPO/.pre-commit-config.yaml")" -eq 1 ]; then ok "T16 exactly one entry"; else bad "T16 not exactly one entry"; fi
-
 printf '\nT17 the Codex list size\n'
 fresh
 g --write
@@ -622,6 +610,10 @@ fresh
 g --write
 file_has "$F/.agents/skills/pl/SKILL.md" '`${CLAUDE_PLUGIN_ROOT}` is `marketplace/plugins/p`' "T18 a plugin row names its plugin folder"
 file_lacks "$F/.agents/skills/plain/SKILL.md" 'CLAUDE_PLUGIN_ROOT}` is' "T18 a project row has no plugin line"
+
+printf '\nT19 the stub names Antigravity tools\n'
+file_has "$F/.agents/skills/plain/SKILL.md" '`read_file`/`edit_file`/`write_file`/`run_command`' "T19 the stub maps the file and shell tools"
+file_has "$F/.agents/skills/plain/SKILL.md" 'a worker asks its chief, never the user' "T19 a worker's question goes to its chief"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -eq 0 ]; then

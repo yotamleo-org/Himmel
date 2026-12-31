@@ -118,7 +118,7 @@
 #                      runner stops BETWEEN suites once it is spent and names
 #                      what did not run, instead of running until morning.
 #                      A cap overrun is rerun only if a full cap still fits
-#                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
+#                      inside HOME_CANARY_TIMEOUT when set, else inside it
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
 #                      runner the CPU count, capped at 4, except on Windows).
 #                      Each suite keeps its own log, rc, cap and retry; its
@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -303,6 +303,10 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
+      printf '1200' ;;
+    scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
+      printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       printf '1800' ;;
     scripts/eval/guard-corpus/test-guard-corpus.sh|*/scripts/eval/guard-corpus/test-guard-corpus.sh)
@@ -311,7 +315,7 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
@@ -370,7 +374,7 @@ SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 retry_budget=$SUITE_RUN_BUDGET
 case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
-  *) [ "$((10#$HOME_CANARY_TIMEOUT))" -lt "$retry_budget" ] && retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
+  *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"
@@ -3471,11 +3475,14 @@ _lane_free() {
   done
 }
 _lanes_drain() {
-  local _i
-  for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    while _lane_running "${lane_pid[_i]}"; do _lane_wait_any; done
-    _lane_reap "$_i"
+  local _i _open=1
+  while [ "$_open" -eq 1 ]; do
+    _open=0
+    for (( _i = 0; _i < suite_jobs; _i++ )); do
+      [ -n "${lane_pid[_i]:-}" ] || continue
+      if _lane_running "${lane_pid[_i]}"; then _open=1; else _lane_reap "$_i"; fi
+    done
+    [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
 _lanes_stop() {
@@ -3690,6 +3697,13 @@ fi
 if [ "$budget_expired" -eq 1 ]; then
   printf 'ERROR: run budget of %ss expired — these suites never ran:\n%s' \
     "$SUITE_RUN_BUDGET" "$unrun_suites" >&2
+  if [ "$fail" -eq 0 ]; then
+    ran_out='ran out of time: no suite failed; the suites named above did not run'
+  else
+    ran_out="ran out of time, and $fail suite(s) failed"
+  fi
+  printf '%s\n' "$ran_out" >&2
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Shard ran out of time::%s\n' "$ran_out"
 fi
 
 SUITE_RC127_FLOOR=10

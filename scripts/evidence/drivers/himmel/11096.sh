@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The Antigravity adapter refuses one call for each of eight checks, the Codex shell entry refuses what the Claude side refuses, and both still let ordinary work through.
+# evidence: The Antigravity adapter refuses one call for each of five checks, a file read of a secret file and a token-shaped web search, the Codex shell entry refuses what the Claude side refuses, and both still let ordinary work through.
 # verify: feature
-# mutate: .codex/hooks.json:14
+# mutate: scripts/hooks/antigravity-hook-adapter.sh::block-token-shaped-web-query.sh \
 # not-shown: a live Antigravity thread, which the sandbox has no model or T3 Code to run
 # not-shown: that a real Codex loads the shell entry and asks its user to approve it; only a real Codex shows the loading
 # not-shown: macOS
@@ -30,6 +30,8 @@ antigravity() {
     local mine="$w/himmel" wt="$w/worktree"
     mkdir -p "$mine/.claude" "$w/user" || fail "fixture folders"
     cp -R scripts "$mine/scripts" || fail "fixture copy of scripts"
+    mkdir -p "$mine/marketplace/plugins/himmel-ops/hooks" || fail "fixture folders"
+    cp -R marketplace/plugins/himmel-ops/hooks/. "$mine/marketplace/plugins/himmel-ops/hooks/" || fail "fixture copy of the plugin rules"
     printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n' >"$mine/.claude/settings.json"
     { git init -q -b main "$mine" && git -C "$mine" add .claude && git -C "$mine" commit -q -m init; } || fail "fixture repo"
     git -C "$mine" worktree add -q -b feat/work "$wt" || fail "fixture worktree"
@@ -59,29 +61,16 @@ antigravity() {
     echo "Antigravity, ordinary work"
     ask allow - "an ordinary command" run_command "$(cmd 'git status')"
     ask allow - "an ordinary file write" write_file "$(file "$wt/notes.txt")"
+    ask allow - "an ordinary web search" search_web "$(jq -cn '{query:"ghp token prefix"}')"
 
     echo "Antigravity, one call for each check"
-    ask deny block-station-load-test "a parallel xargs run in a marked worker session" run_command \
-        "$(cmd 'seq 9 | xargs -P 8 -n1 echo')" HIMMEL_CONSOLE_LEG=t3
-    ask deny block-unbounded-tmp-walk "a walk of the whole scratch folder" run_command \
-        "$(cmd "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\"")"
-    ask deny block-worker-write-fence "a dispatched worker at the hook integrity folder" run_command \
-        "$(cmd 'ls himmel/hook-integrity')" HIMMEL_WORKER=1
-    ask deny guard-chief-ctl-role "a chief verb without chief proof" run_command "$(cmd 'chief-ctl ship 1')"
-    ask deny guard-outside-issue-create "an issue in another project without a search" run_command \
-        "$(cmd "gh issue create -R example-org/example-repo -t 'a scheduled run is lost after a restart'")"
-    ask deny "release write-deny" "a write to a release record" write_file "$(file "$wt/release/v1/release.json")"
-    ask deny guard-decision-number "a hand write of a decision record" write_file \
-        "$(file "$wt/specs/decisions/verbatim-disposition-x.txt")"
-
-    echo "Antigravity, two workers, one file"
-    printf 'hold\n' >"$w/doc.md" || fail "fixture doc"
-    first=AA-1
-    second=BB-2
-    ask allow - "the first worker writes the file" write_file "$(file "$wt/shared.txt")" \
-        HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$first" HIMMEL_HOLD_DOC="$w/doc.md"
-    ask deny "is held by $first" "the second worker writes the same file" write_file "$(file "$wt/shared.txt")" \
-        HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$second" HIMMEL_HOLD_DOC="$w/doc.md"
+    ask deny secret "a shell read of a secret file" run_command "$(cmd 'cat /srv/project/.env')"
+    ask deny destructive "a recursive delete" run_command "$(cmd 'rm -rf /srv/x')"
+    ask deny privileged "a privileged container" run_command "$(cmd 'docker run --privileged alpine sh')"
+    ask deny destroy "a teardown of machines" run_command "$(cmd 'terraform destroy')"
+    ask deny stash "a git stash" run_command "$(cmd 'git stash push -m x')"
+    ask deny secret "a file read of a secret file" read_file "$(jq -cn '{Path:"/srv/project/.env"}')"
+    ask deny "token-shaped string" "a search holding a token shape" search_web "$(jq -cn --arg q "what is ghp_$(printf 'a%.0s' {1..36})" '{query:$q}')"
 }
 
 codex_shell() {
@@ -120,9 +109,8 @@ codex_shell() {
 
     echo "Codex shell calls, beside Claude's"
     ask allow "an ordinary command" 'git status'
-    ask deny "a first command" 'bash scripts/check-ci.sh | tail'
-    ask deny "a second command" 'bus register x --role chief'
-    ask deny "a third command" 'chief-ctl ship 1'
+    ask deny "a read of a secret file" 'cat .env'
+    ask deny "a recursive delete" 'rm -rf /srv/x'
 }
 
 (antigravity) || exit 1

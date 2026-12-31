@@ -40,7 +40,8 @@ json_list() {
     fi
 }
 case "$*" in
-    'plugin list --json') json_list "$STUB_PLUGINS_JSON" ;;
+    'plugin list --json') [ "${STUB_LIST_FAIL:-}" != 1 ] || exit 1
+        json_list "$STUB_PLUGINS_JSON" ;;
     'plugin marketplace list --json') json_list "$STUB_MARKETPLACES_JSON" ;;
     'plugin uninstall '* )
         [ "$#" -eq 5 ] && [ "$4" = '--scope' ] || exit 2
@@ -53,6 +54,12 @@ case "$*" in
         jq --arg name "$4" '[.[] | select(.name != $name)]' \
             "$STUB_MARKETPLACES_JSON" > "$STUB_MARKETPLACES_JSON.next"
         mv "$STUB_MARKETPLACES_JSON.next" "$STUB_MARKETPLACES_JSON"
+        if [ -n "${STUB_SETTINGS_JSON:-}" ]; then
+            jq --arg name "$4" 'del(.extraKnownMarketplaces[$name])
+                | if env.STUB_SURVIVOR_EDIT == "1" then .extraKnownMarketplaces.himmel.source.path = "edited" else . end' \
+                "$STUB_SETTINGS_JSON" > "$STUB_SETTINGS_JSON.next"
+            mv "$STUB_SETTINGS_JSON.next" "$STUB_SETTINGS_JSON"
+        fi
         ;;
     'plugin marketplace add '* )
         [ "$#" -eq 6 ] && [ "$5" = '--scope' ] || exit 2
@@ -78,16 +85,7 @@ case "$*" in
         fi
         printf 'Collection: %s\n  Path:     %s\n  Pattern:  **/*.md\n' "$3" "$QMD_STUB_SHOW_PATH"
         exit 0 ;;
-    'collection remove '*)
-        if [ -n "${QMD_ORDER_CHECK_FORK_DIR:-}" ] && [ ! -d "$QMD_ORDER_CHECK_FORK_DIR" ]; then
-            echo "fake qmd: collection remove called after the fork checkout was already removed" >&2
-            exit 127
-        fi
-        if [ -n "${QMD_ORDER_CHECK_SYMLINK:-}" ] && [ ! -L "$QMD_ORDER_CHECK_SYMLINK" ]; then
-            echo "fake qmd: collection remove called after the global symlink was already removed" >&2
-            exit 127
-        fi
-        exit 0 ;;
+    'collection remove '*) exit 0 ;;
     *) exit 2 ;;
 esac
 QMD_STUB_EOF
@@ -111,6 +109,8 @@ case "${1:-}" in
 esac
 CRONTAB_STUB_EOF
 chmod 755 "$FAKE_CRONTAB"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SUITE_TMP/bin/atq"
+chmod 755 "$SUITE_TMP/bin/atq"
 
 REAL_JQ="$(command -v jq)"
 FAKE_JQ="$SUITE_TMP/bin/jq"
@@ -144,22 +144,20 @@ new_case() {
   CASE_CLAUDE_LOG="$CASE_DIR/claude.log"; : > "$CASE_CLAUDE_LOG"
   CASE_PLUGINS_JSON="$CASE_DIR/plugins.json"; printf '[]\n' > "$CASE_PLUGINS_JSON"
   CASE_MARKETPLACES_JSON="$CASE_DIR/marketplaces.json"; printf '[]\n' > "$CASE_MARKETPLACES_JSON"
-  unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL CASE_QMD_ORDER_CHECK_FORK_DIR CASE_QMD_ORDER_CHECK_SYMLINK
+  unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
   unset CASE_QMD_COLLECTION_PATH
-  unset CASE_CRONTAB_FILE
+  unset CASE_CRONTAB_FILE STUB_SETTINGS_JSON STUB_SURVIVOR_EDIT STUB_LIST_FAIL
 }
 
 run_uninstall() {
   ( cd "$CASE_DIR/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
-    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" \
+    TELEGRAM_CHANNEL_DIR="${CASE_TG_DIR:-$HOME/.claude/channels/telegram}" BRIDGE_ROOT="${CASE_BRIDGE_DIR:-$HOME/.claude/handover/bridge}" \
+    HIMMELCTL_CACHE_DIR="${CASE_CACHE_DIR:-$HOME/.claude/himmel}" \
     QMD_FORK_DIR="${CASE_QMD_FORK_DIR:-$CASE_DIR/no-qmd-fork}" \
     BUN_INSTALL="${CASE_BUN_INSTALL:-$CASE_DIR/no-bun}" \
     QMD_CALL_LOG="$CASE_DIR/qmd.log" \
     QMD_STUB_SHOW_PATH="${CASE_QMD_COLLECTION_PATH:-}" \
-    QMD_ORDER_CHECK_FORK_DIR="${CASE_QMD_ORDER_CHECK_FORK_DIR:-}" \
-    QMD_ORDER_CHECK_SYMLINK="${CASE_QMD_ORDER_CHECK_SYMLINK:-}" \
     CRONTAB_STATE_FILE="${CASE_CRONTAB_FILE:-$CASE_DIR/no-crontab}" \
     HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
     CLAUDE_CALL_LOG="$CASE_CLAUDE_LOG" STUB_PLUGINS_JSON="$CASE_PLUGINS_JSON" \
@@ -186,6 +184,13 @@ _run_uninstall_inner() {
 
 run_uninstall_fx() { export HIMMEL_UNINSTALL_REAL_HOME=1; run_uninstall "$@"; local rc=$?; unset HIMMEL_UNINSTALL_REAL_HOME; return "$rc"; }
 
+run_uninstall_ask() {
+  local RUN_TTY_ANSWER="y"$'\n'"$1"
+  shift
+  run_uninstall "$@"
+}
+KEPT_INDEX='kept: qmd-vault (your search index is never changed)'
+
 _red_seed_git_fork() {
   local dir="$1" bare
   mkdir -p "$dir"
@@ -202,6 +207,18 @@ _red_seed_git_fork() {
   git -C "$dir" remote add origin "$bare"
   git -C "$dir" push -q origin HEAD:refs/heads/main
 }
+
+_red38_seed() {
+  new_case "$1"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  _red_seed_git_fork "$CASE_QMD_FORK_DIR"
+  ( prov_begin --writer install.sh -- "seed-$1" >/dev/null
+    prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+}
+_red38_there() { [ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no; }
+_red38_asked() { printf '%s\n' "$1" | grep -c 'Remove the qmd search tool himmel installed at'; }
 
 seed_modified_unit() {
   local dest="$1" snap

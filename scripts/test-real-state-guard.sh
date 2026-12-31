@@ -10,6 +10,7 @@
 # Rows run from this file, so this suite is itself the ancestor test signal. A row that needs a real
 # session runs under $CLAUDE_STUB, a shebang script whose process name is claude: the walk stops there.
 set -uo pipefail
+export HIMMEL_BILLED_OK=1
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP - the guard does not run off Linux"; exit 0; }
 
@@ -56,6 +57,7 @@ export PATH="$BIN:$PATH"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$TMP/dead-bus"
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 FAKE_REAL="$TMP/real"
 mkdir -p "$FAKE_REAL/handovers" "$TMP/hermetic-handovers"
 export HANDOVER_DIR="$FAKE_REAL/handovers" USER_SLUG=tester JIRA_PROJECT_KEY=HIMMEL

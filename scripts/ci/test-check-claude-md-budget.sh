@@ -69,25 +69,10 @@ else
     fail "dup.md -> message wrong: $out_e"
 fi
 
-echo "== Case E2: missing section refused =="
+echo "== Case E2: a file without the section is accepted =="
 printf '# rules\n' > "$tmp/none.md"
-out_e2=$(bash "$GUARD" "$tmp/none.md" 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "none.md -> exit 1"; else fail "none.md -> expected 1 got $rc"; fi
-if grep -q 'graphify install --platform claude' <<< "$out_e2"; then
-    pass "none.md -> reinstall hint present"
-else
-    fail "none.md -> no reinstall hint: $out_e2"
-fi
-if grep -q -- ' -- then ' <<< "$out_e2"; then
-    fail "none.md -> reinstall hint has the unrunnable ' -- then ' copy-paste trap"
-else
-    pass "none.md -> reinstall hint has no ' -- then ' copy-paste trap"
-fi
-if grep -q 're-price the hooks: bash scripts/lib/graphify-bin.sh price-hooks' <<< "$out_e2"; then
-    pass "none.md -> re-price hint present"
-else
-    fail "none.md -> no re-price hint: $out_e2"
-fi
+bash "$GUARD" "$tmp/none.md" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ]; then pass "none.md -> exit 0"; else fail "none.md -> expected 0 got $rc"; fi
 
 echo "== Case F: missing file fails closed =="
 bash "$GUARD" "$tmp/nope.md" >/dev/null 2>&1; rc=$?
@@ -99,64 +84,6 @@ if [ "$rc" -eq 0 ]; then
     pass "repo CLAUDE.md -> exit 0 (total $(wc -c < "$REPO_ROOT/CLAUDE.md" | tr -d ' ') B)"
 else
     fail "repo CLAUDE.md -> expected 0 got $rc"
-fi
-
-echo "== Case G2: subagent rule keeps the independent-review exception =="
-subagent_rule=$(awk '/^## (Dispatching|Claude Code sessions)$/ { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/CLAUDE.md")
-if grep -q "reviewing another's diff is independent" <<< "$(tr '\n' ' ' <<< "$subagent_rule")"; then
-    pass "subagent policy keeps the independent-review exception"
-else
-    fail "subagent policy lost the independent-review exception"
-fi
-
-echo "== Case G3: subagent rule splits fork from fresh child =="
-if grep -q 'fork' <<< "$subagent_rule" && grep -q 'fresh child' <<< "$subagent_rule"; then
-    pass "subagent policy names the fork and the fresh child"
-else
-    fail "subagent policy has no fork-versus-fresh routing"
-fi
-if grep -q 'REASON: <why>' <<< "$subagent_rule" && grep -q '\[enforced: guard-subagent-model\]' <<< "$subagent_rule" && grep -q '\[enforced: guard-t3-route\]' <<< "$subagent_rule"; then
-    pass "subagent policy names the REASON: line and both guard tags"
-else
-    fail "subagent policy does not name the REASON: line and both guard tags"
-fi
-tier_rc=0
-grep -q 'TIER:' <<< "$subagent_rule" || tier_rc=$?
-if [ "$tier_rc" -eq 0 ]; then
-    fail "subagent policy still names the retired TIER: marker"
-elif [ "$tier_rc" -eq 1 ]; then
-    pass "subagent policy no longer names the retired TIER: marker"
-else
-    fail "the TIER: marker check could not run (grep exit $tier_rc)"
-fi
-if grep -q 'Every dispatch carries a RETASK block with a fresh nonce' <<< "$subagent_rule"; then
-    pass "subagent policy keeps the RETASK nonce rule on every dispatch"
-else
-    fail "subagent policy lost the RETASK nonce rule"
-fi
-if grep -q 'it inherits nothing' <<< "$subagent_rule"; then
-    fail "subagent policy still says every child inherits nothing"
-else
-    pass "subagent policy no longer says every child inherits nothing"
-fi
-inline_sentence="As a top-tier parent, don't implement inline."
-inline_tag="a chief's own code edits [enforced: orchestrator-inline-guard]"
-if [[ "$subagent_rule" == *"$inline_sentence"* && "$subagent_rule" == *"$inline_tag"* ]]; then
-    pass "subagent policy keeps the inline-implementation sentence byte for byte"
-else
-    fail "subagent policy changed the inline-implementation sentence"
-fi
-
-echo "== Case G4: one graphify routing =="
-if grep -q 'this line wins over the section below' "$REPO_ROOT/CLAUDE.md"; then
-    fail "CLAUDE.md still carries the 'this line wins' override"
-else
-    pass "CLAUDE.md carries no 'this line wins' override"
-fi
-if grep -E -q '(graphify|worker-graph\.sh) query "<question>"' "$REPO_ROOT/CLAUDE.md"; then
-    fail "CLAUDE.md still sends a sentence to graph query"
-else
-    pass "CLAUDE.md sends no sentence to graph query"
 fi
 
 echo "== Case H: real claude_install is idempotent over the repo file =="
@@ -197,8 +124,8 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
     if [ "$rc" -eq 0 ]; then pass "gate green after install"; else fail "gate -> expected 0 got $rc"; fi
 
     echo "== Case H2: stock variants pass, himmel-text drift still fails =="
-    sed '/^## graphify$/,$ s/^- .*$/- ALT STOCK WORDING./' "$REPO_ROOT/CLAUDE.md" > "$tmp/variant.md"
-    if cmp -s "$REPO_ROOT/CLAUDE.md" "$tmp/variant.md"; then
+    sed '/^## graphify$/,$ s/^- .*$/- ALT STOCK WORDING./' "$tmp/proj/CLAUDE.md" > "$tmp/variant.md"
+    if cmp -s "$tmp/proj/CLAUDE.md" "$tmp/variant.md"; then
         fail "H2a fixture did not mutate the section (no bullets under the heading?)"
     elif install_into "$tmp/variant.md" "$tmp/proj2" \
         && cmp -s <(outside_section "$tmp/variant.md") <(outside_section "$tmp/proj2/CLAUDE.md"); then
@@ -206,7 +133,7 @@ if [ -n "$py" ] && "$py" -c 'import graphify.install' 2>/dev/null; then
     else
         fail "H2a: a stock-text variant of the section was rejected"
     fi
-    sed 's/^## WORKFLOWS$/## WORKFLOWS-DRIFT/' "$REPO_ROOT/CLAUDE.md" > "$tmp/drifted.md"
+    sed '1s/$/ DRIFT/' "$REPO_ROOT/CLAUDE.md" > "$tmp/drifted.md"
     cmp -s <(outside_section "$REPO_ROOT/CLAUDE.md") <(outside_section "$tmp/drifted.md"); cmp_rc=$?
     if [ "$cmp_rc" -eq 0 ]; then
         fail "H2b: drift outside the section compared equal — the compare has no teeth"
@@ -226,13 +153,6 @@ soft_tree() {
     printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t%s\tbytes\tclaude-md:himmel\tTest row.\n' "$2" > "$1/limits/soft.tsv"
 }
 tree_guard() { local t="$1"; shift; env -u CLAUDE_MD_MAX_BYTES bash "$t/scripts/ci/check-claude-md-budget.sh" "$@" 2>&1; }
-gate_tree() {
-    soft_tree "$1" "$2"
-    mkdir -p "$1/scripts/guardrails"
-    cp "$REPO_ROOT/scripts/guardrails/lib.sh" "$1/scripts/guardrails/lib.sh"
-    git init -q "$1"
-    : > "$1/.himmel-dev"
-}
 
 echo "== Case J: the limit comes from limits/soft.tsv =="
 cm_file "$tmp/two-hundred.md" 200
@@ -253,25 +173,6 @@ soft_tree "$tmp/norow" 300; printf '# id\tlimit\tunit\tmeasure\treason\nother.ro
 tree_guard "$tmp/norow" "$tmp/under.md" >/dev/null; rc=$?
 if [ "$rc" -eq 2 ]; then pass "no claude-md.himmel-bytes row -> exit 2"; else fail "missing-row -> rc=$rc"; fi
 
-echo "== Case K: gate mode reads the index, and only for a staged CLAUDE.md =="
-gate_tree "$tmp/kidx" 300
-cm_file "$tmp/kidx/CLAUDE.md" 200
-git -C "$tmp/kidx" add limits/soft.tsv CLAUDE.md
-printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t100\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx/limits/soft.tsv"
-(cd "$tmp/kidx" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "staged row 300 wins over a working copy at 100"; else fail "gate-reads-index -> rc=$rc"; fi
-gate_tree "$tmp/kidx2" 150
-cm_file "$tmp/kidx2/CLAUDE.md" 200
-git -C "$tmp/kidx2" add limits/soft.tsv CLAUDE.md
-printf '# id\tlimit\tunit\tmeasure\treason\nclaude-md.himmel-bytes\t300\tbytes\tclaude-md:himmel\tEdited later.\n' > "$tmp/kidx2/limits/soft.tsv"
-(cd "$tmp/kidx2" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 1 ]; then pass "staged row 150 refuses a 200-byte CLAUDE.md though the working copy says 300"; else fail "gate-reads-index (refusal) -> rc=$rc"; fi
-gate_tree "$tmp/kunrel" 300
-rm -rf "$tmp/kunrel/limits"
-printf 'hello\n' > "$tmp/kunrel/README.md"; git -C "$tmp/kunrel" add README.md
-(cd "$tmp/kunrel" && env -u CLAUDE_MD_MAX_BYTES bash scripts/ci/check-claude-md-budget.sh >/dev/null 2>&1); rc=$?
-if [ "$rc" -eq 0 ]; then pass "CLAUDE.md not staged, no limits/ -> exit 0, nothing read"; else fail "unrelated-no-read -> rc=$rc"; fi
-
 echo "== Case L: --count prints the himmel bytes and reads no limit =="
 printf 'abc\n## graphify\nzzz\n## Next\nq\n' > "$tmp/count.md"
 out_l=$(tree_guard "$tmp/nosoft" --count "$tmp/count.md"); rc=$?
@@ -291,7 +192,7 @@ tree_guard "$tmp/nret" "$tmp/over.md" >/dev/null; rc=$?
 if [ "$rc" -eq 0 ]; then pass "retired row, oversized file with one graphify section -> exit 0"; else fail "retired-row-skips-bytes -> rc=$rc"; fi
 { awk 'BEGIN { for (i = 0; i < 20000; i++) printf "x"; printf "\n" }'; } > "$tmp/nograph.md"
 tree_guard "$tmp/nret" "$tmp/nograph.md" >/dev/null; rc=$?
-if [ "$rc" -eq 1 ]; then pass "retired row, no graphify section -> exit 1"; else fail "retired row, no section -> rc=$rc"; fi
+if [ "$rc" -eq 0 ]; then pass "retired row, no graphify section -> exit 0"; else fail "retired row, no section -> rc=$rc"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; else echo "$failures FAILURE(S)"; fi

@@ -7,7 +7,7 @@
 # Nobody checks a Dependabot branch out, so review-round.sh judge-go (which needs
 # the branch in the working tree and a spent round cap) cannot record it. This
 # has ledger-append.sh append one `dependabot-go` row to the CR ledger; the
-# merge gate (review-merge-gate.sh) and ready-check row 4 read it for that head
+# merge gate (review-merge-gate.sh) reads it for that head
 # and that branch only. Refused, with the ledger untouched, unless ALL hold:
 #   1. the PR is open, its author is app/dependabot and its head is <head-sha>;
 #   2. every file the PR changes (renames' old names included, every page, the
@@ -64,7 +64,7 @@ ANCHOR="$(cd "$HERE/../.." && pwd)"
 ROUTE_MJS="${DEPENDABOT_ROUTE_MJS:-$ANCHOR/scripts/lanes/route.mjs}"
 route_ask() {
     local out
-    out="$(node "$ROUTE_MJS" ask --kind "$1" --no-lanes)" || return 1
+    out="$(node "$ROUTE_MJS" ask --kind "$1" --no-lanes --record)" || return 1
     ROUTED_MODEL="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)" || return 1
     ROUTED_EFFORT="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' effort_sent)" || return 1
 }
@@ -113,7 +113,7 @@ sweep_one() {
         if grep -qx DIFF-UNREADABLE "$q" || [ "$(wc -c < "$q")" -gt 60000 ]; then
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
-        route_ask research || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
+        route_ask dependabot-judge || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
         { mkdir -p "$judged" && mkdir "$judged/$qid"; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
             --model "$ROUTED_MODEL" --max-budget-usd 0.50 --effort "$ROUTED_EFFORT" --timeout 600 --judge dbot-judge 2>&1); then

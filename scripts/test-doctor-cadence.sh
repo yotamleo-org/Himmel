@@ -160,7 +160,6 @@ check "crashed doctor leaves the counts file alone" "$before" "$(cat "$STATE/cou
 
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the 3-WARN baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 cat > "$STUB_OUT" <<'OUT'
 himmel-doctor — Linux
 
@@ -168,8 +167,8 @@ WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor (context cost at ses
        → trim enabledPlugins to the lean set   # or run /profile
 WARN C23-unlanded: 2 aged unlanded local branch(es) (of 5 unlanded, 121 landed-elsewhere, 32 stale) — work committed but never opened as a PR, sitting past the age threshold
        → bash scripts/unlanded-work.sh   # review, then open PRs or drop
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago FAILED
-       → bash scripts/graphify/graph-cadence.sh
+WARN C24-cadence: a cadence row calls a path that does not exist
+       → bash scripts/luna/qmd-cadence.sh arm
 OK   C99-fine: fine
 
 Summary: 0 FAIL  3 WARN  0 INFO
@@ -179,9 +178,7 @@ plain="$(tail -1 "$SENT")"
 case "$plain" in "himmel-doctor: 3 new findings: "*) pass "doctor alert opens with the plain count" ;; *) fail "doctor alert opens with the plain count (got: $plain)" ;; esac
 case "$plain" in *"WARN C23-unlanded: 2 aged unlanded local branch(es)"*) pass "doctor alert carries the check's text" ;; *) fail "doctor alert carries the check's text (got: $plain)" ;; esac
 case "$plain" in *"WARN C15-plugins: 3 plugin(s) enabled beyond the lean floor"*) pass "doctor alert carries every new WARN's text" ;; *) fail "doctor alert carries every new WARN's text (got: $plain)" ;; esac
-case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*) pass "doctor alert names the knock-on cause" ;; *) fail "doctor alert names the knock-on cause (got: $plain)" ;; esac
 case "$plain" in *". Do: trim enabledPlugins to the lean set. Log: $STATE/last-run.log") pass "doctor alert ends in the next step and the log" ;; *) fail "doctor alert ends in the next step and the log (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 
 rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
 doctor_out "" "C99-base"; run_cad_ok "the split baseline run"
@@ -197,38 +194,6 @@ check "a FAIL and a WARN send two lines" 2 "$(sent_n)"
 case "$(grep '^doctor-fail|' "$SENT")" in *"FAIL C1-new: broken"*) pass "the new FAIL goes out as doctor-fail" ;; *) fail "the new FAIL goes out as doctor-fail (got: $(cat "$SENT"))" ;; esac
 case "$(grep '^cadence:himmel-doctor|' "$SENT")" in *"WARN C2-new: iffy"*) pass "the new WARN goes out as cadence:himmel-doctor" ;; *) fail "the new WARN goes out as cadence:himmel-doctor (got: $(cat "$SENT"))" ;; esac
 case "$(grep '^doctor-fail|' "$SENT")" in *"C2-new"*) fail "the FAIL line carries no WARN" ;; *) pass "the FAIL line carries no WARN" ;; esac
-rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
-doctor_out "" "C99-base"; run_cad_ok "the backoff baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
-cat > "$STUB_OUT" <<'OUT'
-himmel-doctor — Linux
-
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago
-       → bash scripts/graphify/graph-cadence.sh
-OK   C99-fine: fine
-
-Summary: 0 FAIL  1 WARN  0 INFO
-OUT
-run_cad_ok "the backoff-only run"
-plain="$(tail -1 "$SENT")"
-case "$plain" in *"follows from the failing graph cadence"*) fail "a backoff-only sentinel is not a knock-on cause (got: $plain)" ;; *"WARN C33-graph-stale: graph stale"*"Do: bash scripts/graphify/graph-cadence.sh"*) pass "a backoff-only sentinel is not a knock-on cause" ;; *) fail "a backoff-only sentinel keeps C33's own step (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel-backoff.x"
-rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
-doctor_out "" "C99-base"; run_cad_ok "the knock-on baseline run"
-mkdir -p "$HOME/.himmel/state/cadence-alert-sent"; : > "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
-cat > "$STUB_OUT" <<'OUT'
-himmel-doctor — Linux
-
-WARN C33-graph-stale: graph stale: 12 commits behind main / last cadence run 5h ago FAILED
-       → bash scripts/graphify/graph-cadence.sh
-OK   C99-fine: fine
-
-Summary: 0 FAIL  1 WARN  0 INFO
-OUT
-run_cad_ok "the knock-on run"
-plain="$(tail -1 "$SENT")"
-case "$plain" in *"Cause: C33-graph-stale follows from the failing graph cadence"*". Do: bash scripts/graphify/graph-cadence.sh. Log: "*) pass "a knock-on C33 alone still gives C33's own step" ;; *) fail "a knock-on C33 alone still gives C33's own step (got: $plain)" ;; esac
-rm -f "$HOME/.himmel/state/cadence-alert-sent/graph-semantic-himmel.x"
 
 long_out() {
     local i pad
@@ -376,7 +341,22 @@ done
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C80-overlap"; run_cad
 : > "$STUB_WHERE"
+mkdir -p "$P/scripts/audits"
+export AUDITS="$W/audits.log" RUN_LOCK="$STATE/.run-lock"; : > "$AUDITS"
+cat > "$P/scripts/audits/nightly.py" <<'PY'
+import fcntl, os
+with open(os.environ["RUN_LOCK"], "a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = "free"
+    except BlockingIOError:
+        state = "held"
+with open(os.environ["AUDITS"], "a") as out:
+    out.write(state + "\n")
+PY
 export STUB_GATE="$W/doctor.release"
+ln -s "$(command -v python3)" "$W/no-flock-bin/python3"
+ln -s "$(command -v nice)" "$W/no-flock-bin/nice"
 PATH="$W/no-flock-bin" run_cad & first_pid=$!
 i=0
 while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
@@ -384,10 +364,13 @@ while [ ! -s "$STUB_WHERE" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); d
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 3} bash "$P/scripts/doctor-cadence.sh" run >/dev/null 2>&1; overlap_rc=$?
 check "overlapping cadence exits cleanly" 0 "$overlap_rc"
 check "overlapping cadence does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
+check "overlapping cadence does not start a second daily audit" 0 "$(wc -l < "$AUDITS" | tr -d ' ')"
 PATH="$W/no-flock-bin" run_cad; check "Perl flock fallback exits cleanly on overlap" 0 $?
 check "Perl flock fallback does not start a second doctor" 1 "$(wc -l < "$STUB_WHERE" | tr -d ' ')"
 touch "$STUB_GATE"
 wait "$first_pid"; check "first concurrent cadence completes" 0 $?
+check "the daily audit runs under the run lock" "held" "$(cat "$AUDITS")"
+rm -rf "$P/scripts/audits"
 unset STUB_GATE
 check "overlapping cadence files one persisting WARN ticket" 1 "$(jira_n create)"
 : > "$STUB_WHERE"
@@ -451,6 +434,10 @@ grep -F '# HIMMEL-Doctor' "$FAKE_CRON.single" | head -1 >> "$FAKE_CRON"
 st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
 case "$st" in *'[DUPLICATE: 2 cron entries]'*) pass "a doubled entry is flagged with its count" ;; *) fail "a doubled entry is flagged with its count ($st)" ;; esac
 check "a doubled entry prints one ARMED line" 1 "$(printf '%s\n' "$st" | grep -c '^ARMED')"
+sed 's/^/#paused# /' "$FAKE_CRON.single" > "$FAKE_CRON"
+st="$(bash "$P/scripts/doctor-cadence.sh" status 2>&1)"
+case "$st" in "not armed  HIMMEL-Doctor"*) pass "a commented-out entry reads as not armed" ;; *) fail "a commented-out entry reads as not armed ($st)" ;; esac
+bash "$P/scripts/doctor-cadence.sh" arm >/dev/null 2>&1; check "arm without --force does not switch a commented-out entry back on (rc 3)" 3 $?
 cp "$FAKE_CRON.single" "$FAKE_CRON"
 doctor_out "" ""
 "$W/runner/doctor-cadence.sh" >/dev/null 2>&1; check "the generated runner exits 0 on a clean doctor" 0 $?

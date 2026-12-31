@@ -32,6 +32,7 @@ describe.if(posix)("the harness against the real poller", () => {
     const ids = rows.map((r) => r.id);
     expect(ids).toEqual("1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10".split(" "));
     expect(rows.filter((r) => r.status === "fail")).toEqual([]);
+    expect(rows.filter((r) => ["2.8", "2.9"].includes(r.id)).map((r) => r.status)).toEqual(["pass", "pass"]);
     expect(rows.find((r) => r.id === "1.6")!.ms.thread).not.toBeNull();
   });
 });
@@ -118,6 +119,19 @@ test("settle waits until the bridge's own cursor has passed the line", async () 
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a thread list counts only when it came before the first successful send", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-e2e-list-"));
+  const counted = (...calls: [string, number][]) => {
+    writeFileSync(join(dir, "calls.jsonl"), calls.map(([verb, rc], ts) => JSON.stringify({ ts, verb, id: null, text: "", rc })).join("\n") + "\n");
+    return makeWorld(dir, { calls: [] } as never, "live").observe({ pushed: 0, chat: DIRECT, messageId: 1, picked: 0 }, 0, 0).listCalls;
+  };
+  expect(counted(["send", 0], ["list", 0])).toBe(0);
+  expect(counted(["list", 0], ["send", 0])).toBe(1);
+  expect(counted(["send", 6], ["list", 0], ["send", 0])).toBe(1);
+  expect(counted(["list", 0])).toBe(1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 function bridge(o: { followsReply?: boolean; alsoStale?: boolean; line?: string; exit?: number } = {}): World {
   let to = "live";
   return {
@@ -186,18 +200,13 @@ test("row 2.6 passes only for a notice in the needs-you chat", async () => {
   expect(await verdictOf("2.6", answering(DIRECT))).not.toBe("pass");
 });
 
-test("row 1.11 is red for a prompt in another chat", async () => {
-  const world = (chat: number) => {
+test("row 1.11 is red while the old button still opens a prompt", async () => {
+  const world = (method: string, text: string) => {
     const calls: unknown[] = [];
-    const send = { verb: "send", id: "live", text: "e2e-1.11 words", rc: 0 };
-    return {
-      thread: "live", setup() {}, answer: async () => {}, tg: { calls },
-      tap: async () => { calls.push({ method: "sendMessage", chat, messageId: 7, body: { text: "Message for chief" } }); },
-      say: async () => ({ sends: [send], lines: [] }),
-    } as unknown as World;
+    return { setup() {}, tg: { calls }, tap: async () => { calls.push({ method, body: { text } }); } } as unknown as World;
   };
-  expect(await verdictOf("1.11", world(OPERATOR))).toBe("pass");
-  expect(await verdictOf("1.11", world(DIRECT))).not.toBe("pass");
+  expect(await verdictOf("1.11", world("answerCallbackQuery", "That button was removed. Write /chief <words>."))).toBe("pass");
+  expect(await verdictOf("1.11", world("sendMessage", "Message for chief Neon:"))).not.toBe("pass");
 });
 
 test("row 2.1 is red when the reply by hand is some other message", async () => {

@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# Promise: a red main would go unnoticed, wake the chief twice for the same failures, or close without a lesson
+# shellcheck disable=SC2016
+set -uo pipefail
+unset WF
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+SCRIPT="${RED_MAIN_SH:-$HERE/red-main.sh}"
+. "$HERE/../../lib/prim.sh" || exit 1
+W="$(tmpdir)" || exit 1
+trap 'rm -rf "$W"' EXIT
+fails=0
+ok()  { echo "ok - $1"; }
+bad() { echo "FAIL - $1" >&2; printf '%s\n' "${out:-}" >&2; fails=$((fails + 1)); }
+has() { if grep -Fq -- "$2" <<< "$out"; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if grep -Fq -- "$2" <<< "$out"; then bad "$1"; else ok "$1"; fi; }
+
+mkdir -p "$W/bin" "$W/gh" "$W/cp"
+cat > "$W/bin/gh" <<'SH'
+#!/usr/bin/env bash
+if [ "$1" = repo ]; then echo lookup >> "$GH_STAND/lookups"; echo o/r; exit 0; fi
+url="" q="."
+while [ "$#" -gt 0 ]; do
+    case "$1" in api|--paginate|--allow-escape-sequences) ;; --jq) q="$2"; shift ;; *) url="$1" ;; esac
+    shift
+done
+printf '%s\n' "$url" >> "$GH_STAND/calls"
+f="$GH_STAND/$(printf '%s' "${url#repos/o/r/}" | tr '/?&=.' '_____')"
+[ -f "$f" ] || exit 1
+case "$url" in */logs) cat "$f" ;; *) jq -r "$q" "$f" ;; esac
+SH
+cat > "$W/bin/send" <<'SH'
+#!/usr/bin/env bash
+[ ! -e "$GH_STAND/send-fails" ] || exit 6
+printf '%s | %s\n' "$*" "$(cat)" >> "$GH_STAND/sends"
+SH
+chmod +x "$W/bin/gh"
+: > "$W/.env"
+export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
+export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send"
+
+SHA=1111111111111111111111111111111111111111
+GOOD=2222222222222222222222222222222222222222
+LIST="$W/cp/red-episodes.tsv"
+chief() { printf '{"v":1,"chiefs":{"c":{"nwo":"O/R","mode":"t3","state":"%s","primary":true,"threadId":"chief-1"}}}\n' "$1" > "$W/cp/chief-target.json"; }
+runs_file() { printf '%s' "$W/gh/actions_workflows_${1}_runs_branch_main_status_success_per_page_50"; }
+listed() {
+    local wf="$1" id rows=""
+    shift
+    for id in "$@"; do rows="$rows${rows:+,}$(jq -c --argjson id "$id" '. + {id: $id}' "$W/gh/actions_runs_$id")"; done
+    printf '{"workflow_runs":[%s]}\n' "$rows" > "$W/gh/actions_workflows_${wf}_runs_branch_main_status_completed_per_page_50"
+}
+green_one() { printf '{"workflow_runs":[%s]}\n' "${2:+{\"id\":$2,\"event\":\"push\",\"head_sha\":\"${3:-$GOOD}\"\}}" > "$(runs_file "$1")"; }
+green() { green_one ci_yml "${1:-}" "${2:-}"; green_one main-tree-checks_yml "${1:-}" "${2:-}"; }
+run() {
+    local id="$1" n=0 jobs="" j
+    shift
+    printf '{"repository":{"full_name":"o/r"},"head_repository":{"full_name":"o/r"},"head_branch":"main","event":"push","path":".github/workflows/%s","run_attempt":1,"conclusion":"failure","head_sha":"%s"}\n' "${WF:-ci.yml}" "$SHA" > "$W/gh/actions_runs_$id"
+    for j in "$@"; do
+        n=$((n + 1))
+        jobs="$jobs${jobs:+,}{\"conclusion\":\"failure\",\"name\":\"$j\",\"id\":$id$n}"
+    done
+    printf '{"jobs":[%s]}\n' "$jobs" > "$W/gh/actions_runs_${id}_attempts_1_jobs_per_page_30"
+}
+red() { : > "$W/gh/calls"; rm -f "$W/gh/sends"; out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; sent=""; [ ! -f "$W/gh/sends" ] || sent="$(cat "$W/gh/sends")"; }
+yes() { if eval "$2"; then ok "$1"; else bad "$1: $sent"; fi; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; listed ci_yml; listed main-tree-checks_yml; listed proofs-nightly_yml; chief active; red look; }
+state() { jq -r "$1" "$W/cp/red-main.json"; }
+sends() { grep -c '^--refuse-settled' <<< "$sent"; }
+says() { grep -Fq -- "$1" <<< "$sent"; }
+close() { red close "$1" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
+
+fresh
+red event 'x1; rm'
+yes "a run id that is no number is refused" '[ "$rc" = 2 ]'
+run 10 lint
+sed -i.bak 's/"head_branch":"main"/"head_branch":"topic"/' "$W/gh/actions_runs_10"
+red event 10
+yes "a run that is not main's is refused" '[ "$rc" = 2 ] && [ "$(state ".episodes | length")" = 0 ]'
+
+echo "# noticing"
+rm -f "$W/cp/red-main.json"
+run 1 old
+listed ci_yml 1
+red look
+yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
+red look
+yes "a pass with nothing new makes three reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
+run 2 lint
+listed ci_yml 1 2
+red look
+yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
+red look
+yes "the next pass is three reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
+run 3 lint
+listed ci_yml 1 2 3
+red look
+yes "a second red run with the same failures sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "and is recorded" '[ "$(state "any(.episodes[].runs[]; .id == 3)")" = true ]'
+run 4 lint docs
+WF=main-tree-checks.yml run 5 tree
+listed ci_yml 1 2 3 4
+listed main-tree-checks_yml 5
+red look
+yes "new failures of two runs are one message, without the known one" '[ "$(sends)" = 1 ] && says "red main e1: also failing as of run 5: docs, tree" && ! says lint'
+run 6 types
+listed ci_yml 6
+: > "$W/gh/send-fails"
+red look
+yes "a message that cannot be sent fails the pass" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ]'
+rm -f "$W/gh/send-fails"
+red look
+yes "and goes out once at the next pass" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says types'
+red look
+yes "and not again" '[ "$(sends)" = 0 ]'
+printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
+printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
+red look
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 3 ]'
+run 9 late
+listed ci_yml 9
+mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
+red look
+yes "a run that cannot be read fails the pass" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ]'
+mv "$W/jobs" "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30"
+red look
+yes "and is looked at again" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says late'
+
+fresh
+chief retired
+run 26 lint
+red event 26
+yes "without an active chief the message waits" '[ "$rc" = 1 ] && [ "$(sends)" = 0 ]'
+chief active
+red look
+yes "and goes to the chief once there is one" '[ "$(sends)" = 1 ] && says "red main e1: main is red since run 26"'
+
+echo "# naming the failures"
+fresh
+run 11 lint ci-gate "shell-unit-shard (ubuntu-latest, 2)" "shell-unit-shard (ubuntu-latest, 3)" "shell-unit (ubuntu-latest)" bun-suites-result "bun-suites (1)" lint-result
+printf '2026-01-01T00:00:00Z [FAIL] scripts/x/test-a.sh (rc=1, 3s)\n' > "$W/gh/actions_jobs_113_logs"
+red event 11
+yes "suites come from the shard log, a shard without one is named itself, gate and result jobs are left out" 'says "Failing: bun-suites (1), lint, scripts/x/test-a.sh, shell-unit-shard (ubuntu-latest, 3)."'
+run 33 docs-result docs-lint
+red event 33
+yes "a result job with no child job of its own stays" 'says "docs-lint, docs-result"'
+run 44
+printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_30"
+red event 44
+yes "a job cut off by its time limit is named without its aggregate" 'says ": shell-unit-shard (ubuntu-latest, 1)" && ! says "shell-unit (ubuntu"'
+
+echo "# closing"
+close e1 defect
+yes "no close while main is red" '[ "$rc" = 2 ] && [ ! -f "$LIST" ]'
+green 45
+red close e1 "#5" suite defect "" "done" why
+yes "no close with a part of the lesson missing" '[ "$rc" = 2 ] && [ ! -f "$LIST" ]'
+red close e1 " " suite defect p open why
+yes "a blank part is no lesson" '[ "$rc" = 2 ] && [ ! -f "$LIST" ]'
+close e1 "defect flake"
+yes "a class is one word of the list" '[ "$rc" = 2 ] && [ ! -f "$LIST" ]'
+close e1 defect
+has "the lesson is printed" "red main e1 closed: #5"
+hasnt "a first of its class is not flagged" "SECOND TIME"
+yes "one line per episode, and it is closed" '[ "$(wc -l < "$LIST" | tr -d " ")" = 1 ] && [ "$(state ".episodes | length")" = 0 ]'
+close e1 defect
+yes "a closed episode cannot be closed again" '[ "$rc" = 2 ] && [ "$(wc -l < "$LIST" | tr -d " ")" = 1 ]'
+red event 33
+has "a run from before the green one is ignored" "green since"
+
+fresh
+printf 'd\t#1\ts\tdefect\tp\topen\n' > "$LIST"
+run 15 lint
+red event 15
+green 16
+close e1 defect
+has "the same class twice is flagged" "SECOND TIME for class defect"
+
+fresh
+printf 'd\t#1\ts\tstale-run\tp\topen\nd\t#2\ts\tstale-run\tp\topen\n' > "$LIST"
+run 24 lint
+red event 24
+green 25
+close e1 stale-run
+has "the third stale run goes to the operator" "3 stale runs: take the rule"
+
+fresh
+run 17 lint
+red event 17
+WF=main-tree-checks.yml run 18 tree
+red event 18
+green_one ci_yml 19 3333333333333333333333333333333333333333
+green_one main-tree-checks_yml 20 4444444444444444444444444444444444444444
+close e1 defect
+yes "two workflows green on different commits are not a green main" '[ "$rc" = 2 ]'
+green_one main-tree-checks_yml 20 3333333333333333333333333333333333333333
+close e1 defect
+yes "both green on one commit are" '[ "$rc" = 0 ]'
+
+echo "# the next episode"
+fresh
+run 21 lint
+red event 21
+green 22
+run 23 lint
+red event 23
+yes "the same red after a green main is a new episode, told once, and the old lesson stays owed" '[ "$(sends)" = 1 ] && says "red main e2: main is red since run 23" && says "Lesson still owed: e1."'
+run 20 other
+red event 20
+yes "an older red behind a green run joins no episode" '[ "$(sends)" = 0 ] && [ "$(state "[.episodes[].checks[] | select(. == \"other\")] | length")" = 0 ]'
+close e1 flake
+yes "the owed lesson can still be given" '[ "$rc" = 0 ] && [ "$(state ".episodes[0].id")" = e2 ]'
+
+fresh
+chief retired
+run 27 lint
+red event 27
+green 28
+chief active
+run 29 docs
+red event 29
+yes "an episode the chief never heard of names its failures in the next one" '[ "$(sends)" = 1 ] && says "red main e2: main is red since run 29" && says "Lesson still owed: e1 (failed: lint)."'
+
+fresh
+run 30 lint
+red event 30
+green_one ci_yml 31
+WF=main-tree-checks.yml run 32 tree
+red event 32
+yes "a green ci run beside red tree checks stays one episode" '[ "$(state ".episodes | length")" = 1 ]'
+
+fresh
+printf '{"v":1,"seq":4,"episodes":[{"id":"e4","first":"%s","runs":[{"id":60,"attempt":1,"wf":"ci.yml"}],"checks":["lint"],"state":"open","thread":"w-1","claimed":5,"claim":2,"told":1,"guard":0}],"lines":[],"repo":"o/r","claims":2}\n' "$SHA" > "$W/cp/red-main.json"
+run 61 lint docs
+red event 61
+yes "an episode kept by the program before this one goes on" '[ "$(sends)" = 1 ] && says "red main e4: also failing as of run 61: docs"'
+green 62
+close e4 defect
+yes "and can be closed" '[ "$rc" = 0 ]'
+
+rm -f "$W/cp/red-main.json" "$W/gh/lookups"
+RED_MAIN_SLUG="" red look
+RED_MAIN_SLUG="" red look
+yes "the repository is looked up once and kept" '[ "$(wc -l < "$W/gh/lookups" | tr -d " ")" = 1 ]'
+
+sched() {
+    printf '{"workflow_runs":[{"id":%s}]}\n' "$1" > "$W/gh/actions_workflows_proofs-nightly_yml_runs_branch_main_status_completed_per_page_50"
+    printf '{"jobs":[{"name":"guard-corpus-full","conclusion":"%s","id":1}]}\n' "$2" > "$W/gh/actions_runs_${1}_jobs_per_page_30"
+}
+fresh
+WF=proofs-nightly.yml run 49 list
+red event 49
+yes "a red list of old proofs is no red main" '[ "$rc" = 0 ] && [ "$(state ".episodes | length")" = 0 ]'
+WF=proofs-nightly.yml run 50 list guard-corpus-full
+sched 50 failure
+green 51
+red event 50
+yes "a later green push does not end a red nightly guard replay" '[ "$(sends)" = 1 ] && says "Failing: guard-corpus-full."'
+close e1 defect
+if [ "$rc" = 2 ]; then ok "and it cannot be closed"; else bad "and it cannot be closed"; fi
+sched 52 success
+green 45
+close e1 defect
+if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it, main may stand still"; else bad "a later run that passed the replay ends it, main may stand still"; fi
+
+[ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
+echo "all cases passed"

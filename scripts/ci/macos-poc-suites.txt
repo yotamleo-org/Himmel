@@ -69,7 +69,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh
 scripts/handover/chief-kit/test-ready-check-c.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
-scripts/handover/chief-kit/test-ready-check-f.sh
 scripts/handover/chief-kit/test-ready-check-i.sh
 scripts/handover/chief-kit/test-ready-check-j.sh
 scripts/handover/chief-kit/test-ready-check-k.sh
@@ -94,11 +93,9 @@ scripts/ci/test-ci-push-concurrency.sh
 scripts/ci/test-fork-drift-issue.sh
 scripts/ci/test-impacted-selection.sh
 scripts/ci/test-macos-breakage.sh
-scripts/ci/test-macos-cadence-workflow.sh
 scripts/ci/test-main-sweep-red-workflow.sh
 scripts/ci/test-orphan-census.sh
 scripts/ci/test-os-verify-workflow.sh
-scripts/ci/test-pr-title-lint-trigger.sh
 scripts/ci/test-run-shell-tests-discovery.sh
 scripts/ci/test-run-shell-tests-flake.sh
 scripts/ci/test-run-shell-tests-impacted.sh
@@ -108,8 +105,6 @@ scripts/ci/test-run-shell-tests-rotation-guards.sh
 scripts/ci/test-run-shell-tests-rotation.sh
 scripts/ci/test-run-shell-tests-scanroot.sh
 scripts/ci/test-run-shell-tests.sh
-scripts/ci/test-shell-extended-nightly-issue.sh
-scripts/ci/test-shell-unit-dispatch-name.sh
 scripts/ci/test-suite-concurrency.sh
 scripts/ci/test-suite-lock-brand-gap.sh
 scripts/ci/test-suite-lock-orphan-reaper.sh
@@ -141,7 +136,6 @@ scripts/install/test-capture-operator-profile.sh
 scripts/lanes/test-launch-site-profiles.sh
 scripts/luna/test-backfill-sessions.sh
 scripts/luna/test-crystallize-note.sh
-scripts/luna/test-graphmap-cadence.sh
 scripts/luna/test-qmd-cadence.sh
 scripts/observability/test-ledgers-registry.sh
 scripts/observability/test-promtool-validation.sh

@@ -58,6 +58,10 @@ for t in playwright__browser_run_code_unsafe playwright__browser_evaluate plugin
     run_hook "$(call "mcp__$t")"
     expect "shipped: mcp__$t denied by the policy alone" 2 destructive deny
 done
+for t in delete_folder delete_project elements_delete; do
+    run_hook "$(call "mcp__claude_ai_Higgsfield__$t")"
+    expect "shipped: mcp__claude_ai_Higgsfield__$t denied by the policy alone" 2 destructive deny
+done
 for srv in t3-code t3_code t3_code_direct; do
     run_hook "$(call "mcp__${srv}__t3_mcp_server_update")"
     expect "shipped: mcp__${srv}__t3_mcp_server_update denied by the policy alone" 2 destructive deny
@@ -66,6 +70,8 @@ for srv in t3-code t3_code t3_code_direct; do
     else
         bad "shipped: $srv MCP server update mode=$(field mode), want enforce"
     fi
+    run_hook "$(call "mcp__${srv}__t3_project_delete")"
+    expect "shipped: mcp__${srv}__t3_project_delete denied by the policy alone" 2 destructive deny
     run_hook "$(call "mcp__${srv}__t3_mcp_servers_read")"
     expect "shipped: mcp__${srv}__t3_mcp_servers_read allowed in observe mode" 0 unlisted-tool deny
 done
@@ -236,36 +242,21 @@ size=$(wc -c < "$MCP_POLICY_AUDIT_LOG" | tr -d ' ')
 if [ -f "$MCP_POLICY_AUDIT_LOG.1" ] && [ "$size" -le 800 ]; then ok "audit log rotates past max_bytes (live $size bytes)"; else bad "no rotation (live $size bytes, .1 present: $([ -f "$MCP_POLICY_AUDIT_LOG.1" ] && echo y || echo n))"; fi
 unset MCP_POLICY_REGISTRY
 
-if jq -e '[.hooks.PreToolUse[] | select(.matcher=="mcp__.*") | .hooks[].command | select(test("scripts/hooks/mcp-policy\\.sh"))] | length == 1' "$REPO_ROOT/.claude/settings.json" >/dev/null; then
-    ok ".claude/settings.json registers mcp-policy.sh on mcp__.*"
-else
-    bad ".claude/settings.json lacks the mcp__.* registration"
-fi
-if jq -e '[.hooks.PreToolUse[] | select(.matcher=="mcp__.*") | .hooks[].command | select(test("--sandbox mcp-policy\\.sh\\+block-backend-tier\\.sh(\\+[^ ]+)?\\z"))] | length == 1' "$REPO_ROOT/.codex/hooks.json" >/dev/null; then
-    ok ".codex/hooks.json chains mcp-policy.sh then block-backend-tier.sh on mcp__.*"
-else
-    bad ".codex/hooks.json lacks the mcp__.* chain starting with mcp-policy.sh+block-backend-tier.sh"
-fi
-for name in mcp__plugin_atlassian_atlassian__lookupJiraAccountId \
-            mcp__claude_ai_Atlassian_MCP__lookupJiraAccountId mcp__qmd__query; do
-    expected=1
-    case "$name" in mcp__qmd__*) expected=0 ;; esac
-    if jq -e --arg name "$name" --argjson expected "$expected" '
-        [.hooks.PreToolUse[] | .matcher as $matcher | .hooks[].command |
-         select(test("block-backend-tier\\.sh")) |
-         select($name | test($matcher))] | length == $expected
-    ' "$REPO_ROOT/.claude/settings.json" >/dev/null; then
-        ok ".claude/settings.json backend redirect count $expected for $name"
-    else
-        bad ".claude/settings.json backend redirect count differs from $expected for $name"
-    fi
+for list in .claude/settings.json .codex/hooks.json; do
+    missed=$(jq -rn --slurpfile p "$REPO_ROOT/scripts/guardrails/mcp-policy.json" --slurpfile h "$REPO_ROOT/$list" '
+        [$h[0].hooks.PreToolUse[] | select(any(.hooks[].command; test("mcp-policy\\.sh"))) | .matcher] as $starts
+        | $p[0].servers | to_entries[] | .key as $server | (.value.allow_destructive // []) as $allowed
+        | (.value.tools | objects | to_entries[]) | select(.value == "destructive") | .key as $tool
+        | select($allowed | index($tool) == null) | "mcp__\($server)__\($tool)" as $name
+        | select(any($starts[]; . as $re | $name | test("^(?:" + $re + ")$")) | not) | $name') || missed="jq failed"
+    if [ -z "$missed" ]; then ok "$list starts mcp-policy.sh for every tool it refuses"; else bad "$list does not start mcp-policy.sh for: $missed"; fi
 done
 
 CHAIN_CMD="$REPO_ROOT/.codex/run-hook.sh"
-CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher=="mcp__.*") | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$REPO_ROOT/.codex/hooks.json")
+CHAIN_ARG=$(jq -r '[.hooks.PreToolUse[] | select(.matcher | startswith("mcp__")) | .hooks[].command | capture("--sandbox (?<chain>[^ ]+)\\z").chain][0] // empty' "$REPO_ROOT/.codex/hooks.json")
 if [ -z "$CHAIN_ARG" ]; then
-    bad ".codex/hooks.json mcp__.* chain could not be extracted"
-    CHAIN_ARG="mcp-policy.sh+block-backend-tier.sh"
+    bad ".codex/hooks.json mcp-policy.sh entry could not be extracted"
+    CHAIN_ARG="mcp-policy.sh"
 fi
 for t in mcp__qmd__query mcp__nosuch__thing; do
     : > "$MCP_POLICY_AUDIT_LOG"
@@ -285,25 +276,6 @@ if grep -q 'mcp-policy: refusing' <<< "$out"; then
     ok "codex chain denies a destructive call through mcp-policy"
 else
     bad "codex chain allowed a destructive call: $(printf '%s' "$out" | head -c 300)"
-fi
-
-: > "$MCP_POLICY_AUDIT_LOG"
-out=$(call mcp__claude_ai_Atlassian_MCP__executeRead | bash "$CHAIN_CMD" --sandbox "$CHAIN_ARG" 2>&1)
-if grep -qi 'deny' <<< "$out"; then
-    ok "codex chain denies executeRead with no readable tool_input.name"
-else
-    bad "codex chain allowed executeRead with no readable name: $(printf '%s' "$out" | head -c 200)"
-fi
-
-printf '%s\n' 'if (process.argv.includes("--list-commands")) { console.log("spaces"); process.exit(0); }' 'process.exit(1);' > "$TMP/confluence-stub.js"
-: > "$MCP_POLICY_AUDIT_LOG"
-out=$(printf '{"session_id":"s-test","tool_name":"mcp__claude_ai_Atlassian_MCP__executeRead","tool_input":{"name":"getConfluenceContent"}}' | CONFLUENCE_CLI="$TMP/confluence-stub.js" bash "$CHAIN_CMD" --sandbox "$CHAIN_ARG" 2>&1)
-rc=$?
-lines=$(wc -l < "$MCP_POLICY_AUDIT_LOG" | tr -d ' ')
-if [ "$rc" = 0 ] && ! grep -qi 'deny' <<< "$out" && [ "$lines" = 1 ]; then
-    ok "codex chain allows a well-formed executeRead and audits it"
-else
-    bad "codex chain on well-formed executeRead: rc=$rc audit-lines=$lines out=$(printf '%s' "$out" | head -c 200)"
 fi
 
 budget="${MCP_POLICY_P95_BUDGET_MS:-300}"

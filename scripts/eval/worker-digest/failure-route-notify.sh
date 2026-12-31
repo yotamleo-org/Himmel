@@ -32,25 +32,19 @@ live_chief() {
     printf '%s' "$best"
 }
 
-t3_chief_send() {
-    local text="$1" dir f thread send
-    if [ -z "${FAILURE_ROUTE_T3_SEND:-}" ] && refused_as_test failure-route-notify-t3; then return 1; fi
-    send="${FAILURE_ROUTE_T3_SEND:-$ROOT/scripts/t3/t3-send.sh}"
-    dir="${FAILURE_ROUTE_CONSOLES_DIR:-${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}/consoles}"
-    for f in "$dir"/*.t3.json; do
-        [ -f "$f" ] || continue
-        thread="$(sed -n 's/.*"thread" *: *"\([0-9a-f-]\{36\}\)".*/\1/p' "$f" | head -n 1)"
-        [ -n "$thread" ] || continue
-        if printf '%s' "$text" | bash "$send" "$thread" - >/dev/null 2>&1; then return 0; fi
-    done
-    return 1
-}
-
 cmd_chief() {
-    local text="${1:-}" chief
+    local text="${1:-}" chief t3_rc=3
     [ -n "$text" ] || { echo "ERR failure-route-notify: chief needs a text" >&2; return 64; }
+    # shellcheck source=../../lib/merge-block-alert.sh
+    if . "$HERE/../../lib/merge-block-alert.sh"; then
+        t3_rc=0
+        MERGE_BLOCK_ALERT_TIMEOUT_SECS=25 chief_alert_t3 "$text" || t3_rc=$?
+    fi
+    case "$t3_rc" in
+        0) return 0 ;;
+        1) alert "no chief was told: $text" "the T3 send could not be confirmed" "read the digest and the router log"; return 1 ;;
+    esac
     if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
-    if t3_chief_send "$text"; then return 0; fi
     chief="$(live_chief)"
     if [ -z "$chief" ]; then
         alert "no chief is live to tell: $text" "no held *-chief or *-console queue lock" "read the digest and the router log"

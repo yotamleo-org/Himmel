@@ -252,23 +252,24 @@ Code comments: keep list only, never ticket/review history. No added line of any
 - **Vault content** (clips, notes, daily entries) → stays in luna. [prose]
 
 ### Retrieval routing
-Three organs, in order. **`MEMORY.md` routes, it does not store** — on a
+**`MEMORY.md` routes, it does not store** — on a
 surprising harness or tool symptom, read the theme topic file its keyword names
-before improvising; that read is the primary path. **qmd finds content** —
-second hop (cross-repo, historic), via
+before improvising. For everything else the kind of question decides where to look:
+
+- **A decision, or the operator's words:** the decisions ledger,
+  `bash scripts/handover/chief-kit/rulings-in-force.sh find --bucket <bucket> <word>`,
+  then the file it names. The word-for-word files are `.txt` and not in the search index.
+- **A ticket:** qmd on the `jira-himmel` collection.
+- **An exact name, key or error text:** file search in the repo, never over a whole vault.
+- **Was it tried, what came out, why:** qmd on the vault collection, asked in your own words.
+
+qmd means the connected `query` tool; without it,
 `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a bare qmd call is
 refused; `--collections` is not a qmd flag — silently ignored, searching
-everything while looking scoped); a qmd miss is not evidence a fact is absent.
-**graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
-sentence is noise, and the bare `graphify` form fails in a worktree; root
-`CLAUDE.md` carries this routing under `## WORKFLOWS`, outside the installer-owned
-`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
-merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
-An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
+everything while looking scoped). A qmd miss is not evidence a fact is absent.
 Luna's hot cache
 `~/Documents/luna/hot.md` comes before crawling luna `index.md`. Extraction runs
-on scratchpad copies, **never live vaults**. A live external URL is none of the three organs' job — `WebFetch` it directly.
+on scratchpad copies, **never live vaults**. A live external URL is no search job: `WebFetch` it directly.
 
 ## WORKFLOWS
 
