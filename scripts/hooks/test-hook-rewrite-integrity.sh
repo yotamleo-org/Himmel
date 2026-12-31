@@ -2289,8 +2289,9 @@ else
 fi
 
 P66="$T/row66"
-mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks"
+mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks/lib"
 P66_SETUP=1
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" "$P66/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" || P66_SETUP=0
 cp "$HOOKS_DIR/redirect-webfetch-walled-hosts.sh" "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" "$P66/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
 git -C "$P66" init -q

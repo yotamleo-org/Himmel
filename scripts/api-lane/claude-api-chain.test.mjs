@@ -32,6 +32,14 @@ test('an explicit HIMMEL_API_FALLBACK=off wins over a chain ending in sub', () =
   assert.equal(fbCalls(only), 0);
 });
 
+test('a chain alone, with no HIMMEL_API_ACCOUNT, starts the first account it names', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'B,A', { HIMMEL_API_ACCOUNT: undefined });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keysUsed(f), ['BBBB']);
+});
+
 test('a chain naming sub is refused for a judge, critic or eval call, whatever else it holds', () => {
   for (const kind of ['judge', 'critic', 'eval']) {
     for (const value of ['A,sub', 'sub']) {

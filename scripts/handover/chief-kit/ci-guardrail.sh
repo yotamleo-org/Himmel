@@ -1,37 +1,38 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/ci-guardrail.sh
-#
-# CI guardrail monitor for the chief tick: is the fleet at a real GitHub Actions limit
-# (operator decision 850: 500 concurrent jobs is the only limit; plan section 1.3, decision 80)?
-#   ciguard=ok | ciguard=OVER:<metric>[,<metric>...] | ciguard=unknown
-#   ALERT <metric>=<value>><line> (<where>)      one per NEW crossing, after the first line
-#   INFO <metric>=<value> (<where>)              one per information row, after the ALERT lines
-# Only concurrent-jobs can read OVER, read from scripts/eval/ci-metrics.sh: 500 or more jobs
-# running + queued now (the line printed is 499, the highest value still ok). Every other row
-# prints as INFO and never reads OVER, never prints an ALERT, never holds a dispatch or a rerun:
-# the old run-count rows (runs-h 150, runs-day 1500, cancels-10m 30, reruns-h 10, branch-day 10)
-# are our own reference points, and gh-refusal counts startup_failure runs in the last 2 h,
-# which also covers our own broken workflow definitions, not only a GitHub refusal.
-# An ALERT prints once per crossing; the metric re-arms on the first read at or below its
-# line. unknown (no runs file, budget too low, a fetch failure, an unparseable report)
-# neither raises nor clears anything and exits 0, so a tick is never blocked by it.
-#
-# Usage: ci-guardrail.sh [--runs FILE] [--jobs FILE] [--now ISO8601] [--state-dir DIR]
-#   --runs FILE      read a runs.json (the ci-metrics.sh shape) instead of fetching; replays
-#                    (a replay keeps its state in a throwaway dir unless --state-dir is given)
-#   --jobs FILE      the jobs.json for that replay (default an empty list: no concurrency seen)
-#   --now ISO        fixed clock (tests, replays); default the current time
-#   --state-dir DIR  alerted set + runs cache (default $TICK_STATE_DIR, else ~/.himmel/state)
-# Env: CIGUARD_METRICS (ci-metrics.sh), CIGUARD_BUDGET (api-budget.sh), CIGUARD_REPO (owner/repo),
-#   CIGUARD_MIN_REMAINING (REST calls that must be left before a fetch, default 1500),
-#   CIGUARD_TTL_MIN (minutes a fetched runs list is reused, default 10),
-#   CIGUARD_SLICE_TIMEOUT (seconds per 6 h slice read, default 25).
-#
-# The fetch reads the last 24 h as four 6 h slices through `ci-metrics.sh --slice`, after
-# api-budget.sh says the shared REST bucket can afford it. ci-metrics.sh then reports the
-# guardrail table twice from that one list: over the last 2 h (concurrent jobs, refusals,
-# runs/h, cancels, reruns) and over 24 h (runs/day).
+# scripts/handover/chief-kit/ci-guardrail.sh - is the fleet at the GitHub Actions limit of concurrent jobs?
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+ci-guardrail.sh - is the fleet at the GitHub Actions limit of concurrent jobs?
+
+usage: ci-guardrail.sh [--runs FILE] [--jobs FILE] [--now ISO8601] [--state-dir DIR]
+
+Prints, in this order:
+  ciguard=ok | ciguard=OVER:<metric> | ciguard=unknown
+  ALERT <metric>=<value>><limit> (<where>)   once for each crossing
+  INFO <metric>=<value> (<where>)            for information, never a reason to hold
+Only concurrent-jobs can read OVER. Its alert re-arms at the first reading at or below the limit;
+unknown changes nothing.
+
+  --runs FILE      replay this runs.json instead of fetching; --jobs FILE is the jobs.json beside it,
+                   and without it no jobs are counted
+  --now            use this time as now
+  --state-dir DIR  where alerts are remembered (default: TICK_STATE_DIR, else ~/.himmel/state).
+                   A replay without it uses a throwaway folder. In a replay do not name the live folder:
+                   it would silence the next live alert or raise it again.
+
+env:  CIGUARD_REPO            owner/name to read (default: this checkout's origin)
+      CIGUARD_MIN_REMAINING   REST calls that must be left before a fetch (default 1500)
+      CIGUARD_TTL_MIN         minutes a fetched list is reused (default 10)
+      CIGUARD_SLICE_TIMEOUT   seconds for each read (default 25)
+      CIGUARD_METRICS         the script that reads the runs (default scripts/eval/ci-metrics.sh)
+      CIGUARD_BUDGET          the script that reads the calls left (default scripts/ci/api-budget.sh)
+exit: 0 for every answer; 2 usage
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${REPO:-$(cd "$HERE/../../.." && pwd)}"
