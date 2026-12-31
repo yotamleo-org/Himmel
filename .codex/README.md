@@ -61,6 +61,15 @@ full compat matrix.
   form there. This keeps the guardrails single-sourced: they run verbatim under
   Claude Code, which never invokes the adapter.
 
+- **`verify-hooks.js`** — the pin check. The SessionStart entry records the
+  session's pins (`record-hook-integrity.sh`); for a session with a record or a
+  recorder marker the adapter runs only the members that
+  `scripts/hooks/hook-integrity.js` vouches for, with the Claude launcher's
+  repair and bypass rules (`HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`). A drifted
+  member refuses a tool call and is skipped on a lifecycle event. It needs
+  `node` on `PATH`. Codex asks for the changed SessionStart entry to be trusted
+  once; until then no pins are recorded.
+
 ## Setup modes
 - **Sandboxed project hooks (recommended):** use the tracked `.codex/hooks.json`
   as-is. Every entry passes `--sandbox`, which `run-hook.sh` accepts and
