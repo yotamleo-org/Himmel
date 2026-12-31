@@ -1,5 +1,5 @@
 // The first view of the Status page: top progress drawing, Needs you, named pull requests on hold, and one unified ordered list with filters.
-import { btn, fmt, isMergedPr, link, make, pct, prLink, press, span, stageOf, stepLabel } from "./status.js";
+import { btn, fmt, isMergedPr, link, make, openBlockers, pct, prLink, press, span, stageOf, stepLabel } from "./status.js";
 import { unreadList } from "./status-notes.js";
 import { alertBlock } from "./status-alerts.js";
 
@@ -227,7 +227,7 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   if (matched.some((w) => w.who && (w.state === "waiting" || w.state === "open"))) {
     return { bucket: "waits", stateLabel: matched.some((w) => w.state === "open" && w.who) ? "not started" : "waits" };
   }
-  if (isTopNow || (row.place === "front" && fasterTwin?.state === "running" && fasterTwin.who && fasterTwin.who !== "seed")) {
+  if (isTopNow || (fasterTwin?.stage && RUN_STATES.has(fasterTwin.stage))) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "runs") };
   }
   return { bucket: "nobody", stateLabel: "nobody has it" };
@@ -243,7 +243,8 @@ function ticketBucket(m, t) {
   if (running || (stg !== "todo" && stg !== "done")) {
     return { bucket: "runs", stateLabel: stepLabel(m, t.step).toLowerCase() };
   }
-  if ((t.blockedBy ?? []).length > 0) return { bucket: "waits", stateLabel: `waits for ${t.blockedBy[0]}` };
+  const blockers = openBlockers(m, t);
+  if (blockers.length > 0) return { bucket: "waits", stateLabel: `waits for ${blockers[0]}` };
   return { bucket: "nobody", stateLabel: stepLabel(m, t.step).toLowerCase() };
 }
 
@@ -252,10 +253,7 @@ function orderItems(rawOrder, ctx) {
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
-    if (row.state === "merged" || parsed.state === "merged") {
-      for (const k of row.keys ?? []) ctx.coveredTickets.add(k);
-      continue;
-    }
+    if (row.state === "merged" || parsed.state === "merged") continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
     rankCounter[placeGroup] = (rankCounter[placeGroup] ?? 0) + 1;
@@ -265,7 +263,7 @@ function orderItems(rawOrder, ctx) {
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
     for (const k of keys) ctx.coveredTickets.add(k);
     const prs = ctx.collectPrs(keys, matched);
-    const who = matched.find((w) => w.who)?.who || (fasterTwin?.who && fasterTwin.who !== "seed" ? fasterTwin.who : "");
+    const who = matched.find((w) => w.who)?.who || (bucket === "runs" && fasterTwin?.who ? fasterTwin.who : "");
     out.push({
       id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
       title: row.title,
@@ -300,9 +298,10 @@ function remainingWorkItems(rows, ctx, fromFaster = false) {
   const out = [];
   for (const r of rows.sort(byDbWork)) {
     if (ctx.consumedWork.has(r.id) || (fromFaster && ctx.consumedFaster.has(r.id))) continue;
-    const linked = ctx.consumeWorkAudits(r);
-    const effectiveVer = r.version && r.version !== "none" ? r.version : linked.find((p) => p.version && p.version !== "none")?.version ?? r.version;
+    const peeked = ctx.peekWorkAudits(r);
+    const effectiveVer = r.version && r.version !== "none" ? r.version : peeked.find((p) => p.version && p.version !== "none")?.version ?? r.version;
     if (!ctx.inVersion(effectiveVer)) continue;
+    const linked = ctx.consumeWorkAudits(r);
     const { bucket, stateLabel } = workBucket(r);
     const keys = [...new Set([r.key, ...linked.map((p) => p.ticket)].filter(Boolean))];
     for (const k of keys) ctx.coveredTickets.add(k);
@@ -409,7 +408,7 @@ function remainingVersionTickets(m, ctx) {
       pieceKeys: [],
       prs,
       heldPrs: ctx.heldFor(prs),
-      waits: (t.blockedBy ?? []).join(", "),
+      waits: openBlockers(m, t).join(", "),
       wakes: "",
       next: "",
       worth: null,
@@ -421,8 +420,11 @@ function remainingVersionTickets(m, ctx) {
 
 function buildContext(m) {
   const work = m.work, ver = m.version?.name ?? null;
-  const activeVer = !ver || (!m.version?.released && (ver === "none" || !m.versions?.length || m.versions.find((v) => !v.released)?.name === ver));
-  const inVersion = (v) => !ver || v === ver || (activeVer && (v == null || v === "none"));
+  const runningVer = (m.versions ?? []).find((v) => !v.released && v.name !== "none" && v.total > v.done)?.name
+    ?? (m.versions ?? []).find((v) => !v.released && v.name !== "none")?.name
+    ?? null;
+  const activeVer = !ver || (!m.version?.released && ver !== "none" && (runningVer === null || runningVer === ver));
+  const inVersion = (v) => !ver || v === ver || ((activeVer || ver === "none") && (v == null || v === "none"));
   const ownById = new Map(), fasterOnly = [];
   if (work) {
     for (const r of [...(work.running ?? []), ...(work.waiting ?? []), ...(work.unstarted ?? []), ...(work.dropped ?? [])]) {
@@ -507,6 +509,13 @@ function buildContext(m) {
       for (const k of row.keys ?? []) list.push(...takeAudits(auditByTicket.get(k) ?? []));
       return list;
     },
+    peekWorkAudits: (r) => {
+      const seen = new Set(), list = [];
+      for (const p of [...(auditByRowId.get(r.id) ?? []), ...(r.key ? (auditByTicket.get(r.key) ?? []) : [])]) {
+        if (!consumedAudit.has(p.id) && !seen.has(p.id)) { seen.add(p.id); list.push(p); }
+      }
+      return list;
+    },
     consumeWorkAudits: (r) => {
       const list = [...takeAudits(auditByRowId.get(r.id) ?? [])];
       if (r.key) list.push(...takeAudits(auditByTicket.get(r.key) ?? []));
@@ -550,7 +559,7 @@ export function nowSummary(m, items = nowItems(m)) {
     else if (item.bucket === "parked") parked++;
   }
   const open = runs + waits + nobody;
-  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger") && !m.order?.rows?.length && !m.top);
+  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger"));
   return { done, runs, waits, nobody, parked, open, total: done + open, ledgerUnread };
 }
 

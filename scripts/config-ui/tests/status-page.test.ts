@@ -1256,12 +1256,12 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
       dropped: [piece("d-1", { text: "Unowned item", state: "open", who: "", why: "nobody", place: 3 })],
       faster: [
         capRow,
-        piece("ord-1", { text: "Import events from phone", state: "running", who: "seed", place: 1 }),
-        piece("ord-2", { text: "Already shipped goal", state: "running", who: "seed", place: 2 }),
-        piece("ord-3", { text: "Ship cleanly", state: "running", who: "seed", place: 3 }),
-        piece("ord-4", { text: "Pick phone theme", state: "running", who: "seed", place: 4 }),
-        piece("ord-5", { text: "Translate menu", state: "running", who: "seed", place: 5 }),
-        piece("ord-6", { text: "Next slice", state: "running", who: "seed", place: 6 }),
+        piece("ord-1", { text: "Import events from phone", state: "running", who: "chief-desk", place: 1 }),
+        piece("ord-2", { text: "Already shipped goal", state: "running", who: "chief-desk", place: 2 }),
+        piece("ord-3", { text: "Ship cleanly", state: "running", who: "chief-desk", place: 3 }),
+        piece("ord-4", { text: "Pick phone theme", state: "running", who: "chief-desk", place: 4 }),
+        piece("ord-5", { text: "Translate menu", state: "running", who: "chief-desk", place: 5 }),
+        piece("ord-6", { text: "Next slice", state: "running", who: "chief-desk", place: 6 }),
       ],
       audit: {
         missing: 0,
@@ -1312,6 +1312,8 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
   ]);
   expect(new Set(items.map((x) => x.id)).size).toBe(items.length);
   expect(active.find((x) => x.title === "Second slice of PROJ-20")!.who).toBe("");
+  expect(active.find((x) => x.title === "Ship PROJ-50 cleanly")!.who).toBe("");
+  expect(active.find((x) => x.title === "Translate menu")!.who).toBe("");
   expect(active.find((x) => x.title === "Ship PROJ-50 cleanly")!.place).toBe(0);
   expect(parked.map((x) => [x.title, x.stateLabel])).toEqual([
     ["Dropped by note", "let go"],
@@ -1423,6 +1425,60 @@ test("every count in the top drawing and filter bar opens the exact number of ma
 
   const withNoneOnly = nowView(withWork({ running: [piece("r1", { place: 1 })], waiting: [], dropped: [], faster: [] }), { np: "none" }, () => {}, NOW) as unknown as El;
   expect(withNoneOnly.marked("block", "now-list")[0].marked("placeChip", "none")).toHaveLength(1);
+});
+
+test("Now classifies version tickets using open blockers only, matches runningVersion, preserves cross-version audit pieces, and flags unreadable ledgers with parked lines", () => {
+  const readyMergedBlocker = { ...fixture.model.tickets[0], key: "PROJ-3", title: "Ready after merged blocker", step: "todo/ready", blockedBy: ["PROJ-13", "PROJ-999"], prs: [], sessions: [] };
+  const activeBlocked = { ...fixture.model.tickets[0], key: "PROJ-4", title: "Blocked by open ticket", step: "todo/ready", blockedBy: ["PROJ-3"], prs: [], sessions: [] };
+  const openSlicedTicket = { ...fixture.model.tickets[0], key: "PROJ-5", title: "Still open after slice merged", step: "todo/ready", blockedBy: [], prs: [], sessions: [] };
+  const closedDone = [{ ...fixture.model.tickets[0], key: "PROJ-13", title: "Merged blocker", step: "done/merged", merged: [101] }];
+  const base = {
+    ...model,
+    version: { name: "v1.9.1", released: false },
+    versions: [
+      { name: "v1.9.0", released: false, total: 2, done: 2 },
+      { name: "v1.9.1", released: false, total: 4, done: 1 },
+      { name: "none", released: false, total: 0, done: 0 },
+    ],
+    tickets: [readyMergedBlocker, activeBlocked, openSlicedTicket],
+    closed: closedDone,
+    outside: {},
+    order: {
+      title: "The order of work",
+      rows: [
+        { title: "Slice one of PROJ-5", place: "front", state: "not known", note: "MERGED: slice one landed.", keys: ["PROJ-5"] },
+        { title: "Unkeyed project goal", place: "front", state: "not known", keys: [] },
+      ],
+    },
+    work: {
+      ...WORK,
+      running: [piece("other-ver-row", { version: "v1.9.2", key: null })],
+      waiting: [], unstarted: [], dropped: [], faster: [],
+      audit: {
+        missing: 0,
+        pieces: [{ id: "a#here", audit: "a", key: "here", ticket: null, version: "v1.9.1", text: "Piece in v1.9.1", worth: 4, state: "nobody", who: "", waits: "", next: "", note: "", rowId: "other-ver-row" }],
+      },
+    },
+  };
+  const items = nowItems(base);
+  expect(items.find((x) => x.keys.includes("PROJ-3"))).toMatchObject({ bucket: "nobody", waits: "" });
+  expect(items.find((x) => x.keys.includes("PROJ-4"))).toMatchObject({ bucket: "waits", stateLabel: "waits for PROJ-3" });
+  expect(items.find((x) => x.keys.includes("PROJ-5"))).toMatchObject({ title: "Still open after slice merged" });
+  expect(items.some((x) => x.title === "Unkeyed project goal")).toBe(true);
+  expect(items.some((x) => x.title === "Piece in v1.9.1")).toBe(true);
+
+  const noVerItems = nowItems({ ...base, version: { name: "none", released: false }, tickets: [] });
+  expect(noVerItems.some((x) => x.title === "Unkeyed project goal")).toBe(false);
+
+  const unreadWithParked = {
+    ...withWork({ lists: { needs: ago(1) }, running: [], waiting: [], dropped: [], faster: [] }),
+    closed: closedDone,
+    counts: { ...model.counts, done: 1, open: 0, total: 1 },
+    top: { heading: "Goal", front: [], moved: [], parked: ["Parked only"], changed: null },
+  };
+  const vizText = (nowView(unreadWithParked, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
+  expect(vizText).toContain("Open work not read");
+  expect(vizText).not.toContain("100% done");
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {

@@ -606,8 +606,9 @@ test("held pull requests carry explicit hold details across running/failing/queu
     [13, { ci: "red" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
     [14, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
     [15, { ci: "green" as const, conflict: false, branch: "feat/proj-5", title: "feat: [PROJ-5] e", bot: false, draft: false, head: HEAD }],
+    [16, { ci: "green" as const, conflict: false, branch: "feat/proj-6", title: "feat: [PROJ-6] f", bot: false, draft: false, head: HEAD }],
   ]);
-  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }], {
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }, { k: 6 }], {
     github,
     plain: (s) => s.replace("/secret/path", "(file)"),
     db: db({
@@ -617,11 +618,14 @@ test("held pull requests carry explicit hold details across running/failing/queu
         dbPr(13, "PROJ-3", { head: HEAD }),
         dbPr(14, "PROJ-4", { head: HEAD }),
         dbPr(15, "PROJ-5", { head: HEAD }),
+        dbPr(16, "PROJ-6", { head: HEAD }),
       ],
       rows: [
         pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
         pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "Hold in /secret/path" }),
+        pullRow(13, HEAD, "On hold", { ticket: "PROJ-3", waits_for: "chief", hold_reason: "" }),
         pullRow(14, HEAD, "On hold", { ticket: "PROJ-4", waits_for: "chief", hold_reason: "", queued: "yes" }),
+        pullRow(16, HEAD, "On hold", { ticket: "PROJ-6", waits_for: "chief", hold_reason: "" }),
       ],
       holds: [
         { ticket: "PROJ-4", kind: "operator", reviewBy: null },
@@ -637,6 +641,7 @@ test("held pull requests carry explicit hold details across running/failing/queu
   expect(byNum.get(12)!.hold).toMatchObject({ reason: "Hold in (file)", who: "the chief" });
   expect(byNum.get(13)!.step).toBe("checks/failing");
   expect(byNum.get(13)!.hold).toMatchObject({ reason: "Held in the merge queue", who: "the chief" });
-  expect(byNum.get(14)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
+  expect(byNum.get(14)!.hold).toMatchObject({ reason: "Waiting for operator decision", who: "you" });
   expect(byNum.get(15)!.hold).toMatchObject({ reason: "Waiting on a file held by another change", who: "the chief" });
+  expect(byNum.get(16)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
 });

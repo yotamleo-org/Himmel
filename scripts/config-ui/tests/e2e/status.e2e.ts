@@ -741,7 +741,7 @@ test("a line with a typed wait reads as waiting in the work rows", async ({ page
   await view(page, "now");
   const row = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text });
   await expect(row("Print the report").locator(".w21-tag")).toContainText("waits for word from operator");
-  await expect(row("Read the report").locator(".w21-tag")).toHaveText("runs");
+  await expect(row("Read the report").locator(".w21-tag")).toHaveText("nobody has it");
   expect(problems).toEqual([]);
 });
 
@@ -1017,7 +1017,7 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
     json.order = { title: "The order of work", rows: [...frontLines, ...parkedLines.map((title) => ({ title, place: "parked", keys: [] }))] };
     if (json.work) {
       json.work.faster = frontLines.map((l, i) => ({
-        id: `ord-${i}`, text: l.title, state: "running", who: "seed", next: "", waits: "", wakes: "",
+        id: `ord-${i}`, text: l.title, state: "running", who: "chief-desk", next: "", waits: "", wakes: "",
         place: i + 1, rank: 0, busy: false, prs: [], ref: `ord-${i}`, named: [], after: [], tags: [], key: null, version: null, since: null,
       }));
     }

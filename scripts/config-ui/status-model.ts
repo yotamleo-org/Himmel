@@ -193,14 +193,20 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
     const prHold = (): PrHold | undefined => {
       if (derived && "merged" in derived) return undefined;
+      const tHold = ticketHoldKind.get(ticket ?? p.ticket ?? "");
       if (pRow && (pRow.step === "On hold" || pRow.step === "Waiting for you" || pRow.hold_reason)) {
-        const who = pRow.waits_for === "you" || pRow.step === "Waiting for you" ? "you" : "the chief";
-        const reason = pRow.hold_reason ? cleanText(pRow.hold_reason) : (who === "you" ? "Waiting for your approval" : "No hold reason recorded");
+        const who = pRow.waits_for === "you" || pRow.step === "Waiting for you" || tHold?.operator ? "you" : "the chief";
+        const reason = pRow.hold_reason
+          ? cleanText(pRow.hold_reason)
+          : held
+            ? "Held in the merge queue"
+            : tHold
+              ? (TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold")
+              : who === "you" ? "Waiting for your approval" : "No hold reason recorded";
         return { reason, who, ...(pRow.since ? { since: pRow.since } : {}) };
       }
       if (live?.awaitingApproval) return { reason: "Waiting for your approval", who: "you", ...(derived?.since ? { since: derived.since } : {}) };
       if (held) return { reason: "Held in the merge queue", who: "the chief", ...(hold.since ? { since: hold.since } : {}) };
-      const tHold = ticketHoldKind.get(ticket ?? p.ticket ?? "");
       if (tHold) return { reason: TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold", who: tHold.operator ? "you" : "the chief" };
       return undefined;
     };
