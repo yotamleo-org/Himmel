@@ -766,16 +766,16 @@
       "id": "l.prcheck",
       "lane": "leg",
       "phase": "review",
-      "label": "/pr-check round",
-      "summary": "The panel prints round N of 3. Adjudicate, write verdicts, ledger, threads gate, impacted suites.",
+      "label": "/pr-check",
+      "summary": "A reader reviews the diff. A judge checks the ticket and the proof. Both review the same commit.",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "3.0 critic panel first pass via"
+          "anchor": "Start one read-only reader from another model family"
         },
         {
-          "file": "scripts/cr/panel-first-pass.sh",
-          "anchor": "pr-check: round %s of 3 on %s"
+          "file": ".claude/commands/pr-check.md",
+          "anchor": "start one read-only judge from another model family"
         }
       ],
       "pos": {
@@ -788,21 +788,11 @@
         }
       },
       "step": {
-        "name": "Automated review round",
+        "name": "Reader and judge",
         "who": "worker",
         "place": "on the line",
-        "plain": "A second model reads the change. The worker answers each finding, fixes what it agrees with, and runs the affected tests. Three rounds at most.",
-        "detail": "A review round by a model from another family, before the PR opens.",
-        "changes": [
-          {
-            "text": "The critics may be given context beyond the diff, and must cite it.",
-            "state": "done"
-          },
-          {
-            "text": "Nothing hands them the callers of the changed code or the ticket's intent yet.",
-            "state": "not started"
-          }
-        ],
+        "plain": "The worker fixes findings and reruns the affected checks until the reader and judge both report no findings on the same commit.",
+        "detail": "Each reviewer comes from another model family when available. The worker reports when only one family is available.",
         "stage": "review"
       }
     },
@@ -1666,11 +1656,11 @@
       "from": "l.prcheck",
       "to": "l.pr",
       "kind": "decision",
-      "condition": "N == 0 blocking, threads_rc 0, impacted_rc 0; marker cleared via clear-review-marker.sh",
+      "condition": "Both reviewers report no findings on the same commit",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "5. **Clear.** Only if step 4.9 did not already clear the marker"
+          "anchor": "both answer `none` on the same HEAD"
         }
       ],
       "path": {
@@ -1678,7 +1668,7 @@
       },
       "move": {
         "lead": "when",
-        "say": "no blocking finding left: the pull request may open"
+        "say": "both reviews are clean on this commit"
       }
     },
     {
@@ -1686,11 +1676,11 @@
       "from": "l.prcheck",
       "to": "l.commit",
       "kind": "loop",
-      "condition": "an agreed Critical or Important finding; fix, push, new round",
+      "condition": "A reader or judge reports a finding",
       "sources": [
         {
           "file": ".claude/commands/pr-check.md",
-          "anchor": "4. **Cross-check.** Recompute the Critical/Important counts"
+          "anchor": "After any edit, commit and return to the reader"
         }
       ],
       "path": {
@@ -1698,7 +1688,7 @@
       },
       "move": {
         "lead": "goes back if",
-        "say": "a serious finding is agreed: fix, push, new round (phase 4, Build)"
+        "say": "either reviewer finds a problem. Fix it, rerun checks and start with the reader again"
       }
     },
     {
@@ -1707,7 +1697,7 @@
       "to": "g.cap",
       "kind": "refusal",
       "exit": 8,
-      "condition": "round 3 already used; a full round now exits 8",
+      "condition": "Legacy panel only. A fourth full round exits 8.",
       "sources": [
         {
           "file": "scripts/cr/panel-first-pass.sh",
@@ -1719,7 +1709,7 @@
       },
       "move": {
         "lead": "stops if",
-        "say": "three full rounds are used up: the limit applies"
+        "say": "the legacy panel has used its three full rounds"
       }
     },
     {

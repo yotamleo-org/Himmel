@@ -1,5 +1,5 @@
 ---
-description: Review a branch with one cross-family reader and one judge before opening or updating a PR.
+description: Local code review of a himmel branch (not CI). Use before opening or updating a PR.
 ---
 
 Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.

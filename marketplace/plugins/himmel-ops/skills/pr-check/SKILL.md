@@ -1,6 +1,6 @@
 ---
 name: pr-check
-description: Review a branch in a foreign repository with Himmel's reader and judge before opening a PR.
+description: Local code review of a non-himmel repo's branch through the himmel CR runbook. Use when an adopted repo needs /pr-check before its PR opens.
 ---
 
 Run `/pr-check` with no arguments from the foreign repository.
