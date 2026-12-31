@@ -36,5 +36,5 @@ _cra_route_chief() {
     # shellcheck source=scripts/lib/merge-block-alert.sh
     . "$_cra_dir/../lib/merge-block-alert.sh"
     if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${BRIDGE_ROOT:-}" ]; then return 0; fi
-    chief_alert_registered "[critic-alert] CRITIC-ALERT: $1"
+    chief_alert "[critic-alert] CRITIC-ALERT: $1"
 }

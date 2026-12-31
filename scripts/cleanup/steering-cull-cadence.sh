@@ -136,8 +136,8 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     } > "$doc" || return 2
 
     # shellcheck source=../lib/merge-block-alert.sh
-    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" && HIMMEL_CONSOLE_NAME="${chief:-${HIMMEL_CONSOLE_NAME:-}}" \
-        chief_alert_registered "[steering-cull] proposal $doc: $low low, $esc escalated" ); then
+    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" \
+        && chief_alert "[steering-cull] proposal $doc: $low low, $esc escalated" "$chief" ); then
         bash "$ALERT" clear steering-cull
         return 0
     fi

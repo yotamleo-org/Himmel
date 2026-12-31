@@ -202,6 +202,14 @@ chief_alert_t3() {
     case "$rc" in 0|3|77) return "$rc" ;; *) return 1 ;; esac
 }
 
+chief_alert() {
+    local rc=0
+    if [ -n "${2:-}" ]; then HIMMEL_CONSOLE_NAME="$2" chief_alert_registered "$1"; return; fi
+    chief_alert_t3 "$1" || rc=$?
+    [ "$rc" = 3 ] || return "$rc"
+    chief_alert_registered "$1"
+}
+
 _mba_t3_once() (
     local mark="$1"
     [ "${_mba_operator_only:-}" != 1 ] || return 3

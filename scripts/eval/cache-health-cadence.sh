@@ -27,8 +27,8 @@ cmd_notify() {
         *) echo "cache-health: Telegram send failed" >&2 ;;
     esac
     # shellcheck source=../lib/merge-block-alert.sh
-    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" && HIMMEL_CONSOLE_NAME="${CACHE_HEALTH_CHIEF:-${HIMMEL_CONSOLE_NAME:-}}" \
-        chief_alert_registered "[cache-health] $(printf '%s' "$msg" | tr '\n' ' ')" ); then
+    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" \
+        && chief_alert "[cache-health] $(printf '%s' "$msg" | tr '\n' ' ')" "${CACHE_HEALTH_CHIEF:-}" ); then
         ok=0
     else
         echo "cache-health: no chief thread reached" >&2
