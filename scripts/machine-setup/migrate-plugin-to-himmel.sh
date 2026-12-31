@@ -39,8 +39,9 @@ Exit codes:
      removals are logged and ignored, so apply can still exit 0 and print
      "migration applied")
   1  claude CLI missing, missing --target value, concurrent registry edit, or a
-     user-scope install/prune step failed
+     prune step failed
   2  usage error (missing/invalid spec, unknown flag) or prim.sh missing
+  other  a user-scope install failed: the claude CLI's own exit code
 EOF
 }
 

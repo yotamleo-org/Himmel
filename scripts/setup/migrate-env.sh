@@ -20,8 +20,8 @@ migrate-env.sh — move himmel .env items to ~/.himmel/himmel.conf (behaviour),
 `himmel-secrets import-env`). Values are never printed; only key names appear.
 
 WARNING: With -y, rewrites .env, writes ~/.himmel/himmel.conf and
-~/.himmel/config.json, stores secrets in the OS keyring, unsets moved secret
-names from `systemctl --user`, and scrubs matching single-line manifest secrets
+~/.himmel/config.json, stores secrets in the OS keyring, unsets secret names moved
+to the keyring from `systemctl --user`, and scrubs matching single-line manifest secrets
 from ~/.himmel/env-backups and config-audit backups. Delete any placeholder or
 NAME="" lines from .env before running with -y (they are stored and served
 like real values). Quote unquoted values containing " #" first (readers cut at
@@ -38,11 +38,11 @@ Options:
   --env <file>   the .env to migrate (default: the one load_dotenv reads)
   --dry-run      print the plan (`name  class  destination` per key, never
                  values) and modify no config/env (still makes a scratch dir;
-                 exits 1 if that or a read/scrub check fails)
+                 exits 1 if that or a scrub check fails)
   -y             operator confirmation; without -y (unless saved consent covers
                  the keys), prints the plan and refuses (exit 3). With no --env,
-                 acts only on this checkout's .env (refuses exit 3 inside
-                 another repository)
+                 the .env found must be that of this checkout, its primary
+                 checkout or the installer's copy (else exit 3)
   --keys A,B     also move these unowned names to the keyring (each must exist
                  in the file; -y alone never moves unowned names)
   --unowned      also move every unowned name the plan lists

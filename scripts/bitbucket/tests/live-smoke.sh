@@ -22,7 +22,7 @@ Environment:
                         BITBUCKET_EMAIL is empty; required).
 
 Behaviour:
-  Deletes any leftover <ws>/forge-smoke repo, creates a private throwaway repo,
+  Tries to delete a leftover <ws>/forge-smoke repo, creates a private throwaway repo,
   seeds main + feat/smoke commits, runs CLI `repo view`, `pr create`, `pr merge
   --squash --delete-branch`, and `pr list --state MERGED`, and attempts to
   delete the repo in an EXIT trap (delete errors are ignored, so the repo can
