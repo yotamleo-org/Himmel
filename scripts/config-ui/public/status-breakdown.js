@@ -27,6 +27,8 @@ function kept(t, ui) {
     && (!ui.label || t.labels.includes(ui.label)) && (!ui.area || areaOf(t) === ui.area) && (!ui.blocked || STOP.has(t.step)) && (!ui.owed || t.owed > 0) && (!ui.unfinished || unfinished(t)) && (!ui.dropped || !!t.dropped);
 }
 
+export const unfinishedCount = (tickets, ui) => tickets.filter((t) => match(t, { ...ui, unfinished: "1" })).length;
+
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
 export function match(ticket, ui) {
   const steps = list(ui.step);
@@ -174,7 +176,7 @@ export function filters(model, ui, go, work = null) {
     ...types.map((type) => chip(type, ui.type === type, { type: ui.type === type ? "" : type })),
     chip("Blocked", ui.blocked, { blocked: ui.blocked ? "" : "1" }, "Waiting on another ticket, or its checks fail."),
     chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step."),
-    chip(`Unfinished work · ${fmt(scope.filter(unfinished).length)}`, ui.unfinished, { unfinished: ui.unfinished ? "" : "1" }, "Open tickets that hold the rest of an earlier ask. Extras found in review are not counted.")));
+    chip(`Unfinished work · ${fmt(unfinishedCount(all, { ...ui, epics }))}`, ui.unfinished, { unfinished: ui.unfinished ? "" : "1" }, "Open tickets that hold the rest of an earlier ask. Extras found in review are not counted.")));
   const prios = [...new Set([...scope.map(prioOf), ...(ui.prio ? [ui.prio] : [])])].sort((a, b) => rank(a) - rank(b));
   const later = (label, any) => {
     const s = pick(label, [["", any]], "");

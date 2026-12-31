@@ -1,6 +1,6 @@
 // Promise: a number in Breakdown is the length of the list that opens behind it, whatever the filters say.
 import { test, expect } from "bun:test";
-import { match, rowsOf } from "../public/status-breakdown.js";
+import { match, rowsOf, unfinishedCount } from "../public/status-breakdown.js";
 import { indexOf } from "../public/status.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -26,8 +26,11 @@ test("eight filters combine", () => {
 });
 
 test("unfinished work is the open tickets labelled as the rest of an earlier ask", () => {
-  const marked = all.map((t) => (/-(2|4|13)$/.test(t.key) ? { ...t, labels: [...t.labels, "remainder"] } : t));
+  const label = (t) => (/-(2|4|13)$/.test(t.key) ? "remainder" : /-5$/.test(t.key) ? "residual" : "");
+  const marked = all.map((t) => ({ ...t, labels: [...t.labels, label(t)] }));
   expect(marked.filter((t) => match(t, { epics, unfinished: "1" })).map((t) => t.key)).toEqual(["PROJ-2", "PROJ-4"]);
+  expect(unfinishedCount(marked, { epics })).toBe(2);
+  expect(unfinishedCount(marked, { epics, type: "Bug" })).toBe(1);
 });
 
 test("search takes a name or a number, and combines with a step and a hidden column", () => {

@@ -6,7 +6,7 @@ import { ageWords, block, more, writtenLine } from "./status-now.js";
 const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being worked on", "being worked on"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
 const NOTED = { main: "On main with ", letgo: "Let go: " };
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
-const TICKET_ONLY = ["step", "promise", "group", "type", "prio", "jira", "label", "area", "blocked", "owed"];
+const TICKET_ONLY = ["step", "promise", "group", "type", "prio", "jira", "label", "area", "blocked", "owed", "unfinished"];
 
 function once(pieces) {
   const seen = new Set(), unit = (p) => (!p.ticket ? p.id : p.state === "letgo" ? `${p.ticket} ${p.note}` : p.ticket);
