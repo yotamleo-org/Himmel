@@ -105,9 +105,7 @@ function claudeEntry(command) {
   const translate = ws.findIndex((w) => w.endsWith('/translate-tool-call.sh'));
   if (translate >= 0) {
     const rest = ws.slice(translate + 1);
-    const g = { options: rest.filter((w) => w.startsWith('--')), members: rest.filter((w) => !w.startsWith('--')).map((w) => basename(w)) };
-    const dedupe = command.match(/^if grep -qs '([^']+)' "\$CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"; then exit 0; fi;/);
-    return dedupe ? { ...g, dedupeOn: dedupe[1] } : g;
+    return { options: rest.filter((w) => w.startsWith('--')), members: rest.filter((w) => !w.startsWith('--')).map((w) => basename(w)) };
   }
   for (const [re, name] of DIRECT) {
     const m = command.match(re);

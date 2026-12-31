@@ -231,7 +231,7 @@
     {"id": "himmel-ops:PostToolUse:1", "table": "himmel-ops", "harness": "claude", "event": "PostToolUse", "matcher": "Read|NotebookRead|Grep|Glob|Bash|Monitor", "timeoutS": 15, "options": []},
     {"id": "himmel-ops:PostToolUseFailure:0", "table": "himmel-ops", "harness": "claude", "event": "PostToolUseFailure", "matcher": "Read|NotebookRead|Grep|Glob|Bash|Monitor", "timeoutS": 15, "options": []},
     {"id": "himmel-ops:PostToolUseFailure:1", "table": "himmel-ops", "harness": "claude", "event": "PostToolUseFailure", "matcher": "Read|NotebookRead|Grep|Glob|Bash|Monitor", "timeoutS": 15, "options": []},
-    {"id": "himmel-guard:PreToolUse:0", "table": "himmel-guard", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 15, "options": [], "dedupeOn": "block-destructive-commands.sh"},
+    {"id": "himmel-guard:PreToolUse:0", "table": "himmel-guard", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 15, "options": ["--himmel-skip"]},
     {"id": "himmel-guard:PreToolUse:1", "table": "himmel-guard", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 15, "options": ["--himmel-skip"]},
     {"id": "himmel-guard:PreToolUse:2", "table": "himmel-guard", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 15, "options": ["--himmel-skip"]},
     {"id": "himmel-guard:PreToolUse:3", "table": "himmel-guard", "harness": "claude", "event": "PreToolUse", "matcher": "WebSearch|WebFetch", "timeoutS": 15, "options": ["--himmel-skip"]},

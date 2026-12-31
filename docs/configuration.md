@@ -60,7 +60,7 @@ after this one are the full map.
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid` | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
 | CodeRabbit App gates for this clone (default unset, gates off; states in [setup](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)) | clone · `git config --local himmel.coderabbit true` | next `scripts/check-ci.sh` | `bash -c '. scripts/lib/coderabbit-available.sh; cr_app_state'` prints `armed`, `not-configured`, `disabled` or `broken` | `git config --local himmel.coderabbit false` | `scripts/lib/coderabbit-available.sh` |
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next clear of the review-owed marker | a Claude-only review no longer clears the marker | remove the key | `scripts/cr/clear-review-marker.sh` |
-| Your own forks that a session may merge into with `gh pr merge`. The default is none: a merge into any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
+| Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
 | Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
@@ -120,7 +120,6 @@ These are read by a hook, so they must be set in the shell that **launches**
 |---|---|---|---|---|---|
 | A deliberate one-off edit on the default branch | session · `EDIT_ON_MAIN_OK=1 claude` | that session | an edit on `main` proceeds | quit and relaunch without it | `scripts/hooks/block-edit-on-main.sh` |
 | The update-available nudge and the Codex hook approval check at session start | session · `UPDATE_CHECK_DISABLE=1 claude` | that session | no update line and no Codex approval line at session start | launch without it | `scripts/hooks/check-update-available.sh` |
-| Skip writing the review-owed marker for one push | one push · `SKIP_CR=1 git push` (a git gate, so a per-command prefix works) | that push | no review-owed marker is written | push without it | `scripts/hooks/check-cr-before-push.sh` |
 
 Every off switch, by layer: [§5](#5-off-switches).
 
@@ -163,16 +162,15 @@ himmel runs Claude Code as a **managed, PR-gated agent**. Instead of trusting
 the model to remember rules, it enforces the workflow *structurally*, at three
 layers:
 
-- **git hooks** (`.pre-commit-config.yaml` — pre-commit, commit-msg, pre-push)
-  gate what can be committed and pushed: secrets scanning, conventional
-  commits, worktree isolation, attestation trailers (commit-message lines —
-  `Platforms tested:` / `Security reviewed:` — asserting you actually tested
-  and reviewed; [§3.1](#31-git-gates-pre-commit--commit-msg--pre-push)), and
-  a mandatory automated review before a PR.
-- **Claude Code hooks** (`.claude/settings.json` → `scripts/hooks/`) gate what
-  a live session can do at the tool-call layer: no edits on `main`, no secret
-  reads, no PR creation while a review is owed, no merging over unresolved
-  review threads.
+- **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
+  and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
+  run four checks locally on each commit (`gitleaks`, `shellcheck`,
+  `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
+  changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
+  and affected test suites on every pull request.
+- **Claude Code hooks** (`.claude/settings.json` and plugin hooks → `scripts/hooks/`) gate what
+  a live session can do at the tool-call layer: no secret reads, no destructive
+  commands, no token leaks or data egress, and bounded MCP calls.
 - **Sanctioned scripts** own the dangerous transitions: auto-merge
   (`scripts/handover/merge-on-green.sh`), human-authorized merge
   (`scripts/merge-public-on-green.sh` — human-authorized only, via Telegram).
@@ -197,12 +195,11 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>gate: commit-msg format"]
-    C --> P["git push<br/>gates: attestation trailers, npm audit,<br/>no-push-to-main — writes the CR marker"]
-    P --> R["/pr-check<br/>multi-agent review loop"]
+    B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
+    C --> V["proof + end-to-end check"]
+    V --> R["reader (other model family) + judge<br/>side by side, read-only"]
     R -->|findings| B
-    R -->|clean| CM["CR marker cleared"]
-    CM --> PR["gh pr create<br/>gate: blocked while marker exists"]
+    R -->|clean| PR["git push & gh pr create<br/>PR CI: scans, lint-changed, catalogs, tests"]
     PR --> M{"merge gate<br/>block-unresolved-cr-merge:<br/>CI green + threads resolved<br/>(session-level; branch protection also applies, see §3.3)"}
     M -->|"operator: gh pr merge"| MAIN["main<br/>(origin — the public repo)"]
     M -->|"operator: /mergepub pr sha12 via Telegram<br/>(never agent-run — merge-public-on-green.sh refuses inside a session)"| MAIN
@@ -215,10 +212,10 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh` — must be in a worktree, never `main` |
-| Commit | `git commit` | conventional-commit format (`scripts/hooks/check-commit-msg.sh`); pre-commit stage: gitleaks, shellcheck, lockfile/artifact checks (`.pre-commit-config.yaml`) |
-| Push | `git push` | pre-push stage: attestation trailers, npm audit, no-push-to-main, and `scripts/hooks/check-cr-before-push.sh` writes a **review-owed marker** recording that a review is owed |
-| Review | `/pr-check` | multi-agent panel (`.claude/commands/pr-check.md`); a clean result clears the marker |
-| Open PR | `gh pr create` | `scripts/hooks/check-cr-marker-on-pr-create.sh` blocks while the marker exists |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
+| Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
+| Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
+| Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
 | Merge | `gh pr merge`, or Telegram `/mergepub <pr> <sha12>` (`merge-public-on-green.sh`); armed auto-merge (`merge-on-green.sh`, `ARMAUTOMERGE=1`) admits a confirmed-private repo, or the ONE configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present | `scripts/hooks/block-unresolved-cr-merge.sh` — CI green + zero unresolved review threads. Branch protection is also active on `main` (required status checks, `enforce_admins`, and the `protect-main` ruleset: squash-only, review threads resolved, no force-push, no deletion; it requires no approving review, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check); this hook is one gate among several, not the whole gate |
 | Handover | `/handover` | state written to your handover store (`docs/internals/handover-system.md`) |
 
@@ -227,11 +224,9 @@ Step-by-step, with the enforcing file:
 Every tool call a session makes passes through the same decision funnel.
 Bypass env vars for these **Claude Code hooks** are session-level: set in the
 shell that *launches* `claude` (e.g. `EDIT_ON_MAIN_OK=1 claude`) — a per-call
-`VAR=1 cmd` prefix does not reach the hooks. (The **git-hook** bypasses in
-[§3.1](#31-git-gates-pre-commit--commit-msg--pre-push) are different: git
-hooks run in your own shell, so there a per-command prefix like
-`SKIP_CR=1 git push` works — and is preferable, since it scopes the bypass to
-one push instead of a whole session.)
+`VAR=1 cmd` prefix does not reach the hooks. (The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in
+your own shell, so `git commit --no-verify` skips them for a single commit;
+PR CI still runs its checks.)
 
 ```mermaid
 flowchart TD
@@ -362,49 +357,21 @@ not how docs describe it):
   operator action from an out-of-band channel.
 - **warn-only** — warns, nudges, or injects context; the action proceeds.
 
-### 3.1 git gates (pre-commit · commit-msg · pre-push)
+### 3.1 Git and pull-request gates
 
-Source of truth: `.pre-commit-config.yaml`. `git push --no-verify` skips the
-whole pre-push stage — that is deliberate and visible, not a loophole himmel
-tries to close.
+Source of truth: `.pre-commit-config.yaml` (local commit hooks) and
+`.github/workflows/pr.yml` (pull-request CI). `git commit --no-verify` skips
+the local hooks; CI still runs the pull-request checks.
 
 | Gate | Stage | Class | Satisfied / bypassed by |
 |---|---|---|---|
 | `gitleaks` secret scan | pre-commit | HARD | remove/rotate the secret; inline `gitleaks:allow` on the same line |
-| `leak-classes` gate (home-path, mac, private-lan-ip, hostname, telegram token — `scripts/guardrails/leak-classes.sh`) | pre-commit (also runs in CI) | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
-| `git-env-scrub` gate — trust-path (`scripts/handover`, `scripts/lanes`, `scripts/hooks`, `scripts/cr`, `scripts/lib/go-gate.sh`) git calls must scrub `GIT_DIR`/`GIT_WORK_TREE`/`GIT_COMMON_DIR`/`GIT_INDEX_FILE` (`scripts/guardrails/check-git-env-scrub.sh`; the helpers scrub git's full `git rev-parse --local-env-vars` list, and the full scan fails on a stale baseline entry) | pre-commit (also runs in CI) | HARD, ratcheted (`scripts/guardrails/git-env-baseline.txt` grandfathers pre-existing hits) | scrub via `scripts/lib/git-clean.sh` / `scripts/lanes/git-clean.mjs`; exempt with a standalone own-line `# git-env-ok: <reason>` comment (shell, file-level) or an inline `// git-env-ok: <reason>` (JS, per-call) |
 | `shellcheck` | pre-commit | HARD | fix the script |
-| `worktree-isolation`, `merged-branch-check`, `lockfile-integrity`, `artifact-leakage`, `uv-lock-integrity`, `pip-hashes`, `mcp-plugin-refs` | pre-commit | HARD | fix the finding (`--no-verify` only) |
-| `hookspath-misconfig` — a `core.hooksPath` that would silently skip the hooks | pre-commit | HARD | fix the setting; `HOOKSPATH_OK=1` (`scripts/hooks/check-hookspath.sh`) |
-| drift guards (`doc-guard`, `agents-md-fresh`, `lanes-inventory-guard`, `hud-drift`, `telegram-fork-drift`, `template-himmel-plugins`) | pre-commit (`doc-guard-push` runs `doc-guard` at pre-push) | HARD | fix the finding, or for that command `DOC_GUARD_OK=1` / `AGENTS_MD_OK=1` / `LANES_GUARD_OK=1` / `HUD_DRIFT_OK=1` |
-| `template-version` / `template-version-push` — a change to a template-owned file under `templates/luna-second-brain/` must bump the template's `metadata.version` | pre-commit / pre-push | HARD | bump the version; `TEMPLATE_VERSION_OK=1` |
-| `write-hold-commit` / `write-hold-push` — the single-writer barrier: a staged or branch-added file another live worker or open PR holds in the same working tree | pre-commit / pre-push | HARD | wait for the holder's release; `WRITE_HOLD_OK=1`, or the file `~/.himmel/state/holds/OFF` |
-| `no-new-hardcoded-env-values-staged` / `no-new-hardcoded-env-values` | pre-commit / pre-push | HARD | read the value from config (`scripts/lib/env-value.sh`); a same-line `env-literal-ok: <reason>` marker |
-| `graph-artifact-branch` — a staged change under `graphify-out/`, the build output of a program | pre-commit | HARD | unstage it; `GRAPH_COMMIT_OK=1` |
-| `doctor-check-ids` (a colliding `himmel-doctor` check id), `unchecked-mktemp` (an added `mktemp` capture with no guard) | pre-commit | HARD | fix the finding; `DOCTOR_CHECK_IDS_OK=1` / `UNCHECKED_MKTEMP_OK=1` (`unchecked-mktemp` also takes a `mktemp-unchecked-ok:` marker) |
-| `no-new-swallowed-errors`, `vacuous-path-assert`, `cr-best-effort` | pre-commit | HARD | fix the finding, or the same-line marker `# swallow-ok: <reason>` (or on the comment line above) / `# vacuous-path-ok: <reason>` / `cr-best-effort-ok: <why>` |
-| lint and drift checks with no bypass: the standard `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`, `check-json`, `check-shebang-scripts-are-executable`; `flag-registry-lint`, `bundle-registry-lint`, `marketplace-source-hermetic`, `plugin-manifest-version`, `plugin-version-bump-required`, `docs-decision-records`, `claude-md-budget`, `no-mcp-sdk-v1`, `agents-skills-fresh`, `skillspector-source`, `operator-voice`, `no-history-comments`, `no-new-ticket-ids`, `no-removal-ratchet-in-ci`, `guardrail-matrices`, `fail-open-lint`, `settings-portability`, `gh-json-fields`, `required-check-no-cancel`, `skill-description-cap`, `skill-lint`, `shell-lint`, `flag-parity`, `command-positional-args`, `oxlint-complexity-ratchet`, `oxlint-hardening-zero-violations`, `commands-catalog-drift`, `secrets-doc-drift`, `tooling-catalog-drift`, `no-new-comments`, `check-rule-tags` | pre-commit | HARD | fix the finding (`--no-verify` only); `no-history-comments` reads its allow rows from `scripts/lint/ticket-ref-allow.tsv`, `shell-lint` and `flag-parity` grandfather their baseline files |
-| `comment-gates-push` (new code comments, history comments, new ticket keys), `test-ratchet-push` (a new test file or more suite time with no stated reason), `no-tmp-literal`, `host-file-read-sinks-push` | pre-push | HARD | fix the finding; `host-file-read-sinks-push` also takes a `# read-sink-ok: <why>` marker |
-| `hook-lib-node-suites`, `profile-manifest-diff`, `trust-node-suites` | manual only (`pre-commit run <id> --hook-stage manual`) | HARD when run | fix the finding |
-| `budgets` — a commit that touches an over-budget row's files, loosens a row of `limits/soft.tsv` without a new reason, or deletes a row | pre-commit | HARD | raise the row's limit and write a new reason in the same commit; to drop a row, keep it and set its limit to `-` with a reason; `SKIP=budgets` or `--no-verify` skips it |
-| `test-honesty-ratchet` — a new fixed sleep, raised test timeout or unsignaled poll in a JS/TS test file (`scripts/lint/check-test-honesty.sh`) | pre-commit (also runs in CI) | HARD; passes without linting when `node` is missing, or `bun` is missing and an install is needed (CI sets `OXLINT_FAIL_CLOSED=1`, which makes both fail) | fix the finding (`--no-verify` only) |
-| `added-unwired-check` — a file the branch adds (hook, script, skill or suite) that nothing reaches | pre-push | HARD | wire it, or list a hook on `scripts/testing/unwired-hooks-allowlist.txt` |
-| `no-headless-gemini` (billing rule) | pre-commit | HARD | `# headless-gemini-ok: <reason>` marker on/above the line; docs paths exempt (`scripts/hooks/check-no-headless-gemini.sh`) |
-| `conventional-commit-msg` — conventional shape + ticket traceability (ON by default; pattern = `TICKET_ID_PATTERN`, else `JIRA_PROJECT_KEY-N`, else `#N`) | commit-msg | HARD | fix the message; `TICKET_ID_REQUIRED=0` opts out of the ticket half; merge/revert and `TICKET_ID_EXEMPT_AUTHORS` exempt (fixup/squash skip shape only) |
-| `no-push-to-main` | pre-push | HARD | none — work through a PR |
-| `npm-audit` / `npm-licenses` / `npm-audit-signatures` | pre-push | HARD | fix the dependency |
-| `no-force-push` | pre-push | HARD for `main`; warn-only elsewhere | `SKIP_FORCE_PUSH_GATE=1` silences the non-main warning only |
-| `code-review-before-push` — writes the review-owed marker | pre-push | auth-gated | run `/pr-check` to clean (clears it); `SKIP_CR=1 git push` (per-command) skips writing |
-| `platforms-tested` attestation (`Platforms tested: <os>` on shell/script diffs) | pre-push | auth-gated | the trailer in any non-merge commit of the branch (a PR-body line counts at no gate); `[skip platforms-check]` or `PLATFORMS_TESTED_OK=1` clear the push only (`scripts/hooks/check-platforms-tested.sh`) |
-| `security-reviewed` attestation (`Security reviewed: <token>` on non-docs diffs) | pre-push | auth-gated | same shapes: trailer / `[skip security-review]` / `SKIP_SECURITY_REVIEW=1`; docs-only diffs exempt |
-| `pr-mergeable-gate` | pre-push | HARD for a locally-proven merge conflict; warn-only otherwise | refuses only a locally-proven merge conflict; `SKIP_PR_MERGEABLE=1` |
-
-> Note on "best the first": CLAUDE.md puts attestation trailers in a commit of
-> the branch, best the first, after genuinely testing/reviewing. The gates
-> (`scripts/lib/attest-trailers.sh`) accept the trailer in **any non-merge
-> commit of the branch**; a merge-commit or PR-body trailer counts nowhere.
-> "Best the first" is discipline (attest when you actually did the work),
-> not positional enforcement.
+| `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
+| `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
+| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint-complexity`, `oxlint-hardening`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet` | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, and `shell-lint` read shrink-only baseline files under `scripts/lint/` |
+| Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
+| Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
 
 ### 3.2 Session gates (Claude Code hooks)
 
@@ -434,7 +401,6 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-memory-capture` | writes to the auto-memory store breaking its form rules | auth-gated | `MEMORY_CAPTURE_OK=1`; `MEMORY_TOPIC_MODE` (default `deny`) picks the topic-cap outcome, `warn` = an advisory instead of the deny |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-merged-pr-commit` *(plugin)* | `git commit` onto a branch whose PR already merged | auth-gated (hygiene) | `MERGED_PR_COMMIT_OK=1` |
-| `check-cr-marker-on-pr-create` | `gh pr create` while a review-owed marker exists | auth-gated | clean `/pr-check` (clears the marker) |
 | `guard-outside-issue-create` | an outside `gh issue create` or `gh api … /issues` POST with no fresh matching search | auth-gated | `OUTSIDE_ISSUE_SEARCH_OK=1` |
 | `block-unresolved-cr-merge` *(plugin)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `guard-implementor-dispatch` *(plugin)* | expensive implementor-shaped `Agent` dispatches while the Claude subscription usage budget is hot (lane-steering off by default via `.policy.workflowGuards.implementor_lane_steering`) | auth-gated cost guard (fail-open; quota cap always on at ≥80% of the 5-hour window or ≥85% of the weekly window, warns at ≥65% / ≥70%) | `IMPL_GUARD_DISABLE=1` / `IMPL_GUARD_OK=1`; `.policy.workflowGuards.implementor_lane_steering` |
@@ -700,7 +666,7 @@ groups describe **how each key reaches code**, which is the #1 trap:
 |---|---|---|
 | TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `BITBUCKET_*` |
 | PROCESS-ENV | scripts read the **live environment**; a value only in `.env` is invisible unless the key is one of the explicitly bridged exceptions listed in the file's header. The bridged behaviour keys (e.g. `HANDOVER_DIR`, `USER_SLUG`, `CR_PROFILE`, the `HIMMEL_INITIATIVE` family) now belong in `himmel.conf`, which the same loader reads before `.env` | `LUNA_VAULT_PATH`, `AFK_*` |
-| SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The **git-gate** skips listed in the same section (`SKIP_CR`, `PLATFORMS_TESTED_OK`, …) run in your own shell, so a per-command prefix (`SKIP_CR=1 git push`) works and is the preferred, one-push scope | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
+| SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in your own shell (`git commit --no-verify` skips them for one commit) | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
 | EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (hermes: `~/.hermes/.env`, or `$HERMES_HOME/.env`; Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy), hermes provider keys |
 
 The loader (`scripts/lib/load-dotenv.sh`) resolves the **primary checkout's**
@@ -1204,7 +1170,7 @@ subagents. External lanes appear only when configured — see the
 [lanes table in §4.1](#41-env--the-file-based-config) for the enabling keys,
 [hermes-runbook.md](hermes-runbook.md) for the hermes CR-critic and main tiers.
 The delegation *policy* (which tier gets what work) is prose in
-[CLAUDE.md](../CLAUDE.md); a pre-commit guard (`scripts/lanes/check.mjs`)
+[CLAUDE.md](../CLAUDE.md); a check (`scripts/lanes/check.mjs`)
 keeps the volatile lane inventory out of that file.
 
 ### 4.5 Telegram bridge
@@ -1267,7 +1233,7 @@ tables; this is the layer level.)
 | Layer | Off switch | Scope |
 |---|---|---|
 | Initiative mode | leave/unset `HIMMEL_INITIATIVE` (default OFF); per-repo override: `"env": { "HIMMEL_INITIATIVE": "0", "HIMMEL_INITIATIVE_AFK": "0" }` in that repo's `.claude/settings.json` | session start |
-| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF); unset the shell `ARMAUTOMERGE` to drop a one-run grant. A `headed-arm.sh` launch carries its own grant, which this does not remove | policy: every run; shell: that run |
+| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF); unset the shell `ARMAUTOMERGE` to drop a one-run grant | policy: every run; shell: that run |
 | Cap watchdogs (auto-arm) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) | launching shell |
 | A resume scheduled before this version | find the job with `atq` then `at -c <job-id>` (look for `HIMMEL-Resume-`), or `crontab -l`; remove that one job with `atrm <job-id>`, or delete that one line with `crontab -e` | OS scheduler |
 | Recurring vault cadence | `scripts/luna/pipeline-cadence.sh disarm` | OS scheduler |
@@ -1283,8 +1249,6 @@ tables; this is the layer level.)
 | All himmel hooks in a repo | remove the hook stanzas from `.claude/settings.json` / de-adopt with `node scripts/himmelctl/bin.js uninstall` | permanent |
 | Update-available nudge and Codex hook approval check | `UPDATE_CHECK_DISABLE=1` | launching shell |
 | Session vault capture | `CLAUDE_END_SESSION_WIKI=0` | `himmel.conf` / env |
-
-`headed-arm.sh` passes `ARMAUTOMERGE=1` on its own launch command line, so neither the policy entry nor the shell variable stops that grant.
 
 What is **not** switchable from inside a session, by design: the
 `leak-classes.sh` leak-class gate, the graphify egress hard-deny cells, and
