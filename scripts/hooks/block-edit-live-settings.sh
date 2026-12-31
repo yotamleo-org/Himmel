@@ -4033,6 +4033,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     hd_text=$(printf '%s' "$hd_pos" | jq --argjson quoted "$hd_quoted" -r '
                         def body_ok: .text != null and (.text | contains("\\") | not);
                         def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
+                        def written_out: .t == "lit" and (.g | not) and (.v | test("^/+(dev|proc)/") | not);
                         def gitsub:
                             if .prog == "git" and .argv[0].raw == "git" and all(.argv[]; .t == "lit" and (.g | not))
                             then .argv[1].raw else null end;
@@ -4064,10 +4065,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                 and all(.[]; any(.redirs[]?; .hdoc == true) or beside);
                         if length > 0
                             and ((all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
+                                    and (.prog == "cat" or all(.argv[]; written_out))
                                     and all(.redirs[]?;
                                         if .hdoc == true then body_ok
-                                        else (.op == ">" or .op == ">>") and .w.t == "lit"
-                                            and (.w.raw | test("^/(dev|proc)/") | not) end))
+                                        else (.op == ">" or .op == ">>") and (.w | written_out) end))
                                   and any(.[]; any(.redirs[]?; .hdoc == true)))
                                 or commit_message)
                         then [.[] | ([.argv[].raw]

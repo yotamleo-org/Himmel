@@ -28,7 +28,7 @@ func (g *guard) withoutBodies() {
 		return
 	}
 	var c catCommands
-	if !c.all(list) || !onlyCat(c.calls) && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+	if !c.all(list) || !g.onlyCat(c.calls) && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
 		return
 	}
 	if text := chomp(joinedCalls(c.calls)); text != "" {
@@ -126,10 +126,17 @@ func hasHeredoc(s *shell.Statement) bool {
 	return slices.ContainsFunc(s.Redirs, func(r shell.Redirect) bool { return r.Here != nil })
 }
 
+func (g *guard) writtenOut(w shell.Word) bool {
+	return w.Type == "lit" && !slices.ContainsFunc(w.Values, func(v shell.Value) bool { return v.Glob || g.match(devicePathRE, v.Text) })
+}
+
 /** onlyCat: every command is cat or tee, and one at least reads a heredoc. */
-func onlyCat(calls []*shell.Statement) bool {
+func (g *guard) onlyCat(calls []*shell.Statement) bool {
 	for _, s := range calls {
 		if !oneOf(s.Cmd.Argv[0].Raw, "cat", "tee") {
+			return false
+		}
+		if s.Cmd.Argv[0].Raw == "tee" && slices.ContainsFunc(s.Cmd.Argv, func(w shell.Word) bool { return !g.writtenOut(w) }) {
 			return false
 		}
 		for _, r := range s.Redirs {
@@ -139,8 +146,7 @@ func onlyCat(calls []*shell.Statement) bool {
 				}
 				continue
 			}
-			if r.Op != ">" && r.Op != ">>" || r.Word == nil || r.Word.Type != "lit" || len(r.Word.Values) != 1 ||
-				strings.HasPrefix(r.Word.Raw, "/dev/") || strings.HasPrefix(r.Word.Raw, "/proc/") {
+			if r.Op != ">" && r.Op != ">>" || r.Word == nil || len(r.Word.Values) != 1 || !g.writtenOut(*r.Word) {
 				return false
 			}
 		}

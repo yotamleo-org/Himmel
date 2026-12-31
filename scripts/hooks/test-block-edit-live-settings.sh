@@ -3055,6 +3055,34 @@ python3 -I -c "w=['@P@/.claude/settings.json'];open(w[0],'w').write('{}')"
 python3 -I -c "import sys;w='@P@/.claude/settings.json';sys.stdout.write('x');open(w,'w')"
 python3 -I -c "w=['@P@/.claude/settings.json'];exec('x')"
 ROWS
+rows_both 14307 "$HD_ALLOW" "a note saved with cat or tee whose targets are written out allows (denies without shfmt)" <<'ROWS'
+tee /scratch/a.md /scratch/b.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee -a -- "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee ~/note.md $HOME/other.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee '/scratch/$F' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat > "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat "$F" - > /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat <<'EOT' | tee /scratch/a.md\nsee @P@/.claude/settings.json\nEOT
+ROWS
+rows_both 14320 2 "any other command is judged as a whole and denies" <<'ROWS'
+tee "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee -a /scratch/a.md "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee ${F:-/scratch/a.md} <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee "$(cat /scratch/where)" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee /scratch/a* <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee /dev/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee /proc/self/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat <<'EOT' | tee "$F"\nsee @P@/.claude/settings.json\nEOT
+cat > "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat > /scratch/a* <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat > '/dev/fd/3' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+cat > //dev/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+sort -o /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee /scratch/a.md <<'EOT' && sh /scratch/a.md\nsee @P@/.claude/settings.json\nEOT
+ROWS
+rows_both 14340 0 "a note with a target from a variable that names no settings path allows" <<'ROWS'
+tee "$F" <<'EOT'\nplain words\nEOT
+ROWS
 SCRATCH=''
 for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     SCRATCH=$(mktemp -d /tmp/himmel-lsb.XXXXXX) || { echo "FATAL: no /tmp scratch dir" >&2; exit 1; }
