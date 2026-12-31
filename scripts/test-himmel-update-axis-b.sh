@@ -367,6 +367,7 @@ cat > "$PROJ15/.claude/settings.json" <<'JSON'
  {"matcher":"Grep","hooks":[{"type":"command","command":"graphify hook-guard search"}]}]}}
 JSON
 cp "$FH15/.claude.json" "$TMP/claude15.json.before"
+export UV_TOOL_BIN_DIR="$FH15/.local/bin"
 map_lines() { printf '%s\n' "$1" | grep -c 'Himmel no longer uses graphify' || true; }
 OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15" --check)"
 assert_eq "--check prints the line once" "1" "$(map_lines "$OUT")"

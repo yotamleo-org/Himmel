@@ -18,9 +18,8 @@ const HOOK_GROUP = {
   hooks: [{ type: 'command', command: 'command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0', timeout: 3 }],
 };
 const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME } = process.env;
-const binDirs = [UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME && join(XDG_DATA_HOME, '..', 'bin'), join(home, '.local', 'bin')];
-const serverPrograms = new Set(binDirs.filter(Boolean).map((dir) => resolve(dir, 'graphify-mcp')));
-const himmelServer = (s) => typeof s?.command === 'string' && serverPrograms.has(resolve(s.command))
+const uvBinDir = UV_TOOL_BIN_DIR || XDG_BIN_HOME || (XDG_DATA_HOME ? join(XDG_DATA_HOME, '..', 'bin') : join(home, '.local', 'bin'));
+const himmelServer = (s) => typeof s?.command === 'string' && resolve(s.command) === resolve(uvBinDir, 'graphify-mcp')
   && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
 const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
