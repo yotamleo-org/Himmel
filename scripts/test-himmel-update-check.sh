@@ -122,11 +122,19 @@ assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.s
 
 echo "Test 2: --check behind=0 → reports up to date"
 make_repo_behind 0
+mkdir -p "$CHECKOUT_DIR/scripts/cleanup"
+printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR/scripts/cleanup/retire-map-jobs.sh"
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
-assert_contains "off a terminal the first step prints one plain line" "\\[1/27\\] checkout (" "$out"
-assert_contains "the step total matches the steps run" "\\[27/27\\] cron runners (" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
+assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
+cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"
+out=$(bash "$CHECKOUT_DIR-wt/scripts/himmel-update.sh" --check -v 2>&1) || true
+assert_contains "a linked worktree leaves the code map's jobs alone and says why" "scheduled jobs of the code map: skipped (run from a linked worktree" "$out"
+assert_eq "a linked worktree does not start the clean-up" "0" "$(grep -c 'retire-map-jobs ran' <<< "$out")"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0
@@ -267,67 +275,6 @@ if cmp -s "$TMP/sl-old.once" "$TMP/sl-old.json"; then
     assert_pass "rewire idempotent second run: unchanged"
 else
     assert_fail "rewire idempotent second run: changed unexpectedly"
-fi
-
-echo "Test 5b: wire_self_heartbeat → wires the queue-lock heartbeat entry, idempotent, skips a checkout with no settings"
-HB_ROOT="$TMP/hb-root"
-mkdir -p "$HB_ROOT/.claude" "$HB_ROOT/empty"
-ln -s "$REAL_ROOT/scripts" "$HB_ROOT/scripts"
-printf '{\n  "hooks": {}\n}\n' > "$HB_ROOT/.claude/settings.json"
-
-run_wire_self_heartbeat() {
-    (
-        set -euo pipefail
-        # shellcheck disable=SC1090
-        HIMMEL_UPDATE_LIB=1 . "$SCRIPT"
-        # shellcheck disable=SC2034  # read by wire_self_heartbeat from the sourced script
-        ROOT="$1"
-        wire_self_heartbeat
-    )
-}
-
-hb_count() { jq '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | select((.command // "") | contains("queue-lock.sh") and contains("self-heartbeat"))] | length' "$1"; }
-
-assert_eq "wire_self_heartbeat: entry absent before the update step" "0" "$(hb_count "$HB_ROOT/.claude/settings.json")"
-if command -v node >/dev/null 2>&1; then
-    if run_wire_self_heartbeat "$HB_ROOT" >/dev/null 2>&1; then
-        assert_pass "wire_self_heartbeat unwired checkout: rc 0"
-    else
-        assert_fail "wire_self_heartbeat unwired checkout: rc non-zero"
-    fi
-    assert_eq "wire_self_heartbeat: entry wired for every tool after the update step" "1" "$(hb_count "$HB_ROOT/.claude/settings.json")"
-    cp "$HB_ROOT/.claude/settings.json" "$TMP/hb-settings.once"
-    if run_wire_self_heartbeat "$HB_ROOT" >/dev/null 2>&1; then
-        assert_pass "wire_self_heartbeat second run: rc 0"
-    else
-        assert_fail "wire_self_heartbeat second run: rc non-zero"
-    fi
-    if cmp -s "$TMP/hb-settings.once" "$HB_ROOT/.claude/settings.json"; then
-        assert_pass "wire_self_heartbeat second run: unchanged"
-    else
-        assert_fail "wire_self_heartbeat second run: changed unexpectedly"
-    fi
-else
-    assert_pass "wire_self_heartbeat wiring cases: skipped, node not on PATH (the step skips on such a host)"
-fi
-mkdir -p "$TMP/hb-bin"
-printf '#!/bin/sh\necho called > "%s/hb-node-called"\nexit 0\n' "$TMP" > "$TMP/hb-bin/node"
-chmod +x "$TMP/hb-bin/node"
-ln -s "$REAL_ROOT/scripts" "$HB_ROOT/empty/scripts"
-if PATH="$TMP/hb-bin:$PATH" run_wire_self_heartbeat "$HB_ROOT/empty" >/dev/null 2>&1; then
-    assert_pass "wire_self_heartbeat checkout without settings: rc 0"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: rc non-zero"
-fi
-if [ ! -e "$TMP/hb-node-called" ]; then
-    assert_pass "wire_self_heartbeat checkout without settings: node not invoked"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: node was invoked"
-fi
-if [ ! -e "$HB_ROOT/empty/.claude" ]; then
-    assert_pass "wire_self_heartbeat checkout without settings: nothing created"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: created a settings dir"
 fi
 
 echo "Test 6: update_codex → skips when codex absent/unprovisioned, re-syncs when provisioned"
@@ -971,6 +918,9 @@ run_cui() {
     ) 2>&1 || cui_rc=$?
     cui_log=$(cat "$CUI_LOG")
 }
+
+assert_contains "config_ui lock file: format 1, because Bun 1.3 refuses format 2 and the page is built with the Bun the user has" '"lockfileVersion": 1,' \
+    "$(cat "$(dirname "$SCRIPT")/config-ui/agui-web/bun.lock")"
 
 make_cui_repo scripts/config-ui/agui-web/index.html
 run_cui apply

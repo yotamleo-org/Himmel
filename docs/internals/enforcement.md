@@ -229,14 +229,17 @@ in a clean worktree returns rc=0 whether they checked anything or not.
 
 A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
-CI or inherently local.
+CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
+the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
+and the check before the upload both run it, so the two cannot hold different lists.
 
 | Gate | CI copy |
 |---|---|
-| `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
-| `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
-| `no-new-go-comments` | `lint` job, step "Go comment gate (PR range)": the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the range mode passes with a message; also run at pre-push by `go-comment-gate-push`; its suite is `scripts/lint/test-check-go-hygiene.sh` |
-| `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
+| `no-history-comments` | `scripts/ci/lint-changed.sh`, `history-comments`: base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
+| `no-new-ticket-ids` | `scripts/ci/lint-changed.sh`, `new-ticket-ids`: the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
+| `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
+| `pip-hashes` | `scripts/ci/lint-changed.sh`, `pip-hashes`: the base copy of `check-pip-hashes.sh` over the changed `requirements*.txt` files; a base without the gate is a red job |
+| `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree. The step "tree-only pre-commit gates (PR range)" in `ci.yml` is for pull requests only, and no pull request starts `ci.yml` any more. In that step each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
 | `merged-branch-check` | local by nature: it warns that the committer's local branch is already merged into `main` (stale-branch edits); CI checks out a detached merge ref with no local branch to be stale |
@@ -798,7 +801,8 @@ own hooks keep their entries.
   beside a key given twice, an `allow` with another event name, a byte order mark, a
   broken text or a field the plain form does not have), a failed
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
-  itself, and any end but a silent exit 0 of a guard that must run.
+  itself, and any end but a silent exit 0 of a guard that must run (the peer desk check may
+  also answer a plain `allow`).
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
@@ -861,7 +865,7 @@ shell is **dominated by Windows process-start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`, `guard-memory-capture.sh`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
-`inject-where-are-we.sh`, `graphify-freshness-advisory.sh`) measured 0.3–0.9 s
+`inject-where-are-we.sh`) measured 0.3–0.9 s
 p95 on an idle box, 1.1–1.7 s p95 with a critic panel running alongside, and up
 to 2.2 s p95 with several benchmark and panel processes competing at once. Which
 hook is slowest changes run to run; the ceiling does not. Under real concurrent
@@ -1052,9 +1056,9 @@ resolves under all three.)
 
 ### SessionStart chaining — `--chain --lifecycle`
 
-The dispatcher's SessionStart half. Block 1's four warn-only injectors
-(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`,
-`graphify-freshness-advisory`) each ran as its own node launch; `--lifecycle`
+The dispatcher's SessionStart half. Block 1's three warn-only injectors
+(`check-update-available`, `inject-initiative`, `qmd-staleness-notice`)
+each ran as its own node launch; `--lifecycle`
 (which **requires** `--chain`) collapses them to one entry, one launcher.
 SessionStart hooks are warn-only — Claude injects plain stdout as context and
 there is no permission gate — so the PreToolUse combining rules above are all
@@ -2959,9 +2963,7 @@ It is a security fence and fails CLOSED: no `jq` on `PATH` denies every Bash cal
 (empty, `[]`, a string, not JSON) is denied (`cannot parse the hook input`). It
 reads stdin once with the `read` builtin, so a closed fd 0 ends at once. It is in
 `MUST_RUN_CHAIN_MEMBERS` (`run-hook-with-bash.js` and its plugin copy), so a
-chain whose budget an earlier member spent still runs it in its own window. In
-`test-escape-class-corpus.sh` it runs in the `deny-subagent` mode against every
-corpus shape.
+chain whose budget an earlier member spent still runs it in its own window.
 
 What it cannot see is the fence residual, tracked as one follow-up ticket of the core-bypass spec work: text built at run time (a
 variable, an alias, a function, an expansion, an `eval`, a script written then
@@ -3196,17 +3198,21 @@ CONTENT that is itself a script writing the lift, a script FILE that writes
 it without being handed its path, variable indirection that never spells the
 name, a bind mount, and interpreter tricks that never spell it. Judge J1855b
 bounds them where the lift is READ: `usage-preflight.sh`
-honours a lift only when it is owner- and mode-checked, well-formed, and
-read against a usage cache stamped with the login's account and a future
-seven_day `resets_at`; anything else is no lift. A one-window lift is also
-bound to the account it was set on and capped by that `resets_at`, so a
-forged one buys at most the rest of the current 7-day window. A standing
-lift ignores its `until` and follows an account switch when its `set_by`
-equals the current user (`set_by` is provenance, not a bound: the same uid
-can write it). So a forged standing lift spends to
-100 % on every account the station logs into, not one. The ceiling still
-holds: five_hour binds under an explicit `CADENCE_USAGE_MAX_PCT`, and either
-window at 100 % refuses, so no lift spends extra_usage. Remaining hook gaps:
+honours a lift only when it is owner- and mode-checked and well-formed. A
+one-window lift also needs a usage cache stamped with the login's account and a
+future seven_day `resets_at`; it is bound to the account it was set on and
+capped by that `resets_at`, so a forged one buys at most the rest of the
+current 7-day window. A standing lift whose `set_by` equals the current user is
+the user's opt-out: it ignores its `until`, holds on every account and needs no
+usage reading (`set_by` is provenance, not a bound: the same uid can write it).
+While it holds, the pre-check, the router and the lane status let a launch go on
+without a usable reading; `HIMMEL_FLEET_CAP`, the Fable starts cap (`spare_cap_6h`)
+and a lower `LANE_FUNDED_MAX_PCT` do not refuse, and `fleet-manifest.sh` accepts a
+target above the cap. A cap of 0 and a fleet's own target still refuse. So a forged standing lift spends to 100 % on
+every account the station logs into, not one. An explicit
+`CADENCE_USAGE_MAX_PCT` does not refuse either, and one output line says so. The
+ceiling that still holds: a last reading of the current account at 100 % refuses
+until its reset has passed, however old it is, so no lift spends extra_usage. Remaining hook gaps:
 an edited or planted copy of `scripts/lib/usage-lift.sh` inside a
 worktree is trusted as the repo's script; and a pure-glob source under a
 computed destination (`cp --parents * "$d"`).
@@ -3826,7 +3832,8 @@ own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A 
 id inside another object, such as `delegatedFrom`, and a schedule are judged by this
 computer's own state.
 
-**Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
+**Chief control (Decisions 1340, 2005, 2006, 2293).** A chief can authorize one named
+worker to edit hooks for signed work. The rule for a direct launch is
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
 onto `claudeAgent_maintainer-hooks`, and `t3_thread_send` to a thread on it. A
 launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
@@ -3883,8 +3890,17 @@ it still denies under `bypass-instance`. For any other caller the instance is
 denied as before, flag or no flag.
 Still denied for the chief: `claudeAgent_maintainer-billed`, any `_relay` id,
 renamed maintainer-file and bypass-flag instances, `create_threads`,
-`t3_thread_configure`, every other write-shaped tool on a maintainer thread,
-`scripts/t3/t3-send.sh` and the `t3` CLI.
+`t3_thread_configure`, every other write-shaped tool on a maintainer thread
+and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the `t3`
+command line.
+
+**Starting and finishing a hook edit.** The operator can select the maintainer instance
+in the T3 window for one thread in a new worktree. When the chief cannot launch or
+send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
+The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
+(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+thread in its linked worktree. Other threads keep their usual checks. After the pull
+request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
 **Escalation flag.** `.t3.maintainer_hooks_require_telegram` in
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
@@ -3892,8 +3908,7 @@ guard cannot read as one JSON document with a boolean or absent flag (a symlinke
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
 the chief's launch and send, naming `kind=t3-maintainer-launch` and
 `kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's allow. Those bypass-daemon kinds ship in a later slice, so
-leave the flag unset until they merge; set it with `jq` and a tmp-and-`mv` from
+removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -4092,6 +4107,11 @@ container, `--volumes-from` re-mounts, env-substituted paths it cannot
 resolve, `/proc/self/root`/symlinks, rootless podman (treated the same), and
 a container COMMAND arg that literally equals a privesc flag (rare FP → use
 the bypass). Spec: `scripts/hooks/test-block-docker-privesc.sh`.
+
+When `jq` cannot run (status 124 or higher), a call that names docker or podman
+is refused with `jq` and its status in the message; any other call passes. When
+`cat`, `tr` or `sed` cannot run, the check does that step in bash and applies
+its normal rules.
 
 ### `block-merged-pr-commit.sh` — merged-PR branch commit guard
 
@@ -4671,30 +4691,21 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
-time and only the newest merge waits behind it; a running one is not cancelled.
-Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
-ubuntu-only fast tier, by the nightly cron `17 7 * * *`
-(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
-`github.event.schedule`, not `event_name`), and by
-`gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
+`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+time and only the newest waits behind it; a running one is not cancelled.
+`gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
+keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break surfaces within about two run lengths and can span several
-  merges.** The run's "Merge range since the previous main run" step summary
+- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green**; a merge
-  superseded while waiting has none. The red signal is the newest completed
-  push, cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
-  nightly — recognised by a non-skipped guard-corpus-full (the script also
-  still matches a `windows-latest` job, which no longer runs) —
-  is skipped entirely, because its tier=all `shell-unit` has the same job name as
-  the fast sweep's and an extended-only red would otherwise be closed by the next
-  fast sweep; extended reds go to `shell-extended-nightly-issue.sh`). The issue
+- **A merge with no run at its sha is unknown, neither red nor green**; most
+  merges have none. The red signal is the newest completed
+  run on main
+  (`main-sweep-red.yml`). The issue
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate
@@ -6075,7 +6086,7 @@ shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
-matches. An OAuth match ends early only where a complete token of one of these
+matches. An OAuth match ends early where a complete token of one of these
 four shapes starts inside it: an API key, a plain OAuth token, a service-account
 OAuth token (one character and a dot after the prefix), and a GitHub token that
 starts after the first 20 characters of the OAuth body.
@@ -6129,7 +6140,7 @@ plus ONE worker. Stdlib-only node; no new dependency runs on every session end.
 | `status` | report-only census: what is pending, and what the log recorded as run, deduped, expired or abandoned. Never mutates. |
 
 Layout, under `$HIMMEL_STOP_QUEUE_DIR` (default `~/.himmel/stop-queue`, the same
-convention as the ci-queue / flow-run ledgers — deliberately NOT in the repo, so
+convention as the flow-run ledgers — deliberately NOT in the repo, so
 the queue outlives a worktree pruned mid-drain):
 
 ```text
@@ -6476,8 +6487,8 @@ tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
 present or the list cannot be read, and nothing is added to sessions at start.
 So a session that calls Grep before its first successful Bash call is not
 warned in time, and the note does not return after a compaction.
-`scripts/ci/check-no-absent-search-tools.sh` fails if the wiring or the
-behaviour goes away.
+The project's settings do not start it.
+`scripts/ci/check-no-absent-search-tools.sh` fails if the behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 

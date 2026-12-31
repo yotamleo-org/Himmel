@@ -24,6 +24,7 @@ import { defaultRoot } from './mirror.js';
 import { sectorField, sectorOf } from './sector.js';
 import { fetchVersions, setFixVersion } from './versions.js';
 import { checkConsoleOverride } from './intake-gate.js';
+import { chiefCall, type ChiefCall } from '../release/chief-thread.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
@@ -39,6 +40,7 @@ import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/le
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from '../release/decision-drift.js';
+import { strandedBlockers } from '../release/stranded.js';
 import { applyDecision, type ApplyOptions } from '../release/decision-apply.js';
 import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
@@ -113,10 +115,10 @@ export function evidenceFence(evidence: Record<string, unknown>): string | undef
   return FENCED.find((k) => k in evidence && !(k === 'remainder' && evidence[k] === false));
 }
 
-function chiefReasonOf(ctx: Ctx, raw: string): string {
+function chiefReasonOf(ctx: Ctx, raw: string, call: ChiefCall): string {
   let reason: string;
   try {
-    reason = checkConsoleOverride(raw);
+    reason = checkConsoleOverride(raw, call);
     operatorFence(ctx);
   } catch (e) {
     throw new RequestRefused(`release request: --chief-reason refused: ${(e as Error).message.replace(/--chief-override/g, '--chief-reason')}`);
@@ -265,6 +267,11 @@ export function renderState(s: StateOut, budgets: Record<string, number> = {}): 
   out.push(`leaks: unauthorized ${s.leaks.unauthorized.join(', ') || 'none'}; ruled-in non-member ${s.leaks.ruled_in_non_member.join(', ') || 'none'}`);
   out.push(`requests: open ${s.requests.open.join(', ') || 'none'}; claimed ${s.requests.claimed.join(', ') || 'none'}`);
   for (const c of s.remainder_conflicts ?? []) out.push(`remainder: ${c.parent} cannot close without ${c.child} (${c.phase} ${c.req}); ${c.owner}: ${c.next}`);
+  if (s.stranded_blockers === null) out.push('stranded: not checked, the Jira mirror or the release ledger cannot be read');
+  for (const e of s.stranded_blockers ?? []) {
+    const other = e.blocker_at === null ? `out of ${e.blocked_at}` : `to ${e.blocker_at}`;
+    out.push(`stranded: ${e.blocked} (${e.blocked_at}) waits on ${e.blocker} (${e.blocker_at ?? 'no version'}); chunk ${e.chunk.join(', ')}; move ${e.blocker} to ${e.blocked_at} or ${e.blocked} ${other}, or end the dependency`);
+  }
   for (const u of s.unfinished_rulings ?? []) out.push(u.status === 'blocked'
     ? `unfinished: ${u.ruling} ${u.phase} ${u.key} ${u.op}; blocked: ${u.observed ?? 'membership unknown'}; ${u.owner}: ${u.next}`
     : `unfinished: ${u.ruling} ${u.phase} ${u.key} ${u.op}; ${u.owner} runs \`${u.next}\``);
@@ -507,6 +514,10 @@ async function driftOf(release: string, o: { version?: string; keys?: string; mi
     else if (r.terminal) console.log(`TERMINAL ${key}`);
     else if (r.landed === true) console.log(`OK ${r.o} ${key}`);
   }
+  for (const e of strandedBlockers(l, issues)) {
+    if (o.version && e.blocked_at !== o.version && e.blocker_at !== o.version) continue;
+    console.log(`STRANDED ${e.blocked} ${e.blocked_at} blocked-by ${e.blocker} ${e.blocker_at ?? 'none'} chunk ${e.chunk.join(',')}`);
+  }
   console.log(`DRIFT ${release}${o.version ? ` ${o.version}` : ''}: ${drift.length} rows`);
   if (drift.length) process.exitCode = 1;
 }
@@ -744,9 +755,11 @@ export function registerRelease(program: Command): void {
       }
       const ctx = ctxFor(release, o.mirrorRoot);
       if (o.chiefReason !== undefined) {
-        const reason = chiefReasonOf(ctx, o.chiefReason);
+        const call = chiefCall();
+        const reason = chiefReasonOf(ctx, o.chiefReason, call);
+        const { thread } = call;
         await neverOut(ctx, o.key, ver(o.to));
-        Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
+        Object.assign(evidence, { chief_placement: { reason, ...(thread && { thread }), ts: ctx.now().toISOString() } });
       }
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');

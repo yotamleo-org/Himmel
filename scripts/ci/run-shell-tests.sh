@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -302,6 +302,10 @@ _suite_timeout_for() {
     scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
+      printf '1200' ;;
+    scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
+      printf '1200' ;;
+    scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
       printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       printf '1800' ;;
@@ -3471,11 +3475,14 @@ _lane_free() {
   done
 }
 _lanes_drain() {
-  local _i
-  for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    while _lane_running "${lane_pid[_i]}"; do _lane_wait_any; done
-    _lane_reap "$_i"
+  local _i _open=1
+  while [ "$_open" -eq 1 ]; do
+    _open=0
+    for (( _i = 0; _i < suite_jobs; _i++ )); do
+      [ -n "${lane_pid[_i]:-}" ] || continue
+      if _lane_running "${lane_pid[_i]}"; then _open=1; else _lane_reap "$_i"; fi
+    done
+    [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
 _lanes_stop() {

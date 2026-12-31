@@ -281,9 +281,7 @@ expect "range without a base fails closed" 2 "usage"
 gate --staged extra
 expect "staged with an extra argument fails closed" 2 "usage"
 
-ci="$SELF_DIR/../../.github/workflows/ci.yml"
-awk '/^      - name: Go comment gate \(PR range\)$/ { s = 1; next } s && /^        run: \|$/ { r = 1; next } r && !/^          / { exit } r { print substr($0, 11) }' "$ci" > "$T/step.sh"
-ci_step() { OUT="$(cd "$R" && RUNNER_TEMP="$(tmpdir "$T/runner.XXXXXX")" bash -e "$T/step.sh" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
+ci_step() { OUT="$(cd "$R" && bash "$SELF_DIR/../ci/lint-changed.sh" "$(tmpdir "$T/runner.XXXXXX")" HEAD^1 HEAD^1 go-comments 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
 pr_commit() {
     g checkout -q -b pr || exit 1
     printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/new.go"
@@ -294,15 +292,7 @@ pr_commit() {
 mkrepo
 pr_commit
 ci_step
-expect "ci: a base without the gate passes with a message" 0 "the gate is absent"
-
-mkrepo
-mkdir -p "$R/scripts/lint"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$R/scripts/lint/check-go-hygiene.sh"
-commit path-only-gate
-pr_commit
-ci_step
-expect "ci: a base gate without the range mode passes with a message" 0 "no range mode"
+expect "ci: a base without the gate is red" 1 "check-go-hygiene.sh absent at base"
 
 mkrepo
 mkdir -p "$R/scripts/lint" "$R/scripts/lib"
@@ -318,12 +308,6 @@ commit weaken
 g checkout -q main && g merge -q --no-ff -m merge weaken || exit 1
 ci_step
 expect "ci: the base copy judges a change that weakens the gate" 1 "new.go:4: stray comment"
-
-pc="$SELF_DIR/../../.pre-commit-config.yaml"
-# shellcheck disable=SC2016
-for want in 'check-go-hygiene.sh --staged' 'check-go-hygiene.sh --range "$base" --tip "$tip"'; do
-    if grep -qF -- "$want" "$pc"; then pass "pre-commit runs $want"; else fail "pre-commit lacks $want"; fi
-done
 
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"

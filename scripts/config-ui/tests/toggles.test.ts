@@ -18,10 +18,10 @@ import { loadRegistries } from "../actions";
 const CHECKOUT = resolve(import.meta.dir, "../../..");
 const BIN = join(CHECKOUT, "scripts/himmelctl/bin.js");
 const TOKEN = "t".repeat(64);
-const LINUX_CADENCES = ["pipeline", "qmd", "graphmap", "doctor"];
+const LINUX_CADENCES = ["pipeline", "qmd", "doctor"];
 const CADENCE_SCRIPT: Record<string, string> = {
   pipeline: "scripts/luna/pipeline-cadence.sh", qmd: "scripts/luna/qmd-cadence.sh",
-  graphmap: "scripts/luna/graphmap-cadence.sh", doctor: "scripts/doctor-cadence.sh",
+  doctor: "scripts/doctor-cadence.sh",
 };
 const { plugins: PLUGINS, lanes: LANES } = loadRegistries(CHECKOUT);
 const ALL = process.env.CONFIG_UI_TOGGLES_ALL === "1";

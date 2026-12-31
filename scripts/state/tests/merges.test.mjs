@@ -253,3 +253,77 @@ test('feed ignores intent and cancellation, keeps repository identity and infers
   assert.equal(f.q("SELECT count(*) n FROM events WHERE kind='merge.recorded' AND json_extract(body,'$.repo_inferred')=1")[0].n, 1);
   f.replay();
 });
+
+function github(t) {
+  const f = fixture(t);
+  const dir = fs.mkdtempSync(path.join(base, 'state-merged.'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = path.join(dir, 'calls'), list = path.join(dir, 'list'), rc = path.join(dir, 'rc'), cursor = path.join(dir, 'cursor');
+  const gh = path.join(dir, 'gh');
+  fs.writeFileSync(gh, `#!/usr/bin/env bash\necho "$*" >>'${calls}'\ncat '${list}'\nexit "$(cat '${rc}')"\n`, { mode: 0o755 });
+  f.env.STATE_FEED_GH_READ = gh;
+  const answer = (prs, code = 0) => { fs.writeFileSync(list, JSON.stringify(prs)); fs.writeFileSync(rc, String(code)); };
+  const feed = () => f.cli('import', 'github-merges', dir, cursor);
+  const asked = () => fs.readFileSync(calls, 'utf8').trim().split('\n');
+  return { ...f, answer, feed, asked, cursor };
+}
+const pr = (number, title) => ({ number, title, mergeCommit: { oid: String(number % 10).repeat(40) }, mergedAt: '2026-12-30T22:00:00Z' });
+
+test('the feed backfills GitHub merges as unknown with one call, and a second run writes nothing', (t) => {
+  const f = github(t);
+  f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-1', pr: '1', result: 'noop', stage: undefined, contract: 'yes' });
+  f.ok('ingest', '--json');
+  f.answer([pr(1, 'fix: [ACME-1] older'), pr(2, 'fix(a): [acme-2] newer'), pr(3, 'chore: no ticket')]);
+  assert.equal(f.feed().status, 0);
+  assert.equal(f.asked().length, 1);
+  assert.match(f.asked()[0], /--state merged --search merged:>=2026-12-30T21:08:00Z/);
+  assert.deepEqual(f.q('SELECT repo, number, ticket, sha, contract FROM merges ORDER BY number'), [
+    { repo: 'acme/primary', number: 1, ticket: 'ACME-1', sha: 'a'.repeat(40), contract: 'yes' },
+    { repo: 'acme/primary', number: 2, ticket: 'ACME-2', sha: '2'.repeat(40), contract: 'no' },
+  ]);
+  assert.match(f.q('SELECT remaining FROM v_partial_merges')[0].remaining, /^unknown: /);
+  const events = f.q('SELECT count(*) n FROM events');
+  assert.equal(f.feed().status, 0);
+  assert.deepEqual(f.q('SELECT count(*) n FROM events'), events);
+  f.append({ ...row, repo: 'Acme/Primary', key: 'ACME-2', pr: '2', result: 'noop', stage: undefined, contract: 'yes' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT sha, contract, remaining FROM merges WHERE number=2'), [{ sha: '2'.repeat(40), contract: 'yes', remaining: null }]);
+  const own = { ...row, repo: 'Acme/Primary', key: 'ACME-4', pr: '4', result: 'noop', stage: undefined, remaining_text: 'unknown: the parser is left' };
+  f.append(own);
+  f.ok('ingest', '--json');
+  f.append({ ...own, contract: 'yes' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT remaining FROM merges WHERE number=4'), [{ remaining: own.remaining_text }]);
+  f.replay();
+});
+
+test('each repository keeps its own place', (t) => {
+  const f = github(t);
+  f.answer([]);
+  assert.equal(f.feed().status, 0);
+  f.env.GH_REPO = 'Acme/Second';
+  assert.equal(f.feed().status, 0);
+  assert.match(f.asked()[1], /--repo acme\/second .*merged:>=2026-12-30T21:08:00Z/);
+});
+
+test('a failed GitHub call writes nothing', (t) => {
+  const f = github(t);
+  f.answer([pr(2, 'fix: [ACME-2] newer')], 1);
+  const events = f.q('SELECT count(*) n FROM events');
+  const r = f.feed();
+  assert.match(r.stderr, /no list of merged pull requests/);
+  assert.deepEqual(f.q('SELECT count(*) n FROM events'), events);
+  assert.equal(fs.existsSync(f.cursor), false);
+});
+
+test('a full page halves the span and moves on only past a whole one', (t) => {
+  const f = github(t);
+  f.answer(Array.from({ length: 100 }, (_, i) => pr(i + 1, 'chore: no ticket')));
+  assert.equal(f.feed().status, 0);
+  const first = JSON.parse(fs.readFileSync(f.cursor, 'utf8'))['acme/primary'];
+  assert.equal(first.since, '2026-12-30T21:08:00Z');
+  f.answer([pr(2, 'fix: [ACME-2] newer')]);
+  assert.equal(f.feed().status, 0);
+  assert.ok(f.asked()[1].includes(`merged:${first.since}..${first.until}`));
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')), { 'acme/primary': { since: first.until } });
+});

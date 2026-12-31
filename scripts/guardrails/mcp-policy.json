@@ -120,6 +120,13 @@
       },
       "allow_destructive": []
     },
+    "claude_ai_Higgsfield": {
+      "verdict": "allow", "egress": "off-box", "provider": "higgsfield", "note": "claude.ai Higgsfield connector; only its delete tools have rows, the rest are unlisted and observed",
+      "tools": {
+        "delete_folder": "destructive", "delete_project": "destructive", "elements_delete": "destructive"
+      },
+      "allow_destructive": []
+    },
     "claude-in-chrome": {
       "verdict": "allow", "egress": "off-box", "provider": null, "note": "drives the operator's Chrome; pages it loads are off-box",
       "tools": {
@@ -221,7 +228,7 @@
         "unwatch_pull_request": "write", "link_pull_request": "write", "link_pull_requests": "write",
         "write_pull_request_guides": "write",
         "pull_request_merge": "destructive", "unlink_pull_request": "destructive", "unlink_pull_requests": "destructive",
-        "t3_mcp_server_update": "destructive"
+        "t3_mcp_server_update": "destructive", "t3_project_delete": "destructive"
       },
       "allow_destructive": ["pull_request_merge", "unlink_pull_request", "unlink_pull_requests"]
     },
@@ -235,7 +242,7 @@
         "unwatch_pull_request": "write", "link_pull_request": "write", "link_pull_requests": "write",
         "write_pull_request_guides": "write",
         "pull_request_merge": "destructive", "unlink_pull_request": "destructive", "unlink_pull_requests": "destructive",
-        "t3_mcp_server_update": "destructive"
+        "t3_mcp_server_update": "destructive", "t3_project_delete": "destructive"
       },
       "allow_destructive": ["pull_request_merge", "unlink_pull_request", "unlink_pull_requests"]
     },
@@ -249,7 +256,7 @@
         "unwatch_pull_request": "write", "link_pull_request": "write", "link_pull_requests": "write",
         "write_pull_request_guides": "write",
         "pull_request_merge": "destructive", "unlink_pull_request": "destructive", "unlink_pull_requests": "destructive",
-        "t3_mcp_server_update": "destructive"
+        "t3_mcp_server_update": "destructive", "t3_project_delete": "destructive"
       },
       "allow_destructive": ["pull_request_merge", "unlink_pull_request", "unlink_pull_requests"]
     }

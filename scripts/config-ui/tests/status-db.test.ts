@@ -72,6 +72,7 @@ test("a broken file after rollback hides only the order until the file is repair
   const text = readFileSync(file, "utf8");
   const before = readDbFacts(env);
   expect(before.rows.filter((r) => r.type === "line")).toHaveLength(2);
+  expect(before.orderLog).toBeNull();
   writeFileSync(file, text.replace("| 1 | Print", "| 0 | Print"));
   const broken = readDbFacts(env);
   expect(broken.rows).toEqual([]);
@@ -132,12 +133,20 @@ test("a go counts only while no step but a recording follows it on a head, a hel
     ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
   ]);
   const f = readDbFacts(s.env);
-  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done" }]]);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
 });
 
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
+});
+
+test("the goal, the lines and each write that moved one come from the same read", () => {
+  const f = readDbFacts(seed({ work: true, top: true }).env), last = f.orderLog.at(-1)!;
+  expect(f.rows.filter((r) => r.type === "heading").map((r) => r.body.text)).toEqual(["Get the calendar onto everybody's phone"]);
+  expect(f.rows.filter((r) => r.type === "line").map((r) => r.state).sort()).toEqual(["behind", "behind", "front", "front", "front", "front", "parked"]);
+  expect([last.why, last.changes.length, last.changes[0].after.rank]).toEqual(["phones first", 4, 1]);
+  expect(readDbFacts(seed({ work: true }).env).orderLog).toEqual([]);
 });
 
 test("a database path outside the scratch root is refused through env too", () => {

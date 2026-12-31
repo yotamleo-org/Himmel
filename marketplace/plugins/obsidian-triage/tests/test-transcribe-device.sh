@@ -27,26 +27,42 @@ py() {
 import transcribe
 $expr" "$stub" "$TOOLS_DIR" 2>&1
 }
-sel() { py "$1" 'print(*transcribe.select_runtime(None))' "${@:2}"; }
 
-echo "== no CUDA -> CPU int8, base"
-assert "no cuda picks cpu int8 base" "cpu int8 base" "$(sel "$tmp/nocuda")"
-assert "ctranslate2 import failure falls to cpu" "cpu int8 base" "$(sel "$tmp/broken")"
-
-echo "== CUDA present -> cuda float16, large-v3-turbo"
-assert "cuda picks float16 turbo" "cuda float16 large-v3-turbo" "$(sel "$tmp/cuda")"
-
-echo "== overrides win"
-assert "env device cpu beats cuda" "cpu int8 base" "$(sel "$tmp/cuda" HIMMEL_WHISPER_DEVICE=cpu)"
-assert "env model beats default" "cuda float16 small" "$(sel "$tmp/cuda" HIMMEL_WHISPER_MODEL=small)"
-assert "argv model beats env model" "cpu int8 tiny" "$(py "$tmp/nocuda" 'print(*transcribe.select_runtime("tiny"))' HIMMEL_WHISPER_MODEL=small)"
-assert "env device cuda forced" "cuda float16 large-v3-turbo" "$(sel "$tmp/nocuda" HIMMEL_WHISPER_DEVICE=cuda)"
-
-echo "== the CUDA lock is requested only when CUDA is usable and its libs are absent"
-assert "no cuda: cuda lock not requested" "False" "$(py "$tmp/nocuda" 'print(transcribe.needs_cuda_lock(transcribe.select_runtime(None)[0]))')"
-assert "cpu forced: cuda lock not requested" "False" "$(py "$tmp/cuda" 'print(transcribe.needs_cuda_lock(transcribe.select_runtime(None)[0]))' HIMMEL_WHISPER_DEVICE=cpu)"
-assert "cuda, libs absent: cuda lock requested" "True" "$(py "$tmp/cuda" 'print(transcribe.needs_cuda_lock(transcribe.select_runtime(None)[0]))')"
-assert "re-exec marker stops a second request" "False" "$(py "$tmp/cuda" 'print(transcribe.needs_cuda_lock("cuda"))' HIMMEL_WHISPER_CUDA_LOCK=1)"
+echo "== explicit settings win over the hardware, and only GPU work without its libraries asks for the lock, once"
+for d in cuda nocuda broken; do
+  cp -R "$tmp/$d" "$tmp/$d-libs"
+  for lib in cublas cudnn; do mkdir -p "$tmp/$d-libs/nvidia/$lib/lib"; : > "$tmp/$d-libs/nvidia/$lib/__init__.py"; : > "$tmp/$d-libs/nvidia/$lib/lib/__init__.py"; done
+done
+cat > "$tmp/law.py" <<'LAW'
+import itertools, os
+checked, broken = 0, []
+for device_env, model_env, model_arg, marker in itertools.product((None, "", "cpu", "CPU", "cuda", "tpu"), (None, "", "small"), (None, "tiny"), (None, "1")):
+    for name, value in (("HIMMEL_WHISPER_DEVICE", device_env), ("HIMMEL_WHISPER_MODEL", model_env), ("HIMMEL_WHISPER_CUDA_LOCK", marker)):
+        os.environ.pop(name, None)
+        if value is not None:
+            os.environ[name] = value
+    device = {"cpu": "cpu", "CPU": "cpu", "cuda": "cuda"}.get(device_env, "cuda" if gpu else "cpu")
+    compute, default = {"cuda": ("float16", "large-v3-turbo"), "cpu": ("int8", "base")}[device]
+    want = (device, compute, model_arg or model_env or default, device == "cuda" and not libs and not marker)
+    got = transcribe.select_runtime(model_arg)
+    got = (*got, bool(transcribe.needs_cuda_lock(got[0])))
+    checked += 1
+    if got != want:
+        broken.append(f"device={device_env} model={model_env} arg={model_arg} marker={marker}: wanted {want}, got {got}")
+print("\n".join(broken + [f"{checked} checked, {len(broken)} broken"]))
+LAW
+law() {
+  local stub="$1" gpu="$2" libs="$3" out
+  out="$(py "$tmp/$stub" "gpu, libs = $gpu, $libs; exec(open('$tmp/law.py').read())")"
+  [ "$out" = "72 checked, 0 broken" ] || printf '%s\n' "$out"
+  assert "$stub: device, precision, model and lock follow the law" "72 checked, 0 broken" "$(tail -n 1 <<<"$out")"
+}
+law cuda True False
+law cuda-libs True True
+law nocuda False False
+law nocuda-libs False True
+law broken False False
+law broken-libs False True
 
 echo "== Hebrew/English routing on the GPU path"
 route() { py "$tmp/cuda" "print(transcribe.route_model($1))" "${@:2}"; }

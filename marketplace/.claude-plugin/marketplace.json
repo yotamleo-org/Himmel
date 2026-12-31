@@ -129,7 +129,7 @@
     {
       "name": "pstack",
       "source": "./plugins/pstack",
-      "description": "[himmel vendor] Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
+      "description": "[himmel vendor] Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
       "author": {
         "name": "Lauren Tan (upstream) / yotamleo (vendor)"
       },
@@ -175,10 +175,10 @@
       "name": "plannotator-effective-html",
       "source": {
         "source": "url",
-        "url": "https://github.com/yotamleo-org/effective-html.git",
-        "sha": "7aa4900cb2ca4765e09a23b6438550f1101dcc9f"
+        "url": "https://github.com/plannotator/effective-html.git",
+        "sha": "f285e00857e393b07c3f7bdfddc811161c36d1ec"
       },
-      "description": "[plannotator, himmel fork yotamleo-org/effective-html pending upstream PR https://github.com/plannotator/effective-html/pull/31 (next 16.4.1 bump); no other carried delta] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to a fork commit SHA per himmel supply-chain policy; re-pin to upstream once #31 merges. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
+      "description": "[plannotator] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to an upstream commit SHA per himmel supply-chain policy. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
       "author": {
         "name": "plannotator",
         "url": "https://github.com/plannotator"
@@ -598,7 +598,7 @@
         "url": "https://github.com/higgsfield-ai/skills.git",
         "sha": "27000402070db19d958789d05b3b52b6f4718d7c"
       },
-      "description": "[higgsfield-ai/skills, MIT, vendor + attribution only, no carried delta] Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl | sh` CLI bootstrap is unpinned and must never be run, install only by npm. No MCP. Upstream ships nine skills at the pinned sha; eight are listed, and higgsfield-websites (public site deploy) is deliberately not listed. Every prompt and uploaded file goes to Higgsfield; block-agent-native-egress.sh denies a higgsfield Bash call for salus. strict:true with its eight skill dirs listed, exactly as upstream's own marketplace entry does: upstream keeps them at the repo root (no skills/ dir) and its plugin.json declares no components, so the list is the only thing that loads them. The install shape is unproven here until the operator station check. Explicit HTTPS git url, pinned to a full sha 27000402070d per himmel supply-chain policy. Design kit, design-imagegen add-on.",
+      "description": "[higgsfield-ai/skills, MIT, vendor + attribution only, no carried delta] Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl | sh` CLI bootstrap is unpinned and must never be run, install only by that script. No MCP. Upstream ships nine skills at the pinned sha; eight are listed, and higgsfield-websites (public site deploy) is deliberately not listed. Every prompt and uploaded file goes to Higgsfield; block-agent-native-egress.sh denies a higgsfield Bash call for salus. strict:true with its eight skill dirs listed, exactly as upstream's own marketplace entry does: upstream keeps them at the repo root (no skills/ dir) and its plugin.json declares no components, so the list is the only thing that loads them. The install shape is unproven here until the operator station check. Explicit HTTPS git url, pinned to a full sha 27000402070d per himmel supply-chain policy. Design kit, design-imagegen add-on.",
       "strict": true,
       "skills": [
         "./higgsfield-generate",

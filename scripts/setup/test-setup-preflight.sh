@@ -10,13 +10,16 @@ ensure="$here/ensure-tools.sh"
 setup_sh="$(cd "$here/.." && pwd)/setup.sh"
 fails=0
 check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-has(){ printf '%s' "$2" | grep -q "$1" && echo yes || echo no; }
+has(){ grep -q -F -- "$1" <<< "$2" && echo yes || echo no; }
 
 # shellcheck source=ensure-tools.sh
 # shellcheck disable=SC1091
 . "$ensure"
 
 td="$(mktemp -d)"
+
+out=$( bash "$here/../setup-hooks.sh" --guardrail-mode global 2>&1 ); rc=$?
+check "setup-hooks refuses the retired --guardrail-mode" "$rc $(has 'unknown arg: --guardrail-mode' "$out")" "2 yes"
 
 out=$( PATH="$td/empty-nonexistent" ensure_tools git 2>&1 )
 check "SC7 unknown-platform message" "$(has 'no supported package manager' "$out")" "yes"
@@ -93,6 +96,56 @@ if [ -n "$pf_line" ] && [ -n "$rr_line" ] && [ "$rr_line" -gt "$pf_line" ]; then
 else
   echo "FAIL - SC7 ordering: pf=$pf_line rr=$rr_line"; fails=$((fails+1))
 fi
+
+case "$(uname -s)" in
+  MINGW*|MSYS*) echo "skip - setup.sh tool check rows: symlinked tools do not start here" ;;
+  *)
+    mk_path() {
+      local dir="$1" os="$2" t left
+      shift 2; left=" $* "
+      mkdir -p "$dir/home"
+      for t in bash dirname basename mkdir; do ln -s "$(command -v "$t")" "$dir/$t"; done
+      for t in node npm bun python3 jq gh mktemp shfmt timeout gtimeout true; do
+        case "$left" in *" $t "*) continue ;; esac
+        printf '#!/bin/sh\nexit 0\n' > "$dir/$t"; chmod +x "$dir/$t"
+      done
+      printf '#!/bin/sh\nexit 1\n' > "$dir/git"
+      printf '#!/bin/sh\necho 1000\n' > "$dir/id"
+      printf '#!/bin/sh\necho %s\n' "$os" > "$dir/uname"
+      chmod +x "$dir/git" "$dir/id" "$dir/uname"
+    }
+    run_setup() { HOME="$1/home" PATH="$1" "$1/bash" "$setup_sh" </dev/null 2>&1; }
+
+    mk_path "$td/no-shfmt" Linux shfmt
+    out=$(run_setup "$td/no-shfmt"); rc=$?
+    check "setup without shfmt stops" "$rc" "1"
+    check "setup without shfmt names it" "$(has 'missing required tools: shfmt' "$out")" "yes"
+    check "setup without shfmt names the command" "$(has 'sudo apt-get install -y shfmt' "$out")" "yes"
+
+    mk_path "$td/no-timeout" Linux timeout gtimeout
+    out=$(run_setup "$td/no-timeout"); rc=$?
+    check "setup without either time limit stops" "$rc" "1"
+    check "setup without either names timeout" "$(has 'missing required tools: timeout' "$out")" "yes"
+    check "setup without either names the command" "$(has 'sudo apt-get install -y coreutils' "$out")" "yes"
+
+    mk_path "$td/gtimeout-only" Darwin timeout
+    out=$(run_setup "$td/gtimeout-only")
+    check "setup with only gtimeout passes the tool check" "$(has 'All foundational tools present' "$out")" "yes"
+
+    mk_path "$td/all" Linux
+    out=$(run_setup "$td/all")
+    check "setup with both passes the tool check" "$(has 'All foundational tools present' "$out")" "yes"
+    check "setup with both says nothing of shfmt" "$(has shfmt "$out")" "no"
+    check "setup with both says nothing of timeout" "$(has timeout "$out")" "no"
+    ;;
+esac
+
+big="HOME/.bun/bin"
+pad="0123456789abcdef"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do pad="$pad$pad"; done
+big="${big}"$'\n'"${pad}"
+check "has matches needle at start of >256KB input under pipefail" "$(has 'HOME/.bun/bin' "$big")" "yes"
+check "has returns no when needle is absent" "$(has 'definitely-absent-needle-7875' "$big")" "no"
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

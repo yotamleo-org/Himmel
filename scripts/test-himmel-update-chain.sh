@@ -78,6 +78,8 @@ make_mock_clone() {
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
+    mkdir -p "$clone/scripts/setup"
+    cp "$src_scripts/setup/ensure-tools.sh"    "$clone/scripts/setup/ensure-tools.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
     cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
@@ -85,6 +87,11 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
+    mkdir -p "$clone/scripts/cleanup"
+    # shellcheck disable=SC2016  # the stub's own variables
+    printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\nexit "${RETIRE_STUB_RC:-0}"\n' > "$clone/scripts/cleanup/retire-map-jobs.sh"
+    cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
+    cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
@@ -149,20 +156,35 @@ git -C "$CHECKOUT_DIR" checkout --quiet -- file.txt
 
 echo "Test 2: clean apply run -> six-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
-fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2"
+fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2/.claude"
+printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' > "$fake_home_2/.claude/settings.json"
+mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
+printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
+settings_2=$(cat "$fake_home_2/.claude/settings.json")
+assert_not_contains "clean run: the graphify switch himmel wrote is gone" "graphify@himmel" "$settings_2"
+assert_not_contains "clean run: it is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-assert_contains "clean run: the apply step total matches the steps run" "\\[29/29\\] harness profiles (" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[28/28\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
 assert_contains "clean run: pull is up-to-date (mock clone starts current)" "pull  *up-to-date" "$out"
 assert_contains "clean run: marketplace updated via stub" "marketplace  *updated" "$out"
 assert_contains "clean run: jira_cli skipped (no scripts/jira in mock clone)" "jira_cli  *skipped" "$out"
+assert_eq "clean run: the code map's jobs are cleaned up once" "1" "$(grep -c '^retire-map-jobs ran \[\]$' <<< "$out")"
+rc=0
+out_r=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" RETIRE_STUB_RC=1 \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
+assert_contains "and the steps after it still run" "\\[28/28\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
@@ -247,7 +269,7 @@ out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail"
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[29/29\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[28/28\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
@@ -258,7 +280,6 @@ assert_contains "abort: advisory step (update_codex) still ran after chain failu
 assert_contains "abort: advisory step (rewire_statusline) still ran after chain failure" "statusLine re-wire" "$out"
 assert_contains "abort: advisory step (report_plugin_gap) still ran after chain failure" "plugin install-state" "$out"
 assert_contains "abort: advisory step (reconcile_plugins) still ran after chain failure" "lean plugin-set reconcile" "$out"
-assert_contains "abort: advisory step (report_guardrail_block) still ran after chain failure" "guardrail-mode block" "$out"
 assert_contains "abort: advisory step (report_cadence_stale) still ran after chain failure" "pipeline-cadence runners are STALE" "$out"
 
 echo "Test 4: --check -> prints the status table, mutates nothing (repo or ~/.claude)"
@@ -299,10 +320,33 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
+
+assert_not_contains "check: no shfmt line with it on PATH" "WARNING: shfmt not on PATH" "$out"
+assert_not_contains "check: no timeout line with it on PATH" "WARNING: timeout not on PATH" "$out"
+
+echo "Test 4b: --check without shfmt, timeout or gtimeout -> one line each, with the command"
+farm="$TMP/no-required-tools"; mkdir -p "$farm"
+old_ifs=$IFS; IFS=:
+for d in $PATH; do ln -s "$d"/* "$farm/" 2>/dev/null || true; done
+IFS=$old_ifs
+rm -f "$farm/shfmt" "$farm/shfmt.exe" "$farm/timeout" "$farm/timeout.exe" "$farm/gtimeout"
+fake_home_4b="$TMP/fake-home-4b"; mkdir -p "$fake_home_4b"
+case "$(uname -s)" in
+    MINGW*|MSYS*) echo "  SKIP: symlinked tools do not start here" ;;
+    *)
+        out=$(USERPROFILE='' HOME="$fake_home_4b" HERMES_HOME="$TMP/no-hermes" PATH="$farm" \
+              HIMMEL_UPDATE_LOG_DIR="$TMP/check-4b-logs" \
+              HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
+              CLAUDE_USER_SETTINGS="$fake_home_4b/.claude/settings.json" \
+              bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
+        assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
+        assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
+        ;;
+esac
 
 echo "Test 5: hermes pull failure -> hermes failed, luna_template still runs, rc non-zero"
 make_mock_clone
@@ -412,6 +456,7 @@ assert_contains "restart warning: channel pull updated" "pull  *updated" "$out"
 assert_contains "restart warning: channel pull printed" "RESTART CLAUDE NOW" "$out"
 assert_contains "restart warning: names the changed pinned file" "(e.g. scripts/hooks/channel-guard.sh)" "$out"
 assert_eq "restart warning: is the closing line" "    (re-pin refused: not the anchor tip). Exit claude and start a new session." "$(printf '%s\n' "$out" | tail -n 1)"
+assert_not_contains "restart warning: no answer contradicts it" "changed no plugin check" "$out"
 
 push_change_7 marketplace/plugins/himmel-ops/hooks/plugin-guard.sh
 git -C "$pusher7" tag v9.10.0
@@ -622,6 +667,11 @@ push_change_11 marketplace/plugins/luna-mcp/tsconfig.json
 run_11 yes 0
 assert_contains "luna_mcp tsconfig change: builds" "luna-mcp|run build" "$calls_11"
 
+push_change_11 marketplace/plugins/luna-mcp/.claude-plugin/plugin.json
+run_11 yes 0
+assert_contains "luna_mcp manifest change alone: builds" "luna-mcp|run build" "$calls_11"
+assert_contains "luna_mcp manifest change alone: try-restarts" "try-restart luna-mcp.service" "$calls_11"
+
 push_change_11 marketplace/plugins/luna-mcp/README.md
 run_11 yes 0
 assert_eq "luna_mcp README-only change: runs neither build nor restart" "" "$calls_11"
@@ -715,6 +765,51 @@ assert_contains "statechart --only: the status row says updated" "statechart  *u
 run_12 --only statechart
 assert_contains "statechart --only on a matching install: current" "statechart  *current" "$out_12"
 assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
+
+echo "Test 12b: the end of a run says what an open session needs"
+make_mock_clone
+home_13="$TMP/fake-home-test13"; cfg_13="$home_13/.claude"; mp_13="$TMP/mp13"
+mkdir -p "$cfg_13/plugins" "$mp_13/.claude-plugin" "$mp_13/p/hooks"
+printf '{"plugins":[{"name":"p","source":"./p"}]}\n' > "$mp_13/.claude-plugin/marketplace.json"
+printf '{"local":{"source":{"source":"directory","path":"%s"},"installLocation":"%s"}}\n' "$mp_13" "$mp_13" > "$cfg_13/plugins/known_marketplaces.json"
+printf '{"version":2,"plugins":{"p@local":[{"scope":"user","installPath":"%s"}]}}\n' "$mp_13/p" > "$cfg_13/plugins/installed_plugins.json"
+table_13='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"one"}]}]}}'
+claude_13="$TMP/claude-test13"
+cat > "$claude_13" <<'EOF'
+#!/bin/sh
+here="$(dirname "$0")"
+[ "${1:-}" != --version ] || { cat "$here/version13"; exit 0; }
+[ ! -f "$here/during13" ] || sh "$here/during13"
+exit 0
+EOF
+chmod +x "$claude_13"
+run_13() {
+    printf '%s\n' "${version_13-2.1.357 (Claude Code)}" > "$TMP/version13"
+    printf '%s\n' "$table_13" > "$mp_13/p/hooks/hooks.json"
+    printf '{"version":2,"plugins":{"p@local":[{"scope":"user","installPath":"%s"}]}}\n' "$mp_13/p" > "$cfg_13/plugins/installed_plugins.json"
+    printf '%s\n' "$1" > "$TMP/during13"
+    rc_13=0
+    out=$(USERPROFILE='' HOME="$home_13" HIMMEL_UPDATE_CLAUDE_BIN="$claude_13" HERMES_HOME="$TMP/no-hermes" \
+          HIMMEL_UPDATE_VERBOSE=0 CLAUDE_USER_SETTINGS="$cfg_13/settings.json" CLAUDE_CONFIG_DIR="$cfg_13" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_13=$?
+}
+run_13 ':'
+assert_eq "the update of this test exits 0" "0" "$rc_13"
+assert_contains "nothing changed: the line says what was compared" "this update changed no plugin check and no Claude Code version" "$out"
+assert_contains "nothing changed: the line names what was not compared" "changed skills, commands and MCP servers need a reload or a new session" "$out"
+assert_not_contains "nothing changed: no plugin is named" "these need a reload" "$out"
+run_13 "printf '%s\n' '{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"one\"},{\"type\":\"command\",\"command\":\"two\"}]}]}}' > '$mp_13/p/hooks/hooks.json'"
+assert_contains "a new plugin entry: the plugin is named for a reload" "need a reload or a new session: reload: p@local" "$out"
+run_13 "printf '2.1.358 (Claude Code)\n' > '$TMP/version13'"
+assert_contains "a new Claude Code: both versions are named" "new session: Claude Code 2.1.357 -> 2.1.358" "$out"
+run_13 "printf '%s\n' '{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"one\\nzz-second-line\"}]}]}}' > '$mp_13/p/hooks/hooks.json'"
+assert_contains "a command with a line break: the plugin is named" "reload: p@local" "$out"
+assert_not_contains "a command with a line break: no part of it is printed" "zz-second-line" "$out"
+mkdir -p "$TMP/q13"
+run_13 "printf '{\"version\":2,\"plugins\":{\"p@local\":[{\"scope\":\"user\",\"installPath\":\"%s\"}],\"q@local\":[{\"scope\":\"user\",\"installPath\":\"%s\"}]}}\n' '$mp_13/p' '$TMP/q13' > '$cfg_13/plugins/installed_plugins.json'"
+assert_contains "a new plugin without hooks: it is named" "reload: q@local" "$out"
+version_13='' run_13 ':'
+assert_contains "no Claude Code version: it is said, not passed over" "Claude Code's version could not be read" "$out"
 
 if [ "$(uname -s)" = Linux ]; then
 echo "Test 13: cgroup_watch — a running watcher whose code changed after it started is restarted once, any other is left alone"

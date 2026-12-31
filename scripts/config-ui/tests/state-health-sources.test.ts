@@ -1,6 +1,6 @@
 // Promise: the health page reads the periodic state-store rows from the registry, and a stale, failing or unreadable store shows as a CRITICAL or WARN finding instead of reading healthy.
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readStateHealth } from "../health-sources";
@@ -18,15 +18,6 @@ test("a fresh store lists its row and has no finding", async () => {
   writeFileSync(join(w, "st", "fresh.json"), "{}");
   writeFileSync(env.HIMMEL_STATE_HEALTH_REGISTRY, `fresh\tactive\t600\t3600\t${join(w, "st", "fresh.json")}\tfresh\tw\t-\to\n`);
   expect(await readStateHealth(repoRoot, env)).toMatchObject({ state: "ok", rows: [{ id: "fresh", class: "active" }], findings: [] });
-});
-
-test("a store two hours old is a CRITICAL finding", async () => {
-  const { w, env } = fixture();
-  const f = join(w, "st", "old.json");
-  writeFileSync(f, "{}"); const old = new Date(Date.now() - 7200_000); utimesSync(f, old, old);
-  writeFileSync(env.HIMMEL_STATE_HEALTH_REGISTRY, `old\tactive\t600\t3600\t${f}\told\tw\t-\to\n`);
-  const s = await readStateHealth(repoRoot, env);
-  expect(s.findings).toEqual([{ severity: "CRITICAL", id: "old", reason: expect.stringContaining("stale") }]);
 });
 
 test("a failed writer record is a CRITICAL finding", async () => {

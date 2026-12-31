@@ -328,9 +328,6 @@ runner_for() {
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
             printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;
-        scripts/ci-orchestrator/*.test.ts)
-            rel="${path#scripts/ci-orchestrator/}"
-            printf 'cd scripts/ci-orchestrator && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/luna-vitals/*.test.mjs|scripts/luna-vitals/*.test.js|scripts/luna-vitals/*.test.ts)
             rel="${path#scripts/luna-vitals/}"
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
@@ -1255,8 +1252,6 @@ scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/antigravity/test-antigravity-hook-parity.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/hooks/test-antigravity-adapter-e2e.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/guard-t3-thread-tools.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/block-t3code-unwatch-open-pr.sh scripts/t3/test-t3-guard-conformance.sh
 .pre-commit-config.yaml scripts/testing/test-unwired-hooks.sh
 .pre-commit-hooks.yaml scripts/testing/test-unwired-hooks.sh
 docs/setup/settings-template.json scripts/testing/test-unwired-hooks.sh

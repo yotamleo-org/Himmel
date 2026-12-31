@@ -50,8 +50,8 @@ migrate commands for any gap) — a **lean plugin-set reconcile**
 (warn-only unless `HIMMEL_RECONCILE_PLUGINS=1`; apart from what
 `settings.local.json` lists, it switches only plugins the
 install record says himmel installed, and names each plugin it leaves alone
-whose state differs from the list), stale **cadence-runner** /
-**guardrail-mode block** drift checks, and a **dependency-readiness check**
+whose state differs from the list), stale **cadence-runner**
+drift checks, and a **dependency-readiness check**
 — surfaces an enabled skill missing its declared API key, or
 an enabled+keyed skill whose docs still mark its toolkit disabled
 (presence-only, no key values read), an
