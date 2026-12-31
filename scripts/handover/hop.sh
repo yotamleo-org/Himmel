@@ -451,7 +451,7 @@ _hop_resolve_model || _hop_model_rc=$?
 if [ "$_hop_model_rc" -eq 3 ]; then
     _hop_model_note=""
     [ -z "$hop_non_native_model" ] || _hop_model_note=" (model $hop_non_native_model)"
-    echo "ERR hop: session ran on non-native lane '$hop_non_native_lane'$_hop_model_note; plain 'claude --model' cannot resume it (pass --model <claude-model> to hop onto native Claude)" >&2
+    echo "ERR hop: session ran on non-native lane '$hop_non_native_lane'$_hop_model_note; a plain native Claude command cannot resume it (pass --model <claude-model> to hop onto native Claude)" >&2
     exit 2
 fi
 if [ -n "$hop_model" ]; then
