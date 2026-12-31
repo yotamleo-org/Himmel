@@ -1,4 +1,19 @@
-// readiness-tools.mjs -- the readiness role's host-side adapter
+// readiness-tools.mjs -- the readiness role's host-side adapter:
+//   * the host-private credential channel (a mode-0600 file in a mode-0700 attempt directory) and the minimal REAL
+//     Jira port (readIssue / addReadinessLabel / readback), through the ordinary primary Jira CLI as a fixed-argv child;
+//   * the attempt-ownership checks every act runs first (checkAdopted / guardedLabel / finishAttempt);
+//   * the thin C0 MCP STDIO envelope (`node readiness-tools.mjs --startup-config <startup.json>`): exactly two tools,
+//     inspect and act, over a finite host-admitted catalog and one copied issue. It is NOT the later readiness
+//     machinery: there are no collectors, requirement policy, ruling, route, follow-up or Jira writes here.
+// The model is never handed a port, a method, a URL, a header, an executable, a path or a credential.
+//
+// Boundary rules this file keeps:
+//   * The child runs `node <primary_cli> <fixed verb> <validated key> ...`: finite argv, no shell, no
+//     model-chosen method/URL/header/option. The primary CLI keeps its own ticket-standard and
+//     requestAt checks; there is no parallel HTTP stack here.
+//   * Every string that leaves a port method is redacted of the credential's raw, encoded and
+//     Authorization forms. A credential never appears in argv, an error, a result or enumerable state.
+//   * A refusal says WHICH rule failed, never what the file held.
 import {
   closeSync, constants as FS, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync, writeSync,
 } from 'node:fs';
