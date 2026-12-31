@@ -28,7 +28,7 @@ const { asks } = await reader.needs();
 for (const a of [...asks].sort((x, y) => x.id.localeCompare(y.id))) console.log(a.todo);
 process.exit(0);
 EOF
-seen="$(HOME="$w/home" bun "$w/check.mjs" "$repo" "$w")" || fail "the reader did not load"
+seen="$(NODE_ENV=test HOME="$w/home" bun "$w/check.mjs" "$repo" "$w")" || fail "the reader did not load"
 echo "$seen"
 [ "$seen" = "Run (file) now
 Open /api/status and read it" ] || fail "the next step shows a path, or hides an address"

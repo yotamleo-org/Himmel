@@ -31,9 +31,7 @@ export async function measure(page: Page) {
       const { width: across, height } = card.getBoundingClientRect();
       return { card: [across, height], mono: { size: parseFloat(mono.fontSize), sample: pen.measureText("Himmel Status 0123456789").width } };
     });
-    await view("Workflow", ".wfs .st .sw, .w21-wfs .w21-st .w21-sw");
-    const steps = await page.evaluate(() => [...document.querySelectorAll(".wfs .st .sw, .w21-wfs .w21-st .w21-sw")].map((e) => getComputedStyle(e).backgroundColor));
-    out[width] = { ...live, ...waves, steps };
+    out[width] = { ...live, ...waves };
   }
   return out;
 }

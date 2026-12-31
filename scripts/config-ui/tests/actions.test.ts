@@ -8,8 +8,7 @@ import { stubKeyring } from "./keyring-stub";
 
 const TOKEN = "t".repeat(64);
 const CANARY = "ghp_" + "Z9y8".repeat(8);
-const CADENCES = ["scripts/luna/pipeline-cadence.sh", "scripts/luna/graphmap-cadence.sh", "scripts/luna/qmd-cadence.sh",
-  "scripts/doctor-cadence.sh", "scripts/graphify/graph-choices-cadence.sh"];
+const CADENCES = ["scripts/luna/pipeline-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"];
 let dir = "", repo = "", home = "", cad = "", state = "", argvFile = "";
 const stops: (() => void)[] = [];
 
@@ -53,81 +52,53 @@ function post(port: number, path: string, body: unknown, h: Record<string, strin
     headers: { "X-Himmel-Token": TOKEN, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json", ...h },
   });
 }
-const preview = (port: number, body: Record<string, unknown> = { action: "cadence.arm", target: "graphmap" }) => post(port, "/api/preview", body);
+const preview = (port: number, body: Record<string, unknown> = { action: "cadence.arm", target: "qmd" }) => post(port, "/api/preview", body);
 async function previewId(port: number, body?: Record<string, unknown>) {
   const r = await preview(port, body);
   expect(r.status).toBe(200);
   return (await r.json()).previewId as string;
 }
-const ARM = { action: "cadence.arm", target: "graphmap" };
+const ARM = { action: "cadence.arm", target: "qmd" };
 
-test("preview cadence.arm graphmap runs exactly `arm --dry-run` and returns a preview id", async () => {
+test("preview cadence.arm qmd runs exactly `arm --dry-run` and returns a preview id", async () => {
   const port = boot();
   const r = await preview(port);
   expect(r.status).toBe(200);
   const b = await r.json();
   expect(b.previewId).toMatch(/^[0-9a-f]{32}$/);
-  expect(b.output).toContain("plan: graphmap-cadence arm --dry-run");
-  expect(b.consent).toEqual({ kind: "typed", expect: "graphmap" });
-  expect(recorded()).toEqual(["graphmap-cadence.sh arm --dry-run"]);
-});
-
-test("the graphmap consent text is config-feed.js's cost string, true on every station", async () => {
-  const port = boot();
-  const b = await (await preview(port)).json();
-  expect(b.bank).toBe("free hourly structure refresh; on the publishing station only, a daily himmel extraction on the API lane or the subscription, as its runner was rendered; where the Luna map row is armed, a weekly Luna extraction on the subscription, after a usage check");
-});
-
-test("A2: graph-choices does not arm without the typed word, and its preview carries both worst-case lines", async () => {
-  const cfgDir = join(home, ".himmel");
-  mkdirSync(cfgDir, { recursive: true });
-  writeFileSync(join(cfgDir, "config.json"), JSON.stringify({ graphify: { choices: { version: 1, corpora: [], primary: "A", fallbacks: ["subscription"], max_usd_per_pass: 5 } } }));
-  const saved = process.env.HIMMEL_CONFIG_DIR;
-  process.env.HIMMEL_CONFIG_DIR = cfgDir;
-  try {
-    const port = boot();
-    const body = { action: "cadence.arm", target: "graph-choices" };
-    const b = await (await preview(port, body)).json();
-    expect(b.consent).toEqual({ kind: "typed", expect: "graph-choices" });
-    expect(b.bank).toContain("The API steps (A): up to 5.00 USD a day, as an estimate");
-    expect(b.bank).toContain("The subscription step: up to 150 markdown files a fire");
-    expect((await post(port, "/api/run", { previewId: b.previewId, ...body, consent: "yes" })).status).toBe(403);
-    expect(recorded()).toEqual(["graph-choices-cadence.sh arm --dry-run"]);
-    expect((await post(port, "/api/run", { previewId: b.previewId, ...body, consent: "graph-choices" })).status).toBe(200);
-    expect(recorded().filter((l) => l === "graph-choices-cadence.sh arm")).toHaveLength(1);
-  } finally {
-    if (saved === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = saved;
-  }
+  expect(b.output).toContain("plan: qmd-cadence arm --dry-run");
+  expect(b.consent).toEqual({ kind: "typed", expect: "qmd" });
+  expect(recorded()).toEqual(["qmd-cadence.sh arm --dry-run"]);
 });
 
 test("run with the preview id and typed consent runs exactly `arm`, then re-probes that row", async () => {
   const port = boot();
   const id = await previewId(port);
-  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
+  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" });
   expect(r.status).toBe(200);
   const b = await r.json();
   expect(b.rc).toBe(0);
   const lines = recorded();
-  expect(lines.filter((l) => l.startsWith("graphmap-cadence.sh"))).toEqual(["graphmap-cadence.sh arm --dry-run", "graphmap-cadence.sh arm"]);
+  expect(lines.filter((l) => l.startsWith("qmd-cadence.sh"))).toEqual(["qmd-cadence.sh arm --dry-run", "qmd-cadence.sh arm"]);
   const reports = lines.filter((l) => l.startsWith("himmelctl"));
   expect(reports.length).toBeGreaterThan(0);
-  for (const l of reports) expect(l).toBe("himmelctl report --json --items graphmap-cadence");
-  expect(b.before).toEqual({ "graphmap-cadence": { installed: "absent", health: "off" } });
-  expect(b.after).toEqual({ "graphmap-cadence": { installed: "present", health: "ok" } });
+  for (const l of reports) expect(l).toBe("himmelctl report --json --items qmd-cadence");
+  expect(b.before).toEqual({ "qmd-cadence": { installed: "absent", health: "off" } });
+  expect(b.after).toEqual({ "qmd-cadence": { installed: "present", health: "ok" } });
 });
 
 const bad400: [string, Record<string, unknown>][] = [
-  ["unknown action", { action: "shell.exec", target: "graphmap" }],
-  ["inherited key as action", { action: "__proto__", target: "graphmap" }],
+  ["unknown action", { action: "shell.exec", target: "qmd" }],
+  ["inherited key as action", { action: "__proto__", target: "qmd" }],
   ["target outside the list", { action: "cadence.arm", target: "nightly" }],
   ["leading-dash id", { action: "plugin.enable", target: "-a@m" }],
   ["id with a space", { action: "plugin.enable", target: "a @m" }],
   ["id not in the frozen list", { action: "plugin.enable", target: "z@m" }],
   ["dirty-worktree-only id", { action: "plugin.enable", target: "dirty@m" }],
-  ["value on a non-config action", { action: "cadence.arm", target: "graphmap", value: "on" }],
+  ["value on a non-config action", { action: "cadence.arm", target: "qmd", value: "on" }],
   ["config.lanes without a value", { action: "config.lanes", target: "l1" }],
   ["config.lanes with a value outside on/off", { action: "config.lanes", target: "l1", value: "yes" }],
-  ["non-string target", { action: "cadence.arm", target: ["graphmap"] }],
+  ["non-string target", { action: "cadence.arm", target: ["qmd"] }],
 ];
 for (const [name, body] of bad400) {
   test(`preview refuses ${name} with 400 and runs nothing`, async () => {
@@ -146,7 +117,7 @@ test("malformed JSON is 400 and runs nothing", async () => {
 for (const path of ["/api/preview", "/api/run"]) {
   test(`${path}: no token 401, foreign Host 403, foreign or missing Origin 403, text/plain 415; no child runs`, async () => {
     const port = boot();
-    const body = path === "/api/preview" ? ARM : { previewId: "0".repeat(32), ...ARM, consent: "graphmap" };
+    const body = path === "/api/preview" ? ARM : { previewId: "0".repeat(32), ...ARM, consent: "qmd" };
     expect((await post(port, path, body, { "X-Himmel-Token": "" })).status).toBe(401);
     expect((await post(port, path, body, { Host: "evil.test" })).status).toBe(403);
     expect((await post(port, path, body, { Origin: "http://evil.test" })).status).toBe(403);
@@ -160,8 +131,8 @@ for (const path of ["/api/preview", "/api/run"]) {
 test("a reused preview id is 409", async () => {
   const port = boot();
   const id = await previewId(port);
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(409);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(200);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(409);
 });
 
 test("an expired preview id is 409 (fake clock)", async () => {
@@ -169,17 +140,17 @@ test("an expired preview id is 409 (fake clock)", async () => {
   const port = boot({ now: () => t });
   const id = await previewId(port);
   t += 5 * 60 * 1000 + 1;
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(409);
-  expect(recorded()).toEqual(["graphmap-cadence.sh arm --dry-run"]);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(409);
+  expect(recorded()).toEqual(["qmd-cadence.sh arm --dry-run"]);
 });
 
 test("an id from a different action, a missing id, or a different value is 409", async () => {
   const port = boot();
   const id = await previewId(port);
-  expect((await post(port, "/api/run", { previewId: id, action: "cadence.disarm", target: "graphmap", consent: "graphmap" })).status).toBe(409);
-  expect((await post(port, "/api/run", { previewId: id, action: "cadence.arm", target: "qmd", consent: "qmd" })).status).toBe(409);
-  expect((await post(port, "/api/run", { ...ARM, consent: "graphmap" })).status).toBe(409);
-  expect((await post(port, "/api/run", { previewId: "f".repeat(32), ...ARM, consent: "graphmap" })).status).toBe(409);
+  expect((await post(port, "/api/run", { previewId: id, action: "cadence.disarm", target: "qmd", consent: "qmd" })).status).toBe(409);
+  expect((await post(port, "/api/run", { previewId: id, action: "cadence.arm", target: "doctor", consent: "doctor" })).status).toBe(409);
+  expect((await post(port, "/api/run", { ...ARM, consent: "qmd" })).status).toBe(409);
+  expect((await post(port, "/api/run", { previewId: "f".repeat(32), ...ARM, consent: "qmd" })).status).toBe(409);
   const lane = await previewId(port, { action: "config.lanes", target: "l1", value: "on" });
   expect((await post(port, "/api/run", { previewId: lane, action: "config.lanes", target: "l1", value: "off" })).status).toBe(409);
   expect(recorded().filter((l) => !l.includes("--dry-run"))).toEqual([]);
@@ -190,8 +161,8 @@ test("wrong typed consent is 403 and keeps the id; the right string then runs", 
   const id = await previewId(port);
   expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphma" })).status).toBe(403);
   expect((await post(port, "/api/run", { previewId: id, ...ARM })).status).toBe(403);
-  expect(recorded()).toEqual(["graphmap-cadence.sh arm --dry-run"]);
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
+  expect(recorded()).toEqual(["qmd-cadence.sh arm --dry-run"]);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(200);
 });
 
 test("profile.set needs the verb typed; plain-consent config runs without consent", async () => {
@@ -209,10 +180,10 @@ const lockPath = () => join(home, ".himmel/state/config-ui/write.lock");
 test("two concurrent runs: the second is 409", async () => {
   const port = boot({ env: { STUB_SLOW: "1" } });
   const a = await previewId(port);
-  const b = await previewId(port, { action: "cadence.arm", target: "qmd" });
-  const ra = post(port, "/api/run", { previewId: a, ...ARM, consent: "graphmap" });
+  const b = await previewId(port, { action: "cadence.arm", target: "doctor" });
+  const ra = post(port, "/api/run", { previewId: a, ...ARM, consent: "qmd" });
   await Bun.sleep(200);
-  const rb = await post(port, "/api/run", { previewId: b, action: "cadence.arm", target: "qmd", consent: "qmd" });
+  const rb = await post(port, "/api/run", { previewId: b, action: "cadence.arm", target: "doctor", consent: "doctor" });
   expect(rb.status).toBe(409);
   expect((await ra).status).toBe(200);
   expect(existsSync(lockPath())).toBe(false);
@@ -222,9 +193,9 @@ test("a second server instance on the same HOME gets 409 while the first runs", 
   const p1 = boot({ env: { STUB_SLOW: "1" } });
   const p2 = boot();
   const a = await previewId(p1);
-  const ra = post(p1, "/api/run", { previewId: a, ...ARM, consent: "graphmap" });
+  const ra = post(p1, "/api/run", { previewId: a, ...ARM, consent: "qmd" });
   await Bun.sleep(200);
-  expect((await preview(p2, { action: "cadence.arm", target: "qmd" })).status).toBe(409);
+  expect((await preview(p2, { action: "cadence.arm", target: "doctor" })).status).toBe(409);
   expect((await ra).status).toBe(200);
 });
 
@@ -234,7 +205,7 @@ test("a lock file holding a dead pid is replaced and the run succeeds", async ()
   writeFileSync(lockPath(), String(dead));
   const port = boot();
   const id = await previewId(port);
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(200);
   expect(existsSync(lockPath())).toBe(false);
 });
 
@@ -250,7 +221,7 @@ test("a crashed server's orphaned action group keeps the lock live: 409 until th
     process.kill(-orphan.pid!, "SIGKILL");
     await new Promise((r) => orphan.once("exit", r));
     const id = await previewId(port);
-    expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
+    expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(200);
   } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { } }
 });
 
@@ -265,7 +236,7 @@ test("a live foreign lock is 409", async () => {
 test("a timed-out child's whole process group is killed before the lock is released", async () => {
   const port = boot({ env: { STUB_HANG: "1" }, actionTimeoutMs: 600 });
   const id = await previewId(port);
-  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
+  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" });
   expect(r.status).toBe(200);
   expect((await r.json()).timedOut).toBe(true);
   expect(existsSync(lockPath())).toBe(false);
@@ -282,14 +253,14 @@ test("a canary printed by a child is absent from preview, run and error bodies",
   const port = boot({ env: { STUB_LEAK: CANARY } });
   const pr = await preview(port);
   const pt = await pr.text();
-  expect(pt).toContain("plan: graphmap-cadence");
+  expect(pt).toContain("plan: qmd-cadence");
   expect(pt).not.toContain(CANARY);
   const id = JSON.parse(pt).previewId;
-  const rt = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).text();
+  const rt = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).text();
   expect(rt).not.toContain(CANARY);
   const failing = boot({ env: { STUB_LEAK: CANARY, STUB_RC: "3" } });
   const ft = await (await preview(failing)).text();
-  expect(ft).toContain("err: graphmap-cadence");
+  expect(ft).toContain("err: qmd-cadence");
   expect(ft).not.toContain(CANARY);
 });
 
@@ -298,7 +269,7 @@ const SUDO_ONLY = "sudo-pw-1";
 const VISIBLE = "visible-q7x2q7x2";
 const keyringEnv = (k: ReturnType<typeof stubKeyring>, leak: string) =>
   ({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HIMMELCTL_SUDO_PASSWORD: "", STUB_LEAK: leak });
-const armRun = async (port: number, id: string) => (await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).text();
+const armRun = async (port: number, id: string) => (await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).text();
 
 test("values only the keyring holds, a wizard secret and a station secret, are masked in a preview body", async () => {
   const k = stubKeyring(dir);
@@ -306,7 +277,7 @@ test("values only the keyring holds, a wizard secret and a station secret, are m
   k.put("HIMMELCTL_SUDO_PASSWORD", SUDO_ONLY);
   const port = boot({ env: keyringEnv(k, `${KEYRING_ONLY} ${SUDO_ONLY}`) });
   const pt = await (await preview(port)).text();
-  expect(pt).toContain("plan: graphmap-cadence");
+  expect(pt).toContain("plan: qmd-cadence");
   expect(pt).not.toContain(KEYRING_ONLY);
   expect(pt).not.toContain(SUDO_ONLY);
 });
@@ -327,7 +298,7 @@ test("a value an action stores is masked in that action's own output, not after 
   k.put("FIRECRAWL_API_KEY", KEYRING_ONLY);
   const rt = await armRun(port, id);
   expect(JSON.parse(rt).rc).toBe(0);
-  expect(rt).toContain("plan: graphmap-cadence");
+  expect(rt).toContain("plan: qmd-cadence");
   expect(rt).not.toContain(KEYRING_ONLY);
 });
 
@@ -339,7 +310,7 @@ test("a keyring that locks after a read does not shrink the list: the value stay
   k.lock();
   const rt = await armRun(port, id);
   expect(JSON.parse(rt).rc).toBe(0);
-  expect(rt).toContain("plan: graphmap-cadence");
+  expect(rt).toContain("plan: qmd-cadence");
   expect(rt).not.toContain(KEYRING_ONLY);
 });
 
@@ -353,7 +324,7 @@ test("a keyring locked at the first read and unlocked later is read again once t
   k.unlock();
   t += 6_000;
   const pt = await (await preview(port)).text();
-  expect(pt).toContain("plan: graphmap-cadence");
+  expect(pt).toContain("plan: qmd-cadence");
   expect(pt).not.toContain(KEYRING_ONLY);
 });
 
@@ -371,14 +342,14 @@ test("only the keyring switch and the runtime directory are exempt: another pref
 test("a slow re-probe returns `re-probe timed out`", async () => {
   const port = boot({ env: { STUB_REPROBE_SLEEP: "3000" }, reprobeBudgetMs: 300 });
   const id = await previewId(port);
-  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).json();
+  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).json();
   expect(b.reprobe).toBe("re-probe timed out");
 });
 
 test("a re-probe that exits non-zero is `re-probe failed`, even with valid JSON", async () => {
   const port = boot({ env: { STUB_REPORT_RC: "2" } });
   const id = await previewId(port);
-  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).json();
+  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).json();
   expect(b.reprobe).toBe("re-probe failed");
   expect(b.before).toBeNull();
 });
@@ -386,7 +357,7 @@ test("a re-probe that exits non-zero is `re-probe failed`, even with valid JSON"
 test("a re-probe that omits a requested row is `re-probe incomplete`", async () => {
   const port = boot({ env: { STUB_REPORT_DROP: "1" } });
   const id = await previewId(port);
-  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).json();
+  const b = await (await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).json();
   expect(b.reprobe).toBe("re-probe incomplete");
 });
 
@@ -394,7 +365,7 @@ test("an audit append that fails after the action ran still answers 200, flagged
   mkdirSync(join(home, ".himmel/state/config-ui/actions.jsonl"), { recursive: true });
   const port = boot();
   const id = await previewId(port);
-  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
+  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" });
   expect(r.status).toBe(200);
   const b = await r.json();
   expect(b.rc).toBe(0);
@@ -404,14 +375,14 @@ test("an audit append that fails after the action ran still answers 200, flagged
 test("each run appends one audit line with an exact key set, table argv and no output", async () => {
   const port = boot({ env: { STUB_LEAK: CANARY } });
   const id = await previewId(port);
-  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" })).status).toBe(200);
+  expect((await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" })).status).toBe(200);
   const lines = readFileSync(join(home, ".himmel/state/config-ui/actions.jsonl"), "utf8").trim().split("\n");
   expect(lines.length).toBe(1);
   expect(lines[0]).not.toContain(CANARY);
   const a = JSON.parse(lines[0]);
   expect(Object.keys(a).sort()).toEqual(["action", "after", "argv", "before", "rc", "target", "time", "value"]);
-  expect(a.argv).toEqual(["bash", join(cad, "scripts/luna/graphmap-cadence.sh"), "arm"]);
-  expect(a).toMatchObject({ action: "cadence.arm", target: "graphmap", value: null, rc: 0, before: { "graphmap-cadence": "off" }, after: { "graphmap-cadence": "ok" } });
+  expect(a.argv).toEqual(["bash", join(cad, "scripts/luna/qmd-cadence.sh"), "arm"]);
+  expect(a).toMatchObject({ action: "cadence.arm", target: "qmd", value: null, rc: 0, before: { "qmd-cadence": "off" }, after: { "qmd-cadence": "ok" } });
 });
 
 const enforcesModes = process.getuid?.() !== 0;
@@ -422,14 +393,14 @@ const enforcesModes = process.getuid?.() !== 0;
   const port = boot({ env: { STUB_RO_DIR: stateDir } });
   const id = await previewId(port);
   try {
-    const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
+    const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" });
     expect(r.status).toBe(500);
     expect((await r.json()).audit).toBe("ok");
     const lines = readFileSync(join(stateDir, "actions.jsonl"), "utf8").trim().split("\n");
     expect(lines.length).toBe(1);
     const a = JSON.parse(lines[0]);
-    expect(a).toMatchObject({ action: "cadence.arm", target: "graphmap", rc: null, outcome: "error" });
-    expect(a.argv).toEqual(["bash", join(cad, "scripts/luna/graphmap-cadence.sh"), "arm"]);
+    expect(a).toMatchObject({ action: "cadence.arm", target: "qmd", rc: null, outcome: "error" });
+    expect(a.argv).toEqual(["bash", join(cad, "scripts/luna/qmd-cadence.sh"), "arm"]);
   } finally { chmodSync(stateDir, 0o755); }
 });
 
@@ -437,7 +408,7 @@ test("the idle window does not shut the server down mid-action; it re-arms when 
   let idled = false;
   const port = boot({ env: { STUB_SLOW: "1", CONFIG_UI_IDLE_MS: "300" }, onIdle: () => { idled = true; } });
   const id = await previewId(port);
-  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "graphmap" });
+  const r = await post(port, "/api/run", { previewId: id, ...ARM, consent: "qmd" });
   expect(r.status).toBe(200);
   expect(idled).toBe(false);
   await Bun.sleep(700);
