@@ -176,6 +176,11 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
   if (silent) cell.append(make("small", "w21-warn", `Marked as running, last word ${since(Date.parse(silent.since))}`));
   const red = t.prs.filter((pr) => pr.ci === "red");
   if (red.length) cell.append(make("small", "w21-stop", `Failing in CI: ${red.map((pr) => `#${pr.number}`).join(", ")}`));
+  for (const pr of t.prs) {
+    if (!pr.who && !pr.since) continue;
+    const bits = [t.prs.length > 1 && `#${pr.number}`, pr.pullStep, pr.who && `waits for ${pr.who}`, Number.isFinite(Date.parse(pr.since ?? "")) && `since ${since(Date.parse(pr.since))}`].filter(Boolean);
+    if (bits.length) cell.append(make("small", "w21-pr-meta", bits.join(" · ")));
+  }
   r.append(cell);
   let past = true;
   const unread = model.stages.filter((s) => s.unread).map((s) => s.id), span = unread.includes(colOf(t)) ? cols.filter((id) => unread.includes(id)) : [];

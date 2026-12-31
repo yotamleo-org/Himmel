@@ -75,7 +75,7 @@ export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums, allO
     if ("pr" in a) return (allOpenPrs && !allOpenPrs.has(a.pr)) || mergedNums.has(a.pr) ? [] : [`#${a.pr}`];
     return [a.ref];
   }));
-  const step = t ? (t.prs?.length || !prs.length ? t.step : furthestPr(prs)) : stepFor([r], prs, after);
+  const step = t ? (prs.length ? furthestPr([...(t.prs ?? []), ...prs]) : t.step) : stepFor([r], prs, after);
   return {
     type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0,
     ...(t ?? {}),
@@ -110,7 +110,8 @@ export function withItems(model) {
     const prs = [...(ticket?.prs ?? []), ...open.map((number) => openByNum.get(number) ?? { repo, number, draft: work.prState?.[number] === "draft", step: "review/open", ci: "unknown", ticket: key })];
     const blockedBy = distinct([...(ticket?.blockedBy ?? []), ...c.after, ...missing.filter(([ref]) => refs.has(ref)).map(([, b]) => b)]);
     if (ticket) {
-      tickets.push({ ...ticket, blockedBy, prs, ...(rows.length ? { rows, note: ticket.note || noteOf(rows) } : {}) });
+      const step = open.length ? furthestPr(prs) : ticket.step;
+      tickets.push({ ...ticket, step, blockedBy, prs, ...(rows.length ? { rows, note: ticket.note || noteOf(rows) } : {}) });
       continue;
     }
     const since = rows[0].since ?? "";

@@ -417,10 +417,10 @@ test("pull row matching GitHub head is accepted while db prs lags, active queue 
     }),
   });
   const m = build(f).model;
-  expect(m.openPullRequests!.find((p) => p.number === 1)).toMatchObject({ step: "go/queue", pullStep: "Queued to merge" });
+  expect(m.openPullRequests!.find((p) => p.number === 1)).toMatchObject({ step: "go/queue", pullStep: "Queued to merge", who: "the merge program" });
   expect(m.openPullRequests!.find((p) => p.number === 2)).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
   expect(m.openPullRequests!.find((p) => p.number === 2)?.note).toBeUndefined();
-  expect(m.openPullRequests!.find((p) => p.number === 3)).toMatchObject({ step: "checks/parked", pullStep: "On hold" });
+  expect(m.openPullRequests!.find((p) => p.number === 3)).toMatchObject({ step: "checks/parked", pullStep: "On hold", who: "the chief" });
   expect(m.openPullRequests!.find((p) => p.number === 4)?.pullStep).toBe("Merged");
   expect(m.otherLive!.map((t) => t.key)).toEqual(["PROJ-5", "PROJ-6"]);
 });

@@ -62,27 +62,31 @@ export function pullRowsOf(rows: DbRow[]): Map<string, PullRow> {
 export const pullRowFor = (map: Map<string, PullRow>, repo: string, number: number, head: string) =>
   (head ? map.get(`${repo.toLowerCase()}#${number}@${head.toLowerCase()}`) : undefined);
 
+const ROW_ONLY_STEPS = new Set<PullStep>(["Queued to merge", "On hold", "Waiting for you"]);
+
 export function pullStepOf({ row, gh, head, headSince, mergedInGit, held, draft, workerCi, plain }: PullStepInput): PullStepResult | null {
   const clean = plain ?? ((s: string) => s);
-  if (row && sameText(row.head, head)) {
-    if (row.step === "Merged" || row.merged_at) return { step: "Merged", merged: true, fromRow: true };
-    const step = row.step || (row.conflict === "yes" ? "Clashes with main" : row.checks === "failed" ? "A check failed" : row.checks === "running" ? "Checks running" : row.queued === "yes" ? "Queued to merge" : row.checks === "passed" ? "Checks passed" : "");
-    if (step) {
-      const [defaultWho, next] = STEP_META[step];
-      const who = WAITS_FOR[row.waits_for] ?? defaultWho;
-      const since = row.since || gh?.updatedAt || headSince || gh?.createdAt || "";
-      const reason = row.hold_reason ? clean(row.hold_reason) : "";
-      const note = reason || (row.queued === "yes" && step !== "Queued to merge" ? "Also queued to merge" : undefined);
-      return { step, who, next, since, ...(note ? { note } : {}), fromRow: true };
-    }
-  }
+  const sameHead = !!(row && sameText(row.head, head));
+  const rowStep: PullStep | "" = sameHead
+    ? (row.step || (row.conflict === "yes" ? "Clashes with main" : row.checks === "failed" ? "A check failed" : row.checks === "running" ? "Checks running" : row.queued === "yes" ? "Queued to merge" : row.checks === "passed" ? "Checks passed" : ""))
+    : "";
   if (gh?.merged || mergedInGit) return { step: "Merged", merged: true, fromRow: false };
+  if (sameHead && (rowStep === "Merged" || row.merged_at)) return { step: "Merged", merged: true, fromRow: true };
   const fallback = gh?.updatedAt || headSince || gh?.createdAt || "";
+  const queuedNote = sameHead && row.queued === "yes" ? "Also queued to merge" : undefined;
   const ci = gh ? gh.ci : workerCi;
-  if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, fromRow: false };
-  if (ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: gh?.ciSince || fallback, fromRow: false };
-  if (ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: gh?.ciSince || fallback, fromRow: false };
-  if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: fallback, fromRow: false };
+  if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
+  if (ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: gh?.ciSince || fallback, ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
+  if (ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: gh?.ciSince || fallback, ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
+  if (sameHead && rowStep && (ROW_ONLY_STEPS.has(rowStep) || !gh || (gh.ci === "none" && !gh.draft))) {
+    const [defaultWho, next] = STEP_META[rowStep as Exclude<PullStep, "Merged">];
+    const who = WAITS_FOR[row.waits_for] ?? defaultWho;
+    const since = row.since || fallback;
+    const reason = row.hold_reason ? clean(row.hold_reason) : "";
+    const note = reason || (row.queued === "yes" && rowStep !== "Queued to merge" ? "Also queued to merge" : undefined);
+    return { step: rowStep as Exclude<PullStep, "Merged">, who, next, since, ...(note ? { note } : {}), fromRow: true };
+  }
+  if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: fallback, ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
   if (gh?.draft || (draft && ci === "green")) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
   if (ci === "green") return { step: "Checks passed", who: STEP_META["Checks passed"][0], next: STEP_META["Checks passed"][1], since: gh?.ciSince || fallback, fromRow: false };
   return null;

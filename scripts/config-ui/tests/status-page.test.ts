@@ -1190,24 +1190,32 @@ test("Live header counts only what its list shows with the version named, and op
   });
 });
 
-test("Live pull request list shows derived steps distinctly including On hold, Waiting for you and Merged", async () => {
+test("Live pull request list and tracks show derived steps, responsible actor and since timestamp", async () => {
+  const pr201 = { repo: "example/repo", number: 201, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", scope: "here", pullStep: "On hold", who: "the chief", since: ago(2) };
+  const pr202 = { repo: "example/repo", number: 202, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", scope: "here", pullStep: "Waiting for you", who: "you", since: ago(4) };
+  const pr203 = { repo: "example/repo", number: 203, draft: false, step: "go/green", ci: "green", ticket: "PROJ-4", scope: "here", pullStep: "Merged" };
+  const pr204 = { repo: "example/repo", number: 204, draft: true, step: "review/open", ci: "none", ticket: "PROJ-5", scope: "here", pullStep: "Draft", who: "the assigned agent", since: ago(1) };
+  const tickets = fixture.model.tickets.map((t) => (t.key === "PROJ-2" ? { ...t, step: "checks/parked", prs: [pr201] } : t));
   const m = {
     ...fixture.model,
-    openPullRequests: [
-      { repo: "example/repo", number: 201, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", scope: "here", pullStep: "On hold" },
-      { repo: "example/repo", number: 202, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", scope: "here", pullStep: "Waiting for you" },
-      { repo: "example/repo", number: 203, draft: false, step: "go/green", ci: "green", ticket: "PROJ-4", scope: "here", pullStep: "Merged" },
-      { repo: "example/repo", number: 204, draft: true, step: "review/open", ci: "none", ticket: "PROJ-5", scope: "here", pullStep: "Draft" },
-    ],
+    tickets,
+    openPullRequests: [pr201, pr202, pr203, pr204],
   };
   await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
+      const trackMeta = host.marked("ticket", "PROJ-2")[0].find((e) => e.className === "w21-pr-meta")[0].textContent;
+      expect(trackMeta).toContain("On hold");
+      expect(trackMeta).toContain("waits for the chief");
+      expect(trackMeta).toContain("since ");
       host.tags("button").find((b) => b.textContent.includes("open pull requests"))!.onclick!();
       const items = host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li").map((li) => li.textContent);
       expect(items[0]).toContain("On hold");
+      expect(items[0]).toContain("for the chief");
+      expect(host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li")[0].find((e) => e.dataset.since === pr201.since)).toHaveLength(1);
       expect(items[1]).toContain("Waiting for you");
+      expect(items[1]).toContain("for you");
       expect(items[0]).not.toEqual(items[1]);
       expect(items[2]).toContain("Merged");
       expect(items[2]).not.toContain("CI passed");

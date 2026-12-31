@@ -24,17 +24,10 @@ export type DbFacts = {
   signed: { pr: number; head: string }[];
   parked: { repo: string; name: string }[];
   gone: { repo: string; branch: string; number?: number; created?: string }[];
-  /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
-  steps?: GoStep[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
   headSince?: Map<string, string>;
-  /** Every head an open pull request was seen with, by owner/name#12. */
-  heads?: Map<string, Set<string>>;
-  /** The pull request numbers that more than one repository has, open or not. */
-  shared?: Set<number>;
   record?: DbRecord;
 };
-export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -46,7 +39,7 @@ function signedOf(rows: { number: number; head: string; step: string }[]): DbFac
 
 function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
-  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading','pull') AND (state <> 'done' OR type = 'pull' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading','pull') AND (state <> 'done' OR (type = 'pull' AND EXISTS (SELECT 1 FROM prs p WHERE p.gh_state = 'open' AND lower(p.repo) = lower(json_extract(rows.body, '$.repo')) AND p.number = CAST(json_extract(rows.body, '$.number') AS INTEGER))) OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
   let order;
   try {
@@ -118,14 +111,8 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
-      steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
-        WHERE kind = 'pr.go_step' ORDER BY id`)
-        .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),
       headSince: new Map(all(`SELECT e.subject, min(e.ts) AS since FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
         WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`).map((e) => [e.subject, e.since])),
-      heads: all(`SELECT e.subject, json_extract(e.body, '$.head') AS head FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
-        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen'`).reduce((m: Map<string, Set<string>>, e) => m.set(e.subject, (m.get(e.subject) ?? new Set()).add(e.head)), new Map()),
-      shared: new Set(all("SELECT number FROM prs GROUP BY number HAVING count(DISTINCT repo) > 1").map((p) => p.number)),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

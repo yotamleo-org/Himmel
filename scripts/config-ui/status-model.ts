@@ -161,13 +161,15 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : p.draft;
-    const note = derived?.fromRow && !("merged" in derived) ? derived.note ?? (derived.step === "On hold" || derived.step === "Waiting for you" ? derived.step : undefined) : undefined;
+    const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
+    const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
     return {
       repo: p.repo, number: p.number, draft, step, ci: word,
       ...(note ? { note } : {}),
       ...(since ? { since } : {}),
+      ...(who ? { who } : {}),
       ...(pullStep ? { pullStep } : {}),
       ticket,
     };

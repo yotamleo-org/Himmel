@@ -73,6 +73,23 @@ test("a folded card takes what waits only for it, and one that another drawn car
   expect(Object.fromEntries(under)).toEqual({ W3: "A", W5: "A", X: "A" });
 });
 
+test("a work row adding a running PR to an existing ticket advances its step into CI", () => {
+  const m = {
+    version: { name: "v0.9.1", released: false },
+    tickets: [ticket("PROJ-1", { step: "todo/ready" })],
+    outside: {},
+    prBase: "https://github.com/o/n",
+    openPullRequests: [{ repo: "o/n", number: 42, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked", pullStep: "Checks running" }],
+    work: {
+      dropped: [], unstarted: [],
+      running: [row("L1", { key: "PROJ-1", version: "v0.9.1", prs: [42] })],
+      waiting: [], prState: {}, offRows: [],
+    },
+  };
+  const full = withItems(m) as any;
+  expect(full.tickets.find((t: any) => t.key === "PROJ-1")).toMatchObject({ step: "checks/running" });
+});
+
 test("a current-version row keeps its dependency on an open PR owned by an other-version row", () => {
   const m = {
     version: { name: "v0.9.1", released: false },

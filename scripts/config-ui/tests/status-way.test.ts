@@ -294,6 +294,32 @@ test("old pr.go_step events do not override GitHub Checks passed, a lagging db h
   expect(row(el, 13)).not.toContain("s3cr3t-token");
 });
 
+test("a fresh GitHub failure, conflict, pass or merge overrides a saved Checks running row on the same commit", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+    [13, { ci: "running", conflict: true, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+    [14, { ci: "green", conflict: false, branch: "proj-4-pass", title: "Pass", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+    [15, { ci: "green", conflict: false, branch: "proj-5-done", title: "Done", bot: false, draft: false, head: HEAD, merged: true, updatedAt: at(1) }],
+    [16, { ci: "red", conflict: false, branch: "proj-6-q", title: "Queued fail", bot: false, draft: false, head: HEAD, ciSince: at(1), updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p14", { repo: "o/n", number: 14, ticket: "PROJ-4", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p15", { repo: "o/n", number: 15, ticket: "PROJ-5", head: HEAD, step: "Checks running", since: at(3), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p16", { repo: "o/n", number: 16, ticket: "PROJ-6", head: HEAD, step: "Queued to merge", since: at(3), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" }),
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("A check failed");
+  expect(row(el, 12)).not.toContain("Checks running");
+  expect(row(el, 13)).toContain("Clashes with main");
+  expect(row(el, 14)).toContain("Checks passed");
+  expect(row(el, 14)).not.toContain("Checks running");
+  expect(sentence(el)).toContain("1 pull request is recorded as merged and still listed as open.");
+  expect(row(el, 16)).toContain("A check failed");
+  expect(row(el, 16)).toContain("Also queued to merge");
+});
+
 test("a later update to a pull row for an older head does not displace the current head row", () => {
   const github: Facts["github"] = new Map([
     [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: NEW, updatedAt: at(1) }],

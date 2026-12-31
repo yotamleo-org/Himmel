@@ -119,11 +119,11 @@ export function statusPage(page) {
     for (const [scope, label] of [["here", m.version ? "This version" : "With a ticket"], ["elsewhere", "Other versions or no version"], ["unlinked", "No known ticket"]]) {
       const group = rows.filter((p) => p.scope === scope);
       if (!group.length) continue;
-      const items = make("ul");
+      const items = make("ul"), now = Date.now();
       for (const p of group) {
         const row = make("li"), stepText = p.pullStep ?? stepLabel(m, p.step);
-        row.append(prLink(m, p), p.draft && !p.pullStep ? " · Draft" : "", " · ", stepText);
-        if (p.ticket) row.append(" · ", jiraLink(m, p.ticket));
+        const parts = [prLink(m, p), p.draft && !p.pullStep ? "Draft" : "", stepText, p.who && `for ${p.who}`, Number.isFinite(Date.parse(p.since ?? "")) && ago(p.since, now), p.ticket && jiraLink(m, p.ticket)].filter(Boolean);
+        row.append(...parts.flatMap((x, i) => (i ? [" · ", x] : [x])));
         items.append(row);
       }
       box.append(make("h2", "", `${label} · ${fmt(group.length)}`), items);
