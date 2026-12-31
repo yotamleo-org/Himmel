@@ -195,7 +195,7 @@ run_watch_alert() {
 chief_inbox() { mkdir -p "$1/bridge/consoles"; : > "$1/bridge/consoles/$2.md"; }
 chief_register() { printf '{"thread":"thread:mcp:%s"}\n' "$2" > "$1/bridge/consoles/$2.t3.json"; }
 chief_case() { chief_inbox "$1" "$2"; chief_register "$1" "$2"; }
-chief_lines() { count "$1/bridge/sent/${2:-opsdesk}"; }
+chief_lines() { if [ -f "$1/bridge/sent/${2:-opsdesk}" ]; then count "$1/bridge/sent/${2:-opsdesk}"; else echo 0; fi; }
 mk_author_repo() {
     git init --quiet "$1" &&
     git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m c1 --quiet --no-verify &&

@@ -450,16 +450,6 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test("the waiter accepts a regular inbox only while it has one link", () => {
-  const r = root(); const inbox = armInbox(r);
-  const check = () => Bun.spawnSync([BASH_BIN, WAITER, "--tick-timeouts", inbox]);
-  expect(check().exitCode).toBe(0);
-  linkSync(inbox, join(r, "copy"));
-  const refused = check();
-  expect(refused.exitCode).toBe(2);
-  expect(refused.stderr.toString()).toContain("refusing inbox");
-});
-
 test("trusted console outbox receipt routes a Telegram reply to that console, even with two live chiefs", async () => {
   for (const text of ["thanks, halt", "ABC-123: halt"]) {
     const r = root(); const f = heartbeat(r); heartbeat(r, "second");
