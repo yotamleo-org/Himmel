@@ -19,7 +19,7 @@ chmod +x "$TMP/bin/claude" "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 SLUG="dpz$$"
 mkdir -p "$TMP/handovers/$SLUG"
-export HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" HANDOVER_DIR="$TMP/handovers" USER_SLUG="$SLUG"
+export HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" HANDOVER_DIR="$TMP/handovers" USER_SLUG="$SLUG" GIT_ALLOW_PROTOCOL=none
 setup_root() {
     git init -q "$TMP/handovers" || return 1
     git -C "$TMP/handovers" -c user.name=t -c user.email=t@t.invalid commit -q --allow-empty -m fixture || return 1
