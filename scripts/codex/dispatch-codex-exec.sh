@@ -858,7 +858,15 @@ _resolve_native_dir() {
 }
 
 _probe_fail() {
-    echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    local reason=""
+    if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
+        reason="$(awk '{ a[NR % 5] = $0 } END { s = NR > 5 ? NR - 4 : 1; for (i = s; i <= NR; i++) print a[i % 5] }' "$REVIEW_HOME/probe.err" 2>/dev/null | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
+    fi
+    if [ -n "$reason" ]; then
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing: $reason" >&2
+    else
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    fi
     exit 2
 }
 
@@ -925,6 +933,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         printf '%s\n' 'enabled = false'
         printf '\n%s\n' '[shell_environment_policy]'
         printf '%s\n' 'inherit = "none"'
+        printf '%s\n' 'set = { PATH = "/usr/bin:/bin" }'
         printf '\n%s\n' '[features]'
         for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
             browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \
