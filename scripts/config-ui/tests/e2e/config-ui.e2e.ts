@@ -479,12 +479,9 @@ const stub = (dir: string) => {
   const cli = join(dir, "judges-stub.mjs");
   const data = join(dir, "judges-papers.json");
   const state = join(dir, "home", ".himmel", "state", "config-ui");
-  const dbDir = join(dir, "home", ".himmel", "state", "db");
   const mirror = join(dir, "mirror");
   mkdirSync(state, { recursive: true });
-  mkdirSync(dbDir, { recursive: true });
   mkdirSync(mirror, { recursive: true });
-  writeFileSync(join(dbDir, "himmel-state.db"), "v1");
   writeFileSync(join(mirror, "ACME-412.md"), [
     "---",
     'key: "ACME-412"',
@@ -596,7 +593,7 @@ test("the Judges page refreshes by itself and keeps taps across repaints", async
   await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/judges" && r.status() === 304, { timeout: 20_000 });
   const added = { id: "made-up-new", repo: "demo", pr: 499, branch: "fix/acme-499-live", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-10-02T09:00:00Z", points: [{ kind: "why", text: "freshly arrived answer", state: "open" }] };
   writeFileSync(dataFile, JSON.stringify([added, ...PAPERS]));
-  writeFileSync(join(h.home, ".himmel", "state", "db", "himmel-state.db-wal"), "v2");
+  writeFileSync(join(h.home, ".himmel", "state", "config-ui", "judge-faults.json"), JSON.stringify({ ...FAULTS, note: `${FAULTS.note} ` }));
   await expect(noCol.locator("article.jp").first()).toContainText("demo #499", { timeout: 20_000 });
   await expect(noCol.locator("article.jp").first()).toContainText("freshly arrived answer");
   await expect(opened).toHaveAttribute("open", "");

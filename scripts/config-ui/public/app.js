@@ -322,7 +322,7 @@ function paint() {
   if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  try { $("#main").innerHTML = currentPage.render(feed); } finally { judgesView.focused = null; }
+  try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
   $("#nav").innerHTML = "";

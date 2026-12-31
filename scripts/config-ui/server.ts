@@ -32,8 +32,9 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { judgesDbStamp, judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
-import { resolveRoot } from "../state/db.mjs";
+import { Database } from "bun:sqlite";
+import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
+import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
@@ -1012,18 +1013,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
   let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
   let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
-  const judgesDbFile = (): string => {
-    try { return resolveRoot({ env }).dbPath; } catch {
-      return env.HIMMEL_STATE_DB_DIR
-        ? join(env.HIMMEL_STATE_DB_DIR, "himmel-state.db")
-        : join(env.HOME || homedir(), ".himmel", "state", "db", "himmel-state.db");
-    }
-  };
+  const judgesDbStamp = async (file: string): Promise<string> =>
+    stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
   async function judgesRoute(req: Request): Promise<Response> {
     const url = new URL("/api/judges", req.url);
     const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
     const t3 = t3File(env);
-    const dbFile = judgesDbFile();
+    const dbFile = judgesDbFile(env);
     const faultsFile = join(stateDir, "judge-faults.json");
     const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
     const snap = async () => {

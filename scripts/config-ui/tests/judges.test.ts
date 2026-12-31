@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderJudges, ticketOf } from "../public/judges.js";
 import { startServer } from "../server";
+import { judgesDbFile } from "../../state/verdicts.mjs";
 
 const TOKEN = "a".repeat(64);
 const dirs: string[] = [];
@@ -151,7 +152,7 @@ test("repeated unchanged /api/judges polls do not re-run the CLI until a source 
   const cfgDir = join(dir, ".himmel", "state", "config-ui");
   mkdirSync(dbDir, { recursive: true });
   mkdirSync(cfgDir, { recursive: true });
-  const dbFile = join(dbDir, "himmel-state.db");
+  const dbFile = judgesDbFile({ HOME: dir });
   const walFile = `${dbFile}-wal`;
   const faultsFile = join(cfgDir, "judge-faults.json");
   const modeFile = join(dir, "mode.json");
@@ -226,7 +227,7 @@ test("/api/judges does not cache stale output when a tracked file changes mid-CL
   dirs.push(dir);
   const dbDir = join(dir, ".himmel", "state", "db");
   mkdirSync(dbDir, { recursive: true });
-  const dbFile = join(dbDir, "himmel-state.db");
+  const dbFile = judgesDbFile({ HOME: dir });
   const walFile = `${dbFile}-wal`;
   const modeFile = join(dir, "mode.json");
   const calls = join(dir, "calls");
@@ -278,7 +279,7 @@ test("/api/judges does not cache partial responses when threads or numbers exits
   dirs.push(dir);
   const dbDir = join(dir, ".himmel", "state", "db");
   mkdirSync(dbDir, { recursive: true });
-  const dbFile = join(dbDir, "himmel-state.db");
+  const dbFile = judgesDbFile({ HOME: dir });
   const walFile = `${dbFile}-wal`;
   const modeFile = join(dir, "mode.json");
   const calls = join(dir, "calls");

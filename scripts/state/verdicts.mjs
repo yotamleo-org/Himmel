@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import * as D from './db.mjs';
-import { openReadOnly } from './open-readonly.mjs';
+import { mayExist, openReadOnly } from './open-readonly.mjs';
 
 const { StateDbError } = D;
 const SCHEMA = 4;
@@ -398,6 +400,54 @@ export function numbersOf(db) {
 export function paperText(db, file) {
   if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file) || !stillThere(file)) throw new StateDbError('missing', 'no such paper');
   return fs.readFileSync(file, 'utf8');
+}
+
+export function judgesDbFile(env = process.env) {
+  try { return D.resolveRoot({ env }).dbPath; } catch {
+    return env.HIMMEL_STATE_DB_DIR
+      ? path.join(env.HIMMEL_STATE_DB_DIR, 'himmel-state.db')
+      : path.join(env.HOME || os.homedir(), '.himmel', 'state', 'db', 'himmel-state.db');
+  }
+}
+
+export function stateDbJudgesWatermark(Database, file) {
+  if (!file || !mayExist(file)) return 'db:absent';
+  let db;
+  try {
+    db = openReadOnly(Database, file, 1000);
+    db.exec('PRAGMA busy_timeout = 1000');
+    const all = (sql) => (typeof db.query === 'function' ? db.query(sql).all() : db.prepare(sql).all());
+    const one = (sql) => (typeof db.query === 'function' ? db.query(sql).get() : db.prepare(sql).get());
+    const iter = (sql) => (typeof db.query === 'function' ? db.query(sql).iterate() : db.prepare(sql).iterate());
+    const meta = all(`SELECT key, value FROM meta
+      WHERE key IN ('enabled', 'schema_version', 'judge_threads_floor', 'judge_threads_read')
+      ORDER BY key`);
+    const m = Object.fromEntries(meta.map((r) => [r.key, r.value]));
+    if (m.enabled !== '1' || Number(m.schema_version) < SCHEMA) {
+      return `db:off:${m.enabled ?? ''}:${m.schema_version ?? ''}`;
+    }
+    const h = crypto.createHash('sha256');
+    for (const r of meta) h.update(`m:${r.key}=${r.value}\n`);
+    const agg = one(`SELECT
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM merges) AS merges,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM prs) AS prs,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM slices WHERE pr IS NOT NULL) AS slices,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM tickets) AS tickets,
+      (SELECT count(*) || ':' || coalesce(max(id), 0) FROM events WHERE kind = 'pr.go_step') AS steps,
+      (SELECT count(*) || ':' || coalesce(max(event_id), 0) FROM rows WHERE type = 'run') AS runs`);
+    h.update(`a:${agg.merges}|${agg.prs}|${agg.slices}|${agg.tickets}|${agg.steps}|${agg.runs}\n`);
+    let count = 0;
+    for (const r of iter(`SELECT path, stamp, pr, repo, branch, head, verdict, model, written_at, cause, points
+      FROM verdicts ORDER BY path`)) {
+      count++;
+      h.update(`v:${r.path}\0${r.stamp}\0${r.pr ?? ''}\0${r.repo ?? ''}\0${r.branch ?? ''}\0${r.head ?? ''}\0${r.verdict ?? ''}\0${r.model ?? ''}\0${r.written_at ?? ''}\0${r.cause ?? ''}\0${r.points}\n`);
+    }
+    return `db:sql:${count}:${h.digest('hex')}`;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }
 
 function main([op, arg, ...extra]) {
