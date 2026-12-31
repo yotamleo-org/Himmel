@@ -1152,7 +1152,7 @@ instabox_guarded() {
         [ "$?" = 1 ] || return 0
     fi
     # guard code the trust list does not name: hooks, gates, fences, harness settings, scan rules
-    grep -qiE '(gate|guard|fence|block-|hook)[^/]*(/|$)|^\.(claude|codex|agents|githooks)/|^(scripts/(hooks|trust|harnesses)|core/internal)/|(^|/)\.gitleaks[^/]*$|(^|/)\.pre-commit[^/]*$' <<<"$changed"
+    grep -qiE '(gate|guard|fence|block-|hook)[^/]*(/|$)|^\.(claude|codex|agents|githooks)/|^(scripts/(hooks|trust|harnesses)|core/internal)/|(^|/)\.gitleaks\.toml$|(^|/)\.pre-commit[^/]*$' <<<"$changed"
 }
 
 instabox_policy() {
