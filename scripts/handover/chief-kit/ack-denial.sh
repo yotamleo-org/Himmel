@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ack-denial.sh — Acknowledge a paged classifier denial so
 # the worker it parked can be re-dispatched.
-# Exit: 0  acked, already acked, or nothing to ack 1  the record dir or file could not be written 2  usage error, unusable label, or a doc that names no resume_cwd
+# Exit: 0 acked, already acked or nothing to ack; 1 record not writable; 2 usage or unusable label.
 set -u
 case "${1:-}" in
 -h|--help)

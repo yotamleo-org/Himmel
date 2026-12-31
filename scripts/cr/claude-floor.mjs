@@ -469,15 +469,15 @@ function bundleImport(file) {
 }
 
 const isCli = (() => { try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href; } catch (_) { return false; } })();
-if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
+if (isCli && (process.argv[2] === '-h' || process.argv[2] === '--help')) {
   process.stdout.write(`claude-floor.mjs: snapshot, sign and verify the headless Claude review.
 Usage: node claude-floor.mjs snapshot <head> <dest> | sign <artifact.json> <registry-row.json> |
          verify <artifact.json> | key-check | init-key | bundle-export <head> <branch> <ledger> <out> |
          bundle-verify <file> | bundle-import <file> | bundle-rows-check <ledger> <dir> <head> <branch> |
-         station-import <arg> <arg>
+         station-import <file> <ledger>
 init-key is for the operator, once; it never overwrites a key. A missing key fails closed.
 Key dir: CR_FLOOR_KEY_DIR, default ~/.himmel/cr-floor-key.
-Exit: 0 ok, 1 failed (reason on stderr), 2 usage.
+Exit: 0 ok, 2 usage; any other status is a failure (reason on stderr).
 `);
   process.exit(2);
 }
