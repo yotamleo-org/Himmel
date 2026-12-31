@@ -1,35 +1,5 @@
 #!/usr/bin/env bash
 # scripts/t3/launch-preflight.sh - refuse a T3 worker launch that would start blocked, and flag a worker that ended early.
-#
-# Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
-#        launch-preflight.sh early-exit [--rows] [<threads.json>]
-# check: one pass over the brief, a refusal per stage (the lint stage reports the one failure brief-lint stops at), as
-#   `PREFLIGHT <CODE> <reason>` on stderr:
-#   GUARD-LIB  Writes names a file the pinned hook guards run or source, in the brief's resume_cwd or else this checkout, unless --profile maintainer-hooks. brief-lint.sh's rule and the hook-integrity pin stay the hard enforcement; a check that did not run prints `PREFLIGHT WARN GUARD-LIB skipped=<why>`.
-#   WRITES     a build brief (--kind or its ROUTE line) has no filled `> **Writes:**` line, which the guard-lib rule and the trust-path route read; `none named` counts as filled.
-#   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
-#   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
-#              A path token contains `/` or `.`; a bare word on the line is prose, not a path.
-#              A ticket counts as landed when a merged PR titled `[KEY]` carries `completes-ticket: yes` in its body and
-#              scripts/lib/pr_remainder.py reads no remainder in it (a `Remaining:` or `deferred ->` line makes it a partial merge),
-#              or when the Jira statusCategory is Done: LAUNCH_PREFLIGHT_JIRA_DONE <KEY> exits 0 when set, else the built Jira CLI
-#              (LAUNCH_PREFLIGHT_JIRA_CLI, default <primary checkout>/scripts/jira/dist/index.js) reads it. An unreadable Jira is not Done.
-#   ROUTE      policy alignment: scripts/lanes/route.mjs verify (routing-table.json) disagrees with --model/--effort for the brief's kind
-#              (needs --model); the refusal prints the table's configured route. Nothing is rerouted on its own.
-#   BANK       a Codex launch (--instance maps to codex-t3) while the Codex weekly bank is at or above the funded threshold (USED percent).
-#              `PREFLIGHT BANK reroute lane=<lane> model=<model> ...` when the route table's own route for the brief is another lane that is
-#              not spent (relaunch with that model on the provider that serves it); otherwise `PREFLIGHT BANK defer until=<reset> ...`.
-#              A missing, stale or windowless bank prints `PREFLIGHT WARN BANK unknown reason="..."` and does not block; an existing unreadable or corrupt cache is `PREFLIGHT BANK unreadable`. A Codex launch needs --instance.
-# The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
-# early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests, ticket, runId,
-#   triggerSource} and prints `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no
-#   pull request, skipping a run whose triggerSource names a chief or a nudge. A flagged run is a blocked outcome for chief review.
-#   --rows prints the tab row chief-wait.sh reads from its CHIEF_WAIT_T3_FAIL helper instead: `<ticket> <threadId> <runId> early_exit
-#   <items> -`. Ids only: ticket is a key or `-`, threadId and runId match [A-Za-z0-9:._/@-]+; a flagged record that fails that is
-#   not printed and makes the command exit 2.
-# rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
-# Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
-#   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_JIRA_CLI, LAUNCH_PREFLIGHT_REMAINDER (pr_remainder.py), LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh and python3 (Depends on).
 set -u
 
@@ -290,6 +260,38 @@ case "$verb" in
         exit $?
         ;;
     check) ;;
+    -h|--help)
+        cat <<'USAGE'
+launch-preflight.sh - refuse a T3 worker launch that would start blocked, and find workers that ended early.
+
+Usage:
+  launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
+  launch-preflight.sh early-exit [--rows] [<threads.json>]     (default: stdin)
+
+check prints PREFLIGHT OK, or one `PREFLIGHT <CODE> <reason>` line per refusal on stderr:
+  GUARD-LIB  the brief writes a file the pinned guards use (allowed with --profile maintainer-hooks)
+  CORE-SPEC  a core ticket without a signed spec, or another brief-lint failure
+  WRITES     a build brief has no filled Writes line
+  PREREQ     a path, commit or ticket the brief requires is not on origin/main; a ticket has landed when
+             Jira has it Done, or a PR merged into main has [KEY] in its title, says
+             `completes-ticket: yes` and names no remainder
+  ROUTE      --model or --effort does not match the route table for the brief's kind (needs --model)
+  BANK       the quota of the --instance is spent, or its cache is unreadable; a reroute names another
+             lane, a defer the reset time when it is known
+The kind is --kind, else the brief's `ROUTE: <kind>` line. A `PREFLIGHT WARN` line does not refuse.
+
+early-exit reads a JSON array of thread objects and lists completed threads with at most 6 items, no commit
+and no pull request, but not a run whose triggerSource names a chief or a nudge. --rows prints
+<ticket> <threadId> <runId> early_exit <items> - instead, tab-separated; a listed run with an invalid id is
+left out and makes it exit 2.
+
+Environment: LAUNCH_PREFLIGHT_NO_FETCH=1 (do not fetch origin main). Other tools in place of the usual ones,
+each with the prefix LAUNCH_PREFLIGHT_: LINT (brief-lint.sh), ROUTE (route.mjs), BANK_VALUE
+(codex-bank-value.mjs), USAGE_PREFLIGHT (usage-preflight.sh), GH (gh), REMAINDER (pr_remainder.py), JIRA_CLI
+(the Jira CLI), JIRA_DONE (a command that exits 0 when the ticket it is given is Done).
+Exit codes: 0 pass or none listed, 1 refused or some listed, 2 usage, unreadable input or an invalid id with --rows.
+USAGE
+        exit 0 ;;
     *) usage ;;
 esac
 

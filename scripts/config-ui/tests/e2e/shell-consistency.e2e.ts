@@ -1,9 +1,4 @@
 // Every UI page keeps one top bar and one identity header, and a Fleet chief page links back to Fleet.
-// The real `himmelctl ui --agui` over the fleet fixture (both documents on one server: the config chief at / and the AG-UI
-// app at /agui/). The test walks Shift, Morning report, Fleet, a Fleet chief page and Health through the bar and asserts
-// the same page links and position, and the version line, Build details and scope line, on each; then the back control.
-// Needs agui-web/dist (`cd scripts/config-ui/agui-web && bun install && bun run build`); a missing bundle FAILS here.
-// E2E_SHOTS=<dir> saves shell-<page>.png for each page.
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";

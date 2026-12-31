@@ -1,8 +1,4 @@
 // Pure formatting/parsing helpers for scripts/lanes/usage-status.ts and /lanes.
-
-// The remedy every fail-closed codex reason names: the ONLY way
-// to refresh the codex bank reading is to run the bounded probe — bank-status
-// itself never spawns it.
 export const CODEX_USAGE_PROBE_REMEDY = 'run: bun scripts/lanes/codex-usage-probe.ts';
 
 import { spawnSync } from 'node:child_process';

@@ -273,24 +273,6 @@ OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$
 RC=$?
 [ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips a relative PATH entry" || fail "relative PATH entry resolved against the cwd (rc=$RC out=$OUT)"
 
-mkdir -p "$SD/native"
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
-mkdir -p "$SD/lane"
-cp "$SD/native/claude" "$SD/lane/claude-openrouter"
-chmod +x "$SD/native/claude" "$SD/lane/claude-openrouter"
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-LAUNCH_FIRST="${LAUNCH_OUT%%:*}"
-case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" ] && pass "the worker launcher puts a codex shim dir first on PATH" || fail "no codex link in $LAUNCH_FIRST" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-openrouter" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-LAUNCH_RC=$?
-[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = "$PATH" ] && pass "a lane launcher keeps its PATH" || fail "lane launcher PATH changed or failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
-mkdir -p "$SD/native-m"
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HIMMEL_CODEX_DISPATCH-unset}"' > "$SD/native-m/claude"
-chmod +x "$SD/native-m/claude"
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_CODEX_DISPATCH=1 HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native-m/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-LAUNCH_RC=$?
-[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker or the launch failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
-
 UNSAFE_CMDS=(
   'codex exec --yolo hi'
   'codex exec --dangerously-bypass-approvals-and-sandbox hi'

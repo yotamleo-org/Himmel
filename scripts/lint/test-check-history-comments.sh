@@ -1,41 +1,5 @@
 #!/usr/bin/env bash
 # test-check-history-comments.sh — tests for scripts/lint/check-history-comments.sh.
-#
-# Each case feeds the gate a unified diff (--diff <file>) built with printf, so
-# this file carries no history-shaped comment of its own, and every key is built
-# from $H, $LU and $SA at runtime so the widened gate passes this file. Cases:
-#   1-5.  one added comment per history shape (ticket, review-fix note, bot round,
-#         round N, judge qid)                                   -> exit 1, path:line named
-#   6.    a ceiling marker line citing a ticket                  -> exit 1
-#   7.    old (context) line carrying a ticket                   -> exit 0
-#   8.    a ticket in code, data or output is refused in non-test files; test files,
-#         fixtures and clean output pass
-#   9.    // comment in a .mjs file                              -> exit 1
-#   10.   a doc heading with a key is refused; a fixtures path passes
-#   11.   clean why-comment                                      -> exit 0
-#   12.   --staged and --range read real git state
-#   13.   the gate as lint-changed.sh runs it, against throwaway PR ranges, with the
-#         base copies and a base without the rule list
-#   14.   a .gitattributes -diff entry does not hide an added line (--staged, --range)
-#   15.   --range ignores unchanged output ids
-#   16.   a verbatim move (old path left as a symlink) adds no lines; an edited move is checked
-#   17.   a moved file with one edited line: its old comments are not judged, the edit is
-#   18.   the ship-gate and CI writers print no ticket id
-#   19-20. a key in a doc heading and in a YAML comment
-#   21-23. test files: the four citation shapes are refused, data passes
-#   24-29. key boundaries, marker lines, history rows, other project keys, K6 rows, a swapped list
-#   30.   a missing rule list or classifier -> exit 2
-#   31.   --count-comments shapes
-#   32.   a binary file is skipped by content
-#   33-35. the one-shot tree check on a temp repo, the pre-commit entry, --root on every call
-#   37-39b. a key in a pre-commit name, a hook deny message and a command description is refused, each proven live by a mutated copy of the classifier
-#   39.   --range with --tip on a branch HEAD is not on
-#   40.   a malformed rule row or a second key row exits 2 (never an exempt-everything row)
-#   41.   a symlink replaced by a regular file is judged
-#   42.   an added ceiling marker is refused in every file type and case; a fixture path
-#         and a deleted line pass; the exempt mode lists whole-file rows
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

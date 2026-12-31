@@ -2,7 +2,6 @@
 # test-harden-graph.sh — hermetic tests for harden-graph.py, the
 # idempotent post-update step that bridges doc nodes naming a code file to
 # that file's AST node and adds allowlisted subprocess-exec code-fact edges.
-# Run: bash scripts/graphify/test-harden-graph.sh
 # Platform guard: pure bash + python3.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -u

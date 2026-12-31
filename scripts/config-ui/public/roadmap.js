@@ -1,7 +1,4 @@
-// the Roadmap page. Pure rendering, no DOM: renderRoadmap(data, ui) → HTML.
-// data = GET /api/roadmap (null while loading); ui = { version, theme }, indices into data.versions / data.themes (the Sectors) or null.
-// Everything shown is the server's live read. With ui.writes the Kanban cards are draggable and carry a Sector
-// select, and app.js posts the drop or the select to /api/roadmap/write. The rest of the page proposes only.
+// the Roadmap page.
 import { esc, pageHeader, pg } from "./render.js";
 
 const COLS = [["todo", "To do"], ["prog", "In progress"], ["rev", "In review"], ["ci", "CI"], ["done", "Done"], ["wont", "Won't"]];
