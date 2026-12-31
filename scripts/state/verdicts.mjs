@@ -310,6 +310,11 @@ export function latestByPr(db, limit = LIST_LIMIT) {
           headVerdicts.every((v) => !samePr(v.pr, r.pr) || verdictRepoMatches(v, r, repo))
         ))
       ));
+    const headScoped = Boolean(r.head) &&
+      headPrs.every((p) => repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) &&
+      headMerges.every((m) => repoMatches(m.repo, r.repo, repo) && samePr(m.number, r.pr)) &&
+      headSteps.every((s) => samePr(s.pr, r.pr) && (s.pr === null || prRepoOk)) &&
+      headVerdicts.every((v) => verdictRepoMatches(v, r, repo) && samePr(v.pr, r.pr));
     if (r.pr !== null) {
       for (const m of merges) if (repoMatches(m.repo, r.repo, repo)) { const t = ticketIn(m.ticket, true); if (t) return t; }
       for (const s of slices) if (repoMatches(s.repo, r.repo, repo)) { const t = ticketIn(s.ticket, true); if (t) return t; }
@@ -322,17 +327,8 @@ export function latestByPr(db, limit = LIST_LIMIT) {
         if (st) return st;
       }
     }
-    if (r.head) {
-      const headScoped =
-        headPrs.every((p) => repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) &&
-        headMerges.every((m) => repoMatches(m.repo, r.repo, repo) && samePr(m.number, r.pr)) &&
-        headSteps.every((s) => samePr(s.pr, r.pr)) &&
-        headVerdicts.every((v) => verdictRepoMatches(v, r, repo) && samePr(v.pr, r.pr));
-      if (headScoped) {
-        for (const s of headSteps) if (samePr(s.pr, r.pr)) return s.ticket;
-        const run = runByHead.get(r.head);
-        if (run) return run;
-      }
+    if (headScoped && prRepoOk) {
+      for (const s of headSteps) if (samePr(s.pr, r.pr)) return s.ticket;
     }
     if (!r.path.startsWith('t3:')) {
       const fromPaper = paperTicket(r.path);
@@ -340,6 +336,10 @@ export function latestByPr(db, limit = LIST_LIMIT) {
     }
     for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = prKnownTicket(p); if (t) return t; }
     for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = prKnownTicket(p); if (t) return t; }
+    if (headScoped) {
+      const run = runByHead.get(r.head);
+      if (run) return run;
+    }
     for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = branchTicket(p.branch); if (t) return t; }
     for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = branchTicket(p.branch); if (t) return t; }
     return branchTicket(r.branch) ?? ticketIn(r.qid);

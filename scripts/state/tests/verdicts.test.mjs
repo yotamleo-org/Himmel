@@ -364,3 +364,65 @@ test('explicit paper ticket beats a branch guess and allows single-letter and di
     [9508, null],
   ]);
 });
+
+test('head-only go_step fallback does not leak across repos when the originating PR moved to a newer head', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const himmel = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const other = path.join(f.store, 'user', 'other', 'verdicts');
+  const hNew = 'a'.repeat(40), hOld = 'b'.repeat(40), hNew2 = 'c'.repeat(40), hOld2 = 'd'.repeat(40);
+  paper(himmel, 'q1', 'judge', { head: hNew, at: '2026-01-06T00:00:00Z', header: ['pr: 9420', 'repo: o/himmel', 'branch: feat/e20-moved', 'model: made-up-model'] });
+  paper(other, 'q2', 'judge', { head: hOld, at: '2026-01-05T00:00:00Z', header: ['pr: 9420', 'repo: o/other', 'branch: feat/e20-foreign', 'model: made-up-model'] });
+  paper(himmel, 'q3', 'judge', { head: hNew2, at: '2026-01-04T00:00:00Z', header: ['pr: 9422', 'repo: o/himmel', 'branch: feat/e20-moved-db', 'model: made-up-model'] });
+  paper(other, 'q4', 'judge', { head: hOld2, at: '2026-01-03T00:00:00Z', header: ['pr: 9422', 'repo: o/other', 'branch: feat/e20-foreign-db', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', himmel);
+  f.ok('verdicts.mjs', 'import', other);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-06T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('pr.go_step', `${TK}14220`, { number: 9420, head_sha: hOld, step: 'judge' });
+      ev('pr.seen', 'o/himmel#9422', { repo: 'o/himmel', number: 9422, branch: 'feat/e20-moved-db', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-04T00:00:00Z', head: hNew2 });
+      ev('pr.go_step', `${TK}14222`, { number: 9422, head_sha: hOld2, step: 'judge' });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const got = Object.fromEntries(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [`${p.repo}#${p.pr}`, p.ticket]));
+  assert.deepEqual(got, {
+    'himmel#9420': null,
+    'other#9420': null,
+    'himmel#9422': `${TK}14222`,
+    'other#9422': null,
+  });
+});
+
+test('known PR ticket beats runByHead when paper has no explicit ticket, while explicit paper ticket still beats both', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const bucket = path.join(f.store, 'user', 'demo', 'verdicts');
+  const hKnown = '1'.repeat(40), hExplicit = '2'.repeat(40), hGuess = '3'.repeat(40);
+  paper(bucket, 'q1', 'judge', { head: hKnown, at: '2026-01-08T00:00:00Z', header: ['pr: 9510', 'repo: o/demo', 'branch: fix/demo-9', 'model: made-up-model'] });
+  paper(bucket, 'q2', 'judge', { head: hExplicit, at: '2026-01-07T00:00:00Z', header: ['pr: 9511', 'repo: o/demo', 'branch: fix/demo-9', 'ticket: ACME-414', 'model: made-up-model'] });
+  paper(bucket, 'q3', 'judge', { head: hGuess, at: '2026-01-06T00:00:00Z', header: ['pr: 9512', 'repo: o/demo', 'branch: fix/unknown-7', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', bucket);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-08T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('ticket.record', 'DEMO-9', { key: 'DEMO-9', state: 'live', record_present: 1 });
+      ev('pr.seen', 'o/demo#9510', { repo: 'o/demo', number: 9510, branch: 'fix/demo-9', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-08T00:00:00Z', head: hKnown });
+      ev('row.open', 'run-known', { id: 'run-known', type: 'run', state: 'green', data: { run_id: 'run-known', commit: hKnown, ticket: `${TK}99999` } });
+      ev('pr.seen', 'o/demo#9511', { repo: 'o/demo', number: 9511, branch: 'fix/demo-9', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-07T00:00:00Z', head: hExplicit });
+      ev('row.open', 'run-explicit', { id: 'run-explicit', type: 'run', state: 'green', data: { run_id: 'run-explicit', commit: hExplicit, ticket: `${TK}88888` } });
+      ev('pr.seen', 'o/demo#9512', { repo: 'o/demo', number: 9512, branch: 'fix/unknown-7', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-06T00:00:00Z', head: hGuess });
+      ev('row.open', 'run-guess', { id: 'run-guess', type: 'run', state: 'green', data: { run_id: 'run-guess', commit: hGuess, ticket: `${TK}77777` } });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const rows = JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.pr, p.ticket]);
+  assert.deepEqual(rows, [
+    [9510, 'DEMO-9'],
+    [9511, 'ACME-414'],
+    [9512, `${TK}77777`],
+  ]);
+});
