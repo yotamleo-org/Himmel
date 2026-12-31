@@ -342,6 +342,17 @@ test("cost: GPT calls in Claude transcripts count toward Codex for the selected 
   expect(both.providers).toContainEqual({ name: "Codex", usd: 2.44 });
 });
 
+test("cost: transcript calls of mixed models stay separate from Codex dollars", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const mixed = row({ phase: "review", lane: "other", model: "claude-sonnet-5-5,gpt-6.1-sol", calls: 2, usd: 3 });
+  const gpt = row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 });
+  appendFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), [gpt, mixed].map((r) => JSON.stringify(r) + "\n").join(""));
+  const daily = readCost(env, DAY).daily!;
+  expect(daily.usd).toBe(5);
+  expect(daily.providers).toContainEqual({ name: "Codex", usd: 2 });
+  expect(daily.providers).toContainEqual({ name: "Other", usd: 3 });
+});
+
 test("cost: the first figure adds the day's providers and counts a shared Claude call once", async () => {
   const usage = use(200_000, 0, 0, 20_000);
   const at = `${T3_DAY}T12:00:00Z`;
