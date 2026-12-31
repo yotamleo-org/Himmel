@@ -1071,11 +1071,15 @@ if (!OWN) test("Now opens with the top drawing, Needs you, named holds, and sing
   await expect(page.locator('[data-now="holds"]')).toBeVisible();
   await expect(page.locator('[data-block="now-list"] li[data-section="front"] b')).toHaveText(["Import events from a phone", "Draw the month faster", "Mail the weekly report", "Share a month"]);
   await expect(page.locator('[data-block="now-list"] li[data-section="behind"] b')).toHaveText(["Add a dark colour set", "Translate the menu"]);
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 700, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(sideways, `at ${width} px`).toBe(0);
-    await page.screenshot({ path: join(__dirname, `../../test-results/status-now-top-${width}.png`), fullPage: true });
+    if (width <= 720) {
+      const cols = await page.locator('[data-block="now-list"] li[data-work]').first().evaluate((e) => getComputedStyle(e).gridTemplateColumns.trim().split(/\s+/).length);
+      expect(cols, `single column at ${width} px`).toBe(1);
+    }
+    if (width !== 700) await page.screenshot({ path: join(__dirname, `../../test-results/status-now-top-${width}.png`), fullPage: true });
   }
   await page.locator('[data-now="you"]').getByRole("button", { name: /^Open your list/ }).click();
   await expect(status(page).locator("h1")).toHaveText("Needs you");

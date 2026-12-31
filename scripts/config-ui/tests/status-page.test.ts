@@ -1503,7 +1503,7 @@ test("Now classifies version tickets using open blockers only, matches runningVe
       waiting: [], unstarted: [], dropped: [], faster: [],
       audit: {
         missing: 0,
-        pieces: [{ id: "a#fut", audit: "a", key: "fut", ticket: null, version: "v1.9.2", text: "Future audit", worth: 4, state: "running", who: "builder-1", waits: "", next: "", note: "", rowId: "future-row" }],
+        pieces: [{ id: "a#fut", audit: "a", key: "fut", ticket: null, version: "v1.9.2", text: "Future audit", worth: 4, state: "working", who: "builder-1", waits: "", next: "", note: "", rowId: "future-row" }],
       },
     },
   };
@@ -1534,7 +1534,7 @@ test("Now classifies version tickets using open blockers only, matches runningVe
       title: "The order of work",
       rows: [
         { title: "Read the report", place: "front", state: "not known", keys: [] },
-        { title: "Print the report", place: "front", state: "not known", wait: "word from operator", keys: [] },
+        { title: "Print the report", place: "front", state: "waits", wait: "word from operator", keys: [] },
         { title: "Read the notes", place: "behind", state: "not known", keys: [] },
       ],
     },
@@ -1545,9 +1545,51 @@ test("Now classifies version tickets using open blockers only, matches runningVe
   expect(ownedItems.find((x) => x.title === "Print the report")).toMatchObject({ bucket: "waits", stateLabel: "waits for word from operator", who: "mcp:builder-1" });
   expect(ownedItems.find((x) => x.title === "Read the notes")).toMatchObject({ bucket: "nobody", stateLabel: "nobody has it", who: "" });
 
+  const letGoWithOpenWork = {
+    ...base,
+    tickets: [
+      { ...fixture.model.tickets[0], key: "PROJ-20", title: "Keep open ticket", step: "checks/running", blockedBy: [], prs: [{ repo: "example/repo", number: 55, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-20" }], sessions: [] },
+      { ...fixture.model.tickets[0], key: "PROJ-88", title: "Title matched ticket", step: "agent/building", blockedBy: [], prs: [], sessions: [] },
+    ],
+    otherLive: [],
+    order: {
+      title: "The order of work",
+      rows: [
+        { title: "Old dropped slice", place: "front", state: "in review", note: "LET GO: superseded.", keys: ["PROJ-20"] },
+        { title: "Active slice", place: "front", state: "in review", keys: ["PROJ-20"] },
+        { title: "Title matched work", place: "front", state: "not known", keys: [] },
+      ],
+    },
+    work: {
+      ...WORK,
+      running: [
+        piece("w-open-20", { key: "PROJ-20", text: "Live work on PROJ-20", who: "builder-1", version: "v1.9.1" }),
+        piece("w-unkeyed-88", { key: "PROJ-88", text: "Title matched work", who: "builder-2", version: "v1.9.1" }),
+      ],
+      waiting: [], unstarted: [], dropped: [], faster: [],
+      audit: {
+        missing: 0,
+        pieces: [
+          { id: "a#PROJ-20", audit: "a", key: "PROJ-20", ticket: "PROJ-20", version: "v1.9.1", text: "Audit for PROJ-20", worth: 4, state: "nobody", who: "", waits: "", next: "", note: "" },
+          { id: "a#PROJ-88", audit: "a", key: "PROJ-88", ticket: "PROJ-88", version: "v1.9.1", text: "Audit for PROJ-88", worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" },
+        ],
+      },
+    },
+  };
+  const lgItems = nowItems(letGoWithOpenWork);
+  expect(lgItems.find((x) => x.title === "Old dropped slice")).toMatchObject({ section: "parked", bucket: "parked", orderRank: 0, who: "", prs: [] });
+  expect(lgItems.find((x) => x.title === "Active slice")).toMatchObject({ section: "front", bucket: "runs", stateLabel: "in review", orderRank: 1, who: "builder-1", audit: "a", prs: [{ repo: "example/repo", number: 55 }] });
+  expect(lgItems.find((x) => x.title === "Title matched work")).toMatchObject({ section: "front", bucket: "runs", orderRank: 2, who: "builder-2", audit: "a" });
+  expect(lgItems.filter((x) => x.keys.includes("PROJ-88"))).toHaveLength(1);
+  expect(lgItems.filter((x) => x.section === "audit")).toEqual([]);
+
   const opHoldPr = { repo: "example/repo", number: 17, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-7", pullStep: "On hold", who: "the chief", note: "Confirm rollout plan", hold: { reason: "Confirm rollout plan", who: "you", since: ago(2) } };
-  const holds = heldPullRequests({ ...model, openPullRequests: [opHoldPr], tickets: [], otherLive: [], loosePrs: [] });
-  expect(holds).toMatchObject([{ number: 17, reason: "Confirm rollout plan", who: "you", waitingYou: true }]);
+  const inNoteYouPr = { repo: "example/repo", number: 18, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-8", pullStep: "On hold", who: "you", note: "Confirm rollout plan", since: ago(1) };
+  const holds = heldPullRequests({ ...model, openPullRequests: [opHoldPr, inNoteYouPr], tickets: [], otherLive: [], loosePrs: [] });
+  expect(holds).toMatchObject([
+    { number: 17, reason: "Confirm rollout plan", who: "you", waitingYou: true },
+    { number: 18, reason: "Confirm rollout plan", who: "you", waitingYou: true },
+  ]);
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {

@@ -170,9 +170,9 @@ export function heldPullRequests(m) {
   for (const p of m.loosePrs ?? []) add(p);
   const out = [];
   for (const p of seen.values()) {
-    const waitingYou = Boolean(p.awaitingApproval || p.pullStep === "Waiting for you" || p.hold?.who === "you");
-    const held = Boolean(p.hold) || waitingYou || p.pullStep === "On hold" || p.step === "checks/parked";
+    const held = Boolean(p.hold) || Boolean(p.awaitingApproval) || p.pullStep === "Waiting for you" || p.pullStep === "On hold" || p.step === "checks/parked";
     if (!held) continue;
+    const waitingYou = Boolean(p.awaitingApproval || p.pullStep === "Waiting for you" || p.hold?.who === "you" || p.who === "you");
     const rawNote = typeof p.note === "string" ? p.note.trim() : "";
     const reason = p.hold?.reason
       || (rawNote && !GENERIC_HOLD_NOTES.has(rawNote) ? rawNote : waitingYou ? "Waiting for your approval" : "No hold reason recorded");
@@ -249,42 +249,44 @@ function ticketBucket(m, t) {
 }
 
 function orderItems(rawOrder, ctx) {
-  const rankCounter = { front: 0, behind: 0, parked: 0 }, out = [];
+  const rankCounter = { front: 0, behind: 0 }, out = [];
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
     if (row.state === "merged" || parsed.state === "merged") continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
-    rankCounter[placeGroup] = (rankCounter[placeGroup] ?? 0) + 1;
-    const matched = ctx.matchOrderWork(row);
-    const linkedAudits = ctx.consumeOrderAudits(row, matched);
+    const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
+    const matched = isParked ? [] : ctx.matchOrderWork(row);
+    const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
+    const section = bucket === "parked" ? "parked" : placeGroup;
+    if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
-    for (const k of keys) ctx.coveredTickets.add(k);
-    const prs = ctx.collectPrs(keys, matched);
-    const who = matched.find((w) => w.who)?.who || ((bucket === "runs" || (bucket === "waits" && fasterTwin?.state === "waiting")) && fasterTwin?.who ? fasterTwin.who : "");
+    if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
+    const prs = isParked ? [] : ctx.collectPrs(keys, matched);
+    const who = isParked ? "" : (matched.find((w) => w.who)?.who || ((bucket === "runs" || (bucket === "waits" && fasterTwin?.state === "waiting")) && fasterTwin?.who ? fasterTwin.who : ""));
     out.push({
       id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
       title: row.title,
-      section: bucket === "parked" ? "parked" : placeGroup,
-      orderRank: placeGroup === "front" || placeGroup === "behind" ? rankCounter[placeGroup] : 0,
+      section,
+      orderRank: section === "front" || section === "behind" ? rankCounter[section] : 0,
       place: matched.find((w) => w.place)?.place ?? 0,
       bucket,
       stateLabel,
       priority: parsed.priority,
       note: parsed.text,
       onMain: row.onMain ?? "",
-      moved: placeGroup === "behind" && ctx.movedSet.has(row.title),
+      moved: section === "behind" && ctx.movedSet.has(row.title),
       who,
-      busy: matched.some((w) => w.busy) || ctx.hasLiveSession(keys),
-      silent: matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent",
-      since: matched.map((w) => w.since).filter(Boolean).sort()[0] ?? fasterTwin?.since ?? null,
+      busy: isParked ? false : (matched.some((w) => w.busy) || ctx.hasLiveSession(keys)),
+      silent: isParked ? false : (matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent"),
+      since: isParked ? null : (matched.map((w) => w.since).filter(Boolean).sort()[0] ?? fasterTwin?.since ?? null),
       keys,
       pieceKeys: linkedAudits.filter((a) => !a.ticket && a.key).map((a) => a.key),
       prs,
       heldPrs: ctx.heldFor(prs),
-      waits: row.wait || matched.find((w) => w.waits)?.waits || "",
+      waits: isParked ? "" : (row.wait || matched.find((w) => w.waits)?.waits || ""),
       wakes: matched.find((w) => w.wakes)?.wakes || "",
       next: matched.find((w) => w.next)?.next || "",
       worth: linkedAudits[0]?.worth ?? null,
@@ -512,7 +514,10 @@ function buildContext(m) {
     },
     consumeOrderAudits: (row, matched) => {
       const list = [];
-      for (const w of matched) list.push(...takeAudits(auditByRowId.get(w.id) ?? []));
+      for (const w of matched) {
+        list.push(...takeAudits(auditByRowId.get(w.id) ?? []));
+        if (w.key) list.push(...takeAudits(auditByTicket.get(w.key) ?? []));
+      }
       for (const k of row.keys ?? []) list.push(...takeAudits(auditByTicket.get(k) ?? []));
       return list;
     },

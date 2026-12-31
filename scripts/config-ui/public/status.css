@@ -293,7 +293,7 @@
   .w21-now-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .w21-now-cards{grid-template-columns:minmax(0,1fr)}
   .w21-now-find{max-width:none;flex-basis:100%}
-  .w21-now-list li{grid-template-columns:minmax(0,1fr)}
+  .w21-block.w21-now-list li{grid-template-columns:minmax(0,1fr)}
   .w21-now-side{align-items:flex-start;max-width:none;text-align:left}
 }
 .w21-block{padding:22px 0 0}
