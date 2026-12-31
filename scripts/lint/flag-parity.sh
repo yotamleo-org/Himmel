@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
 # flag-parity.sh — docs name a --flag the script they cite does not have.
-#
-# For every tracked *.sh named in the docs, briefs and templates, takes the
-# `--flag` tokens written AFTER the script name on the same line and checks that
-# the script's source carries that exact token (usage header, case arm, or parser).
-# A doc flag the script lacks is a FAIL. A flag a script's usage header declares
-# that no doc mentions next to it is reported as advisory (--advisory), never a fail.
-#
-# Usage:
-#   bash scripts/lint/flag-parity.sh                    # whole tree
-#   bash scripts/lint/flag-parity.sh --staged           # only findings touching a staged file
-#   bash scripts/lint/flag-parity.sh --changed A..B     # only findings touching a file changed in the range
-#   bash scripts/lint/flag-parity.sh --baseline FILE    # accept the (doc, script, flag) rows in FILE
-#   bash scripts/lint/flag-parity.sh --baseline FILE --write-baseline   # (re)write FILE from the findings
-#   bash scripts/lint/flag-parity.sh --advisory         # also list undocumented usage-header flags
-#   bash scripts/lint/flag-parity.sh --help
-#
-# Scope: docs/**/*.md, .claude/commands/*.md, marketplace/plugins/*/skills/**/SKILL.md
-# (docs/handover/*template*.md sits under docs/). A script is resolved by repo path
-# suffix, or by basename when exactly one tracked script has it; an ambiguous
-# basename is skipped. The flags of a mention end at `|`, `&&`, `;` or the next
-# script name on the line. A change to a script re-checks every doc citing it.
-#
-# Baseline: rows of `doc<TAB>script<TAB>flag`. Only a row not in it fails, so the
-# gate lands green and refuses NEW drift. A stale row is harmless.
-#
-# Exit: 0 = clean, 1 = drift, 2 = usage error.
-# bash 3.2-safe; cross-platform (Git Bash / macOS / Linux).
 
 set -uo pipefail
 
@@ -38,7 +11,39 @@ advisory=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --help|-h) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --help|-h)
+      cat <<'EOF'
+flag-parity.sh — docs name a --flag the script they cite does not have.
+
+For every tracked *.sh named in the docs, briefs and templates, takes the
+`--flag` tokens written AFTER the script name on the same line and checks that
+the script's source carries that exact token (usage header, case arm, or parser).
+A doc flag the script lacks is a FAIL. A flag a script's usage header declares
+that no doc mentions next to it is reported as advisory (--advisory), never a fail.
+
+Usage:
+  bash scripts/lint/flag-parity.sh                    # whole tree
+  bash scripts/lint/flag-parity.sh --staged           # only findings touching a staged file
+  bash scripts/lint/flag-parity.sh --changed A..B     # only findings touching a file changed in the range
+  bash scripts/lint/flag-parity.sh --baseline FILE    # accept the (doc, script, flag) rows in FILE
+  bash scripts/lint/flag-parity.sh --baseline FILE --write-baseline   # (re)write FILE from the findings
+  bash scripts/lint/flag-parity.sh --advisory         # also list undocumented usage-header flags
+  bash scripts/lint/flag-parity.sh --help
+
+Scope: docs/**/*.md, .claude/commands/*.md, marketplace/plugins/*/skills/**/SKILL.md
+(docs/handover/*template*.md sits under docs/). A script is resolved by repo path
+suffix, or by basename when exactly one tracked script has it; an ambiguous
+basename is skipped. The flags of a mention end at `|`, `&&`, `;` or the next
+script name on the line. A change to a script re-checks every doc citing it.
+
+Baseline: rows of `doc<TAB>script<TAB>flag`. Only a row not in it fails, so the
+gate lands green and refuses NEW drift. A stale row is harmless.
+
+Exit: 0 = clean, 1 = drift, 2 = usage error.
+bash 3.2-safe; macOS and Linux.
+
+EOF
+      exit 0 ;;
     --staged) mode=staged ;;
     --changed) mode=changed; shift; range="${1:-}"; [ -n "$range" ] || { echo "flag-parity: --changed needs a git range" >&2; exit 2; } ;;
     --baseline) shift; baseline="${1:-}"; [ -n "$baseline" ] || { echo "flag-parity: --baseline needs a file" >&2; exit 2; } ;;

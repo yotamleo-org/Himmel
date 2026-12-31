@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests-cap-alert.sh -- a suite that only
-# hits its time cap (after the one retry) is a CAP-ALERT and exits 0; a FAIL row
-# of its own still exits 1; a `daily` tier suite leaves every CI mode.
-#
+# hits its time cap (after the one retry) is a CAP-ALERT and exits 0.
 # Platform guard: bash-only, like every suite in this family; Linux/macOS.
-# Usage: bash scripts/ci/test-run-shell-tests-cap-alert.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 # shellcheck disable=SC2016 # fixtures are literal shell text
 set -uo pipefail
 
