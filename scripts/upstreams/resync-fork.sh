@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/resync-fork.sh — mechanically audit (and, on request,
 # push) a rebase of a TRUE FORK's delta onto a newer upstream base.
-#
-# Seams: RESYNC_GIT_BASE (default https://github.com), RESYNC_WORK_DIR
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -326,22 +324,6 @@ PIN_KIND="$F6"
 OLD_PIN="$F7"
 OLD_SHA=""
 
-highest_version() {
-  python3 -c '
-import re, sys
-def numprefix(s):
-    m = re.match(r"\d+", s)
-    return int(m.group()) if m else 0
-def key(v):
-    v = v.strip().lstrip("vV")
-    parts = (v.split(".") + ["0", "0", "0"])[:3]
-    return tuple(numprefix(p) for p in parts)
-lines = [l.strip() for l in sys.stdin if l.strip()]
-if lines:
-    print(max(lines, key=key))
-' | tr -d '\r'
-}
-
 if ! mkdir -p "$WORK_DIR" 2>/dev/null; then
   echo "resync-fork: could not create work_dir: $WORK_DIR" >&2
   exit 2
@@ -395,16 +377,22 @@ if [ "$fetch_rc" -ne 0 ]; then
   exit 2
 fi
 
-resolve_upstream_tag() {
+upstream_tag_ref() {
   local want="$1" cand ref
   for cand in "$want" "v$want" "${want#v}"; do
     ref="refs/upstream-tags/$cand"
     if git -C "$CLONE_DIR" show-ref --verify --quiet "$ref"; then
-      git -C "$CLONE_DIR" rev-parse "$ref"
+      printf '%s\n' "$ref"
       return 0
     fi
   done
   return 1
+}
+
+resolve_upstream_tag() {
+  local ref
+  ref=$(upstream_tag_ref "$1") || return 1
+  git -C "$CLONE_DIR" rev-parse --verify --quiet "$ref^{commit}"
 }
 
 BASE_SHA=$(resolve_upstream_tag "$SYNCED_BASE")
@@ -427,18 +415,27 @@ if [ -n "$TARGET" ]; then
   fi
   TARGET_LABEL="$TARGET"
 else
-  tags_raw=$(git -C "$CLONE_DIR" for-each-ref --format='%(refname)' refs/upstream-tags/ \
-    | while IFS= read -r ref; do printf '%s\n' "${ref#refs/upstream-tags/}"; done)
-  stable=""
-  if [ -n "$tags_raw" ]; then
-    stable=$(printf '%s\n' "$tags_raw" | grep -E '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$' || true)
-  fi
-  if [ -z "$stable" ]; then
+  TARGET_LABEL=$(git -C "$CLONE_DIR" for-each-ref --sort=-version:refname --sort=-creatordate \
+    --format='%(refname:strip=2)' refs/upstream-tags/ \
+    | awk -v base="${SYNCED_BASE#v}" '
+        BEGIN { split(base, b, ".") }
+        found || !/^v?[0-9]+\.[0-9]+(\.[0-9]+)?$/ { next }
+        {
+          v = $0; sub(/^v/, "", v); split(v ".0.0", a, ".")
+          for (i = 1; i <= 3; i++) {
+            if (a[i] + 0 < b[i] + 0) next
+            if (a[i] + 0 > b[i] + 0) break
+          }
+          print; found = 1
+        }')
+  if [ -z "$TARGET_LABEL" ]; then
     echo "resync-fork: no stable version tags found on upstream_repo '$UPSTREAM_REPO' — pass --target explicitly" >&2
     exit 2
   fi
-  TARGET_LABEL=$(printf '%s\n' "$stable" | highest_version)
-  TARGET_SHA=$(resolve_upstream_tag "$TARGET_LABEL")
+  TARGET_SHA=$(resolve_upstream_tag "$TARGET_LABEL") || {
+    echo "resync-fork: '$TARGET_LABEL' does not point to a commit — pass --target explicitly" >&2
+    exit 2
+  }
 fi
 
 if [ "$TARGET_SHA" = "$BASE_SHA" ]; then
@@ -447,9 +444,19 @@ if [ "$TARGET_SHA" = "$BASE_SHA" ]; then
   exit 1
 fi
 
-if git -C "$CLONE_DIR" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null; then
+if target_ref=$(upstream_tag_ref "$TARGET_LABEL"); then
+  target_date=$(git -C "$CLONE_DIR" for-each-ref --format='%(creatordate:unix)' "$target_ref")
+  base_date=$(git -C "$CLONE_DIR" for-each-ref --format='%(creatordate:unix)' "$(upstream_tag_ref "$SYNCED_BASE")")
+else
+  target_date=$(git -C "$CLONE_DIR" log -1 --format=%ct "$TARGET_SHA")
+  base_date=$(git -C "$CLONE_DIR" log -1 --format=%ct "$BASE_SHA")
+fi
+
+if git -C "$CLONE_DIR" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null ||
+   { { [ -z "$target_date" ] || [ -z "$base_date" ] || [ "$target_date" -lt "$base_date" ]; } &&
+     ! git -C "$CLONE_DIR" merge-base --is-ancestor "$BASE_SHA" "$TARGET_SHA" 2>/dev/null; }; then
   echo "resync-fork: refusing to resync $NAME BACKWARDS — target '$TARGET_LABEL' ($TARGET_SHA)" >&2
-  echo "    is an ancestor of synced_base '$SYNCED_BASE' ($BASE_SHA)." >&2
+  echo "    predates synced_base '$SYNCED_BASE' ($BASE_SHA). Choose a newer ref with --target." >&2
   exit 2
 fi
 

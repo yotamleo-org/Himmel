@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for migrate-env.sh, the one-step .env migration the update runs.
-# Hermetic: HOME is a temp dir, every .env is a fixture with canary values, and
-# the apply rows run a fixture checkout built from copies of the real scripts,
-# so the operator's real ~/.himmel and .env are never read or written.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -191,6 +188,7 @@ apply_tty() {
     at_tty "$1" "${2:-}bash $(printf '%q --env %q' "$SCRIPT" "$TMP/st/.env") ${APPLY_ARGS--y}"
 }
 if ! strip_ts "$REPO/scripts/jira/src/handover-root.ts" "$FX/scripts/jira/dist/handover-root.js" \
+    || ! strip_ts "$REPO/scripts/jira/src/env-file.ts" "$FX/scripts/jira/dist/env-file.js" \
     || ! strip_ts "$REPO/scripts/jira/src/release/paths.ts" "$FX/scripts/jira/dist/release/paths.js"; then
     echo "FAIL the Jira reader sources no longer strip to JavaScript"
     echo "test-migrate-env: $((FAILED + 1)) FAILED"

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: bash suite for the shell uninstaller and its stateful CLI
 # stub; this tests the bash implementation directly.
-# WHY: installed scopes, safe marketplace removal, and
-# repair must be measured against a stateful CLI, never the operator's CLI.
 set -uo pipefail
 
 CLI="$(cd "$(dirname "$0")" && pwd)/machine-setup/uninstall-plugins.sh"
@@ -43,16 +41,22 @@ assert_not_has() {
 FAILED=0
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-plugins-suite.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/bin" "$TMP/home"
-export HOME="$TMP/home"
-export CLAUDE_CALL_LOG="$TMP/claude.log"
-export STUB_PLUGINS_JSON="$TMP/plugins.json"
-export STUB_MARKETPLACES_JSON="$TMP/marketplaces.json"
+mkdir -p "$TMP/bin"
+stub_state() {
+    mkdir -p "$TMP/$1/home" || exit 1
+    export HOME="$TMP/$1/home"
+    export CLAUDE_CALL_LOG="$TMP/$1/claude.log"
+    export STUB_PLUGINS_JSON="$TMP/$1/plugins.json"
+    export STUB_MARKETPLACES_JSON="$TMP/$1/marketplaces.json"
+}
 export STUB_FAIL_IDS="" STUB_ADD_NAME="himmel"
 cat > "$TMP/bin/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$CLAUDE_CALL_LOG"
+if [[ ${STUB_PROBE_REPORT:-} == 1 ]]; then
+    printf 'unexpected CLI output: %s\n' "$*" 2>/dev/null >&3 || :
+fi
 json_list() {
     if [ ! -s "$1" ]; then echo '[]'
     elif [ "$(cat "$1")" = "DEGRADED" ]; then exit 1
@@ -117,6 +121,9 @@ run_case() {
     calls=$(cat "$CLAUDE_CALL_LOG")
 }
 
+removal_cases() {
+local FAILED=0
+stub_state removal
 reset_case
 jq -n --arg p "$PWD" '["handover@himmel", "notes@obsidian-skills", "review@claude-plugins-official"]
     | map({id:., scope:"project", projectPath:$p})' > "$STUB_PLUGINS_JSON"
@@ -231,7 +238,12 @@ assert_has "P6 marketplaces-only removes" 'plugin marketplace remove himmel' "$c
 assert_not_has "P6 marketplaces-only never uninstalls" 'plugin uninstall' "$calls"
 run_case --plugins-only --marketplaces-only
 assert_rc "P6 conflicting phases rejected" 2 "$rc"
+return "$FAILED"
+}
+removal_cases &
+removal_pid=$!
 
+stub_state preview
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case --dry-run
@@ -339,6 +351,22 @@ assert_rc "P8 deduplicates repeated scope record" 1 "$(grep -xcF $'m2\tuser' "$P
 printf 'm1\tproject\nm2\tuser\nb@m2\tuser\n' > "$TMP/p8-expected-scope-map"
 cmp -s "$TMP/p8-expected-scope-map" "$P8_SCOPE_MAP"; p8_map_rc=$?
 assert_rc "P8 keeps prior records before current records" 0 "$p8_map_rc"
+printf 'the user index\n' > "$TMP/p43-index"
+printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
+INDEX_PATH="$TMP/p43-index" run_case --plugins-only --scope-map "$TMP/p43-index"
+assert_rc "RED43 scope map is the search index: the index is untouched" 1 "$(grep -cxF 'the user index' "$TMP/p43-index")"
+assert_rc "RED43 scope map is the search index: nothing is appended" 1 "$(wc -l < "$TMP/p43-index" | tr -d ' ')"
+unset INDEX_PATH
+mkdir -p "$TMP/xdg43/qmd"
+printf 'the user index\n' > "$TMP/p43-default"
+ln -s "$TMP/p43-default" "$TMP/xdg43/qmd/index.sqlite"
+printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
+XDG_CACHE_HOME="$TMP/xdg43" run_case --plugins-only --scope-map "$TMP/p43-default"
+assert_rc "RED43 scope map is the default index: nothing is appended" 1 "$(wc -l < "$TMP/p43-default" | tr -d ' ')"
+printf 'the user index\n' > "$TMP/p43-reindex"
+printf '[{"id":"b@m2","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
+QMD_INDEX_PATH="$TMP/p43-reindex" run_case --plugins-only --scope-map "$TMP/p43-reindex"
+assert_rc "RED43 scope map is the reindex database: nothing is appended" 1 "$(wc -l < "$TMP/p43-reindex" | tr -d ' ')"
 
 TEMPLATE="$TMP/template.json"
 reset_case
@@ -405,8 +433,11 @@ printf 'plugin\thimmel-ops@himmel\tuser\nmarketplace\tclaude-plugins-official\tu
 reset_case
 printf '[{"id":"context7@claude-plugins-official","scope":"user"},{"id":"himmel-ops@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 printf '[{"name":"claude-plugins-official"}]\n' > "$STUB_MARKETPLACES_JSON"
-run_case_ledger "$LEDGER2" --plugins-only
+STUB_PROBE_REPORT=1 run_case_ledger "$LEDGER2" --plugins-only --report-kept 3>"$TMP/kept.json"
 assert_rc "L2 ledger-owned run exits 0" 0 "$rc"
+assert_has "L2 owned uninstall ran" 'plugin uninstall himmel-ops@himmel --scope user' "$calls"
+jq -se 'length == 1 and (.[0] | map(.id) == ["context7@claude-plugins-official"])' "$TMP/kept.json" >/dev/null
+assert_rc "L2 only the helper can write to the kept report" 0 "$?"
 assert_has "L2 foreign note reads 'no ledger row claims it'" "note: context7@claude-plugins-official — installed from claude-plugins-official but no ledger row claims it; left installed" "$out"
 
 LEDGER3="$TMP/ledger3.tsv"
@@ -439,6 +470,14 @@ printf '[{"id":"handover@himmel","scope":"user"},{"id":"ops@himmel","scope":"use
 run_case
 assert_rc "L6 no-flag behaviour unchanged (rc)" 0 "$rc"
 assert_has "L6 no-flag behaviour unchanged (uninstalls)" 'plugin uninstall handover@himmel --scope user' "$calls"
+
+LEDGER6B="$TMP/ledger6b.tsv"
+printf 'plugin\there@himmel\tproject\t%s\nplugin\tother@himmel\tproject\t%s\n' "$(pwd -P)" "$TMP/project-a" > "$LEDGER6B"
+reset_case
+printf 'DEGRADED' > "$STUB_PLUGINS_JSON"
+run_case_ledger "$LEDGER6B" --plugins-only
+assert_has "L6b listing unavailable: this project's recorded plugin uninstalled" 'plugin uninstall here@himmel --scope project' "$calls"
+assert_not_has "L6b listing unavailable: another project's record removes nothing here" 'plugin uninstall other@himmel' "$calls"
 
 LEDGER7="$TMP/ledger7.tsv"
 printf 'plugin\thimmel-ops@himmel\tproject\nmarketplace\thimmel\tproject\n' > "$LEDGER7"
@@ -482,6 +521,7 @@ STUB_FAIL_IDS='himmel'
 run_case_ledger "$LEDGER10" --marketplaces-only
 assert_rc "L11 failed recorded-scope removal exits 1" 1 "$rc"
 
+wait "$removal_pid" || FAILED=$((FAILED + $?))
 echo ""
 if [ "$FAILED" -eq 0 ]; then echo 'ALL PASS'; else echo "$FAILED FAILURE(S)"; fi
 exit $((FAILED > 0))

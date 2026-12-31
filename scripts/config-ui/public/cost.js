@@ -11,7 +11,7 @@ const MARK = {
   inphase: ["in the phase table", "T3's Claude sessions write transcripts the phase table already counts; tokens shown, dollars not added twice"],
 };
 const mark = (m) => `<span class="mk ${esc(m)}" title="${esc(MARK[m][1])}">${esc(MARK[m][0])}</span>`;
-const usd = (n) => (n == null ? "—" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
+const usd = (n, digits = 1) => (n == null ? "—" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: digits })}`);
 const pct = (n) => (n == null ? "—" : `${n.toFixed(1)}%`);
 const bar = (w) => `<span class="bar" data-w="${Math.max(0, Math.min(100, Number(w) || 0)).toFixed(1)}"></span>`;
 
@@ -43,6 +43,8 @@ const t3Table = (label, first, lines) =>
 
 function renderT3(t3) {
   if (!t3 || t3.state === "nostore") return "";
+  if (t3.state === "error")
+    return `<section class="card t3"><div class="card-h"><h2>T3 Code</h2></div><p class="sub" role="alert">${esc(t3.reason)}</p></section>`;
   const head = `<div class="card-h"><h2>T3 Code · ${esc(t3.day || "no day")}</h2>`;
   if (t3.state !== "ok")
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;
@@ -148,7 +150,22 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+  return renderDaily(model) + renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+}
+
+function renderDaily(model) {
+  const daily = model?.daily;
+  if (!daily) return "";
+  const parts = daily.providers.map((p) => `${esc(p.name)} ${usd(p.usd, 4)}`).join(" · ");
+  const gaps = [...daily.gaps, "Native Codex and Antigravity usage outside T3 Code is excluded", "No 30-day total"];
+  return `<section class="card"><div class="card-h"><h2>Recorded cost · ${esc(model.day)}</h2><span class="big">${usd(daily.usd, 4)}</span></div>` +
+    `<p class="sub">Usage at list prices, not invoices.</p>${parts ? `<p class="sub">${parts}</p>` : ""}` +
+    `<p class="sub basis">${gaps.map(esc).join(". ")}.</p>` +
+    `<p class="sub">Unmarked copies can count twice until corrected. Calls without IDs or copied across differently named helper files can count twice even after correction. ` +
+    `If the original was never read and all copies moved, the call can be missing. Routing can include copied helper launches.</p>` +
+    `<p class="sub">A Claude session already in the usage store is not priced again from T3 Code, so its turns not yet collected are missing; ` +
+    `a turn across midnight or without a session ID can count twice.</p>` +
+    (model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : "") + `</section>`;
 }
 
 function gapNote(model) {
@@ -164,13 +181,13 @@ function renderCostPhases(model, view) {
     return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">the usage store has not been built yet: run ` +
       `<code>bash scripts/usage/usage-compute.sh</code>, and again until it says no window remains</p>${basisNote(model)}</section>`;
   if (model.state !== "ok")
-    return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">no data yet</p>${basisNote(model)}</section>`;
+    return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">${model.daily ? "No Claude phase data for this day" : "no data yet"}</p>${basisNote(model)}</section>`;
   const open = new Set(view.open || []);
   const top = Math.max(0, ...model.phases.map((p) => p.share || 0));
   const models = model.models.map((m) => `${esc(m.model)} ${usd(m.usd)}`).join(" · ");
   return `<section class="card"><div class="card-h"><h2>Claude cost by phase, at list prices · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
-    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : ""}${basisNote(model)}` +
+    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${basisNote(model)}` +
     `<div class="tw"><table class="tbl ph" aria-label="Claude cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +

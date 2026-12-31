@@ -9,7 +9,6 @@ PATTERN='Windows|\bWSL2?\b|PowerShell|\.ps1\b|Git[- ]Bash|\bMSYS|%LOCALAPPDATA%|
 
 PENDING='
 why-himmel.md
-getting-started.md
 setup/install.md
 setup/new-machine.md
 handover/afk-mode.md
@@ -18,7 +17,6 @@ internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
 internals/harness-compat.md
-internals/testing.md
 internals/lane-calibration.md
 evals/review-panel.md
 '

@@ -19,7 +19,7 @@ ready_pass_bin() {
     export GH_READ_ENV_ROOT="$1/envroot" HIMMEL_QUOTA_DIR="$1/quota" READY_STUB_GATE_FILE="$1/owner-gate.mjs"
     mkdir -p "$1/mirror" || return 1
     export HIMMEL_JIRA_MIRROR="$1/mirror"
-    printf '## Proof\n\nEvidence: none (class: comment-only; paths: scripts/, .github/, marketplace/, .coderabbit.yaml, .shellcheckrc, package.json) — ready-pass fixture: no recordable path\n' > "$1/mirror/$KP-1.md"
+    printf '## Proof\n\nready-pass fixture: run the suite\n' > "$1/mirror/$KP-1.md"
     printf "console.log('codeowner-review-gate: PASS — yotamleo has admin permission — not an outside PR');\n" > "$1/owner-gate.mjs"
     [ -z "${JIRA_CMD:-}" ] || [ "$JIRA_CMD" = "$1/jira" ] || export READY_PASS_JIRA_NEXT="$JIRA_CMD"
     cat > "$1/jira" <<'STUB'
@@ -30,6 +30,11 @@ if [ "${1:-} ${2:-}" = "release core-check" ]; then
     echo "NOT-CORE $k"; exit 0
 fi
 [ -z "${READY_PASS_JIRA_NEXT:-}" ] || exec "$READY_PASS_JIRA_NEXT" "$@"
+if [ "${1:-}" = get ] && [ "${READY_STUB_JIRA_DOWN:-0}" != 1 ]; then
+    printf '%s\tTask\tIn Review\tt\n' "$2"
+    [ -z "${READY_STUB_LABELS:-}" ] || printf 'Labels: %s\n' "$READY_STUB_LABELS"
+    exit 0
+fi
 echo "ready-pass jira: unanswered: $*" >&2
 exit 1
 STUB
@@ -46,13 +51,25 @@ DEFAULT_TITLE="fix(x): [$k-1] t (#1)"
 t="${READY_STUB_TITLE-$DEFAULT_TITLE}"
 while [ -n "${HIMMEL_JIRA_MIRROR:-}" ] && [[ "$t" =~ \[([A-Za-z][A-Za-z0-9]*-[0-9]+)\] ]]; do
     kk=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
-    [ -f "$HIMMEL_JIRA_MIRROR/$kk.md" ] || printf '## Proof\n\nEvidence: none (class: comment-only; paths: scripts/, .github/, marketplace/, .coderabbit.yaml, .shellcheckrc, package.json) — ready-pass fixture: no recordable path\n' > "$HIMMEL_JIRA_MIRROR/$kk.md"
+    [ -f "$HIMMEL_JIRA_MIRROR/$kk.md" ] || printf '## Proof\n\nready-pass fixture: run the suite\n' > "$HIMMEL_JIRA_MIRROR/$kk.md"
     t=${t#*"${BASH_REMATCH[0]}"}
 done
+case "${READY_STUB_DEPENDABOT:-0}:$*" in
+    1:"pr view "*"--json author "*) echo app/dependabot; exit 0 ;;
+    1:*"api --paginate"*"/files --jq .[] | {filename"*) printf '{"filename":"package.json","status":"modified"}\n'; exit 0 ;;
+    1:*"api --paginate"*"/files --jq "*) exit 0 ;;
+esac
 case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*)
         [ "${READY_STUB_PRED_KEYLESS:-}" != 1 ] || { printf '{"headRefOid":"%s","state":"OPEN","title":"chore: keyless"}\n' "${READY_STUB_HEAD:-}"; exit 0; } ;;
+    "pr view "*"--json headRefName,isCrossRepository") printf '{"headRefName":"%s","isCrossRepository":false}\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
+    "pr view "*"--json title,body"*)
+        [ "${READY_STUB_TEXT_FAIL:-0}" != 1 ] || { echo "boom" >&2; exit 1; }
+        jq -nc --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" --arg b "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_TEXT-${READY_STUB_BODY-$DEFAULT_BODY}}")" '{title: $t, body: $b}'; exit $? ;;
+    "pr view "*" -R "*"--json title --jq .title")
+        [ "${READY_STUB_TITLE_FAIL:-0}" != 1 ] || { echo "boom" >&2; exit 1; }
+        printf '%s\n' "${READY_STUB_HOLD_TITLE-${READY_STUB_TITLE-$DEFAULT_TITLE}}"; exit 0 ;;
     # cr-disposition.sh check (go.sh): the PR's head branch.
     "pr view "*"--json headRefName"*) printf '%s\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     # trust_path_check (ready-check check 12): the default branch's list, then the
@@ -86,7 +103,7 @@ case "$*" in
         jq -n --arg h "${READY_STUB_HEAD:-}" --arg mss "${READY_STUB_MSS:-CLEAN}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
             --arg body "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
-            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:$mss,reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
+            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:$mss,reviewDecision:null,isCrossRepository:false,author:(if env.READY_STUB_DEPENDABOT == "1" then {__typename:"Bot",login:"dependabot",id:"BOT_stub"} else {__typename:"User",login:"yotamleo",id:"U_stub"} end),
                 body:$body,
                 commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [@@KP@@-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},

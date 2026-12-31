@@ -2,17 +2,8 @@
 # shellcheck disable=SC2015
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
 # selector: tree-scan
-#
 # Usage: bash scripts/vm/test-worktree-seed-vm.sh [--billed <vm>]
-#   --billed  required with a VM (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
-#   <vm>  a himmel-ar-N / himmel-ci-N clone (never the golden image)
-#   no argument: the dry shape check against stub vmsdk and guest-exec, no VM and no model call
-#
-# Env (test seams): HIMMEL_WT_SEED_VMSDK, HIMMEL_WT_SEED_GUEST_EXEC, HIMMEL_WT_SEED_PREFLIGHT,
-#   HIMMEL_VM_LOCK_DIR, HIMMEL_WT_SEED_SNAPSHOT (default suite-ready-v4).
-#
-# Exit: 0 passed; 1 a check failed; 2 bad inputs; 3 lock or VM lifecycle failed; 4 the guest
-# cannot run a live session (claude missing or not signed in).
+# Exit: 0 passed, 1 a check failed, 2 bad inputs, 3 lock or VM lifecycle failed, 4 no live session on the guest.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -89,7 +80,6 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
       '.hooks.SessionStart += [{hooks: [{type: "command", command: $cmd}]}]' "$local_f" > "$local_f.tmp" && mv "$local_f.tmp" "$local_f" \
       || { echo "FAIL: cannot add the fixture hook ($label)" >&2; exit 1; }
     command -v claude >/dev/null 2>&1 || { echo "BLOCKED: claude is not on the guest PATH" >&2; exit 4; }
-    # launch-profile-ok: the probe asserts which plugins the worktree itself loads, so no worker profile
     ( cd "$wt" && claude -p --output-format stream-json --verbose --permission-mode default "Reply with the single word ok." ) > "$probe_out" 2> "$HOME/worktree-seed-probe-$label.err" || true
     if ! jq -e 'select(.type == "system" and .subtype == "init")' "$probe_out" >/dev/null 2>&1; then
       echo "BLOCKED: the live session produced no init message ($label): $(head -c 400 "$HOME/worktree-seed-probe-$label.err")" >&2

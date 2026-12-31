@@ -43,6 +43,11 @@ trap 'rm -rf "$TMP"' EXIT
 
 REAL_HOME="$HOME"
 unset HIMMEL_UNINSTALL_REAL_HOME HIMMEL_PROVENANCE_DIR
+unset TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMELCTL_CACHE_DIR HIMMEL_OBSERVABILITY_CONFIG \
+    PIPELINE_BAT_DIR QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
+    HIMMEL_UNINSTALL_REPO_ROOT HIMMEL_UNINSTALL_MANIFEST HIMMEL_UNINSTALL_TEST_REAL_HOME \
+    CLAUDE_CONFIG_DIR HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_CONFIG_AUDIT_ENV_FILE \
+    PRE_COMMIT_HOME XDG_CACHE_HOME BUN_INSTALL QMD_SYSTEMCTL
 SUITE_HOME="$TMP/suitehome"
 mkdir -p "$SUITE_HOME"
 export HOME="$SUITE_HOME"
@@ -75,7 +80,7 @@ fail() { echo "FAIL $*"; FAILED=$((FAILED + 1)); }
 # shellcheck disable=SC1091
 . "$(dirname "$CLI")/lib/hermetic-path.sh"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node; do
+          basename dirname readlink mktemp stat uname date id find xargs jq node; do
     link_hermetic_tool "$_t" "$HBIN"
 done
 for _excluded in claude pre-commit bun crontab schtasks systemctl; do
@@ -149,7 +154,7 @@ esac
 U_REPO="$U_HOME/u-repo"
 mkdir -p "$U_REPO/.git/hooks" "$U_REPO/scripts/machine-setup" "$U_REPO/scripts/lib" "$U_REPO/docs/setup"
 cp "$(dirname "$CLI")/machine-setup/uninstall-plugins.sh" "$U_REPO/scripts/machine-setup/"
-for helper in unwire-statusline unwire-himmel-repo unwire-luna-vault unwire-handover-dir unwire-pretooluse-hooks wire-pretooluse-hooks provenance canon-path claude-config-dir; do
+for helper in unwire-statusline unwire-himmel-repo unwire-luna-vault unwire-handover-dir unwire-pretooluse-hooks wire-pretooluse-hooks provenance canon-path claude-config-dir settings-write; do
     cp "$(dirname "$CLI")/lib/$helper.sh" "$U_REPO/scripts/lib/"
 done
 cp "$(dirname "$CLI")/../docs/setup/settings-template.json" "$U_REPO/docs/setup/"

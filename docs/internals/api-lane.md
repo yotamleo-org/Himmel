@@ -34,10 +34,25 @@ not committed (exit 10, before any request), a rejected account (exit 6, the
 account is marked), or the call's own non-zero exit. A TERM, INT or HUP sent to the launcher
 itself is its caller stopping it, for example `bulk-call.sh --cancel`, and sends
 no alert and runs no fallback. During the call the launcher stops it, settles
-and exits 143; once the call has ended it exits with its usual code, and a stop
+it at what its transcript cost, writes its launch row and exits 143; once the call has ended it exits with its usual code, and a stop
 that lands in the failure path ends that path too.
 The call watchdog (`HIMMEL_API_CALL_TIMEOUT_S`) signals only the call, so a call
 it stops is a failed call and takes the path below.
+
+**What a call that did not end well costs.** Each call gets a `--session-id`. When it fails, times out or is
+stopped, the launcher prices that session's own transcript (`model-price.mjs transcripts <dir> --session <id>
+--format json`) and settles at that price, never above the reservation. A cost above zero that the call itself
+reported comes first. The launch row says how: `stop_reason` (`ok`, `budget`, `exhausted`, `key_invalid`, `timeout`, `signal`,
+`error`, `no-cost`), `cost_source` (`reported`, `transcript`, `partial` for a transcript of which something could
+not be priced or read, `unpriced` when nothing in it could be, `unread` when stop signals kept the launcher from
+reading the call's own result, `none`, `pricer-error`), `session_id`,
+`reported_usd`, `transcript_usd`, `over_reservation_usd` (what a cap cut off), `unpriced_calls`, `malformed_calls`,
+`unreadable_lines`, `server_tool_calls` (fees that the price does not hold) and `ledger_settle`. `ledger_settle:
+refused` means that the ledger did not take the cost, also for a call that ended well; `capped` that a late settle took only the maximum; and `base` marks the two cases where only the row shows the
+price or the reported cost: a `proof:` job, whose failures keep counting at their maximum, and a call that ended well with no cost,
+which keeps its reservation until the sweep and then counts 0 in the ledger, although its row has the price. A job that the sweep released at zero takes one late settle from its own launcher.
+A probe (`HIMMEL_PROBE_RUN`) is the exception: it gets no session id and is not priced, a failed one leaves its
+reservation `unknown` with no mark on the row, and a stopped one writes no row.
 
 A policy refusal is the one refusal that takes no part of it: a call asking for account
 `auto` under a kind the limit does not allow (see [Accounts C and D, and auto routing](#accounts-c-and-d-and-auto-routing))
@@ -128,16 +143,17 @@ For every other failure the launcher:
    - The class is `refused`, `rejected` (exit 6) or `call-failed`.
    - **Who is told.** A `call-failed` alert (a per-call budget cap such as
      `error_max_budget_usd`, a call timeout, any other non-zero exit) is the chief's
-     to handle, so it is one line in a chief's bridge inbox
-     (`<bridge root>/consoles/<name>.md`, tagged `[api-lane call-failed]`) and no
-     Telegram message. Only a chief whose waiter heartbeat is under 30 minutes old
-     and whose waiter has not exited counts as live (a waiter that exited on a
+     to handle, so it is one line, tagged `[api-lane call-failed]`, and no Telegram
+     message. It goes to the live T3 chief first (`<bridge root>/consoles/live-chief.json`);
+     when that send cannot be confirmed it pages the operator as below. Without a T3
+     chief it goes to a chief's bridge inbox (`<bridge root>/consoles/<name>.md`).
+     There, only a chief whose waiter heartbeat is under 30 minutes old and whose waiter has not exited counts as live (a waiter that exited on a
      `wake-` reason still does; a chief that has stopped leaves its inbox file
      behind, and that file takes no line once its waiter has exited on a
      non-`wake-` reason or its heartbeat has aged out; a wait file with no
      recognised `state=` takes none either). The inbox is `HIMMEL_CONSOLE_NAME`'s when that
      chief is live, else the live chief with the freshest heartbeat across every
-     project; the launcher never creates an inbox. With no live chief inbox it pages the
+     project; the launcher never creates an inbox. With no live chief it pages the
      operator as below, so an alert is never lost. A `rejected` alert (credit gone,
      or the key is invalid) and an eval `refused` alert need an operator act and
      still page the operator, whatever chief is live. The message class is
@@ -329,7 +345,7 @@ To add account D:
    (`node scripts/api-lane/grant-snapshot.mjs --pull D`).
 
 Wherever an output names an account's key, it shows only the key's last 4 characters, as `...<last4>`: the
-`api-credit-state.mjs accounts` listing (its `key` field), the config UI's account table, doctor C92 and the lane's
+`api-credit-state.mjs accounts` listing (its `key` field), the config UI's account table and the lane's
 key-id and key-rejected lines. An account with no readable key file shows `key: none`. Nothing prints more of a key.
 
 Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
@@ -377,8 +393,8 @@ secret, only role names and account letters:
 - **The graph walk has one owner.** `node scripts/lib/api-roles.mjs walk graphify` prints the letters the station's
   graph pass walks on auto, comma-joined: the map's live `graphify` letters, else every configured account, else every
   account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). The batch walk and the shim count
-  in `semantic-update.sh`, the up-front check and shim count in `refresh-graph-map.sh`, the launcher's auto branch for
-  `HIMMEL_API_KIND=graphify` and doctor C92 all read this answer; none of them reads the map's state itself. The
+  in `semantic-update.sh`, the up-front check and shim count in `refresh-graph-map.sh` and the launcher's auto branch
+  for `HIMMEL_API_KIND=graphify` all read this answer; none of them reads the map's state itself. The
   station's walk is whatever `roles.json` says; no code pins a letter.
 - **A map that would widen the graph walk refuses it.** Two kinds of damage would put back every configured account:
   an `invalid` map, and a `graphify` entry with no letter from A, B, C and D (`empty-role:graphify`). For these `walk
@@ -389,9 +405,9 @@ secret, only role names and account letters:
   (<cause>); fix or remove roles.json` once and exits 2; the launcher prints `claude-api: refused: graph role map
   broken (<cause>); fix or remove roles.json` and exits 2 before any spawn. That refusal is not a policy refusal: it
   writes no `policy-refusals.jsonl` row (C91 stays quiet), sends no alert and never runs the subscription fallback,
-  whatever `HIMMEL_API_FALLBACK` says. Doctor C93 (`C93-graph-role`) WARNs on it and says the pass refuses. Other
+  whatever `HIMMEL_API_FALLBACK` says. Other
   damage walks as before (an entry that keeps one live letter walks it; an entry naming only unconfigured letters is
-  refused by the pick) and C93 still WARNs on it; an absent or valid map is OK.
+  refused by the pick).
 - **A rejected key is flagged on every path.** A rejected key is the batch client's HTTP 401 or 403 (exit 6), or the
   launcher's `invalid api key` answer; the launcher's credit-too-low answer also exits 6 but is an empty account, not
   a rejected key. On every path (auto, a named account, `--account-order`) a rejected key runs
@@ -401,10 +417,8 @@ secret, only role names and account letters:
   rejected`, fix line `rotate ~/.himmel/state/api-credit/key-<L>.env, or remove <L> from the route or the graphify
   role`); another kind sets the tag alone. The graph batch walk moves on to the next letter, never to the
   subscription. A launcher call with the fallback on can still replay on the subscription after a rejected key, as
-  before; the rule that a rejected key never reaches the subscription (A11) lands with the daily pass (S4, row P25). Doctor
-  `C92-graph-key-<L>` WARNs, one id per letter, while a tagged letter is in the graph walk: `walk graphify` on a
-  publisher or an unreadable graph config, the stored route on an adopter. A tagged letter no walk reaches, or one
-  behind a refusing map, reads OK with a note. No reader opens a key file.
+  before; the rule that a rejected key never reaches the subscription (A11) holds in the graph pass over your own
+  repos (`graph-choices-pass.sh`). No reader opens a key file.
 - **The tag clears on the next accepted call.** An accepted batch submit or launcher call of any kind on L runs
   `key-ok`, which removes the mark and prints `cleared` (or prints `none` and writes nothing when there was no mark);
   on `cleared` the caller runs `cadence-alert.sh clear graph-key-<L>`, so the alert's dedupe sentinel never outlives

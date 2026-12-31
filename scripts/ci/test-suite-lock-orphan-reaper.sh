@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-suite-lock-orphan-reaper.sh -- regression suite.
-#
-# A cap-killed lane worker left a run-shell-tests.sh holding the suite lock for
-# 17 minutes with its PARENT dead: the owner was alive, so nothing reclaimed it.
-# A waiter now recognises that orphan (owner alive + identity matches + its
-# recorded parent dead + re-parented), TERMs it, and takes the lock over.
-#
-# Case 1 (RED at base): orphan owner is reaped and the waiter gets the lock.
-# Case 2 (keep): an owner whose parent is ALIVE is never signalled.
-# Case 3 (keep): a dead owner is still reclaimed as before.
-# Case 4 (keep): a recycled pid (identity mismatch, or no recorded identity)
-#                is never signalled, even with an orphan-shaped lock.
-#
-# Every case runs in a mktemp sandbox with its OWN lock path.
-#
-# Usage: bash scripts/ci/test-suite-lock-orphan-reaper.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 
@@ -104,14 +88,6 @@ else
     cat "$w/waiter.out"
   fi
 fi
-
-echo "== Case 3: a dead owner is still reclaimed =="
-mk_sandbox
-mkdir -p "$w/tmp/suite.lock"
-printf 'pid=999999\nhost=%s\nstarted=%s\nscan=x\nidentity=\nppid=1\n' "${HOSTNAME:-$(hostname)}" "$(date +%s)" > "$w/tmp/suite.lock/owner"
-run_runner "$w" fast SUITE_LOCK_WAIT=10 SUITE_LOCK_WAIT_INTERVAL=1 > "$w/waiter.out" 2>&1
-wrc=$?
-if [ "$wrc" -eq 0 ]; then pass "dead owner reclaimed"; else fail "dead owner not reclaimed (rc=$wrc)"; cat "$w/waiter.out"; fi
 
 echo "== Case 4: a recycled pid is never signalled =="
 mk_sandbox

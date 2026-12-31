@@ -1,10 +1,4 @@
-// scripts/jira/reconcile-lib.mjs. Pure-code backlog reconciler.
-//
-// Pure classification + evidence matching. No network, no subprocess, no
-// filesystem here. reconcile-backlog.mjs owns all I/O (git log, the jira CLI)
-// and hands parsed data structures into these functions. That split is what
-// makes the evidence rule unit-testable against fixtures instead of the live
-// backlog.
+// The backlog reconciler's classification and evidence rules, pure: no network, no subprocess, no filesystem.
 
 const HYGIENE_SWEEP_MARKERS = [
   'Closed by backlog-hygiene sweep 2026-09-16',
@@ -20,7 +14,7 @@ const PARTIAL_DELIVERY_RE =
 const REVERT_RE = /^revert(:|\b|\s*")/i;
 
 const OUTCOME_ACCEPTANCE_RE =
-  /curl\s+-\w*[iI]\b|gh api repos\/\S+\/pages|Settings\s*(?:→|->)\s*Pages|operator (?:flips|enables)|\brepo setting\b|publish the release/i;
+  /curl\s+-\w*[iI]\b|gh api repos\/\S+\/pages|Settings\s*(?:→|->)\s*Pages|operator (?:flips|enables)|\brepo setting\b|publish the release|\blive (?:URL|site|page)\b|\bpublish(?:ed|es)? (?:the |a )?package\b|\bpackage (?:is|was) published\b/i;
 const WORKER_SESSION_OPERATOR_SPLIT_RE = /\bthe (?:leg|worker) (?:prepares|scopes|verifies)\b[^.]*\bthe operator\b|\boperator-only\b/i;
 
 export function hasOutcomeAcceptance(descriptionText) {

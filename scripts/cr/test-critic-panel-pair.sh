@@ -21,7 +21,6 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: got [$2] want [$3]"; fails=$((fails + 1)); fi; }
 has() { if grep -qF -- "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails + 1)); fi; }
 policy_on() { printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"; }
-policy_off() { printf '{"policy":{}}\n' > "$HOME/.himmel/config.json"; }
 policy_on
 
 T="$W/tree"
@@ -37,23 +36,10 @@ for f in "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$HERE"/../lib/*.mjs; do
 done
 cp "$HERE/../guardrails/lib.sh" "$T/scripts/guardrails/lib.sh"
 cp "$PANEL_SRC" "$T/scripts/cr/critic-panel.sh"
-BASE_PANEL="$W/base-panel.sh"
-BASE_OK=1
-if ! git -C "$HERE" rev-parse --verify -q origin/main >/dev/null 2>&1; then
-    BASE_OK=0
-elif git -C "$HERE" show origin/main:scripts/cr/critic-panel.sh > "$BASE_PANEL" 2>/dev/null; then
-    ! grep -q 'critic-pair.cjs' "$BASE_PANEL" || BASE_OK=0
-else
-    BASE_OK=0
-    echo "FAIL - baseline: git could not read scripts/cr/critic-panel.sh from origin/main"
-    fails=$((fails + 1))
-fi
-[ "$BASE_OK" = 1 ] || cp "$PANEL_SRC" "$BASE_PANEL"
-mkdir -p "$W/basetree" && cp -R "$T/." "$W/basetree/" && cp "$BASE_PANEL" "$W/basetree/scripts/cr/critic-panel.sh"
 REAL_DATE="$(command -v date)"
 cat > "$W/bin/date" <<EOS
 #!/usr/bin/env bash
-if [ "\${1:-}" = "+%s" ]; then echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
+if [ "\${1:-}" = "+%s" ]; then [ -z "\${FM_TICK:-}" ] || sleep 1.1; echo \$(( \$("$REAL_DATE" +%s) + \$(cat "$W/offset" 2>/dev/null || echo 0) )); else exec "$REAL_DATE" "\$@"; fi
 EOS
 chmod +x "$W/bin/date"
 
@@ -279,34 +265,6 @@ run n1 both
 check "QN1: on a single head one member runs" "$(caplist n1)" "codex "
 has "QN1: the others are standby-skipped" "$(cat "$W/err-n1")" "gemini-api unavailable (not started) reason=standby-skipped"
 check "QN1: no pair row is written" "$(qj 'pair === undefined')" "true"
-
-sug_review='## Critical Issues (0 found)
-
-## Important Issues (1 found)
-- [x-1]: imp about guard_check_fn off by one [scripts/hooks/guard.sh:60]
-
-## Suggestions (1 found)
-- [x-2]: sug tidy the helper name [scripts/hooks/guard.sh:70]'
-norm_led() { sed -E 's/"ts":"[^"]*",?//; s/"(duration_secs|hour_utc)":("[^"]*"|[0-9.]+),?//g; s/"lineage_id":"[0-9a-f]*"/"lineage_id":"-"/; s/"lineage_mac":"[0-9a-f]*"/"lineage_mac":"-"/' "$LEDGER" | sort; }
-compare_base() {
-    local name="$1" regname="$2" a b
-    new_repo scope; stamp claude-opus-5-5; review_file codex "$sug_review"
-    run "$name" "$regname"; a="$(cat "$W/out-$name")|$(sed 's/START pid=[0-9]*/START/' "$W/err-$name")|$(norm_led)|$rc"
-    new_repo scope; stamp claude-opus-5-5; review_file codex "$sug_review"
-    PANEL_USE="$W/basetree/scripts/cr/critic-panel.sh" run "${name}b" "$regname"; b="$(cat "$W/out-${name}b")|$(sed 's/START pid=[0-9]*/START/' "$W/err-${name}b")|$(norm_led)|$rc"
-    CMP_A="$a"; CMP_B="$b"
-}
-if [ "$BASE_OK" = 1 ]; then
-    compare_base n2 off
-    check "QN2: with pair_scope absent, stdout, stderr and ledger rows equal C's base panel" "$CMP_A" "$CMP_B"
-    has "QN2: the run really reviewed (findings on the ledger)" "$CMP_A" '"kind":"finding"'
-    policy_off
-    compare_base n3 both
-    check "QN3: with CR_IMPL_FAMILY_SINCE unset, a guard-scope head runs as at base" "$CMP_A" "$CMP_B"
-    policy_on
-else
-    echo "skip - QN2, QN3: origin/main holds no pre-pair panel to compare against"
-fi
 
 new_repo scope; stamp claude-opus-5-5
 run n4 both
@@ -617,6 +575,9 @@ run n25b tight "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-fl
 check "QN25: a budget stop leaves a stopped fallback-budget attempt" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
 check "QN25: the result is incomplete unfinished" "$(qj '[pair.result, pair.reason]')" '["incomplete","unfinished"]'
 new_repo scope; stamp claude-opus-5-5
+run n25e tight FM_TICK=1 "FM_BEHAV=gemini-api@gemini-4-neon=exhaust gemini-api@gemini-4-flash=slow"
+check "QN25: a second passing before the first fallback does not skip it" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","timeout:timeout","stopped:fallback-budget"]'
+new_repo scope; stamp claude-opus-5-5
 run n25c chain "FM_BEHAV=gemini-api@gemini-4-neon=quota5 gemini-api@gemini-4-flash=auth gemini-api@gemini-4-lite=longq"
 check "QN25: three error attempts each carry their own reason" "$(qj 'r.filter((o) => o.kind === "attempt" && o.model === "gemini-api").map((o) => o.status + ":" + o.reason)')" '["error:quota-5h","error:auth","error:quota-long"]'
 check "QN25: the result is degraded members-failed" "$(qj '[pair.result, pair.reason]')" '["degraded","members-failed"]'
@@ -752,6 +713,17 @@ new_repo docs; stamp claude-opus-5-5
 run n30d both HIMMEL_REPO="$W/anchor"
 check "QN30: with a malformed standby list no reviewer runs" "$rc|$(caplist n30d)" "9|"
 has "QN30: the stop names the malformed list" "$(cat "$W/err-n30d")" "standby must be an array"
+
+new_repo scope; stamp claude-opus-5-5
+review_file codex "$CRIT40"
+run n31a both "FM_VMODE=confirm" CR_REVIEW_ROUND=1
+id31="$(qj 'r.filter((o) => o.kind === "finding" && o.head === H && o.model === "codex").pop().finding_id')"
+CR_LEDGER="$LEDGER" bash "$LAREAL" amend --branch feat/x --head "$H" --id "$id31" --set verdict=agreed --reason 'checked: the check is missing' >/dev/null 2>&1 \
+    || { echo "FAIL - QN31 fixture answer"; fails=$((fails + 1)); }
+run n31b both "FM_VMODE=refute" CR_REVIEW_ROUND=1
+check "QN31: the same round read again records cleanly" "$rc" "0"
+check "QN31: an answered point is not sent to the verifier" "$(qj '(pair.verify || []).reduce((n, v) => n + v.sent, 0)')" "0"
+check "QN31: the booked answer is not written over" "$(qj 'r.filter((o) => o.kind === "amend" && o.set && o.set.verdict).map((o) => o.set.verdict)')" '["agreed"]'
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all rows passed"

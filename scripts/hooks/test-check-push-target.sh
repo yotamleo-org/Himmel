@@ -35,6 +35,20 @@ FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14008 every check starts with a language"; else fail "14008 every check starts with a language: got $lang_seen"; fi
+
 expect_blocked() {
     local label="$1" out rc
     shift
@@ -237,6 +251,20 @@ echo "TEST: pre-commit shape with the full PRE_COMMIT_* set, fast-forward of a f
 expect_pass "full env, feature branch fast-forward" \
     env PRE_COMMIT=1 PRE_COMMIT_FROM_REF="$SHA" PRE_COMMIT_TO_REF="$SHA" PRE_COMMIT_REMOTE_NAME=origin \
         PRE_COMMIT_REMOTE_URL="$RT/remote.git" PRE_COMMIT_REMOTE_BRANCH=refs/heads/legacy-stuff bash "$HOOK" </dev/null
+
+mkdir -p "$RT/rel/hooks" "$RT/rel/guardrails" "$RT/rel/lib"
+cp "$HOOK" "$RT/rel/hooks/"
+cp "$SCRIPT_DIR/../guardrails/lib.sh" "$RT/rel/guardrails/"
+cp "$SCRIPT_DIR/../lib/git-clean.sh" "$RT/rel/lib/"
+# shellcheck disable=SC2329,SC2317  # invoked indirectly via expect_blocked "$@"
+run_rel() {
+    (cd "$RT" && printf '%s' "$1" | CDPATH=. bash rel/hooks/check-push-target.sh)
+}
+
+echo "TEST: relative call with CDPATH exported, push to main -> BLOCKED"
+expect_blocked "relative call, CDPATH exported, push to main" \
+    run_rel "refs/heads/main abc refs/heads/main def
+"
 
 echo
 echo "===================================="

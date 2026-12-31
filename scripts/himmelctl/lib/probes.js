@@ -197,6 +197,8 @@ const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| 
 
 const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
 
+const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](?:statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)(?:$|[\s"'|;&])/;
+
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
   const current = path.join(ctx.repoRoot, 'marketplace', 'plugins', 'claude-hud', 'dist', 'index.js');
@@ -601,7 +603,11 @@ function probeSettingsKey(item, ctx) {
   if (missing.length === 0) {
     const where = layerFor(keys[0]).path;
     if (item.probe.verifyScript) {
-      const problem = verifyStatusLineCommand(getVal(item.probe.key), ctx);
+      const command = getVal(item.probe.key);
+      const problem = verifyStatusLineCommand(command, ctx);
+      if (typeof command === 'string' && command.trim() && !ANY_HIMMEL_STATUSLINE_RE.test(command)) {
+        return { actual: problem ? 'degraded' : 'present', detail: where, ownStatusLine: true };
+      }
       if (problem) return { actual: 'degraded', detail: `${where}: ${problem}` };
     }
     if (item.probe.verifyPluginSet) {
@@ -735,7 +741,7 @@ function probeTelegramAccess(item, ctx) {
   return { actual: 'present', detail: `${envFilePath} (token) + ${accessFilePath} (${hasAllowFrom ? `${allowFrom.length} allowFrom` : ''}${hasAllowFrom && hasGroups ? ', ' : ''}${hasGroups ? `${Object.keys(groups).length} group(s)` : ''})` };
 }
 
-const PRETOOLUSE_MARKERS = ['auto-approve-safe-bash', 'block-edit-on-main', 'block-read-secrets'];
+const PRETOOLUSE_MARKERS = ['auto-approve-safe-bash', 'block-read-secrets'];
 
 function collectHookCommands(hooksArray) {
   const commands = [];
@@ -750,12 +756,16 @@ function collectHookCommands(hooksArray) {
   return commands;
 }
 
+function runsHimmelHook(command, name) {
+  return command.replaceAll('\\', '/').includes(`scripts/hooks/${name}.sh`);
+}
+
 function projectLayerOwnsTrio(item, ctx) {
   try {
     const projectFile = path.join(ctx.repoRoot, item.probe.file);
     const data = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
     const commands = collectHookCommands(getDotPath(data, item.probe.key));
-    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => c.indexOf(m) !== -1)) ? projectFile : null;
+    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => runsHimmelHook(c, m))) ? projectFile : null;
   } catch (_e) {
     return null;
   }
@@ -766,7 +776,7 @@ function probeSettingsHooks(item, ctx) {
   const ownedByProject = (why) => {
     const projectFile = ctx.scope === 'user' && !ctx.ignoreProjectLayer ? projectLayerOwnsTrio(item, ctx) : null;
     return projectFile
-      ? { actual: 'present', detail: `guardrail-mode=project: the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
+      ? { actual: 'present', detail: `the project layer (${projectFile}) wires the guard hooks, so no user-layer markers are needed (${why}); wiring them in the user settings too would run each guard twice (doctor C81)` }
       : null;
   };
   let data;
@@ -776,7 +786,7 @@ function probeSettingsHooks(item, ctx) {
     return (e.code === 'ENOENT' && ownedByProject(`no ${filePath}`)) || { actual: 'absent', detail: `cannot read/parse ${filePath}` };
   }
   const commands = collectHookCommands(getDotPath(data, item.probe.key));
-  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => c.indexOf(m) !== -1));
+  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => runsHimmelHook(c, m)));
   if (found.length === PRETOOLUSE_MARKERS.length) {
     const allow = getDotPath(data, 'permissions.allow');
     const n = Array.isArray(allow) ? allow.length : 0;
@@ -786,6 +796,9 @@ function probeSettingsHooks(item, ctx) {
     return { actual: 'present', detail: `${filePath}; ${allowNote}` };
   }
   if (found.length === 0) {
+    if (ctx.ignoreProjectLayer && commands.some((c) => runsHimmelHook(c, 'block-edit-on-main'))) {
+      return { actual: 'degraded', detail: `block-edit-on-main remains in ${filePath}` };
+    }
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);
@@ -1320,124 +1333,9 @@ function probeCmdCadenceArmed(item, ctx) {
   return { actual: 'degraded', detail: `cadence_runner_stamp: unexpected rc=${r.status} (probe wiring likely broken)` };
 }
 
-function probeGuardrailBlockStatus(item, ctx) {
-  const scriptPath = path.resolve(ctx.repoRoot, item.probe.script);
-  const r = spawnProbeSync(process.execPath, [scriptPath, 'status', '--json'], { env: ctx.env || process.env, encoding: 'utf8' });
-  if (r.timedOut) return { actual: 'degraded', detail: `cmd:guardrail_block_status probe timed out after ${probeTimeoutSecs(r)}s` };
-  if (r.error) return { actual: 'degraded', detail: `spawn error: ${r.error.message}` };
-  if (r.status !== 0) {
-    const stderr = (r.stderr || '').trim();
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json exited rc=${r.status}${stderr ? `: ${stderr}` : ''}` };
-  }
-  const out = (r.stdout || '').trim();
-  let parsed;
-  try {
-    parsed = JSON.parse(out);
-  } catch (_e) {
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json produced unparseable output: ${out || '(empty)'}` };
-  }
-  if (!parsed || typeof parsed.mode !== 'string' || !Array.isArray(parsed.hooks) || parsed.hooks.length === 0) {
-    return { actual: 'degraded', detail: `guardrail-block.mjs status --json missing expected 'mode'/'hooks' fields: ${out || '(empty)'}` };
-  }
-  if (parsed.mode !== 'global') return { actual: 'absent', detail: `guardrail-mode=${parsed.mode}` };
-  const guardrailEntryIsFullyValid = (h) => Boolean(h)
-    && h.present === true
-    && h.entryCount === 1
-    && (h.nonCanonicalCount || 0) === 0
-    && h.matcherMatches === true
-    && h.bashResolves === true
-    && h.nodeResolves === true
-    && h.wrapperResolves === true
-    && h.scriptResolves === true
-    && h.wrapperMatchesAnchor === true
-    && h.scriptMatchesAnchor === true;
-  const recomputedComplete = parsed.hooks.every(guardrailEntryIsFullyValid);
-  if (parsed.complete === true) {
-    if (!recomputedComplete) {
-      return { actual: 'degraded', detail: `guardrail-block.mjs status --json declares complete=true but its own hooks[] entries do not all independently support it — self-contradictory payload, not trusted: ${out}` };
-    }
-    const v2SummaryPresent = typeof parsed.attestationComplete === 'boolean'
-      || typeof parsed.contentIntegrityComplete === 'boolean'
-      || typeof parsed.auditAnchorComplete === 'boolean'
-      || typeof parsed.anchorMatchesAudit === 'boolean';
-    const v2PerHookPresent = parsed.hooks.some((h) => h && (
-      h.wrapperIntegrity !== undefined || h.scriptIntegrity !== undefined
-      || h.wrapperMatchesAuditAnchor !== undefined || h.scriptMatchesAuditAnchor !== undefined));
-    if (!(v2SummaryPresent || v2PerHookPresent)) {
-      return { actual: 'degraded', detail: 'guardrail-mode=global, v1 complete, but producer emitted no attestation-v2 fields — stale checkout or stripped output; guardrail content integrity UNVERIFIED' };
-    }
-    const v2SummaryComplete = typeof parsed.attestationComplete === 'boolean'
-      && typeof parsed.contentIntegrityComplete === 'boolean'
-      && typeof parsed.auditAnchorComplete === 'boolean'
-      && typeof parsed.anchorMatchesAudit === 'boolean';
-    const v2PerHookComplete = parsed.hooks.every((h) => h && (
-      h.wrapperIntegrity !== undefined
-      && Array.isArray(h.wrapperLibIntegrity) && h.wrapperLibIntegrity.length > 0
-      && h.scriptIntegrity !== undefined
-      && h.wrapperMatchesAuditAnchor !== undefined
-      && h.scriptMatchesAuditAnchor !== undefined));
-    if (!(v2SummaryComplete && v2PerHookComplete)) {
-      return { actual: 'degraded', detail: `guardrail-mode=global, v1 complete, but attestation v2 payload is incomplete — some v2 fields present but the set is not whole (self-contradictory payload, not trusted): ${out}` };
-    }
-    const healthyIntegrity = (i) => i && typeof i === 'object' && i.verdict === 'healthy';
-    const recomputedContentIntegrity = parsed.hooks.every((h) => healthyIntegrity(h.wrapperIntegrity) && healthyIntegrity(h.scriptIntegrity)
-      && h.wrapperLibIntegrity.every(healthyIntegrity));
-    const recomputedAuditAnchor = parsed.anchorMatchesAudit === true
-      && parsed.hooks.every((h) => h.wrapperMatchesAuditAnchor === true && h.scriptMatchesAuditAnchor === true);
-    const recomputedAttestation = recomputedComplete && recomputedContentIntegrity && recomputedAuditAnchor;
-    const summaryImplied = parsed.complete === true && parsed.contentIntegrityComplete === true && parsed.auditAnchorComplete === true;
-    const flagsConsistent = parsed.attestationComplete === summaryImplied
-      && parsed.contentIntegrityComplete === recomputedContentIntegrity
-      && parsed.auditAnchorComplete === recomputedAuditAnchor;
-    if (recomputedAttestation && parsed.attestationComplete === true && flagsConsistent) {
-      return { actual: 'present', detail: `guardrail-mode=global — all ${parsed.hooks.length} guardrail hooks present, correctly matched, and resolving (attestation v2 complete: content-integrity + audit-anchor verified)` };
-    }
-    const v2Problems = [];
-    if (!flagsConsistent) v2Problems.push('self-contradictory attestation v2 payload — summary flags disagree with their own parts, not trusted');
-    if (parsed.anchorMatchesAudit === false) v2Problems.push('audit anchor diverges from self-checkout (anchor.repo does not match auditAnchor.repo)');
-    for (const h of parsed.hooks) {
-      const name = (h && h.basename) ? h.basename : '?';
-      if (!healthyIntegrity(h && h.wrapperIntegrity)) v2Problems.push(`${name}: content integrity not verified — wrapper (${(h && h.wrapperIntegrity && h.wrapperIntegrity.reason) || 'unknown'})`);
-      for (const lib of h.wrapperLibIntegrity) {
-        if (!healthyIntegrity(lib)) v2Problems.push(`${name}: content integrity not verified — wrapper lib ${(lib && lib.relativePath) || '?'} (${(lib && lib.reason) || 'unknown'})`);
-      }
-      if (!healthyIntegrity(h && h.scriptIntegrity)) v2Problems.push(`${name}: content integrity not verified — script (${(h && h.scriptIntegrity && h.scriptIntegrity.reason) || 'unknown'})`);
-      if (h && h.wrapperMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — wrapper (expected ${h.auditWrapperPath})`);
-      if (h && h.scriptMatchesAuditAnchor === false) v2Problems.push(`${name}: does not match audit anchor — script (expected ${h.auditScriptPath})`);
-    }
-    return { actual: 'degraded', detail: `guardrail-mode=global, v1 complete, but attestation v2 not satisfied — ${v2Problems.join('; ')}` };
-  }
-  const problems = parsed.hooks
-    .filter((h) => !(h && h.present && h.entryCount === 1 && (h.nonCanonicalCount || 0) === 0
-      && h.matcherMatches && h.bashResolves && h.nodeResolves && h.wrapperResolves && h.scriptResolves
-      && h.wrapperMatchesAnchor && h.scriptMatchesAnchor))
-    .map((h) => {
-      if (!h || !h.present) {
-        const label = `${h && h.basename ? h.basename : '?'}: missing`;
-        if (h && typeof h.nonCanonicalCount === 'number' && h.nonCanonicalCount > 0) {
-          return `${label} (canonical entry absent, but ${h.nonCanonicalCount} non-canonical entr${h.nonCanonicalCount === 1 ? 'y' : 'ies'} referencing this guardrail's identity ${h.nonCanonicalCount === 1 ? 'is' : 'are'} still wired and runtime-relevant)`;
-        }
-        return label;
-      }
-      const reasons = [];
-      if (typeof h.entryCount === 'number' && h.entryCount > 1) reasons.push(`${h.entryCount} duplicate entries wired (expected exactly 1)`);
-      if (typeof h.nonCanonicalCount === 'number' && h.nonCanonicalCount > 0) reasons.push(`${h.nonCanonicalCount} non-canonical entr${h.nonCanonicalCount === 1 ? 'y' : 'ies'} reference this guardrail's identity outside the generated shape (still runtime-relevant)`);
-      if (!h.matcherMatches) reasons.push(`matcher mismatch (configured '${h.matcher}', expected '${h.expectedMatcher}')`);
-      const broken = ['bash', 'node', 'wrapper', 'script'].filter((part) => !h[`${part}Resolves`]);
-      if (broken.length > 0) reasons.push(`${broken.join('/')} path does not resolve`);
-      const anchorMismatches = [];
-      if (h.wrapperMatchesAnchor === false) anchorMismatches.push(`wrapper (expected ${h.anchorWrapperPath})`);
-      if (h.scriptMatchesAnchor === false) anchorMismatches.push(`script (expected ${h.anchorScriptPath})`);
-      if (anchorMismatches.length > 0) reasons.push(`does not match trust anchor: ${anchorMismatches.join(', ')}`);
-      return `${h.basename}: ${reasons.join('; ')}`;
-    });
-  const summary = problems.length > 0 ? problems.join('; ') : 'guardrail-block.mjs status --json reports complete=false with no per-hook gap identified';
-  return { actual: 'degraded', detail: `guardrail-mode=global but incomplete — ${summary}` };
-}
-
-// the token in its own path (https://api.telegram.org/bot<TOKEN>/getMe), so
 const RUNTIME_TAG = 'runtime:';
 const WIRING_TAG = 'wiring:';
+
 function redactToken(text, token) {
   if (!text || !token) return text;
   return text.split(token).join('[REDACTED]');
@@ -1819,10 +1717,12 @@ function parseCadenceStatus(stdout) {
     }
     if (!cur) continue;
     if (/^\s+prev log\b/.test(line)) { inPrev = true; continue; }
-    const w = /^\s+run log\s.*\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
-    if (w) { inPrev = false; cur.lastWrite = new Date(+w[1], +w[2] - 1, +w[3], +w[4], +w[5]).getTime(); continue; }
+    const w = /^\s+run log\s+(.+?)\s+\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
+    if (w) { inPrev = false; cur.logPath = w[1]; cur.lastWrite = new Date(+w[2], +w[3] - 1, +w[4], +w[5], +w[6]).getTime(); continue; }
     const l = /^\s+last line: (.*)$/.exec(line);
     if (l && !inPrev) cur.lastLine = l[1].trim();
+    const e = /^\s+last error: (.*)$/.exec(line);
+    if (e) cur.lastError = e[1].trim();
   }
   return tasks;
 }
@@ -1831,6 +1731,29 @@ function runLogFailed(lastLine, okRcs) {
   const m = /^\[(?:[a-z]+ )?exit rc=(\d+)\]$/.exec(lastLine);
   if (m) return !(okRcs || [0]).includes(Number(m[1]));
   return /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/.test(lastLine);
+}
+
+function lastErrorLine(logPath) {
+  let text;
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'r');
+    const size = fs.fstatSync(fd).size;
+    const chunk = Buffer.alloc(Math.min(size, 4096));
+    fs.readSync(fd, chunk, 0, chunk.length, size - chunk.length);
+    text = chunk.toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  const runEnd = /^(?:\[(?:[a-z]+ )?exit rc=\d+\]|== \S+ run rc=\d+)$/;
+  const marker = /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/;
+  const afterEnd = /^\[PIPELINE-(?:WORKER|LEG)-FAILED (?:rc=\d+|no-completion-marker)\]$/;
+  const all = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const tail = afterEnd.test(all[all.length - 1]) ? all.length - 2 : all.length - 1;
+  const last = all.slice(0, runEnd.test(all[tail]) ? tail : all.length).filter((l) => !marker.test(l)).pop();
+  return last && !runEnd.test(last) && !/^== \S+ run start$/.test(last) ? last : undefined;
 }
 
 function intervalLabel(hours) {
@@ -1845,7 +1768,10 @@ function cadenceRunProblems(parsed, jobs, nowMs) {
     if (!t) continue;
     const before = problems.duplicate.length + problems.failing.length + problems.stale.length;
     if (t.duplicate) problems.duplicate.push(job.label);
-    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) problems.failing.push(`${job.label} (last run: ${t.lastLine})`);
+    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) {
+      const why = t.lastError || (t.logPath && lastErrorLine(t.logPath));
+      problems.failing.push(`${job.label} (last run: ${t.lastLine}${why ? `; last error: ${why.slice(0, 200)}` : ''})`);
+    }
     if (t.lastWrite !== undefined && nowMs - t.lastWrite > 2 * job.intervalHours * 3600000) {
       problems.stale.push(`${job.label} (last run ${Math.floor((nowMs - t.lastWrite) / 3600000)}h ago, expected every ${intervalLabel(job.intervalHours)})`);
     }
@@ -2573,7 +2499,6 @@ const PROBES = {
   'telegram-access': probeTelegramAccess,
   'cmd:codex_provisioned': probeCmdCodexProvisioned,
   'cmd:cadence_armed': probeCmdCadenceArmed,
-  'cmd:guardrail_block_status': probeGuardrailBlockStatus,
   'cmd:hermes_checkout': probeCmdHermesCheckout,
   'cmd:telegram_getme': probeTelegramGetMe,
   'cmd:whisper_ready': probeWhisperReady,
@@ -2593,11 +2518,9 @@ const PROBES = {
 };
 
 const LEGACY_USER_SETTINGS_IDS = new Set(['claude-plugins-pluginSet', 'himmel-ops-plugin', 'wiring-statusline']);
-let legacyUserSettings = false;
-function setLegacyUserSettings(on) { legacyUserSettings = Boolean(on); }
 
 function runProbe(item, ctx) {
-  if (legacyUserSettings && ctx && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
+  if (ctx?.legacyUserSettings && ctx.scope === 'project' && LEGACY_USER_SETTINGS_IDS.has(item.id)) {
     ctx = Object.assign({}, ctx, { scope: 'user' });
   }
   const type = item.probe && item.probe.type;
@@ -2617,4 +2540,4 @@ function runProbe(item, ctx) {
   }
 }
 
-module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, setLegacyUserSettings, verifyPluginSet, isStarterProject };
+module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, verifyPluginSet, isStarterProject };

@@ -86,8 +86,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > slash commands.
 
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
-> Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
-> (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
+> Thirteen vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
+> (`/arena`, `/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
 > `/maintain-verification-skill`, `/benchmark-checklist`,
 > `principle-explain-the-number`, `/in-your-own-words`, `/statechart`,
 > `/create-formal-verification-skill`, `/maintain-formal-verification-skill`):
@@ -143,7 +143,6 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | Command | Description | Notes |
 |---|---|---|
 | /chief | Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session. | A chief dispatches implementation workers as separate sessions, rules on their questions via the revision channel, gates merges with GO, and launches its successor when its turn or cache budget is spent — it implements nothing itself. `new` writes the chief doc from the chief template and acquires the queue lock on it; `next` writes the successor stub + this session's HANDOFF skeleton. Distinct from /afk-shift (one session, in-process subagents, no lock or successor). Also shipped by the himmel-ops plugin so it runs from any repo (`--project`). |
-| /handover-arm-resume | Schedule a timed claude relaunch on a handover. | Set the OS scheduler to relaunch claude at the given time with the given handover. Dedup-guarded. Direct at/crontab invoke. |
 | /handover-commit | Commit *.md changes in an external handover root. |  |
 | /handover-flush | Session-end sweep across handover/* branches. Use when ending a session with handover work open. |  |
 | /handover-link | Show where handover state is read and written. Use when handover state looks missing or misrouted. |  |
@@ -158,7 +157,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 
 | Command | Description | Notes |
 |---|---|---|
-| /context-hop | Hop to a fresh session, keeping state. | Mid-session jump to a fresh claude session, run by the operator. Sibling of /handover-arm-resume. |
+| /context-hop | Hop to a fresh session, keeping state. | Mid-session jump to a fresh claude session, run by the operator. It writes a snapshot and prints the command to run. |
 | /retitle | Suggest a /rename name. Use when the session name no longer fits the work. | Infer a himmel-canonical session name (TICKET-ID + meaningful name) from the current branch and print a ready-to-paste built-in /rename line. |
 | /afk-shift | AFK shift over Jira tickets. |  |
 | /clip-relevance-weekly | "Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing." | The runbook the weekly agent follows (`scripts/luna/clip-relevance-cadence.sh` fires it headless once scheduled, [cadences.md](cadences.md)); also runnable by hand. Reads the week's evidence clips and himmel's failure and review records through `clip-relevance-collect.py`, searches the repo and Jira for each candidate, writes one note to the state repo. Files no ticket. |
@@ -193,6 +192,7 @@ the github-repo ingest skill these dispatch to.
 | Command | Description | Notes |
 |---|---|---|
 | /harvest-clips | Stage 1 — autonomous HARVEST pass: mark unharvested clips (`harvested_at:`), dispatch github URLs to `luna-ingest`, clip-body for the rest. Idempotent. |  |
+| /ingest-clip-repos | Use to ingest one GitHub project found in harvested clip bodies. | Run after extraction. Use `--dry-run` to preview the selection. |
 | /ig-media-enrich | IG media rung (after ig-embed): download reel/carousel media via Scrapling (cookieless), local faster-whisper transcript for reels, copy carousel slides into Clippings/_media/ + agent-read slide digest via the mechanical --apply-digest applier. Lean-invoke. |  |
 | /x-media-enrich | X/Twitter media rung (parity with ig-media-enrich): for X clips referencing video.twimg.com / pbs.twimg.com media with no media_enriched_at, download the tweet's video/GIF/images via Scrapling (cookieless), local faster-whisper transcript, first-frame screenshot for soundless GIF-like videos, copy images into Clippings/_media/ + agent-read slide digest via --apply-digest. --include-done drives the historical backfill. Lean-invoke. |  |
 | /triage-clips | Stage 2 — autonomous triage: summarize, infer tags, suggest Related Notes, extract action items → daily note, annotate promotion candidate, mark `processed: true`. Idempotent. |  |
@@ -253,7 +253,7 @@ The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core
 |---|---|---|
 | /quiet-run | Run a noisy command quietly. Use when a test or build floods the context with output. |  |
 | /lanes | List the model lanes this machine can use; not live workers. Use when choosing a dispatch lane. | Print the delegation/critic/bulk lanes actually available on THIS machine (availability-aware, derived from scripts/lanes/lanes.json + machine state; the invariant delegation policy stays in CLAUDE.md). |
-| /himmel-doctor (himmel-ops) | Diagnose common harness health problems (stale guardrail-hook node path, shadowed claude-obsidian, dirty single-writer luna vault, bitbucket-vs-gh, handover-registry gaps, PATH-fragile bare-interpreter MCP servers); severity-grouped report; `--fix` re-bakes the guardrail node wiring; `--file-issue` files ONE consolidated public GitHub issue. |  |
+| /himmel-doctor (himmel-ops) | Diagnose common harness health problems (stale guardrail-hook node path, dirty single-writer luna vault, bitbucket-vs-gh, handover-registry gaps, PATH-fragile bare-interpreter MCP servers); severity-grouped report; `--fix` re-bakes the guardrail node wiring; `--file-issue` files ONE consolidated public GitHub issue. |  |
 | /himmel-report (himmel-ops) | Report a wrong refusal or review point: a redacted issue draft (sent only on your yes) plus a local lesson. | Drafts for the himmel issue tracker, lessons in your own known-findings. Counts feed `friction.py` as user-reported over-deny; see `docs/evals/user-reports.md`. |
 | /graph-publish | Publish the live graphify graph to graph-data. | Publish the station's live graphify graph to the graph-data branch by running graph-cadence.sh (no model call when the live graph is newer than the branch and carries a semantic layer); a repo that still tracks graphify-out/graph.json commits + opens/refreshes a PR instead. |
 | /graph-refresh | Rebuild the luna or himmel graphify graph. | One-shot operator refresh of the luna and/or himmel graphify graphs — fires refresh-graph-map.sh per corpus serially with the cadence's argument sets. |

@@ -28,7 +28,6 @@ SHELL:scripts/cr/orphan-check.sh
 SHELL:scripts/cr/panel-first-pass.sh
 SHELL:scripts/cr/review-round.sh
 SHELL:scripts/cr/write-verdicts.sh
-SHELL:scripts/handover/arm-resume.sh
 SHELL:scripts/handover/auto-commit.sh
 SHELL:scripts/handover/breadcrumb.sh
 SHELL:scripts/handover/chief-kit/ready-check.sh
@@ -93,7 +92,6 @@ SHELL:scripts/hooks/check-update-available.sh
 SHELL:scripts/hooks/check-uv-lock.sh
 SHELL:scripts/hooks/detect-dirty-primary.sh
 SHELL:scripts/hooks/end-session-wiki.sh
-SHELL:scripts/hooks/graphify-freshness-advisory.sh
 SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh

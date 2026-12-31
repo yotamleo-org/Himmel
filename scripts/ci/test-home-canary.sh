@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-home-canary.sh -- hermetic suite for scripts/ci/home-canary.sh.
-#
-# Each fixture is a tiny stand-in "runner" the canary is pointed at with
-# --runner, so no real suite runs. The PR 2883 shape (a test that reads
-# $HOME/.env) must FAIL the canary; a clean run must pass.
-#
 # Platform guard: POSIX bash 3.2+, GNU/BSD coreutils.
 # shellcheck disable=SC2015,SC2016 # fixtures are literal shell text; ok/bad never fail
 set -uo pipefail
@@ -63,13 +58,14 @@ case "$OUT" in *"honeytoken"*) ok "failure names the honeytoken leak" ;; *) bad 
 tok="$(printf '%s\n' "$OUT" | grep -o 'hc-[0-9a-f]\{16,\}' | head -1)"
 [ -z "$tok" ] && ok "canary diagnostics redact the token" || bad "canary diagnostics echo the token ($tok)"
 
-mkfx cat-userprofile 'cat "$USERPROFILE/.env"; exit 0'
-run_canary cat-userprofile
-[ "$RC" -ne 0 ] && ok "USERPROFILE/.env read fails the canary" || bad "USERPROFILE/.env read passed"
-
 mkfx touch-env 'touch -a "$HOME/.env"; exit 0'
 run_canary touch-env
 [ "$RC" -ne 0 ] && ok "access-time bump on .env fails the canary" || bad "atime bump on .env passed"
+
+mkfx remove-env 'rm -f "$HOME/.env"; exit 0'
+status="$SCRATCH/status-remove-env"
+OUT="$(HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/remove-env.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && grep -qx 'env_read=gone' "$status" && grep -q 'honeytoken .env is gone' <<< "$OUT" && ! grep -q 'was read' <<< "$OUT"; then ok "a removed bait file fails as gone, not as read"; else bad "removed bait file: rc=$RC $OUT"; fi
 
 mkfx silent-read 'cat "$HOME/.env" >/dev/null; exit 0'
 probe="$SCRATCH/probe"; : > "$probe"; TZ=UTC touch -a -t 197001010000.00 "$probe"; TZ=UTC touch -m -t 197001010016.40 "$probe"

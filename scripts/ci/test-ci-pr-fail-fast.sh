@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a failed matrix worker leaves every sibling and independent check
 # running, while each required aggregator still rejects an incomplete run.
-# Usage: bash scripts/ci/test-ci-pr-fail-fast.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -77,12 +75,15 @@ except ImportError:
 
 with open(sys.argv[1]) as source:
     workflow = yaml.safe_load(source)
+report = workflow["jobs"].pop("main-sweep-report", {})
+if report.get("permissions") != {"actions": "write"} or len(report.get("steps", [])) != 1 or not report["steps"][0]["run"].startswith("gh workflow run main-sweep-red.yml "):
+    sys.exit("main-sweep-report may only start main-sweep-red.yml")
 for name, scope in [("workflow", workflow), *workflow["jobs"].items()]:
     permissions = scope.get("permissions", {})
     if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("actions") == "write"):
         sys.exit(f"{name} grants Actions write access via {permissions}")
 PYAML
-then ok "no actions write permission"
+then ok "no actions write permission but the one that reports the run"
 else bad "could not verify absence of actions write permission"; fi
 if grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$CI_YML"; then
   ok "a superseding push can still cancel the old head"

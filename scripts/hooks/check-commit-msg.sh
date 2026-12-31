@@ -52,7 +52,7 @@ if ! COMMIT_MSG=$(cat "${COMMIT_MSG_FILE}" 2>/dev/null); then
   echo "  This is a HOOK WIRING fault, not a bad message (see above)." >&2
   exit 1
 fi
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
@@ -149,10 +149,10 @@ fi
 FIRST_LINE=$(printf '%s\n' "${COMMIT_MSG}" | head -1)
 
 if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
-  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})\.$' | head -1)
+  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$' | head -1)
   if [ -n "${REVERT_LINE}" ]; then
     REVERTED_HASH="${REVERT_LINE#This reverts commit }"
-    REVERTED_HASH="${REVERTED_HASH%.}"
+    REVERTED_HASH="${REVERTED_HASH%%[.,]*}"
     if git cat-file -e "${REVERTED_HASH}^{commit}" >/dev/null 2>&1; then
       exit 0
     fi

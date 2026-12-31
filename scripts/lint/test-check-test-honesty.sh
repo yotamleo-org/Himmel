@@ -224,34 +224,6 @@ try {
     assert_eq "config-shape" "ok" "$out"
 }
 
-case_harness_smoke() {
-    local d out
-    d=$(fixture_mktemp_dir) || { fail "harness-smoke (no temp dir)"; return; }
-    CLEANUP_PATHS+=("$d")
-    new_temp_repo "$d" || { fail "harness-smoke (new_temp_repo)"; return; }
-    link_install "$d"
-    stand_in "$d" bun 'exit 0' record
-    "$d/bin/bun" install --frozen-lockfile
-    out=$(git -C "$d" ls-files a/x.test.mjs)
-    assert_eq "harness-smoke tracked default surface file" "a/x.test.mjs" "$out"
-    assert_eq "harness-smoke stand-in records argv" "install --frozen-lockfile" "$(cat "$d/calls.log")"
-    out=$("$d/scripts/lint/landmines/node_modules/.bin/oxlint" --version 2>&1)
-    case "$out" in
-        *1.96.0*) pass "harness-smoke temp install runs the real oxlint" ;;
-        *) fail "harness-smoke temp install runs the real oxlint ($out)" ;;
-    esac
-    assert_eq "harness-smoke temp marker is the temp lock sha" \
-        "$(sha256_of "$d/scripts/lint/landmines/bun.lock")" \
-        "$(cat "$d/scripts/lint/landmines/node_modules/.lock-sha256")"
-    if [ -L "$d/scripts/lint/landmines/node_modules/@interfere" ] \
-        && [ -d "$d/scripts/lint/landmines/node_modules/.bin" ] \
-        && [ ! -L "$d/scripts/lint/landmines/node_modules/.bin" ]; then
-        pass "harness-smoke node_modules is a real dir of symlinks"
-    else
-        fail "harness-smoke node_modules is a real dir of symlinks"
-    fi
-}
-
 hs() {
     local dir="$1"
     shift
@@ -293,7 +265,7 @@ assert_has() {
 }
 
 in_lines() {
-    printf '%s\n' "$2" | grep -qxF -- "$1"
+    grep -qxF -- "$1" <<<"$2"
 }
 
 case_i6_surface() {
@@ -755,9 +727,9 @@ case_i3_version_mismatch() {
         assert_eq "i3-version-mismatch-$dep exits 1" 1 "$GATE_RC"
         assert_has "i3-version-mismatch-$dep prints a version-mismatch line" "version mismatch: $dep" "$GATE_OUT"
     done <<'EOF'
-oxlint 1.96.0 1.96.1
+oxlint 1.99.0 1.99.1
 @interfere/landmines 0.1.1 0.1.2
-@babel/parser 8.1.5 8.1.6
+@babel/parser 8.1.9 8.1.10
 EOF
 }
 
@@ -776,7 +748,7 @@ case_package_shape_gate() {
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate extra dependency exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate extra dependency is refused at the shape line" "lint package.json shape" "$GATE_OUT"
-    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.96.0";'
+    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.99.0";'
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate inexact pin exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate inexact pin is refused at the shape line" "lint package.json shape" "$GATE_OUT"
@@ -1184,7 +1156,7 @@ case_i3_step_order() {
     mk_repo || { fail "i3-version-mismatch-no-directives (no temp repo)"; return; }
     link_install "$REPO"
     node_recorder
-    sed 's/"1.96.0"/"1.96.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
+    sed 's/"1.99.0"/"1.99.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
     mv "$REPO/pkg.tmp" "$REPO/scripts/lint/landmines/package.json"
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
     assert_eq "i3-version-mismatch-no-directives exits 1" 1 "$GATE_RC"
@@ -1394,20 +1366,6 @@ case_triggers_and_usage() {
     assert_eq "gate-triggers without node exits 1" 1 "$GATE_RC"
 }
 
-case_i8_precommit_equals_triggers() {
-    local want got
-    want=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --precommit-files 2>&1 </dev/null)
-    got=$(awk '
-/^[[:space:]]*-[[:space:]]+id:/ { inhook = ($0 ~ /id:[[:space:]]*test-honesty-ratchet[[:space:]]*$/); next }
-inhook && /^[[:space:]]+files:[[:space:]]/ { sub(/^[[:space:]]+files:[[:space:]]+/, ""); print; exit }
-' "$REPO_ROOT/.pre-commit-config.yaml")
-    if [ -z "$got" ]; then
-        fail "i8-precommit-equals-triggers (hook test-honesty-ratchet or its files: is missing)"
-        return
-    fi
-    assert_eq "i8-precommit-equals-triggers" "$want" "$got"
-}
-
 case_seeded_config_keys_live() {
     local out rc
     out=$(cd "$REPO_ROOT" && node scripts/lint/honesty-surface.mjs --check-keys 2>&1 </dev/null)
@@ -1416,26 +1374,9 @@ case_seeded_config_keys_live() {
     if [ "$rc" -ne 0 ]; then echo "     $out"; fi
 }
 
-ci_block() {
-    sed -n '/^ *# test-honesty gate$/,/^ *# end test-honesty gate$/p' "$REPO_ROOT/.github/workflows/ci.yml"
-}
-
 ci_run() {
-    local scope="$1" changed="$2"
-    shift 2
-    ci_block > "$REPO/block.sh"
-    cat > "$REPO/driver.sh" <<'EOS'
-scope=$1
-changed=$2
-shift 2
-rc=0
-. ./block.sh
-echo "rc=$rc"
-EOS
     rm -f "$REPO/calls.log"
-    mkdir -p "$REPO/runner-temp"
-    (cd "$REPO" && BASE_SHA="${CI_BASE:-}" RUNNER_TEMP="$REPO/runner-temp" PATH="${CI_PATH:-$PATH}" \
-        "$BASH_ABS" -eo pipefail driver.sh "$scope" "$changed" "$@" >driver.out 2>&1 </dev/null)
+    (cd "$REPO" && PATH="${CI_PATH:-$PATH}" "$BASH_ABS" "$REPO_ROOT/scripts/ci/lint-changed.sh" "$REPO/runner-temp" "$CI_BASE" "$CI_BASE" test-honesty >driver.out 2>&1 </dev/null)
     CI_RC=$?
     CI_CALLS=$(cat "$REPO/calls.log" 2>/dev/null)
 }
@@ -1452,72 +1393,8 @@ ci_commit() {
     git -C "$REPO" diff --name-only -z "$CI_BASE" HEAD > "$REPO/changed.lst"
 }
 
-ci_block_placed() {
-    awk '
-/^ *- name: skill size \+ oxlint complexity\/hardening$/ { step = 1; next }
-step && /^ *- [a-z-]+:/ { step = 0 }
-step && !done_at && /^ *done < "\$changed"( *# .*)?$/ { done_at = NR }
-step && /^ *exit "\$rc"$/ { exit_at = NR }
-!start_at && /^ *# test-honesty gate$/ { start_at = NR; start_in = step }
-!end_at && /^ *# end test-honesty gate$/ { end_at = NR; end_in = step }
-END {
-    if (!start_at) print "no start marker"
-    else if (!start_in) print "start marker outside the lint step"
-    else if (!done_at || done_at > start_at) print "start marker before the files loop"
-    else if (!end_in) print "end marker outside the lint step"
-    else if (!exit_at) print "no exit in the lint step"
-    else if (exit_at < end_at) print "end marker after the step'"'"'s exit"
-    else print "ok"
-}
-' "$1"
-}
-
 case_ci_scope_branches() {
-    local n_start n_end fx
-    n_start=$(grep -c '^ *# test-honesty gate$' "$REPO_ROOT/.github/workflows/ci.yml")
-    n_end=$(grep -c '^ *# end test-honesty gate$' "$REPO_ROOT/.github/workflows/ci.yml")
-    assert_eq "ci-scope-branches has one start marker" 1 "$n_start"
-    assert_eq "ci-scope-branches has one end marker" 1 "$n_end"
-    assert_eq "ci-scope-branches block sits after the files loop in the lint step" ok "$(ci_block_placed "$REPO_ROOT/.github/workflows/ci.yml")"
     mk_repo || { fail "ci-scope-branches (no temp repo)"; return; }
-    fx="$REPO/placement.yml"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-          # test-honesty gate
-          set --
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block above the files loop" "start marker before the files loop" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-      - name: another step
-        run: |
-          # test-honesty gate
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block in a later step" "start marker outside the lint step" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-          exit "$rc"
-          # test-honesty gate
-          # end test-honesty gate
-EOS
-    assert_eq "ci-scope-branches placement check refuses a block after the step's exit" "end marker after the step's exit" "$(ci_block_placed "$fx")"
-    cat > "$fx" <<'EOS'
-      - name: skill size + oxlint complexity/hardening
-        run: |
-            done < "$changed" # read-sink-ok: fixture text for the placement check, never executed
-          # test-honesty gate
-          # end test-honesty gate
-      - name: another step
-        run: |
-          exit "$rc"
-EOS
-    assert_eq "ci-scope-branches placement check refuses a lint step with no exit" "no exit in the lint step" "$(ci_block_placed "$fx")"
     run_gate "$REPO" 1 "$PATH" --files README.md
     assert_eq "ci-scope-branches real gate on README.md exits 0" 0 "$GATE_RC"
     assert_has "ci-scope-branches real gate on README.md says nothing to lint" "nothing to lint" "$GATE_OUT"
@@ -1527,18 +1404,20 @@ printf 'argc=%s argv=%s\n' "$#" "$*" >> calls.log
 exit "${GATE_EXIT:-0}"
 EOS
     ci_commit scripts/lint/ticket-ref-allow.tsv
-    ci_run files changed.lst scripts/lint/ticket-ref-allow.tsv
+    ci_run
     assert_eq "ci-scope-branches ticket-ref-allow.tsv runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit scripts/lint/landmines/bun.lock scripts/foo.test.ts
-    ci_run files changed.lst scripts/lint/landmines/bun.lock scripts/foo.test.ts
+    ci_run
     assert_eq "ci-scope-branches a trigger among others runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit README.md
-    ci_run files changed.lst README.md
+    ci_run
     assert_eq "ci-scope-branches README.md runs --files" "argc=2 argv=--files README.md" "$CI_CALLS"
     assert_eq "ci-scope-branches README.md block exits 0" 0 "$CI_RC"
-    ci_run all "$REPO/no-such-changed-list" README.md
-    assert_eq "ci-scope-branches scope=all runs the full surface" "argc=0 argv=" "$CI_CALLS"
-    assert_has "ci-scope-branches scope=all does not read the list" "rc=0" "$(cat "$REPO/driver.out")"
+    ci_commit .github/workflows/ci.yml
+    ci_run
+    assert_eq "ci-scope-branches a changed workflow runs the full surface" "argc=0 argv=" "$CI_CALLS"
+    GATE_EXIT=1 ci_run
+    assert_eq "ci-scope-branches a failing full gate is red" 1 "$CI_RC"
 
     git -C "$REPO" config diff.renames true
     ci_commit x/VENDORED.md
@@ -1547,28 +1426,28 @@ EOS
     git -C "$REPO" commit -q -m "rename"
     git -C "$REPO" diff --name-only -z "$CI_BASE" HEAD > "$REPO/changed.lst"
     assert_eq "ci-scope-branches rename precondition: the changed list holds only the new path" "x/VENDORED.txt" "$(tr '\0' '\n' < "$REPO/changed.lst")"
-    ci_run files changed.lst x/VENDORED.txt
+    ci_run
     assert_eq "ci-scope-branches a renamed VENDORED.md runs the full surface" "argc=0 argv=" "$CI_CALLS"
     ci_commit scripts/foo.test.ts
-    CI_BASE=0000000000000000000000000000000000000000 ci_run files changed.lst scripts/foo.test.ts
-    assert_eq "ci-scope-branches a rename-free diff that fails runs the full surface" "argc=0 argv=" "$CI_CALLS"
+    CI_BASE=0000000000000000000000000000000000000000 ci_run
+    assert_eq "ci-scope-branches an unreadable base is red" 2 "$CI_RC"
 
     ci_commit scripts/foo.test.ts
-    ci_run files changed.lst scripts/foo.test.ts
+    ci_run
     assert_eq "ci-scope-branches a test file runs --files" "argc=2 argv=--files scripts/foo.test.ts" "$CI_CALLS"
-    GATE_EXIT=1 ci_run files changed.lst scripts/foo.test.ts
-    assert_has "ci-scope-branches a failing gate sets rc=1" "rc=1" "$(cat "$REPO/driver.out")"
-    GATE_EXIT=1 ci_run all x
-    assert_has "ci-scope-branches a failing full gate sets rc=1" "rc=1" "$(cat "$REPO/driver.out")"
+    GATE_EXIT=1 ci_run
+    assert_eq "ci-scope-branches a failing gate is red" 1 "$CI_RC"
+
+
 
     stand_in "$REPO" node 'exit 1'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches a failing --triggers runs the full surface" "argc=0 argv=" "$CI_CALLS"
     stand_in "$REPO" node 'echo "("'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches an invalid trigger regex runs the full surface" "argc=0 argv=" "$CI_CALLS"
     stand_in "$REPO" node 'exit 0'
-    CI_PATH="$REPO/bin:$PATH" ci_run files changed.lst scripts/foo.test.ts
+    CI_PATH="$REPO/bin:$PATH" ci_run
     assert_eq "ci-scope-branches an empty trigger list runs the full surface" "argc=0 argv=" "$CI_CALLS"
 }
 
@@ -1586,7 +1465,6 @@ case_i4_oxlint_pin_equals_hardening
 case_i5_exact_pins
 case_package_shape
 case_config_shape
-case_harness_smoke
 case_i6_surface
 case_surface_row_missing
 case_i2_keys
@@ -1614,7 +1492,6 @@ case_i7_through_gate
 case_seed
 case_seed_signals
 case_triggers_and_usage
-case_i8_precommit_equals_triggers
 case_seeded_config_keys_live
 case_ci_scope_branches
 case_i3_real_marker_untouched

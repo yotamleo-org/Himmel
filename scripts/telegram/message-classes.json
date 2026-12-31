@@ -6,7 +6,7 @@
       "class": "escalate",
       "group": "needs-you",
       "sender": "scripts/lib/merge-block-alert.sh",
-      "pin": "@${short}: ${rule}\" merge-blocked",
+      "pin": "_mba_send \"$chat\" \"$text\" merge-blocked",
       "sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants"
     },
     {
@@ -239,11 +239,6 @@
       "class": "monitor",
       "sender": "scripts/doctor-cadence.sh",
       "on-alert": [
-        {
-          "match": "^C1-guardrail$",
-          "do": "repair",
-          "verb": "doctor-fix"
-        },
         {
           "do": "escalate",
           "to": "chief",
@@ -525,56 +520,6 @@
       }
     },
     {
-      "kind": "cadence:graphmap-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-semantic-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:graph-config-unreadable",
       "class": "monitor",
       "sender": "scripts/graphify/refresh-graph-map.sh",
@@ -696,10 +641,17 @@
       "sample": "graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route"
     },
     {
+      "kind": "cadence:api-credit",
+      "class": "escalate",
+      "group": "needs-you",
+      "sender": "scripts/handover/morning-report-cadence.sh",
+      "pin": "fail api-credit",
+      "sample": "api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page"
+    },
+    {
       "kind": "bypass-ask",
       "class": "escalate",
       "group": "go-grants",
-      "copy": false,
       "sender": "scripts/station-ops/bypass-launchd.sh",
       "sample": "A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h"
     },
@@ -951,9 +903,9 @@
       "kind": "spec-cc",
       "class": "escalate",
       "group": "spec-copy",
-      "sender": "scripts/handover/chief-kit/spec-cc.sh",
-      "pin": "_mba_send \"$chat\" \"$text\" spec-cc",
-      "sample": "Copy, no action needed: the chief signed a ticket spec under your standing approval; no page sent: no page sealed at its current bytes"
+      "sender": "scripts/telegram/poller.ts",
+      "pin": "kindChat(\"spec-cc\"",
+      "sample": "Signed under your standing approval, no action needed (1): a spec. Ask the chief for any page."
     },
     {
       "kind": "spec-signer",
@@ -1011,7 +963,6 @@
       "kind": "pair-request",
       "class": "escalate",
       "group": "sign-in",
-      "copy": false,
       "sender": "docs/internals/telegram-bridge.md",
       "sample": "A Telegram user asked to pair with the bridge. Blocks: nothing. Do: send the pairing code to allow them, or ignore it"
     },

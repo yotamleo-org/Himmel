@@ -1,0 +1,236 @@
+// Promise: every judge paper has one database row that says what its file says, the writer adds it with the file, and a head is found in one query.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import * as D from '../db.mjs';
+
+const state = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const base = path.join(os.userInfo().homedir, 'himmel_tmp');
+fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+const HEAD = 'a'.repeat(40);
+const NEXT = 'b'.repeat(40);
+
+function fixture(t) {
+  const scratch = fs.mkdtempSync(path.join(base, 'state-verdicts.'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'db'), home = path.join(scratch, 'home'), store = path.join(scratch, 'papers');
+  for (const d of [root, home, store]) fs.mkdirSync(d, { mode: 0o700 });
+  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: root, TICKET_STATUS_STATE_DIR: home };
+  const run = (script, ...args) => spawnSync(process.execPath, [path.join(state, script), ...args], { env, encoding: 'utf8' });
+  const ok = (script, ...args) => { const r = run(script, ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
+  const file = path.join(root, 'himmel-state.db');
+  const q = (sql, ...p) => { const db = D.openReader(file); try { return db.prepare(sql).all(...p).map((r) => ({ ...r })); } finally { db.close(); } };
+  return { scratch, root, home, store, env, run, ok, q };
+}
+
+function paper(store, qid, name, { answer = 'NO-GO', head = HEAD, at = '2026-01-02T03:04:05Z', header = ['pr: 7', 'branch: feat/made-up', 'model: made-up-model'], body = [] } = {}) {
+  const dir = path.join(store, qid);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${name}.md`);
+  fs.writeFileSync(file, [`# VERDICT ${qid} - ${name}`, '', 'writer-session: s', `written-at: ${at}`, '', '## Verdict', '', `**${answer}** for head \`${head}\`.`, '', ...header, '', ...body, ''].join('\n'));
+  return file;
+}
+
+test('the import makes one row per paper, skips unchanged ones and drops removed ones', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const first = paper(f.store, 'q1', 'judge', { body: ['finding: src/list.js:4', 'note: WHY NO-GO: the list is empty', 'note: smallest repair: fill it', 'note: an aside', 'leftover: ACME-12 the second list', 'leftover: the UTF-8 case'] });
+  paper(path.join(f.store, '..', 'other'), 'q3', 'judge', { at: '2026-01-09T00:00:00Z' });
+  paper(f.store, 'q2', 'judge', { answer: 'GO', head: NEXT, at: '2026-01-03T00:00:00Z', header: ['pr: 7'], body: ['finding: src/list.js:9'] });
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 2, unchanged: 0, removed: 0 });
+  assert.deepEqual(f.q('SELECT qid, name, pr, branch, head, verdict, model, written_at, path FROM verdicts WHERE qid=?', 'q1'),
+    [{ qid: 'q1', name: 'judge', pr: 7, branch: 'feat/made-up', head: HEAD, verdict: 'NO-GO', model: 'made-up-model', written_at: '2026-01-02T03:04:05Z', path: first }]);
+  const [old] = JSON.parse(f.ok('verdicts.mjs', 'head', HEAD));
+  assert.deepEqual(old.points.map((p) => [p.kind, p.state]), [['place', 'closed'], ['why', 'closed'], ['repair', 'closed'], ['leftover', 'filed'], ['leftover', 'closed']]);
+  f.ok('verdicts.mjs', 'import', path.join(f.scratch, 'other'));
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', NEXT))[0].points.map((p) => p.state), ['open']);
+  const [newest] = JSON.parse(f.ok('verdicts.mjs', 'head', NEXT));
+  assert.equal(newest.verdict, 'GO');
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 2, removed: 0 });
+  paper(f.store, 'q1', 'judge', { answer: 'GO', body: [] });
+  fs.rmSync(path.join(f.store, 'q2'), { recursive: true });
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 1, unchanged: 0, removed: 1 });
+  assert.deepEqual(f.q('SELECT qid, verdict, points FROM verdicts WHERE path LIKE ?', `${f.store}/%`), [{ qid: 'q1', verdict: 'GO', points: '[]' }]);
+});
+
+test('a paper replaced by a link loses its row', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const file = paper(f.store, 'q1', 'judge');
+  f.ok('verdicts.mjs', 'import', f.store);
+  const elsewhere = path.join(f.scratch, 'elsewhere.md');
+  fs.renameSync(file, elsewhere);
+  fs.symlinkSync(elsewhere, file);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 0, removed: 1 });
+  assert.equal(f.q('SELECT * FROM verdicts').length, 0);
+});
+
+test('a paper whose folder is now a link loses its row', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge');
+  f.ok('verdicts.mjs', 'import', f.store);
+  const moved = path.join(f.scratch, 'moved');
+  fs.renameSync(path.join(f.store, 'q1'), moved);
+  fs.symlinkSync(moved, path.join(f.store, 'q1'));
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'import', f.store)), { written: 0, unchanged: 0, removed: 1 });
+});
+
+test('a NO-GO with no line that says why opens on its first note', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge', { body: ['note: the list is empty', 'note: an aside'] });
+  f.ok('verdicts.mjs', 'import', f.store);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD))[0].points, [{ kind: 'why', text: 'the list is empty', state: 'open' }]);
+});
+
+test('the list holds the newest paper of each pull request, and only a paper with a row can be read', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const bucket = path.join(f.store, 'user', 'demo', 'verdicts');
+  paper(bucket, 'q1', 'judge', { body: ['note: the list is empty'] });
+  const newest = paper(bucket, 'q2', 'judge', { answer: 'GO', head: NEXT, at: '2026-01-03T00:00:00Z' });
+  paper(bucket, 'go-pr-7', 'chief', { answer: 'GO', at: '2026-01-04T00:00:00Z' });
+  f.ok('verdicts.mjs', 'import', bucket);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.repo, p.pr, p.verdict, p.id]), [['demo', 7, 'GO', fs.realpathSync(newest)]]);
+  assert.match(f.ok('verdicts.mjs', 'text', fs.realpathSync(newest)), /for head/);
+  const other = path.join(f.scratch, 'other.md');
+  fs.writeFileSync(other, 'not a paper');
+  const refused = f.run('verdicts.mjs', 'text', other);
+  assert.notEqual(refused.status, 0);
+  assert.equal(refused.stdout, '');
+  const at = fs.realpathSync(newest), moved = path.join(f.scratch, 'moved.md');
+  fs.renameSync(at, moved);
+  fs.symlinkSync(moved, at);
+  assert.notEqual(f.run('verdicts.mjs', 'text', at).status, 0);
+});
+
+test('a cache reset empties the paper rows, the import fills them again and the ledger still replays', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge');
+  f.ok('verdicts.mjs', 'import', f.store);
+  const ledger = path.join(f.scratch, 'ledger');
+  f.ok('himmel-state.mjs', 'export', ledger);
+  assert.match(f.ok('himmel-state.mjs', 'rebuild', ledger), /zero differences/);
+  f.ok('himmel-state.mjs', 'cache-reset');
+  assert.equal(f.q('SELECT * FROM verdicts').length, 0);
+  f.ok('verdicts.mjs', 'import', f.store);
+  assert.equal(f.q('SELECT * FROM verdicts').length, 1);
+});
+
+test('without a database the writer call is quiet and the import says so', (t) => {
+  const f = fixture(t);
+  const file = paper(f.store, 'q1', 'judge');
+  const added = f.run('verdicts.mjs', 'add', file);
+  assert.deepEqual([added.status, added.stdout, added.stderr], [0, '', '']);
+  assert.equal(fs.existsSync(path.join(f.root, 'himmel-state.db')), false);
+  assert.equal(f.ok('verdicts.mjs', 'list'), 'null\n');
+  assert.equal(f.ok('verdicts.mjs', 'numbers'), 'null\n');
+  const imported = f.run('verdicts.mjs', 'import', f.store);
+  assert.notEqual(imported.status, 0);
+  assert.match(imported.stderr, /himmel-state migrate/);
+});
+
+test('the numbers count each judge answer once, by week, reason and model', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const no = (cause, model = 'claude-opus-5-5') => ({ header: ['pr: 7', `model: ${model}`, ...(cause ? [`nogo-cause: ${cause}`] : [])] });
+  const yes = (model) => ({ answer: 'GO', header: ['pr: 7', `model: ${model}`] });
+  paper(f.store, 'q1', 'judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'q2', 'judge', { at: '2026-01-06T10:00:00Z', ...yes('chief:claude-opus-5-5 (read the diff)') });
+  paper(f.store, 'q3', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'q1', 'import-pr7-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'lane-pr7', 'import-pr7-q1-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'q7', 'lane', { at: '2026-01-05T11:00:00Z', ...no('defect') });
+  paper(f.store, 'lane-pr7', 'import-pr7-q7', { at: '2026-01-05T11:00:00Z', ...no('defect') });
+  paper(f.store, 'q2', 'bind-pr7-made-up', { at: '2026-01-07T10:00:00Z', ...yes('claude-opus-5-5') });
+  paper(f.store, 'q2', 'delta-noop-made-up', { at: '2026-01-08T10:00:00Z', ...yes('claude-opus-5-5') });
+  paper(f.store, 'q8', 'import-pr7-judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'q6', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'go-pr-7', 'chief', { at: '2026-01-13T10:00:00Z', head: NEXT, ...yes('claude-opus-5-5') });
+  paper(f.store, 'q5', 'judge', { at: '2026-01-14T10:00:00Z', head: NEXT, ...yes('auto-go') });
+  const second = path.join(f.scratch, 'second');
+  paper(second, 'q9', 'judge', { at: '2026-01-14T11:00:00Z', ...no(null, 'unknown') });
+  paper(f.store, 'q9', 'import-pr7-judge', { at: '2026-01-14T11:00:00Z', ...no(null, 'unknown') });
+  f.ok('verdicts.mjs', 'import', second);
+  f.ok('verdicts.mjs', 'import', f.store);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'numbers')), {
+    go: 1, nogo: 7,
+    weeks: [{ from: '2026-01-12', go: 0, nogo: 5 }, { from: '2026-01-05', go: 1, nogo: 2 }],
+    reasons: [{ cause: null, nogo: 5, flipped: 0 }, { cause: 'defect', nogo: 2, flipped: 2 }],
+    models: [{ model: null, go: 0, nogo: 5 }, { model: 'claude-opus-5-5', go: 1, nogo: 2 }],
+  });
+});
+
+const TK = 'HIMMEL-';
+
+function sessions(file) {
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT);
+    CREATE TABLE IF NOT EXISTS orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT)`);
+  const at = (minute) => `2026-01-02T10:${String(minute).padStart(2, '0')}:00Z`;
+  const session = (id, title, turns, { updated = 30, settled = true, override = null, relation = 'subagent', model = 'claude-opus-5-6' } = {}) => {
+    db.prepare('INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)').run(id, title, at(updated),
+      JSON.stringify({ lineage: { relationshipToParent: relation }, settledAt: settled ? at(updated) : null, settledOverride: override, modelSelection: { model } }));
+    db.prepare('DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=?').run(id);
+    turns.forEach(([type, minute, text], n) => db.prepare('INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)').run(id, n, `${type}_message`, at(minute), JSON.stringify({ text })));
+  };
+  return { session, close: () => db.close(), at };
+}
+
+test('each answer of a judge session is one row without its text, and only new sessions are read again', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  paper(f.store, 'q1', 'judge', { at: '2026-01-02T10:05:00Z' });
+  f.ok('verdicts.mjs', 'import', f.store);
+  const file = path.join(f.scratch, 't3.sqlite');
+  const s = sessions(file);
+  s.session('one', 'Judge the made-up change', [['user', 6, `Judge ${TK}77, made-up order`], ['assistant', 7, 'looking'], ['assistant', 8, 'Two findings, made-up secret words.'], ['user', 9, 'repaired'], ['assistant', 10, '**None.**']]);
+  s.session('two', 'judge 9060', [['user', 11, `ticket ${TK}78`], ['assistant', 12, '**GO**\n\nBlocking findings: none.']]);
+  s.session('early', 'Judge an old one', [['user', 1, TK + '1'], ['assistant', 2, 'none']]);
+  s.session('open', 'Judge a running one', [['user', 13, TK + '79'], ['assistant', 14, 'reading']], { settled: false, updated: 20 });
+  s.session('marked', 'Judge a marked one', [['user', 13, TK + '82'], ['assistant', 14, 'none']], { settled: false, override: 'settled', updated: 21 });
+  s.session('reopened', 'Judge a reopened one', [['user', 13, TK + '83'], ['assistant', 14, 'reading again']], { override: 'unsettled', updated: 21 });
+  s.session('other', 'Judge a launched thread', [['user', 13, TK + '80'], ['assistant', 14, 'none']], { relation: 'root' });
+  s.session('desk', 'the judges desk', [['user', 13, TK + '81'], ['assistant', 14, 'none']]);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 4 });
+  const rows = () => f.q("SELECT path, pr, repo, branch, head, verdict, model, points FROM verdicts WHERE path LIKE 't3:%' ORDER BY written_at");
+  const row = (at, pr, branch, verdict) => ({ path: `t3:${at}`, pr, repo: 'himmel', branch, head: null, verdict, model: 'claude-opus-5-6', points: '[]' });
+  assert.deepEqual(rows(), [row('one#1', null, TK + '77', 'NO-GO'), row('one#2', null, TK + '77', 'GO'), row('two#1', 9060, TK + '78', 'GO'), row('marked#1', null, TK + '82', 'GO')]);
+  assert.doesNotMatch(JSON.stringify(f.q('SELECT * FROM verdicts')), /secret words/);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 0 });
+  s.session('open', 'Judge a running one', [['user', 13, TK + '79'], ['assistant', 40, 'One finding.']], { updated: 41 });
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 1 });
+  s.close();
+  assert.equal(rows().length, 5);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'list')).filter((p) => p.id.startsWith('t3:')).map((p) => [p.pr, p.branch, p.verdict]),
+    [[null, TK + '79', 'NO-GO'], [null, TK + '82', 'GO'], [9060, TK + '78', 'GO'], [null, TK + '77', 'GO']]);
+  const n = JSON.parse(f.ok('verdicts.mjs', 'numbers'));
+  assert.deepEqual([n.go, n.nogo], [3, 3]);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD)).map((p) => p.path.startsWith('t3:')), [false]);
+});
+
+test('a judge says yes in more than one way', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const file = path.join(f.scratch, 't3.sqlite');
+  const s = sessions(file);
+  const answers = ['**GO** for exactly abc.', 'SOUND\n\nNothing blocks.', '**1) #12 (`abc`): none**\n\nThe lines are in.',
+    '**NO-GO**\n\nOne finding.', '**#12 (`abc`): none in the change; its green run is missing.**', 'None of the two is repaired.', '**NO-GO**\n\nBlocking findings: none. The proof is missing.', 'One finding. Other findings: none.', 'Verdict: GO for abc.', '**(a) GO for abc.** Findings: none.', '**#12 (`abc`): none**, subject to the run.', '**Label: NO-GO** for abc.', '**#12 at `abc`: none.**'];
+  s.session('one', 'judge made-up', answers.flatMap((text, n) => [['user', 2 * n, TK + '77'], ['assistant', 2 * n + 1, text]]));
+  s.close();
+  f.ok('verdicts.mjs', 'threads', file);
+  assert.deepEqual(f.q('SELECT verdict FROM verdicts ORDER BY written_at').map((r) => r.verdict), ['GO', 'GO', 'GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'GO', 'GO', 'GO', 'NO-GO', 'GO']);
+});
+
+test('with no session store there is nothing to read', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', path.join(f.scratch, 'none.sqlite'))), { written: 0 });
+});

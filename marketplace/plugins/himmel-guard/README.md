@@ -37,11 +37,17 @@ With no clone, declare the marketplace in `extraKnownMarketplaces` with a
 ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
 himmel has not run this form live).
 
-Needs `bash` and `jq` on the machine. A missing `jq` or a malformed payload
+Needs `bash`, `grep` and `jq` on the machine. The command guard refuses a call
+if a required search fails. A missing `jq` or a malformed payload
 fails closed (the call is denied). The docker guard also needs `shfmt`; without
 it, a command that names docker or podman is refused. The infrastructure guard
 needs `shfmt` to read a `$(...)` or backtick in a heredoc command; without it,
 such a command is refused.
+
+From version 0.1.28, the plugin refuses the call when a check can't answer. For this, use Claude Code 2.1.295 or later. To
+turn the plugin off, type `/plugin disable himmel-guard@himmel` in Claude Code
+and then `/reload-plugins`, or run `claude plugin disable himmel-guard@himmel`
+in a terminal in the project's folder and start Claude Code again.
 
 ## Optional: how to turn it on
 
@@ -52,11 +58,12 @@ on:
 /profile enable himmel-guard@himmel
 ```
 
-A later `/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the
-template map verbatim and turns it off again, so to keep it on also record
+A later `/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` turns it
+off again if it still counts as himmel's, so to keep it on also record
 `"himmel-guard@himmel": true` under `enabledPlugins` in
 `~/.claude/settings.local.json`. Claude Code does not read that file at
-runtime; himmel's reconcile reads it as an override input.
+runtime; himmel's reconcile reads it as an override input, and applies it when
+the install record can be used.
 
 ## Optional deny rules
 

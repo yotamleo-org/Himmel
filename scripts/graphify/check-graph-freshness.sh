@@ -1,92 +1,47 @@
 #!/usr/bin/env bash
-# check-graph-freshness.sh — freshness + corpus-orphan CHECK for one graphify-out
-# snapshot. The check companion to
-# refresh-graph-map.sh: the refresher REBUILDS the graph; this tells
-# a caller (scheduler / operator / query path) whether an existing graphify-out/
-# is still trustworthy to query, or has gone stale / orphaned.
-#
-# WHY: graphify graphs are point-in-time snapshots under <repo>/graphify-out/.
-# They drift silently as the corpus changes, and a graphify-out can be left
-# pointing at a corpus that no longer exists (orphaned) — queries against a
-# stale/orphaned graph return confidently-wrong structure. This guard fails loud
-# before that happens.
-#
-# WHAT IT CHECKS (exit code):
-#   rc=2 FAIL — out dir missing; manifest.json missing/unparseable/empty;
-#               --corpus-root given but the dir does not exist;
-#               corpus orphaned (no --corpus-root AND no .graphify_root marker,
-#               OR >50% of manifest.json's checkable paths do not resolve
-#               under the corpus root);
-#   rc=3 STUCK — the graph is verified and fresh, but the semantic refresh is
-#               stuck (one file failed, was shrink-refused or stayed backed off
-#               in each of the last 3 merge rows of semantic-runs.jsonl). A
-#               backed-off file is not retried until its content changes; to
-#               clear it without a content change run
-#               `semantic-merge.py unstick --out <out>`. Rows written before
-#               backed_off_files existed name no backed-off files, so one backed
-#               off at upgrade time counts as stuck only once 3 newer rows
-#               carry it. A stale graph still reports rc=1; the stuck message
-#               is printed either way. rc=3 is not rc=2: the graph can be
-#               queried, only its semantic layer is behind.
-#   rc=3 SEMANTIC-STALE — the semantic layer is past a bound even
-#               though the AST layer may be fresh: the last merge row is older
-#               than 48h (daily cadence + one missed fire), or the last row has
-#               more than 10 content failures or 10 content refusals, or more
-#               than 50 content files are unstamped, or the oldest unstamped
-#               content file is older than 7d, or the unstamped counts cannot
-#               be read. The oldest-unstamped reason names that file and each
-#               over-bound unstamped content file the shrink guard is holding
-#               (its stuck record), with the new and old semantic node counts. Templates, fixtures, testdata, eval
-#               graders and vendored dirs (an ancestor holds VENDORED.md) are
-#               counted apart as non_content_* and never trip the bound. A
-#               stale graph still reports rc=1; the message prints either way.
-#   rc=1 WARN — age is older than --max-age-days. Age is measured from
-#               graph.json's embedded built_at_commit (via that commit's
-#               committer date in the resolved corpus, when available),
-#               else falls back to graph.json's (or
-#               manifest.json's) filesystem mtime.
-#   rc=0 OK   — fresh AND corpus verified AND (with a semantic-runs.jsonl) the
-#               semantic layer within the bounds above; prints exactly one OK line (after the
-#               semantic line below, when there is one):
-#               "graph-freshness: OK (<age-days>d old, corpus verified)"
-#   With a semantic-runs.jsonl, every verdict past the orphan check is preceded
-#   by "graph-freshness: semantic last=<ts> failed=<n> refused=<n> [backed_off=<n>
-#   unstamped=<n> oldest_unstamped=<d>d non_content_unstamped=<n>]
-#   non_content_failed=<n>" on stdout.
-#
-# CORPUS RESOLUTION (orphan detection):
-#   --corpus-root given → that dir is the corpus root (must exist); the orphan
-#     check is skipped (the operator asserted the corpus).
-#   no --corpus-root → the .graphify_root marker file in the out dir is read; its
-#     first non-blank line is the corpus-root path (absolute, or relative to the
-#     out dir's parent). Marker absent OR empty → orphan (rc=2). With the root
-#     resolved, count how many manifest.json-named paths exist under it, out
-#     of how many are checkable (untrusted absolute/traversal keys are
-#     skipped from both counts); >50% missing (or zero checkable) → orphan
-#     (rc=2). The measured ratio is always printed (stderr) for this step.
-#
-# Usage:
-#   check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>]
-#   check-graph-freshness.sh --out <graphify-out dir> --print-built-at
-#     prints graph.json's built_at_commit when it is a literal commit SHA and
-#     exits 0; prints nothing and exits 2 otherwise. No other check runs
-#     (himmel-update.sh's graph-data fetch reads it).
-#
+# check-graph-freshness.sh — say whether one graphify-out can still be trusted.
 # Exit: 0 ok; 1 stale (warn) / usage; 2 fail (missing/orphaned/unparseable); 3 semantic refresh stuck.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REFRESH="$HERE/refresh-graph-map.sh"
 
-OUT="" MAX_AGE_DAYS=7 CORPUS_ROOT="" PRINT_BUILT_AT=0
-usage() { echo "usage: check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>] | --print-built-at" >&2; exit 1; }
+OUT="" MAX_AGE_DAYS=7 CORPUS_ROOT="" PRINT_BUILT_AT=0 ACCEPT_SIZE=0
+usage() { echo "usage: check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>] | --print-built-at | --accept-size" >&2; exit 1; }
+help() {
+  cat <<'EOF'
+Usage:
+  check-graph-freshness.sh --out <graphify-out dir> [--max-age-days N] [--corpus-root <path>]
+  check-graph-freshness.sh --out <graphify-out dir> --print-built-at
+  check-graph-freshness.sh --out <graphify-out dir> --accept-size
+
+Say whether a graphify-out is fresh, whole and still belongs to its corpus.
+
+  --max-age-days N      oldest age that is still fresh (default 7), measured from
+                        the graph's build commit, else from the file time
+  --corpus-root <path>  the corpus the graph was built from; without it the
+                        .graphify_root marker in the out dir names it, and the
+                        graph is orphaned when more than half of the manifest's
+                        paths are gone there
+  --print-built-at      print only the graph's build commit; exit 2 without one
+  --accept-size         record the current graph size as wanted, after a SHRUNK or
+                        SIZE-RECORD line; exit 2 when it cannot
+
+Exit:
+  0  fresh, corpus verified, semantic layer within its bounds
+  1  older than --max-age-days, or the graph shrank, or a usage error
+  2  the out dir, the manifest or the corpus is missing or cannot be read
+  3  the graph can be queried, but its semantic layer is stuck or stale
+EOF
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="${2:-}"; shift 2 ;;
     --max-age-days) MAX_AGE_DAYS="${2:-}"; shift 2 ;;
     --corpus-root) CORPUS_ROOT="${2:-}"; shift 2 ;;
     --print-built-at) PRINT_BUILT_AT=1; shift ;;
-    -h|--help) usage ;;
+    --accept-size) ACCEPT_SIZE=1; shift ;;
+    -h|--help) help; exit 1 ;;
     *) echo "check-graph-freshness: unknown flag: $1" >&2; usage ;;
   esac
 done
@@ -106,6 +61,23 @@ if [ "$PRINT_BUILT_AT" -eq 1 ]; then
   _bac="$(built_at_commit "$OUT/graph.json")"
   [ -n "$_bac" ] || exit 2
   printf '%s\n' "$_bac"
+  exit 0
+fi
+if [ "$ACCEPT_SIZE" -eq 1 ]; then
+  # prim-ok: the owner-token directory protocol of refresh-graph-map.sh and ast-update.sh.
+  if ! mkdir "$OUT/.promote.lock" 2>/dev/null; then
+    if [ -d "$OUT/.promote.lock" ]; then
+      echo "check-graph-freshness: $OUT/.promote.lock is held, so nothing is accepted: rerun when the rebuild that holds it has ended (with no rebuild and no other --accept-size running, remove that directory)" >&2
+    else
+      echo "check-graph-freshness: cannot create $OUT/.promote.lock, so nothing is accepted: is $OUT there and writable?" >&2
+    fi
+    exit 2
+  fi
+  _cgf_token="$$-$RANDOM"
+  trap '[ "$(cat "$OUT/.promote.lock/owner" 2>/dev/null)" != "$_cgf_token" ] || rm -rf "$OUT/.promote.lock"' EXIT
+  printf '%s\n' "$_cgf_token" > "$OUT/.promote.lock/owner"
+  date -u +%s > "$OUT/.promote.lock/acquired"
+  python3 "$HERE/graph-size.py" record "$OUT" || exit 2
   exit 0
 fi
 case "$MAX_AGE_DAYS" in
@@ -133,6 +105,15 @@ fail() {
 }
 
 [ -d "$OUT" ] || fail "out dir not found: $OUT"
+
+SHRUNK_MSG="$(python3 "$HERE/graph-size.py" check "$OUT")" || fail "cannot compare the graph size in $OUT."
+if [ -n "$SHRUNK_MSG" ]; then
+  _size_tag=SHRUNK _size_hint="If the shrink was wanted"
+  case "$SHRUNK_MSG" in "the size record"*) _size_tag=SIZE-RECORD _size_hint="To replace the record" ;; esac
+  echo "graph-freshness: $_size_tag $SHRUNK_MSG." >&2
+  echo "  $REMEDIATION" >&2
+  echo "  $_size_hint: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT") --accept-size" >&2
+fi
 
 MANIFEST="$OUT/manifest.json"
 [ -f "$MANIFEST" ] || fail "manifest.json missing at $MANIFEST."
@@ -343,6 +324,7 @@ if [ "$AGE_VERDICT" = "STALE" ]; then
   exit 1
 fi
 
+[ -z "$SHRUNK_MSG" ] || exit 1
 [ -z "$STUCK_MSG$SEM_STALE_MSG" ] || exit 3
 
 echo "graph-freshness: OK (${AGE_DAYS_FLOOR}d old, corpus verified)"

@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
+# fakekey-claude.sh — credential-free headless claude runner for startup-only tests; source it.
 # launch-profile-ok-file: startup tests run claude under a fake key with no model turn; a role profile would change the config under test
-# fakekey-claude.sh — credential-free headless claude runner for startup-only tests
-# Source it, then call:
-# (http://127.0.0.1:9), FAKEKEY_NONESSENTIAL (1 sets
-
 FAKEKEY_KEY="sk-ant-fake-000000000000"
 
 fakekey_loopback_url() {
   case "$1" in
-    *@*) return 1 ;; # userinfo (http://localhost:9@evil): the real host is after the @
+    *@*) return 1 ;;
   esac
   case "$1" in
     http://127.0.0.1 | http://127.0.0.1[:/]* | https://127.0.0.1 | https://127.0.0.1[:/]*) return 0 ;;
@@ -29,6 +26,29 @@ fakekey_debuglog() {
     [ -f "$f" ] && { printf '%s\n' "$f"; return 0; }
   done
   return 1
+}
+
+fakekey_build_path() {
+  local claude_dir="${1%/*}" node_dir="${2%/*}" bun_bin bun_dir="" raw_dir
+  bun_bin=$(type -P bun 2>/dev/null) || bun_bin=""
+  if [ -z "$bun_bin" ] && [ -n "${HOME:-}" ] && [ -f "$HOME/.bun/bin/bun" ] && [ -x "$HOME/.bun/bin/bun" ]; then
+    bun_bin="$HOME/.bun/bin/bun"
+  fi
+  if [ -n "$bun_bin" ]; then
+    case "$bun_bin" in
+      */*) raw_dir="${bun_bin%/*}"; raw_dir="${raw_dir:-/}" ;;
+      *) raw_dir="." ;;
+    esac
+    bun_dir=$(CDPATH='' cd -P -- "$raw_dir" 2>/dev/null && pwd -P) || bun_dir=""
+  fi
+  local path="$claude_dir:$node_dir:/usr/local/bin:/usr/bin:/bin"
+  if [ -n "$bun_dir" ]; then
+    case ":$path:" in
+      *":$bun_dir:"*) ;;
+      *) path="$claude_dir:$node_dir:$bun_dir:/usr/local/bin:/usr/bin:/bin" ;;
+    esac
+  fi
+  printf '%s' "$path"
 }
 
 fakekey_run() {
@@ -55,7 +75,8 @@ fakekey_run() {
   mkdir -p "$out/cfg" "$out/home" || return 4
   out=$(cd "$out" && pwd) || return 4
   rm -rf "$out/rc" "$out/out.json" "$out/err.txt" "$out/cfg/debug"
-  local path="${claude_bin%/*}:${node_bin%/*}:/usr/local/bin:/usr/bin:/bin"
+  local path
+  path=$(fakekey_build_path "$claude_bin" "$node_bin")
   local -a envv=(
     "PATH=$path" "HOME=$out/home" "CLAUDE_CONFIG_DIR=$out/cfg"
     "ANTHROPIC_API_KEY=$FAKEKEY_KEY" "ANTHROPIC_BASE_URL=$base"

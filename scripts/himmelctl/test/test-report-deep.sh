@@ -60,7 +60,7 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "'{\"sev\":\"OK\",\"id\":\"C1
 chmod +x "$stubDoctor"
 scriptRoot="$work/scripts-root"
 mkdir -p "$scriptRoot/scripts/luna" "$scriptRoot/scripts/machine-setup"
-for s in luna/pipeline-cadence luna/qmd-cadence luna/graphmap-cadence doctor-cadence; do
+for s in luna/pipeline-cadence luna/qmd-cadence doctor-cadence; do
   printf '#!/usr/bin/env bash\nexit 2\n' > "$scriptRoot/scripts/$s.sh"
 done
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"always\":[],\"connectors\":[],\"onDemand\":[]}'" > "$scriptRoot/scripts/machine-setup/plugin-profile.sh"
@@ -143,4 +143,14 @@ for id in precommit:alpha-hook git-hook:pre-commit; do
   st=$(jq -r --arg id "$id" '.rows[]|select(.id==$id)|.installed.state' "$work/foreign.json")
   [ "$st" = degraded ] || fail "$id with a foreign hook is '$st', want degraded"
 done
+for bad in "status --deep" "status --guard" "status --no-network"; do
+  rc=0
+  # shellcheck disable=SC2086
+  HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
+    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
+    "$node_bin" "$wizard" $bad >"$work/bad.out" 2>&1 || rc=$?
+  { [ "$rc" -eq 2 ] && grep -q -- "${bad#status } is not valid with 'status'" "$work/bad.out"; } \
+    || fail "$bad: expected a usage error, got rc=$rc"
+done
+pass "an option of another subcommand is refused"
 pass "h foreign git hook reads degraded, not present"

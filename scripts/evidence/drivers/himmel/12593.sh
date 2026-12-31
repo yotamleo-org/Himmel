@@ -32,12 +32,11 @@ PATH="$tmp/shim:$PATH"
 out=$(run 2>&1)
 handed=$(awk "{ n += \$1 } END { print n + 0 }" "$tmp/seen")
 reads=$(grep -c . "$tmp/seen")
-printf "%s\n" "$out" | grep -E "^\[[A-Z]+\] (4|7)\. " | sed "s/$SHA/<head>/g"
+printf "%s\n" "$out" | grep -E "^\[[A-Z]+\] 18\. " | sed "s/$SHA/<head>/g"
 echo "jq ledger reads: $reads; other-branch rows handed to jq across them: $handed"
 
 bad=""
-case "$out" in *"[PASS] 4."*) ;; *) bad="$bad check-4" ;; esac
-case "$out" in *"[PASS] 7."*) ;; *) bad="$bad check-7" ;; esac
+case "$out" in *"[PASS] 18."*) ;; *) bad="$bad check-18" ;; esac
 [ "$reads" -gt 0 ] || bad="$bad no-ledger-read-seen"
 [ "$handed" -eq 0 ] || bad="$bad jq-parsed-$handed-unrelated-rows"
 if [ -z "$bad" ]; then

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # librarian-cadence.sh — the cron schedule around scripts/handover/librarian.sh.
-# Same shape as graphmap-cadence: a generated cron runner, a flow-run ledger row
+# A generated cron runner, a flow-run ledger row
 # per fire, cadence-alert.sh on a failed run and a clear on a completed one.
 #
 #   librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]

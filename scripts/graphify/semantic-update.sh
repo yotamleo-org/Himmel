@@ -1,123 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # semantic-update.sh — incremental semantic layer for one corpus.
-#
-# WHY: the armed graphmap cadence rebuilds only the AST graph (hourly/daily
-# `graphify update`); semantic extraction of markdown never runs on a schedule.
-# refresh-graph-map.sh can run it, but it copies the whole corpus, re-runs
-# clustering + LLM community labeling and has no change gate or spend cap.
-# This step re-extracts ONLY the markdown files whose content changed since the
-# last semantic pass and merges the result into the live graph.json.
-#
-# Flow: fence --eval (salus / any DENY refuses before anything is copied) ->
-# content-hash plan against <out>/semantic-manifest.json -> no change = no-op
-# (no bank, no copy) -> promote lock, re-planned under it (the protocol ast-update.sh and
-# refresh-graph-map.sh share) -> bank-preflight -> scratch copy of the changed
-# files only (+ `.graphify-corpus` marker + seeded semantic cache) ->
-# `graphify extract --no-cluster` -> semantic-merge.py merge -> harden-graph.py.
-# Clustering is left to the next AST pass, which reclusters and keeps semantic
-# nodes. Each run appends one line to <out>/semantic-runs.jsonl (nodes/edges
-# added and removed, backlog, runtime, tokens, cost equivalent).
-# Measure the result with semantic-metrics.py <graph.json> [--files a.md,b.md]
-# (rationale coverage, cross-file and doc-to-code edges).
-#
-# BILLING: the default backend is claude-api. --backend claude-cli (explicit opt-in only) makes graphify shell `claude -p` once per chunk,
-# which draws the SAME subscription 5h/weekly bank as interactive use
-#; hence the bank-preflight gate and the --max-files cap. Changed
-# files above the cap stay unstamped and roll to the next run (reported as
-# `backlog`).
-#
-# --backend claude-api bills API credit, not the subscription bank:
-# graphify's claude-cli path runs through scripts/api-lane/claude-api.sh (per-
-# account key, roster, credit gate, reserve/settle ledger all stay in the lane;
-# this script never reads or handles a key). A scratch `claude` shim first on
-# PATH adapts graphify's call to the lane's flag allowlist. It needs
-# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter>|auto in the launching shell,
-# refuses a caller ANTHROPIC_API_KEY, and fails closed (exit 2) otherwise,
-# before any call: it never switches itself to the claude-cli backend. Each
-# chunk call then follows the lane's own failure rule: a refusal or a failed
-# call alerts, and re-runs the chunk once on the subscription, replaying its
-# stdin prompt, only with HIMMEL_API_FALLBACK=on (default off; docs/internals/api-lane.md). With it on,
-# when the credit runs out mid-run the run carries on chunk by chunk on the
-# subscription, gated only by the lane's per-call usage preflight; that cost is
-# never added to the API spend or reserve files (it is not API spend). Spend is bounded by
-# --max-files, a per-call lane budget (GRAPHIFY_API_CALL_BUDGET_USD, default
-# 1.00) and the batch is sized to the run cap. The plan's estimate line prints
-# before any call, and --dry-run stops right after it.
-#
-# claude-api runs the extraction at GRAPHIFY_API_EFFORT (default high; low,
-# medium, high, xhigh or max, what `claude --effort` accepts). A/B 2026-10-16:
-# low/medium missed more facts and carried about 4 weak edges in
-# 10 (high about 2); max costs over 5x and returned rc 1 rows. Measured at high:
-# about 0.36 USD per 30k-token chunk, 23.70 USD for a full 680-file himmel run.
-# A high-effort call needs a 1.00 USD cap at 30k-token chunks (at 0.50 and 60k
-# it fails the per-call budget stop), so 1.00 is the default cap.
-#
-# claude-api also appends two requirements graphify's own prompt lacks to every
-# chunk prompt (through the shim): a `rationale` on every non-code node, and
-# doc-to-code edges of relation `documents`, `explains` or `rationale_for`. Its
-# extraction cache is kept apart (cache/semantic-r1), so a chunk cached under the
-# old prompt is never replayed without them. The per-run spend cap (--max-run-usd,
-# default 15.00; GRAPHIFY_API_RUN_BUDGET_USD) sizes the run and holds on both paths. On the synchronous lane path a
-# call is not sent when the verified spend, the budgets reserved by failed and in-flight calls, and its own per-call
-# budget would pass the cap: the shim exits 7, the finished chunks merge, the refused files stay unstamped and the run
-# ends over-cap (exit 3). A batch is held to it too: its chunks are sized with
-# the batch client's per-request bound (`semantic-batch.mjs bound`: the prompt's bytes, framing and the output cap),
-# the same figure the client sums, and the client refuses a submit whose estimate is over the cap (exit 7). The
-# plan counts chunks by ideal packing, while graphify slices a large markdown file into more requests, so on that
-# refusal the run halves the plan and records and submits again; a single file still over the cap is over-cap
-# (exit 3, nothing submitted, nothing pending). The run row carries the summed cost
-# (`cost_usd`), the backend and the cap, and for a batch the account that paid.
-#
-# GRAPHIFY_API_SYSTEM_PROMPT=1 (synchronous lane path only, default off) moves graphify's fixed instructions and
-# those requirements into one per-run --append-system-prompt-file, removed with the run's scratch dir, leaving the
-# "Now extract" line and the chunk on stdin, so the fixed text caches across chunks (docs/internals/prompt-cache.md).
-# Its extraction cache is kept apart too (cache/semantic-r1-system), so neither mode replays the other's answers.
-#
-# claude-api goes through the Message Batches API at half price (GRAPHIFY_API_BATCH=0 keeps the synchronous lane
-# path). Nothing waits on a graph refresh, so a run is two-phase: graphify extract runs once with the record shim
-# (semantic-batch-shim.mjs as `claude`), semantic-batch.mjs submits the recorded chunk prompts as ONE batch, and
-# the run ends with the graph untouched. The plan, the frozen scratch corpus and batch.json wait in
-# <out>/semantic-batch/. A later run polls that batch and never resubmits it: still in progress = graph untouched;
-# ended = the results are replayed through the same graphify extract (the replay shim answers each chunk prompt from
-# its result by hash), then merged and hardened as usual. A chunk the batch did not answer fails like any failed
-# chunk: its files stay unstamped and ride the next batch. The account follows HIMMEL_API_ACCOUNT (auto picks by
-# the lane's credit state); a credit-exhausted answer or a rejected key (HTTP 401 or 403) marks the account and an auto route goes on to the accounts not yet tried, each at most once per pass (any other error stops the pass).
-# The batch estimate is gated before the submit (above); its measured cost lands in the run row. Every run prints one
-# `semantic-update: BATCH id=… state=submitted|pending|merged requests=N cost_usd=…` line for the cadence ledger.
-#
-# --account-order C,A (claude-api batch only) walks those letters in that order instead of HIMMEL_API_ACCOUNT: a
-# letter with no configured roster row is skipped before any pick, a letter with no room is skipped, a credit-exhausted
-# or rejected-key answer marks it and moves on, a credit state that cannot be read (BANK-UNKNOWN) or any other answer
-# stops. Under it an estimate still over --max-run-usd after sizing refuses the submit (over-cap).
-# --result-file F writes one word on every exit as its first line (no-op pending merged submitted extracted partial
-# no-route key-rejected bank-refused batch-pending fence-denied over-cap locked corpus-failed stopped), and a second
-# line `rejected <letters>` when a letter rejected its key. With it a claude-cli run refuses while a batch waits and
-# goes on only on an exact PROCEED from the usage preflight.
-#
-# Usage:
-#   semantic-update.sh --name N --corpus-root R --corpus-class C
-#       [--backend claude-api|claude-cli|ollama] [--max-files 150] [--max-run-usd 15.00] [--seed-manifest] [--dry-run]
-#       [--account-order C,A] [--result-file F]
-#
-# --backend ollama runs the local model (OLLAMA_MODEL, default qwen3.6:27b) at
-# --max-concurrency 1 and skips bank-preflight (no subscription draw). It
-# refuses a non-loopback or unparseable endpoint and an Ollama cloud model.
-#
-# --seed-manifest stamps the current hashes as the baseline without extracting:
-# run it once on a corpus whose graph already carries a semantic pass, or the
-# first run treats every file as changed.
-#
-# Exit: 0 ok / no-op (a batch submitted or still pending is 0: the graph is untouched, the next run resumes it); 1 usage or IO; 2 fence deny, batch submit failure (nothing submitted), graphify or merge failure, a leftover .graph.pre-ast.json (nothing merged), a claude-api run while the station's graph config reads unreadable (nothing copied, no model call; --seed-manifest and --dry-run are exempt);
-# 3 bank at/over threshold, or a refusal only the new flags make (a waiting batch, a verdict other than PROCEED),
-# nothing touched, or over-cap (a batch: nothing submitted; the synchronous path: the chunks sent before the cap
-# merged, the refused files unstamped); 4 promote lock held; 5 some chunks failed (the good ones merged, the failed
-# files stay unstamped): either a plain chunk failure or the lane's exit 6, a credit or key rejection that the
-# subscription fallback did not replay (fallback off, or its usage preflight skipped it), which also stops
-# dispatching the remaining chunks (one rejection on a pinned account, one per account in play on auto routing). A rejection the fallback
-# does replay is not exit 6: the chunk runs on the subscription and the run goes on. Do not rerun until fixed.
-# graph-cadence.sh --semantic treats 3 and 4 as benign skips (the next fire
-# retries, nothing was touched) and alerts on every other non-zero rc.
+# Exit: 0 ok or nothing to do, 1 usage or no graph, 2 refused or failed, 3 usage budget or cap, 4 promote lock held, 5 some chunks failed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -134,7 +18,48 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-usage() { sed -n '/^# Usage:/,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  semantic-update.sh --name N --corpus-root R --corpus-class C
+      [--backend claude-api|claude-cli|ollama] [--max-files 150] [--max-run-usd 15.00] [--seed-manifest] [--dry-run]
+      [--account-order C,A] [--result-file F]
+
+Re-extract only the markdown files whose content changed since the last semantic
+pass and merge the result into the live graph.json. claude-api submits a batch and
+a later run merges its answers.
+
+  --backend ollama     the local model (OLLAMA_MODEL, default qwen3.6:27b), one call
+                       at a time; a non-loopback endpoint and a cloud model are
+                       refused
+  --max-files N        changed files per run; the rest wait for the next run
+  --max-run-usd USD    spend cap of a claude-api run (default
+                       $GRAPHIFY_API_RUN_BUDGET_USD, else 15.00)
+  --seed-manifest      stamp the current files as the baseline without extracting:
+                       run it once on a corpus whose graph already has a semantic
+                       pass, or the first run treats every file as changed
+  --dry-run            print the plan and stop before the copy and any model call
+  --account-order C,A  claude-api batch only: try these accounts in this order
+  --result-file F      write one result word to F on every exit; with it a
+                       claude-cli run needs a PROCEED from the usage check and
+                       refuses while a batch waits
+
+A claude-api run reads these variables. HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT
+are required; GRAPHIFY_API_BATCH=0 makes synchronous calls; GRAPHIFY_API_EFFORT (default high);
+GRAPHIFY_API_CALL_BUDGET_USD (default 1.00).
+
+Exit:
+  0  ok or nothing to do; also a batch that was submitted or is still pending
+  1  usage error, or no graph.json yet
+  2  refused before a model call, or the batch, graphify or the merge failed
+  3  usage budget reached, over the spend cap, or a claude-cli run with
+     --result-file while a batch waits
+  4  another graph refresh holds the promote lock
+  5  some chunks failed: the good ones merged; fix the cause before a rerun
+graph-cadence.sh --semantic takes 3 and 4 as a skip: its next run tries again.
+EOF
+  exit 1
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --account-order) ACCOUNT_ORDER="${2:-}"; ORDER_GIVEN=1; shift 2 ;;
@@ -211,7 +136,23 @@ if [ "$BACKEND" = "claude-api" ]; then
   fi
 fi
 CLI_CHUNK_TOKENS=""
+T3_PROJECT=""
 if [ "$BACKEND" = "claude-cli" ]; then
+  case "${GRAPHIFY_CLAUDE_CLI_TRANSPORT:-direct}" in
+    direct) ;;
+    t3)
+      common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)" || exit 2
+      if [ "$CORPUS_CLASS" != himmel-code ] || [ "$common" != "$(git -C "$CORPUS_ROOT" rev-parse --path-format=absolute --git-common-dir)" ]; then
+        echo "semantic-update: T3 threads are for the Himmel code graph only" >&2; exit 2
+      fi
+      IFS= read -r -d '' primary < <(git -C "$REPO_ROOT" worktree list --porcelain -z) || exit 2
+      T3_PROJECT="${primary#worktree }"
+      if [ -z "$T3_PROJECT" ] || [ "$(git -C "$T3_PROJECT" rev-parse --show-toplevel)" != "$T3_PROJECT" ]; then
+        echo "semantic-update: cannot identify the primary T3 checkout" >&2; exit 2
+      fi
+      ;;
+    *) echo "semantic-update: GRAPHIFY_CLAUDE_CLI_TRANSPORT must be direct or t3" >&2; exit 2 ;;
+  esac
   CLI_CHUNK_TOKENS="${GRAPHIFY_TOKEN_BUDGET-8000}"
   case "$CLI_CHUNK_TOKENS" in
     *[!0-9]*|0*) echo "semantic-update: GRAPHIFY_TOKEN_BUDGET must be a positive integer (got '$CLI_CHUNK_TOKENS')" >&2; exit 1 ;;
@@ -236,7 +177,8 @@ if [ "$BACKEND" = "ollama" ]; then
   export OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.6:27b}"
   ollama_endpoint_is_loopback \
     || { echo "semantic-update: refusing ollama: the endpoint (OLLAMA_BASE_URL, else OLLAMA_HOST) is not loopback or does not parse -- nothing copied" >&2; exit 2; }
-  case "$(printf '%s' "$OLLAMA_MODEL" | tr '[:upper:]' '[:lower:]')" in
+  _model="$(printf '%s' "$OLLAMA_MODEL" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${_model%:latest}" in
     *-cloud|*:cloud) echo "semantic-update: refusing ollama: OLLAMA_MODEL '$OLLAMA_MODEL' is an Ollama cloud model -- nothing copied" >&2; exit 2 ;;
   esac
   : "${OLLAMA_API_KEY:=ollama}"; export OLLAMA_API_KEY
@@ -300,7 +242,7 @@ fi
 PLAN="$WORK/plan.json"
 plan_or_noop() {
   if [ "$RESUME" -eq 1 ]; then cp "$PENDING/plan.json" "$PLAN"
-  else "${MERGE[@]}" plan --root "$CORPUS_ROOT" --out "$OUT_DIR" --max-files "$MAX_FILES" --plan "$PLAN"; fi
+  else "${MERGE[@]}" plan --root "$CORPUS_ROOT" --out "$OUT_DIR" --max-files "$MAX_FILES" --plan "$PLAN" --backend "$BACKEND" || { RESULT_WORD=corpus-failed; exit 2; }; fi
   read -r N_BATCH N_DELETED < <(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(len(p["batch"]),len(p["deleted"]))' "$PLAN")
   if [ "$N_BATCH" -eq 0 ] && [ "$N_DELETED" -eq 0 ]; then
     echo "semantic-update: corpus '$NAME' unchanged since the last semantic pass -- no-op"
@@ -518,7 +460,7 @@ if [ "$N_BATCH" -gt 0 ]; then
       _bound=()
       if command -v timeout >/dev/null 2>&1; then _bound=(timeout -k 10 120); fi
       verdict="$(CADENCE_USAGE_WORKER="graphmap-semantic-$NAME" ${_bound[@]+"${_bound[@]}"} bash "$REPO_ROOT/scripts/lib/usage-preflight.sh" || true)"
-      if [ -n "$RESULT_FILE" ] && [ "$verdict" != PROCEED ]; then
+      if { [ -n "$RESULT_FILE" ] || [ -n "$T3_PROJECT" ]; } && [ "$verdict" != PROCEED ]; then
         echo "semantic-update: bank-preflight answered '${verdict:-nothing}', not PROCEED -- extraction SKIPPED for '$NAME', nothing touched" >&2
         RESULT_WORD=bank-refused; exit 3
       fi
@@ -530,16 +472,27 @@ if [ "$N_BATCH" -gt 0 ]; then
         RESULT_WORD=bank-refused; exit 3
       fi ;;
   esac
+  GRAPHIFY_BACKEND="$BACKEND"
   if [ "$BACKEND" = "claude-cli" ] || [ "$BACKEND" = "claude-api" ]; then
     export GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
     export CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}"
     export GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
+  fi
+  if [ -n "$T3_PROJECT" ]; then
+    BACKEND=claude-t3
+    if [ ! -x "$HERE/semantic-t3-shim.mjs" ] || ! command -v t3 >/dev/null; then
+      echo "semantic-update: T3 or its graph adapter is missing" >&2; exit 2
+    fi
+    mkdir -p "$WORK/bin"
+    ln -s "$HERE/semantic-t3-shim.mjs" "$WORK/bin/claude"
+    [ -x "$WORK/bin/claude" ] || { echo "semantic-update: T3 adapter is not executable" >&2; exit 2; }
+    export GRAPHIFY_T3_PROJECT="$T3_PROJECT" GRAPHIFY_MAX_RETRY_DEPTH=0 PATH="$WORK/bin:$PATH"
+  elif [ "$BACKEND" = "claude-cli" ] || [ "$BACKEND" = "claude-api" ]; then
     export GRAPHIFY_CLAUDE_CONFIG_DIR="${GRAPHIFY_CLAUDE_CONFIG_DIR:-$HOME/.claude-graphify}"
     bash "$HERE/seed-claude-config.sh" \
       || { echo "semantic-update: failed to seed the hook-free Claude config dir; refusing claude-cli extraction" >&2; exit 2; }
     export CLAUDE_CONFIG_DIR="$GRAPHIFY_CLAUDE_CONFIG_DIR"
   fi
-  GRAPHIFY_BACKEND="$BACKEND"
   if [ "$BACKEND" = "claude-api" ]; then
     GRAPHIFY_BACKEND="claude-cli"
     mkdir -p "$WORK/bin"
@@ -667,6 +620,7 @@ ADD
     export PATH="$WORK/bin:$PATH"
   fi
   CACHE_SUB="semantic"
+  if [ -n "$T3_PROJECT" ]; then CACHE_SUB="semantic-t3"; fi
   if [ "$BACKEND" = "claude-api" ]; then CACHE_SUB="semantic-r1"; fi
   if [ "$BACKEND" = "claude-api" ] && [ "$BATCH_MODE" -eq 0 ] && [ "${GRAPHIFY_API_SYSTEM_PROMPT:-}" = 1 ]; then CACHE_SUB="semantic-r1-system"; fi
   while :; do
@@ -702,6 +656,9 @@ PY
     echo "semantic-update: replay answered $(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m") chunk(s) by full prompt hash and $(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m") by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
+  if [ -n "$T3_PROJECT" ] && [ -f "$WORK/bin/threads" ]; then
+    cat "$WORK/bin/threads" >&2
+  fi
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac
   if [ "$rc" -ne 0 ]; then

@@ -762,7 +762,6 @@ check_sandbox() {
         api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || break
         [ "$API_STATUS" = 200 ] || break
         state="$(jq -r '.sandbox.state // ""' <<<"$API_BODY" 2>/dev/null)"
-        # a fork stays unhydrated while its snapshot copies in: https://docs.boat.dev/api/reference/sandboxes/get-sandbox.md
         ! jq -e '.sandbox.hydrated == false' <<<"$API_BODY" >/dev/null 2>&1 || case "$state" in ready|idle) state=hydrating ;; esac
         case "$state" in
             ready|idle)
@@ -959,8 +958,12 @@ probes() {
 }
 
 wait_minute() {
-    local tries=0
-    while [ "$(jq -s --argjson now "$BOAT_NOW" '[.[] | select($now - (.send_at + .timeout) < 60)] | length' "$BOAT_STATE/starts.jsonl")" -gt "$1" ]; do
+    local tries=0 pool used
+    while :; do
+        pool="$(boat_pool_starts)" || { log "cannot read pool starts"; return 4; }
+        used="$(jq -s --argjson now "$BOAT_NOW" --argjson pool "$pool" \
+            '[.[] | .send_at + .timeout] + $pool | map(select($now - . < 60)) | length' "$BOAT_STATE/starts.jsonl")" || return 4
+        [ "$used" -gt "$1" ] || return 0
         tries=$((tries + 1))
         [ "$tries" -le 13 ] || { log "the minute window did not clear"; return 4; }
         wait_for 10

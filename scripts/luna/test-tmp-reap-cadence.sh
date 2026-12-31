@@ -74,8 +74,11 @@ assert_contains "arm reports armed" "armed HIMMEL-TmpReap hourly" "$OUT"
 ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
 assert_contains "row is hourly" "17 * * * * " "$ROW"
 assert_contains "row runs tmp-reap.sh --apply" "$HIMMEL_ROOT/scripts/tmp-reap.sh --apply" "$ROW"
-assert_contains "row writes its output to the log" ">$TMP_REAP_CADENCE_LOG 2>&1" "$ROW"
-assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 >" "$ROW"
+case "$ROW" in
+    *"tmp-reap-cadence.sh lock -- "*"tmp-reap-cadence.sh log $TMP_REAP_CADENCE_LOG "*) pass "row logs inside the lock" ;;
+    *) fail "row logs inside the lock" "$ROW" ;;
+esac
+assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 #" "$ROW"
 assert_contains "row takes the non-blocking lock through this script" "tmp-reap-cadence.sh lock -- " "$ROW"
 assert_contains "row runs at idle I/O and lowest CPU priority on Linux" "$STUBS/ionice -c3 $STUBS/nice -n 19 " "$ROW"
 TMP_REAP_CADENCE_UNAME=Darwin run arm --dry-run
@@ -89,11 +92,78 @@ else
     fail "arm records provenance so uninstall can strip the row" "$(ls -R "$HOME/.himmel" 2>&1 | head)"
 fi
 
+echo "== hourly runs keep recent logs and prune only expired archives =="
+history="$TMP_REAP_CADENCE_LOG.d"
+mkdir -p "$history" || exit 1
+printf '#!/bin/sh\necho "$TICK" >&2\nexit "$RESULT"\n' > "$STUBS/ionice" || exit 1
+prepare_tick() {
+    tick=${1#"17 * * * * "}
+    tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
+    case "$tick" in *tmp-reap.sh*) fail "real reaper still in test command"; exit 1 ;; esac
+    case "$tick" in *" $STUBS/ionice -c3 "*) ;; *) fail "missing fake priority command"; exit 1 ;; esac
+}
+prepare_tick "$ROW"
+TICK=first RESULT=0 sh -c "$tick"
+assert_rc "first tick succeeds" 0 "$?"
+perl -e 'my $young = time - 6*86400; utime($young, $young, @ARGV) == 1 or die $!' "$TMP_REAP_CADENCE_LOG" || exit 1
+TICK=second RESULT=7 sh -c "$tick"
+assert_rc "a failed tick returns its status" 7 "$?"
+[ "$(cat "$TMP_REAP_CADENCE_LOG")" = second ] && pass "latest log stays readable" || fail "latest log stays readable"
+first=$(gzip -dc "$history"/run.????????.gz) && [ "$first" = first ] && pass "six-day-old log is readable" || fail "six-day-old log is readable"
+first_archive=$(find "$history" -name 'run.????????.gz' -mtime +4)
+[ -n "$first_archive" ] && pass "an archive keeps its run's time" || fail "an archive keeps its run's time"
+touch "$history/run.aB123456.gz" "$history/run.my-notes.gz" "$history/other.gz" || exit 1
+perl -e 'my $old = time - 8*86400; utime($old, $old, @ARGV) == 3 or die $!' \
+    "$history/run.aB123456.gz" "$history/run.my-notes.gz" "$history/other.gz" || exit 1
+TICK=third RESULT=0 sh -c "$tick"
+assert_rc "third tick succeeds" 0 "$?"
+[ ! -e "$history/run.aB123456.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
+[ -f "$history/run.my-notes.gz" ] && pass "pruning keeps the user's old file" || fail "pruning keeps the user's old file"
+[ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
+[ -f "$first_archive" ] && pass "pruning keeps the six-day-old archive" || fail "pruning keeps the six-day-old archive"
+rm -rf "$history" && : > "$history" || exit 1
+TICK=fourth RESULT=0 sh -c "$tick" 2>/dev/null
+assert_rc "a run whose log cannot be rotated still happens" 0 "$?"
+[ "$(cat "$TMP_REAP_CADENCE_LOG")" = "$(printf 'third\nfourth')" ] && pass "an unrotated log is kept" || fail "an unrotated log is kept" "$(cat "$TMP_REAP_CADENCE_LOG")"
+rm -f "$history"
+
+echo "== rotation follows the armed log and a symlinked log directory =="
+override="$TMP_ROOT/reap.log"
+TMP_REAP_CADENCE_LOG="$override" run arm
+assert_rc "arm with a log override" 0 "$RC"
+prepare_tick "$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+printf 'before\n' >"$override" || exit 1
+(unset TMP_REAP_CADENCE_LOG; TICK=after RESULT=7 sh -c "$tick")
+assert_rc "the armed override runs without the arming environment" 7 "$?"
+[ "$(cat "$override")" = after ] && [ "$(gzip -dc "$override.d"/run.????????.gz)" = before ] &&
+    pass "the override rotates" || fail "the override rotates"
+run arm
+assert_rc "restore the default row" 0 "$RC"
+
+linked_home="$TMP_ROOT/linked-home"
+mkdir -p "$linked_home" "$TMP_ROOT/logs" && ln -s "$TMP_ROOT/logs" "$linked_home/.himmel" || exit 1
+linked_log="$linked_home/.himmel/tmp-reap.log"
+printf 'before\n' >"$linked_log" || exit 1
+HOME="$linked_home" TMP_REAP_CADENCE_LOG="" run log "$linked_log" echo after
+assert_rc "a symlinked .himmel permits the run" 0 "$RC"
+[ "$(cat "$linked_log")" = after ] && [ "$(gzip -dc "$linked_log.d"/run.????????.gz)" = before ] &&
+    pass "the log in a symlinked .himmel rotates" || fail "the log in a symlinked .himmel rotates"
+ln -s "$linked_log" "$TMP_ROOT/link.log" || exit 1
+TMP_REAP_CADENCE_LOG="$TMP_ROOT/link.log" run log "$TMP_ROOT/link.log" sh -c 'echo ran; exit 7'
+assert_rc "a symlink at the log file still permits the run" 7 "$RC"
+[ "$OUT" = ran ] && [ "$(cat "$linked_log")" = after ] &&
+    pass "logging leaves the symlink target intact" || fail "logging leaves the symlink target intact"
+
 echo "== a second arm is a no-op, a moved path is replaced =="
 cp "$CSTATE/crontab" "$CSTATE/before"
 run arm
 assert_rc "re-arm exits 0" 0 "$RC"
 assert_contains "re-arm says already armed" "already armed" "$OUT"
+assert_contains "an armed job that nobody allowed says how to start it" "tmp-reap.sh --allow" "$OUT"
+export TMP_REAP_GO_FILE="$CSTATE/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
+echo test-machine > "$TMP_REAP_GO_FILE"
+run arm
+case "$OUT" in *"tmp-reap.sh --allow"*) fail "an allowed computer gets no hint" "$OUT" ;; *) pass "an allowed computer gets no hint" ;; esac
 cmp -s "$CSTATE/crontab" "$CSTATE/before" && pass "re-arm leaves the crontab byte-identical" || fail "re-arm leaves the crontab byte-identical"
 sed 's#^17 \* \* \* \* #5 * * * * #' "$CSTATE/crontab" >"$CSTATE/drifted" && cp "$CSTATE/drifted" "$CSTATE/crontab"
 run arm
@@ -203,6 +273,12 @@ if command -v flock >/dev/null 2>&1; then
 else
     pass "(no flock on this host: the flock path is skipped, the perl fallback below covers it)"
 fi
+mkdir -p "$TMP_ROOT/badlock"; printf '#!/bin/sh\nexit 65\n' > "$TMP_ROOT/badlock/flock"; chmod +x "$TMP_ROOT/badlock/flock"
+BASE_RAN="$(wc -l <"$RAN" | tr -d ' ')"
+PATH="$TMP_ROOT/badlock:$PATH" run lock -- sh -c 'echo ran >>"$1"' _ "$RAN"
+assert_rc "a lock call that fails exits 1" 1 "$RC"
+assert_contains "the failed lock call is reported" "cannot take $TMP_REAP_CADENCE_LOCK (lock call exit 65)" "$OUT"
+[ "$(wc -l <"$RAN" | tr -d ' ')" = "$BASE_RAN" ] && pass "a failed lock call runs no command" || fail "a failed lock call runs no command" "$(cat "$RAN")"
 export TMP_REAP_CADENCE_NO_FLOCK=1
 READY="$TMP_ROOT/holder-ready"
 rm -f "$READY"
@@ -225,9 +301,27 @@ run lock -- sh -c 'exit 7'
 assert_rc "no flock: the command's exit code passes through" 7 "$RC"
 run lock -- /nonexistent/tmp-reap-cmd
 assert_rc "no flock: a command that cannot start exits 126" 126 "$RC"
+printf 'package BadLock; BEGIN { *CORE::GLOBAL::flock = sub { $! = 9; 0 } } 1;\n' >"$TMP_ROOT/badlock/BadLock.pm"
+PERL5OPT="-I$TMP_ROOT/badlock -MBadLock" run lock -- true
+assert_rc "no flock: a lock call that fails exits 1" 1 "$RC"
+assert_contains "no flock: the failed lock call is reported" "cannot take the lock" "$OUT"
+TMP_REAP_CADENCE_LOCK="$TMP_ROOT/badlock" run lock -- true
+assert_rc "no flock: an unopenable lock exits 1" 1 "$RC"
+assert_contains "no flock: report the broken lock path" "cannot open $TMP_ROOT/badlock" "$OUT"
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
+OUT="$(cd "$TMP_ROOT" && bash "$SCRIPT" log "" true 2>&1)"
+assert_rc "log rejects an empty path" 1 "$?"
+assert_contains "an empty log path reports usage" "usage: tmp-reap-cadence.sh log" "$OUT"
+[ ! -e "$TMP_ROOT/.d" ] && pass "an empty path creates no history" || fail "an empty path creates no history"
+for other in "$HOME/.himmel/other.log" "$HOME/.himmel/../tmp-reap.log"; do
+    printf 'untouched\n' >"$other" || exit 1
+    run log "$other" sh -c 'echo ran; exit 7'
+    assert_rc "skipping rotation of $other preserves command status" 7 "$RC"
+    [ "$(cat "$other")" = "$(printf 'untouched\nran')" ] && pass "unrotated log keeps both runs" || fail "unrotated log keeps both runs"
+    if compgen -G "$other.d/run.*.gz" >/dev/null; then fail "rejected log has an archive"; else pass "rejected log has no archive"; fi
+done
 touch "$CSTATE/fail-list"
 run arm
 assert_rc "an unreadable crontab refuses arm" 3 "$RC"

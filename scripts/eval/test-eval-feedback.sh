@@ -35,10 +35,24 @@ ok() { local l="$1"; shift; "$@" >/dev/null 2>&1; eq "$l: exit 0" "$?" "0"; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-eval-feedback: python3 not on PATH"; exit 0; }
 
-field() { python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()][int(sys.argv[2])]
-v=r
-for k in sys.argv[3].split("."): v=v.get(k) if isinstance(v,dict) else None
-print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$@"; }
+fields() { python3 -I -S -c 'import json,sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+for path in sys.argv[2::3]:
+    index, *keys = path.split(".")
+    v = rows[int(index)]
+    for k in keys:
+        v = v.get(k) if isinstance(v, dict) else None
+    print(json.dumps(v) if isinstance(v, (dict, list, bool)) or v is None else v,
+          end="\0" if len(sys.argv) > 3 else "\n")' "$@"; }
+field() { fields "$1" "$2.$3"; }
+eq_fields() {
+  local file=$1 value
+  shift
+  while [ "$#" -gt 0 ]; do
+    if IFS= read -r -d '' value; then eq "$2" "$value" "$3"; else fail "$2: missing result"; fi
+    shift 3
+  done < <(fields "$file" "$@")
+}
 rows() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 
 CLS="over_deny:hook:guard-pr-check-literal/text-mentions-gate-path"
@@ -48,37 +62,51 @@ cat >"$RULES" <<'EOF'
   "change": "learning", "target": "shell-and-gate-traps.md"}]}
 EOF
 
+# shellcheck source=worker-digest/fixtures/made-up-home.sh
+. "$HERE/worker-digest/fixtures/made-up-home.sh"
+MH="$TMP/home"; made_up_home "$MH" || { echo "test-eval-feedback: no made-up home" >&2; exit 1; }
+REC="$TMP/records"
+mkdir -p "$REC/$MUH_DIR" && cp "$HERE/friction/fixtures/proj/-fx-leg/s1.jsonl" "$REC/$MUH_DIR/00000000-0000-4000-8000-000000000001.jsonl"
+
 L="$TMP/runs.jsonl"
-python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$HERE/friction/fixtures/proj" \
+HOME="$MH" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$REC" \
   --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L" --md "$TMP/f.md" >/dev/null 2>"$TMP/f.err"
 eq "friction --record: exit 0" "$?" "0"
 eq "friction --record: one eval-runs row" "$(rows "$L")" "1"
-eq "friction row: eval" "$(field "$L" 0 eval)" "friction"
-eq "friction row: over_deny" "$(field "$L" 0 metrics.over_deny)" "1"
-eq "friction row: per-class over-deny metric" "$(field "$L" 0 "metrics.$CLS")" "1"
-eq "friction row: an explicit --projects scope is part of the config" "$(field "$L" 0 config.projects)" "[\"$HERE/friction/fixtures/proj\"]"
+eq_fields "$L" \
+  0.eval "friction row: eval" "friction" \
+  0.metrics.over_deny "friction row: over_deny" "1" \
+  "0.metrics.$CLS" "friction row: per-class over-deny metric" "1" \
+  0.config.projects "friction row: an explicit --projects scope is part of the config" "[\"$REC\"]"
 python3 -I "$RUNS" validate "$L" >/dev/null 2>&1
 eq "friction row: a valid eval-runs row" "$?" "0"
 RUN1="$(field "$L" 0 run_id)"
 
-P2="$TMP/proj"; cp -R "$HERE/friction/fixtures/proj" "$P2"; mkdir -p "$P2/sess-x/unreadable.jsonl"
+P2="$TMP/proj"; cp -R "$REC" "$P2"
+UNREAD="$P2/$MUH_DIR/00000000-0000-4000-8000-000000000002.jsonl"; : >"$UNREAD"; chmod 000 "$UNREAD"
 L2="$TMP/runs-partial.jsonl"
-ok "partial scan" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$P2" \
-  --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L2" --md "$TMP/f2.md"
-eq "partial scan: the row says partial" "$(field "$L2" 0 status)" "partial"
-eq "partial scan: names the unreadable count" "$(field "$L2" 0 meta.unreadable)" "1"
+if [ -r "$UNREAD" ]; then
+  echo "SKIP partial scan: this user can read a file without read permission"
+else
+  ok "partial scan" env HOME="$MH" python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$P2" \
+    --docs "$HERE/friction/fixtures/docs" --record --eval-ledger "$L2" --md "$TMP/f2.md"
+  eq_fields "$L2" \
+    0.status "partial scan: the row says partial" "partial" \
+    0.meta.unreadable "partial scan: names the unreadable count" "1"
+fi
 
 C="$TMP/changes.jsonl"
 IN="$TMP/inbox.md"
 out=$(python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN" 2>&1); rc=$?
 eq "run 1: exit 0" "$rc" "0"
 eq "run 1: one change record and its inbox mark" "$(rows "$C")" "2"
-eq "inbox mark: written" "$(field "$C" 1 inbox_written)" "true"
-eq "change: status open" "$(field "$C" 0 status)" "open"
-eq "change: metric" "$(field "$C" 0 metric)" "$CLS"
-eq "change: kind" "$(field "$C" 0 change)" "learning"
-eq "change: baseline is the friction run" "$(field "$C" 0 baseline_run_id)" "$RUN1"
-eq "change: value" "$(field "$C" 0 value)" "1"
+eq_fields "$C" \
+  1.inbox_written "inbox mark: written" "true" \
+  0.status "change: status open" "open" \
+  0.metric "change: metric" "$CLS" \
+  0.change "change: kind" "learning" \
+  0.baseline_run_id "change: baseline is the friction run" "$RUN1" \
+  0.value "change: value" "1"
 has "run 1: prints the change" "$out" "change"
 eq "learning change: one memory-inbox line" "$(rows "$IN")" "1"
 has "inbox line names the metric and topic" "$(cat "$IN" 2>/dev/null)" "eval/friction $CLS value=1 threshold=0 topic=shell-and-gate-traps.md"
@@ -88,17 +116,18 @@ eq "rerun on the same eval run: no second record" "$(rows "$C")" "2"
 eq "rerun: no second inbox line" "$(rows "$IN")" "1"
 
 ok "run 2 row" python3 -I "$RUNS" append --ledger "$L" --eval friction --source scripts/eval/friction/friction.py \
-  --config-json "{\"friction_v\":1,\"days\":7,\"projects\":[\"$HERE/friction/fixtures/proj\"]}" \
+  --config-json "{\"friction_v\":2,\"days\":7,\"projects\":[\"$REC\"]}" \
   --metrics-json '{"refusals":2,"over_deny":0,"over_deny_share":0}'
 out=$(python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN" 2>&1); rc=$?
 eq "run 2: exit 0" "$rc" "0"
 eq "run 2: a measured record" "$(rows "$C")" "3"
-eq "measured: status" "$(field "$C" 2 status)" "measured"
-eq "measured: same change id" "$(field "$C" 2 id)" "$(field "$C" 0 id)"
-eq "measured: before" "$(field "$C" 2 before)" "1"
-eq "measured: after (absent metric counts as 0)" "$(field "$C" 2 after)" "0"
-eq "measured: delta" "$(field "$C" 2 delta)" "-1"
-eq "measured: verdict" "$(field "$C" 2 verdict)" "improved"
+eq_fields "$C" \
+  2.status "measured: status" "measured" \
+  2.id "measured: same change id" "$(field "$C" 0 id)" \
+  2.before "measured: before" "1" \
+  2.after "measured: after (absent metric counts as 0)" "0" \
+  2.delta "measured: delta" "-1" \
+  2.verdict "measured: verdict" "improved"
 has "run 2: prints the before and after" "$out" "before=1 after=0 delta=-1 improved"
 ok "rerun after measure" python3 -I "$FB" run --ledger "$L" --changes "$C" --rules "$RULES" --inbox "$IN"
 eq "a measured change is not measured again" "$(rows "$C")" "3"
@@ -179,20 +208,22 @@ ok "judge row" python3 -I "$RUNS" append --ledger "$G/runs.jsonl" --eval judge-a
   "class.other.escape_excess":-0.007,"cause.ci-selection.escape_rate":0.002}'
 ok "shipped rules" python3 -I "$FB" run --ledger "$G/runs.jsonl" --changes "$G/changes.jsonl"
 eq "shipped rules: one change per critic" "$(rows "$G/changes.jsonl")" "3"
-eq "codex: its weakest class" "$(field "$G/changes.jsonl" 1 metric)" "codex.class.quoting.recall"
-eq "codex: a prompt change" "$(field "$G/changes.jsonl" 1 change)" "prompt"
-eq "codex: the critic is named" "$(field "$G/changes.jsonl" 1 critic)" "codex"
-eq "coderabbit: its weakest class" "$(field "$G/changes.jsonl" 2 metric)" "coderabbit.class.logic.recall"
-eq "coderabbit: a config change" "$(field "$G/changes.jsonl" 2 change)" "cr-config"
-eq "judges: the class whose interval sits above the whole" "$(field "$G/changes.jsonl" 0 metric)" "class.reader-allowlist.escape_excess"
-eq "judges: a judge-brief change" "$(field "$G/changes.jsonl" 0 target)" "docs/handover/judge-brief-template.md"
+eq_fields "$G/changes.jsonl" \
+  1.metric "codex: its weakest class" "codex.class.quoting.recall" \
+  1.change "codex: a prompt change" "prompt" \
+  1.critic "codex: the critic is named" "codex" \
+  2.metric "coderabbit: its weakest class" "coderabbit.class.logic.recall" \
+  2.change "coderabbit: a config change" "cr-config" \
+  0.metric "judges: the class whose interval sits above the whole" "class.reader-allowlist.escape_excess" \
+  0.target "judges: a judge-brief change" "docs/handover/judge-brief-template.md"
 ok "judge row 2" python3 -I "$RUNS" append --ledger "$G/runs.jsonl" --eval judge-accuracy --source s \
   --config-json '{"judge_accuracy_v":1,"days":28}' --metrics-json '{"class.reader-allowlist.escape_excess":0.01,
   "cause.ci-selection.escape_rate":0.009}'
 ok "shipped rules rerun" python3 -I "$FB" run --ledger "$G/runs.jsonl" --changes "$G/changes.jsonl"
 eq "judges rerun: a measured record and a new change" "$(rows "$G/changes.jsonl")" "5"
-eq "judges rerun: re-measured" "$(field "$G/changes.jsonl" 3 verdict)" "improved"
-eq "judges rerun: ci-selection escapes come first" "$(field "$G/changes.jsonl" 4 change)" "impacted-suites"
+eq_fields "$G/changes.jsonl" \
+  3.verdict "judges rerun: re-measured" "improved" \
+  4.change "judges rerun: ci-selection escapes come first" "impacted-suites"
 
 V="$TMP/per"; mkdir -p "$V"
 vol() { python3 -I "$RUNS" append --ledger "$1" --eval friction --source s --config-json '{"friction_v":1,"days":7}' \
@@ -203,8 +234,9 @@ eq "per: 300 over-denials in 1000000 tool calls opens no change under the shippe
 ok "rate row" vol "$V/runs.jsonl" 1000 300
 ok "rate feedback" python3 -I "$FB" run --eval friction --ledger "$V/runs.jsonl" --changes "$V/c.jsonl" --rules "$HERE/feedback-rules.json"
 eq "per: the same 300 in 1000 tool calls opens one change" "$(rows "$V/c.jsonl")" "1"
-eq "per: the change's value is the rate" "$(field "$V/c.jsonl" 0 value)" "0.3"
-eq "per: the change names its denominator" "$(field "$V/c.jsonl" 0 per)" "tool_calls"
+eq_fields "$V/c.jsonl" \
+  0.value "per: the change's value is the rate" "0.3" \
+  0.per "per: the change names its denominator" "tool_calls"
 ok "volume-up row" vol "$V/runs.jsonl" 1000000 300
 ok "volume-up measure" python3 -I "$FB" run --eval friction --ledger "$V/runs.jsonl" --changes "$V/c.jsonl" --rules "$HERE/feedback-rules.json"
 eq "per: the re-measure reads the rate too" "$(field "$V/c.jsonl" 1 after)" "0.0003"
@@ -222,8 +254,9 @@ eq "sealed: a bad sealed half (and whole set) with a good open half opens no cha
 ok "open-bad row" split "$S/b.jsonl" 0.5 0 1
 ok "open-bad feedback" python3 -I "$FB" run --ledger "$S/b.jsonl" --changes "$S/b-changes.jsonl" --rules "$S/rules.json"
 eq "sealed: a bad open half opens one change" "$(rows "$S/b-changes.jsonl")" "1"
-eq "sealed: the change names the open-half metric, unprefixed" "$(field "$S/b-changes.jsonl" 0 metric)" "codex.class.quoting.recall"
-eq "sealed: its value is the open half's" "$(field "$S/b-changes.jsonl" 0 value)" "0"
+eq_fields "$S/b-changes.jsonl" \
+  0.metric "sealed: the change names the open-half metric, unprefixed" "codex.class.quoting.recall" \
+  0.value "sealed: its value is the open half's" "0"
 ok "sealed-only row" python3 -I "$RUNS" append --ledger "$S/c.jsonl" --eval review-panel --source s --config-json '{"review_panel_v":2}' \
   --metrics-json '{"codex.class.quoting.recall":0,"sealed.codex.class.quoting.recall":0}'
 ok "sealed-only feedback" python3 -I "$FB" run --ledger "$S/c.jsonl" --changes "$S/c-changes.jsonl" --rules "$S/rules.json"
@@ -245,8 +278,9 @@ ok "both-up base 2" split "$T/both.jsonl" 0 0 0
 ok "both-up open" python3 -I "$FB" run --ledger "$T/both.jsonl" --changes "$T/both-c.jsonl" --rules "$T/rules.json"
 ok "both-up row" split "$T/both.jsonl" 1 1 1
 ok "both-up measure" python3 -I "$FB" run --ledger "$T/both.jsonl" --changes "$T/both-c.jsonl" --rules "$T/rules.json"
-eq "keep rule: train and test both up, no noise: kept" "$(field "$T/both-c.jsonl" 1 verdict)" "keep"
-eq "keep rule: the noise is the spread of the runs before the change" "$(field "$T/both-c.jsonl" 1 noise)" "0"
+eq_fields "$T/both-c.jsonl" \
+  1.verdict "keep rule: train and test both up, no noise: kept" "keep" \
+  1.noise "keep rule: the noise is the spread of the runs before the change" "0"
 ok "noisy base 1" split "$T/noisy.jsonl" 0 0.5 0
 ok "noisy base 2" split "$T/noisy.jsonl" 0 0 0
 ok "noisy open" python3 -I "$FB" run --ledger "$T/noisy.jsonl" --changes "$T/noisy-c.jsonl" --rules "$T/rules.json"

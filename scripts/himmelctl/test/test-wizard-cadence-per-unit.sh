@@ -71,7 +71,6 @@ chmod +x "$fixtureRepoA/scripts/adopt.sh"
 
 markerPipelineA="$work/marker-pipeline-a.txt"
 markerQmdA="$work/marker-qmd-a.txt"
-markerGraphmapA="$work/marker-graphmap-a.txt"
 cat > "$fixtureRepoA/scripts/luna/pipeline-cadence.sh" <<STUB
 #!/usr/bin/env bash
 printf '%s\n' "\$@" > "\$MARKER_PIPELINE_A"
@@ -82,12 +81,7 @@ cat > "$fixtureRepoA/scripts/luna/qmd-cadence.sh" <<STUB
 printf '%s\n' "\$@" > "\$MARKER_QMD_A"
 exit 0
 STUB
-cat > "$fixtureRepoA/scripts/luna/graphmap-cadence.sh" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$@" > "\$MARKER_GRAPHMAP_A"
-exit 0
-STUB
-chmod +x "$fixtureRepoA/scripts/luna/pipeline-cadence.sh" "$fixtureRepoA/scripts/luna/qmd-cadence.sh" "$fixtureRepoA/scripts/luna/graphmap-cadence.sh"
+chmod +x "$fixtureRepoA/scripts/luna/pipeline-cadence.sh" "$fixtureRepoA/scripts/luna/qmd-cadence.sh"
 
 vaultPathA="$(winpath "$work/vaultA")"
 configPathA="$(winpath "$work/config-a.json")"
@@ -111,7 +105,6 @@ outA=$(PATH="$pathA" HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_I
   HIMMELCTL_BIN_DIR="$(winpath "$work/bin-a")" \
   MARKER_PIPELINE_A="$(winpath "$markerPipelineA")" \
   MARKER_QMD_A="$(winpath "$markerQmdA")" \
-  MARKER_GRAPHMAP_A="$(winpath "$markerGraphmapA")" \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profileA")" </dev/null 2>&1)
 rcA=$?
 set -e
@@ -119,12 +112,6 @@ set -e
 
 [ -f "$markerQmdA" ] || fail "case a: qmd-cadence.sh should have been spawned with 'arm' (marker missing)"
 grepq "$(cat "$markerQmdA")" -F -- 'arm' || fail "case a: qmd spawn should carry the 'arm' subcommand (got: $(cat "$markerQmdA"))"
-
-[ -f "$markerGraphmapA" ] || fail "case a: graphmap-cadence.sh should have been spawned with 'arm' (marker missing)"
-graphmapArgvA=$(cat "$markerGraphmapA")
-grepq "$graphmapArgvA" -F -- 'arm' || fail "case a: graphmap spawn should carry the 'arm' subcommand (got: $graphmapArgvA)"
-grepq "$graphmapArgvA" -F -- '--vault' || fail "case a: graphmap arm argv missing --vault (got: $graphmapArgvA)"
-grepq "$graphmapArgvA" -F -- "$vaultPathA" || fail "case a: graphmap arm argv should carry the configured vault path (got: $graphmapArgvA)"
 
 [ -f "$markerPipelineA" ] && fail "case a: pipeline-cadence.sh must NEVER be spawned when pipeline was declined (found marker: $(cat "$markerPipelineA"))"
 
@@ -141,9 +128,8 @@ installedBlockA=$(grep -A5 '^installed:$' <<< "$outA")
 set -e
 grepq "$installedBlockA" -F -- 'qmd reindex cadence armed' \
   || fail "case a: the summary should report qmd reindex cadence armed under installed: (got: $outA)"
-grepq "$installedBlockA" -F -- 'graphify graph refresh cadence armed' \
-  || fail "case a: the summary should report graphify graph refresh cadence armed under installed: (got: $outA)"
-echo "ok: case a — a cadences-only profile (no luna section) arms qmd + graphmap via their own scripts with the documented minimal argv, and never spawns pipeline-cadence.sh when pipeline is declined"
+grepq "$outA" -F -- "dropping retired cadence 'graphmap'" || fail "case a: dropping graphmap should be announced (got: $outA)"
+echo "ok: case a — a cadences-only profile (no luna section) arms qmd via its own script with the documented minimal argv, drops the saved answer for the retired map job, and never spawns pipeline-cadence.sh when pipeline is declined"
 
 stubB="$work/stubB"; mkdir -p "$stubB"
 pathB=$(build_path "$stubB" bash jq python3 npm --)
@@ -218,7 +204,7 @@ INPUT
 ); rcE=$?
 set -e
 [ "$rcE" -eq 0 ] || fail "case e: vault=none run should succeed (got rc=$rcE): $outE"
-grepq "$outE" -F -- '? cadences — recurring scheduled jobs to arm now [drift-fix,upstream-watch,security-audit,doctor,rollup,state-pulse|none] (default: none)' \
+grepq "$outE" -F -- '? cadences — recurring scheduled jobs to arm now [drift-fix,upstream-watch,security-audit,doctor,rollup,state-pulse,himmel-update|none] (default: none)' \
   || fail "case e: vault=none should still ask cadences, offering ONLY the requires:'none' rows (got: $outE)"
 grepq "$outE" -F -- '"drift-fix": "off"' \
   || fail "case e: declining drift-fix (Enter, no recommended default) should record off (got: $outE)"

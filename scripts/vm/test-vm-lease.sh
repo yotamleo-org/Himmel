@@ -25,8 +25,8 @@ check() {
 }
 
 T="$W/repo"
-mkdir -p "$T/scripts/vm" "$T/scripts/lib" "$W/bin" "$W/bin-realss"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
+mkdir -p "$T/scripts/vm" "$T/scripts/lib/flock-fallback" "$W/bin" "$W/bin-realss"
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vm-mode.sh scripts/lib/vm-ssh-opts.sh scripts/lib/vms.json scripts/lib/flock.sh scripts/lib/flock-fallback/flock; do
     [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$T/$f"
 done
 LEASE="$T/scripts/vm/vm-lease.sh"
@@ -218,6 +218,10 @@ if grep -q '"teststation"' "$T/scripts/lib/vms.json"; then pass "T13 the station
 
 new_case; vm_up personal-vm 90; vm_up himmel-peerjob-7 90; vm_up teststation 90
 check "T13 personal-vm, a peer job and a station: none listed" "" "$(lease status 2>&1)"
+mkdir -p "$H/.himmel"
+printf '{"vm":{"registry":{"teststation":{"os":"windows","ssh_port":2240}}}}' >"$H/.himmel/config.json"
+check "T13 a vm.registry row over a station keeps it a station" "out" "$(lease scope teststation 2>&1)"
+rm -f "$H/.himmel/config.json"
 lease take teststation >/dev/null 2>&1
 if [ ! -e "$LD/teststation" ]; then pass "T13 take teststation writes nothing"; else fail_case "T13 take teststation wrote $LD/teststation"; fi
 
@@ -273,6 +277,12 @@ lease tick >/dev/null 2>&1; rc=$?
 check "T18 a busy tick lock: exit 0" 0 "$rc"
 if [ ! -e "$LD/.tick.last" ] && [ ! -s "$ST/vbox.log" ]; then pass "T18 the second run did nothing"; else fail_case "T18 the run acted"; fi
 kill "$lk" 2>/dev/null; wait "$lk" 2>/dev/null
+printf '#!/bin/sh\nexit 65\n' > "$W/bin/flock"; chmod +x "$W/bin/flock"
+out=$(lease tick 2>&1); rc=$?
+rm -f "$W/bin/flock"
+check "T18 a tick lock call that fails: exit 1" 1 "$rc"
+case "$out" in *"cannot take the tick lock (lock call exit 65)"*) pass "T18 the failed lock call is reported" ;; *) fail_case "T18 failed lock call: $out" ;; esac
+if [ ! -e "$LD/.tick.last" ] && [ ! -s "$ST/vbox.log" ]; then pass "T18 the failed run did nothing"; else fail_case "T18 the failed run acted"; fi
 
 new_case; vm_up "$GUI" 90
 t0=$(now); lease tick >/dev/null 2>&1; rc=$?
@@ -308,6 +318,30 @@ d_ar=$(lease_max HIMMEL_VM_BVL_MAX=3 bash "$LEASE" scope himmel-ar-3)
 check "T20d a raised HIMMEL_VM_BVL_MAX widens only the bvl range" "save show" "$d_bvl $d_ar"
 check "T20e bvl names that are zero, padded or not a number are show" "show show show" "$(lease scope himmel-bvl-0 2>&1) $(lease scope himmel-bvl-02 2>&1) $(lease scope himmel-bvl-x 2>&1)"
 check "T20f the after-report max does not widen the bvl range" "show" "$(lease_max HIMMEL_VM_AR_MAX=9 bash "$LEASE" scope himmel-bvl-3)"
+
+new_case
+mkdir -p "$H/.himmel"
+got=""
+for cfgbody in '{not json' '{"vm":[]}' '{"vm":{"registry":[]}}' '[]' '{"vm":{"registry":{"x":5}}}'; do
+    printf '%s' "$cfgbody" >"$H/.himmel/config.json"
+    got="$got $(lease scope ubuntu_new 2>/dev/null)"
+done
+rm -f "$H/.himmel/config.json"
+check "T20g a malformed config.json keeps the shipped vms.json rows" " save save save save save" "$got"
+
+new_case
+mkdir -p "$H/.himmel"
+got=""
+for entry in '{"os":"ubuntu","ssh_port":2240}' '{"ssh_port":2240}' '{"os":" ","ssh_port":2240}' '{"os":"ubuntu","ssh_port":0}' \
+             '{"os":"ubuntu","ssh_port":70000}' '{"os":"ubuntu","ssh_port":true}' '{"os":"ubuntu","ssh_port":"2240"}'; do
+    printf '{"vm":{"registry":{"himmel-x":%s}}}' "$entry" >"$H/.himmel/config.json"
+    got="$got $(lease scope himmel-x 2>/dev/null)"
+done
+rm -f "$H/.himmel/config.json"
+check "T20h an invalid vm.registry entry is ignored, a valid one registers" " save show show show show show show" "$got"
+printf '{"vm":{"pool":{"prefix":"lab-","max":2}}}' >"$H/.himmel/config.json"
+check "T20i a clone above max of another prefix is still seen" "show" "$(lease scope lab-3 2>/dev/null)"
+rm -f "$H/.himmel/config.json"
 
 new_case; vm_up himmel-x 90
 python3 -I -c '

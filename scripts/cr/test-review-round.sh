@@ -8,6 +8,7 @@ set -uo pipefail
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
+[ "${BASH_SOURCE[0]}" = "$0" ] && RR_PART=a
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -294,6 +295,72 @@ assert_eq "$rc" "3" "18b control: the real promote exits 3 on the same fixture"
 assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real promote prints"
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
+
+mkdir -p "$tmp/gitshim"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/gitshim/git"
+chmod +x "$tmp/gitshim/git"
+agreed_row() {
+    printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"stub","finding_id":"%s","severity":"imp","file":"f.txt","line":"1","verdict":"agreed","artifact":"diff","perspective":"off","fingerprint":"fp-%s"}\n' \
+        "$1" "$2" "$3" "$3" >> "$ledger"
+}
+count_starts() {
+    local i c
+    for ((i = $2; i > 0; i--)); do
+        c="$(mint "$1-$i" "$head_a")"
+        ok_row "$1-other" "$c"
+        agreed_row "$1" "$c" "ct-$i"
+    done
+    git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
+    : > "$tmp/git-starts"
+    out="$(cd "$repo" && PATH="$tmp/gitshim:$PATH" bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
+    starts=$(($(wc -l < "$tmp/git-starts")))
+}
+count_starts rr-few 2
+few=$starts
+assert_eq "$rc" "3" "13744 few commits: the open findings are still refused"
+count_starts rr-many 12
+assert_eq "$rc" "3" "13744 many commits: the open findings are still refused"
+assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
+assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
+assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
+git -C "$repo" checkout -q main 2>/dev/null
+gap_root="$(GIT_COMMITTER_DATE='@1000000000 +0000' git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
+gap_found="$(GIT_COMMITTER_DATE='@1000000001 +0000' mint gap-1 "$gap_root")"
+gap_found="$(GIT_COMMITTER_DATE='@1000000002 +0000' mint gap-2 "$gap_found")"
+gap_head="$(GIT_COMMITTER_DATE='@1000000003 +0000' mint gap-3 "$gap_found")"
+gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
+agreed_row rr-gap "$gap_found" gap-1
+git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-gap
+mv "$gap_obj" "$tmp/gap-obj" || fail "13744 fixture: the oldest commit is not a loose object"
+out="$(cd "$repo" && bash "$RR" promote --check --branch rr-gap --head "$gap_head" 2>&1)"
+assert_has "$out" "would-promote gap-1@" "13744 an unreadable older commit does not stop the ancestor answer"
+mv "$tmp/gap-obj" "$gap_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+bad="$(mint bad-object "$head_a")"
+bad_obj="$git_dir/objects/${bad:0:2}/${bad:2}"
+cp "$bad_obj" "$tmp/bad-obj" || fail "13744 fixture: the damaged commit is not a loose object"
+chmod u+w "$bad_obj"
+printf 'damaged' > "$bad_obj"
+ok_row rr-bad-other "$bad"
+agreed_row rr-bad "$head_a" bad-1
+git -C "$repo" branch -f rr-bad "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-bad
+ok_row rr-bad "$head_b" claude
+out="$(cd "$repo" && bash "$RR" promote --branch rr-bad --head "$head_b" 2>&1)"
+assert_has "$out" "promoted bad-1@" "13744 a damaged object named elsewhere in the ledger does not stop promote"
+cp -f "$tmp/bad-obj" "$bad_obj"
+git -C "$repo" checkout -q main 2>/dev/null
+agreed_row rr-names "${head_a:0:10}" short-1
+agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
+git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-names
+promote_check rr-names
+assert_eq "$rc" "3" "13744 an unknown commit is still refused"
+assert_has "$out" "would-promote short-1@" "13744 a shortened commit still resolves"
+assert_has "$out" "still-open ghost-1@" "13744 an unknown commit stays open"
 
 git -C "$repo" checkout -q main 2>/dev/null
 h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
@@ -785,6 +852,7 @@ rr_end
 B=$(( 2 * T + 3 ))
 [ "$B" -ge 3 ] || B=3
 
+if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
 RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
@@ -1076,7 +1144,9 @@ row=start-bounded-no-temp-left
 # shellcheck disable=SC2012
 left="$(ls -d "$RRTMP"/review-round-start.* 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "$left" "0" "$row: no review-round-start directory is left after the success, refusal and signal rows"
+fi
 
+if [ "${RR_PART:-a}" = b ]; then
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
@@ -2457,7 +2527,7 @@ sf_gd="$sf_repo/.git"
 mkdir -p "$sf_gd/cr-floor" "$sf_gd/cr-review-rounds"
 sf_env=(HOME="$sf_home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$tmp/sf-keys" CR_LEDGER="$sf_gd/cr-critic-scores.jsonl")
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || fail "R.floor-reviewed-head: init-key"
-sf_hash="$(git -C "$sf_repo" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
+sf_hash="$(git -C "$sf_repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$sf_head" "$sf_base" "$sf_hash" > "$tmp/sf-art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$tmp/sf-row.json"
 env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
@@ -2636,6 +2706,8 @@ assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cau
 jn_go
 assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
 assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
+
+fi
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

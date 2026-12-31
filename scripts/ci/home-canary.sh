@@ -3,7 +3,7 @@
 # sandbox that holds a honeytoken .env, and fail when a suite touches it.
 #
 # A suite that reads the real $HOME/.env (the PR 2883 shape) is caught only by
-# judge luck today. Here HOME and USERPROFILE point at a mktemp -d directory
+# judge luck today. Here HOME points at a mktemp -d directory
 # whose .env carries a unique random token, so:
 #   1. the token reaching the captured output is a leak           (log scan)
 #   2. the .env being read at all is a leak, even a silent one    (atime check)
@@ -123,7 +123,7 @@ else
 fi
 live_witness_account_begin "$SANDBOX" home-canary || { echo "home-canary: cannot start the account-home watch" >&2; exit 2; }
 
-timeout -k 30 "$TIMEOUT_S" env HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
+timeout -k 30 "$TIMEOUT_S" env -u USERPROFILE HOME="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
 rc=$?
 sed "s/$TOKEN/<honeytoken>/g" "$LOG"
 
@@ -145,7 +145,12 @@ if grep -qF "$TOKEN" "$LOG"; then
   echo "home-canary: FAIL honeytoken reached the runner output (a suite printed the sandbox .env); lines:" >&2
   grep -nF "$TOKEN" "$LOG" | sed "s/$TOKEN/<honeytoken>/g" | head -5 >&2
 fi
-if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+env_gone=0
+[ -e "$FAKE_HOME/.env" ] || env_gone=1
+if [ "$env_gone" -eq 1 ]; then
+  fail=1
+  echo "home-canary: FAIL honeytoken .env is gone or cannot be reached -- a suite removed or replaced it, so a read cannot be ruled out" >&2
+elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
   fail=1
   echo "home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened \$HOME/.env" >&2
 fi
@@ -177,7 +182,9 @@ if [ "${HOME_CANARY_STATUS_FILE+x}" = x ]; then
   runner_timeout=0 token_in_output=0 env_read=0 witness=not-required account_home=ok verdict=ok
   case "$rc" in 124|137) runner_timeout=1 ;; esac
   if grep -qF "$TOKEN" "$LOG"; then token_in_output=1; fi
-  if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
+  if [ "$env_gone" -eq 1 ]; then
+    env_read=gone
+  elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
     env_read=1
   elif [ "$ATIME_TRACKED" -eq 0 ]; then
     env_read=untracked

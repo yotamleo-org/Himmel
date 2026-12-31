@@ -136,6 +136,7 @@ row() {
 field() { jq -r "$2" <<< "$1" 2>/dev/null; }
 count_rows() { jq -c --arg k "$1" --arg u "$2" 'select(.op == "register" and .kind == $k and .unit == $u)' "$LEDGER" 2>/dev/null | wc -l | tr -d ' '; }
 
+scope_cases() {
 fresh_env user
 seed_operator_state "$HOME/.claude"
 out=$(run_install --scope user); rc=$?
@@ -212,7 +213,9 @@ echo '{ not json' > "$HOME/.claude/settings.json"
 out=$(run_install --scope user); rc=$?
 assert_eq "7 corrupt settings: context7 reads preexisted (unknown = keep)" true \
     "$(field "$(row plugin context7@claude-plugins-official)" .preexisted)"
+}
 
+failure_and_override_cases() {
 fresh_env mktfail
 out=$(STUB_MKT_FAIL="anthropics/claude-plugins-official" run_install --scope user); rc=$?
 assert_eq "8 install rc" 1 "$rc"
@@ -243,10 +246,33 @@ else
 fi
 chmod 0600 "$HOME/.himmel/provenance.jsonl" 2>/dev/null
 
+fresh_env refused_override
+printf '{}\n' > "$CASE/elsewhere.json"
+out=$(unset HIMMEL_PLUGIN_INSTALL_TEST; run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
+assert_eq "settings override refused outside tests" 2 "$rc"
+case "$out" in *"--settings is only for tests"*) pass "override diagnostic" ;; *) fail "missing override diagnostic" ;; esac
+assert_eq "refused override unchanged" '{}' "$(cat "$CASE/elsewhere.json")"
+[ ! -e "$LEDGER" ] || fail "refused override opened a ledger"
+
+fresh_env self_install
+mkdir -p scripts/machine-setup docs/setup .claude
+cp "$script" scripts/machine-setup/
+ln -s "$repo_root/scripts/lib" scripts/lib
+cp "$TEMPLATE" docs/setup/settings-template.json
+printf '{}\n' > .claude/settings.json
+out=$(
+    unset HIMMEL_PLUGIN_INSTALL_TEST
+    eval "$(sed -n '/^install_plugins() {/,/^}/p' "$repo_root/scripts/adopt.sh")"
+    PATH="$STUB_DIR:$PATH" TARGET="$PWD" HIMMEL_ROOT="$PWD" SCOPE=project PROFILE=core DRY_RUN=0 WITH_GUARD_PLUGIN=0 install_plugins
+); rc=$?
+assert_eq "own checkout: install succeeds" 0 "$rc"
+assert_eq "own checkout: shared settings unchanged" '{}' "$(cat .claude/settings.json)"
+[ -f .claude/settings.local.json ] || fail "own checkout: no local settings"
+
 fresh_env override
 mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": { "context7@claude-plugins-official": true } }' > "$HOME/.claude/settings.json"
-out=$(run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
+out=$(HIMMEL_PLUGIN_INSTALL_TEST=1 run_install --scope user --settings "$CASE/elsewhere.json"); rc=$?
 assert_eq "12 install rc" 0 "$rc"
 r=$(row plugin context7@claude-plugins-official)
 assert_eq "12 --settings override: context7 still reads preexisted" true "$(field "$r" .preexisted)"
@@ -302,7 +328,7 @@ refuse_case dry-run '{ "enabledPlugins": "invalid" }' enabledPlugins --dry-run
 fresh_env wrongshape-override
 mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": "invalid" }' > "$CASE/override.json"
-out=$(run_install --scope user --settings "$CASE/override.json"); rc=$?
+out=$(HIMMEL_PLUGIN_INSTALL_TEST=1 run_install --scope user --settings "$CASE/override.json"); rc=$?
 assert_eq "15 --settings override: exit code" 3 "$rc"
 case "$out" in *"$CASE/override.json"*) pass "15 --settings override: message names the override" ;; *) fail "15 --settings override: message does not name it: $out" ;; esac
 
@@ -311,7 +337,9 @@ mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": null }' > "$HOME/.claude/settings.json"
 out=$(run_install --scope user); rc=$?
 assert_eq "15 null enabledPlugins is not a wrong shape: install rc" 0 "$rc"
+}
 
+identity_and_ownership_cases() {
 fresh_env wrongshape-registry
 mkdir -p "$HOME/.claude/plugins"
 echo '{ "plugins": "invalid" }' > "$HOME/.claude/plugins/installed_plugins.json"
@@ -372,7 +400,9 @@ assert_eq "20c user context7 preexisted (genuinely operator-owned, control)" tru
     "$(field "$(row plugin context7@claude-plugins-official | tail -n 1)" .preexisted)"
 assert_eq "20c user himmel-ops preexisted (fresh, unaffected by the control plugin)" false \
     "$(field "$(row plugin himmel-ops@himmel | tail -n 1)" .preexisted)"
+}
 
+marketplace_cases() {
 fresh_env marketscope
 mkdir -p "$CASE/himmel"
 out=$(run_install --scope project --himmel-path "$CASE/himmel"); rc=$?
@@ -463,6 +493,34 @@ assert_eq "25 control: no container or entry rows when all pre-existed" "" \
     "$(jrow "$PS" /extraKnownMarketplaces)$(jrow "$PS" /enabledPlugins)$(jrow "$PS" /extraKnownMarketplaces/claude-plugins-official)"
 assert_eq "25 pre-existing project entry left byte-identical" "$pre_entry" \
     "$(jq -c '.extraKnownMarketplaces["claude-plugins-official"]' "$PS")"
+}
+
+groups=(scopes failures ownership marketplaces)
+pids=()
+for group in "${groups[@]}"; do
+    (
+        case "$group" in
+            scopes) scope_cases ;;
+            failures) failure_and_override_cases ;;
+            ownership) identity_and_ownership_cases ;;
+            marketplaces) marketplace_cases ;;
+            *) exit 1 ;;
+        esac
+        printf '%d\n' "$FAILED" > "$TMP/$group.failures"
+    ) > "$TMP/$group.log" 2>&1 &
+    pids+=("$!")
+done
+
+for i in "${!groups[@]}"; do
+    group=${groups[$i]}
+    wait "${pids[$i]}"; rc=$?
+    cat "$TMP/$group.log"
+    if [ "$rc" -eq 0 ] && read -r failures < "$TMP/$group.failures"; then
+        FAILED=$((FAILED + failures))
+    else
+        fail "$group did not finish"
+    fi
+done
 
 if [ "$(real_ledger_sha)" = "$REAL_LEDGER_BEFORE" ]; then
     pass "18 the real ~/.himmel ledger is untouched by this suite"

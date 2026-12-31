@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for the merged-worktree untracked-stray prune logic in
-# clean-garden.sh. Temp git repo + real worktrees + a stub gh
-# whose merged-PR query returns >0 so the dirty check is reached. Follows the
-# pattern of scripts/test-cr-marker-sweep.sh.
+# clean-garden.sh.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -120,15 +118,37 @@ printf 'x\n' > "$WT_PYNEW/scripts/__pycache__/newthing.cpython-314.pyc"
 mkdir -p "$WT_VITEST/scripts/jira/.vitest/json"
 printf '{}\n' > "$WT_VITEST/scripts/jira/.vitest/json/output.json"
 
-for f in .pr-body.txt .pr-body-3.md .pr-title.txt .git-pr-body.md .git-pr-title.txt \
-         .commit-msg-1.tmp panel-stdout.log panel-stderr-2.log .suite-verdicts.txt \
-         .suites5.txt .verdicts-empty.txt .msg-5k1.txt; do
-    printf 'x\n' > "$WT_SCRATCH/$f"
+mkdir -p "$WT_SCRATCH/.himmel-scratch/gate-e2e"
+printf 'x\n' > "$WT_SCRATCH/.himmel-scratch/gate-e2e/run.log"
+: > "$WT_SCRATCH/.done"
+
+OFF_NAMES=(.pr-body.txt .pr-title.txt .git-pr-body.md .git-pr-title.txt .commit-msg-1.tmp
+    panel-stdout.log panel-stderr-2.log .suite-verdicts.txt .suites5.txt .verdicts-empty.txt
+    .msg-5k1.txt .done-note .new base-suites.sh base-suites.log prepublish.log .scratch/a.txt
+    .himmel-scratch/b.txt .os-verify-logs-9/c.log .base-qmd-check/d.sh .superpowers/plan.md
+    .red-base/e.txt .n71-tmp/f.txt)
+OFF_WTS=()
+for i in "${!OFF_NAMES[@]}"; do
+    OFF_WTS+=("$(mk_wt "wt-off$i" "feat/off$i")")
+    mkdir -p "$(dirname "${OFF_WTS[$i]}/${OFF_NAMES[$i]}")"
+    printf 'by hand\n' > "${OFF_WTS[$i]}/${OFF_NAMES[$i]}"
 done
-mkdir -p "$WT_SCRATCH/.scratch" "$WT_SCRATCH/.himmel-scratch" "$WT_SCRATCH/.os-verify-logs-9"
-printf 'x\n' > "$WT_SCRATCH/.scratch/a.txt"
-printf 'x\n' > "$WT_SCRATCH/.himmel-scratch/b.txt"
-printf 'x\n' > "$WT_SCRATCH/.os-verify-logs-9/c.log"
+
+mkdir -p "$REPO/.claude" "$REPO/.git/info"
+printf '.claude/settings.local.json\n' >> "$REPO/.git/info/exclude"
+printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}\n' > "$REPO/.claude/settings.local.json"
+WT_SEEDED=$(mk_wt wt-seeded feat/seeded)
+WT_EDITED=$(mk_wt wt-edited feat/edited)
+WT_BADSET=$(mk_wt wt-badset feat/badset)
+for w in "$WT_SEEDED" "$WT_EDITED"; do bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$w" 2>/dev/null; done
+printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"permissions":{"allow":["Bash(ls)"]}}\n' > "$WT_EDITED/.claude/settings.local.json"
+mkdir -p "$WT_BADSET/.claude"; printf 'not json\n' > "$WT_BADSET/.claude/settings.local.json"
+WT_DUP=$(mk_wt wt-dup feat/dup)
+mkdir -p "$WT_DUP/.claude"
+printf '{"env":{"MINE":"1"},"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"enabledPlugins":{"atlassian@claude-plugins-official":false}}\n' > "$WT_DUP/.claude/settings.local.json"
+WT_IGNMARK=$(mk_wt wt-ignmark feat/ignmark)
+printf '.done\n' >> "$REPO/.git/info/exclude"
+: > "$WT_IGNMARK/.done"
 mkdir -p "$WT_SCRNEST/pkg"; printf 'x\n' > "$WT_SCRNEST/pkg/.pr-body.txt"
 mkdir -p "$WT_SCRPFX/.pr-body-notes"; printf 'x\n' > "$WT_SCRPFX/.pr-body-notes/design.md"
 printf 'x\n' > "$WT_SCRWIP/.pr-body.txt"; printf 'changed\n' >> "$WT_SCRWIP/README"
@@ -169,6 +189,8 @@ mk_leftovers "$WT_LEFT"
 mk_leftovers "$WT_LEFTWIP"; printf 'changed\n' >> "$WT_LEFTWIP/README"
 mk_leftovers "$WT_LEFTNEW"; printf 'real\n' > "$WT_LEFTNEW/design-note.md"
 mkdir -p "$WT_LEFTNEST/.base-qmd-check"; mk_nested_repo "$WT_LEFTNEST/.base-qmd-check/nested"
+WT_LINK=$(mk_wt wt-link feat/link)
+mkdir -p "$WT_LINK/scripts/jira"; ln -s "$SHARED_MODULES" "$WT_LINK/scripts/jira/node_modules"
 WT_LEFTFILE=$(mk_wt wt-leftfile feat/leftfile)
 mkdir -p "$WT_LEFTFILE/scripts/jira"; printf 'real\n' > "$WT_LEFTFILE/scripts/jira/node_modules"
 
@@ -297,12 +319,25 @@ else
     fail "15: expected strays NOTE naming .vitest/json/output.json for feat/vitest" "$out"
 fi
 
-if [ ! -d "$WT_SCRATCH" ]; then pass "16: root-scratch worktree pruned"; else fail "16: root-scratch worktree NOT pruned" "$out"; fi
-if grepq "$(printf '%s\n' "$out" | grep -F "feat/scratch")" "discarding untracked strays:.*\.pr-body\.txt"; then
-    pass "16: NOTE names the root .pr-body.txt stray"
+if [ ! -d "$WT_SCRATCH" ]; then pass "16: live-gate output and an empty .done: worktree pruned"; else fail "16: worktree with only program output NOT pruned" "$out"; fi
+if grepq "$(printf '%s\n' "$out" | grep -F "feat/scratch")" "discarding untracked strays:.*gate-e2e/run\.log"; then
+    pass "16: NOTE names the live-gate output"
 else
-    fail "16: expected strays NOTE naming .pr-body.txt for feat/scratch" "$out"
+    fail "16: expected strays NOTE naming gate-e2e/run.log for feat/scratch" "$out"
 fi
+for i in "${!OFF_NAMES[@]}"; do
+    if [ -f "${OFF_WTS[$i]}/${OFF_NAMES[$i]}" ] && grepq "$(printf '%s\n' "$out" | grep -F "feat/off$i ")" -F "${OFF_NAMES[$i]}"; then
+        pass "30: a file written by hand as ${OFF_NAMES[$i]} keeps the worktree and is named"
+    else
+        fail "30: ${OFF_NAMES[$i]} did not keep its worktree or was not named" "$out"
+    fi
+done
+if [ ! -d "$WT_SEEDED" ]; then pass "31: settings holding only our script's text: worktree pruned"; else fail "31: seeded-settings worktree NOT pruned" "$out"; fi
+if [ -f "$WT_EDITED/.claude/settings.local.json" ]; then pass "31: settings edited by hand keep the worktree"; else fail "31: hand-edited settings were removed" "$out"; fi
+if [ -f "$WT_BADSET/.claude/settings.local.json" ]; then pass "31: settings that cannot be compared keep the worktree"; else fail "31: unreadable settings were removed" "$out"; fi
+if [ -f "$WT_DUP/.claude/settings.local.json" ]; then pass "31: a repeated key hiding a hand-written block keeps the worktree"; else fail "31: hand-written block under a repeated key was removed" "$out"; fi
+if [ ! -d "$WT_IGNMARK" ]; then pass "33: an ignored empty marker does not keep the worktree"; else fail "33: ignored empty .done kept the worktree" "$out"; fi
+if grepq "$out" -E "kept for T3 threads: 0; worktrees removed: [1-9]"; then pass "32: the run prints the two numbers, also with 0 kept"; else fail "32: no line with the T3 numbers" "$out"; fi
 if [ -d "$WT_SCRNEST" ]; then pass "17: nested .pr-body.txt worktree kept"; else fail "17: nested .pr-body.txt worktree was pruned" "$out"; fi
 if [ -d "$WT_SCRWIP" ]; then pass "18: tracked-WIP + root scratch worktree kept"; else fail "18: tracked-WIP + root scratch worktree was pruned" "$out"; fi
 if [ -d "$WT_SCRPFX" ]; then pass "19: .pr-body-notes/ dir worktree kept"; else fail "19: .pr-body-notes/ dir worktree was pruned" "$out"; fi
@@ -313,13 +348,13 @@ if [ -d "$WT_NEST4/.himmel-scratch/nested/.git" ]; then pass "23: nested repo un
 ign_rc=0; git -C "$WT_NEST4" check-ignore -q .himmel-scratch/notes.md || ign_rc=$?
 if [ "$ign_rc" -eq 1 ]; then pass "24: the repo .gitignore does not ignore .himmel-scratch"; else fail "24: the repo .gitignore ignores .himmel-scratch (check-ignore rc=$ign_rc)"; fi
 
-if [ ! -d "$WT_LEFT" ]; then pass "25: known-leftover-only worktree pruned"; else fail "25: known-leftover-only worktree NOT pruned" "$out"; fi
-left_line=$(printf '%s\n' "$out" | grep -F "feat/left" | grep -F "pruning merged worktree" | head -1 || true)
-if grepq "$left_line" "\.base-qmd-check/scripts/lib/prim\.sh" && grepq "$left_line" "\.superpowers/sdd/skill-vm-run\.log" && grepq "$left_line" "scripts/jira/node_modules"; then
-    pass "25: NOTE names the .base-qmd-check, .superpowers and node_modules leftovers"
+left_line=$(printf '%s\n' "$out" | grep -F "feat/left " | grep -F "not known strays" | head -1 || true)
+if [ -d "$WT_LEFT" ] && grepq "$left_line" "\.base-qmd-check/scripts/lib/prim\.sh" && grepq "$left_line" "\.superpowers/sdd/skill-vm-run\.log"; then
+    pass "25: hand folders keep the worktree and are named"
 else
-    fail "25: expected strays NOTE naming all three leftover kinds for feat/left" "$out"
+    fail "25: expected feat/left kept and both files named" "$out"
 fi
+if [ ! -d "$WT_LINK" ]; then pass "25: a node_modules link alone does not keep the worktree"; else fail "25: node_modules-link worktree NOT pruned" "$out"; fi
 if [ -f "$SHARED_MODULES/marker" ]; then pass "25: the node_modules symlink target survived the prune"; else fail "25: the node_modules symlink target was deleted" "$out"; fi
 if [ -d "$WT_LEFTWIP" ] && grepq "$(cat "$WT_LEFTWIP/README")" changed; then pass "26: leftovers + tracked edit worktree kept, edit intact"; else fail "26: worktree with a real edit was pruned or lost the edit" "$out"; fi
 if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftwip")" "uncommitted changes.*$WT_LEFTWIP"; then pass "26: WARN reports the kept worktree path"; else fail "26: expected WARN naming the path of feat/leftwip" "$out"; fi
@@ -329,6 +364,57 @@ if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftnew")" "design-note\.md"; t
 if [ -d "$WT_LEFTNEST/.base-qmd-check/nested/.git" ]; then pass "28: nested repo under .base-qmd-check/ kept"; else fail "28: nested repo under .base-qmd-check/ was pruned" "$out"; fi
 if [ -f "$WT_LEFTFILE/scripts/jira/node_modules" ] && [ ! -L "$WT_LEFTFILE/scripts/jira/node_modules" ]; then pass "29: a regular file named node_modules keeps its worktree"; else fail "29: a regular file named node_modules was discarded with its worktree" "$out"; fi
 if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftfile")" "not known strays.*scripts/jira/node_modules"; then pass "29: WARN names the regular node_modules file"; else fail "29: expected WARN naming scripts/jira/node_modules for feat/leftfile" "$out"; fi
+
+echo "RUN C: one worktree of a thread, one finished"
+WT_OWNED=$(mk_wt wt-owned feat/owned)
+WT_FREE=$(mk_wt wt-free feat/free)
+grep -vxF '.claude/settings.local.json' "$REPO/.git/info/exclude" > "$TMP_ROOT/exclude"
+cp "$TMP_ROOT/exclude" "$REPO/.git/info/exclude"
+bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_FREE" 2>/dev/null
+if grepq "$(git -C "$WT_FREE" status --porcelain --untracked-files=all)" -xF '?? .claude/settings.local.json'; then
+    pass "32: the finished worktree holds seeded settings that are untracked, not ignored"
+else
+    fail "32: setup: no untracked seeded settings in wt-free"
+fi
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$WT_OWNED" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t1', NULL, NULL, ?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+out=$(run_clean)
+if [ -d "$WT_OWNED" ] && [ ! -d "$WT_FREE" ] && grepq "$out" -F "kept for T3 threads: 1; worktrees removed: 1"; then
+    pass "32: one kept for a thread, one with untracked seeded settings removed, both counted"
+else
+    fail "32: expected 'kept for T3 threads: 1; worktrees removed: 1'" "$out"
+fi
+
+echo "RUN D: a thread's idle worktree that both reclaim paths look at"
+export HANDOVER_DIR="$TMP_ROOT/handover-root" HANDOVER_REGISTRY="$TMP_ROOT/handover-registry.json"
+mkdir -p "$HANDOVER_DIR"
+WT_IDLE="$REPO/.claude/worktrees/idle"
+git -C "$REPO" worktree add -q "$WT_IDLE" -b own/idle >/dev/null 2>&1
+idle_gd=$(git -C "$WT_IDLE" rev-parse --absolute-git-dir)
+touch -t 201901010000 "$WT_IDLE/README"
+git -C "$WT_IDLE" update-index --refresh >/dev/null
+touch -t 202001010000 "$idle_gd/index" "$idle_gd/HEAD" "$idle_gd/logs/HEAD" "$WT_IDLE"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$WT_IDLE" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t2', NULL, NULL, ?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+out=$(run_clean)
+if grepq "$out" -F "superseded own/idle ($WT_IDLE): keep-rule:" && grepq "$out" -F "parked own/idle ($WT_IDLE): keep-rule:"; then
+    pass "33: both paths reach the idle thread worktree"
+else
+    fail "33: setup: the two keep lines for own/idle are not both there" "$out"
+fi
+if [ -d "$WT_IDLE" ] && grepq "$out" -F "kept for T3 threads: 2; worktrees removed: 0"; then
+    pass "33: a worktree both paths keep is counted once"
+else
+    fail "33: expected 'kept for T3 threads: 2; worktrees removed: 0'" "$out"
+fi
 
 echo
 echo "===================================="

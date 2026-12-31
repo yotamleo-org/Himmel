@@ -205,15 +205,10 @@ scripts/handover/chief-kit/test-append-results.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
-scripts/handover/test-arm-resume-fast.sh
 scripts/himmelctl/test/test-config-feed.sh
 scripts/himmelctl/test/test-wizard-probes.sh
 scripts/hooks/test-auto-approve-safe-bash.sh
-scripts/hooks/test-block-bank-lift-writes.sh
-scripts/hooks/test-block-chokepoint-env-prefix.sh
 scripts/hooks/test-block-destructive-commands.sh
-scripts/hooks/test-block-tail-pipe-on-gates.sh
-scripts/hooks/test-guard-pr-check-literal.sh
 scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/lanes/test-lane-canary.sh
 scripts/lib/test-claude-headless.sh

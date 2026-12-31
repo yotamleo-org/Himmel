@@ -29,6 +29,20 @@ assert_rc() {
     fi
 }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 SANDBOX_BASE=${TMPDIR:-/tmp}
 case "$(printf '%s' "$SANDBOX_BASE" | tr '[:upper:]' '[:lower:]')" in
     *tee*)
@@ -4268,7 +4282,7 @@ assert_rc "N1-1 python heredoc rewriting a relative scratch file after cd into ~
 assert_rc "N1-2 control: the same body after cd into a non-scratch directory denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$SANDBOX/primary" "$N1_BODY")" HOME="$T3H")"
 assert_rc "N1-3 control: a write path with .. denies" 2 \
-    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/..\/x.md}")" HOME="$T3H")"
+    "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "${N1_BODY//x.md/../x.md}")" HOME="$T3H")"
 assert_rc "N1-4 control: the path variable assigned twice denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$N1TMP" "p='y.md'"$'\n'"$N1_BODY")" HOME="$T3H")"
 assert_rc "N1-5 control: an absolute write into the gemini config denies" 2 \

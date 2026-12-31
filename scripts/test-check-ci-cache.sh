@@ -2,32 +2,6 @@
 # Tests for the shared per-PR CI status cache, the adaptive watch helper and the
 # API-budget wait (the fleet exhausted the shared GitHub quota by
 # every waiting worker polling `gh pr checks --watch` on its own).
-#
-#   scripts/lib/gh-ci-cache.sh   cic_init / cic_get: one file per PR, head-tagged,
-#                                mkdir-locked, TTL; budget wait through `gh api rate_limit`
-#   scripts/lib/check-ci-watch.sh the bounded watch replacement: adaptive interval
-#                                over cached snapshots, gh's own verdict contract
-#   scripts/ci/api-budget.sh     the read-only `gh-api: remaining=R/5000 reset=HH:MMZ` line
-#   scripts/check-ci.sh          wired to all of the above when CHECK_CI_CACHE=1 (default)
-#
-# Hermetic: `gh` is a PATH stub that records every call. The CLOCK is fake: the
-# lib and helper read CIC_CLOCK_FILE, and the sleep seam is an exported function
-# that advances that file, so TTL expiry and a 120 s backoff cost milliseconds.
-#
-# Cases:
-#   1.  N concurrent waiters on one PR -> exactly ONE fetch; all read the same rows
-#   2.  TTL: hit inside it, refetch past it; a tighter "decide" TTL refetches sooner
-#   3.  a push (head changes) invalidates the entry; a head that moves DURING the
-#       fetch is never cached (no stale-head green)
-#   4.  remaining below the floor (core OR graphql) -> waits for the reset, one line, then fetches
-#   5.  a 403 rate limit on the fetch -> waits for the reset, resumes; never cached
-#   6.  reset beyond the caller's --max-wait bound -> not waiting, rc 2
-#   7.  helper: an unchanged rollup backs the interval off to the ceiling; a change resets it
-#   8.  helper verdicts (green / red / cancel / error / no rows) keep gh's contract
-#   9.  api-budget.sh prints the one-line budget
-#   10. check-ci end to end: green / red / cap-with-pending decisions unchanged, and N
-#       concurrent check-ci runs on one PR fetch the rollup far fewer times than N runs
-#   11. CHECK_CI_CACHE=0 keeps the legacy `gh pr checks --watch` path
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -494,6 +468,19 @@ new_case
 printf 'pending\tsecurity/snyk (yotamleo)\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n4" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n4.rc")" -eq 0 ]; then pass "13d a pending listed context does not block -> rc 0"; else fail "13d listed pending" "rc=$(cat "$CASE_DIR/n4.rc") err=$(cat "$CASE_DIR/n4.err")"; fi
+
+for state in fail pending cancel; do
+    new_case
+    printf '%s\tknockout\npass\tunit-tests\n' "$state" > "$CASE_DIR/rows"
+    run_ci "$CASE_DIR/k1" 42 --max-wait 900
+    if [ "$(cat "$CASE_DIR/k1.rc")" -eq 0 ]; then pass "13k knockout alone at $state -> rc 0"; else fail "13k knockout $state" "rc=$(cat "$CASE_DIR/k1.rc") err=$(cat "$CASE_DIR/k1.err")"; fi
+done
+for row in lint knockout-2; do
+    new_case
+    printf 'fail\tknockout\npass\tunit-tests\nfail\t%s\n' "$row" > "$CASE_DIR/rows"
+    run_ci "$CASE_DIR/k2" 42 --max-wait 900
+    if [ "$(cat "$CASE_DIR/k2.rc")" -eq 1 ]; then pass "13l knockout plus $row -> rc 1"; else fail "13l knockout plus $row" "rc=$(cat "$CASE_DIR/k2.rc") err=$(cat "$CASE_DIR/k2.err")"; fi
+done
 
 new_case
 printf 'fail\tmacos-cadence / shell (macos-latest, 1)\nfail\tmacos-cadence / summary\npass\tunit-tests\n' > "$CASE_DIR/rows"

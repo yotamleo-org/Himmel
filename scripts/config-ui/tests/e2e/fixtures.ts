@@ -1,7 +1,4 @@
-// fixture feeds + the server harness. The bundle order and titles
-// come from the real scripts/himmelctl/lib/feed-bundles.json, so the suite
-// checks the UI renders the CURRENT table order (a reorder there is followed,
-// not flagged); the rows are synthetic and deterministic.
+// fixture feeds + the server harness.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -64,7 +61,7 @@ export type Alert = { labels: Record<string, string>; annotations: Record<string
 export type TrackerKind = "jira" | "local" | "github" | "none";
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
   /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
-  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean };
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string };
 const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
 function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
   if (!o.seedState) return {};
@@ -185,7 +182,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     promUrl = `http://127.0.0.1:${(prom.address() as { port: number }).port}`;
   }
   const stubCad = join(ROOT, "scripts/config-ui/tests/stub-cadence.sh");
-  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/graphmap-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
+  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
     mkdirSync(join(cad, c, ".."), { recursive: true });
     copyFileSync(stubCad, join(cad, c));
   }
@@ -195,7 +192,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
-    ...statusEnv(dir, o),
+    ...statusEnv(dir, o), ...(o.himmelRepo ? { HIMMEL_REPO: o.himmelRepo } : {}),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";

@@ -34,6 +34,7 @@ out=$(g_adopt "$gh_home" "$gt") || fail "default: adopt exited non-zero: $out"
 [ "$(local_guard "$gt")" != "true" ] || fail "default: himmel-guard enabled without --with-guard-plugin"
 [ "$(jq -r "$guard_key"' // "ABSENT"' "$gt/.claude/settings.json")" != "true" ] \
   || fail "default: himmel-guard enabled in the shared settings.json"
+grepq "$(cat "$work/plugins-installed")" -F 'himmel-guard@himmel' && fail "default: himmel-guard was installed"
 echo "ok: a default install leaves himmel-guard disabled"
 
 before=$(user_snapshot "$gh_home")
@@ -42,7 +43,9 @@ out=$(g_adopt "$gh_home" "$gt" --with-guard-plugin) || fail "flag: adopt exited 
 [ "$(jq -r "$guard_key"' // "ABSENT"' "$gt/.claude/settings.json")" != "true" ] \
   || fail "flag: himmel-guard written to the shared settings.json"
 [ "$(user_snapshot "$gh_home")" = "$before" ] || fail "flag: the user-scope settings.json changed"
-echo "ok: --with-guard-plugin enables it at project-local scope; user settings unchanged"
+grepq "$(cat "$work/plugins-installed")" -F -x 'himmel-guard@himmel' \
+  || fail "flag: himmel-guard marked enabled but never installed"
+echo "ok: --with-guard-plugin installs it and enables it at project-local scope; user settings unchanged"
 
 jq "$guard_key"' = false' "$gt/.claude/settings.local.json" > "$work/g.json" && mv "$work/g.json" "$gt/.claude/settings.local.json"
 out=$(g_adopt "$gh_home" "$gt") || fail "re-run: adopt exited non-zero: $out"
@@ -75,8 +78,8 @@ out=$(g_adopt "$gh_home" "$gt" --with-guard-plugin --dry-run) || fail "dry-run: 
 grepq "$out" -F 'himmel-guard: left disabled' || fail "dry-run: a user-disabled himmel-guard is not reported: $out"
 echo "ok: --dry-run reports a user-disabled himmel-guard as left disabled"
 
-st="$work/guard-link"; mkdir -p "$st" "$work/link-dest"; HOME="$gh_home" git -C "$st" init -q
-ln -s "$work/link-dest" "$st/.claude"
+st="$work/guard-link"; mkdir -p "$st/link-dest"; HOME="$gh_home" git -C "$st" init -q
+ln -s link-dest "$st/.claude"
 if [ -L "$st/.claude" ]; then
   out=$(g_adopt "$gh_home" "$st" --with-guard-plugin) || true
   grepq "$out" -F 'himmel-guard: not enabled' || fail "symlink: no refusal: $out"
@@ -143,7 +146,26 @@ out=$(run_wiz "$work/wh-pgb" 0 --from-profile "$(winpath "$work/p-guard-bad.json
 [ "$rc" -eq 2 ] || fail "guardPlugin non-boolean: expected rc 2 (got $rc): $out"
 echo "ok: a ticked himmel-guard derives --with-guard-plugin, project scope only"
 
-grepq "$(run_wiz "$work/wh-st" 0 </dev/null)" -E -- '--with-(qmd|jira)' && fail "starter derived --with-qmd/--with-jira"
+out=$(run_wiz "$work/wh-st" 0 </dev/null) || fail "new starter: exited non-zero: $out"
+grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "new starter: local search not derived: $out"
+grepq "$out" -F -- '--with-jira' && fail "new starter derived --with-jira: $out"
+profile_json starter false project ',"qmd":false' "$work/p-noqmd.json"
+out=$(run_wiz "$work/wh-nq" 0 --from-profile "$(winpath "$work/p-noqmd.json")" </dev/null) || fail "starter said no: exited non-zero: $out"
+grepq "$out" -F -- '--with-qmd' && fail "starter said no to local search: derived --with-qmd: $out"
+out=$(run_wiz "$work/wh-ws" 0 --without-search </dev/null) || fail "--without-search: exited non-zero: $out"
+grepq "$out" -F -- '--with-qmd' && fail "--without-search: derived --with-qmd: $out"
+out=$(run_wiz "$work/wh-sc" 0 --scope project </dev/null) || fail "--scope project: exited non-zero: $out"
+grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "--scope project: local search not derived: $out"
+mkdir -p "$work/wh-old.cache"; grep -v '"qmd"' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/wh-old.cache/install-profile.json"
+out=$(run_wiz "$work/wh-old" 0 --scope project </dev/null) || fail "earlier install: exited non-zero: $out"
+grepq "$out" -F -- '--with-qmd' && fail "a re-run on an earlier install added local search: $out"
+for s in project user; do
+  out=$(run_wiz "$work/wh-$s" 0 --scope "$s" </dev/null) || fail "--scope $s: exited non-zero: $out"
+  grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "--scope $s: local search not derived: $out"
+  out=$(run_wiz "$work/wh-$s-no" 0 --scope "$s" --without-search </dev/null) || fail "--scope $s --without-search: exited non-zero: $out"
+  grepq "$out" -F -- '--with-qmd' && fail "--scope $s --without-search: derived --with-qmd: $out"
+done
+echo "ok: a new starter install sets up local search unless the user says no"
 profile_json operator true project '' "$work/p-op.json"
 out=$(run_wiz "$work/wh-op" 0 --from-profile "$(winpath "$work/p-op.json")" </dev/null) || fail "operator profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-jira' || fail "operator profile: no --with-qmd --with-jira derived: $out"
@@ -177,6 +199,8 @@ want_args() {
 want_args "fresh starter" '{"profile":"starter"}' ''
 want_args operator '{"profile":"operator"}' ' --with-qmd --with-jira'
 want_args luna '{"profile":"luna"}' ' --with-qmd'
+want_args "starter yes" '{"profile":"starter","qmd":true}' ' --with-qmd --with-bun'
+want_args "starter no" '{"profile":"starter","qmd":false}' ''
 want_args tracker '{"profile":"starter","commitRules":{"tracker":"jira"}}' ' --with-jira'
 want_args only-hooks '{"profile":"operator"}' ' --only-hooks' pre-commit-hooks
 mkdir -p "$ehome/.config/qmd"

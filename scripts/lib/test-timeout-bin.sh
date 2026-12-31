@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-timeout-bin.sh — tests for scripts/lib/timeout-bin.sh
-#. Hermetic: every PATH is a stub dir; nothing touches the host's
-# real timeout except T1, which needs a GNU one to prove the bound still bites.
-#
-#   T1  GNU timeout present -> resolved, and a sleeping child IS killed (rc 124)
-#   T2  neither timeout nor gtimeout -> empty + ONE stderr note; the
-#       `${_TIMEOUT_BIN:+...}` idiom then runs the child unbounded
-#   T3  only gtimeout (the macOS+brew shape) -> gtimeout is resolved
-#   T4  a non-GNU `timeout` (--version fails) is
-#       rejected, and does not shadow a working gtimeout behind it
-#   T5  sourcing under `set -u` with an empty PATH does not error
-#   T6  a relative PATH dir is stored ABSOLUTE (survives a cd); a shell function
-#       named timeout (command -v prints a bare name) is rejected
+# scripts/lib/test-timeout-bin.sh — tests for scripts/lib/timeout-bin.sh.
 
 set -uo pipefail
 
@@ -71,6 +59,7 @@ echo "[test-timeout-bin] T2 no timeout/gtimeout: empty, one note, idiom runs unb
 d2="$(stub_dir t2 sleep)"
 got="$(resolve "$d2")"
 eq "T2 _TIMEOUT_BIN empty" "${got%%|*}" ""
+case "${got#*|}" in *"bundled watchdog needs "*) ok "T2 names the tool the watchdog lacks" ;; *) bad "T2 missing tool not named: [${got#*|}]" ;; esac
 case "${got#*|}" in *"no GNU 'timeout'/'gtimeout'"*) ok "T2 stderr note names the miss" ;; *) bad "T2 note missing: [${got#*|}]" ;; esac
 eq "T2 exactly one note line" "$(printf '%s\n' "${got#*|}" | grep -c .)" "1"
 rc=0
@@ -261,6 +250,33 @@ if command -v perl >/dev/null 2>&1; then
 else
     echo "  skip: T8 needs perl to reset an inherited SIGINT"
 fi
+
+echo "[test-timeout-bin] T9 no GNU timeout or gtimeout: the resolver itself bounds a sleeper"
+printf '#!/bin/sh\nexit 1\n' > "$d7/timeout" && chmod +x "$d7/timeout" || exit 1
+got="$(resolve "$d7")"
+shim="$(cd -P "$SCRIPT_DIR/shims" && pwd -P)/timeout"
+eq "T9 resolves the bundled watchdog without a warning" "$got" "$shim|"
+got="$(cd "$SCRIPT_DIR/.." && CDPATH=. LIBF=lib/timeout-bin.sh resolve "$d7")"
+eq "T9 CDPATH cannot add a second path when sourced relatively" "$got" "$shim|"
+rc=0; t0=$SECONDS
+# shellcheck disable=SC2016 # the child shell resolves the watchdog
+PATH="$d7" "$BASH_BIN" -c '. "$1"; "$_TIMEOUT_BIN" -k 1 1 sleep 10' _ "$LIBF" 2>/dev/null || rc=$?
+eq "T9 the bound terminates a sleeper" "$rc" "124"
+if [ $((SECONDS - t0)) -lt 5 ]; then ok "T9 the bound fired in time"; else bad "T9 the sleeper outlived its bound"; fi
+for missing in bash mktemp sleep cat rm; do
+    d9="$(stub_dir "t9-$missing" env bash mktemp sleep cat rm)"
+    rm "$d9/$missing"; printf '#!/bin/sh\nexit 1\n' > "$d9/timeout" && chmod +x "$d9/timeout" || exit 1
+    got="$(resolve "$d9")"
+    eq "T9 without $missing the watchdog is not chosen" "${got%%|*}" ""
+done
+d10="$(stub_dir t10 env bash mktemp sleep cat rm)"; fake_gnu "$d10" timeout
+cat > "$W/shadowed.sh" <<EOF
+return() { :; }
+. "$LIBF"
+printf '%s' "\$_TIMEOUT_BIN"
+EOF
+got="$(PATH="$d10" "$BASH_BIN" "$W/shadowed.sh" 2>/dev/null)"
+eq "T10 a shadowed return cannot swap the GNU binary for the watchdog" "$got" "$d10/timeout"
 
 echo "[test-timeout-bin] $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

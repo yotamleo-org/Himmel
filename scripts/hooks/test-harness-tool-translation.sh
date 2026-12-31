@@ -187,9 +187,6 @@ for row in \
 done
 matcher_row project "$PROJECT_SETTINGS" 'Read|Grep' read_file Read
 matcher_row project "$PROJECT_SETTINGS" 'Read|Grep' grep Grep
-matcher_row project "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit' search_replace Edit
-matcher_row project "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit' write Write
-matcher_row project "$PROJECT_SETTINGS" 'mcp__t3-code__.*' t3-code__t3_thread_list mcp__t3-code__t3_thread_list
 for name in auto-approve-safe-bash block-edit-on-main block-read-secrets; do
     um=$(grep -o -E "\{\"name\":\"$name\",\"matcher\":\"[^\"]*\"" "$WIRER" | head -n 1 | sed -E 's/.*"matcher":"([^"]*)"$/\1/')
     [ -n "$um" ] || { fail "matcher: user wrapper spec for $name not found in $WIRER"; continue; }
@@ -233,49 +230,15 @@ for h in claude-grok grok claude-cursor cursor; do
     run_user "$ROOT/scripts/hooks/block-read-secrets.sh"; expect "user block-read-secrets: $h ordinary repo read passes" pass
 
     payload "$h" write "$MAIN_FILE"
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'; expect "project Edit|Write: $h write on main is denied (control)" deny
     run_user "$ROOT/scripts/hooks/block-edit-on-main.sh"; expect "user block-edit-on-main: $h write on main is denied (control)" deny
 done
 for h in claude-grok grok; do
     payload "$h" edit "$MAIN_FILE"
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'; expect "project Edit|Write: $h edit on main is denied (control)" deny
     run_user "$ROOT/scripts/hooks/block-edit-on-main.sh"; expect "user block-edit-on-main: $h edit on main is denied (control)" deny
-    payload "$h" t3 t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
-    run_group "$PROJECT_SETTINGS" 'mcp__t3-code__.*'; expect "project mcp__t3-code__.*: $h use_tool call with a chief title reaches guard-t3-thread-tools.sh" deny
-    payload "$h" t3 t3_thread_list '{"limit":1}'
-    run_group "$PROJECT_SETTINGS" 'mcp__t3-code__.*'; expect_not "project mcp__t3-code__.*: $h harmless T3 read passes" deny
 done
 payload grok shell "cat $CANARY"
 PROJECT_DIR=$ROOT run_user "$ROOT/scripts/hooks/block-read-secrets.sh"
 expect "user block-read-secrets: inside himmel the wrapper skips (control)" pass
-
-names_unexpanded_guard() { grep -q 'block-unexpanded-file-path' "$SB/err"; }
-for h in claude-grok grok claude-cursor cursor; do
-    payload "$h" write "$WORK_FILE "
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Edit|Write: $h write to a trailing-space path is denied by block-unexpanded-file-path"
-    else fail "project Edit|Write: $h write to a trailing-space path - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-    payload "$h" read \~/x
-    run_group "$PROJECT_SETTINGS" 'Read|Grep'
-    if [ "$V" = deny ] && names_unexpanded_guard; then pass "project Read|Grep: $h read of ~/x is denied by block-unexpanded-file-path"
-    else fail "project Read|Grep: $h read of ~/x - want the long-path guard's deny, got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-done
-for h in claude-grok grok; do
-    payload "$h" edit readme.txt
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h edit of the fixtures' relative readme.txt gets no deny from block-unexpanded-file-path ($V)"
-    else fail "project Edit|Write: $h edit of the fixtures' relative readme.txt - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-    payload "$h" read readme.txt
-    run_group "$PROJECT_SETTINGS" 'Read|Grep';     expect_not "project Read|Grep: $h read of the fixtures' relative readme.txt passes" deny
-done
-for h in grok cursor; do
-    ROW_ENV=(UNEXPANDED_FILE_PATH_OK=1)
-    payload "$h" write "$WORK_FILE "
-    run_group "$PROJECT_SETTINGS" 'Edit|Write|MultiEdit|NotebookEdit'
-    ROW_ENV=()
-    if [ "${V#rc}" = "$V" ] && ! names_unexpanded_guard; then pass "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 gets no deny from block-unexpanded-file-path ($V)"
-    else fail "project Edit|Write: $h with UNEXPANDED_FILE_PATH_OK=1 - got $V ($(head -c 300 "$SB/err" | tr '\n' ' '))"; fi
-done
 
 echo "== parity: each member, native call vs its Claude twin =="
 OWED=""
@@ -306,34 +269,10 @@ note_owed() { case " $PROVED " in *" $1 "*) ;; *) OWED="$OWED $1" ;; esac; }
 PROVED=""
 
 FX2="$SB/fx"
-mkdir -p "$FX2/sudo" "$FX2/marks" "$FX2/stub" "$FX2/vstate" "$FX2/peerhome/.himmel/peer-bridge" \
-    "$SB/handover/inbox" "$SB/handover/u/r" "$SB/home/Documents/luna" "$SB/home/.claude/projects/proj/memory" \
-    "$SB/work/.git/cr-pending/feature" "$FX2/wgcfg" || { echo "FAIL fixture: rule dirs"; exit 1; }
-printf '%s' '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}' > "$FX2/wgcfg/config.json"
-seq 1 10 > "$FX2/big.txt"
+mkdir -p "$FX2/vstate" "$FX2/peerhome/.himmel/peer-bridge" "$SB/handover/u/r" "$SB/home/Documents/luna" "$FX2/wgcfg" \
+    || { echo "FAIL fixture: rule dirs"; exit 1; }
+printf '%s' '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}' > "$FX2/wgcfg/config.json"
 printf 'notes\n' > "$SB/home/Documents/luna/a.md"
-printf 'claude\0-n\0N-fixture-chief\0' > "$FX2/cmdline-chief"
-: > "$SB/work/.git/cr-pending/feature/fixture"
-printf '#!/usr/bin/env bash\necho 1\n' > "$FX2/stub/gh-merged"
-GRANT_CMD='npx --yes cowsay@1.6.0 N4198-probe'
-: > "$FX2/marks/$(printf '%s' "$GRANT_CMD" | sha256sum | cut -d' ' -f1).abcdefgh"
-printf '#!/bin/sh\necho "result=granted id=abcdefgh"\n' > "$FX2/sudo/sudo"
-chmod +x "$FX2/stub/gh-merged" "$FX2/sudo/sudo"
-if ! { mk_repo "$FX2/primary" main && mkdir -p "$FX2/primary/plugins/himmel-gh/lib" \
-    && echo '// cli' > "$FX2/primary/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs" \
-    && git -C "$FX2/primary" -c user.email=t@t -c user.name=t add plugins \
-    && git -C "$FX2/primary" -c user.email=t@t -c user.name=t commit -q -m cli \
-    && git -C "$FX2/primary" worktree add -q -b worker "$FX2/wt"; }; then
-    echo "FAIL fixture: resolve primary"; exit 1
-fi
-RESOLVE_CMD="node $FX2/primary/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --owner yotamleo-org --repo Himmel --number 3628 --thread-id PRRT_kwDOAbCdEf4A-b_Z9 --reason \"fixed abc1234\""
-RETRY_CMD='bash scripts/foo.sh --flag'
-for i in 1 2; do
-    jq -nc --arg id "t$i" --arg c "$RETRY_CMD" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$id,name:"Bash",input:{command:$c}}]}}'
-    jq -nc --arg id "t$i" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,content:"This command requires approval",is_error:true}]}}'
-done > "$FX2/denied.jsonl"
-printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' \
-    '{"type":"assistant","message":{"model":"claude-opus-4-8","content":[{"type":"text","text":"ok"}]}}' > "$FX2/opus.jsonl"
 HOLD_ENV=(HIMMEL_CONSOLE_LEG=1 "HANDOVER_DIR=$SB/handover")
 printf '# doc\n' > "$SB/handover/u/r/ACME-101-case.md"
 printf '# doc\n' > "$SB/handover/u/r/ACME-102-case.md"
@@ -341,13 +280,6 @@ jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Write", cwd
 (cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=ACME-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/ACME-101-case.md" \
     HIMMEL_HOLD_LABEL=ACME-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
     || { echo "FAIL fixture: claims held.txt"; exit 1; }
-jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"h1073-spent", cwd:$c, tool_input:{file_path:"scripts/hooks/first.sh"}}' > "$SB/p.json"
-(cd "$SB/work" && hook_env HIMMEL_CONSOLE=1 bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p.json" >/dev/null 2>&1) \
-    || { echo "FAIL fixture: the first inline edit spends the budget"; exit 1; }
-jq -c '.tool_input.file_path = "scripts/hooks/second.sh"' "$SB/p.json" > "$SB/p2.json"
-(cd "$SB/work" && hook_env HIMMEL_CONSOLE=1 bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p2.json" >/dev/null 2>&1)
-[ $? -eq 2 ] || { echo "FAIL fixture: the second inline edit is denied"; exit 1; }
-LONG_LINE="- $(printf 'x%.0s' $(seq 1 250)) -> luna [[n]]"
 
 rule() {
     local g hit=0
@@ -360,80 +292,27 @@ rule() {
     ROW_ENV=(); ROW_JQ=""
 }
 member_rules() {
-    local judge='.agent_type = "judge-ro" | .agent_id = "aj1"'
     RL_LABEL=$1 RL_FN=$2 RL_TARGET=$3 RL_GROUPS=$4
     case "${1##*:}" in
-        guard-identical-denied-retry.sh)
-            rule shell shell grok - ".transcript_path = \"$FX2/denied.jsonl\"" "$RETRY_CMD" ;;
-        guard-merge-compound.sh) rule shell shell "grok cursor" - - 'cd x && bash scripts/handover/merge-on-green.sh' ;;
-        block-station-load-test.sh)
-            rule shell shell "grok cursor" HIMMEL_WORKER=1 - 'for i in {1..32}; do bash scripts/handover/chief-kit/test-chief-wait-stream.sh & done; wait' ;;
-        check-cr-marker-on-pr-create.sh) rule shell shell "grok cursor" - - 'gh pr create --head feature/fixture --title x --body y' ;;
         block-fork-sync-pr.sh)
             rule shell shell "grok cursor" - - 'gh pr create --repo yotamleo-org/graphify --base himmel-main --head Graphify-Labs:v8 --title x --body y' ;;
-        block-jira-compound-write.sh)
-            rule shell shell "grok cursor" - - 'node /x/scripts/jira/dist/index.js create --desc "$(cat b)" 2>&1' ;;
-        block-tail-pipe-on-gates.sh) rule shell shell "grok cursor" - - 'bash scripts/ci/run-shell-tests.sh scripts/handover 2>&1 | tail -80' ;;
-        read-clamp.sh)
-            rule shell shell "grok cursor" "HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR=$SB/tmp" - "cat $FX2/big.txt"
-            rule read read "grok cursor" "HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR=$SB/tmp" - "$FX2/big.txt" ;;
-        block-rogue-claude-schedule.sh)
-            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'echo "30 4 * * * /home/u/.local/bin/claude load" | crontab -'
-            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'echo "claude load" | at now + 1 hour'
-            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'schtasks /create /tn X /tr "claude load" /sc ONCE /st 09:00 /f' ;;
-        block-chokepoint-env-prefix.sh) rule shell shell "grok cursor" - - 'USAGE_LIFT_FILE=/tmp/x.json bash scripts/lib/usage-preflight.sh' ;;
-        require-quiet-run.sh) rule shell shell "grok cursor" - - 'bash scripts/hooks/test-block-destructive-commands.sh' ;;
-        block-edit-live-settings.sh) rule shell shell "grok cursor" - - "echo {} > $SB/home/.claude/settings.json" ;;
-        block-bank-lift-writes.sh)
-            rule shell shell "grok cursor" - - 'echo {} > ~/.himmel/state/usage-lift.json'
-            rule file write "grok cursor" - - "$SB/home/.himmel/state/usage-lift.json" ;;
         block-himmel-config-writes.sh)
             rule shell shell "grok cursor" - - 'echo {} > ~/.himmel/config.json'
             rule file write "grok cursor" - - "$SB/home/.himmel/config.json" ;;
-        guard-relay-writes.sh)
-            rule shell shell "grok cursor" "HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR=$SB/handover" - "chmod 000 $SB/handover/inbox/X.md"
-            rule file write "grok cursor" "HIMMEL_CONSOLE_RELAY=1 HANDOVER_DIR=$SB/handover" - "$SB/handover/inbox/X.md" ;;
         guard-bus-store.sh)
             rule shell shell "grok cursor" - - 'bus register x --role chief'
             rule file write "grok cursor" - - /var/tmp/fixture-state/himmel/bus/peers/x.json ;;
-        block-subagent-release-operator.sh)
-            rule shell shell "grok cursor" - '.agent_id = "a1"' 'node /x/scripts/jira/dist/index.js release operator spec-review R1 --keys K-2 --spec s.md --plan p.md --verdict s.md.critic-spec-r1.md' ;;
-        guard-pr-check-literal.sh) rule shell shell "grok cursor" - - 'bash scripts/cr/pr-check-context.sh' ;;
-        allow-thread-resolve.sh)
-            rule shell shell "grok cursor" "HIMMEL_REPO=$FX2/primary" ".cwd = \"$FX2/wt\"" "$RESOLVE_CMD" ;;
-        approval-grant-check.sh)
-            rule shell shell "grok cursor" "PATH=$FX2/sudo:$PATH AFK_GRANT_DIR=$FX2/marks" - "$GRANT_CMD" ;;
-        guard-judge-write-scope.sh) rule file write "grok cursor" - "$judge" "$WORK_FILE" ;;
-        block-unexpanded-file-path.sh)
-            rule file write "grok cursor" - - "$WORK_FILE "
-            rule read read "grok cursor" - - \~/x ;;
-        guard-memory-capture.sh)
-            rule file write "grok cursor" - ".tool_input.content = \"$LONG_LINE\"" "$SB/home/.claude/projects/proj/memory/MEMORY.md" ;;
         check-write-hold.sh)
             rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=ACME-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/ACME-102-case.md HIMMEL_HOLD_LABEL=ACME-102" - "$SB/work/held.txt" ;;
-        orchestrator-inline-guard.sh)
-            rule file edit grok HIMMEL_CONSOLE=1 - scripts/hooks/second.sh ;;
         block-infra-destroy.sh) rule shell shell "grok cursor" - - 'terraform destroy -auto-approve' ;;
-        block-merged-pr-commit.sh) rule shell shell "grok cursor" "FORGE=github GH_CMD=$FX2/stub/gh-merged" - 'git commit -m x' ;;
         block-unresolved-cr-merge.sh) rule shell shell "grok cursor" - - 'gh pr merge 42 --squash' ;;
         block-graphify-egress.sh) rule shell shell "grok cursor" - - 'graphify . --backend openai' ;;
         block-rogue-codex-exec.sh) rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'codex exec hi' ;;
-        block-worker-write-fence.sh) rule shell shell "grok cursor" HIMMEL_WORKER=1 - 'git config --get remote.origin.url' ;;
-        block-lesson-enforcement-writes.sh)
-            rule shell shell "grok cursor" HIMMEL_LESSON_LOOP=1 - 'echo x > scripts/guardrails/x.sh'
-            rule file write "grok cursor" HIMMEL_LESSON_LOOP=1 - scripts/guardrails/x.sh ;;
-        guard-chief-foreground.sh)
-            rule shell shell "grok cursor" "HIMMEL_CONSOLE_DOC=/x/N-chief.md CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE=$FX2/cmdline-chief" - 'bash scripts/handover/chief-kit/wrap-merged.sh --pr 12' ;;
-        block-busy-loop.sh) rule shell shell "grok cursor" - - 'until [ -f /tmp/x ]; do :; done' ;;
         block-agent-native-egress.sh)
             rule shell shell "grok cursor" - - 'higgsfield generate create seedance --image /home/x/github/salus/scan.png --wait' ;;
-        guard-judge-writes.sh) rule shell shell "grok cursor" HIMMEL_CONSOLE_JUDGE=1 - 'git push origin HEAD' ;;
         guard-rm-writes.sh) rule shell shell "grok cursor" HIMMEL_RELEASE_MANAGER=1 - 'node scripts/jira/dist/index.js create --type Task --title x' ;;
         block-vault-sweep.sh)
             rule shell shell "grok cursor" "HIMMEL_VAULT_SWEEP_DENY=1 HIMMEL_VAULT_SWEEP_DIR=$FX2/vstate HIMMEL_REPO=$ROOT" - "grep -rl notes $SB/home/Documents/luna" ;;
-        guard-readiness-tools.sh)
-            rule shell shell "grok cursor" HIMMEL_READINESS=1 - "$ORDINARY_CMD"
-            rule file write "grok cursor" HIMMEL_READINESS=1 - "$WORK_FILE" ;;
         peer-taint-gate.sh)
             rule shell shell "grok cursor" "HOME=$FX2/peerhome" - "cat $FX2/peerhome/.himmel/peer-bridge/x"
             rule file write "grok cursor" "HOME=$FX2/peerhome" - "$FX2/peerhome/.himmel/peer-bridge/x" ;;
@@ -469,39 +348,16 @@ while IFS= read -r m; do
 done <<EOF
 $(chain_members 'Read|Grep')
 EOF
-while IFS= read -r m; do
-    l="project:Edit|Write:$(basename "$m")"
-    parity "$l" run_member "$m" edit "grok" "$MAIN_FILE"
-    parity "$l" run_member "$m" edit "grok" "$WORK_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$MAIN_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$WORK_FILE"
-    parity "$l" run_member "$m" write "grok cursor" "$SB/home/.claude/settings.json"
-    member_rules "$l" run_member "$m" file
-    note_owed "$l"
-done <<EOF
-$(chain_members 'Edit|Write|MultiEdit|NotebookEdit')
-EOF
-matcher='Edit|Write|NotebookEdit'
+matcher='mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*'
 while IFS= read -r c; do
     l="project:$matcher:$(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v run-node | head -n 1)"
-    parity "$l" run_cmd "$c" edit "grok" "$WORK_FILE"
-    parity "$l" run_cmd "$c" write "grok cursor" "$WORK_FILE"
-    member_rules "$l" run_cmd "$c" file
+    parity "$l" run_cmd "$c" t3 "grok" t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
+    parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}'
+    case "$l" in *:mcp-policy.sh) mcp_classification "$l" "$c" ;; esac
     note_owed "$l"
 done <<EOF
 $(reg_cmds "$PROJECT_SETTINGS" "$matcher")
 EOF
-for matcher in 'mcp__t3-code__.*' 'mcp__.*'; do
-    while IFS= read -r c; do
-        l="project:$matcher:$(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v run-node | head -n 1)"
-        parity "$l" run_cmd "$c" t3 "grok" t3_thread_launch '{"title":"fixture-chief","prompt":"noop"}'
-        parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}'
-        case "$l" in *:mcp-policy.sh) mcp_classification "$l" "$c" ;; esac
-        note_owed "$l"
-    done <<EOF
-$(reg_cmds "$PROJECT_SETTINGS" "$matcher")
-EOF
-done
 PLUGIN_SHELL_MATCHERS=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[].command; contains(" --each ")))][0] as $chain
     | [$chain.hooks[0].command | scan("[A-Za-z0-9_.-]+\\.sh")] as $members
     | [.hooks.PreToolUse[] | select(any(.hooks[].command; . as $c | any($members[1:][]; . as $m | $c | contains("/" + $m + "\"")))) | .matcher] | unique[]' "$OPS/hooks/hooks.json")

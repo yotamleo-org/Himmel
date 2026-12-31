@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Unit tests for scripts/luna/qmd-embed-model.sh.
-#
-# Hermetic: a scratch HOME, a FAKE qmd, stubbed nvidia-smi and pgrep, and tiny
-# synthetic sqlite fixtures that carry only what the script reads
-# (content_vectors.model and the vectors_vec CREATE text). Needs sqlite3.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,6 +57,10 @@ if [ "$1" = embed ] && [ "${2:-}" = --force ]; then
     sqlite3 "$INDEX_PATH" "UPDATE content_vectors SET model='$m';"
     echo "Embedded 3 chunks"
     exit 0
+fi
+if [ "$INDEX_PATH" = "${WAL_COPY:-}" ] && [ "$#" -eq 1 ]; then
+    sqlite3 "$WAL_COPY" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null || exit 1
+    rm -f "$WAL_COPY-wal" "$WAL_COPY-shm"
 fi
 echo "✓ All content hashes already have embeddings."
 EOF
@@ -309,6 +309,110 @@ fi
 rc=0; out=$(run bash "$SCRIPT" check 2>&1) || rc=$?
 assert_rc "check passes after the swap" 0 "$rc"
 if [ ! -e "$H/.cache/qmd/embed-swap.lock" ]; then pass "the swap lock is released after the commit"; else fail "the swap lock is released after the commit"; fi
+
+echo "== interrupted reembed"
+new_home '11b %23?#'
+make_index "$(IDX)" 768 "$GEMMA"
+copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
+make_index "$copy" 1024 "$QWEN" "$QWEN"
+if [ "$(sqlite3 "$copy" 'PRAGMA journal_mode=WAL;')" = wal ]; then pass "the resume fixture uses WAL"; else fail "the resume fixture uses WAL"; fi
+sqlite3 "$copy" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy-wal" "$copy-shm"
+mkdir "$H/bin"
+cat >"$H/bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${MOVE_COPY:-}" ]; then
+    mv "$MOVE_COPY" "$MOVE_COPY.moved" || exit 1
+fi
+if [ "$1" = -readonly ] && [ "${@: -2:1}" = "$WAL_COPY" ] && [ ! -e "$WAL_COPY-wal" ] && [ ! -e "$WAL_COPY-shm" ]; then
+    echo "unable to open database file (14)" >&2
+    exit 1
+fi
+exec "$REAL_SQLITE" "$@"
+EOF
+chmod +x "$H/bin/sqlite3"
+wal_path="$H/bin:$STUBS:$PATH"
+: >"$copy.partial"
+: >"$H/qmd.log"
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" WAL_COPY="$copy" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_contains "a cleanly closed WAL copy resumes" "resuming" "$out"
+assert_not_contains "the WAL resume keeps finished vectors" "embed --force" "$(cat "$H/qmd.log")"
+assert_contains "the closed copy reaches the final model check" "[4/4] model check" "$out"
+assert_rc "the final model check reads the closed WAL copy" 0 "$rc"
+if [ ! -e "$copy.partial" ]; then pass "the verified WAL copy is finished"; else fail "the verified WAL copy is finished"; fi
+
+sqlite3 "$copy" "ALTER TABLE content_vectors RENAME TO saved_vectors;"
+: >"$copy.partial"
+: >"$H/qmd.log"
+before="$(cksum <"$copy")"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "an unreadable model stops reembed" 4 "$rc"
+assert_contains "the read failure identifies the copy" "cannot read $copy" "$out"
+if [ ! -s "$H/qmd.log" ] && [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a failed read leaves the partial copy intact without calling qmd"
+else
+    fail "a failed read leaves the partial copy intact without calling qmd"
+fi
+sqlite3 "$copy" "ALTER TABLE saved_vectors RENAME TO content_vectors; UPDATE content_vectors SET model='$GEMMA' WHERE hash='h1';"
+: >"$copy.partial"
+: >"$H/qmd.log"
+before="$(cksum <"$copy")"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a mixed copy cannot restart over finished vectors" 2 "$rc"
+assert_not_contains "a mixed copy never forces" "embed --force" "$(cat "$H/qmd.log")"
+if [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a mixed copy is left as it was"
+else
+    fail "a mixed copy is left as it was"
+fi
+
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" MOVE_COPY="$copy" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a copy removed before the model query stops reembed" 4 "$rc"
+if [ -s "$copy.moved" ] && [ ! -e "$copy" ] && [ ! -s "$H/qmd.log" ]; then
+    pass "the model query neither recreates the missing copy nor calls qmd"
+else
+    fail "the model query neither recreates the missing copy nor calls qmd"
+fi
+
+mv "$copy.moved" "$copy"
+cat >"$H/bin/grep" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = -Fxq ]; then exit 2; fi
+exec "$REAL_GREP" "$@"
+EOF
+chmod +x "$H/bin/grep"
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" REAL_GREP="$(command -v grep)" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a failed search for the requested model stops reembed" 4 "$rc"
+if [ ! -s "$H/qmd.log" ]; then pass "a failed search never calls qmd"; else fail "a failed search never calls qmd"; fi
+if [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a failed search leaves the partial copy as it was"
+else
+    fail "a failed search leaves the partial copy as it was"
+fi
+
+mkdir "$H/rc-bin"
+cat >"$H/rc-bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in *" -init "*) exec "$REAL_SQLITE" "$@" ;; esac
+exec "$REAL_SQLITE" -init "$USER_RC" "$@"
+EOF
+chmod +x "$H/rc-bin/sqlite3"
+printf '.mode quote\n' >"$H/user.sqliterc"
+: >"$H/qmd.log"
+rc=0; out=$(run env PATH="$H/rc-bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" USER_RC="$H/user.sqliterc" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a user sqlite setting does not hide finished vectors" 2 "$rc"
+assert_not_contains "a user sqlite setting never forces a restart" "embed --force" "$(cat "$H/qmd.log")"
+
+slashed="$H/.cache/qmd/index.slashes.sqlite"
+make_index "$slashed" 1024 "$QWEN"
+: >"$slashed.partial"
+: >"$H/qmd.log"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --copy "/$slashed" --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a copy path that starts with two slashes resumes" 0 "$rc"
 
 echo "== swap lock"
 new_home 12

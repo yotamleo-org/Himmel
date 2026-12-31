@@ -4,6 +4,7 @@
 # mutate: scripts/graphify/refresh-graph-map.sh::SOURCE_GRAPH="$GRAPHIFY_OUT_NAME
 # not-shown: notes already in a vault, which keep the old line until published again, and in git history after that (https://git-scm.com/docs/git-log)
 set -uo pipefail
+export HIMMEL_BILLED_OK=1
 umask 077
 
 src=$PWD

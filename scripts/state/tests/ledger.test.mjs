@@ -83,24 +83,27 @@ test('recover through the saved head from either side of 002, with no inherited 
   ok('migrate', 'pending');
   const older = path.join(dir, fs.readdirSync(dir).find(n => n.startsWith('pre-migrate-')));
   const who = { actor: 'chief-test', role: 'chief' };
-  const { id } = M.writeRow(f.db, 'open', { ...who, type: 'question', level: 1, data: { text: 'where?' } }, { check: () => {} });
+  const check = () => {};
+  const { id } = M.writeRow(f.db, 'open', { ...who, type: 'question', level: 1, data: { text: 'where?' } }, { check });
   M.acquireLease(f.db, f.fence.run);
   ok('export', f.ledger);
   const saved = JSON.parse(ok('backup', 'verified', f.ledger));
   assert.equal(saved.hash, f.db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get().hash);
   assert.equal(fs.statSync(saved.file).mode & 0o777, 0o600);
-  M.writeRow(f.db, 'claim', { ...who, id }, { check: () => {} });
+  M.writeRow(f.db, 'claim', { ...who, id }, { check });
   M.write(f.db, [ev('hold.row', 's/n2', { slug: 's', name: 'n2', kind: 'row', ticket: 'PROJ-2', source: 'brief' })], { fence: f.fence });
+  ok('slice', 'add', 'PROJ-9', 'C1a', 'import the list');
   assert.match(f.cli(['backup', 'verified', f.ledger]).stderr, /head/);
   ok('export', f.ledger);
-  const read = db => ['rows', 'ticket_holds', 'holds', 'events'].map(t => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
+  const read = db => ['rows', 'ticket_holds', 'holds', 'slices', 'events'].map(t => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
   const expected = read(f.db);
   const head = expected.at(-1).at(-1);
   assert.equal(expected[0][0].state, 'claimed');
   assert.equal(expected[2].length, 2);
   f.db.close();
   fs.renameSync(f.dbPath, f.dbPath + '.saved');
-  for (const [file, applied] of [[older, ['002-rows.sql']], [saved.file, []]]) {
+  assert.equal(expected[3].length, 1);
+  for (const [file, applied] of [[older, ['002-rows.sql', '003-merges-slices.sql', '004-verdicts.sql']], [saved.file, []]]) {
     const result = JSON.parse(ok('restore', file, f.ledger, head.hash));
     assert.deepEqual(result.applied, applied);
     assert.equal(result.hash, head.hash);
@@ -124,6 +127,50 @@ test('recover through the saved head from either side of 002, with no inherited 
     db.close();
     fs.renameSync(f.dbPath, f.dbPath + '.from-' + applied.length);
   }
+});
+
+test('a copy taken at 002 is recovered before and after 003 is applied', () => {
+  const f = fixture({ pending: true });
+  const two = path.join(f.root, 'v2');
+  fs.mkdirSync(two);
+  for (const n of ['001-v1.sql', '002-rows.sql']) fs.copyFileSync(path.join(M.SCHEMA_DIR, n), path.join(two, n));
+  M.migrate(f.db, { dir: two });
+  const ok = (...args) => {
+    const r = f.cli(args);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    return r.stdout;
+  };
+  const restored = (file, hash) => {
+    f.db.close();
+    fs.renameSync(f.dbPath, `${f.dbPath}.saved-${hash}`);
+    return JSON.parse(ok('restore', file, f.ledger, hash)).applied;
+  };
+  ok('export', f.ledger);
+  const at2 = JSON.parse(ok('backup', 'verified', f.ledger));
+  assert.deepEqual(restored(at2.file, at2.hash), []);
+  f.db = M.openWriter(f.dbPath);
+  ok('migrate', 'pending');
+  ok('export', f.ledger);
+  const at3 = JSON.parse(ok('backup', 'verified', f.ledger));
+  assert.match(path.basename(at3.file), /^verified-004-/);
+  assert.deepEqual(restored(at2.file, at3.hash), ['003-merges-slices.sql', '004-verdicts.sql']);
+  assert.match(ok('rebuild', f.ledger), /zero differences/);
+});
+
+test('recovery refuses a migration file that is not the released one', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const inject = path.join(f.root, 'edited.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), read = fs.readFileSync;
+    fs.readFileSync = (p, ...rest) => {
+      const text = read(p, ...rest);
+      return String(p).endsWith('003-merges-slices.sql') ? text + '-- edited' : text;
+    };`);
+  const r = f.cli(['backup', 'verified', f.ledger], { NODE_OPTIONS: '--require ' + inject });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /003-merges-slices\.sql is not the released migration/);
+  f.db.close();
 });
 
 test('a failed directory sync withholds the backup receipt', () => {
@@ -161,6 +208,54 @@ test('a failed hint update reports the installed database', () => {
   assert.match(r.stderr, /database installed.*hint update failed/);
   assert.equal(r.stdout, '');
   assert.ok(fs.existsSync(f.dbPath));
+});
+
+test('a writer left open across a restore is refused and the restored store keeps its writes', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const b = f.cli(['backup', 'verified', f.ledger]);
+  assert.equal(b.status, 0, b.stderr);
+  const { file, hash } = JSON.parse(b.stdout);
+  const aside = path.join(f.root, 'aside');
+  fs.mkdirSync(aside);
+  for (const s of ['', '-wal', '-shm']) if (fs.existsSync(f.dbPath + s)) fs.renameSync(f.dbPath + s, path.join(aside, 'himmel-state.db' + s));
+  const who = { actor: 'chief-test', role: 'chief' };
+  const check = () => {};
+  const open = (db, text) => M.writeRow(db, 'open', { ...who, type: 'question', level: 1, data: { text } }, { check });
+  const refused = (fn) => assert.throws(fn, (e) => e.code === 'database-moved');
+  refused(() => open(f.db, 'while the destination is empty'));
+  const r = f.cli(['restore', file, f.ledger, hash]);
+  assert.equal(r.status, 0, r.stderr);
+  const fresh = M.openWriter(f.dbPath);
+  open(fresh, 'fresh 1');
+  refused(() => open(f.db, 'stale row'));
+  refused(() => M.write(f.db, [ev('hold.gone', 's/n1', { slug: 's', name: 'n1' })], { fence: f.fence }));
+  refused(() => M.acquireLease(f.db, 'run-2'));
+  refused(() => M.releaseLease(f.db, 'run-1'));
+  refused(() => M.migrate(f.db));
+  refused(() => M.transact(f.db, () => assert.fail('the build ran'), { lifecycle: true }));
+  refused(() => M.write(f.db, [], { fence: { generation: 99, run: 'gone' } }));
+  f.db.close();
+  open(fresh, 'fresh 2');
+  assert.deepEqual(fresh.prepare('SELECT body FROM rows ORDER BY event_id').all().map((x) => JSON.parse(x.body).text), ['fresh 1', 'fresh 2']);
+  assert.ok(M.verifyChain(fresh).ok);
+  fresh.close();
+});
+
+test('a database moved inside a write is never acknowledged', () => {
+  const f = fixture();
+  const aside = f.dbPath + '.aside';
+  const gone = () => ev('hold.gone', 's/n1', { slug: 's', name: 'n1' });
+  const events = () => f.db.prepare('SELECT count(*) c FROM events').get().c;
+  const refused = (fn) => assert.throws(fn, (e) => e.code === 'database-moved');
+  const before = events();
+  refused(() => M.transact(f.db, (tx) => { tx.append(gone()); fs.renameSync(f.dbPath, aside); }, { fence: f.fence }));
+  assert.equal(events(), before);
+  fs.renameSync(aside, f.dbPath);
+  const exec = f.db.exec.bind(f.db);
+  f.db.exec = (sql) => { if (sql === 'COMMIT') fs.renameSync(f.dbPath, aside); return exec(sql); };
+  refused(() => M.write(f.db, [gone()], { fence: f.fence }));
+  f.db.close();
 });
 
 test('restore rejects a shortened ledger, a changed copy and an occupied destination', () => {
@@ -219,7 +314,7 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   const rows = lines(ledgerFile(f.ledger)).map((l) => JSON.parse(l));
   assert.equal(rows.length, f.db.prepare('SELECT count(*) c FROM events').get().c);
   assert.deepEqual(rows.map((r) => r.id), rows.map((_, i) => i + 1));
-  assert.ok(rows.every((r) => r.schema === 2 &&typeof r.prev === 'string' && typeof r.hash === 'string'));
+  assert.ok(rows.every((r) => r.schema === 4 && typeof r.prev === 'string' && typeof r.hash === 'string'));
   const rb = f.cli(['rebuild', f.ledger]);
   assert.equal(rb.status, 0, rb.stdout + rb.stderr);
   assert.match(rb.stdout, /zero differences/);
@@ -267,7 +362,7 @@ for (const legacy of [false, true]) {
       M.setTicketProofMeta(tx, { ticket: 'PROJ-1', needs_model_call: true, proof_target: 'container' }, ev());
     }, { fence: f.fence });
     assert.equal(f.db.prepare('SELECT count(*) c FROM events').get().c, before + 2);
-    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '2');
+    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '4');
     assert.equal(M.verifyChain(f.db).ok, true);
     assert.equal(f.cli(['export', f.ledger]).status, 0);
     const rb = f.cli(['rebuild', f.ledger]);

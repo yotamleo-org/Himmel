@@ -27,7 +27,7 @@ trap cleanup EXIT
 
 export HOME="$TMP/home"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID JIRA_PROJECT_KEY
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID JIRA_PROJECT_KEY HIMMEL_CONFIG_DIR HIMMEL_WORKTREE_CEILING FORGE GH_CMD
 mkdir -p "$HOME" "$TMP/trees"
 NULL=0000000000000000000000000000000000000000
 
@@ -58,6 +58,28 @@ plain_and_runnable() { [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ]; }
 admin_of() { git -C "$1" rev-parse --absolute-git-dir; }
 record_of() { cat "$(admin_of "$1")/himmel-owner" 2>/dev/null; }
 add() { timeout 60 git -C "$FIXTURE_REPO" worktree add -q "$@" >"$TMP/out" 2>"$TMP/err"; }
+
+SETUP_REPO="$TMP/setup-repo"
+new_repo "$SETUP_REPO"
+mkdir -p "$TMP/bin" "$SETUP_REPO/scripts/setup" "$SETUP_REPO/scripts/jira"
+cp "$ROOT/scripts/setup.sh" "$SETUP_REPO/scripts/"
+cp "$ROOT/scripts/setup/ensure-tools.sh" "$SETUP_REPO/scripts/setup/"
+for tool in pre-commit npm node bun jq gh python3 shfmt; do
+    printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/$tool"
+    chmod +x "$TMP/bin/$tool"
+done
+printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' >"$SETUP_REPO/scripts/lib/qmd-bin.sh"
+: >"$SETUP_REPO/scripts/lib/graphify-bin.sh"
+: >"$SETUP_REPO/scripts/setup/check-jira-key.sh"
+run_setup() { (cd "$SETUP_REPO" && PATH="$TMP/bin:$PATH" bash scripts/setup.sh </dev/null >"$TMP/setup.log" 2>&1); }
+run_setup; check "full setup finishes" 0 $?
+T3CODE_THREAD_ID=setup-thread git -C "$SETUP_REPO" worktree add -q --detach "$TMP/trees/setup" main
+has "full setup records the creator on checkout" "$(record_of "$TMP/trees/setup")" "thread setup-thread"
+printf '#!/bin/sh\nexit 0\n' >"$SETUP_REPO/.git/hooks/post-checkout"
+custom=$(same_file "$SETUP_REPO/.git/hooks/post-checkout")
+run_setup; check "full setup continues with an existing hook" 0 $?
+check "full setup preserves an existing hook" "$custom" "$(same_file "$SETUP_REPO/.git/hooks/post-checkout")"
+has "full setup reports the missing owner hook" "$(cat "$TMP/setup.log")" "worktree owner hook not installed"
 
 FIXTURE_REPO="$TMP/repo"
 new_repo "$FIXTURE_REPO"
@@ -257,16 +279,25 @@ mv "$FIXTURE_REPO/scripts/lib/shims/timeout" "$TMP/timeout.aside"
 add_goes_through "no time limit can be set at all" unbounded env PATH="$TMP/no-timeout"
 mv "$TMP/timeout.aside" "$FIXTURE_REPO/scripts/lib/shims/timeout"
 
-pids=""
+par_tree() { printf '%s/.claude/worktrees/fix+par%s' "$FIXTURE_REPO" "$1"; }
+pids=()
 for i in 1 2 3 4 5 6; do
-    timeout 60 git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>&1 &
-    pids="$pids $!"
+    mkdir -p "$TMP/par$i.log"
+    (cd "$FIXTURE_REPO" && TMPDIR="$TMP/par$i.log" HIMMEL_WORKTREE_LOCK_TIMEOUT=30 timeout 90 bash "$ROOT/scripts/_new-worktree.sh" "fix/par$i" --no-install --no-fetch) >/dev/null 2>"$TMP/par$i.err" &
+    pids[i]=$!
 done
 made=0
-for pid in $pids; do wait "$pid" && made=$((made + 1)); done
+for i in "${!pids[@]}"; do
+    wait "${pids[i]}"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then made=$((made + 1)); fi
+    if [ "$rc" -ne 0 ]; then
+        fail "_new-worktree.sh par$i (exit $rc): $(cat "$TMP/par$i.err" "$TMP/par$i.log"/*.log 2>/dev/null)"
+    fi
+done
 check "six trees made at the same moment are all made" 6 "$made"
 with_record=0
-for i in 1 2 3 4 5 6; do case "$(record_of "$TMP/trees/par$i")" in "made 20"*) with_record=$((with_record + 1)) ;; esac; done
+for i in 1 2 3 4 5 6; do case "$(record_of "$(par_tree "$i")")" in "made 20"*) with_record=$((with_record + 1)) ;; esac; done
 check "six trees made at the same moment all have their record" 6 "$with_record"
 
 start=$(date +%s)
@@ -282,7 +313,7 @@ took=$(($(date +%s) - start))
 check "five more trees are made, each with its record" 5 "$made"
 if [ "$took" -le 10 ]; then pass "five new trees take ${took}s, hook included (limit 10)"; else fail "five new trees took ${took}s, hook included"; fi
 
-rm -rf "$TMP/trees/par6"
+rm -rf "$(par_tree 6)"
 admin_sum() { (cd "$FIXTURE_REPO/.git/worktrees" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum <"$f")"; done); }
 before=$(admin_sum)
 listing=$(bash "$LIB" list "$FIXTURE_REPO" 2>"$TMP/err"); check "the list succeeds" 0 $?
@@ -293,7 +324,7 @@ row() { printf '%s\n' "$listing" | grep -F "$1$tab" | cut -f3-; }
 check "the list shows a tree with its owner" "$OWN_BRANCH${tab}$HEAD_AT${tab}$T3ID${tab}claude sess-1${tab}$OWN_TICKET" "$(row "$TMP/trees/a")"
 check "the list shows a tree in a folder with a space" "detached${tab}$HEAD_AT${tab}unknown${tab}unknown${tab}unknown" "$(row "$TMP/trees/with space")"
 check "the list shows a tree without a record as such" "$TMP/trees/soft-missing${tab}no record${tab}unknown${tab}unknown${tab}unknown${tab}unknown${tab}unknown" "$(printf '%s\n' "$listing" | grep -F "$TMP/trees/soft-missing$tab")"
-holds "the list still shows a tree whose folder is gone" test -n "$(row "$TMP/trees/par6")"
+holds "the list still shows a tree whose folder is gone" test -n "$(row "$(par_tree 6)")"
 check "the list has one row for each linked tree" "$(git -C "$FIXTURE_REPO" worktree list --porcelain | grep -c '^worktree ')" "$(printf '%s\n' "$listing" | grep -c .)"
 has "the list says that a missing owner is no reason to remove a tree" "$(cat "$TMP/err")" "never a reason to remove a tree"
 check "the list from inside a linked tree is the same" "$listing" "$(cd "$TMP/trees/a" && bash "$LIB" list 2>/dev/null)"

@@ -89,6 +89,10 @@ Flags:
                         wait for the next run (removed trees leave the list).
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
+  --no-accounting      (prune) Only clean: the removals and the marker and
+                        checkpoint sweeps, without the kept-worktree
+                        accounting and the unlanded-work report.
+  --accounting-only     (prune) Only print those two reports; remove nothing.
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
                         alarm. Takes no other flag; never prunes.
@@ -119,7 +123,7 @@ KEEP rows with the count the ceiling sees.
 
 One prune at a time: a fleet prune, and the prune phase of new, holds a lock on
 the repository. A second one says so and removes nothing (prune exits 0; new
-goes on and creates its tree). --dry-run takes no lock. Each removal also locks
+goes on and creates its tree). --dry-run and --accounting-only take no lock. Each removal also locks
 its own tree: a fleet prune keeps a tree another prune holds, --only waits up to
 30 s for it. A host with neither lock tool nor perl takes no lock. A lock tool
 that exits with anything but 0 or 1 warns once, and the run goes on without one.
@@ -159,6 +163,8 @@ NO_FETCH=0
 DRY_RUN=0
 APPLY=0
 REPORT=0
+NO_ACCOUNTING=0
+ACCOUNTING_ONLY=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
@@ -193,6 +199,8 @@ while [ $# -gt 0 ]; do
         --dry-run|--plan)    DRY_RUN=1; shift ;;
         --apply)             APPLY=1; shift ;;
         --report)            REPORT=1; shift ;;
+        --no-accounting)     NO_ACCOUNTING=1; shift ;;
+        --accounting-only)   ACCOUNTING_ONLY=1; shift ;;
         --include-landed)    INCLUDE_LANDED=1; shift ;;
         --max)
             case "${2:-}" in
@@ -258,7 +266,7 @@ elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
     usage_err
 fi
 
-if [ "$DRY_RUN" -eq 1 ]; then
+if [ "$DRY_RUN" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; then
     export GIT_OPTIONAL_LOCKS=0
     export WORKTREE_INUSE_READONLY=1
 fi
@@ -304,6 +312,18 @@ if { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] ||
     echo "ERR worktree: --apply, --report, --include-landed and --max belong to prune (worktree.sh prune ...)" >&2
     exit 2
 fi
+if [ $((NO_ACCOUNTING + ACCOUNTING_ONLY)) -gt 0 ] && { [ "$SUBCMD" != "prune" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
+    echo "ERR worktree: --no-accounting and --accounting-only belong to prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ "$NO_ACCOUNTING" -eq 1 ] && { [ "$ACCOUNTING_ONLY" -eq 1 ] || [ "$REPORT" -eq 1 ]; }; then
+    echo "ERR worktree: --no-accounting cannot be combined with --accounting-only or --report" >&2
+    exit 2
+fi
+if [ "$ACCOUNTING_ONLY" -eq 1 ] && { [ "$APPLY" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ] || [ -n "$ONLY_TARGET" ] || [ -n "$TIME_BUDGET" ] || [ "$REPORT" -eq 1 ]; }; then
+    echo "ERR worktree: --accounting-only removes nothing; it takes no --report, --apply, --include-landed, --max, --only or --time-budget" >&2
+    exit 2
+fi
 if [ "$INCLUDE_LANDED" -eq 1 ] && [ -n "$ONLY_TARGET" ]; then
     echo "ERR worktree: --include-landed is a fleet prune flag; it cannot be combined with --only" >&2
     exit 2
@@ -324,7 +344,7 @@ PRIMARY_WORKTREE=$(cd "$(dirname "$COMMON_DIR")" && pwd)
 COMMON_DIR_ABS=$(cd "$COMMON_DIR" && pwd)
 
 if [ "$NO_PRUNE" -eq 0 ] && [ -z "$ONLY_TARGET" ] && [ "$HEALTH" -eq 0 ] && [ "$ORPHANS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] \
-    && [ "$SUBCMD" != "pr-cache" ] && command -v himmel_flock >/dev/null 2>&1; then
+    && [ "$ACCOUNTING_ONLY" -eq 0 ] && [ "$SUBCMD" != "pr-cache" ] && command -v himmel_flock >/dev/null 2>&1; then
     exec 8>"$COMMON_DIR_ABS/himmel-worktree-prune.lock"
     fleet_wait=(-n)
     [ -z "$LOCK_WAIT" ] || fleet_wait=(-w "$LOCK_WAIT")
@@ -638,7 +658,6 @@ EOF
 
 NON_GITHUB_PRUNE_DEGRADED_WARNED=0
 WORKER_SESSION_SCRATCH_OK=1
-MERGED_SCRATCH_OK=0
 is_branch_mergeable_for_prune() {
     local branch="$1" tip
     WORKER_SESSION_SCRATCH_OK=1
@@ -754,7 +773,6 @@ is_ignorable_stray() {
     case "$rc" in
         0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
-        7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -861,7 +879,8 @@ classify_worktree() {
     exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
+        if is_ignorable_stray "$u" || empty_marker "$wt" "$u" \
+            || { [ "$u" = .claude/settings.local.json ] && seeded_settings_only "$wt"; } || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             sn=$((sn+1))
             [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
             printf '%s\tstray\t%s\n' "$wt" "$u" >&7
@@ -1009,6 +1028,13 @@ keep_class() {
 
 keep_by_rule() {
     local wt="$1" label="$2"
+    case "$WORKTREE_KEEP_REASON" in
+        "owned by T3 thread "*|"the T3 threads "*)
+            case "$T3_KEPT_PATHS" in
+                *$'\n'"$wt"$'\n'*) ;;
+                *) T3_KEPT_PATHS="${T3_KEPT_PATHS}${wt}"$'\n'; T3_KEPT=$((T3_KEPT+1)) ;;
+            esac ;;
+    esac
     case "$WORKTREE_KEEP_REASON" in
         "owned by "*) keep_class "$wt" live ;;
         "the T3 threads "*) keep_class "$wt" live; note_stuck "$wt" "$WORKTREE_KEEP_REASON" ;;
@@ -1965,6 +1991,8 @@ PRUNED=0
 PARTIAL=0
 SKIPPED=0
 FAILED=0
+T3_KEPT=0
+T3_KEPT_PATHS=$'\n'
 ONLY_MATCHED=0
 if [ -n "$ONLY_TARGET" ]; then
     only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
@@ -1984,12 +2012,12 @@ if [ -n "$ONLY_TARGET" ]; then
     fi
 fi
 if [ "$NO_PRUNE" -eq 0 ]; then
+if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     log "clean-garden: prune phase — scanning ${#WT_PATHS[@]} worktrees"
     for i in "${!WT_PATHS[@]}"; do
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
-        MERGED_SCRATCH_OK=0
         tree_release
 
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
@@ -2083,8 +2111,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             continue
         fi
 
-        MERGED_SCRATCH_OK=0
-        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && tier_a_proven; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2266,8 +2292,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
-    MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    echo "clean-garden: kept for T3 threads: $T3_KEPT; worktrees removed: $((PRUNED + PARTIAL))"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"
     dedupe_tmp="${dedupe_tmp%/}"
@@ -2535,7 +2561,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         done < <(find "$CR_DIR" -type f 2>/dev/null | sort)
         echo "clean-garden: cr-pending sweep — $CR_SWEPT swept, $CR_KEPT kept (branch exists), $CR_NOTED kept (open PR)"
     fi
+fi
 
+if [ "$NO_ACCOUNTING" -eq 0 ]; then
     echo "clean-garden: full accounting — kept worktrees"
     report_kept_worktrees
     print_classes_line
@@ -2596,6 +2624,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     }
     report_unlanded_work
 fi
+fi
 
 CHECKPOINT_TTL_DAYS="${CHECKPOINT_TTL_DAYS:-14}"
 case "$CHECKPOINT_TTL_DAYS" in
@@ -2630,7 +2659,7 @@ prune_checkpoint_refs() {
     fi
 }
 
-if [ "$NO_PRUNE" -eq 0 ]; then
+if [ "$NO_PRUNE" -eq 0 ] && [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     prune_checkpoint_refs
 fi
 

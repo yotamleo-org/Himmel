@@ -92,6 +92,22 @@ evt() {
 }
 HEAD40="$(printf 'a%.0s' $(seq 1 40))"
 
+hung_confirm() {
+    mkdir -p "$CP_STATE_DIR" || exit 1
+    I="$(new_inbox hungconfirm)"; register_active "$I"
+    printf '#!/bin/sh\nsleep 120\n' > "$STUB/hang-target.sh"
+    CHIEF_WAIT_CHIEF_TARGET="$STUB/hang-target.sh" start "$I" "$WORK/hung.out"
+    trap 'stop_waiter "$WPID"' EXIT
+    printf 'hello\n' >> "$I"
+    wait_exit "$WPID" 200
+    check "(confirm) a hung registry confirm does not stall waiter startup: an inbox line still wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/hung.out" | head -n 1)"
+    check "(confirm) and that waiter exits 0" "0" "$rc"
+    check "(confirm) and the hung confirm is reported unconfirmed" "1" "$(grep -c '^WARN cp-target-unconfirmed' "$WORK/hung.out.err")"
+    [ "$fails" -eq 0 ]
+}
+CP_STATE_DIR="$WORK/hung-cp" hung_confirm &
+hung_case=$!
+
 TOKDIR="$WORK/tok"; mkdir -p "$TOKDIR"; printf 'role-token-value' > "$TOKDIR/t.token"
 THASH="$(sha256sum "$TOKDIR/t.token" | cut -d' ' -f1)"
 I="$(new_inbox conf)"; register_active "$I" pending "$THASH"
@@ -111,18 +127,6 @@ I="$(new_inbox confnone)"; rm -f "$CP_STATE_DIR/chief-target.json"
 start "$I" "$WORK/confnone.out"
 sleep 1.5
 check "(confirm) an inbox with no registry entry warns nothing" "0" "$(grep -c 'WARN cp-target-unconfirmed' "$WORK/confnone.out.err")"
-stop_waiter "$WPID"
-
-I="$(new_inbox hungconfirm)"; register_active "$I"
-printf '#!/bin/sh\nsleep 120\n' > "$STUB/hang-target.sh"
-CHIEF_WAIT_CHIEF_TARGET="$STUB/hang-target.sh"; export CHIEF_WAIT_CHIEF_TARGET
-start "$I" "$WORK/hung.out"
-unset CHIEF_WAIT_CHIEF_TARGET
-printf 'hello\n' >> "$I"
-wait_exit "$WPID" 200
-check "(confirm) a hung registry confirm does not stall waiter startup: an inbox line still wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/hung.out" | head -n 1)"
-check "(confirm) and that waiter exits 0" "0" "$rc"
-check "(confirm) and the hung confirm is reported unconfirmed" "1" "$(grep -c '^WARN cp-target-unconfirmed' "$WORK/hung.out.err")"
 stop_waiter "$WPID"
 
 I="$(new_inbox leftover)"; register_active "$I"
@@ -168,5 +172,6 @@ for end in merged:true closed:false; do
     stop_waiter "$WPID"
 done
 
+wait "$hung_case" || fail "hung confirmation case failed"
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

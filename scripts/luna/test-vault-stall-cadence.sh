@@ -39,8 +39,8 @@ SHIM
 chmod +x "$TMP/safebin/cp"
 PATH="$TMP/safebin:$PATH"
 
-LOCK_TOKEN="cachyos-x8664""-pid801122"
-AWS_KEY="AKIA""IOSFODNN7""EXAMPLQ"
+LOCK_TOKEN="cachyos-x8664-pid$(printf '80%.0s' 1 2 3)"
+AWS_KEY="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
 
 cat >"$TMP/sender.sh" <<EOF
 #!/usr/bin/env bash
@@ -302,6 +302,17 @@ assert_has "T9b says the sweeper holds the lock" "busy (the vault sweeper holds 
 assert_eq "T9b no commit" "$before" "$(head_sha)"
 assert_eq "T9b config untouched" "" "$(git -C "$V" diff -- .pre-commit-config.yaml)"
 assert_eq "T9b nothing reported to the chief" "" "$(inbox)"
+
+mkdir -p "$TMP/badlock"
+printf '#!/bin/sh\n[ "$2" != "$BAD_FD" ] || exit 65\n' >"$TMP/badlock/flock"; chmod +x "$TMP/badlock/flock"
+out="$(BAD_FD=9 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9c a run lock call that fails exits 2" "2" "$rc"
+assert_eq "T9c and is reported, not read as busy" "ERR vault-stall: cannot take $S/run.lock (lock call exit 65)" "$out"
+out="$(BAD_FD=8 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9d a writer lock call that fails exits 2" "2" "$rc"
+assert_has "T9d and is reported" "/.git/vault-writer.lock (lock call exit 65)" "$out"
+assert_not_has "T9d it is not read as busy" "busy" "$out"
+assert_eq "T9d no commit" "$before" "$(head_sha)"
 
 out="$(run_sut --dry-run)"; rc=$?
 assert_eq "T10 exits 0" "0" "$rc"
@@ -1483,6 +1494,23 @@ assert_has "T99 a commit of the second the path was first seen does not restart 
 checked_vault
 git -C "$V" reset -q
 assert_has "T100 with nothing staged the history is not walked" "vault-stall: ok (0 staged" "$(run_refusing '*"--format=%ct %H"*')"
+
+checked_vault
+scratch=':(exclude)x/.focus-stage.abc/file.md'
+mkdir -p "$V/${scratch%/*}"; echo scratch >"$V/$scratch"
+git --literal-pathspecs -C "$V" add -f -- "$scratch" || exit 1
+out="$(run_sut)"
+assert_eq "T101 a focus-stage name with pathspec magic leaves the stuck note staged" "notes.md " "$(staged)"
+assert_has "T101 the remaining note raises an alert" "vault-stall: ALERT stall-but-pre-commit-passes" "$out"
+assert_not_has "T101 the stuck note is never called ok" "vault-stall: ok" "$out"
+
+checked_vault
+printf '#!/bin/sh\ncase "$*" in *"rev-parse --path-format=absolute --git-path hooks") exit 0 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$TMP/failbin/git"
+chmod +x "$TMP/failbin/git"
+out="$(PATH="$TMP/failbin:$PATH" run_sut)"
+rm -f "$TMP/failbin/git"
+assert_has "T102 an empty hooks path stops replay" "vault-stall: ALERT replay-failed (cannot find the hooks folder)" "$out"
+assert_eq "T102 no copy from root was attempted" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

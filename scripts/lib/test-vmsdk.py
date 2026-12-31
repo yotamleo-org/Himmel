@@ -6,6 +6,7 @@ Hermetic tests mock `vbox` and the SSH client, so they run on any box. The
 failed) when ubuntu_new is not up on 127.0.0.1:2222.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -212,6 +213,30 @@ class TestConstruction(unittest.TestCase):
                 with self.assertRaises(vmsdk.VMError) as cm:
                     vmsdk.VM("ubuntu_new")
         self.assertIn("ubuntu_vm_pass", str(cm.exception))
+
+    def _config_vm(self, name, registry):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        cfg = Path(tmp) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"registry": registry}}))
+        env = {"HIMMEL_VM_MODE_CONFIG": str(cfg), "ubuntu_vm_user": "osboxes",
+               "ubuntu_vm_pass": "pw", "other_pass": "pw2"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
+                return vmsdk.VM(name)
+
+    def test_config_registry_entry_with_only_validated_fields_constructs(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2240, "himmel", "pw"))
+
+    def test_config_registry_override_of_shipped_entry_keeps_its_credentials(self):
+        vm = self._config_vm("ubuntu_new", {"ubuntu_new": {"os": "ubuntu", "ssh_port": 2250}})
+        self.assertEqual((vm.port, vm.user, vm.password), (2250, "himmel", "pw"))
+
+    def test_config_registry_own_user_env_is_not_shadowed_by_inherited_user(self):
+        vm = self._config_vm("extra", {"extra": {"os": "ubuntu", "ssh_port": 2240,
+                                                 "user_env": "ubuntu_vm_user", "pass_env": "other_pass"}})
+        self.assertEqual((vm.user, vm.password), ("osboxes", "pw2"))
 
     def test_vm_entry_back_compat_unchanged(self):
         import tempfile
@@ -775,12 +800,14 @@ class TestCloneToken(unittest.TestCase):
 
 
 class TestAfterReportClones(unittest.TestCase):
-    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from ubuntu_new."""
+    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from the source VM."""
 
     SHOWVMINFO_AR2 = 'name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -798,6 +825,52 @@ class TestAfterReportClones(unittest.TestCase):
         self.assertEqual(vm.os, "ubuntu")
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
+
+    def _source_registry(self, source):
+        reg = json.loads(vmsdk._REGISTRY.read_text())
+        reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299,
+                            "user_env": "custom_vm_user", "pass_env": "custom_vm_pass"}
+        env = {"HIMMEL_VM_AR_SOURCE_VM": source, "custom_vm_user": "builder", "custom_vm_pass": "pw2"}
+        for p in (mock.patch.object(vmsdk, "_load_registry", return_value=reg),
+                  mock.patch.dict(os.environ, env, clear=False)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_its_source_vm(self):
+        self._source_registry("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+
+    def _pool_source_config(self, source):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"pool": {"source": source}}}))
+        p = mock.patch.dict(os.environ, {"HIMMEL_VM_MODE_CONFIG": str(cfg)}, clear=False)
+        p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_the_configured_pool_source(self):
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+        os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "ubuntu_new"
+        self.assertEqual(self._ar().user, "himmel")
+
+    def test_bvl_clone_takes_the_environment_source_not_the_pool_source(self):
+        info = 'name="himmel-bvl-1"\nForwarding(0)="ssh,tcp,127.0.0.1,2244,,22"\n'
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        with mock.patch.dict(os.environ, {"HIMMEL_VM_BVL_MAX": "2"}, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value=info):
+            self.assertEqual(vmsdk.VM("himmel-bvl-1").user, "himmel")
+            os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "customsrc"
+            vm = vmsdk.VM("himmel-bvl-1")
+            self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2244))
+
+    def test_ar_clone_of_an_unregistered_source_vm_is_unknown(self):
+        self._source_registry("nosuchvm")
+        with self.assertRaises(vmsdk.VMError) as cm:
+            self._ar()
+        self.assertIn("unknown VM", str(cm.exception))
 
     def test_ar_clone_beyond_max_is_unknown(self):
         with self.assertRaises(vmsdk.VMError):
@@ -823,7 +896,9 @@ class TestBuilderLoopClones(unittest.TestCase):
     """himmel-bvl-<n> resolve like himmel-ar-<n>, each name with its own maximum."""
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -992,6 +1067,8 @@ class TestProvisionE2E(unittest.TestCase):
             self.assertNotIn("\\", str(a))
         self.assertEqual(sr.call_args.kwargs.get("cwd"),
                          str(Path(vmsdk.__file__).resolve().parents[2]))
+        self.assertEqual(sr.call_args.kwargs["env"]["HIMMEL_VM_E2E_VM"], vm.name)
+        self.assertEqual(sr.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
     def test_run_e2e_windows_not_implemented(self):
         vm = self._windows()
@@ -2418,44 +2495,23 @@ class TestTriggerClaude(unittest.TestCase):
         for r in remotes:
             self.assertTrue(r.endswith(f"-{self.local.name}"))
 
-    def test_edited_content_never_mutates_queued_delivery(self):
+    def test_edited_content_never_mutates_earlier_delivery(self):
         """codex-adv CR round 2: a retry with EDITED content must target a NEW
-        guest path — the file an already-armed job points at is immutable.
-        Same content retries hit the same path (idempotent, byte-identical)."""
+        guest path. Same content retries hit the same path (idempotent,
+        byte-identical)."""
         vm = self._vm()
         remotes = []
         def fake_push(local, remote, **kw):
             remotes.append(remote)
             return f"/home/u/{remote.lstrip('~/')}"
         with mock.patch.object(vm, "push_file", side_effect=fake_push), \
-             mock.patch.object(vm, "run", return_value=(0, "armed")):
-            vm.trigger_claude(str(self.local), when="22:30")
-            vm.trigger_claude(str(self.local), when="22:30")
+             mock.patch.object(vm, "drive_claude", return_value=(0, "ok")):
+            vm.trigger_claude(str(self.local))
+            vm.trigger_claude(str(self.local))
             self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="23:30")
+            vm.trigger_claude(str(self.local))
         self.assertEqual(remotes[0], remotes[1])
         self.assertNotEqual(remotes[0], remotes[2])
-
-    def test_scheduled_edited_source_keeps_same_source_key(self):
-        """An edited source gets a new guest path, but the
-        arm-resume dedup key (--source-key) must stay stable so the re-arm
-        hits arm-resume's dedup instead of queuing a second guest job."""
-        import hashlib
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file", side_effect=lambda l, r, **kw: f"/home/u/{r.lstrip('~/')}"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-            self.local.write_text("# handover EDITED\n")
-            vm.trigger_claude(str(self.local), when="22:30")
-        tag = hashlib.sha1(str(Path(self.local).resolve()).encode()).hexdigest()[:8]
-        self.assertEqual(len(cmds), 2)
-        for c in cmds:
-            self.assertIn(f"--source-key {tag}", c)
-        self.assertNotEqual(cmds[0].split("--handover")[1], cmds[1].split("--handover")[1])
 
     def test_immediate_passes_timeout_and_cwd(self):
         vm = self._vm()
@@ -2465,103 +2521,6 @@ class TestTriggerClaude(unittest.TestCase):
         self.assertEqual(rc, 124)
         self.assertEqual(dc.call_args.kwargs.get("timeout"), 42)
         self.assertEqual(dc.call_args.kwargs.get("cwd"), "~/himmel")
-
-    def test_scheduled_arms_via_guest_arm_resume(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30")
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("arm-resume.sh", joined)
-        self.assertIn("--time 22:30", joined)
-        self.assertIn("--handover /home/u/handover-inbox/next-session-1.md", joined)
-        self.assertNotIn("--force", joined)
-
-    def test_scheduled_long_gap_forwards_flag(self):
-        """long_gap=True appends --long-gap to the guest arm-resume
-        command so a far --at TIME does not trip the long-gap guard (rc 9)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            rc, out = vm.trigger_claude(str(self.local), when="22:30", long_gap=True)
-        self.assertEqual(rc, 0)
-        joined = "\n".join(cmds)
-        self.assertIn("--long-gap", joined)
-        self.assertIn("--time 22:30", joined)
-
-    def test_long_gap_requires_scheduled_arm(self):
-        """long_gap without a when= is meaningless (no scheduler is armed) and
-        must raise a clean VMError rather than silently ignore the flag — and
-        must do so before the handover is pushed to the guest."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file") as pf:
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), long_gap=True)
-            pf.assert_not_called()
-        self.assertIn("long_gap", str(cm.exception))
-
-    def test_scheduled_without_cwd_omits_cwd_flag(self):
-        """No explicit cwd -> --cwd must be ABSENT so
-        arm-resume.sh's own priority (--cwd > resume_cwd: frontmatter >
-        auto-detect) runs, instead of an implicit default silently overriding
-        resume_cwd: / hard-failing a resume_worktree: handover (--cwd and
-        --worktree are mutually exclusive in arm-resume.sh). The default
-        checkout is still used to LOCATE arm-resume.sh (a separate concern)."""
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/Documents/github/himmel", joined)  # leak-allow: hostname assertion on the scheduled-arm default cwd
-        self.assertNotIn("--cwd", joined)
-
-    def test_scheduled_with_explicit_cwd_includes_cwd_flag(self):
-        vm = self._vm()
-        cmds = []
-        def fake_run(cmd, **kw):
-            cmds.append(cmd)
-            return (0, "armed")
-        with mock.patch.object(vm, "push_file",
-                               return_value="/home/u/handover-inbox/next-session-1.md"), \
-             mock.patch.object(vm, "run", side_effect=fake_run):
-            vm.trigger_claude(str(self.local), when="22:30", cwd="~/himmel")
-        joined = "\n".join(cmds)
-        self.assertIn("cd ~/himmel", joined)
-        self.assertIn("--cwd ~/himmel", joined)
-
-    def test_scheduled_arm_failure_raises(self):
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", return_value=(1, "at: no atd running")):
-            with self.assertRaises(vmsdk.VMError) as cm:
-                vm.trigger_claude(str(self.local), when="22:30")
-        self.assertIn("arm-resume", str(cm.exception))
-
-    def test_scheduled_arm_run_exception_wrapped_as_vmerror(self):
-        """A raw exception from self.run (e.g. a
-        socket timeout) during the arm-resume call must surface as a clean
-        VMError, not a raw traceback from the new CLI verb."""
-        vm = self._vm()
-        with mock.patch.object(vm, "push_file", return_value="/h/x.md"), \
-             mock.patch.object(vm, "run", side_effect=socket.timeout("timed out")):
-            with self.assertRaises(vmsdk.VMError):
-                vm.trigger_claude(str(self.local), when="22:30")
 
     def test_missing_handover_raises_vmerror_not_raw_exception(self):
         """Path(...).resolve() does not require
@@ -2594,32 +2553,23 @@ class TestTriggerCLI(unittest.TestCase):
         return mock.patch.dict(os.environ,
                                {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p"}, clear=False)
 
-    def test_trigger_parses_at_cwd_timeout(self):
+    def test_trigger_parses_cwd_timeout(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
              mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
+                               return_value=(0, "done")) as t:
             rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "22:30", "--cwd", "~/himmel", "--timeout", "60"])
+                             "--cwd", "~/himmel", "--timeout", "60"])
         self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="22:30", cwd="~/himmel", timeout=60)
+        t.assert_called_once_with("h.md", cwd="~/himmel", timeout=60)
 
-    def test_trigger_parses_long_gap(self):
-        """The bare --long-gap flag parses to long_gap=True
-        alongside --at and flows through to trigger_claude."""
+    def test_trigger_timed_flag_exit_2(self):
+        """--at went with the guest's timed resume: a usage error, never a
+        silent immediate run."""
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
-             mock.patch.object(vmsdk.VM, "trigger_claude",
-                               return_value=(0, "armed")) as t:
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md",
-                             "--at", "23:30", "--long-gap"])
-        self.assertEqual(rc, 0)
-        t.assert_called_once_with("h.md", when="23:30", long_gap=True)
-
-    def test_trigger_long_gap_without_at_exit_2(self):
-        """Rejection path: --long-gap only modifies a scheduled arm, so without
-        --at it is a usage error (exit 2), not a silent no-op."""
-        with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--long-gap"])
+             mock.patch.object(vmsdk.VM, "trigger_claude") as t:
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at", "22:30"])
         self.assertEqual(rc, 2)
+        t.assert_not_called()
 
     def test_trigger_propagates_drive_rc(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
@@ -2634,7 +2584,7 @@ class TestTriggerCLI(unittest.TestCase):
 
     def test_trigger_missing_flag_value_exit_2(self):
         with self._env(), mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--at"])
+            rc = vmsdk.main(["ubuntu_new", "trigger", "h.md", "--cwd"])
         self.assertEqual(rc, 2)
 
     def test_trigger_environment_error_exit_1(self):
@@ -2806,6 +2756,70 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.VM, "guest_exec", return_value=(7, "")):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
+
+    def test_cli_exec_passes_binary_stdin_to_guest_exec(self):
+        stream = io.BytesIO(b"archive\x00\n")
+        with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+             mock.patch.object(vmsdk.sys, "stdin", mock.Mock(buffer=stream)), \
+             mock.patch.object(vmsdk.VM, "guest_exec", return_value=(0, "")) as guest_exec:
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--stdin", "--", "cat"]), 0)
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--sudo", "--stdin", "--", "cat"]), 2)
+        guest_exec.assert_called_once_with("cat", stdin=stream)
+
+    def test_guest_exec_only_reads_stdin_for_the_named_running_vm(self):
+        vm = self._vm(port=2235)
+        data = b"archive\x00\n"
+        with mock.patch.object(vm, "_assert_test_vm") as assert_vm, \
+             mock.patch.object(vm, "_live_test_cmd", side_effect=lambda command: command), \
+             mock.patch.object(vm, "run", return_value=(0, "")) as run:
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": "another-vm"}):
+                stream = io.BytesIO(data)
+                with self.assertRaises(vmsdk.VMError):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                assert_vm.assert_not_called()
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": vm.name}):
+                assert_vm.side_effect = vmsdk.VMError("not running")
+                with self.assertRaisesRegex(vmsdk.VMError, "not running"):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                run.assert_not_called()
+                assert_vm.side_effect = None
+                self.assertEqual(vm.guest_exec("cat", stdin=stream), (0, ""))
+        run.assert_called_once_with("cat", sudo=False, timeout=300, stdin=data)
+        row = json.loads(self.log.read_text().splitlines()[-1])
+        self.assertEqual(row["stdin_bytes"], len(data))
+        self.assertEqual(row["stdin_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertNotIn("archive", self.log.read_text())
+
+    def test_run_drains_output_while_sending_binary_stdin(self):
+        vm = self._vm(port=2235)
+        received, eof = threading.Event(), threading.Event()
+        client = mock.Mock()
+        channel = mock.Mock()
+        channel.recv_exit_status.return_value = 0
+        client.exec_command.return_value = (None, mock.Mock(channel=channel), None)
+
+        def send(data):
+            self.assertTrue(received.wait(2))
+
+        def receive(size):
+            if not received.is_set():
+                self.assertTrue(channel.set_combine_stderr.called)
+                received.set()
+                return b"warning\n"
+            self.assertTrue(eof.wait(2))
+            return b""
+
+        channel.sendall.side_effect = send
+        channel.recv.side_effect = receive
+        channel.shutdown_write.side_effect = eof.set
+        channel.close.side_effect = EOFError
+        with mock.patch.object(vm, "ssh", return_value=client), \
+             mock.patch.object(vmsdk, "_live_test_value", return_value=None):
+            self.assertEqual(vm.run("cat", stdin=b"input\x00\n"), (0, "warning\n"))
+        channel.sendall.assert_called_once_with(b"input\x00\n")
+        channel.close.assert_called_once_with()
 
     def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
         class _Silent:

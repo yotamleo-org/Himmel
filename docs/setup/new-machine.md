@@ -10,10 +10,10 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites run on macOS twice a week, not on every PR: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
+| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
@@ -25,13 +25,13 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
 
 ## 1. Required environment
 
-`scripts/setup.sh` verifies these at step 0 and fails fast with install hints. Run `bash scripts/setup.sh` and the script tells you exactly what's missing.
+`scripts/setup.sh` checks `bash`, `git`, `node`, `npm`, `bun`, `python3`, `jq`, `gh` and `mktemp` at step 0, tries to install what is missing and stops with hints if one still is. It only notes a missing `claude`, and installs `pre-commit` later. Run `bash scripts/setup.sh` and the script tells you exactly what's missing.
 
 ### Foundational (every platform — verified at setup)
 
@@ -56,10 +56,10 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | Tool | How |
 |---|---|
-| `at` + `atd` running | `sudo apt install at && sudo systemctl enable --now atd` (or distro equivalent). Required by `scripts/handover/arm-resume.sh` for cron-armed Claude relaunches. |
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
-| `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.14.1. |
+| `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
+| `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one, and commands are read without a time limit. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify (status row `graphify skipped uv missing`) and it never installs. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
@@ -75,17 +75,17 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tools from Homebrew | Run `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's installer also installs the Xcode command line tools. |
 | `claude` | Install it with `curl -fsSL https://claude.ai/install.sh \| bash`. It lands in `~/.local/bin`. See [Put `~/.local/bin` on your `PATH`](#put-localbin-on-your-path-macos). |
 | git identity | A new Mac has none. See [Set a git identity](#set-a-git-identity-macos). |
-| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend-auto-arm-resume). |
-| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
+| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
+| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
-| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
-| `bun` | Run `brew install bun`. Without bun, the install skips qmd search and prints `'bun' not found — qmd search will be skipped`. |
+| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Needed: `setup.sh` stops without it. Without `gtimeout`, commands are read without a time limit, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
+| `bun` | Run `brew install bun`. The install needs it for qmd search (`--with-qmd`); without bun that search is skipped and the install says so. |
 | PyYAML | `brief-lint` refuses every brief with `bypass=no-pyyaml` when the first `python3` on `PATH` cannot `import yaml`; macOS's own python and Homebrew's ship without it, and Homebrew's refuses a plain `pip install` (externally managed). Run `python3 -m pip install --user --break-system-packages pyyaml`, or install it into a venv whose `bin` leads your `PATH`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
-with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
+with `arm --force` (`pipeline-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
 #### Put `~/.local/bin` on your `PATH` (macOS)
 
@@ -152,14 +152,20 @@ installers do NOT cover:
 
 ### Linux clean install, end to end
 
+These steps set up a machine for working on himmel itself: the clone gets the
+contributor checks, and himmel is installed into one project of yours. If you only
+want to protect a project, follow [Getting started](../getting-started.md) instead.
+
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
+
 The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and the claude CLI, listed so the sequence is complete. Where himmel's own tooling cannot do a step, the text says so and gives the workaround.
 
 ```bash
 # 0. Prerequisites apt owns. node alone is NOT enough: Ubuntu's nodejs
 #    package has no npm, and the install preflight hard-fails without it.
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks at
-sudo systemctl enable --now atd          # arm-resume's scheduler backend
+sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks
 
 # 0b. npm 11+. Ubuntu's apt npm is 9.2.0, whose bundled registry key EXPIRED
 #     2025-01-29 — the pre-push `npm audit signatures` gate then refuses every
@@ -177,30 +183,35 @@ curl -fsSL https://bun.sh/install | bash
 # 3. The claude CLI, if you do not already have it.
 curl -fsSL https://claude.ai/install.sh | bash
 
-# 4. Clone, then run the installer FROM INSIDE the clone. `himmelctl` is not
-#    on PATH yet — the launcher is written to ~/.local/bin BY the install —
-#    so the first invocation is necessarily clone-relative.
+# 4. Clone himmel, add the contributor gates, then install into your own
+#    project. `himmelctl` is not on PATH yet: the install writes the launcher
+#    to ~/.local/bin, so the first run names the file in the clone.
 mkdir -p ~/Documents/github && cd ~/Documents/github
 git clone https://github.com/yotamleo-org/Himmel.git himmel
 cd himmel
-bash scripts/setup.sh                                          # contributor gates
-node scripts/himmelctl/bin.js install --scope user --dry-run   # the plan
-node scripts/himmelctl/bin.js install --scope user             # the real thing
+# contributor gates
+bash scripts/setup.sh
+# your own project: change this path
+cd ~/path/to/your-project
+# the plan
+node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
+# the real thing
+node ~/Documents/github/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 **The install trusts the workspace it just configured**:
 without this, the `permissions.allow`/`permissions.additionalDirectories`
-entries it just wired into `.claude/settings.json` are silently ignored until
-a human runs `claude` interactively here once. If the trust write itself
-fails (an unwritable `~/.claude.json`, say), the install summary's `still
-manual` section names it. Run `claude` interactively in the clone once and
-accept the trust dialog, or set `projects["<abs clone path>"].hasTrustDialogAccepted:
+entries it just wired into your project's `.claude/settings.json` are silently
+ignored until a human runs `claude` interactively there once. If the trust write
+itself fails (an unwritable `~/.claude.json`, say), the install summary's `still
+manual` section names it. Run `claude` interactively in the project once and
+accept the trust dialog, or set `projects["<abs project path>"].hasTrustDialogAccepted:
 true` in `~/.claude.json` yourself; the summary's remedy prints the exact key
 to use.
 
 **Two things to know on this path.**
 
-1. **Inside the himmel clone, install at user scope.** The clone's
+1. **Do not install from inside the himmel clone.** The clone's
    `.claude/settings.json` is the source the installer generates from, so a
    project-scope install there is refused, dry run included:
 
@@ -208,13 +219,13 @@ to use.
    himmelctl: --scope project is not valid inside the himmel checkout (<path>)
    ```
 
-   The refusal prints the two commands to run instead: `bash scripts/setup.sh`
-   (the contributor gates), then `node scripts/himmelctl/bin.js install --scope
-   user`. Answering `user` at the wizard's scope question works the same way.
+   The refusal names the command to run in your own project. A computer that
+   already has himmel for every project keeps it: there,
+   `install --scope user` inside the clone works as before.
 
 2. **A headless / SSH-only box needs `--scope` or `--from-profile`.** With no
    TTY and neither flag, the install refuses (`non-interactive install requires
-   --from-profile <path>`). `install --scope user` runs the shipped adopter
+   --from-profile <path>`). `install --scope project` runs the shipped adopter
    preset without asking anything; `--from-profile <file>` replays a saved
    profile. Either way the install records your answers in
    `~/.claude/himmel/install-profile.json`, so `himmelctl status` and `ensure`
@@ -319,8 +330,14 @@ both are installed and working.
 ### macOS clean install, end to end
 
 Use a Mac with Apple Silicon on macOS 26, and a terminal in the desktop session. These steps take
-you from a bare Mac to a green `himmelctl status`. They install at user scope, as the Linux steps
-do. Intel Macs are not supported.
+you from a bare Mac to a green `himmelctl status`. Intel Macs are not supported.
+
+These steps set up a Mac for working on himmel itself: the clone gets the
+contributor checks, and himmel is installed into one project of yours. If you only
+want to protect a project, follow [Getting started](../getting-started.md) instead.
+
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
 
 **Step 1. Install Homebrew.** Its installer also installs the Xcode command line tools.
 
@@ -351,7 +368,7 @@ git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
 ```
 
-**Step 4. Clone himmel and run the installer** from inside the clone. Keep the clone outside
+**Step 4. Clone himmel and install it into your project.** Keep the clone outside
 `~/Documents`, `~/Desktop` and `~/Downloads`, so scheduled runs can read it.
 
 ```bash
@@ -359,29 +376,26 @@ mkdir -p ~/github && cd ~/github
 git clone https://github.com/yotamleo-org/Himmel.git himmel
 cd himmel
 bash scripts/setup.sh
-node scripts/himmelctl/bin.js install --scope user --dry-run
-node scripts/himmelctl/bin.js install --scope user
+cd ~/path/to/your-project
+node ~/github/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
+node ~/github/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
-`setup.sh` installs the contributor checks. The dry run prints the plan. The last command installs.
-`setup.sh` and the install take about two minutes each. Together they download about 3 GB for qmd
-search: a ~1 GB clone of the qmd source and about 2.1 GB of search models.
+Change `~/path/to/your-project` to your own project. `setup.sh` installs the
+contributor checks. The dry run prints the plan. The last command installs.
 
 **Step 5. Check the result.**
 
 ```bash
-node scripts/himmelctl/bin.js status
-bash scripts/himmel-doctor.sh
+node ~/github/himmel/scripts/himmelctl/bin.js status
+bash ~/github/himmel/scripts/himmel-doctor.sh
 ```
 
-You should see `himmelctl status` end with `0 red, 0 degraded`, and all other rows green. Rows marked `n/a` are
+Run both from your project. You should see `himmelctl status` end with `0 red, 0 degraded`, and all other rows green. Rows marked `n/a` are
 optional pieces you did not select. You should see `himmel-doctor` end with `0 FAIL`. On a lean
-install it also prints a few warnings. These are expected:
-
-- A keyring warning, only over SSH. The Keychain is locked there.
-- A warning that the guard hooks are wired twice, at user and project level, inside the himmel
-  clone. They run twice per call.
-- A warning that four user-level items are not on the approved list.
+install it also prints a few warnings. A keyring warning is expected, only over SSH: the
+Keychain is locked there. `C152-tmp-reap` warns until the hourly temp clean-up is in your
+crontab; the warning prints the command that adds it.
 
 **Differences from the Linux steps.**
 
@@ -389,10 +403,12 @@ install it also prints a few warnings. These are expected:
 - The scheduler is cron. It cannot read `~/Documents`, `~/Desktop` or `~/Downloads`.
 - `scripts/setup.sh` ends with a reminder to edit `~/.bashrc`. On a Mac, edit `~/.zprofile`, as in
   step 2.
-- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs `uv` and `bun` with
-  brew, wires the status line and the auto-arm hook, checks cron, then starts the install wizard.
-  The wizard needs a terminal. To run the rest of the helper without one, set `MACOS_ASSUME_YES=1`.
-  The steps above do not need it.
+- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs the Homebrew tools
+  (`git`, `node`, `jq`, `python`, `bash`, `coreutils`, `shfmt`, `shellcheck`, `gitleaks`, `gh`,
+  `uv` and `bun`) and checks cron. On a new Mac it leaves your user settings alone and ends with
+  the commands to run in your own project. On a Mac that already has himmel for every project it
+  also wires the status line and the auto-arm hook and starts the install wizard, which needs a
+  terminal; to run the rest without one, set `MACOS_ASSUME_YES=1`. The steps above do not need it.
 
 ### Telegram bridge on a Mac
 
@@ -478,9 +494,8 @@ alone does not survive the next reconcile if its key is still `true` in
 
 **`/plugins` → "enabled in project settings but isn't installed."** A
 migrated `~/.claude/settings.json` can carry `false` keys for plugins never
-installed on *this* machine: `reconcile-enabled-plugins.sh`'s whitelist
-logic carries any unknown live key forward as `false` rather than deleting
-it, so a dead entry survives every reconcile untouched. That's an
+installed on *this* machine: `reconcile-enabled-plugins.sh` never deletes an
+entry, so a dead one survives every reconcile. That's an
 `enabledPlugins` cleanup, not an install problem:
 `f=~/.claude/settings.json; t=$(mktemp "$f.XXXXXX") && jq 'del(.enabledPlugins["<name>"])' "$f" > "$t" && mv "$t" "$f"`
 (a `mktemp` beside the target, never a predictable cwd-relative name).
@@ -490,30 +505,11 @@ sanctioned toggle. `himmelctl config set hooks.plugin.<name>` only knows the
 fixed table in `scripts/machine-setup/full-plugin-enable.json` (the
 lean-profile re-enable list above); it rejects any other plugin name, so
 reach for `claude plugin` directly for anything outside that list. That
-toggle alone doesn't survive the next reconcile, though (see
-[Lean profile](#lean-profile--disabled-by-default-enable-on-need)
-above): `claude plugin enable <name>` also needs `"<name>": true` under
-`enabledPlugins` in `~/.claude/settings.local.json`, or the next reconcile
-drops it back to the floor; `claude plugin disable <name>` mirrors this with
-`false` there, or the next reconcile brings it back.
-
-**arm-resume on Linux.** Needs `at` + a running `atd`. On Arch/CachyOS:
-`sudo pacman -S at && sudo systemctl enable --now atd`; `cronie` is the
-weaker fallback when `at` is absent (see
-[§4c](#4c-scheduler-backend-auto-arm-resume) above). The POSIX
-launcher in `scripts/handover/arm-resume.sh`'s `schedule_arm` submits an
-`at -t <timestamp>` heredoc job whose body is a plain `claude ... --model
-...` invocation: no controlling terminal, nothing opens a window.
-`--dry-run` is side-effect-free (it prints the exact job body and "dry-run
-complete (no changes made)" without touching the `at` queue) and is the safe
-way to see what an arm will actually run. Because the fired session has no
-TTY/stdin, any permission-gated action it hits resolves as a silent DENY at
-rc=0 after a ~3s stdin watchdog rather than hanging. Pass `--automerge` if
-the arm must push a dependency chain through green PRs unattended (it sets
-`ARMAUTOMERGE=1` + `CR_MERGE_GATE_OK=1` on the launched session); without it
-the script only WARNs and the dependency chain stops at the first green PR. `.env`'s
-`ARMAUTOMERGE` is only the **default** used when `--automerge` was not passed
-on this invocation; an explicit flag always wins over it.
+toggle alone doesn't survive the next reconcile for a plugin himmel installed
+(see [Lean profile](#lean-profile--disabled-by-default-enable-on-need) above):
+to keep your choice, also set `"<name>": true` or `false` under
+`enabledPlugins` in `~/.claude/settings.local.json`. A plugin you installed
+yourself is left as you set it unless that file lists it.
 
 **Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
 `cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
@@ -573,6 +569,52 @@ A bash-only expansion anywhere in the chain aborts silently at exit 0 under dash
 
 **Retired CLI proxy.** A machine that once ran the old Codex proxy (`cli-proxy-api`) should stop and disable it once with `systemctl --user disable --now cli-proxy-api.service`. If nothing else uses it, also remove `~/.config/claude-codex/`.
 
+#### Claude's scratch files on the disk
+
+You need this only when `/tmp` is held in memory (`findmnt -T /tmp` says `tmpfs`) and you want
+Claude Code's temp folder, `/tmp/claude-<uid>`, to lie on the disk. The path stays the same, so
+nothing in himmel changes. `<uid>` is `id -u`, `<user>` your login name.
+
+Write the lines shortly before a restart you make anyway, and do not run `sudo mount -a` in
+between: a mount over a folder in use hides the files of running sessions.
+
+1. Keep a copy of the table: `sudo cp /etc/fstab /etc/fstab.before-claude-scratch`
+2. Make the two folders. The upper one belongs to root, so there is no second path to the files.
+
+   ```bash
+   sudo install -d -m 700 /var/lib/claude-scratch
+   sudo install -d -m 700 -o <user> -g <user> /var/lib/claude-scratch/claude-<uid>
+   ```
+
+3. Add this line to `/etc/fstab`:
+
+   ```text
+   /var/lib/claude-scratch/claude-<uid> /tmp/claude-<uid> none bind,nofail,x-systemd.before=systemd-user-sessions.service 0 0
+   ```
+
+4. Write `/etc/tmpfiles.d/claude-scratch.conf`:
+
+   ```text
+   d  /var/lib/claude-scratch               0700 root     root     -
+   D! /var/lib/claude-scratch/claude-<uid>  0700 <user>   <user>   -
+   e  /var/lib/claude-scratch/claude-<uid>/* -   -        -        10d
+   d  /tmp/claude-<uid>                     0700 <user>   <user>   10d
+   ```
+
+5. `sudo findmnt --verify` must name no error for the new line. Then restart.
+
+After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
+emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
+its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
+how full the disk under it is.
+
+`nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
+desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
+without a login do not wait for it. After a failed mount, sessions work in memory as before.
+Repair it at a restart, or with no session running: `sudo mount /tmp/claude-<uid>`.
+
+To go back: remove the line from `/etc/fstab` and the file from `/etc/tmpfiles.d`, then restart.
+
 ### Scripts requiring bash 4+
 
 One: `packaging/aur/test-pkgbuild.sh` (the AUR package test) uses `mapfile`
@@ -581,7 +623,6 @@ and runs on Arch only. Every other tracked script runs on macOS system bash
 
 ### Other tools
 
-- **Obsidian:** https://obsidian.md (for luna vault).
 - **Claude Code CLI:** see foundational table above.
 
 ### The .env split: what moves, what stays, and a mismatch
@@ -694,6 +735,33 @@ annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
 
+### CodeRabbit App gates (optional, per clone)
+
+The gates are off by default. If your repository does not use CodeRabbit and
+tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
+one (a fork, or a removed App), opt out with
+`git config --local himmel.coderabbit false`, or delete the file. If it uses the
+CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
+not an env var, and a value in `~/.gitconfig` is ignored:
+
+```bash
+git config --local himmel.coderabbit true
+```
+
+Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
+`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+
+| State | How you get there | Effect |
+|---|---|---|
+| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
+| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
+| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
+| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+
+`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
+`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
+audit log.
+
 ---
 
 ---
@@ -728,7 +796,7 @@ chose per worker, and it does not reliably change the context window. Set the mo
 it is observable, at arming.
 
 Context mode is an **arming-time** choice instead: `--context 1m|standard` on
-`scripts/handover/arm-resume.sh` (7th positional on `headed-arm.sh`), defaulting
+`headed-arm.sh` (its 7th positional), defaulting
 to `standard` for every arm, chief or not; a chief (armed
 through `chief.sh`, which has no `--context` flag of its own) can still
 opt into `1m` via `CHIEF_CONTEXT=1m` in the launching shell. The measured
@@ -742,13 +810,11 @@ Claude, Codex and Gemini user rule files belong to the user. Ordinary adoption
 (including user-scope adoption) and updates leave them alone. Himmel’s workflow,
 model routing, and integration rules live in the repository.
 
-To install the working-principles block as part of a core install,
-use `bash scripts/adopt.sh --profile core --scope user --with-user-rules`.
-The [shared template](user-scope-claude-md-template.md) covers four general
+To use the working-principles block, copy it from the template into your own rule
+file. The [shared template](user-scope-claude-md-template.md) covers four general
 habits: understand the task, keep changes simple, edit surgically, and verify
-the result. The installer preserves personal text outside its markers and skips
-unmarked files that already express the principles. Existing marked blocks and symlinked rule files are preserved even on repeat
-opt-in runs. Compare the template and merge any updates you want.
+the result. On a computer that already has a machine-wide install, an
+[opt-in flag](migrating.md#optional-user-working-principles) adds the block for you. Compare the template and merge any updates you want.
 
 The [operator Claude file](global-claude-md.md) and
 [Gemini example](global-gemini-md.md) are plain personal configurations.
@@ -762,9 +828,10 @@ RTK is a token-saving CLI proxy that wraps common commands.
 
 ```bash
 # Install (Linux / macOS)
-cargo install rtk   # or download binary from releases
+# or download binary from releases
+cargo install rtk
 
-# Verify (must show rtk, NOT reachingforthejack/rtk)
+# Verify: must show rtk, NOT reachingforthejack/rtk
 rtk --version
 rtk gain
 ```
@@ -809,9 +876,13 @@ result to exactly one guard entry. Safe to run multiple times.
 ## 4. himmel Repo
 
 ```bash
-git clone https://github.com/yotamleo-org/Himmel.git himmel
-cd himmel
-node scripts/himmelctl/bin.js install
+git clone https://github.com/yotamleo-org/Himmel.git ~/himmel
+cd ~/himmel
+# contributor gates
+bash scripts/setup.sh
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js install
 ```
 
 **`himmelctl` is the install wizard and the primary install path.**
@@ -821,13 +892,17 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
-seeds the default answer at each later question, it never skips one), the scope
-(`project` or `user`), the vault, the handover mode, lanes, always-on, graph choices,
+With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+seeds the default answer at each later question), the scope
+(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
-shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
+shows the derived plan. On a new computer a plain `install` asks only the profile,
+the vault (and its path, when it exists already), the personal or medical vault, the
+secrets walk, whether to write the commit rules, and the guard plugin; everything
+else, the tracker and ticket ID choices included, takes its default and is listed at
+the end, and `install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
 
@@ -841,10 +916,12 @@ adopter should know about the answers:
   satisfy `CR_REQUIRE_CROSS_MODEL`; the wizard says so at the question. The `--lanes` flag
   accepts only `none`; choose codex or hermes at the prompt or with `--with-codex` /
   `--with-hermes`.
-- **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
-  is executed either way (below).
+- **Always-on** prints the unattended-run setup note with doc links instead of a one-line
+  pointer; himmelctl neither runs nor publishes an OS hardening checklist (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
-  `luna.phi.declared`; himmelctl creates none of the PHI markers (§4d).
+  `luna.phi.declared`; that answer creates no PHI marker (§4d). If you also name a
+  medical vault path, himmelctl adds it to the list of protected folders that §4d
+  names and, when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
   The persistence question is asked only on Linux, where it installs a systemd `--user`
   unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
@@ -853,15 +930,15 @@ adopter should know about the answers:
 
 Flags: `--dry-run` prints the derived plan without executing; `--from-profile
 <path>` replays a saved answer profile non-interactively (the wizard caches your
-answers, so the same install replays verbatim); `--scope project|user` (below)
-runs non-interactively too, from a shipped profile rather than a saved one;
+answers, so the same install replays verbatim); `--scope project` (below; `user`
+only on a computer that already has it) runs non-interactively too, from a shipped profile rather than a saved one;
 `--contribute` layers the
 contributor-dev `setup.sh` primitive on top of the install (never a
 question); `--lanes <csv|none>`,
 `--with-codex` and `--with-hermes` answer the lane question up front (all three
 are refused alongside `--from-profile`; a saved profile already carries its
 lane selection and stays the sole authority on a replay). To offboard later:
-`node scripts/himmelctl/bin.js uninstall`, a thin wrapper over
+`node ~/himmel/scripts/himmelctl/bin.js uninstall` (run from your own project), a thin wrapper over
 `scripts/uninstall.sh`; the preview, the real run, what is removed and what is
 kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 
@@ -870,11 +947,13 @@ kept, the flags and the exit codes are in [updating.md](updating.md#undo).
 one of the shipped, placeholder-free adopter profiles:
 
 ```bash
-node scripts/himmelctl/bin.js install --scope project   # or: --scope user
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
 ```
 
 This is shorthand for `--from-profile
-docs/setup/profiles/adopter-<scope>.install-profile.json`: a plain `starter`,
+docs/setup/profiles/adopter-project.install-profile.json`: a plain `starter`,
 `pluginSet: lean` install with no lanes, no vault, and no telegram bridge (see
 `docs/setup/profiles/README.md`). Point `--from-profile` at your own saved or
 hand-authored profile instead for anything more; combining `--from-profile`
@@ -899,12 +978,13 @@ mean the installer asserting something it cannot stand behind:
   `profileAllowlistScope` to `lanes.local.json`; it does **not** call
   `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
   and make an absent lane report as available.
-- **Machine hardening is printed, never executed.** With `alwaysOn=yes` the run
-  ends in a checklist of the
-  Phase-6 steps: power profile, no-lock-on-wake,
-  sshd, auto-logon. They are machine-wide, need an elevated shell, and
-  `himmelctl uninstall` cannot undo them, so they stay a checklist you run by
-  hand.
+- **No OS hardening checklist is run or published.** `himmelctl` neither executes nor
+  publishes OS-level machine-hardening steps. With `alwaysOn=yes` the epilogue prints the
+  links to what himmel supports for unattended runs today: the scheduler backend
+  ([§4c](#4c-scheduler-backend)), scheduled cadences
+  ([`docs/cadences.md`](../cadences.md)), AFK shifts and unattended workflow rules
+  ([`docs/handover/afk-mode.md`](../handover/afk-mode.md)), and Linux Telegram bridge
+  persistence ([§8.6](#86-telegram-bridge-onboarding)).
 
 Every run ends with an honest summary: what was installed, what was skipped and
 why, and what remains manual. Under `--dry-run` the first bucket is labelled
@@ -923,8 +1003,12 @@ step) via the platform package manager (brew/apt) then hands off to
 `himmelctl install` (himmelctl's own preflight covers every other tool):
 
 ```bash
-bash scripts/himmelctl/bootstrap.sh --dry-run    # Linux/macOS: preview the plan
-bash scripts/himmelctl/bootstrap.sh              # then run for real
+# your own project: change this path
+cd ~/path/to/your-project
+# Linux/macOS: preview the plan
+bash ~/himmel/scripts/himmelctl/bootstrap.sh --dry-run
+# then run for real
+bash ~/himmel/scripts/himmelctl/bootstrap.sh
 ```
 
 > **Deprecated setup shim: `scripts/machine-setup/ubuntu.sh`.** It still provisions the
@@ -937,10 +1021,11 @@ What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see
 [docs/setup/install.md](./install.md)) always runs.
 Passing `--contribute` layers `scripts/setup.sh` on top of it afterward
-(pre-commit install, Jira CLI build, `.env` from `.env.example`, plugin
-install, and wiring the statusline + `env.HIMMEL_REPO` + the **UNIVERSAL
-hooks** into `~/.claude/settings.json`, user scope; see §4b), never instead
-of `adopt.sh`, and never asked as a question.
+(pre-commit install, Jira CLI build, `.env` from `.env.example`), never instead
+of `adopt.sh`, and never asked as a question. On a computer that already has
+himmel for every project it also installs the plugins and wires the statusline,
+`env.HIMMEL_REPO` and the **UNIVERSAL hooks** into `~/.claude/settings.json`
+(user scope; see §4b); on a new computer it leaves your user settings alone.
 
 > **Build artifacts are gitignored: build them after cloning.**
 > `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
@@ -948,21 +1033,28 @@ of `adopt.sh`, and never asked as a question.
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
 > builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
 > ```bash
-> cd scripts/jira && npm install && npm run build && cd ../..   # or: bun install && bun run build
-> node scripts/jira/dist/index.js list                          # verify
+> cd ~/himmel
+> # with bun instead of npm: bun install && bun run build
+> cd scripts/jira && npm install && npm run build && cd ../..
+> # verify
+> node scripts/jira/dist/index.js list
 > # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
-To **update** an existing checkout later, run `bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
+To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
 `git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check
 
 ```bash
-node scripts/himmelctl/bin.js status [--items a,b] [--json]
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js status
 ```
+
+Options: `--items a,b`, `--json`.
 
 Diffs desired state (the manifest at `scripts/install/manifest.json`, crossed
 with your recorded install state) against actual state (live probes),
@@ -1018,8 +1110,12 @@ regardless of cwd.
 ### `himmelctl ensure` — converge this target
 
 ```bash
-node scripts/himmelctl/bin.js ensure [--profile core|luna|all] [--items a,b] [--prune] [--yes] [--dry-run]
+# your own project: change this path
+cd ~/path/to/your-project
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
+
+Options: `--profile core|luna|all`, `--items a,b`, `--prune`, `--yes`, `--dry-run`.
 
 Three steps: a `status`-shaped pre-check read, driving whatever it reports red/degraded
 through the existing install primitives (`adopt.sh`/`setup.sh`/the `wire-*.sh` libs/
@@ -1104,35 +1200,30 @@ the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` ha
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) can live at the **user** scope (protects every repo you
-work in) or the **project** scope only. himmel ships them project-level, so if
-you also wire them at the user scope they would fire twice inside himmel: a
-doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
-himmel-owned user-level block so exactly one layer is active:
-
-```bash
-# global (default): protect all your repos; inside himmel the user-level copies
-# run through guardrail-skip-in-himmel.js (one cheap node spawn, no double bash).
-bash scripts/setup-hooks.sh --guardrail-mode global        # add --yes to skip the prompt
-# project: drop the user-level block (himmel-only protection; single native spawn).
-bash scripts/setup-hooks.sh --guardrail-mode project
-```
-
-A bare `bash scripts/setup-hooks.sh` installs the git hooks and only *prints* the
-current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
+`block-read-secrets`) are wired per project. himmel carries them in its own
+project settings; adopting another project at project scope wires them there
+(`himmelctl projects` lists the given projects). A bare
+`bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or
 re-run setup with `--fill-env` to be prompted with inline help for each field:
 
 ```bash
-# Fill in Jira token (or run setup with --fill-env for guided prompts)
-vi .env   # set JIRA_API_TOKEN=...
+cd ~/himmel
+# Fill in Jira token, or run setup with --fill-env for guided prompts
+# set JIRA_API_TOKEN=
+vi .env
 
 # Verify
 node scripts/jira/dist/index.js list
 pre-commit run --all-files
 ```
+
+The Jira line needs Jira set up; skip it otherwise. On a fresh `main`
+checkout the worktree-isolation hook always fails;
+`SKIP=worktree-isolation pre-commit run --all-files` leaves it out, and what
+still fails then is worth reading.
 
 ### Adopter config file — `~/.himmel/config.json`
 
@@ -1199,7 +1290,7 @@ never propagates to a clone; a checkout without it stays protected.
 
 ```bash
 # Single-writer opt-out for block-edit-on-main: ignore the marker
-# globally (once), then drop one in each single-writer repo.
+# globally once, then drop one in each single-writer repo: change the paths to yours.
 EX="$(git config --global core.excludesfile)"
 [ -z "$EX" ] && EX="$HOME/.config/git/ignore" && mkdir -p "$(dirname "$EX")" && git config --global core.excludesfile "$EX"
 grep -qxF ".single-writer" "$EX" 2>/dev/null || printf '.single-writer\n' >> "$EX"
@@ -1211,7 +1302,9 @@ ever being committed.
 
 ### 4b. Hook scope: user vs project
 
-himmel's hooks split into two scopes. `scripts/setup.sh` (and `adopt --scope
+A new computer is wired per project, and `scripts/setup.sh` leaves your user
+settings alone. What follows is for a computer that already has himmel for every
+project. There himmel's hooks split into two scopes. `scripts/setup.sh` (and `adopt --scope
 user`) wires the **UNIVERSAL** set into your **user-scope** `~/.claude/settings.json`
 so they apply to *every* Claude session, in any directory, not just inside the
 himmel clone:
@@ -1236,9 +1329,9 @@ hooks are wired at both scopes and fire twice; the verdict is the same (two
 auto-approve passes = the same allow; two block passes = the same block), so
 setup stays silent about it in-repo, but each call pays two bash startups and
 `himmel-doctor` check C81 WARNs. To keep one layer, follow
-[install.md → Hook owner](install.md#hook-owner). For *another* adopted project that also carries a project-scope copy, setup prints
-an advisory listing the dupes + the `unwire-pretooluse-hooks --scope project
---target <repo>` command to collapse them (never automatic).
+[migrating.md → Hook owner](migrating.md#hook-owner). For *another* adopted project that also carries a project-scope copy, setup prints
+an advisory that names the duplicate hooks and says to keep the project copy,
+which `launch-guard` needs.
 
 `HIMMEL_INITIATIVE` and the AFK (unattended) pair are read from the himmel clone's `.env`
 by the SessionStart hook (a value exported in the launching shell or set in
@@ -1248,20 +1341,20 @@ opt-in default-OFF is preserved; uncomment one line to enable.
 `scripts/uninstall.sh` step `[6/8]` is the symmetric teardown: it removes exactly
 what setup/adopt wired (preserving your non-himmel keys); `--skip-settings` keeps it.
 
-### 4c. Scheduler backend (auto-arm resume)
+### 4c. Scheduler backend
 
-The usage-cap auto-resume (`auto-arm-on-cap` → `arm-resume.sh`) schedules a
-relaunch via the OS scheduler. The watchdog hook is wired above, but the
-*scheduler backend* it relies on must exist or the armed resume silently never
+Scheduled cadence jobs (`scripts/luna/pipeline-cadence.sh`) run through the OS
+scheduler. The *scheduler backend* must exist or a scheduled job silently never
 fires:
 
-- **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
-  (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
-  enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
+- **Linux:** the cadence jobs use your user crontab, so a cron daemon must be
+  running. `at` + `atd` is only needed for a one-shot job you schedule yourself,
+  such as the command `scripts/handover/schedule-resume.sh` prints
+  (`sudo apt install -y at && sudo systemctl enable --now atd`).
   On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
   **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
   crash under cronie on Arch/CachyOS" above.
-- **macOS:** uses `crontab`, which ships with the system. Armed resumes use cron
+- **macOS:** uses `crontab`, which ships with the system. Scheduled jobs use cron
   there, not `at`. There is nothing to install or enable. Cron cannot read
   `~/Documents`, `~/Desktop` or `~/Downloads`: see the macOS notes under
   [1. Required environment](#per-platform-additions).
@@ -1307,42 +1400,48 @@ rather than a mutable branch. Never `bun add -g @tobilu/qmd`
 directly, which EPERM-wedges on this project's machines (zombie `qmd mcp`
 stdio processes hold locks) and bun blocks its postinstall script. `bun` itself is
 still required to build the clone (project rule: bun, never npm; see §1
-foundational table). `bash scripts/setup.sh` step `[4/9]` + `adopt.sh`'s
-`wire_qmd_core` already run this install, register the `himmel` collection,
-and best-effort `qmd pull`; this section is the **manual bootstrap** if you
-skipped those or want the luna vault indexed too.
+foundational table). The install runs this for you only with `--with-qmd`
+(`adopt.sh`'s `wire_qmd_core`: it installs qmd, registers the `himmel`
+collection and best-effort runs `qmd pull`). `bash scripts/setup.sh` step
+`[4/9]` only registers the collection when qmd is already installed. This
+section is the **manual bootstrap** if you skipped that or want the luna vault
+indexed too.
 
 ```bash
+cd ~/himmel
 # 1. Install the qmd CLI: clone the fork, build it with bun, then symlink it
-#    onto the bun-global @tobilu/qmd path —
-#    scripts/lib/qmd-bin.sh is the single chokepoint (also used by adopt.sh/
-#    setup.sh); repo/ref/clone-dir are overridable via QMD_FORK_REPO /
-#    QMD_FORK_REF / QMD_FORK_DIR. Idempotent — re-run to update.
+#    onto the bun-global @tobilu/qmd path.
+#    The script scripts/lib/qmd-bin.sh is the one place for this, also used by adopt.sh
+#    and setup.sh. Repo, ref and clone dir are overridable via QMD_FORK_REPO,
+#    QMD_FORK_REF and QMD_FORK_DIR. Idempotent, so re-run to update.
 bash scripts/lib/qmd-bin.sh install
 
-# 2. Pull the embedding + rerank models. WARNING: ~2.1 GB download — Ctrl-C-safe
-#    (re-run resumes); run once. Semantic search needs these.
+# 2. Pull the embedding and rerank models. WARNING: about 2.1 GB download. Ctrl-C-safe:
+#    a re-run resumes. Run once. Semantic search needs these.
 qmd pull
 
-# 3. Register collections (idempotent; skip ones you don't have).
-qmd collection add /path/to/himmel          --name himmel
-qmd collection add ~/Documents/luna         --name luna     # your luna vault
+# 3. Register collections. Idempotent, so skip ones you do not have.
+qmd collection add ~/himmel                 --name himmel
+# your luna vault
+qmd collection add ~/Documents/luna         --name luna
 
 # 3b. Optional: choose the embed model BEFORE the first embed. gemma is the
-#     default; Qwen3-Embedding-0.6B retrieves better but needs a build-capable
-#     host (GPU) to embed a corpus. See docs/internals/qmd-embed-model.md.
+#     default. Qwen3-Embedding-0.6B retrieves better but needs a build-capable
+#     GPU host to embed a corpus. See docs/internals/qmd-embed-model.md.
 bash scripts/luna/qmd-embed-model.sh capability
-bash scripts/luna/qmd-embed-model.sh set qwen     # only on a build-capable host
+# only on a build-capable host
+bash scripts/luna/qmd-embed-model.sh set qwen
 
-# 4. Index + embed. `qmd update` ingests new/changed docs (fast); `qmd embed`
-#    builds the vector embeddings — CPU-intensive on a big vault (the luna vault
-#    can take tens of minutes on first embed; subsequent runs are incremental).
+# 4. Index and embed. qmd update ingests new and changed docs, which is fast. qmd embed
+#    builds the vector embeddings, CPU-intensive on a big vault. The luna vault
+#    can take tens of minutes on first embed, and later runs are incremental.
 qmd update
 qmd embed
 
 # Verify
 qmd collection list
-qmd status                    # collections + doc counts (index registered)
+# lists collections and doc counts, so the index is registered
+qmd status
 ```
 
 Notes:
@@ -1361,12 +1460,13 @@ Notes:
 > Canonical layout (after the layout fix): the vault lives at `~/Documents/luna`, flat, not double-nested. If your machine has `~/Documents/luna/luna` from a pre-fix clone, `scripts/machine-setup/ubuntu.sh` includes a migration step that flattens it.
 
 ```bash
-# Clone (or restore from backup) — flat path, NOT ~/Documents/luna/luna
+# Clone or restore from backup, to a flat path, NOT Documents/luna/luna
 git clone <luna-remote> ~/Documents/luna
 
 # Install pre-commit hooks
 cd ~/Documents/luna
-uv tool install pre-commit   # or: pipx install pre-commit
+# or: pipx install pre-commit
+uv tool install pre-commit
 pre-commit install
 pre-commit install --hook-type commit-msg
 pre-commit install --hook-type pre-push
@@ -1416,8 +1516,6 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
 | `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
-| `obsidian` (Steph Ango's skills) | its own marketplace, `kepano/obsidian-skills` (not in the himmel marketplace) | `claude plugin marketplace add kepano/obsidian-skills`, then `claude plugin install obsidian@obsidian-skills` | `obsidian-markdown`, `obsidian-bases`, `json-canvas`, `obsidian-cli`, `defuddle`. `obsidian-triage` can use `obsidian-markdown` for proper OFM when editing clipped notes (recommended, not required — fallback documented in the command body) |
-| `claude-obsidian` | himmel marketplace (sources upstream `AgriciDaniel/claude-obsidian`, tag-pinned) | `/plugin install` after adding himmel marketplace | Wiki query, save, ingest, lint, autoresearch. Companion to `obsidian-triage` — `wiki-query` optionally powers richer Related Notes inference |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 
@@ -1461,11 +1559,16 @@ settings.json (hook-blocked: `block-edit-live-settings`). The `/profile` slash
 command wraps it.
 
 ```bash
-bash scripts/machine-setup/plugin-profile.sh list                 # both tiers + live state + neededBy
-bash scripts/machine-setup/plugin-profile.sh lean                 # disable every on-demand plugin that is currently enabled
-bash scripts/machine-setup/plugin-profile.sh full                 # enable installed on-demand plugins at user scope
-bash scripts/machine-setup/plugin-profile.sh enable  <spec>       # enable one, user scope
-bash scripts/machine-setup/plugin-profile.sh disable <spec>       # disable one, user scope
+# both tiers + live state + neededBy
+bash scripts/machine-setup/plugin-profile.sh list
+# disable every on-demand plugin that is currently enabled
+bash scripts/machine-setup/plugin-profile.sh lean
+# enable installed on-demand plugins at user scope
+bash scripts/machine-setup/plugin-profile.sh full
+# enable one, user scope
+bash scripts/machine-setup/plugin-profile.sh enable  <spec>
+# disable one, user scope
+bash scripts/machine-setup/plugin-profile.sh disable <spec>
 ```
 
 `<spec>` takes a bare plugin name (`context7`) when it is unambiguous across
@@ -1496,13 +1599,14 @@ it (`neededBy`). Three have a toggle effect worth knowing:
 
 
 An on-demand enable is a LIVE toggle only: an opt-in reconcile
-(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) writes the
-template's `enabledPlugins` map verbatim and turns it back off; see the
-floor-reapply note below, which now applies to this tier too. To keep one on
+(`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`) turns it
+back off while the plugin counts as himmel's; see the floor-reapply note below,
+which applies to this tier too. To keep one on
 permanently on **this** machine, record `"<spec>": true` in
 `~/.claude/settings.local.json` as himmel reconciliation input. The next
-opt-in reconcile copies that value into `settings.json`; Claude Code does not
-read the user sibling as a runtime settings layer.
+opt-in reconcile copies that value into `settings.json` when the install record
+can be used; Claude Code does not read the user sibling as a runtime settings
+layer.
 
 #### On-demand CONNECTORS — not installed or managed by himmel
 
@@ -1532,7 +1636,7 @@ This is the **NOT INSTALLED** tier of the two-tier profile above:
 none of these plugins are keys of `onDemandPlugins`, so
 re-enabling one here is a full `claude plugin install`, not just an
 `enable`. `docs/setup/settings-template.json` ships **lean**: the re-enableable
-`@claude-plugins-official` plugins and `obsidian@obsidian-skills` are `false` in
+`@claude-plugins-official` plugins are `false` in
 `enabledPlugins`, so every adopter and every re-provisioned machine gets the minimal set by
 default. (`pr-review-toolkit` is also `false` but not re-enabled here: `/pr-check`
 dispatches `pr-review-toolkit:*` agents only when `CR_CLAUDE_AGENTS=1`.)
@@ -1560,9 +1664,6 @@ that need one:
   hint while it is off.
 - `hookify`: scaffolds hooks from a prompt; dev-authoring only.
 - `security-guidance`: redundant with himmel's CR gate; see the note below.
-- `obsidian@obsidian-skills`: `claude plugin marketplace add kepano/obsidian-skills`, then
-  `claude plugin install obsidian@obsidian-skills --scope user`. `obsidian-triage` falls
-  back to plain markdown without it; enable it if you need proper OFM parity.
 
 > **Note:** `scripts/machine-setup/install-plugins.sh`
 > calls `claude plugin install` for the union of
@@ -1572,24 +1673,29 @@ that need one:
 > pre-lean default. Use the per-plugin commands above to opt any of
 > those NOT INSTALLED plugins back in.
 
-> **Note:** the floor is re-applied on every `/himmel-ops:himmel-update` by
-> `scripts/machine-setup/reconcile-enabled-plugins.sh`, a **whitelist**
-> reconciler, not the additive-only installer above: anything `true` in your
-> live `enabledPlugins` that isn't `true` in the template is forced back to
-> `false`, so a manual "turn it back on" toggle does not survive the next
-> update. Preview without writing: `bash
-> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`;
-> an already-converged machine prints `no drift — already at the lean floor.`
-> `~/.claude/settings.local.json` is the one file reconcile never rewrites;
-> it is read as an override that wins in **both** directions: a `true` there
-> keeps a personal plugin (e.g. `codex@openai-codex`) enabled through every
-> reconcile, a `false` there drops a floor plugin (e.g. `playwright`) you
-> don't want. Toggling a plugin off with `claude plugin disable` while its key
-> is still `true` in `settings.local.json` does not stick: the next
-> reconcile reads the override, not the live `claude plugin` state, and turns
-> it back on. Change the override, not just the live toggle. This is the same
-> mechanism the on-demand tier's escape hatch above relies on;
-> it is not floor-specific.
+> **Note:** with `HIMMEL_RECONCILE_PLUGINS=1` the floor is re-applied on every
+> `/himmel-ops:himmel-update` by
+> `scripts/machine-setup/reconcile-enabled-plugins.sh`; without it the update
+> only previews. Apart from what you list in `settings.local.json`, it switches
+> **only plugins himmel installed**, as
+> [updating.md](updating.md#lean-plugin-set--keeping-session-start-context-low)
+> describes. The install record decides this together with the install time in
+> Claude Code's `installed_plugins.json`: only a record line written for that
+> very `settings.json` counts, and a plugin installed later than it, also by a
+> second installer run, or more than an hour before it, or without a readable
+> time, is left alone. A plugin you installed with one of the commands above, after
+> himmel's install, has no record line and stays as you set it unless
+> `settings.local.json` lists it. A plugin that still counts as himmel's and
+> that you turned back on by hand is turned off again. Preview
+> without writing: `bash
+> scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run --scope user`.
+> `~/.claude/settings.local.json` is never written by the reconcile; its entries
+> win in **both** directions whenever the install record can be used: a `true`
+> there keeps a plugin (e.g. `codex@openai-codex`) enabled, a `false` there
+> turns a plugin off. Toggling a plugin off with `claude plugin disable` while
+> its key is still `true` in `settings.local.json` does not stick: the next
+> reconcile reads the override and turns it back on. Change the override, not
+> just the live toggle.
 
 #### `security-guidance` — recommended OFF
 
@@ -1622,24 +1728,21 @@ back.
 ### Install sequence
 
 ```bash
-# himmel marketplace (carries handover + obsidian-triage + claude-obsidian)
+# himmel marketplace (carries handover + obsidian-triage)
 # inside Claude Code:
 #   /plugin marketplace add /path/to/Himmel/marketplace
 #   /plugin install handover
 #
 #   # Optional — Web Clipper triage stack (skip if §5a was skipped)
 #   /plugin install obsidian-triage
-#   /plugin install claude-obsidian     # AgriciDaniel/claude-obsidian (upstream), tag-pinned
-#   # obsidian (kepano) is NOT in the himmel marketplace — install from its own:
-#   /plugin marketplace add kepano/obsidian-skills && /plugin install obsidian@obsidian-skills
 ```
 
-After restoring plugins, verify skills load:
-```
-/triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
-```
+After restoring plugins, verify skills load. This obsidian-triage command should
+exit 0, with either "no Clippings/" or a preview of each clip:
 
-Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
+```
+/triage-clips --dry-run
+```
 
 ### Scope: user vs project
 
@@ -1677,11 +1780,7 @@ claude plugin marketplace add /path/to/Himmel/marketplace
 # --scope project (this repo's .claude/settings.json, shared on clone)
 claude plugin install handover@himmel         --scope user
 claude plugin install obsidian-triage@himmel  --scope user
-claude plugin install claude-obsidian@himmel  --scope user
 claude plugin install himmel-ops@himmel       --scope user
-# obsidian (kepano) is NOT in himmel's marketplace — install from its own:
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills --scope user
 # optional operator-coupled fork: telegram-himmel@himmel
 ```
 
@@ -1706,11 +1805,11 @@ them.
 
 ### Troubleshooting: `Host key verification failed` on plugin install
 
-Every `@himmel` plugin installs from the **local** marketplace clone except
-`claude-obsidian`, which is sourced from a separate GitHub repo and is the only
-one Claude Code must `git clone` over the network. himmel's manifest now points
-it at an explicit **HTTPS** url so a fresh machine clones over HTTPS (no SSH
-host key needed). If you still hit:
+Most `@himmel` plugins install from the **local** marketplace clone. The
+vendored third-party ones (for example `impeccable` or `plannotator-effective-html`)
+are sourced from a separate GitHub repo, so Claude Code must `git clone` them over
+the network. himmel's manifest points each at an explicit **HTTPS** url so a fresh
+machine clones over HTTPS (no SSH host key needed). If you still hit:
 
 ```
 Failed to clone repository: ... No ED25519 host key is known for github.com
@@ -1724,7 +1823,7 @@ once, then retry the install:
 
 ```bash
 ssh-keyscan github.com >> ~/.ssh/known_hosts
-claude plugin install claude-obsidian@himmel --scope user
+claude plugin install impeccable@himmel --scope user
 ```
 
 ### Remove / move between scopes
@@ -1814,12 +1913,12 @@ until you run `claude mcp remove graphify -s user` and then the command above.
 
 Claude Code is the only agent graphify needs (no codex/other-CLI prerequisite).
 
-**What a graph pass spends on this machine.** The himmel graph comes from us
-with each update (`bash scripts/himmel-update.sh`); you do not build it.
+**What a graph pass spends on this machine.** Nothing schedules
+one; it runs when you start it.
 Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine's Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.
 With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.
 `node scripts/himmelctl/lib/graph-choices.js check` prints this station's
-state; `bash scripts/himmel-doctor.sh --only C88` shows it too.
+state.
 
 Graph refresh stays lean-invoke (`graphify <corpus-copy> --update`), never
 a hook; extraction backends are governed by the egress matrix; see the
@@ -1890,7 +1989,6 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 
 **Luna vault:**
 - [ ] `pre-commit run --all-files` passes in Luna vault
-- [ ] `/obsidian-daily` creates today's note in Luna
 
 **Luna cadence (only if `pipeline` was armed in the wizard's cadences question):**
 - [ ] `node scripts/himmelctl/bin.js status --items cadence-armed,engine-allowlist,luna-sources` reports `green`/`n/a`, not `red`

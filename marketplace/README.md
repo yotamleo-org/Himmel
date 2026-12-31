@@ -86,7 +86,6 @@ The **Travels** column tells you how portable a plugin is on its own:
 | Plugin | What you get | Travels | License |
 |---|---|---|---|
 | **obsidian-triage** | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. Commands include `/triage-clips`, `/synthesize-clips`, `/harvest-clips`, `/archive-clips`; skills include `telegram-clip`, `roadmap-clips`, `luna-ingest`. | ✅ standalone | — |
-| **claude-obsidian** | Claude + Obsidian knowledge companion — wiki query, save, ingest, lint, autoresearch. Companion to obsidian-triage. Installed from upstream [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian), tag-pinned. | ✅ standalone | MIT |
 | **telegram-himmel** | Telegram channel MCP plugin with the `getUpdates` poller gated behind `TELEGRAM_OWN_POLLER=1`, so only the owner session polls the single bot-token slot. Fork of `telegram@claude-plugins-official` v0.0.7. | 🔶 fork | Apache-2.0 |
 | **himmel-ops** | Harness-meta operational commands and skills: `stuck-playbook` surfaces guardrail-recovery escape-hatches when an auto-mode write is denied, a Bash command falls through to the classifier, a permission prompt hangs, or a pre-push gate fails; others include health checks and updates (`/himmel-doctor`, `/himmel-update`), chief and fan-out runs, docs and ticket review, release tracking and test VMs. | 🔗 harness-coupled | — |
 | **handover** | Session handover tracking — manages epics, tasks, standalones, and session handovers via `~/.claude/handover/registry.json`. Built around the operator's multi-session workflow. | 🔗 harness-coupled | — |
@@ -96,12 +95,11 @@ The **Travels** column tells you how portable a plugin is on its own:
 | **qmd** | Local markdown search re-pointed at one shared HTTP MCP server (`http://localhost:8181/mcp`) so every session addresses a single qmd index. Fork of [tobi/qmd](https://github.com/tobi/qmd); skill and tool names unchanged. | 🔶 fork | MIT |
 | **graphify** | Knowledge-graph skill (Graphify-Labs/graphify). The skills tree is generated at himmel-update time from the pinned `graphifyy` package, never committed. | 🔗 harness-coupled | Apache-2.0 |
 | **lean-skills** | The subset of upstream superpowers and mattpocock skills himmel actually invokes, plus one himmel-authored skill (`context7-mcp`), so a session lists 14 skills instead of 26. The one carried change to upstream text is recorded in `VENDORED.md`. | 🔶 fork | MIT |
-| **pstack** | Twelve opt-in skills from cursor/plugins pstack (`/reframe`, `/sharpen`, `/statechart`, and more), pinned per file in `VENDORED.md`. All manual-only. | 🔶 fork | MIT |
+| **pstack** | Thirteen opt-in skills from cursor/plugins pstack (`/reframe`, `/sharpen`, `/statechart`, and more), pinned per file in `VENDORED.md`. All manual-only. | 🔶 fork | MIT |
 | **humanizer**, **domain-modeling** | One opt-in skill each, vendored from blader/humanizer and mattpocock/skills. Each plugin's `VENDORED.md` lists what himmel changed: a header and a frontmatter line for humanizer, a retarget to `docs/glossary.md` for domain-modeling. | 🔶 fork | MIT |
 | **shadcn-mcp** | shadcn/ui registry MCP server for the design profile; no API key. Himmel-owned wrapper around the upstream `shadcn` CLI. | ✅ standalone | MIT |
 
-`obsidian` (Steph Ango's skills) is not in this marketplace; install it from
-its own, `claude plugin marketplace add kepano/obsidian-skills`. The other
+The other
 entries (the design-kit vendors such as impeccable, emilkowalski-skills and
 ui-ux-pro-max, and a few more such as `find-docs`) are not in the table. They
 are declared in `marketplace/.claude-plugin/marketplace.json`, each pinned to

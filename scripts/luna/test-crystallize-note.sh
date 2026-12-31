@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-crystallize-note.sh — hermetic smoke tests for crystallize-note.sh.
-# A `claude` stub (CRYSTALLIZE_CLAUDE_BIN) keeps the suite offline:
-# no real model call, no network, no billing.
-#
-# Run: bash scripts/luna/test-crystallize-note.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,6 +101,37 @@ if [ "$RC" = "0" ]; then pass "lane-config: exits 0"; else fail "lane-config: ex
 if [ -s "$MARK" ]; then pass "lane-config: the launcher ran despite a non-default config dir"; else fail "lane-config: still deferring on CLAUDE_CONFIG_DIR"; fi
 if grep -q '^crystallized: true$' "$NOTE"; then pass "lane-config: note crystallized"; else fail "lane-config: note not crystallized"; fi
 if ! grep -q 'crystallize-note: DEFERRED' "$STDERR_OUT" 2>/dev/null; then pass "lane-config: no deferral line"; else fail "lane-config: emitted a deferral line"; fi
+rm -rf "$SB"
+
+SB="$(mktemp -d -t crystallize-hide.XXXXXX)" || exit 1
+NOTE="$SB/note.md"; TR="$SB/t.jsonl"
+tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
+write_note "$NOTE"; printf '{"text":"Sent %s"}\n' "$tok" > "$TR"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Sent $tok to the child." \
+    STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if ! grep -Fq "$tok" "$SB/seen.jsonl" && grep -Fq 'Sent [nonce]' "$SB/seen.jsonl"; then
+    pass "the model reads a transcript with the retask token hidden"
+else
+    fail "the model reads the retask token"
+fi
+write_note "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$SB/absent.jsonl" >/dev/null 2>"$SB/err"
+rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$SB/marker" ] && grep -q 'no redacted copy' "$SB/err"; then
+    pass "no model call without a redacted transcript"
+else
+    fail "the model ran without a redacted transcript"
+fi
+write_note "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Sent $tok to the child." \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; then
+    pass "a retask token written by the model is hidden"
+else
+    fail "a retask token written by the model stayed in the note"
+fi
 rm -rf "$SB"
 
 CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"

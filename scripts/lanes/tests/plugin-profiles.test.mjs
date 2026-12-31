@@ -11,9 +11,31 @@ import { homedir } from 'node:os';
 import { resolveProfile, validateRegistry, parseAddPlugins, loadRegistry, readEnabledPluginIds, resolveProfileByName, mcpServersForProfile, collectMcpServerDefs } from '../plugin-profiles.mjs';
 import * as PP from '../plugin-profiles.mjs';
 import { ROLE_REQUIRES } from '../role-requires.mjs';
+import { BASH_BIN } from './lib/resolve-bash.mjs';
 
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
+
+test('graphify permits only the T3 result tool, including when a new tool is installed', () => {
+  const settings = resolveProfile(REG, 'graphify');
+  const submit = 'mcp__t3-code__t3_submit_output';
+  assert.deepEqual(settings.permissions.allow, [submit]);
+  assert.deepEqual(mcpServersForProfile(REG, 'graphify'), []);
+  assert.throws(() => resolveProfile(REG, 'graphify,code'), /cannot be composed/);
+  assert.throws(() => resolveProfile(REG, 'graphify', { addPlugins: ['graphify@himmel'] }), /add-plugins/);
+  const [rule] = settings.hooks.PreToolUse;
+  assert.equal(rule.matcher, '*');
+  const [hook] = rule.hooks;
+  assert.equal(hook.type, 'command');
+  const run = input => spawnSync('sh', ['-c', hook.command], { input }).status;
+  assert.equal(run(JSON.stringify({ tool_name: submit })), 0);
+  for (const tool of ['Read', 'Write', 'Bash', 'Agent', 'Skill', 'WebFetch', 'ToolSearch',
+    'mcp__t3-code__t3_thread_launch', 'mcp__t3-code__preview_open', 'mcp__other__t3_submit_output', 'FutureTool']) {
+    assert.equal(run(JSON.stringify({ tool_name: tool })), 2, tool);
+  }
+  assert.equal(run('{}'), 2);
+  assert.equal(run('invalid'), 2);
+});
 
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
@@ -77,12 +99,14 @@ const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
 const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
 
+const sessionDeny = (name) => (name === 'lane-review' ? ['Write', 'Edit', 'NotebookEdit', 'Artifact'] : ['Artifact']);
+
 for (const name of WORKER_SESSION_PROFILES) {
   test(`${name} emits every registry gateAllow rule`, () => {
     const settings = resolveProfile(REG, name);
     assert.ok(Array.isArray(settings.permissions?.allow), 'missing permissions.allow');
     assert.ok(settings.permissions.allow.length > 0);
-    assert.deepEqual(settings.permissions, { allow: expectedAllow(name), deny: BUS_PROFILES.includes(name) ? REG.profiles[name].denyTools : ['Artifact'] });
+    assert.deepEqual(settings.permissions, { allow: expectedAllow(name), deny: BUS_PROFILES.includes(name) ? REG.profiles[name].denyTools : sessionDeny(name) });
     assert.notEqual(settings.permissions.allow, REG.gateAllow, 'callers must not mutate the registry');
   });
 }
@@ -100,7 +124,6 @@ for (const name of ['operator', 'user', 'bare']) {
       'handover@himmel', 'himmel-ops@himmel', 'qmd@himmel',
       'lean-skills@himmel',
       'find-docs@himmel',
-      'graphify@himmel',
     ];
     const expected = name === 'operator' ? null : {
       enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && id === 'pstack@himmel')])),
@@ -343,7 +366,14 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 });
 
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-eval', 'code', 'code-ui'];
+const BUILDER_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
+
+test('a Claude builder keeps lean-skills, and so the test-first skills, on the native lane', () => {
+  for (const name of BUILDER_PROFILES) {
+    assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins[LEAN], true, `${name} keeps ${LEAN}`);
+  }
+});
 
 test('a native worker drops lean-skills, an openrouter worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -371,11 +401,11 @@ test('spec workers (worker-docs) and every other profile keep lean-skills on bot
 });
 
 test('a profile list drops lean-skills on native only when every member does', () => {
-  for (const list of ['worker-impl,code', 'worker-impl,code-ui', 'worker-impl,code,code-ui', 'worker-impl,worker-bus']) {
+  for (const list of ['worker-eval,code', 'worker-eval,code-ui', 'worker-eval,code,code-ui']) {
     assert.equal(resolveProfile(REG, list, { installed: [] }).enabledPlugins[LEAN], false, `${list} drops on native`);
   }
-  assert.equal(resolveProfile(REG, 'worker-impl,worker-docs', { installed: [] }).enabledPlugins[LEAN], true, 'a member that keeps it wins');
-  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [], lane: 'openrouter' }).enabledPlugins[LEAN], true);
+  assert.equal(resolveProfile(REG, 'worker-impl,code', { installed: [] }).enabledPlugins[LEAN], true, 'a member that keeps it wins');
+  assert.equal(resolveProfile(REG, 'worker-eval,code', { installed: [], lane: 'openrouter' }).enabledPlugins[LEAN], true);
 });
 
 test('validateRegistry holds the nativeDrop contract', () => {
@@ -396,13 +426,13 @@ test('the CLI takes --lane and defaults to native', () => {
   const env = { ...process.env, PLUGIN_PROFILES_ADAPTERS: join(dirname(cli), '..', 'guardrails', 'himmel-adapters.json') };
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env });
   const lean = (args) => JSON.parse(run(args).stdout).enabledPlugins[LEAN];
-  assert.equal(lean(['worker-impl']), false, 'no flag: native');
-  assert.equal(lean(['worker-impl', '--lane', 'native']), false);
-  assert.equal(lean(['worker-impl', '--lane', 'openrouter']), true);
-  const dangling = run(['worker-impl', '--lane']);
+  assert.equal(lean(['worker-eval']), false, 'no flag: native');
+  assert.equal(lean(['worker-eval', '--lane', 'native']), false);
+  assert.equal(lean(['worker-eval', '--lane', 'openrouter']), true);
+  const dangling = run(['worker-eval', '--lane']);
   assert.equal(dangling.status, 2);
   assert.match(dangling.stderr, /--lane requires a value/);
-  const bad = run(['worker-impl', '--lane', 'Not A Lane']);
+  const bad = run(['worker-eval', '--lane', 'Not A Lane']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--lane/);
 });
@@ -704,7 +734,8 @@ test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen ad
   assert.equal(resolveProfile(REG, 'design', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'] === true, false, 'design core leaves it off');
   assert.equal(resolveProfile(REG, 'design-imagegen', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'], true);
   const policy = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'mcp-policy.json'), 'utf8'));
-  assert.ok(!Object.keys(policy.servers ?? policy).some((k) => /higgsfield/i.test(k)), 'no MCP policy row: the skills use no MCP');
+  const rows = Object.entries(policy.servers).filter(([k]) => /higgsfield/i.test(k)).flatMap(([, s]) => Object.values(s.tools));
+  assert.ok(rows.every((c) => c === 'destructive'), 'the only policy rows refuse the connector\'s delete tools: the skills use no MCP');
   const matrix = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'egress-matrix.json'), 'utf8'));
   assert.ok(matrix.providers?.higgsfield, 'egress-matrix provider row higgsfield');
   assert.ok(matrix.rules.some((r) => r.corpus === 'salus' && r.provider === 'higgsfield' && r.purpose === '*' && r.verdict === 'deny' && r.hard === true), 'hard salus x higgsfield deny');
@@ -870,6 +901,43 @@ test('auditor resolves with Write, Edit and NotebookEdit denied in permissions.d
   for (const tool of ['Write', 'Edit', 'NotebookEdit', 'Artifact']) assert.ok(auditor.includes(tool), `auditor deny must include ${tool}`);
   const worker = resolveProfile(registry, 'worker-impl', { installed: [] }).permissions?.deny ?? [];
   for (const tool of ['Write', 'Edit']) assert.ok(!worker.includes(tool), `worker-impl deny must not include ${tool}`);
+});
+
+const declaredDeny = (name) => [...(REG.profiles[name]?.denyTools ?? []), ...(REG.profiles[name]?.disallowedTools ?? [])];
+const undenied = (names, settings) => names.flatMap(declaredDeny).filter((tool) => !(settings?.permissions?.deny ?? []).includes(tool));
+
+test('every profile denies each tool it names in denyTools or disallowedTools (settings)', () => {
+  const gaps = Object.keys(REG.profiles).map((name) => [name, undenied([name], resolveProfile(REG, name, { installed: [] }))]);
+  assert.deepEqual(gaps.filter(([, missing]) => missing.length), []);
+});
+
+test('every profile denies each tool it names in denyTools or disallowedTools (combined profile)', () => {
+  const names = Object.keys(REG.profiles).filter((name) => !PP.NON_ADDITIVE_PROFILES.includes(name));
+  assert.ok(names.includes('lane-review') && names.includes('worker-impl'));
+  const gaps = names.flatMap((a) => names.filter((b) => b !== a)
+    .map((b) => [`${a},${b}`, undenied([a, b], resolveProfile(REG, `${a},${b}`, { installed: [] }))]));
+  assert.deepEqual(gaps.filter(([, missing]) => missing.length), []);
+});
+
+test('every profile denies each tool it names in denyTools or disallowedTools (T3 instance)', () => {
+  const home = makeTmpDir('pp-t3-deny-');
+  const file = join(home, 'settings.json');
+  writeFileSync(file, '{"providerInstances":{}}');
+  const names = Object.keys(REG.profiles).filter((name) => declaredDeny(name).length && REG.profiles[name].t3Entry !== false && !name.startsWith('maintainer-'));
+  assert.ok(names.includes('lane-review') && names.includes('worker-impl'));
+  const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 't3', 'provider-instances.sh');
+  const run = spawnSync(BASH_BIN, [script, '--dry-run', ...names.flatMap((name) => ['--only', `claudeAgent_${name}`]), '--settings-file', file], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: home, HIMMEL_TEST_FIXTURE: '1' },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const paths = [...run.stdout.matchAll(/"launchArgs": "--settings ([^ "]+)/g)].map((m) => m[1]);
+  const gaps = names.map((name) => {
+    const path = paths.find((p) => p.endsWith(`/${name}.json`));
+    assert.ok(path, `${name}: no T3 instance settings file\n${run.stdout}\n${run.stderr}`);
+    return [name, undenied([name], JSON.parse(readFileSync(path, 'utf8')))];
+  });
+  assert.deepEqual(gaps.filter(([, missing]) => missing.length), []);
 });
 
 test('validateRegistry: base, when present, must be an array of valid, cataloged ids', () => {
@@ -1197,7 +1265,7 @@ test('golden baseline — resolveProfile output for shipped profiles is pinned (
   for (const name of GOLDEN_PROFILES) {
     actual[name] = resolveProfile(registry, name, { installed: [] });
     if (WORKER_SESSION_PROFILES.includes(name)) {
-      assert.deepEqual(actual[name].permissions, { allow: actual[name].permissions.allow, deny: ['Artifact'] });
+      assert.deepEqual(actual[name].permissions, { allow: actual[name].permissions.allow, deny: sessionDeny(name) });
       assert.deepEqual([...actual[name].permissions.allow].sort(), [...GATE_RULES, ...SUITE_RULES].sort());
       delete actual[name].permissions;
     }
@@ -1872,29 +1940,28 @@ test('vmLaunch is restricted to worker-vm', () => {
   assert.ok(validateRegistry(registry).some((e) => e.includes('vmLaunch')));
 });
 
-test('worker family keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
+test('worker family keeps the floor, and drops lean-skills on native only on worker-eval', () => {
   const workers = Object.keys(REG.profiles).filter((n) => n.startsWith('worker-'));
   assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-gcp', 'worker-impl', 'worker-vm']);
   for (const name of workers) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
-    assert.equal(p['lean-skills@himmel'], name === 'worker-docs', `${name}: lean-skills on native only where spec workers launch`);
+    assert.equal(p['lean-skills@himmel'], name !== 'worker-eval', `${name}: lean-skills on native for every worker but the eval arm`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name}: openrouter keeps lean-skills`);
-    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
+    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-eval' ? ['himmel-ops@himmel'] : ['himmel-ops@himmel', 'lean-skills@himmel'], `${name}: requires the plugins whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   assert.equal(chief['lean-skills@himmel'], false, 'chief drops lean-skills@himmel');
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-test('graphify@himmel is enabled only in the user and auditor profiles', () => {
+test('graphify@himmel is known and no profile enables it', () => {
   const id = 'graphify@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    const want = name === 'user' || name === 'auditor';
-    assert.equal(p[id], want, `${name}: ${id} enabled must be ${want}`);
+    assert.equal(p[id], false, `${name}: ${id} must be off`);
   }
 });
 
@@ -2445,6 +2512,17 @@ test('validateRegistry: purpose and uiProfile shapes', () => {
   const ready = structuredClone(loadRegistry());
   ready.profiles.readiness.uiProfile = false;
   assert.ok(validateRegistry(ready).some((e) => e.includes('uiProfile')));
+});
+
+test('validateRegistry: t3Entry and replacedBy shapes', () => {
+  const profile = { enable: [], contextBudget: 1000 };
+  const errors = (old, keep = {}) => validateRegistry({ ...MINI, profiles: { ...MINI.profiles, keep: { ...profile, ...keep }, old: { ...profile, ...old } } });
+  assert.deepEqual(errors({ t3Entry: false, replacedBy: 'keep' }), validateRegistry(MINI));
+  assert.ok(errors({ t3Entry: 'no' }).some((e) => /"old" t3Entry must be a boolean/.test(e)));
+  assert.ok(errors({ replacedBy: 'keep' }).some((e) => /"old" replacedBy needs t3Entry false/.test(e)));
+  for (const [to, keep] of [[['keep'], {}], ['gone', {}], ['operator', {}], ['keep', { t3Entry: false }]]) {
+    assert.ok(errors({ t3Entry: false, replacedBy: to }, keep).some((e) => /"old" replacedBy must name a profile that has an entry/.test(e)), to);
+  }
 });
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');

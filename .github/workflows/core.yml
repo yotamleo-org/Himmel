@@ -5,7 +5,13 @@ on:
     paths:
       - 'core/**'
       - '.github/workflows/core.yml'
+      - 'scripts/ci/go-suite-manifest.py'
       - 'scripts/himmel/test-core-version.sh'
+      - 'scripts/himmel/runtime-release.py'
+      - 'scripts/himmel/install-runtime.sh'
+      - 'scripts/himmel/launcher.sh'
+      - 'scripts/himmel/pointer.sh'
+      - 'scripts/himmel/test-runtime-install.sh'
       - 'scripts/himmel/test-config-sdk-resolve.sh'
       - 'scripts/lib/policy.mjs'
       - 'scripts/lib/policy-home.cjs'
@@ -14,6 +20,8 @@ on:
   push:
     tags: ['core/v*']
   workflow_dispatch:
+  schedule:
+    - cron: '23 1 * * *'
 
 permissions:
   contents: read
@@ -33,7 +41,92 @@ env:
   PINNED_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Divide the packages
+        id: parts
+        working-directory: core
+        run: |
+          one="$(go list ./internal/guards/block-destructive-commands \
+            ./internal/guards/block-chokepoint-env-prefix \
+            ./internal/guards/block-tail-pipe-on-gates \
+            ./internal/guards/block-write-into-main-checkout)"
+          two="$(go list ./internal/guards/block-read-secrets \
+            ./internal/guards/block-bank-lift-writes \
+            ./internal/guards/block-bare-qmd-query \
+            ./internal/guards/guard-pr-check-literal)"
+          all="$(go list ./...)"
+          rest="$(grep -Fxv -e "$one"$'\n'"$two" <<< "$all")"
+          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$rest" '[$a, $b, $c] | map(gsub("\n"; " "))')"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  race:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: go test -race
+        id: gotest
+        working-directory: core
+        env:
+          CGO_ENABLED: '1'
+          PACKAGES: ${{ fromJSON(needs.plan.outputs.parts)[matrix.part] }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          [ "${#packages[@]}" -gt 0 ] || { echo "this part has no package" >&2; exit 1; }
+          go test -race -count=1 -json "${packages[@]}" | tee "$RUNNER_TEMP/go-test.jsonl" |
+            jq --unbuffered -rRj 'fromjson? | .Output // empty'
+
+      - name: Go suite list
+        if: ${{ !cancelled() && steps.gotest.outcome != 'skipped' }}
+        working-directory: core
+        env:
+          CGO_ENABLED: '1'
+          PACKAGES: ${{ fromJSON(needs.plan.outputs.parts)[matrix.part] }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          { go list -race -json "${packages[@]}" > "$RUNNER_TEMP/go-list.json" &&
+            python3 "$GITHUB_WORKSPACE/scripts/ci/go-suite-manifest.py" --packages "$RUNNER_TEMP/go-list.json" \
+              --report "$RUNNER_TEMP/go-test.jsonl" --out "$GITHUB_WORKSPACE/go-suite-manifest/manifest-go-core-${{ matrix.part }}.txt"; } ||
+            echo "::warning title=go-suite-manifest::the writer failed, so this run keeps no list"
+
+      - name: Upload the go-suite-manifest-core list
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-suite-manifest-core-${{ matrix.part }}
+          path: go-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
   test:
+    needs: [plan, race]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,14 +152,13 @@ jobs:
             exit 1
           fi
 
-      - name: go test -race
-        working-directory: core
-        env:
-          CGO_ENABLED: '1'
-        run: go test -race ./...
-
       - name: test-core-version
         run: bash scripts/himmel/test-core-version.sh
+
+      - name: Installed hook without an entry index
+        run: |
+          bash scripts/himmel/test-runtime-install.sh | tee "$RUNNER_TEMP/installed.log"
+          grep -Fx 'ok - installed hook denies with the same reason' "$RUNNER_TEMP/installed.log"
 
       - name: Go and Node give the same config answers
         run: |
@@ -75,8 +167,18 @@ jobs:
           printf '%s\n' "$out"
           if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
+      - name: Every package was tested once and every part passed
+        working-directory: core
+        env:
+          PARTS: ${{ needs.plan.outputs.parts }}
+          RACE: ${{ needs.race.result }}
+        run: |
+          [ "$RACE" = success ] || { echo "go test -race ended with: $RACE" >&2; exit 1; }
+          listed="$(jq -r '.[]' <<< "$PARTS" | tr ' ' '\n' | sort)"
+          diff <(go list ./... | sort) <(printf '%s\n' "$listed")
+
   build:
-    needs: test
+    needs: [race, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -144,7 +246,7 @@ jobs:
       - name: Install rcodesign
         run: |
           name="apple-codesign-${PINNED_CODESIGN_VERSION}-x86_64-unknown-linux-musl"
-          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/rcodesign.tar.gz" \
             "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${PINNED_CODESIGN_VERSION}/${name}.tar.gz"
           echo "${PINNED_CODESIGN_SHA256}  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
@@ -167,15 +269,18 @@ jobs:
       - name: Tarballs and sha256
         run: |
           mkdir -p release
+          (cd dist && sha256sum -- himmel-*) > release/SHA256SUMS.bin
           for triple in linux-amd64 linux-arm64 darwin-arm64; do
             stage="release/himmel-$VERSION-$triple"
             mkdir -p "$stage"
             cp "dist/himmel-$triple" "$stage/himmel"
+            python3 scripts/himmel/runtime-release.py pack "$stage"
+            manifest=$(sha256sum "$stage/manifest.json")
+            echo "${manifest%% *}  manifest-$triple" >> release/SHA256SUMS.bin
             tar -C release -czf "$stage.tar.gz" "himmel-$VERSION-$triple"
             rm -r "$stage"
           done
           (cd release && sha256sum -- *.tar.gz > SHA256SUMS)
-          (cd dist && sha256sum -- himmel-*) > release/SHA256SUMS.bin
           cat release/SHA256SUMS release/SHA256SUMS.bin
 
       - if: startsWith(github.ref, 'refs/tags/core/v')
@@ -217,5 +322,5 @@ jobs:
           flags=(--latest=false)
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --verify-tag --title "himmel ${TAG#core/}" \
-            --notes "himmel ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries inside the tarballs." \
+            --notes "himmel ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries and runtime manifests inside the tarballs." \
             "${flags[@]}" release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.bin

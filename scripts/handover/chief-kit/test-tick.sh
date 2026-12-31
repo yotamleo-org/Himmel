@@ -355,9 +355,25 @@ STUB
     out="$(prune_tick 7>&-)"
     [ -d "$W/prune-later" ] && pass 'a concurrent sweep lock suppresses a due tick' || fail 'cadence ignored a held sweep lock'
     exec 7>&-
+    not_contains 'a held sweep lock is no failed lock call' "$out" 'lock-failed='
+    printf '#!/bin/sh\nexit 65\n' > "$bin/flock"; chmod +x "$bin/flock"
+    printf '#!/usr/bin/env bash\necho ciguard=ok\n' > "$W/prune-ciguard.sh"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/flock"
+    [ -d "$W/prune-later" ] && pass 'a lock call that fails runs no sweep' || fail 'a sweep ran without its lock'
+    contains 'a lock call that fails is named on the tick line' "$out" ' lock-failed=wt-prune:65,ci-guardrail:65'
+    contains 'a lock call that fails gets its ACTION line' "$out" 'ACTION lock-failed=wt-prune:65,ci-guardrail:65: '
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
+    printf '#!/bin/sh\ncase "$*" in *tick-ciguard-last.alerts*) exit 143 ;; esac\nexec /bin/mv "$@"\n' > "$bin/mv"
+    chmod +x "$bin/mv"
+    echo ciguard=ok > "$state/tick-ciguard-last"
+    echo 'ALERT check=1' > "$state/tick-ciguard-last.alerts"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/mv"
+    not_contains 'a failed queue move is not a failed lock' "$out" 'lock-failed=ci-guardrail'
+    [ -s "$state/tick-ciguard-last.alerts" ] && pass 'failed move leaves alerts queued' || fail 'lost alerts'
     cat > "$bin/date" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = +%s ] && [ -f "$PRUNE_CLOCK" ]; then cat "$PRUNE_CLOCK"; else /bin/date "$@"; fi
@@ -792,7 +808,7 @@ case "$unconfirmed_out" in
 esac
 
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
-printf '%s\n' '# worker' '- LIVE — working' '## Results (newest at the bottom)' \
+printf '%s\n' '# worker' '## Results (newest at the bottom)' '- LIVE — working' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' > "$n61doc"
 relayed_out="$(DOC="$kdoc" bash "$SUT")"
 contains 'an unrotated worker that accepted this chief reads nonces=RELAYED (relay without rotation is valid)' "$relayed_out" 'nonces=RELAYED:N61'
@@ -801,6 +817,12 @@ case "$relayed_out" in
     *) pass 'an unrotated worker that accepted this chief must not read as an incident' ;;
 esac
 contains 'the tails census is unchanged by the acceptance bullet' "$relayed_out" 'tails=N61:LIVE'
+
+printf '%s\n' '# worker' '## Results' '- 09:00 LIVE - go' '- 10:00 BLOCKED - need a ruling' '## Resume' '- wait for the WRAPPED bullet before closing' > "$n61doc"
+contains 'a RESUME-shaped page: a later WRAPPED bullet does not hide the BLOCKED' "$(DOC="$kdoc" bash "$SUT")" 'tails=N61:BLOCKED'
+# shellcheck disable=SC2016  # a literal code fence
+printf '%s\n' '# worker' '## Results' '- 09:00 LIVE - go' '```' 'output' '- 10:00 BLOCKED - need a ruling' > "$n61doc"
+contains 'an unclosed code fence does not hide the BLOCKED after it' "$(DOC="$kdoc" bash "$SUT")" 'tails=N61:BLOCKED'
 
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \

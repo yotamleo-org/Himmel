@@ -65,6 +65,17 @@ rs_later() {
 
 cmd_away() { rs_later "part 2 (away launches)"; }
 cmd_sudo() { rs_later "part 3 (sudo bot)"; }
+
+rs_create_allowlist() (
+    local dir=${1%/*} tmp
+    umask 077
+    mkdir -p "$dir" || exit 1
+    tmp=$(mktemp "$dir/.access.json.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    printf '{"allowFrom":["%s"]}\n' "$2" > "$tmp" || exit 1
+    node -e 'require("fs").linkSync(process.argv[1], process.argv[2])' "$tmp" "$1"
+)
+
 cmd_bot() {
     rs_preflight curl jq node bun
     local access="$HOME/.claude/channels/telegram/access.json"
@@ -140,9 +151,10 @@ cmd_bot() {
         rs_pair
         lbl=$(printf '%s' "$RS_PAIR_LABEL" | LC_ALL=C tr -d '\000-\037\177')
         rs_step "paired with ${lbl:0:40} (Telegram id $RS_PAIR_ID)"
-        [ -z "$access_id" ] && [ -e "$access" ] && access_id=$(rs_access_id "$access" || printf BAD)
+        access_id=$(rs_access_id "$access") \
+            || rs_fix "access.json changed during pairing and must be a regular file listing one Telegram account. Check it and run the same command again"
         if [ -z "$access_id" ]; then
-            (umask 077 && mkdir -p "$(dirname "$access")" && set -C && printf '{"allowFrom":["%s"]}\n' "$RS_PAIR_ID" > "$access") 2> /dev/null \
+            rs_create_allowlist "$access" "$RS_PAIR_ID" 2> /dev/null \
                 || rs_fix "the allowlist could not be written to $(rs_tilde "$access"): check that the folder is writable (an allowlist that appeared meanwhile is left unchanged), then run the same command again"
             rs_step "the allowlist lists only your Telegram id ($RS_PAIR_ID)"
         elif [ "$access_id" != "$RS_PAIR_ID" ]; then
@@ -253,9 +265,86 @@ cmd_monitor() {
 rs_part_table() {
     cat <<'EOF'
 1|Main bot|bridge-health bridge-persistence distinct-tokens|bash scripts/remote-setup/remote-setup.sh bot|docs/setup/remote-setup.md#part-1
-2|Away launches|remote-away|bash scripts/remote-setup/remote-setup.sh away|docs/setup/remote-setup.md#part-2
-3|Sudo bot|remote-sudo|bash scripts/remote-setup/remote-setup.sh sudo|docs/setup/remote-setup.md#part-3
+2|Away launches|local|node scripts/himmelctl/bin.js bypass on|docs/internals/bypass-launch-route.md
+3|Sudo bot|local|sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"|docs/internals/afk-sudo.md
 EOF
+}
+
+rs_iso() {
+    date -u -d "@$1" '+%Y-%m-%d %H:%M UTC' 2> /dev/null || date -u -r "$1" '+%Y-%m-%d %H:%M UTC'
+}
+
+rs_away_read() {
+    local conf="$HOME/.himmel/state/bypass-service/config" bucket f exp pid renew now left args form
+    L_STATE=off L_DETAIL="not set up as a service (optional; a launcher started by hand is not seen here)" L_CMD=""
+    bucket=$(sed -n 's/^bucket=//p' "$conf" 2> /dev/null | head -n 1)
+    [ -n "$bucket" ] || return 0
+    if [ -e "$bucket/bypass-queue/stop" ]; then L_DETAIL="turned off (optional)"; return 0; fi
+    L_CMD="node scripts/himmelctl/bin.js bypass status"
+    f="$bucket/bypass-queue/.expiry"
+    if [ ! -f "$f" ] || [ -L "$f" ]; then
+        L_STATE=partial L_DETAIL="turned on, but the away launcher has left no expiry record yet: is it running?"
+        return 0
+    fi
+    exp=$(sed -n 's/^expires=//p' "$f" | head -n 1)
+    pid=$(sed -n 's/^pid=//p' "$f" | head -n 1)
+    renew=$(sed -n 's/^renew=//p' "$f" | head -n 1)
+    case "$renew" in auto) form="auto" ;; tap) form="on your tap" ;; *) form="never" ;; esac
+    now=$(date +%s)
+    case "$exp" in
+        '' | *[!0-9]*) ;;
+        *)
+            if [ "$exp" -le "$now" ]; then
+                L_STATE=partial L_DETAIL="the away lease ended $(rs_iso "$exp")"
+                return 0
+            fi ;;
+    esac
+    args=""
+    case "$pid" in
+        '' | *[!0-9]*) ;;
+        *) kill -0 "$pid" 2> /dev/null && args=$(ps -p "$pid" -o args= 2> /dev/null) ;;
+    esac
+    case "$args" in
+        *bypass-launchd.sh*) ;;
+        *) L_STATE=partial L_DETAIL="the away launcher is not running: start it again from your own terminal"; return 0 ;;
+    esac
+    if [ -f "$bucket/bypass-queue/.hold" ]; then L_STATE=partial L_DETAIL="the away launcher is on hold after an update and launches nothing until it is restarted"; return 0; fi
+    case "$exp" in
+        forever) L_STATE=ok L_DETAIL="running as a service, no end date"; L_CMD=""; return 0 ;;
+        '' | *[!0-9]*) L_STATE=partial L_DETAIL="the expiry record cannot be read"; return 0 ;;
+    esac
+    left=$(( (exp - now) / 3600 ))
+    L_STATE=ok L_CMD=""
+    L_DETAIL="armed until $(rs_iso "$exp"), renews: $form"
+    [ "$left" -ge 24 ] || L_DETAIL="armed until $(rs_iso "$exp") (ends in $left h), renews: $form"
+}
+
+rs_sudo_read() {
+    local root="${RS_AFK_ROOT:-}" helper conf row enabled op kind missing=""
+    helper="$root/usr/local/libexec/himmel/afk-sudo"
+    conf="$root/etc/himmel/afk-sudo.json"
+    L_STATE=off L_DETAIL="not set up (optional)" L_CMD=""
+    [ -e "$helper" ] || [ -e "$conf" ] || return 0
+    L_STATE=partial L_CMD="sudoedit /etc/himmel/afk-sudo.json"
+    [ -x "$helper" ] || L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
+    row=$(jq -r 'def set_: (. // 0 | tostring) as $v | $v != "0" and $v != ""; [(.enabled == true), (.operator_id | set_), ((.run.enabled == true) or (.grant.enabled == true) or (.ops.enabled == true) or ((.classes // {}) | length > 0))] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
+    if [ -z "$row" ]; then
+        L_DETAIL="installed, but its settings file cannot be read here"
+        return 0
+    fi
+    # shellcheck disable=SC2086
+    set -- $row
+    enabled=$1 op=$2 kind=$3
+    [ "$enabled" = true ] || missing="not enabled"
+    [ "$op" = true ] || missing="${missing:+$missing, }no operator set"
+    [ "$kind" = true ] || missing="${missing:+$missing, }no kind of request switched on"
+    [ -x "$helper" ] || missing="${missing:+$missing, }approval helper missing"
+    if [ -n "$missing" ]; then
+        L_DETAIL="installed, not finished: $missing"
+        return 0
+    fi
+    L_STATE=ok L_CMD=""
+    L_DETAIL="switched on; not checked here: the notice bot's token, which only root can read"
 }
 
 rs_items_shipped_all() {
@@ -294,8 +383,14 @@ EOF
     while IFS='|' read -r num name items command guide; do
         err=""
         cmdline=""
+        L_CMD=""
         # shellcheck disable=SC2086
-        if ! rs_items_shipped_all $items; then
+        if [ "$items" = local ]; then
+            case "$num" in 2) rs_away_read ;; 3) rs_sudo_read ;; esac
+            state=$L_STATE
+            detail=$L_DETAIL
+            case "$state" in off | partial) cmdline=${L_CMD:-$command} ;; esac
+        elif ! rs_items_shipped_all $items; then
             state=skipped
             detail="arrives in a later update"
         elif [ -n "$qerr" ]; then
@@ -348,7 +443,7 @@ $(rs_part_table)
 EOF
 
     local doc ok first_idx
-    doc=$(printf '%s' "$parts" | jq -sc '{parts: ., ok: (all(.[]; .state == "ok" or .state == "skipped"))}')
+    doc=$(printf '%s' "$parts" | jq -sc '{parts: ., ok: (all(.[]; .state == "ok" or .state == "skipped" or .state == "off"))}')
     ok=$(printf '%s' "$doc" | jq -r '.ok')
     if [ "$OPT_JSON" = 1 ]; then
         printf '%s\n' "$doc"
@@ -358,7 +453,7 @@ EOF
     if [ "$ok" = true ]; then
         rs_done "status — all shipped parts ok"
     fi
-    first_idx=$(printf '%s' "$doc" | jq -r '[.parts | to_entries[] | select(.value.state != "ok" and .value.state != "skipped")] | first | .key')
+    first_idx=$(printf '%s' "$doc" | jq -r '[.parts | to_entries[] | select(.value.state != "ok" and .value.state != "skipped" and .value.state != "off")] | first | .key')
     local p_num p_name p_state p_detail p_cmd p_err
     p_num=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].part")
     p_name=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].name")

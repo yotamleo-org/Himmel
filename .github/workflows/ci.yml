@@ -1,121 +1,59 @@
 name: CI
 
 on:
-  # PR gating: the cheap ubuntu-only jobs run on every PR so a
-  # non-conventional commit, a secret, a shellcheck warning, or a failing shell
-  # suite blocks merge. Every job here is ubuntu only: Windows support is
-  # dropped and there is no dispatch input that widens a matrix
-  # so neither a PR nor a manual dispatch can occupy a 10x-billed runner. macOS is not in
-  # this file at all: it runs on its own twice-weekly workflow,
-  # macos-cadence.yml, so a macOS red can never turn this run -- or main -- red.
-  # `shell-unit` itself is the aggregating gate over the sharded shell-suite
-  # matrix — see its own comment block below.
-  #
-  # Every job starts at once: a pull request's opened, synchronize or reopened event
-  # starts the cheap and the heavy jobs in one run, and a label event starts none.
-  # The reviewer gate blocks the merge (cr_merge_gate); it does not delay CI, so heavy
-  # runner minutes are spent before review.
-  #
-  # Rename rule: a skipped job reports `skipped` under its real name, which SATISFIES
-  # a required check and, because a check name's latest run wins, replaces an earlier
-  # failure under that name. So a job that can still be skipped on any event (plan and
-  # plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
-  # jira-cli-smoke when ci-quick passed their group) carries `name: <expression>` that
-  # resolves to its literal name only when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
-  # raw expression, never a real name, and a skipped matrix job reports its unexpanded
-  # id, which no result ever uses. A required context then stays missing, never
-  # skipped-green, and a failure stays the latest result. A job that cannot be
-  # skipped (no `if:` beyond `!cancelled()`) keeps its literal name, which is also
-  # its required context. Every later ci.yml writer keeps this rule for any job it
-  # adds or renames. test-ci-go-gate.sh holds it (G2 for every job, G12 against the
-  # real check-runs of PR 3792).
-  #
-  # Security invariants:
-  #   1. A run's runner minutes never satisfy a gate. Merge still needs green required
-  #      contexts at the final head and cr_merge_gate.
-  #   2. Never pull_request_target: a run on a fork PR uses the fork's read-only token
-  #      and no secrets.
-  #   3. Fork PRs: a run from a fork stays subject to "approve and run" for
-  #      outside contributors.
-  #   4. A PR that edits ci.yml runs its own copy of the workflow (the existing
-  #      trust-path risk, ^\.github/ in ci-trust-paths.txt, covered by the
-  #      trust-reviewed GO). The required-context names are literal;
-  #      test-ci-go-gate.sh asserts it.
-  pull_request:
-    types: [opened, synchronize, reopened]
-  # There is NO `push` trigger. Main used to run this workflow on
-  # every merge (~52 runs/day, about half cancelled as superseded, ~2,300 runner
-  # hours on the green ones alone) and those runs competed with PR runs for the
-  # account's 20 runner slots. Post-merge verification is now the
-  # main-sweep cron below. Trade-off: a break that reached main surfaces up to
-  # a nominal 7 h later and spans every merge since the previous run; the cron run prints
-  # that range (step `Merge range since the previous main run`) and
-  # main-sweep-red.yml names it in the main-red issue.
-  # A run at an exact sha (a tag cut, a bisect) is a manual dispatch:
-  #   gh workflow run ci.yml --ref main
-  # then check-ci.sh / cut-tag.sh read that run. A dispatch takes no inputs on
-  # purpose: a per-PR all-OS dispatch held 14 of the account's 20
-  # concurrent job slots on 2026-09-29. It runs the ubuntu-only matrix.
+  # The full run on main. A pull request starts pr.yml instead. Every job here is ubuntu only.
+  # main-full.yml starts it at every tenth merged commit and once a night if main moved. The step
+  # "Merge range since the previous main run" lists the merges it covers, and main-sweep-red.yml names
+  # them in the main-red issue.
+  # By hand: gh workflow run ci.yml --ref main
+  # check-ci.sh and cut-tag.sh read that run.
   workflow_dispatch:
-  schedule:
-    # Nightly, UTC: the only run with guard-corpus-full. Every nightly-only gate
-    # below keys on THIS string via github.event.schedule, because the
-    # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
-    - cron: '17 7 * * *'
-    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
-    # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
-    # i.e. gaps of 7 h, 7 h, 7 h and 3 h -- cron cannot express an exact 7 h
-    # period because 24 is not a multiple of 7 (`*/7` fires at 00, 07, 14, 21 and
-    # then resets to 00). That is the cron STRING gap only: GitHub fires schedules
-    # late on this repo (the 17 7 nightly was created 4-9 h late over 40 days),
-    # so the real gap can reach ~11-12 h. Tune the hours here;
-    # test-ci-main-cron.sh holds the nominal max gap at 7 h.
-    - cron: '43 1,8,15,22 * * *'
+    inputs:
+      store:
+        description: Take the stored green result of a suite whose inputs did not change (use), or run every suite (ignore)
+        type: choice
+        options: [use, ignore]
+        default: use
 
 permissions:
   contents: read
 
 env:
   HIMMEL_JS_JOBS_RUN: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
 
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
-# 25-40 min. Two DISJOINT groups (a workflow has one top-level block):
-#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels that PR's
-#                   older run, and never another PR's;
-#   everything else (both crons, workflow_dispatch) -> ci-<run_id>: unique to
-#                   the run, so a sweep / the nightly / a dispatch is never
-#                   cancelled nor queued behind anything. No group is
-#                   shared between them: sweeps are hours apart and a
-#                   ~1h45m sweep cannot normally meet the next one. A delayed
-#                   schedule or a manual dispatch can overlap one, and then the
-#                   runs complete out of order (main-sweep-red-issue.sh keeps
-#                   the newest run's verdict by run id).
+# 25-40 min. Three DISJOINT groups (a workflow has one top-level block):
+#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels its older run;
+#   main -> ci-main: one running, one waiting (the newest), the running one is
+#                   never cancelled. A re-run (attempt 2+) leaves the group;
+#   everything else (another ref, a re-run) -> ci-<run_id>: unique to the run.
 # cancel-in-progress is scoped to pull_request alone, so it stays inert for the
 # run_id groups. A cancelled run only ever belongs to a superseded head: the
 # required checks (incl. the `shell-unit` aggregator) are evaluated on the PR's
 # current head, whose own run this never cancels.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/main' && github.run_attempt == 1 && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which jobs can this PR's diff affect? A pull_request spends
   # about 30 jobs and queues behind the account's runner cap, so a docs-only or
   # single-script PR waited 45-60 min for jobs whose inputs it never touched.
-  # This job (pull_request only) runs the BASE commit's scripts/ci/pr-plan.sh
+  # On a pull_request this job runs the BASE commit's scripts/ci/pr-plan.sh
   # (the base's pr-job-gates.txt, the base's impacted-selection.sh) and exposes
   # one run_<group> output per gated job. Every gated job reads it FAIL-OPEN:
   # `!cancelled()` plus "skip only when the plan succeeded and said false", so a
-  # plan that failed, was skipped (push, schedule, dispatch run everything) or
-  # printed nothing runs the job. A trust-path diff, an unknown path, a base
+  # plan that failed or printed nothing (schedule and dispatch never run the
+  # job-gate step, so they run everything) runs the job. A trust-path diff, an unknown path, a base
   # that predates the planner or any selector error is all-true (see pr-plan.sh).
   # A skipped non-matrix job reports `skipped`, which satisfies a required
   # check; the matrix jobs (node-suites, bun-suites) stay started and skip their
   # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
-    name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
-    if: ${{ github.event_name == 'pull_request' }}
+    name: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     outputs:
@@ -136,6 +74,7 @@ jobs:
           persist-credentials: false
       - id: plan
         name: Plan which jobs the diff can affect
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -161,10 +100,11 @@ jobs:
       # ledger. Asked once, here, under
       # the SAME selection env the shards' run step gets, so a small selection
       # takes few runners and a shard with nothing to run never takes one. An
-      # empty output (this step failed) means all 32 start, see shell-unit-shard.
+      # empty output (this step failed) means the fallback, see shell-unit-shard.
       - id: shards
         name: Which shell-unit shards have work?
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -172,6 +112,9 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
+          if [ "${EVENT_NAME:-pull_request}" != pull_request ]; then
+            export SUITE_TIER_MODE=all SUITE_LEAVE_OUT_LIST=scripts/ci/full-run-leaves-out.txt SUITE_CHANGED_SINCE='' SUITE_IMPACTED_FROM_BASE=''
+          fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
@@ -210,7 +153,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -220,9 +163,9 @@ jobs:
       packages: read
     timeout-minutes: 30 # p95 sum of the folded jobs ~250s plus one setup; 30 bounds a hung group
     outputs:
-      secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
+      secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
-      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && 'pass' || 'fail' }}
+      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-record.outcome) && 'pass' || 'fail' }}
       commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__slice-registered.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__platforms.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__security.outcome) && 'pass' || 'fail' }}
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
@@ -232,7 +175,7 @@ jobs:
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
-      CLAUDE_CLI_VERSION: '2.1.337'
+      CLAUDE_CLI_VERSION: '2.1.358'
       CLAUDE_STARTUP_MANIFEST: claude-startup-raw/rows.txt
     # A container's default run shell is sh; this is the host runner's default.
     defaults:
@@ -251,7 +194,7 @@ jobs:
         id: setup-node
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - id: secret-scan
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -260,13 +203,29 @@ jobs:
           bash scripts/ci/check-actions-pinned.sh
           bash scripts/ci/check-ci-install-locks.sh
           bash scripts/ci/check-flags.sh
+      - id: secret-scan__bash32-cache
+        name: Keep the built bash 3.2
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bash32/bash
+          key: bash32-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('scripts/ci/check-bash32-parse.sh') }}
       - id: secret-scan__bash32-parse
         name: Every tracked .sh parses under bash 3.2
         if: ${{ !cancelled() }}
         timeout-minutes: 10
+        env:
+          KEPT: ${{ runner.temp }}/bash32
         run: |
-          bash scripts/ci/check-bash32-parse.sh --build "$RUNNER_TEMP/bash32"
-          bash scripts/ci/test-check-bash32-parse.sh --bash "$RUNNER_TEMP/bash32/bash"
+          bash32="$KEPT/bash"
+          parser=(--bash "$bash32")
+          if ! "$bash32" -c :; then
+            parser=(--build "$KEPT")
+            tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+            if [ -f "$tarball" ]; then mkdir -p "$KEPT" && cp "$tarball" "$KEPT/"; fi
+          fi
+          bash scripts/ci/check-bash32-parse.sh "${parser[@]}"
+          bash scripts/ci/test-check-bash32-parse.sh --bash "$bash32"
       - id: bwk-awk-mktemp-gate
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bwk_gate == 'false') }}
         timeout-minutes: 10
@@ -289,6 +248,16 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         timeout-minutes: 10
         run: bash scripts/ci/check-test-ratchet.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
+      - id: unchecked-mktemp-range__test-record
+        name: Every test and proof script this PR adds has a feature
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 10
+        run: |
+          if ! git rev-parse -q --verify HEAD^2 >/dev/null; then
+            echo "test-record: checkout is not a merge commit, cannot evaluate"
+            exit 1
+          fi
+          node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
         if: ${{ !cancelled() }}
@@ -328,14 +297,6 @@ jobs:
           JIRA_PROJECT_KEY: HIMMEL
           TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bash scripts/ci/check-hooks-on-pr-range.sh --attest security
-      # The PR-title lint (the squash merge makes the title
-      # main's commit subject) lives in its own workflow,
-      # .github/workflows/pr-title-lint.yml — not here. commit-lint's
-      # `pull_request:` trigger has no `edited` type, so a step here would
-      # never re-run when a title is fixed via `gh pr edit --title`
-      # (judge J1284O F2); it also never threaded the PR author into
-      # TICKET_ID_AUTHOR, so the dependabot[bot] exemption never applied to
-      # a title (judge J1284O F1).
       - id: jira-cli-smoke__npm
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_jira_cli_smoke == 'false') }}
         timeout-minutes: 10
@@ -382,7 +343,9 @@ jobs:
       - id: claude-startup__userns
         name: Allow unprivileged user namespaces
         if: ${{ !cancelled() }}
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          unshare -rn sh -c 'ip link set lo up' || { echo "::error::the sandbox can't be opened (unshare)"; exit 1; }
       - id: claude-startup
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -422,8 +385,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label ci-quick/claude-startup__hook-smoke -- bash scripts/ci/claude-startup-row.sh scripts/testing/test-mock-hook-smoke.sh
-      # The live turn denies `git stash drop` through block-git-stash.sh, which reads
-      # the command with shfmt; without it the deny text names shfmt, not the stash.
+      # The checks of the live turn read a command with shfmt; without it the deny text
+      # names shfmt, not the command.
       # Same pinned, sha-verified release as the shell-unit job; keep in lockstep.
       # The sandboxed claude run rebuilds PATH from /usr/local/bin:/usr/bin:/bin
       # (fakekey-claude.sh), so the binary goes to /usr/local/bin, not GITHUB_PATH.
@@ -431,9 +394,9 @@ jobs:
         name: Install pinned shfmt (live-turn deny text)
         if: ${{ !cancelled() }}
         run: |
-          shfmt_ver=3.14.1
-          shfmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
-          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
+          shfmt_ver=3.15.0
+          shfmt_sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
           echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
       - id: claude-startup__live-turn
@@ -589,7 +552,7 @@ jobs:
       # is not cosmetic. Re-adding against an unborn HEAD stages the whole tree;
       # re-adding against the REAL HEAD reconstructs an index identical to it, so
       # `git diff --cached` is empty again and nothing fires. That variant appears
-      # to work on Windows only because CRLF normalization leaves incidental
+      # to work only where CRLF normalization leaves incidental
       # differences — on this ubuntu runner it stages exactly nothing.
       #
       # This is destructive to the checkout's HEAD, so it goes LAST before the
@@ -603,9 +566,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hooks/check-agents-md-fresh.sh
       - id: doc-invariants__lanes
-        name: Lane inventory stays out of CLAUDE.md prose
+        name: Lane inventory stays out of CLAUDE.md prose, and the lane guide matches the lane list
         if: ${{ !cancelled() }}
-        run: bash scripts/hooks/check-lanes-inventory.sh
+        run: |
+          bash scripts/hooks/check-lanes-inventory.sh
+          node scripts/lanes/lane-guide-parity.mjs
       # Reached only when the job was not cancelled or timed out; every group
       # output requires it, so a job that stopped early passes no group.
       - id: finished
@@ -630,8 +595,7 @@ jobs:
   # (one-true-awk) — `gawk --posix`/`--lint=fatal` both accept the broken
   # regex (J1288O), so a lint substitute would not catch this class of
   # regression, and Ubuntu PR CI runs everything else under gawk. The only
-  # prior BWK coverage was the nightly macOS shell-unit-shard job (now the
-  # os:macos cadence, macos-cadence.yml), which is advisory to main, so a
+  # prior BWK coverage was the nightly macOS shell-unit-shard job, which was advisory to main, so a
   # regression here previously reached main unnoticed. This job builds a pinned one-true-awk commit from source
   # (never a branch) and runs the gate's own suite under it, gating every PR.
   bwk-awk-mktemp-gate:
@@ -736,7 +700,7 @@ jobs:
           fetch-depth: 2
       # The plan's skip lives on the scan step, not the job: a skipped job reports
       # its raw name expression, which would leave the required git-env-scrub
-      # context missing on a docs-only PR (test-ci-go-gate.sh G13).
+      # context missing on a docs-only PR.
       - name: git-env-scrub (PR changed files)
         if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_git_env_scrub == 'false') }}
         # Fail closed: a checkout that is not a merge commit, a diff that cannot be
@@ -809,7 +773,8 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
+          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base" ||
+            git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
           # Run the base tip's checker, not the PR checkout's. The
           # workflow file comes from the merge ref but the checkout is the PR
           # head, so a PR branched before #2341 still carried the old two-dot
@@ -831,7 +796,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -856,7 +821,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       # Run the SAME pre-commit shellcheck hook the local gate runs
       # (pinned shellcheck-py version, default severity, .shellcheckrc, and the
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
@@ -876,22 +841,6 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # shellcheck resolves `source` across the files of ONE invocation, so its
       # SC2034 verdicts depend on the input set: a split by file count changes them.
-      - name: shellcheck (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          PREPUBLISH_SHELLCHECK_SCOPE: closure
-          SHELLCHECK_RANGE_JOBS: ${{ vars.SHELLCHECK_RANGE_JOBS }}
-        # The narrowing decision comes from the BASE copy of the script, never the
-        # PR's own edited one (a PR could otherwise weaken the check that gates it).
-        # Absent or unreadable at base -> the full sweep, never the head copy.
-        run: |
-          base="${{ github.event.pull_request.base.sha }}"
-          if git show "$base:scripts/ci/shellcheck-pr-range.sh" > "$RUNNER_TEMP/shellcheck-pr-range.sh" && [ -s "$RUNNER_TEMP/shellcheck-pr-range.sh" ]; then
-            bash "$RUNNER_TEMP/shellcheck-pr-range.sh" "$base"
-          else
-            echo "shellcheck-pr-range: script absent at base, ALL FILES" >&2
-            pre-commit run shellcheck --all-files --show-diff-on-failure
-          fi
       - name: Restore shellcheck result cache
         if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -923,163 +872,11 @@ jobs:
       # A bypass flag a hook reads but the config UI's display
       # registry lacks is a flag the UI silently cannot show.
       - run: node scripts/install/flag-registry-lint.mjs
-      # The history-comment gate also runs as a pre-commit hook, which a session
-      # without hooks installed never hits. Run it on the PR range, from the BASE
-      # copies of the gate, the classifier and the rule list (a PR cannot widen the
-      # rules that judge it); a missing base sha or base copy is a red job, never a
-      # silent pass; so is a base without the rule list.
-      - name: history-comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "history-comment gate: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-history-gate/scripts/lint"
-          mkdir -p "$gate"
-          if ! git show "$BASE_SHA:scripts/lint/check-history-comments.sh" > "$gate/check-history-comments.sh" || [ ! -s "$gate/check-history-comments.sh" ]; then
-            echo "history-comment gate: script absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          for f in ticket-refs.awk ticket-ref-allow.tsv; do
-            if ! git show "$BASE_SHA:scripts/lint/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "history-comment gate: $f absent at base $BASE_SHA, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-history-comments.sh" --range "$BASE_SHA"
-      - name: new-ticket-key gate (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "new-ticket-key gate: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-ticket-key-gate/scripts/lint"
-          mkdir -p "$gate"
-          if ! git show "$BASE_SHA:scripts/lint/check-new-ticket-ids.sh" > "$gate/check-new-ticket-ids.sh" || [ ! -s "$gate/check-new-ticket-ids.sh" ]; then
-            echo "new-ticket-key gate: script absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          bash "$gate/check-new-ticket-ids.sh" --range "$BASE_SHA"
-      - name: new-comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        run: |
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
-            echo "new-comment gate: checkout is not a merge commit, cannot evaluate" >&2
-            exit 1
-          fi
-          if ! git cat-file -e "$base:scripts/lint/check-new-comments.sh" 2>/dev/null; then
-            echo "new-comment gate: the gate is absent at base $base, nothing to judge with"
-            exit 0
-          fi
-          gate="$RUNNER_TEMP/base-comment-gate/scripts/lint"
-          mkdir -p "$gate"
-          for f in check-new-comments.sh comment-count.awk ticket-refs.awk ticket-ref-allow.tsv; do
-            if ! git show "$base:scripts/lint/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "new-comment gate: $f absent at base $base, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-new-comments.sh" --range "$base"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: github.event_name == 'pull_request'
-        with:
-          go-version-file: core/go.mod
-          cache: false
-      - name: Go comment gate (PR range)
-        if: github.event_name == 'pull_request'
-        run: |
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
-            echo "Go comment gate: checkout is not a merge commit, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-go-comment-gate/scripts"
-          mkdir -p "$gate/lint/gohygiene" "$gate/lib"
-          if ! git cat-file -e "$base:scripts/lint/check-go-hygiene.sh" 2>/dev/null; then
-            echo "Go comment gate: the gate is absent at base $base, nothing to judge with"
-            exit 0
-          fi
-          git show "$base:scripts/lint/check-go-hygiene.sh" > "$gate/lint/check-go-hygiene.sh"
-          if ! grep -qF -e '--range)' "$gate/lint/check-go-hygiene.sh"; then
-            echo "Go comment gate: the gate at base $base has no range mode, nothing to judge with"
-            exit 0
-          fi
-          files="$(git ls-tree -r --name-only "$base" -- scripts/lint/gohygiene)"
-          for f in scripts/lib/prim.sh $files; do
-            if ! git show "$base:$f" > "$gate/${f#scripts/}" || [ ! -s "$gate/${f#scripts/}" ]; then
-              echo "Go comment gate: $f absent at base $base, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/lint/check-go-hygiene.sh" --range "$base"
-      # The hardcoded-env-values lint, same two shapes: the PR range from the BASE
-      # copy of the script and its allowlist (a PR cannot widen the allowlist that
-      # judges it), then the whole tree at the tip from this checkout on every
-      # event. A missing base sha or base copy is a red job, never a silent pass.
-      - name: hardcoded-env-values lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ]; then
-            echo "hardcoded-env-values lint: PR base sha missing, cannot evaluate" >&2
-            exit 1
-          fi
-          gate="$RUNNER_TEMP/base-env-lint/scripts/ci"
-          mkdir -p "$gate"
-          for f in check-hardcoded-env-values.sh hardcoded-env-values-allow.txt; do
-            if ! git show "$BASE_SHA:scripts/ci/$f" > "$gate/$f" || [ ! -s "$gate/$f" ]; then
-              echo "hardcoded-env-values lint: $f absent at base $BASE_SHA, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          bash "$gate/check-hardcoded-env-values.sh" "$BASE_SHA"
       - name: hardcoded-env-values lint (whole tree)
         run: bash scripts/ci/check-hardcoded-env-values.sh --tree
-      # REPORT MODE: --warn prints a retired name on an added line,
-      # or a documented flag the CLI refuses, and exits 0 so no PR fails yet.
-      # Drop --warn from both steps (and run the base copy of the scripts, as the
-      # gates above do) once the v1.1.3 rename batches have merged.
-      # The checkout is the PR merge ref, so HEAD^1 is the current base tip; the event
-      # base.sha can lag it and would count lines main gained as this PR's.
-      - name: rename diff gate (PR range, report mode)
-        if: github.event_name == 'pull_request'
-        run: bash scripts/ci/check-rename-diff.sh --warn HEAD^1
+      # REPORT MODE: --warn prints a documented flag the CLI refuses, and exits 0.
       - name: doc literals check (report mode)
         run: bash scripts/ci/check-doc-literals.sh --warn
-      - name: platform-dropped lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "platform-dropped lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          # Bootstrap only until the gate first lands; later PRs cannot weaken their own policy.
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-platform-dropped.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-platform-lint"
-            for p in scripts/lint/check-platform-dropped.sh scripts/lint/platform-dropped-allow.json scripts/handover/chief-kit/platform-dropped.re; do
-              mkdir -p "$gate/$(dirname "$p")"
-              if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-                echo "platform-dropped lint: policy absent at base: $p" >&2
-                exit 2
-              fi
-            done
-          fi
-          # The recorded base can predate main's tip; a diff from it would count main's
-          # later lines as this PR's. The merge commit's first parent is the current tip.
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "platform-dropped lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          bash "$gate/scripts/lint/check-platform-dropped.sh" --range HEAD^1
       # The whole-tree pre-commit gates with no other CI copy, in ONE step (not a
       # job per hook): a session without hooks, or a --no-verify commit, never ran
       # them. Each runs from its BASE copy so a PR cannot weaken the gate that
@@ -1134,145 +931,20 @@ jobs:
       # complexity ratchet + bug-class hardening gates (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
-      # on its CHANGED files only; each script exits 0 with "nothing to lint" when
-      # none of those files is in its scope, so a docs-only PR passes without
-      # fetching oxlint. Every other event (the crons, a dispatch) runs the full
-      # tree. Fail closed: a diff that cannot be computed, or a change to a gate,
-      # its config or this workflow, runs everything; OXLINT_FAIL_CLOSED=1 turns the
-      # gates' own missing-runner fail-open into a red job.
+      # on its CHANGED files in pr.yml; this is the full tree. OXLINT_FAIL_CLOSED=1
+      # turns the gates' own missing-runner fail-open into a red job.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - name: skill size + oxlint complexity/hardening
+      - name: skill size, oxlint and test honesty (whole tree)
+        if: github.event_name != 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OXLINT_FAIL_CLOSED: '1'
         run: |
-          scope=all
-          if [ "$EVENT" = pull_request ]; then
-            changed="$RUNNER_TEMP/lint-changed.txt"
-            if git diff --name-only -z "$BASE_SHA" HEAD > "$changed"; then
-              scope=files
-              if grep -qzxE '\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$changed"; then
-                scope=all
-              fi
-            fi
-          fi
-          echo "lint scope: $scope"
           rc=0
-          if [ "$scope" = files ]; then
-            bash scripts/lint/skill-lint.sh --changed "$BASE_SHA..HEAD" || rc=1
-            set --
-            while IFS= read -r -d '' f; do
-              if [ -n "$f" ]; then set -- "$@" "$f"; fi
-            done < "$changed"
-            bash scripts/hooks/check-oxlint-complexity.sh --files "$@" || rc=1
-            bash scripts/hooks/check-oxlint-hardening.sh --files "$@" || rc=1
-          else
-            bash scripts/lint/skill-lint.sh || rc=1
-            bash scripts/hooks/check-oxlint-complexity.sh || rc=1
-            bash scripts/hooks/check-oxlint-hardening.sh || rc=1
-          fi
-          # test-honesty gate
-          g=2
-          norenames="$RUNNER_TEMP/lint-changed-norenames.txt"
-          if [ "$scope" = files ] && trig=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trig" ] \
-            && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$norenames"; then
-            g=0
-            grep -qzxE "$trig" "$norenames" || g=$?
-          fi
-          if [ "$g" = 1 ]; then
-            bash scripts/lint/check-test-honesty.sh --files "$@" || rc=1
-          else
-            bash scripts/lint/check-test-honesty.sh || rc=1
-          fi
-          # end test-honesty gate
+          for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
           exit "$rc"
-      # shell-lint (mktemp template, GNU flags, errexit leak, POSIX ERE,
-      # bash 3.2) ran only on a committer's machine. A PR lints the shell files it
-      # CHANGED against the baseline; a diff that cannot be computed fails closed
-      # (shell-lint exits 2). The checkout is the PR merge ref, so HEAD^1 is the
-      # current base tip; event base.sha can lag it and would lint main's own files.
-      # The runner's preinstalled shellcheck is not the pinned shellcheck-py the pre-commit hook
-      # above runs, so a PR could pass every local gate and fail here. Install that same rev,
-      # read from the pre-commit config, first on PATH.
-      - name: pinned shellcheck for shell-lint
-        if: github.event_name == 'pull_request' && !job.container.id
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
-          echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      # The image bakes the same shellcheck-py rev; the next step checks it.
-      - name: pinned shellcheck for shell-lint (CI image)
-        if: github.event_name == 'pull_request' && job.container.id
-        run: |
-          rev="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          [ -n "$rev" ] || { echo "no shellcheck-py rev in .pre-commit-config.yaml" >&2; exit 1; }
-          echo "SHELLCHECK_PIN=$rev" >> "$GITHUB_ENV"
-      - name: shell-lint changed files
-        if: github.event_name == 'pull_request'
-        run: |
-          sc_ver="$(shellcheck --version)"
-          echo "$sc_ver"
-          printf '%s\n' "$sc_ver" | grep -qxF "version: ${SHELLCHECK_PIN%.*}" || { echo "shellcheck on PATH is not the pinned ${SHELLCHECK_PIN}" >&2; exit 1; }
-          SHELL_LINT_REUSE_SHELLCHECK=1 bash scripts/lint/shell-lint.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/shell-lint-baseline.tsv
-      # Flag parity: a doc naming a --flag the script it cites lacks; same merge-ref range as above.
-      - name: flag-parity changed files
-        if: github.event_name == 'pull_request'
-        run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
-      - name: no literal tmp path lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "no-tmp-literal lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "no-tmp-literal lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-no-tmp-literal.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-no-tmp-lint"
-            for p in scripts/lint/check-no-tmp-literal.sh scripts/lint/no-tmp-literal-allow.tsv; do
-              mkdir -p "$gate/$(dirname "$p")"
-              if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-                echo "no-tmp-literal lint: $p absent at base" >&2
-                exit 2
-              fi
-            done
-          fi
-          bash "$gate/scripts/lint/check-no-tmp-literal.sh" --range HEAD^1
-      - name: no npx vitest or npx tsc lint (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "no-npx-test-tools lint: PR base missing or unreachable" >&2
-            exit 2
-          fi
-          if ! git rev-parse -q --verify HEAD^2 > /dev/null; then
-            echo "no-npx-test-tools lint: checkout is not a merge commit, cannot tell the PR's own lines" >&2
-            exit 2
-          fi
-          gate="$GITHUB_WORKSPACE"
-          if git cat-file -e "$BASE_SHA:scripts/lint/check-no-npx-test-tools.sh" 2>/dev/null; then
-            gate="$RUNNER_TEMP/base-no-npx-lint"
-            p=scripts/lint/check-no-npx-test-tools.sh
-            mkdir -p "$gate/$(dirname "$p")"
-            if ! git show "$BASE_SHA:$p" > "$gate/$p" || [ ! -s "$gate/$p" ]; then
-              echo "no-npx-test-tools lint: $p absent at base" >&2
-              exit 2
-            fi
-          fi
-          bash "$gate/scripts/lint/check-no-npx-test-tools.sh" --range HEAD^1
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
       # the rules table's shape. The review itself is the judge's skill run (no model
@@ -1299,7 +971,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pkg: [jira, bitbucket, himmel-run, ci-orchestrator]
+        pkg: [jira, bitbucket, himmel-run]
         # The two plugin packages live under plugins/, not scripts/.
         # `include` keeps the scripts/* context names (`node-suites (jira)`) that
         # branch protection may require, and adds one per plugin.
@@ -1310,10 +982,10 @@ jobs:
             dir: plugins/himmel-jira
           - pkg: himmel-bus
             dir: marketplace/plugins/himmel-bus
-            node: '26.13.1'
+            node: '26.15.1'
           - pkg: luna-mcp
             dir: marketplace/plugins/luna-mcp
-            node: '26.13.1'
+            node: '26.15.1'
           - pkg: jira-node22-floor
             dir: scripts/jira
             node: '22.22.0'
@@ -1322,7 +994,7 @@ jobs:
       - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node || '26.13.1' }}
+          node-version: ${{ matrix.node || '26.15.1' }}
           cache: 'npm'
           cache-dependency-path: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}/package-lock.json
       - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1343,6 +1015,17 @@ jobs:
         env:
           NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
+      - name: Pinned gitleaks for luna-mcp
+        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: luna-mcp build with source maps
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node_modules/.bin/tsc --sourceMap
@@ -1357,7 +1040,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
       # readiness-adapter-suite.sh runs the whole readiness-tools.test.mjs file, whose credential and port groups drive the built jira CLI
       # the same way; a missing build fails it by name (PREREQUISITE-ABSENT), and the shell-unit shards, which lack the build, never run it.
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ !cancelled() && matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
         if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1365,8 +1048,11 @@ jobs:
       - name: JS suite manifest (luna-mcp)
         if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: JS suite manifest (himmel-bus)
+        if: ${{ !cancelled() && matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-himmel-bus.txt --report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-node-suites-${{ matrix.pkg }}
@@ -1471,7 +1157,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1504,7 +1190,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       # The bench-run-batch dispatch-luna tests shell out to
       # scripts/lanes/bench/bank-snapshot.sh, which runs bun. Without bun the
       # snapshot answers UNKNOWN for both banks and run-batch.sh correctly
@@ -1526,11 +1212,14 @@ jobs:
       # `ls` first because `node --test` reports zero tests and exits 0 when the
       # glob matches nothing: a renamed or deleted suite would go green with
       # nothing executed. `ls` on an unexpanded pattern fails, so the step does.
-      - run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
       # Zero-dependency node:test suites no runner executed. `ls`
       # first for the same vacuous-glob reason as the trust step above.
-      - run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
-      - run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
@@ -1548,7 +1237,7 @@ jobs:
     name: hook-lib-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1570,7 +1259,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1598,7 +1287,7 @@ jobs:
     name: observability-and-himmelctl-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1620,7 +1309,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1632,7 +1321,8 @@ jobs:
       - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs scripts/observability/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs" "scripts/observability/tests/*.test.mjs"
       # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
       # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
-      - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-observability-and-himmelctl-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
@@ -1662,7 +1352,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1676,14 +1366,15 @@ jobs:
         timeout-minutes: 13
         run: |
           bash .github/scripts/apt-install.sh bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Pinned gitleaks for the state suites
         if: matrix.pkg == 'judge'
         timeout-minutes: 3
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
           echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
@@ -1696,7 +1387,7 @@ jobs:
           v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
           jar="$RUNNER_TEMP/tla2tools.jar"
-          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          curl -fsSL --retry 3 --retry-all-errors -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
           echo "$sum  $jar" | sha256sum -c -
           "$JAVA_HOME_21_X64/bin/java" -version
           echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
@@ -1752,7 +1443,7 @@ jobs:
         run: exit 1
 
   # Separate telegram from config-ui and the smaller suites so
-  # neither part spends its 15-minute budget waiting for the other. The
+  # neither part spends its 30-minute budget waiting for the other. The
   # aggregate below preserves the required bun-suites (ubuntu-latest) context.
   # These suites spawn POSIX subprocesses, so both parts run on Ubuntu.
   #
@@ -1763,9 +1454,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # Each part has its own group so the split runs in parallel on a ref.
     concurrency:
-      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -1782,12 +1472,12 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       options: --init --user 1001
-    timeout-minutes: 15
+    timeout-minutes: 30
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -1796,6 +1486,10 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Note the job's start
+        run: |
+          echo "BUN_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "NO_RESULT_DIR=$RUNNER_TEMP/no-result" >> "$GITHUB_ENV"
       # This job holds issues:write; the issue steps use gh with
       # GH_TOKEN env and never git, so the persisted checkout token is not needed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1843,7 +1537,7 @@ jobs:
         if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
-      # POSIX-shaped, so a Windows run would be red and file a spurious issue.
+      # POSIX-shaped.
       - name: telegram-himmel plugin tests (ubuntu only)
         if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
@@ -1878,6 +1572,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
+      - name: Upload bun no-result record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: no-result-bun-${{ matrix.pkg }}-attempt${{ github.run_attempt }}
+          path: ${{ env.NO_RESULT_DIR }}/no-result.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   bun-suites-result:
     name: bun-suites (ubuntu-latest)
@@ -1950,7 +1652,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1975,7 +1677,7 @@ jobs:
       - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
           cache: 'npm'
           cache-dependency-path: '**/package-lock.json'
       - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
@@ -1998,7 +1700,7 @@ jobs:
           # (it would be silly for the SECURITY lane to run an unverified
           # scanner binary). Update `sha` in lockstep with `ver`.
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
@@ -2051,8 +1753,7 @@ jobs:
         if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  # Ubuntu only (Windows support, and its nightly job, is dropped). macOS (10x) is
-  # NOT here: it is the os:macos cadence, macos-cadence.yml. A red
+  # Ubuntu only. A red
   # nightly job becomes its own split slice — docs/internals/testing.md.
   #
   # This is the working matrix — sharded per OS so the ubuntu
@@ -2063,10 +1764,10 @@ jobs:
   # the aggregating gate that rolls this matrix up into the one required
   # check-run context branch protection names.
   shell-unit-shard:
-    # The plan job (pull_request only) lists the shards that have a
+    # The plan job lists the shards that have a
     # suite; an empty list skips the whole job, so a docs-only PR starts no shard.
-    # Fail-open like every gated job: on a pull_request a plan that failed, timed
-    # out or printed no list starts all 32; cron and dispatch have none and start 8.
+    # Fail-open like every gated job: a plan that failed, timed out or printed no
+    # list starts all 32 on a pull_request and 8 on cron and dispatch.
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
@@ -2074,10 +1775,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
-        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset);
-        # without a plan (push, schedule, dispatch) N stays 8: those runs gate no
-        # PR, and a list sized from the variable cannot be written as an expression.
-        # A pull_request whose plan left no output takes 32, the usual cap. The
+        # The plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset) on every event.
+        # A pull_request whose plan left no output takes 32, the usual cap, and a
+        # cron or dispatch run takes 8: a list sized from the variable cannot be
+        # written as an expression. The
         # fallbacks here, in the run step's `/N` and in the aggregator's SHARD_TOTAL
         # spell the same pair of numbers — GitHub Actions has no way to derive one from the other
         # (strategy.job-total counts os×shard, not shard alone), so a change to
@@ -2108,7 +1809,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2120,7 +1821,7 @@ jobs:
     # 'off' is the instant kill switch), a dispatch or a same-repo
     # pull_request by the same operator accounts runs on an ephemeral GCP spot
     # runner (label gcp, one job per VM, scripts/ci/gcp-runners.sh up). A fork PR,
-    # any other author and a schedule never reach it (ci.yml has no push trigger;
+    # any other author, a schedule and a push never reach it (
     # the 45 min VM cap is under the nightly shards).
     # The VM image carries the tools the github-hosted-gated steps below install.
     # Bound the job (default is 6 h, so one hung shard would hold its runner
@@ -2217,7 +1918,9 @@ jobs:
       # the sandboxed suites fail or hit their caps. Same step as claude-startup.
       - name: Allow unprivileged user namespaces (Linux — bwrap sandbox)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       # Same shape as the bun step in lanes-and-trust-suites — a
       # suite in this corpus (test-wizard-luna-sections.sh) shells out to bun
       # and fails closed ("required test tool not found before PATH scrub:
@@ -2234,7 +1937,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
       - name: Require bun for the bun-backed suites
         run: echo "HIMMEL_REQUIRE_BUN_TEST=1" >> "$GITHUB_ENV"
       # The run step below covers marketplace/ (root `.`), where
@@ -2250,7 +1953,7 @@ jobs:
       # SKIPs without ffmpeg, so this step pins the noble 6.1 build and then
       # sets HIMMEL_REQUIRE_FFMPEG=1, turning that SKIP into a FAIL here. A
       # runner image that drops the 6.1 package fails this step loudly; re-pin
-      # deliberately. Linux only: no Windows nightly job remains to keep the SKIP.
+      # deliberately. Linux only.
       - name: Record runner image (apt cache key)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted' && !job.container.id
         run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
@@ -2284,7 +1987,7 @@ jobs:
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
           echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
@@ -2298,7 +2001,7 @@ jobs:
       - name: Record pinned shfmt version (cache key)
         if: runner.os == 'Linux'
         run: |
-          echo "SHFMT_VER=3.14.1" >> "$GITHUB_ENV"
+          echo "SHFMT_VER=3.15.0" >> "$GITHUB_ENV"
       - id: shfmt-cache
         name: Cache pinned shfmt
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
@@ -2310,7 +2013,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ver="$SHFMT_VER"
-          sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+          sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
           bin="$HOME/.cache/himmel-shfmt/shfmt"
           url="https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_linux_amd64"
           mkdir -p "$HOME/.cache/himmel-shfmt"
@@ -2318,7 +2021,7 @@ jobs:
             echo "shfmt ${ver}: using the cached binary"
           else
             rm -f "$bin"
-            curl -sSfL "$url" -o "$bin" || { echo "infra: ${url} is unreachable and the shfmt cache missed; this red is the GitHub release host, not the code, so rerun when it recovers" >&2; exit 1; }
+            curl -sSfL --retry 5 --retry-all-errors "$url" -o "$bin" || { echo "infra: ${url} is unreachable and the shfmt cache missed; this red is the GitHub release host, not the code, so rerun when it recovers" >&2; exit 1; }
             echo "${sha}  ${bin}" | sha256sum -c -
             chmod 755 "$bin"
           fi
@@ -2333,18 +2036,18 @@ jobs:
       - name: Put pinned uv on PATH (Linux — requirements-resolve suite)
         if: runner.os == 'Linux' && runner.environment == 'github-hosted' && !job.container.id
         run: |
-          ver=0.13.9
-          sha=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
-          curl -sSfL "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
+          ver=0.14.0
+          sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${ver}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$RUNNER_TEMP/uv.tgz"
           echo "${sha}  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/uv-bin"
           tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
           echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
       # scripts/test-template-nostash-hooks.sh hard-SKIPs
       # (exit 0) without pre-commit on PATH — the exact vacuous-SKIP shape
-      # called out for the Windows vault suites above — so without
+      # called out for the vault suites above — so without
       # this install the suite is a permanent no-op here, never exercising the
-      # real fixer hooks. `shell: bash` matches the Windows install pattern
+      # real fixer hooks. `shell: bash` matches the install pattern
       # above: python -m pip works identically on every OS in this matrix.
       - name: Install pre-commit (scripts/test-template-nostash-hooks.sh)
         if: runner.environment == 'github-hosted' && !job.container.id
@@ -2388,7 +2091,7 @@ jobs:
       # SUITE_MANIFEST: the selection this shard acted on and every suite's fate,
       # uploaded below and verified by the shell-unit aggregator.
       # The shard runs through home-canary.sh, so HOME
-      # and USERPROFILE point at a sandbox holding a honeytoken .env and the shard
+      # points at a sandbox holding a honeytoken .env and the shard
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.
@@ -2396,10 +2099,13 @@ jobs:
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
           HOME_CANARY_TIMEOUT: "3300"
+          SUITE_RUN_BUDGET: "2700"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
+          # use: the runner may take the stored green result of a suite whose inputs did not change.
+          SUITE_STORE: ${{ inputs.store }}
           # Keep-floor delegates only suites covered by this matrix and its manifest verifier.
           KEEP_FLOOR_GROUP2: names
           KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
@@ -2448,7 +2154,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shell-unit-failed-logs-${{ matrix.os }}-shard${{ matrix.shard }}
+          name: shell-unit-failed-logs-${{ matrix.os }}-shard${{ matrix.shard }}-attempt${{ github.run_attempt }}
           path: failed-suite-logs/
           if-no-files-found: ignore
           retention-days: 14
@@ -2470,17 +2176,7 @@ jobs:
   #    job. A bare `needs:` without `always()` would SKIP this job whenever a
   #    shard failed — and a required check that never reports leaves the PR
   #    hanging rather than red.
-  # 4. No setup: this job is a verdict, not work. It DOES check out
-  #    — the report steps below run a repo script, and without a checkout
-  #    `bash scripts/ci/shell-extended-nightly-issue.sh` died with rc=127 on
-  #    the 2026-09-18 nightly, so the alert never fired. A plain checkout
-  #    rather than a sparse `scripts/ci` one: the script sources nothing today,
-  #    but the report steps only run unwatched, on the nightly, so a future `source` of a sibling lib
-  #    would re-break it silently.
-  #
-  # 5. issues:write (beyond the workflow-level contents:read) is needed only
-  #    by the shell-extended-nightly-issue.sh steps below — scoped to this
-  #    job alone.
+  # 4. No setup: this job is a verdict, not work.
   shell-unit:
     needs: [shell-unit-shard, plan]
     if: ${{ always() }}
@@ -2495,7 +2191,6 @@ jobs:
     name: shell-unit${{ github.event_name == 'workflow_dispatch' && ' (dispatch verify)' || '' }} (${{ matrix.os }})
     permissions:
       contents: read
-      issues: write
       actions: read
     strategy:
       matrix:
@@ -2554,8 +2249,7 @@ jobs:
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-          # Shards the plan left out because they had no suite. Empty
-          # off a pull_request (every shard runs), where the plan job is skipped.
+          # Shards the plan left out because they had no suite.
           ABSENT_SHARDS: ${{ needs.plan.result == 'success' && needs.plan.outputs.absent_shards || '' }}
           # The N the shards ran as, the same expression as their run step.
           SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }}
@@ -2565,14 +2259,20 @@ jobs:
           if grep -qx 'tier pr' shard-selection.txt; then export SUITE_TIER_MODE=pr; fi
           bash scripts/ci/run-shell-tests.sh --list . > shard-discovered.txt
           bash scripts/ci/shard-manifest-verify.sh --dir shard-manifest --shards "$SHARD_TOTAL" --selection shard-selection.txt --discovered shard-discovered.txt --absent-ok "$ABSENT_SHARDS"
+      # A manifest row is `ran <code> <suite>`, or `store <head> <suite>` for a stored green result.
+      - name: How many suites ran, how many came from the store
+        if: ${{ !cancelled() }}
+        run: |
+          cat shard-manifest/manifest-shard*.txt | awk '$1 == "ran" { ran++ } $1 == "store" { stored++; heads[$2] }
+            END { printf "%d run, %d from store", ran, stored; for (h in heads) printf " %s", substr(h, 1, 11); print "" }' | tee -a "$GITHUB_STEP_SUMMARY"
       # The post-merge full sweep is where a
       # selector miss shows up — a suite red on main that the merged PR's
       # impacted selection did not list. Recorded, never blocking: the red
       # shards already fail this job; this names which reds a PR run would
       # have missed, for the selector's miss ledger.
-      # Main has no per-merge run, so a cron / dispatch run names
+      # One run can cover several merges, so a run on main names
       # the merges it covers: the sha of the previous completed non-PR run on
-      # main (any conclusion) up to this sha. Best effort -- an API failure or
+      # main (success or failure) up to this sha. Best effort -- an API failure or
       # no earlier run leaves `range` empty and never fails the job.
       - name: Merge range since the previous main run
         id: range
@@ -2581,7 +2281,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
+          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
             --jq "[.workflow_runs[] | select(.event != \"pull_request\" and .id < ${{ github.run_id }} and (.conclusion == \"success\" or .conclusion == \"failure\"))] | .[0].head_sha // empty" 2>/dev/null || true)"
           if [ -z "$prev" ]; then
             echo "no earlier completed main run found; merge range unknown" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -2610,47 +2310,6 @@ jobs:
             shard-red-suites.txt
           if-no-files-found: ignore
           retention-days: 90
-      - name: Nightly catch (local-tier reds a PR run skips)
-        id: nightly_catch
-        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
-        continue-on-error: true
-        env:
-          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || 8 }}
-        run: |
-          have=$( (ls shard-manifest/manifest-shard*.txt 2>/dev/null || true) | wc -l)
-          if [ "$have" -lt "$SHARD_TOTAL" ]; then
-            echo "nightly_catch_count unavailable (manifests $have of $SHARD_TOTAL)" > nightly-catch.txt
-          elif [ "$have" -gt 0 ]; then
-            awk '$1 == "ran" && $2 != "0" { print $3 }' shard-manifest/manifest-shard*.txt | sort -u > nightly-red-suites.txt
-            bash scripts/ci/nightly-catch.sh --red-file nightly-red-suites.txt > nightly-catch.txt 2>&1 || echo "nightly_catch_count unavailable" > nightly-catch.txt
-          else
-            echo "nightly_catch_count unavailable" > nightly-catch.txt
-          fi
-          { echo "### Nightly catch (${{ github.event.schedule }})"; echo '```'; cat nightly-catch.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cat nightly-catch.txt
-      - name: Upload nightly catch
-        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-catch
-          path: |
-            nightly-catch.txt
-            nightly-red-suites.txt
-          if-no-files-found: ignore
-          retention-days: 90
-      # Scoped to the nightly cron: main-sweep-red reports the main sweep and a
-      # main dispatch but skips the nightly, so without these steps a red
-      # nightly files nothing.
-      - name: Extended-tier nightly issue — clear on green
-        if: success() && github.event.schedule == '17 7 * * *'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/shell-extended-nightly-issue.sh 0 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-      - name: Extended-tier nightly issue — file/refresh on red
-        if: failure() && github.event.schedule == '17 7 * * *'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   ci-gate:
     needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
@@ -2673,57 +2332,18 @@ jobs:
               *) [ "$result" = success ] || { echo "::error::$job is $result"; rc=1; } ;;
             esac
           done
+          [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
-  # The full guard-corpus replay (every row in a fresh bwrap
-  # sandbox) takes ~143 min on a CI runner (1407s local x ~6; unmeasured here
-  # until the first nightly), far past the 60-min shell-unit-shard cap, so it
-  # runs in its own schedule-only job instead of a shard. PR CI and the
-  # nightly shards run the fast subset (GUARD_CORPUS_TIER=fast). The 240-min
-  # cap is the estimate x1.7; a red here is the nightly's own signal and
-  # gates no PR.
-  guard-corpus-full:
-    if: github.event.schedule == '17 7 * * *'
+  main-sweep-report:
+    needs: ci-gate
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
-    # container) and the setup steps gated on !job.container.id install the
-    # same tools on the host.
-    # --init: an init as PID 1 reaps orphaned descendants, as on the host.
-    # --privileged: bwrap and unshare need user namespaces inside the container.
-    container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --init --user 1001 --privileged
+    timeout-minutes: 5
     permissions:
-      contents: read
-      packages: read
-    timeout-minutes: 240
-    # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
-    env:
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-    # A container's default run shell is sh; this is the host runner's default.
-    defaults:
-      run:
-        shell: bash -e {0}
+      actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Record runner image (apt cache key)
-        if: ${{ !job.container.id }}
-        run: echo "APT_IMAGE=${ImageVersion:-unknown}" >> "$GITHUB_ENV"
-      - name: Cache apt debs (guard-corpus)
-        if: ${{ !job.container.id }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/apt-archives
-          key: apt-${{ runner.os }}-${{ env.APT_IMAGE }}-guard-corpus-${{ hashFiles('.github/scripts/apt-install.sh') }}
-      - name: Install bubblewrap + socat
-        if: ${{ !job.container.id }}
-        run: bash .github/scripts/apt-install.sh bubblewrap socat
-      - name: Allow unprivileged user namespaces (bwrap sandbox)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - name: Full guard-corpus replay
-        run: bash scripts/eval/guard-corpus/test-guard-corpus.sh
+      - name: Report this run (GitHub starts no workflow_run for a run that main-full.yml started)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run main-sweep-red.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"

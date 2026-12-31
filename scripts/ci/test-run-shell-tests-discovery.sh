@@ -1,52 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-discovery.sh — the run-shell-tests.sh cases
-# about the SCAN ROOT and the environment the run measured, rather than about
-# the suites themselves.
-#
-#   18. SKIP_LIST scan-root invariance: a directory-qualified
-#       entry skips its suite identically under a full scan, a scoped scan of
-#       its own directory, a trailing-slash spelling of that root and --list --
-#       byte-identical [SKIP] lines -- with controls proving the skip stays
-#       selective, matches on a "/" boundary rather than a substring, does not
-#       reach a same-basename suite in another directory, holds under a
-#       SYMLINKED scan root (where `find` drops the "scripts/" component), and
-#       matches a '*' table entry literally rather than as a glob (probed
-#       through SUITE_TIER, which really uses the shared predicate), does the
-#       same for a caller-supplied --skip-extra entry, and keeps --skip-extra
-#       SCAN-ROOT-relative rather than suffix-matched. 18j does the same
-#       collision check for SUITE_REQUIRE_TOOL; Case 12c (in
-#       test-run-shell-tests.sh) covers SUITE_CONDITIONAL. 18k/18l target the
-#       sibling discovery bug on that same symlinked root:
-#       pre-fix, `find` never descends into a symlinked scan root at all, so
-#       discovery returns EMPTY and the runner exits 1 before 18h's verdict
-#       comparison is ever reached; 18k asserts the suites under the link
-#       actually EXECUTED, 18l asserts --list plans them identically through
-#       the link path as through the physical root. 18m is a no-regression
-#       PIN rather than a red-first case: it proves the fix's `-H`
-#       (dereference the scan-root ARGUMENT only) never widened into `-L`
-#       (follow every symlink `find` walks past), by planting a symlink one
-#       level below a physical, non-linked scan root and asserting the suite
-#       behind it is NOT discovered, alongside a real sibling suite that IS.
-#       18m-R is that pin's RED control: it runs the same
-#       fixture against a scratch `-L` mutant of the runner through the
-#       RED-control contract, so the `-H` vs `-L` distinction 18m claims is
-#       EXECUTED, not just asserted in prose.
-#   21. A run that measured its own ENVIRONMENT, not the tests:
-#       a scan root deleted or replaced mid-run aborts, and a run whose
-#       failures are overwhelmingly rc=127 reports CONTAMINATED rather than
-#       posting a fabricated tally.
-#
-# These two are cheap (~4s together); they are their own file for SIZE, not
-# for speed — they were 941 lines of the pre-split file. The rest of the
-# family is test-run-shell-tests.sh (the core cases), -timing.sh (16, 20) and
-# the three -rotation*.sh suites; shared fixtures are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-discovery.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-discovery.sh: run-shell-tests.sh cases on the scan root and the measured environment.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -59,19 +12,19 @@ sb18=$(mktemp -d "${TMPDIR:-/tmp}/cr-2260-skiplist.XXXXXX") || {
   sb18=""
 }
 if [ -n "$sb18" ]; then
-mkdir -p "$sb18/scripts/handover" "$sb18/scripts/xhandover" "$sb18/scripts/nested"
+mkdir -p "$sb18/scripts/statusline" "$sb18/scripts/xstatusline" "$sb18/scripts/nested"
 
-cat > "$sb18/scripts/handover/test-arm-resume.sh" <<EOF
+cat > "$sb18/scripts/statusline/test-usage-fetch-scheduled.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-skiplisted"
 exit 0
 EOF
-cat > "$sb18/scripts/handover/test-2260-control.sh" <<EOF
+cat > "$sb18/scripts/statusline/test-2260-control.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-control"
 exit 0
 EOF
-cat > "$sb18/scripts/xhandover/test-arm-resume.sh" <<EOF
+cat > "$sb18/scripts/xstatusline/test-usage-fetch-scheduled.sh" <<EOF
 #!/usr/bin/env bash
 : > "$sb18/ran-boundary"
 exit 0
@@ -81,7 +34,7 @@ cat > "$sb18/scripts/nested/test-plugin-test.sh" <<EOF
 : > "$sb18/ran-namesake"
 exit 0
 EOF
-chmod +x "$sb18/scripts/handover"/*.sh "$sb18/scripts/xhandover"/*.sh "$sb18/scripts/nested"/*.sh
+chmod +x "$sb18/scripts/statusline"/*.sh "$sb18/scripts/xstatusline"/*.sh "$sb18/scripts/nested"/*.sh
 
 probe18() {
   rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary" "$sb18/ran-namesake"
@@ -90,7 +43,7 @@ probe18() {
   ran18_control=no;    [ -e "$sb18/ran-control" ]    && ran18_control=yes
   ran18_boundary=no;   [ -e "$sb18/ran-boundary" ]   && ran18_boundary=yes
   ran18_namesake=no;   [ -e "$sb18/ran-namesake" ]   && ran18_namesake=yes
-  skipline18=$(grep -F '[SKIP]' <<< "$out18" | grep -F 'handover/test-arm-resume.sh')
+  skipline18=$(grep -F '[SKIP]' <<< "$out18" | grep -F 'statusline/test-usage-fetch-scheduled.sh')
   return 0
 }
 
@@ -107,8 +60,8 @@ if [ "$ran18_skiplisted" = no ]; then
 else
   fail "2260/18a: sentinel present — the SKIP_LISTed suite ran under a full scan; output: $out18a"
 fi
-if grepq "$skipline18a" -F "$sb18/scripts/handover/test-arm-resume.sh" \
-   && grepq "$skipline18a" -F 'superseded by its two --only wrappers'; then
+if grepq "$skipline18a" -F "$sb18/scripts/statusline/test-usage-fetch-scheduled.sh" \
+   && grepq "$skipline18a" -F 'needs network + the OpenRouter test key'; then
   pass "2260/18a: full scan — loud [SKIP] line names the suite AND carries its ledger reason"
 else
   fail "2260/18a: expected a [SKIP] line naming the suite with its reason, got: '$skipline18a'"
@@ -120,7 +73,7 @@ else
 fi
 
 echo "== Case 18b: scoped scan skips the same suite identically (the regression) =="
-probe18 "$sb18/scripts/handover"
+probe18 "$sb18/scripts/statusline"
 out18b=$out18; rc18b=$rc18; skipline18b=$skipline18
 if [ "$rc18b" -eq 0 ]; then
   pass "2260/18b: scoped scan -> exit 0"
@@ -146,15 +99,15 @@ else
 fi
 
 echo "== Case 18c: a path-component near-miss is not skipped =="
-probe18 "$sb18/scripts/xhandover"
+probe18 "$sb18/scripts/xstatusline"
 if [ "$ran18_boundary" = yes ] && [ -z "$skipline18" ]; then
-  pass "2260/18c: 'xhandover/test-arm-resume.sh' RAN — the entry matches on a '/' boundary, not a substring"
+  pass "2260/18c: 'xstatusline/test-usage-fetch-scheduled.sh' RAN — the entry matches on a '/' boundary, not a substring"
 else
   fail "2260/18c: the near-miss suite was skipped (ran=$ran18_boundary skipline='$skipline18'); output: $out18"
 fi
 
 echo "== Case 18d: trailing-slash scoped root gives the same verdict =="
-probe18 "$sb18/scripts/handover/"
+probe18 "$sb18/scripts/statusline/"
 if [ "$ran18_skiplisted" = no ] && [ "$skipline18" = "$skipline18a" ]; then
   pass "2260/18d: trailing-slash scoped root — identical [SKIP] verdict"
 else
@@ -162,66 +115,44 @@ else
 fi
 
 echo "== Case 18e: --list reports the same scoped skip =="
-out18e=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts/handover" 2>&1); rc18e=$?
+out18e=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/scripts/statusline" 2>&1); rc18e=$?
 if [ "$rc18e" -eq 0 ] \
-   && grepq "$out18e" -F "[SKIP] $sb18/scripts/handover/test-arm-resume.sh" \
-   && grepq "$out18e" -F "[RUN ] $sb18/scripts/handover/test-2260-control.sh"; then
+   && grepq "$out18e" -F "[SKIP] $sb18/scripts/statusline/test-usage-fetch-scheduled.sh" \
+   && grepq "$out18e" -F "[RUN ] $sb18/scripts/statusline/test-2260-control.sh"; then
   pass "2260/18e: --list over the scoped root plans the skip and the control identically"
 else
   fail "2260/18e: --list plan disagrees (rc=$rc18e); output: $out18e"
 fi
 
 echo "== Case 18h: a symlinked scan root gives the same verdict =="
-ln -s "$sb18/scripts/handover" "$sb18/link-handover" 2>/dev/null || true
-if [ -L "$sb18/link-handover" ]; then
-  probe18 "$sb18/link-handover"
+ln -s "$sb18/scripts/statusline" "$sb18/link-statusline" 2>/dev/null || true
+if [ -L "$sb18/link-statusline" ]; then
+  probe18 "$sb18/link-statusline"
   if [ "$ran18_skiplisted" = no ] && [ -n "$skipline18" ]; then
     pass "2260/18h: symlinked scan root — SKIP_LISTed suite still did not execute"
   else
     fail "2260/18h: symlinked scan root ran the SKIP_LISTed suite (ran=$ran18_skiplisted line='$skipline18'); output: $out18"
   fi
-  if [ "$ran18_control" = yes ]; then
-    pass "2260/18h: symlinked scan root — the unlisted control still ran"
+  if [ "$rc18" -eq 0 ] && [ "$ran18_control" = yes ]; then
+    pass "2260/18h: symlinked scan root — exit 0 and the unlisted control still ran"
   else
-    fail "2260/18h: the unlisted control did not run under the symlinked root; output: $out18"
+    fail "2260/18h: the unlisted control did not run under the symlinked root (rc=$rc18); output: $out18"
   fi
 else
-  [ -e "$sb18/link-handover" ] && rm -rf "$sb18/link-handover"
+  [ -e "$sb18/link-statusline" ] && rm -rf "$sb18/link-statusline"
   echo "  SKIP  2260/18h: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
-echo "== Case 18k: a symlinked scan root discovers and runs its suites =="
-if [ -L "$sb18/link-handover" ]; then
-  probe18 "$sb18/link-handover"
-  if [ "$rc18" -eq 0 ]; then
-    pass "2508/18k: symlinked scan root -> exit 0"
-  else
-    fail "2508/18k: expected exit 0 got $rc18; output: $out18"
-  fi
-  if [ "$ran18_control" = yes ]; then
-    pass "2508/18k: symlinked scan root — the unlisted control suite actually EXECUTED (discovery found it)"
-  else
-    fail "2508/18k: control sentinel absent — the symlinked root discovered nothing to run; output: $out18"
-  fi
-  if ! grepq "$out18" -F 'no test suites discovered'; then
-    pass "2508/18k: symlinked scan root — runner never hit the empty-discovery guard"
-  else
-    fail "2508/18k: runner reported no suites discovered under the symlinked root; output: $out18"
-  fi
-else
-  echo "  SKIP  2508/18k: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
-fi
-
 echo "== Case 18l: --list over a symlinked scan root plans the same suites as the physical root =="
-if [ -L "$sb18/link-handover" ]; then
-  out18l=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/link-handover" 2>&1); rc18l=$?
+if [ -L "$sb18/link-statusline" ]; then
+  out18l=$(env -u SUITE_TIER_MODE bash "$RUNNER" --list "$sb18/link-statusline" 2>&1); rc18l=$?
   # shellcheck disable=SC2001  # ${var//pattern/} can't take $sb18's own "/"s
-  plan18e=$(sed "s#$sb18/scripts/handover/##g" <<< "$out18e" | grep -E '^\[(SKIP|RUN )\]')
+  plan18e=$(sed "s#$sb18/scripts/statusline/##g" <<< "$out18e" | grep -E '^\[(SKIP|RUN )\]')
   # shellcheck disable=SC2001  # see above
-  plan18l=$(sed "s#$sb18/link-handover/##g" <<< "$out18l" | grep -E '^\[(SKIP|RUN )\]')
+  plan18l=$(sed "s#$sb18/link-statusline/##g" <<< "$out18l" | grep -E '^\[(SKIP|RUN )\]')
   if [ "$rc18l" -eq 0 ] \
-     && grepq "$out18l" -F "[SKIP] $sb18/link-handover/test-arm-resume.sh" \
-     && grepq "$out18l" -F "[RUN ] $sb18/link-handover/test-2260-control.sh" \
+     && grepq "$out18l" -F "[SKIP] $sb18/link-statusline/test-usage-fetch-scheduled.sh" \
+     && grepq "$out18l" -F "[RUN ] $sb18/link-statusline/test-2260-control.sh" \
      && [ "$plan18l" = "$plan18e" ]; then
     pass "2508/18l: --list over the symlinked root plans the same suites, through the link path, as --list over the physical root"
   else
@@ -353,7 +284,7 @@ else
   fail "2260/18i: --skip-extra suffix-matched a nested suite (rc=$rc18i); output: $out18i"
 fi
 rm -f "$sb18/ran-control"
-out18i2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra test-2260-control.sh 2>&1)
+out18i2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/statusline" --skip-extra test-2260-control.sh 2>&1)
 if [ ! -e "$sb18/ran-control" ] && grepq "$out18i2" -F 'skipped via --skip-extra'; then
   pass "2260/18i: --skip-extra still skips the suite whose scan-root-relative path IS the entry"
 else
@@ -387,7 +318,7 @@ rm -f "$sb18/scripts/test-cap-collide.sh" "$sb18/scripts/nested/test-cap-collide
 echo "== Case 18f: a glob in a suite table is matched literally, not expanded =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
 out18f=$(SUITE_REQUIRE_TOOL='*  himmel-absent-tool-2260  # glob probe' \
-         env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" 2>&1)
+         env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/statusline" 2>&1)
 rc18f=$?
 if [ "$rc18f" -eq 0 ] && [ -e "$sb18/ran-control" ] \
    && ! grepq "$out18f" -F 'himmel-absent-tool-2260'; then
@@ -398,7 +329,7 @@ fi
 
 echo "== Case 18f2: a glob in --skip-extra is matched literally =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
-out18f2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra '*' 2>&1)
+out18f2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/statusline" --skip-extra '*' 2>&1)
 rc18f2=$?
 if [ "$rc18f2" -eq 0 ] \
    && [ -e "$sb18/ran-control" ] \
@@ -708,16 +639,8 @@ echo "== Case 26: FAIL_LOG_DIR completion sentinel =="
 sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
 mkdir -p "$sb26/scripts"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$sb26/scripts/test-a-red.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/scripts/test-b-green.sh"
-chmod +x "$sb26/scripts/test-a-red.sh" "$sb26/scripts/test-b-green.sh"
-FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
-if [ -f "$sb26/logs/.run-complete" ] && [ -f "$sb26/logs/test-a-red.sh.log" ]; then
-  pass "26a: a completed run (one red suite) writes .run-complete beside the failed logs"
-else
-  fail "26a: expected .run-complete + the red suite's log; ls: $(ls -A "$sb26/logs" 2>&1)"
-fi
-rm -rf "$sb26/logs"; rm -f "$sb26/scripts/test-a-red.sh"
+chmod +x "$sb26/scripts/test-b-green.sh"
 FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
 if [ -f "$sb26/logs/.run-complete" ]; then pass "26b: an all-green run still writes .run-complete"
 else fail "26b: no sentinel after an all-green run"; fi

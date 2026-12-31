@@ -119,7 +119,7 @@ STUB_EOF
 new_fixture() {
   local d="$1" t
   mkdir -p "$d/home/.claude" "$d/home/proj/.claude" "$d/bin" "$d/state"
-  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
+  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir rmdir chmod diff wc tr head tail \
            basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find \
            sha256sum readlink env ls; do
     link_hermetic_tool "$t" "$d/bin"
@@ -239,7 +239,7 @@ check_green() {
   if [ "$rc" -eq 0 ] && [ -z "$(status_unexpected_red "$out")" ]; then row ok "$label: status green"  # vacuous-path-ok: grep is linked into the fixture bin dir
   else row bad "$label: status not green (rc=$rc): $(status_unexpected_red "$out" | cut -c1-200 | head -5 | tr '\n' ';')"; fi
   out="$X/doctor.out"
-  ( cd "$cwd" && env PATH="$X/probe-bin:$X/bin" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" bash "$R/scripts/himmel-doctor.sh" --no-color --only C1,C6,C13,C15,C16 ) > "$out" 2>&1
+  ( cd "$cwd" && env PATH="$X/probe-bin:$X/bin" HIMMELCTL_REPO_ROOT="$R" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" bash "$R/scripts/himmel-doctor.sh" --no-color --only C6,C13,C15,C16 ) > "$out" 2>&1
   if grep -q 'Summary: 0 FAIL' "$out" && [ -z "$(doctor_unexpected_item "$out")" ]; then row ok "$label: doctor green"  # vacuous-path-ok: grep is linked into the fixture bin dir
   else row bad "$label: doctor not green: $(grep -E 'FAIL' "$out" | head -2 | tr '\n' ';')$(doctor_unexpected_item "$out" | cut -c1-200 | head -5 | tr '\n' ';')"; fi
 }
@@ -251,6 +251,7 @@ v_adopt() {
   ( cd "$X/home/proj" && env ${k:+STUB_FAIL_AT=$k} bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
   rc=$?
   if [ -n "$k" ]; then
+    INJECTED=1
     if [ "$(cat "$X/state/injected" 2>/dev/null)" = "$k" ]; then row ok "$label: adopt ran (rc=$rc, injected)"
     else row bad "$label: injection at claude call $k never fired (only $(cat "$X/state/calls") calls)"; fi
   elif [ "$rc" -eq 0 ]; then row ok "$label: adopt rc 0"; check_green "$scope" "$label"
@@ -288,13 +289,46 @@ v_no_claude() {
   else row bad "$label: rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
+only_named_kept_remains() {
+  local d="$1" ids p pre now before
+  ids="$(sed -n 's/^  note: \([^ ]*\) — installed from .* but no ledger row claims it; left installed$/\1/p' "$d/un.out" | jq -Rnc '[inputs]')"
+  [ "$ids" != '[]' ] || return 1
+  jq -es --argjson ids "$ids" 'all(.[]; .kind != "plugin" or .preexisted == true or (.unit as $u | $ids | index($u) == null))' \
+    "$d/before-un/provenance.jsonl" >/dev/null || return 1
+  while IFS= read -r p; do
+    case "$p" in
+      home/.claude/settings.json) pre="$(norm_settings "$d/pre/home-settings.json")"
+        [ "$(stat -c %a "$d/$p" 2>/dev/null || stat -f %Lp "$d/$p")" = "$(stat -c %a "$d/pre/home-settings.json" 2>/dev/null || stat -f %Lp "$d/pre/home-settings.json")" ] || return 1 ;;
+      home/proj/.claude/settings.local.json) pre='{}' ;;
+      *) return 1 ;;
+    esac
+    before="$d/before-un/${p##*/}"
+    [ -f "$d/$p" ] && [ ! -L "$d/$p" ] && [ -f "$before" ] || return 1
+    [ "$(stat -c %a "$d/$p" 2>/dev/null || stat -f %Lp "$d/$p")" = "$(stat -c %a "$before" 2>/dev/null || stat -f %Lp "$before")" ] || return 1
+    jq -e --argjson ids "$ids" --slurpfile was "$before" '
+      . as $now | all($ids[]; . as $id | ($id | split("@") | last) as $m
+        | $now.enabledPlugins[$id] == $was[0].enabledPlugins[$id]
+          and $now.extraKnownMarketplaces[$m] == $was[0].extraKnownMarketplaces[$m])' "$d/$p" >/dev/null || return 1
+    jq --argjson ids "$ids" '
+      reduce $ids[] as $id (.; del(.enabledPlugins[$id]) | del(.extraKnownMarketplaces[$id | split("@") | last]))' \
+      "$d/$p" > "$d/named-removed.json" || return 1
+    now="$(norm_settings "$d/named-removed.json")"
+    [ "$now" = "$pre" ] || return 1
+  done <<< "$2"
+}
+
 v_uninstall() {
-  local label="$1" rc left n; shift
+  local label="$1" rc left n f; shift
+  rm -rf "$X/before-un"; mkdir -p "$X/before-un"
+  for f in home/.claude/settings.json home/proj/.claude/settings.local.json home/.himmel/provenance.jsonl; do
+    if [ -f "$X/$f" ]; then cp -p "$X/$f" "$X/before-un/"; fi
+  done
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
   rc=$?
   left="$(remaining "$X" "$X/snap.pre")"
   n="$(printf '%s' "$left" | grep -c . || true)"
   if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ]; then row ok "$label: rc 0 and fixture restored"
+  elif [ "$rc" -eq 0 ] && [ "$INJECTED" -eq 1 ] && only_named_kept_remains "$X" "$left"; then row ok "$label: rc 0 and only the named unrecorded plugins' settings remain"
   elif [ "$rc" -eq 0 ]; then row bad "$label: rc 0 but $n path(s) differ from the pre-install snapshot: $(printf '%s' "$left" | head -5 | tr '\n' ' ')"
   elif [ "$n" -eq 0 ]; then row bad "$label: rc=$rc but nothing remains: $(sed -n '/^Uninstall INCOMPLETE/,/^Nothing was removed/p' "$X/un.out" | cut -c1-200 | head -8 | tr '\n' ';')"
   else row ok "$label: rc=$rc and $n path(s) remain (consistent)"; fi
@@ -327,7 +361,7 @@ run_seq() {
   mkdir -p "$X/pre"
   cp -p "$X/home/.claude/settings.json" "$X/pre/home-settings.json"
   cp -p "$X/home/proj/.claude/settings.json" "$X/pre/proj-settings.json"
-  STRICT=0 MUST_PASS=0
+  STRICT=0 MUST_PASS=0 INJECTED=0
   : > "$X/rows"
   for verb in "$@"; do
     i=$((i + 1))
@@ -394,7 +428,6 @@ run_sequences() {
     if [ -n "$xf" ]; then
       case "$xf" in
         xfail-reinstall) pin='rc=[0-9]+ but nothing remains|a clean install must uninstall clean' ;;
-        xfail-declined-restore) pin='rc 0 but [0-9]+ path\(s\) differ from the pre-install snapshot: (home/\.claude/settings\.json ?)+$' ;;
         *) pin='no pin defined for this known-red row$' ;;
       esac
       other="$(printf '%s\n' "$bad" | grep -vE "^bad [^ ]+#[0-9]+ [UWX]: ($pin)" | grep . || true)"

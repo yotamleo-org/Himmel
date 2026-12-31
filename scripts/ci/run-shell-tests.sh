@@ -118,7 +118,7 @@
 #                      runner stops BETWEEN suites once it is spent and names
 #                      what did not run, instead of running until morning.
 #                      A cap overrun is rerun only if a full cap still fits
-#                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
+#                      inside HOME_CANARY_TIMEOUT when set, else inside it
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
 #                      runner the CPU count, capped at 4, except on Windows).
 #                      Each suite keeps its own log, rc, cap and retry; its
@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -303,17 +303,19 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
+      printf '1200' ;;
+    scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
+      printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       printf '1800' ;;
     scripts/eval/guard-corpus/test-guard-corpus.sh|*/scripts/eval/guard-corpus/test-guard-corpus.sh)
       if [ "${SUITE_TIER_MODE:-all}" = fast ] || [ "${GUARD_CORPUS_TIER:-}" = fast ]; then printf '1800'; else printf '10800'; fi ;;
     scripts/hooks/test-block-destructive-commands-[abcd].sh|*/scripts/hooks/test-block-destructive-commands-[abcd].sh)
       printf '1200' ;;
-    scripts/handover/test-arm-resume-identity.sh|*/scripts/handover/test-arm-resume-identity.sh)
-      printf '2350' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
@@ -345,18 +347,8 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/hooks/test-check-security-reviewed.sh|*/scripts/hooks/test-check-security-reviewed.sh)
-      printf '1500' ;;
     scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
       printf '550' ;;
-    scripts/hooks/test-guard-implementor-dispatch.sh|*/scripts/hooks/test-guard-implementor-dispatch.sh)
-      printf '700' ;;
-    scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
-      printf '2400' ;;
-    scripts/handover/test-arm-resume-1879.sh|scripts/handover/test-arm-resume-1879-b.sh|*/scripts/handover/test-arm-resume-1879.sh|*/scripts/handover/test-arm-resume-1879-b.sh)
-      printf '1700' ;;
-    scripts/handover/test-arm-resume-queue-lock.sh|*/scripts/handover/test-arm-resume-queue-lock.sh)
-      printf '650' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -376,7 +368,7 @@ SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 retry_budget=$SUITE_RUN_BUDGET
 case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
-  *) [ "$((10#$HOME_CANARY_TIMEOUT))" -lt "$retry_budget" ] && retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
+  *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"
@@ -425,7 +417,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
@@ -508,9 +499,6 @@ SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended
-scripts/handover/test-arm-resume-identity.sh  extended
-scripts/handover/test-arm-resume-1879.sh  extended
-scripts/handover/test-arm-resume-1879-b.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
@@ -592,8 +580,6 @@ scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # prim-ok: capability
 scripts/hooks/test-check-hook-lib-suites.sh  node
 scripts/hooks/test-check-hook-file-parse.sh  jq
 scripts/hooks/test-crlf-boundary.sh  jq
-scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
-scripts/hooks/test-trigger-cr-on-push.sh  jq
 scripts/lib/test-merge-block-alert.sh  jq
 scripts/observability/test-tool-call-census.sh  jq
 "
@@ -1831,6 +1817,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
+[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -2035,6 +2022,44 @@ unset SUITE_STOP_ON_FAIL
 stopped=0
 stopped_suites=""
 skipped_ran=0
+_suite_case_result() {
+  awk '
+    {
+      gsub(/\033\[[0-9;]*m/, "")
+      sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
+      if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
+      if (/^SKIP all($|:| +(—|-)( |$))/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
+        reason = $0
+        sub(/^SKIP all[ :]*(—|-)? */, "", reason)
+        if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
+          reason = substr(reason, 2, length(reason) - 2)
+        result = length(reason) ? "skip " reason : "none"
+        next
+      }
+      line = tolower($0)
+      gsub(/[[:space:],;:=]+/, " ", line)
+      sub(/^[-#* ]+/, "", line)
+      sub(/[-#*. ]+$/, "", line)
+      if (previous ~ /^pass(ed|es)? [0-9]+$/) {
+        if (line ~ /^skip(ped)? [0-9]+$/) next
+        if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
+      }
+      previous = line
+      sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
+      if (line ~ /(^| )[0-9]+ (passed|pass|ok) [0-9]+ skip(ped)? /)
+        sub(/ [0-9]+ skip(ped)? /, " ", line)
+      else
+        sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
+      if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
+          match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
+          match(line, /^(results? )?[0-9]+ passed$/)) {
+        tally = substr(line, RSTART, RLENGTH)
+        result = tally ~ /[1-9]/ ? "" : "none"
+      }
+    }
+    END { print result }
+  ' "$1"
+}
 _log_has_skip_line() {
   awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ { found = 1; exit } END { exit !found }' "$1" 2>/dev/null
 }
@@ -2726,7 +2751,7 @@ fi
 live_root=""
 live_hard_standalone=""
 live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -2774,7 +2799,7 @@ _live_env() {
   local _v _set=""
   [ -n "$live_root" ] || return 0
   for _v in $live_dirs; do [ -z "${!_v:-}" ] || _set="$_set $_v"; done
-  for _v in ${!HIMMEL_CONSOLE_@} ${!HIMMEL_INBOX@}; do unset "$_v"; done
+  for _v in $(compgen -v HIMMEL_CONSOLE_) $(compgen -v HIMMEL_INBOX); do unset "$_v"; done
   for _v in $live_dirs; do unset "$_v"; done
   for _v in $live_files $_set; do export "$_v=$live_root/state/$_v"; done
   if _live_is_hard "$1"; then unset HIMMEL_SUITE_SCHED_REAL; else export HIMMEL_SUITE_SCHED_REAL=1; fi
@@ -3017,10 +3042,12 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
+    _dfl=()
+    ! command -v perl >/dev/null 2>&1 || _dfl=(perl -e "\$SIG{INT} = \$SIG{QUIT} = 'DEFAULT'; exec @ARGV; exit 127")
     if [ "${#_sbx[@]}" -gt 0 ]; then
-      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+      "${_sbx[@]}" ${_dfl[@]+"${_dfl[@]}"} bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
     else
-      bash "$suite" >"$log" 2>&1 </dev/null
+      ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"
@@ -3168,24 +3195,39 @@ WITNESSMSGS
 }
 
 _suite_account() {
+  local cases=""
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
-    printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
+  if [ "$rc" -eq 0 ]; then
+    cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
+  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [ -n "$cases" ] || _log_has_new_skip_line "$first_log" "$log"; }; then
+    printf '[RETRY-SKIP] %s retry skipped cases or ran none; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
       capped=1
       timed_out=$((timed_out + 1))
     fi
   fi
+  if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
+    skip=$((skip + 1))
+    printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
+    manifest_add "none ${mf_rel:-}"
+    rm -f "$log"
+    return
+  fi
+  if [ "$cases" = none ]; then
+    [ "$rc" -ne 0 ] || rc=1
+    printf '\nran no case\n' >> "$log"
+  fi
   ran=$((ran + 1))
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
@@ -3199,7 +3241,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac
@@ -3426,11 +3468,14 @@ _lane_free() {
   done
 }
 _lanes_drain() {
-  local _i
-  for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    while _lane_running "${lane_pid[_i]}"; do _lane_wait_any; done
-    _lane_reap "$_i"
+  local _i _open=1
+  while [ "$_open" -eq 1 ]; do
+    _open=0
+    for (( _i = 0; _i < suite_jobs; _i++ )); do
+      [ -n "${lane_pid[_i]:-}" ] || continue
+      if _lane_running "${lane_pid[_i]}"; then _open=1; else _lane_reap "$_i"; fi
+    done
+    [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
 _lanes_stop() {
@@ -3645,6 +3690,13 @@ fi
 if [ "$budget_expired" -eq 1 ]; then
   printf 'ERROR: run budget of %ss expired — these suites never ran:\n%s' \
     "$SUITE_RUN_BUDGET" "$unrun_suites" >&2
+  if [ "$fail" -eq 0 ]; then
+    ran_out='ran out of time: no suite failed; the suites named above did not run'
+  else
+    ran_out="ran out of time, and $fail suite(s) failed"
+  fi
+  printf '%s\n' "$ran_out" >&2
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Shard ran out of time::%s\n' "$ran_out"
 fi
 
 SUITE_RC127_FLOOR=10

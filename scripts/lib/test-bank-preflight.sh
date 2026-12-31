@@ -743,8 +743,8 @@ check "CRLF jq output renews standing policy" '0:true' "$(crlf_lift)"
 check "standing default ceiling permits both banks at 99" PROCEED "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 99 99 "$NOW" "")")"
 check "standing ceiling still refuses full five-hour bank" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 100 99 "$NOW" "")")"
 check "standing ceiling still refuses full weekly bank" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' verdict "$(lfx 99 100 "$NOW" "")")"
-check "standing preserves explicit five-hour ceiling" SKIPPED-BANK "$(verdict "$(lfx 90 99 "$NOW" "")")"
-check "standing preserves an explicit CADENCE_USAGE_MAX_PCT five-hour ceiling" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT=85 verdict "$(lfx 90 99 "$NOW" "")")"
+check "standing set by the user wins over the exported ceiling of 85" PROCEED "$(verdict "$(lfx 90 99 "$NOW" "")")"
+check "standing set by the user wins over CADENCE_USAGE_MAX_PCT=85 in the call" PROCEED "$(CADENCE_USAGE_MAX_PCT=85 verdict "$(lfx 90 99 "$NOW" "")")"
 jq --arg a "1234abcd1234abcd" --arg me "$(id -un)" '.account=$a | .set_by=$me' "$USAGE_LIFT_FILE" > "$W/standing.json"; mv "$W/standing.json" "$USAGE_LIFT_FILE"; chmod 600 "$USAGE_LIFT_FILE"
 check "renewed standing lift from another account, set_by the user -> follows" 'usage-lift: VALID' "$(bash "$LIFT" show "$W/lc.json" | tail -1)"
 jq '.set_by="t"' "$USAGE_LIFT_FILE" > "$W/standing.json"; mv "$W/standing.json" "$USAGE_LIFT_FILE"; chmod 600 "$USAGE_LIFT_FILE"
@@ -830,11 +830,14 @@ check "standing lift with a multiline set_by -> INVALID: set_by" 'usage-lift: IN
 follow_lift "$HA" true 42; fcache "$HB" 90 90
 check "standing lift with a numeric set_by -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""; fcache "$HA" 90 90
-check "standing lift, cache still on the origin account -> INVALID: cache-account" \
+check "standing lift set by the user, cache still on the origin account -> VALID" \
+  'usage-lift: VALID' "$(fshow | tail -1)"
+follow_lift "$HB" true '"t"'
+check "standing lift set by another user, cache of another account -> INVALID: cache-account" \
   'usage-lift: INVALID: cache-account' "$(fshow | tail -1)"
 follow_lift "$HA" true "\"$ME\""
 check "followed lift, seven_day=100 -> SKIPPED-BANK (no extra_usage)" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT='' fverdict 10 100)"
-check "followed lift, explicit ceiling 85 binds five_hour=90" SKIPPED-BANK "$(CADENCE_USAGE_MAX_PCT=85 fverdict 90 10)"
+check "followed lift wins over an explicit ceiling of 85, five_hour=90" PROCEED "$(CADENCE_USAGE_MAX_PCT=85 fverdict 90 10)"
 follow_lift "$HB" true "\"$ME\""; fcache "$HB" 90 90
 check "standing lift on its origin account -> VALID" 'usage-lift: VALID' "$(fshow | tail -1)"
 check "standing lift on its origin account prints no followed line" 0 "$(fshow | grep -c '^usage-lift: followed:')"
@@ -879,9 +882,12 @@ mkdir -p "$W/id-un-empty"
 printf '%s\n' '#!/usr/bin/env bash' "if [ \"\${1:-}\" = -un ]; then echo ''; else exec $(command -v id) \"\$@\"; fi" > "$W/id-un-empty/id"; chmod +x "$W/id-un-empty/id"
 follow_lift "$HA" true '""'; fcache "$HB" 90 90
 check "empty id -un and empty set_by never follow -> INVALID: set_by" 'usage-lift: INVALID: set_by' "$(PATH="$W/id-un-empty:$PATH" fshow | tail -1)"
-follow_lift "$HA" true "\"$ME\""
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":10,"resets_at":%s}}' "$LRESET" > "$W/fc-noacct.json"
-check "login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
+follow_lift "$HA" true "\"$ME\""
+check "standing lift set by the user, login unreadable and cache without account -> VALID" 'usage-lift: VALID' \
+  "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
+follow_lift "$HA" true '"t"'
+check "standing lift set by another user, login unreadable and cache without account -> INVALID: account" 'usage-lift: INVALID: account' \
   "$(CLAUDE_ACCOUNT_CONFIG="$W/absent-login.json" bash "$LIFT" show "$W/fc-noacct.json" 2>/dev/null | tail -1)"
 rm -f "$USAGE_LIFT_FILE"
 lift_followed=true; export lift_followed
@@ -1227,7 +1233,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
+    if [[ "$*" == *extra_usage.utilization* ]]; then cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
     return "$rc"
   }
   export -f jq
@@ -1242,7 +1248,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
+    if [[ "$*" == *'then .account else empty'* ]]; then cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
     return "$rc"
   }
   export -f jq

@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# test-workers.sh — scripts/config-ui/workers.sh composes the existing
-# owners (handover_root, fleet-manifest.sh list, worker_tail_status) and parses
-# nothing itself: the newest manifest wins, each worker's status IS
-# worker_tail_status, an empty root prints no manifest, no root exits 3, and a root
-# that only the primary checkout's .env names (HANDOVER_DIR unset in the env,
-# as `himmelctl ui` runs) is found.
-#
-# Fixture: a scratch git repo laid out as a checkout (scripts/config-ui/workers.sh,
-# scripts/lib/*, scripts/handover/chief-kit/fleet-manifest.sh copied verbatim)
-# so workers.sh's anchor resolution lands on it and reads its fixture .env only.
+# test-workers.sh — workers.sh takes the newest manifest and worker_tail_status as they are, and finds the handover root
+# that only the primary checkout's .env names.
 set -uo pipefail
 export TRACKER=none FORGE=none
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"

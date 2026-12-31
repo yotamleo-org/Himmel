@@ -46,6 +46,12 @@ LIST_ONLY=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --vault|--roots|--registry|--template-dir|--from)
+            case "${2:-}" in
+                ""|--*|-h) echo "luna-upgrade-all: $1 needs a value" >&2; exit 2 ;;
+            esac ;;
+    esac
+    case "$1" in
         sweep|apply|restore)
             SUBCOMMAND="$1"; shift ;;
         --vault)
@@ -67,6 +73,8 @@ while [ $# -gt 0 ]; do
         -h|--help)
             cat <<'USAGE'
 luna-upgrade-all.sh — multi-vault luna template upgrade sweep (with backup and restore)
+
+For a path beginning with --, use a relative path like ./--draft.
 
 Usage:
   bash scripts/luna-upgrade-all.sh [sweep] [OPTIONS]
@@ -595,8 +603,8 @@ cmd_apply() {
             if [ "$FORCE_UNSTAMPED" = 0 ]; then
                 echo "apply: $vault is unstamped (no .vault-template.json)." >&2
                 echo "  Without --force-unstamped, apply refuses unstamped vaults." >&2
-                echo "  Risk: upgrade.sh runs a FULL pass that can overwrite .obsidian/ config," >&2
-                echo "  README.md, scripts/, docs/, and other template-owned paths." >&2
+                echo "  Risk: upgrade.sh runs a FULL pass that can overwrite README.md," >&2
+                echo "  scripts/, docs/, and other template-owned paths." >&2
                 echo "  Only use --force-unstamped if you know this is a luna vault." >&2
                 exit 2
             fi

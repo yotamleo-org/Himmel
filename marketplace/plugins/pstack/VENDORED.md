@@ -8,7 +8,7 @@ for pstack only by operator decision 1083). Source: `cursor/plugins`, path
 fork or as the whole `cursor-plugins` pstack plugin.
 
 Every `SKILL.md` adds one HTML-comment line below its frontmatter naming source,
-sha and deviations. All twelve retain upstream's `disable-model-invocation: true`.
+sha and deviations. All thirteen retain upstream's `disable-model-invocation: true`.
 Reframe is absent at the original pin; its file alone is pinned at
 `ee0b0d82edfc0b352f78943a4703b7866d0f98e6` (same MIT license). Its source
 directory contains only SKILL.md. The per-file pin in vendor-hashes.json
@@ -30,10 +30,11 @@ Paths below are relative to this directory; upstream paths are relative to
 | path | upstream path | deviation beyond the header |
 |---|---|---|
 | `skills/*/SKILL.md` (nine other skills) | `pstack/skills/*/SKILL.md` | the provenance header line drops the himmel ticket key that preceded `Deviations:` |
+| `skills/arena/SKILL.md` | `pstack/skills/arena/SKILL.md` | runners and judge come from `scripts/lanes/route.mjs` instead of fixed model names; the judge is from a family without a candidate where one can be started; references to unshipped skills replaced by standalone sentences; no `/tmp` path; task, facts and definition of done are the same for every candidate, the wrapper around them is fitted to the model |
 | `skills/correct/SKILL.md` | `pstack/skills/correct/SKILL.md` | description narrowed to explicit or adjudicated use; existing known-findings class and prior real evidence for review routing; ticket/worktree scope; proof on historical ordinary mistake and valid control (benign defensive invariant for security); exceptions use approved ceilings ledger; retire catalog entry only after structural CI/local proof, no direct agent instruction table edits |
 | `skills/reframe/SKILL.md` | `pstack/skills/reframe/SKILL.md` | added paragraph: respect the canonical glossary and leave materially different goal choices to the operator; intake produces a draft, not a ticket write or implementation |
 | `skills/sharpen/SKILL.md` | `pstack/skills/sharpen/SKILL.md` | added paragraph preserving approved scope, proposing rather than running experiments during refinement, keeping product choices with the operator and stopping once the draft has methods and proof |
-| `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to unshipped how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout |
+| `skills/blast-radius/SKILL.md` | `pstack/skills/blast-radius/SKILL.md` | references to how, why, arena and unslop replaced by standalone sentences; the arena alternative names himmel-ops:fanout |
 | `skills/create-verification-skill/SKILL.md` | `pstack/skills/create-verification-skill/SKILL.md` | `.cursor/skills/` paths are `.claude/skills/` |
 | `skills/create-verification-skill/references/**` | `pstack/skills/create-verification-skill/references/**` | `feature-map-example/search.md` Proof bullet reruns the title-match query before capturing; every other reference file verbatim |
 | `skills/maintain-verification-skill/SKILL.md` | `pstack/skills/maintain-verification-skill/SKILL.md` | `.cursor/skills/` path is `.claude/skills/` |
@@ -50,19 +51,20 @@ Paths below are relative to this directory; upstream paths are relative to
 | `skills/statechart/scripts/test/corpus/*/graph.dot` (33 cases below) | matching `pstack/skills/statechart/scripts/test/corpus/*/graph.dot` | one missing final newline added by the repository's end-of-file fixer; no other byte changes |
 | `skills/statechart/scripts/test/cli.test.ts` | `pstack/skills/statechart/scripts/test/cli.test.ts` | replay cases (including upstream's new Windows-line-ends replay cases) inherit an absolute, SHA-256-verified TLA2TOOLS jar or skip with a reason; missing-Java expectation reflects the pre-spawn executable check; launcher-only runtime-discovery cases remain unconditional; the TLC signal test waits for a non-empty PID file; the signal test retries the scan if a draft disappears while listing files; no runtime validation bypass |
 | `skills/statechart/scripts/test/render.test.ts` | `pstack/skills/statechart/scripts/test/render.test.ts` | the npm cache is a `mkdtemp` directory under the OS temp dir and each npm child gets a temp `HOME`, `USERPROFILE`, `XDG_CACHE_HOME`, `npm_config_cache` and `npm_config_userconfig` with every inherited `npm_config_*` variable dropped, all removed in an `after` hook, so the test never writes the operator's `~/.cache` or reads their npm config; the change was kept as a local delta, not sent upstream |
+| `skills/statechart/scripts/worker.ts` | `pstack/skills/statechart/scripts/worker.ts` | on Node, a `--view` file is imported by a one-line module with a top-level await, so Node evaluates it on the asynchronous path; from Node 26.14.0 the synchronous path writes a source line to stderr when a view throws a value that is not an object; Bun, Deno and a path that is not a file import it directly |
 | remaining `skills/statechart/scripts/**` | matching `pstack/skills/statechart/scripts/**` | none, including executable shell entry point, package/tsconfig, other tests and remaining fixtures |
-| `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | one himmel paragraph above `## Tools`: the `ROUTE:` line and the model and effort rules of a himmel session; otherwise verbatim (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
+| `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | one himmel paragraph above `## Tools`: the `ROUTE:` line and the model and effort rules of a himmel session; the example slugs name no model version; otherwise verbatim (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
 | `LICENSE` | `pstack/LICENSE` | none (verbatim) |
 
-`vendor-hashes.json` is the complete per-file inventory: **426 upstream-derived
+`vendor-hashes.json` is the complete per-file inventory: **427 upstream-derived
 files**, each with its upstream and vendored SHA-256 and executable bits, plus
 **one himmel-generated lockfile** with its local hash, `origin: himmel-generated`
-and null upstream fields (427 entries total). Byte comparison at the respective pins found
-**375 verbatim files** and **51 byte differences**: the twelve provenance-bearing
-skill files (including the disposable-copy mutation clarification), the six
+and null upstream fields (428 entries total). Byte comparison at the respective pins found
+**374 verbatim files** and **53 byte differences**: the thirteen provenance-bearing
+skill files (including the disposable-copy mutation clarification), the seven
 additional deviating reference/runtime/test files, and 33 final newlines.
 There is one additional mode-only difference (`statechart.ts`). Existing body
-adaptations are included in those twelve skill-file differences.
+adaptations are included in those thirteen skill-file differences.
 
 The newline-only corpus cases (each path ends in `/graph.dot`) are:
 `Counter`, `CounterAction`, `CounterDeadlock`, `CounterFan`, `CounterGuard`,
@@ -120,7 +122,7 @@ adaptation; a skip is not evidence that the replay corpus passes.
 Run the local drift/profile/prerequisite check with:
 
 ```sh
-bash scripts/quiet-run.sh suite -- bash marketplace/plugins/pstack/test-vendor.sh
+bash scripts/quiet-run.sh suite -- node --test scripts/lanes/tests/pstack-plugin.test.mjs
 ```
 
 For re-sync: read the pinned upstream license and execution/IO surfaces first;

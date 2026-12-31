@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { acquireLock } from "../lock";
 import { LOGIN_EXISTS, writeLogin } from "../login";
 import { startServer } from "../server";
-import { stubKeyring } from "./keyring-stub";
+import { stubHostKeyring as stubKeyring } from "./keyring-stub";
 // @ts-ignore plain browser ES module, no types
 import { renderSetup } from "../public/setup.js";
 
@@ -43,6 +43,14 @@ function boot(extra: { noIdle?: boolean; kstub?: Record<string, string> } = {}) 
   const state = async () => (await (await fetch(base + "/api/setup", { headers: { "x-himmel-token": TOKEN } })).json()) as Record<string, any>;
   return { home, loginFile, k, audit, post, state };
 }
+
+test("the setup answer says the keyring is absent only when there is none", async () => {
+  const b = boot({ kstub: { HIMMEL_SECRETS_KEYRING: "" } });
+  expect((await b.state()).keyringAbsent).toBe(false);
+  writeFileSync(join(dirname(b.k.store), "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
+  rmSync(join(b.home, "Library", "Keychains", "login.keychain-db"), { force: true });
+  expect((await b.state()).keyringAbsent).toBe(true);
+});
 
 const snapshot = (p: string) => {
   const l = lstatSync(p);

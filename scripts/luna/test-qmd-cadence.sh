@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/luna/qmd-cadence.sh.
-#
-# ONE daily cadence task is armed: HIMMEL-Qmd-Reindex (daily 05:00 ->
-# qmd-reindex.sh --qmd-bin <qmd>). Like the graphmap sibling — and unlike
-# pipeline-cadence — the runner fires a DETERMINISTIC script, NOT a claude
-# session, so there is no --settings fragment, no NUL stdin and no auto-approve
-# hook to assert; the suite asserts their ABSENCE instead.
-#
-# Strategy (hermetic — mirrors test-graphmap-cadence.sh): replace the scheduler
-# with a fake — crontab via the QMD_CADENCE_CRONTAB seam (a state-file crontab
-# supporting -l and - install); point QMD_CADENCE_BAT_DIR at a temp dir so the
-# runner (.sh) is inspectable; put a fake `bash` first on PATH so arm resolves
-# the stub, never the real interpreter. HOME/USERPROFILE point at the temp dir
-# so nothing touches the real user profile. The cron suite forces the POSIX
-# path with an OSTYPE override.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -233,6 +219,17 @@ assert_not_contains "installed entry is not the daily shape" "00 05 * * *" "$tab
 assert_contains "installed entry still marker-tagged" "# HIMMEL-Qmd-Reindex" "$tab"
 run_cron disarm >/dev/null
 
+echo "TEST: a commented-out entry is not armed: arm goes through and arm and disarm keep the line"
+paused='#0 5 * * * /paused # HIMMEL-Qmd-Reindex'
+printf '%s\n' "$paused" >"$CSTATE/crontab"
+rc=0; out=$(run_cron arm 2>&1) || rc=$?
+assert_rc "arm over a commented-out entry -> rc 0" 0 "$rc"
+assert_contains "arm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+run_cron disarm >/dev/null
+assert_contains "disarm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+assert_not_contains "disarm removes the active entry" "00 05 * * *" "$(cat "$CSTATE/crontab")"
+rm -f "$CSTATE/crontab"
+
 echo "TEST: --every-hours 2 emits a 2-hourly entry whose hour list contains the anchor hour"
 out=$(run_cron arm --every-hours 2 --dry-run)
 assert_contains "2-hourly entry: odd hours from the anchor parity, anchor 05 included" "00 1-23/2 * * *" "$out"
@@ -386,6 +383,11 @@ printf 'collections:\n  salus:\n    path: %s\n' "$sal_dir/notes" > "$sal_dir/hom
 cat > "$sal_dir/reindex-stub.sh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$STUB_CALLS"
+if [ -n "${CHECK_REFRESH_LOCK:-}" ]; then
+    rc=0
+    flock -s -n "$CHECK_REFRESH_LOCK" true || rc=$?
+    [ "$rc" = 1 ] || echo "overlap rc=$rc" >> "$STUB_CALLS"
+fi
 case " $* " in
     *" --index salus "*) exit "${STUB_SALUS_RC:-0}" ;;
     *" --index gmail "*) exit "${STUB_GMAIL_RC:-0}" ;;
@@ -404,8 +406,9 @@ fire_salus() {
     env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME HOME="$1" STUB_CALLS="$sal_dir/calls" \
         STUB_MAIN_RC="$2" STUB_SALUS_RC="$3" sh "$sal_dir/run.sh" >/dev/null 2>&1
 }
-got_rc=0; fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
+got_rc=0; CHECK_REFRESH_LOCK="$sal_dir/run.log.refresh.lock" PATH="$PATH:$SCRIPT_DIR/../lib/flock-fallback" fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
 calls_out=$(cat "$sal_dir/calls")
+assert_not_contains "daily runner excludes both daytime tiers throughout reindex" "overlap" "$calls_out"
 assert_rc "salus.yml present: runner exits 0" 0 "$got_rc"
 assert_contains "salus.yml present: the salus index is refreshed" "--index salus" "$calls_out"
 assert_contains "salus.yml present: the default index is still refreshed" "--qmd-bin" "$(grep -v -- '--index salus' <<<"$calls_out" || true)"
@@ -419,6 +422,14 @@ assert_rc "a failed salus refresh fails the runner" 6 "$got_rc"
 got_rc=0; fire_salus "$sal_dir/home-salus" 5 0 || got_rc=$?
 assert_rc "a failed default refresh keeps its rc and still tries salus" 5 "$got_rc"
 assert_contains "the default failing does not skip salus" "--index salus" "$(cat "$sal_dir/calls")"
+
+mkdir "$sal_dir/badlock"
+printf '#!/bin/sh\nexit 65\n' > "$sal_dir/badlock/flock"
+chmod +x "$sal_dir/badlock/flock"
+got_rc=0; PATH="$sal_dir/badlock:$PATH" fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
+assert_rc "broken daily refresh lock stops the reindex" 75 "$got_rc"
+assert_contains "runner reports the lock exit" "lock call exit 65" "$(cat "$sal_dir/run.log")"
+assert_rc "no index is refreshed without the lock" 0 "$(wc -l < "$sal_dir/calls" | tr -d ' ')"
 
 echo "TEST: generated cron runner refreshes the gmail index when gmail.yml exists"
 gm_gmail_yml=$'collections:\n  gmail:\n    path: /gmail-notes\n'

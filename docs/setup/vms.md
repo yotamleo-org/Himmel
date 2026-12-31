@@ -4,9 +4,26 @@ Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Ap
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
-To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py`
+To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`.
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
+
+Never plan a sign-in on a test machine, of whatever service, and never ask anyone for one. A test there that needs a model uses an OpenRouter test key that stays outside the guest.
+
+## Stations
+
+A station is a computer you keep set up for regular use. You need only one
+[on a supported platform](new-machine.md#support-matrix). The development setup
+uses three stations.
+
+| Station | Role |
+|---------|------|
+| Main Linux station | Daily work and VirtualBox hosting for Linux test VMs. |
+| Always-on Linux box | Runs Home Assistant for the smart home. |
+| Apple Silicon Mac | Development and macOS checks in [Tart VMs](#mac-vms-tart). |
+
+Use a test VM for install, update and uninstall checks so they leave the station
+intact. [The VM registry](#the-vm-registry) describes the VirtualBox guests.
 
 ## Dependency split — test-harness vs user-runtime
 
@@ -45,9 +62,6 @@ are in the header comment of its script.
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
   alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
   Restore `suite-ready-v4` and power off after.
-- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
-  graph choices from install to uninstall against a loopback stub API: no real key,
-  no paid call.
 - **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
   himmel into scratch git projects and checks each adopted feature from the
   project, not from the clone. `gh` is a stub, so a live authenticated verdict is
@@ -68,6 +82,17 @@ are in the header comment of its script.
 
 The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
+
+**Install and update on your own machine.**
+`bash scripts/vm/install-update-e2e.sh [--from <old ref>] [<commit>]` runs a fresh
+project-scope install and uninstall, then `git pull` and `himmel update` on an
+install of an older release and an uninstall that must leave no Himmel command or
+plugin. The install runs in the machine's own home folder, the update in a second
+one. The listings of what changed compare file names only, so a change inside a
+file that stays does not show. It runs over ssh on the `ssh` entry of
+[`vm.places`](vm-mode.md#test-places), a throwaway Linux machine or Mac VM with
+git, node, jq, python3 and claude; it refuses a machine that already has Himmel
+or Claude settings, and starts nothing when no place is set. It makes no model call.
 
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
@@ -130,10 +155,112 @@ installed on your computer. The plugin list is shortened, and third-party
 marketplaces are not tried.
 
 It needs the same set-up as `scripts/vm/boat/boat-pool.sh`; `--billed` is your
-consent to the run. The sandbox stays warm for ten minutes, so the next try starts
+consent to the run. The sandbox stays warm for half an hour, so the next try starts
 faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
+
+### Which service the pool rents
+
+With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
+[vm-mode.md](vm-mode.md)), the pool rents only what it lists:
+
+| `boat` and `instabox` in the list | What the pool does |
+| --- | --- |
+| Neither, or an empty list | Rents nothing |
+| `boat` | Boat alone |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, or the next start would cost extra |
+| `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
+| `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
+
+Before anything is sent, gitleaks looks at it, whichever service is used: the
+commit, changed and new files, the files of an upload check, files inside a `.tar`
+and the words of the command. The rules are those of the default branch as you last
+fetched it (InstaBox: as it is on GitHub now), or those of
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
+code 125, and so does a scan that cannot run. A commit that was scanned clean is not
+scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
+marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
+start; exit code 0 means nothing was found.
+
+`acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
+only lower the pool's own limits; without them Boat's limits are the only ones. A
+`run` or `fanout` that gets no new start takes a warm machine, and waits up to an
+hour for a busy one (`--wait-secs` sets another time). The InstaBox entry takes
+these fields.
+
+| Field | Value |
+| --- | --- |
+| `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
+| `org` | Workspace ID from `instabox usage --json` |
+| `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
+| `atOnce` | Your maximum machine count |
+| `startsPerDay` | Your maximum daily start count |
+| `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
+| `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
+
+`never` on the Boat entry is obeyed the same way: a run it forbids goes to
+InstaBox when that is listed and takes it, and is refused otherwise. With a
+`never` there, `acquire` is refused.
+
+A commit counts as published when the `origin` repository on github.com, asked at that moment
+without a login, has it; a local note of an earlier fetch does not count. With
+`unpublished` forbidden, Boat also refuses a worktree with a file marked
+`assume-unchanged` or `skip-worktree`. Internal work is what has `INTERNAL` in a
+branch name or commit message.
+An `origin` address with a login in it publishes nothing. With `unpublished`
+forbidden, Boat is sent the committed files, not the files as they lie in the
+worktree. For InstaBox the public repository's main is read at that moment, and
+fetched if this clone lacks it: changed files, commit messages and scan rules are
+taken against it.
+
+With `maxCredit` set, nothing starts once the credit used comes within the same
+reserve of it, so a refill cannot raise what the pool may spend; without it the
+pool refuses unless the service reads automatic top-up as off. The upload check
+still needs Boat's CLI and hours left, also when InstaBox stands alone.
+
+Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
+is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+starts the service has not yet rated count as spent. It asks for no paid start:
+whether extra starts are on or off, the next start must be free and each start
+window must have an included start left, so the included hour and day numbers
+are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with them on, the
+prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+workspace. Two computers that start at the same moment can both pass that count,
+and with extra starts on the service may then charge for the second start.
+It never changes these settings. Of each output stream of a run it brings back at
+most the last 16 MiB.
+
+The branch or commit must name a ticket. A worktree without a branch name goes by
+its commits and by the branches that hold its commit. A worktree whose head moved
+while its files were being checked, or that has a file marked `assume-unchanged` or
+`skip-worktree`, is refused. When the shared policy refuses, the message ends with
+the rule in one word. The pool checks
+`~/.himmel/state/never-boat` and runs the same `insta_may` function as
+the suite runner. Use only a helper you trust to run locally. It and its
+directory and list must be yours, no link and not writable by others.
+Without that helper or either list, nothing goes to InstaBox.
+
+An unpublished head can go if the shared policy clears the change. From a
+clean worktree its committed tree is sent; an upload check's pack must also
+match the head and base. A published worktree head is fetched by the machine
+itself. Internal changes (`INTERNAL` in a
+branch name or message) and changes
+that the runner flags as guard code stay off InstaBox. The snapshot must run
+Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
+release. A failed transfer, uncertain start or failed
+command never switches services.
+
+The machine is deleted after the command and has a server expiry in case
+the caller disappears. The upload check still records `place=boat` with
+an `instabox-` prefix on the machine. The pool reports the actual provider,
+machine, commit and exit code. The upload check still judges its own result.
+
+The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
+Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
+([NodeSource](https://github.com/nodesource/distributions)).
 
 ### Your own limits on Boat
 
@@ -235,11 +362,11 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
-them the install exits 1 before any crontab line exists. With
+tool, and scheduling the qmd cadence needs `qmd` on `PATH`; without
+it the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
-requires a `# HIMMEL-Pipeline`, `# HIMMEL-Qmd` and `# HIMMEL-GraphMap` line
+requires a `# HIMMEL-Pipeline` and a `# HIMMEL-Qmd` line
 there. A missing line fails that check, and the run cannot go green, but the
 FAIL is in neither RED direction: it means the harness cannot observe the
 cadence removal, not that the uninstall is wrong. A failed install ends the
@@ -280,18 +407,28 @@ python and `ssh`, and does run in CI.
 
 ## Pointing himmel at your VM
 
-The VM scripts find a guest by its VirtualBox name, looked up in the registry
-`scripts/lib/vms.json` (ssh port, guest user, and the `.env` keys for user and
-password). The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
+The VM scripts look up each guest by its VirtualBox name in
+[the VM registry](#the-vm-registry).
+The shipped Ubuntu entry is `ubuntu_new`, on host port `2222`, guest
 user `himmel`:
 
 - The skill-pass probe drives the VM named `ubuntu_new`, so give your VirtualBox
   VM that name, or add your own registry entry and drive it through `vmsdk.py`.
 - The after-report clones (`himmel-ar-N`) are linked clones of the
-  `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
-  The clones still log in with the user and password of the `ubuntu_new`
-  registry entry, so that VM's guest account must match them.
-- The desktop provisioner takes `--vm-name <name>` (default `ubuntu_new`).
+  `ubuntu_new` VM. Set `vm.pool` in `~/.himmel/config.json`
+  (`source`, `snapshot`, `prefix`, `max`) to change the source VM, baseline
+  snapshot, clone name prefix or clone count; `HIMMEL_VM_AR_SOURCE_VM`,
+  `HIMMEL_VM_AR_SNAPSHOT` and `HIMMEL_VM_AR_MAX` override it per run. Extra VMs
+  go in `vm.registry` (name → object with a non-empty `os` and an integer
+  `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
+  comes from the shipped entry of the same name, else from `ubuntu_new`.
+  The clones log in with the user and password of the source VM's registry
+  entry, so a VM with another name needs its own entry. For another account,
+  add that entry with a literal `user` to `scripts/lib/vms.json`: the clone
+  scripts read only that file, not `vm.registry`. `vm.pool.source` does not
+  reach the `himmel-bvl-N` clones; they follow `HIMMEL_VM_AR_SOURCE_VM`.
+- The desktop provisioner requires `--vm-name <name>`. Never point it at
+  the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`
   (the default) is `localhost:2222`; `remote` names an ssh target. See
   [vm-mode.md](vm-mode.md).
@@ -299,8 +436,32 @@ user `himmel`:
   `VBOXMANAGE_PATH` when it is not on `PATH`. An explicit `VBOXMANAGE_PATH`
   always wins.
 
+### The VM registry
+
+`scripts/lib/vms.json` is a JSON object keyed by the VM's VirtualBox name.
+To register a guest, add an object under its name with the following fields.
+
+| Field | When needed | Meaning |
+|-------|-------------|---------|
+| `os` | Always | Guest operating system. Use `ubuntu` for the supported VirtualBox guests. |
+| `ssh_port` | Always | Host loopback port forwarded to the guest's SSH port. Give each guest its own port number. |
+| `user` | Required by `launch-guest.sh` and after-report clones | Guest login name. Takes precedence over `user_env`. |
+| `user_env` | When `user` is absent | Name of the environment variable holding the guest login. |
+| `pass_env` | Always | Name of the environment variable holding the guest password. Keep the password out of the registry. |
+
+Set the variables in the primary checkout's `.env`. To start the guest and
+check its SSH connection, [prepare the Python environment](#vmsdkpy-python-environment)
+and run `~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py <vm> up`.
+
+After-report clones use the source account described above and their own port
+forwards. They need no extra rows. [Tart VMs](#mac-vms-tart) use a separate
+registry at `~/.himmel/vm/tart.json`.
+
+### Ports and guest types
+
 Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
-survive a power cycle. Run one VM at a time.
+survive a power cycle. Run one VM at a time. After-report clones are the exception: each has its
+own port, so they can run together.
 
 Two guest types are supported: an Ubuntu **desktop** guest set up by
 `ubuntu-vm-setup.py`, and an Ubuntu **server** cloud image provisioned by
@@ -376,7 +537,7 @@ client.connect("127.0.0.1", port=2222,
 Run the setup script (handles everything automatically):
 
 ```bash
-python scripts/machine-setup/ubuntu-vm-setup.py
+python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm
 ```
 
 **Prerequisites before running:**
@@ -523,9 +684,9 @@ bash scripts/vm/vm-maintain.sh openrouter <vm> [--model ID] [--key-name NAME]
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
-`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. On a test machine, do not run that command and do not ask the operator to. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
 
-`openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another, such as a capped test key) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
+`openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Do not use this command on a test machine: it stores the key in the guest, and the next `run` snapshots it. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
 
 A snapshot that holds a login is never cloned: maintain and snapshot the VM in place.
 
@@ -693,32 +854,23 @@ waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `him
 - Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
   `snapshot` refuses a name that already exists; remove the old one with
   `tart delete himmel-<guest>--snap-NAME` first.
-- A whole-disk snapshot also keeps any Claude or GitHub sign-in stored in the guest (for example
-  `~/.claude`), not only `.env` files. Take the golden snapshot before you sign in or store a token,
-  or remove those sign-ins before you snapshot or share the guest.
+- A whole-disk snapshot also keeps any credential stored in the guest (for example under
+  `~/.claude`), not only `.env` files. No sign-in is planned on a test machine; if a guest holds a
+  sign-in or a token anyway, remove it before you snapshot or share the guest.
 
-**Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
-handover file from your machine to the guest and starts `claude` there. It needs three things:
+**Trigger.** `trigger HANDOVER [--cwd DIR] [--timeout N]` copies a
+handover file from your machine to the guest and runs `claude` there at once, with a time
+limit. It needs three things:
 
 - The handover file exists on your machine.
 - The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
-  it), and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+  it). `trigger` starts it on the guest's own Claude login, never yours. Nobody plans that sign-in
+  on a test machine, so there `trigger` cannot run a session until it starts through OpenRouter.
   On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
   `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
-  On a Mac guest, `--at` runs from cron, which cannot read the Keychain login. Give the guest a
-  token, as in "macOS scheduled claude runs need a token" in
-  [Per-platform additions](new-machine.md#per-platform-additions).
 - The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
-  pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
-  `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
-  `~/github` and pass `--cwd '~/github/himmel'`, because the scheduler cannot read `~/Documents`.
-  Keep the quotes. Without them your own shell turns `~` into your home folder on the host, and
-  that path does not exist on the guest. With them the guest expands `~` to its own home
-  folder.
-
-On a Mac guest, always pass `--at TIME`. Without it, `trigger` starts the session at once through
-the GNU `timeout` command, which macOS does not ship, so it stops with
-`command not found: timeout`. `--at` does not use it.
+  pass `--cwd DIR`, and quote a `~` path (`--cwd '~/github/himmel'`) so that the guest expands
+  it rather than your own shell.
 
 **Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
 start a **macOS guest** once two tart VMs are running. It counts every running tart VM, so a
@@ -802,6 +954,22 @@ build `tahoe-dev-base-v2` in step 5 below:
    The guest shuts down only if every tool installed. If it keeps running, fix the install and run
    the block again. Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
    after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
+
+**Refresh a golden.** On the Mac, one command brings a golden up to date:
+
+```bash
+bash scripts/vm/tart-refresh.sh tahoe-dev-base-v2
+```
+
+It updates a copy (the newest macOS of the same major version, then Homebrew's packages), boots a
+clone of that copy and reads its version. Only when the clone reports the expected version does the
+copy take the golden's name, and the old golden is then deleted. Otherwise the golden stays as it
+was, and the updated copy stays beside it as `<image>--refresh-new` for you to look at and delete.
+The golden must be stopped, and the Mac needs room for the copy.
+
+A guest that already exists keeps its old disk. To make `mac_tahoe` again from the refreshed
+golden, delete its working VM (`tart delete himmel-mac_tahoe`, which drops what is in it) and run
+`up`.
 
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over

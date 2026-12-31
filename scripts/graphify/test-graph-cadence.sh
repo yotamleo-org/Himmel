@@ -1,65 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # Smoke test for scripts/graphify/graph-cadence.sh.
-#
-# PLATFORM GUARD: this suite tests plain POSIX bash (see graph-cadence.sh's
-# header) the same way test-graph-publish.sh and test-graphmap-cadence.sh's
-# cron half already do.
-#
-# Strategy (mirrors test-graph-publish.sh): git operations run for real
-# against a LOCAL bare "origin" + a "primary" clone (never real GitHub/
-# graphify). `gh` is faked (GH_CMD, same fake shape as test-graph-publish.sh).
-# `graphify` itself is faked too (a stub on PATH ahead of anything real) --
-# ast-update.sh and graph-publish.sh run FOR REAL against the fixture, but
-# nothing this suite does ever shells the real graphify binary or the real
-# `gh` CLI (never run graphify for real in a test).
-# merge-on-green.sh is replaced outright via GRAPH_CADENCE_MERGE_ON_GREEN --
-# its own gh/check-ci resolution is deliberately NOT env-overridable (see its
-# own header), so a real invocation would need real GitHub; this suite tests
-# graph-cadence.sh's ORCHESTRATION of that subprocess (selector, ARMAUTOMERGE,
-# rc handling), not merge-on-green.sh's own internals (that script has its own
-# suite).
-#
-# Every scenario pins GRAPH_CADENCE_HIMMEL_ROOT (and usually
-# GRAPH_CADENCE_WORKTREE_DIR) to the fixture -- NEVER omitted -- so this suite
-# can never fall back to the real primary checkout the way an early manual
-# smoke-test run of this same suite once did by accident (caught + cleaned up
-# during implementation; see the ticket's report).
-#
-# Covers:
-#   1. Below --threshold: action=skipped, ledger row, rc=0, no worktree
-#      created, no ast-update/graph-publish/merge-on-green invoked.
-#   1b. origin/main does not track graphify-out/graph.json AT ALL (the
-#      permanent steady state) -> the LOCAL AST-only refresh still
-#      runs (worktree created, ast-update.sh invoked, action=refreshed,
-#      rc=0), while publish/merge cleanly no-op (merge-on-green.sh AND `gh`
-#      never invoked) -- distinct from Test 1's below-threshold skip (which
-#      creates no worktree at all) and from the _fail/exit-3 path.
-#   2. At/above --threshold: full pipeline runs; a real commit lands on the
-#      bare origin's chore/graph-publish-<slug> branch; merge-on-green.sh is
-#      invoked with that EXACT branch as its selector and ARMAUTOMERGE=1 in
-#      its environment; action=merged when the (faked) merge-on-green exits 0.
-#   3. merge-on-green.sh exiting non-zero -> action=published (not "failed"):
-#      the PR is up, not yet landed -- a legitimate, non-error state.
-#   4. A failing ast-update.sh (faked graphify failure) -> action=failed,
-#      rc != 0, and the pipeline SHORT-CIRCUITS (graph-publish.sh's PR branch
-#      never reaches the bare origin).
-#   5. Ledger shape: every field this ticket's brief lists is present in a
-#      REAL emitted line (ts/head/graph_head/merges_behind/action/pr/
-#      duration_s/error), plus a standard flow-run-ledger end row lands in
-#      HIMMEL_FLOW_RUNS_LEDGER.
-#   6. The primary checkout is provably untouched by a full run: branch,
-#      HEAD, `git status --porcelain`, and `git worktree list` are asserted
-#      byte-identical before/after.
-#   7. `env -i` (bare hermetic environment, pinned to the fixture) still
-#      completes -- proves the PATH self-heal + HOME/getent-fallback
-#      resolution the header documents. Also covers the two HANDOVER_DIR
-#      controls (no GRAPH_CADENCE_LEDGER_ROOT seam in
-#      either): unset -> loud refusal (non-zero rc, real message, a
-#      flow-run-ledger error row, and the runner's own per-fire log all
-#      carry it, and NO ledger.jsonl is written anywhere); set to a
-#      resolvable temp dir -> the ledger lands there normally.
-#   8. Usage error (unknown flag, non-numeric --threshold) -> rc=1.
+# PLATFORM GUARD: plain POSIX bash.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -176,6 +118,16 @@ chmod +x "$FAKE_MERGE"
 FAKE_MERGE_LOG="$TMP_ROOT/merge.log"
 
 seed_repo() {
+    local seed="$TMP_ROOT/seed-$3"
+    if [ ! -d "$seed" ]; then
+        build_seed "$seed" "$seed.git" "$3"
+    fi
+    cp -R "$seed" "$1"
+    cp -R "$seed.git" "$2"
+    git -C "$1" remote set-url origin "$2"
+}
+
+build_seed() {
     local repo="$1" bare="$2" n="$3" first_sha
     git init -q --bare "$bare" >/dev/null 2>&1
     git init -q --initial-branch=main "$repo" 2>/dev/null || git init -q "$repo"

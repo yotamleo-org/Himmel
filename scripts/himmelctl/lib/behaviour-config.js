@@ -186,14 +186,16 @@ function rewriteConf(link, entries, dropKeys) {
   try { mode = fs.statSync(file).mode & 0o777; } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const tmp = `${file}.${process.pid}.tmp`;
   const auditId = configAudit().pre(file, 'himmelctl behaviour-config');
+  let recorded = '';
   try {
     fs.writeFileSync(tmp, `${lines.join('\n')}\n`, { mode });
+    recorded = configAudit().staged(auditId, file, tmp, 'write', 'himmelctl behaviour-config');
     fs.renameSync(tmp, file);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (_) { }
     throw e;
   }
-  configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config');
+  configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config', recorded);
 }
 
 function linkTarget(file) {
@@ -221,4 +223,4 @@ function confPathNormalize(v) {
   return /^[A-Za-z]:[\\/]/.test(v) ? v.replace(/\\/g, '/') : v;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };

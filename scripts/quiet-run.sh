@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Run any noisy command, suppress output, print one OK/ERR line + log path.
-# Use to wrap verbose commands (npm install, build, test) so they don't spam
-# the session context. Caller can grep the log if more detail is needed.
-#
-# Usage:
-#   ./scripts/quiet-run.sh <label> -- <command...>
-#
-# Examples:
-#   ./scripts/quiet-run.sh npm-install -- npm install
-#   ./scripts/quiet-run.sh suite -- bash scripts/test-quiet-run.sh
-#
-# A third-party tool on another checkout runs directly, not through here:
-# label `suite` refuses a directory option aimed outside the worktree.
 set -euo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/lib/chokepoint-seam-guard.sh"
@@ -90,6 +78,23 @@ while [ $# -gt 0 ]; do
             QR_MAX_BYTES="$2"; shift 2 ;;
         --max-bytes=*) QR_MAX_BYTES="${1#--max-bytes=}"; shift ;;
         --uncut) QR_UNCUT=1; shift ;;
+        -h|--help)
+            [ $# -eq 1 ] || break
+            cat <<'USAGE'
+quiet-run.sh - run a noisy command, keep its output in a log and print one OK or ERR line.
+
+Usage: quiet-run.sh [--max-bytes N] [--uncut] <label> -- <command...>
+  --max-bytes N  size of the excerpt printed on a failure (default 16384)
+  --uncut        print the whole log
+Label `suite` is for test suites: it takes the station's suite lock and accepts only
+suites of this worktree, so run a tool on another checkout directly.
+
+Environment: QUIET_RUN_MAX_BYTES, QUIET_RUN_UNCUT=1, SUITE_LOCK_WAIT (seconds to wait for the lock),
+HIMMEL_TMP_ROOT (where logs and temporary files go, default ~/himmel_tmp; TMPDIR holds the log when it lies inside).
+Exit codes: the command's own, 2 usage or refusal, 96 seam guard refusal, 129, 130 or 143 on a signal;
+label suite also exits with the suite lock's code when the lock is not free.
+USAGE
+            exit 0 ;;
         *) break ;;
     esac
 done
@@ -210,10 +215,11 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
 fi
 
 QR_RUN_TMP=""
+qr_end=0
 # shellcheck source=lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$_csg_dir/lib/himmel-tmp.sh" ] && . "$_csg_dir/lib/himmel-tmp.sh" \
-    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run)"; }; then
+    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run tree)"; }; then
     echo "ERR quiet-run: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
     exit 2
 fi
@@ -222,7 +228,7 @@ case "${TMPDIR:-}" in
     *) QR_LOG_DIR="$QR_ROOT" ;;
 esac
 export TMPDIR="$QR_RUN_TMP" HIMMEL_TMP_ROOT="$QR_RUN_TMP"
-trap 'rm -rf "$QR_RUN_TMP"' EXIT
+trap 'own_tree_done "$QR_RUN_TMP" $? "$QR_ROOT"' EXIT
 
 if [ "$LABEL" = "suite" ]; then
     SEM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-semaphore.sh"
@@ -243,7 +249,7 @@ if [ "$LABEL" = "suite" ]; then
         suite_sem_acquire suite "$SEM_HINT" || SEM_RC=$?
     fi
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
-    trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
+    trap 'qr_end=$?; suite_sem_release; own_tree_done "$QR_RUN_TMP" "$qr_end" "$QR_ROOT"' EXIT
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     if [ -z "${HIMMEL_QUOTA_DIR:-}" ]; then
@@ -252,7 +258,7 @@ if [ "$LABEL" = "suite" ]; then
             exit 2
         }
         export HIMMEL_QUOTA_DIR="$QR_QUOTA_DIR"
-        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR" "$QR_RUN_TMP"' EXIT
+        trap 'qr_end=$?; suite_sem_release; rm -rf "$QR_QUOTA_DIR"; own_tree_done "$QR_RUN_TMP" "$qr_end" "$QR_ROOT"' EXIT
     fi
 fi
 
@@ -325,6 +331,9 @@ if [ "$QR_UNCUT" -eq 1 ]; then
     exit "$RC"
 fi
 QR_BUDGET=$(( QR_MAX_BYTES - $(printf %s "$QR_ERR_LINE" | LC_ALL=C wc -c) - 2 ))
+if command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$QR_RUN_TMP"; then
+    QR_BUDGET=$(( QR_BUDGET - $(printf 'own-tree: %s stays: the run was red\n' "$QR_RUN_TMP" | LC_ALL=C wc -c) ))
+fi
 if [ "$QR_BUDGET" -gt 0 ]; then
     QR_EXCERPT="$QR_RUN_TMP/excerpt"
     {

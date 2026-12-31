@@ -11,6 +11,7 @@
 #
 # The egress policy + all fail-closed logic live in the fence; this hook only
 # does the stdin parse + the word-boundary graphify gate.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-graphify-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
@@ -30,11 +31,10 @@ if ! command -v jq >/dev/null 2>&1; then
     _raw_decide "$input"
 fi
 
-if ! printf '%s' "$input" | jq empty >/dev/null 2>&1; then
+if ! tool=$(printf '%s' "$input" | jq -r 'if type == "object" then .tool_name // empty else empty end' 2>/dev/null); then
     _raw_decide "$input"
 fi
 
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 case "$tool" in
     Bash|PowerShell) ;;
     *) exit 0 ;;
@@ -53,21 +53,25 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
 fi
 guard_cmdpos_grammar
 CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'"$EXEPFX"
-cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
-
-QUIETRUN_TAIL='quiet-run\.sh.*[^[:alnum:]_.-]graphify(\.exe)?([^[:alnum:]_.-]|$)'
+if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
+    # shellcheck source=lib/guard-unwrap.sh
+    . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-graphify-egress: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+fi
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;' | LC_ALL=C tr -d "'\"\\\\")
+case "$cmd_nq" in
+    *graphify*) ;;
+    *) exit 0 ;;
+esac
+
+cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr '\n\r' ';;')
+QUIETRUN_TAIL='quiet-run\.sh.*[^[:alnum:]_.-]graphify(\.exe)?([^[:alnum:]_.-]|$)'
 cmdpos_hit=$(printf '%s\n%s' "$cmd_lc" "$cmd_nq" | grep -E "${CMDPOS}graphify(\.exe)?([^[:alnum:]_.-]|\$)")
 quietrun_hit=$(printf '%s\n%s' "$cmd_lc" "$cmd_nq" | grep -E "$QUIETRUN_TAIL")
 route=no
 if [ -n "$cmdpos_hit" ] || [ -n "$quietrun_hit" ]; then
     route=yes
 fi
-
-case "$cmd_nq" in
-    *graphify*) ;;
-    *) exit 0 ;;
-esac
 
 if [ "$tool" != PowerShell ]; then
     lib="$SCRIPT_DIR/../lib/bash-ast.sh"

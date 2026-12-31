@@ -16,7 +16,6 @@ echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "clean -> rc0"; else fail "clean -> rc=$rc; $(printf '%s' "$out" | grep FAIL)"; fi
-if grepq "$out" 'OK   C1-guardrail'; then pass "clean -> C1-guardrail OK (no guardrail block)"; else fail "clean -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 echo "== counts file: full run writes it, subset run does not =="
@@ -51,7 +50,6 @@ if tsv_agrees_with_run "$ctl" "$ctl_out"; then fail "control: a same-sized last.
 WTD="$t/wt"
 if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     cp "$REPO_ROOT/scripts/himmel-doctor.sh" "$REPO_ROOT/scripts/doctor-counts.sh" "$WTD/scripts/"
-    cp "$REPO_ROOT/scripts/graphify/check-graph-freshness.sh" "$REPO_ROOT/scripts/graphify/semantic-merge.py" "$WTD/scripts/graphify/"
     cp "$REPO_ROOT/scripts/lib/himmel-secrets" "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$WTD/scripts/lib/"
     (cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/wtstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color >/dev/null 2>&1)
     if [ -n "$want" ] && [ "$(cat "$t/wtstate/counts" 2>/dev/null)" = "$want" ] && cmp -s "$t/full/last.tsv" "$t/wtstate/last.tsv"; then pass "a worktree run publishes the same counts and last.tsv as the primary run"; else fail "worktree run state differs from the primary run: '$(cat "$t/wtstate/counts" 2>/dev/null)' vs '$want'"; fi
@@ -67,80 +65,124 @@ txt="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home"
 js="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --json --no-color 2>/dev/null)"; rc_js=$?
 n_txt="$(grep -cE '^(FAIL|WARN|INFO|OK) ' <<< "$txt")"
 n_js="$(grep -c . <<< "$js")"
-if jq -e -s 'length > 0 and all(.[]; ((keys - ["repo"]) == ["id","msg","remedy","scope","sev"]) and (.sev | IN("FAIL","WARN","INFO","OK")))' <<< "$js" >/dev/null 2>&1; then
-    pass "--json -> every stdout line is a {sev,id,msg,remedy,scope[,repo]} object"
+if jq -e -s 'length > 0 and all(.[]; (keys == ["id","msg","remedy","scope","sev"]) and (.sev | IN("FAIL","WARN","INFO","OK")))' <<< "$js" >/dev/null 2>&1; then
+    pass "--json -> every stdout line is a {sev,id,msg,remedy,scope} object"
 else
     fail "--json -> stdout is not JSON lines: $(head -3 <<< "$js")"
 fi
-sc="$(jq -r 'select(.id | test("^C(22|38|44|45|52|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
-if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|52|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
-    pass "--json -> C22 C38 C44 C45 C52 C80 C83 C86 (and C40, C12) declare scope shared"
+sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
+if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
+    pass "--json -> C22 C38 C44 C45 C80 C83 C86 (and C40, C12) declare scope shared"
 else
     fail "--json -> machine checks not declared shared: [$sc]"
 fi
-rp="$(jq -r 'select(.id | test("^C(33|70)-")) | select(.scope != "project" or .repo != "himmel") | .id' <<< "$js")"
-if [ -z "$rp" ] && [ "$(jq -r 'select(.id | test("^C(33|70)-")) | .id' <<< "$js" | grep -c .)" -ge 2 ]; then
-    pass "--json -> C33 and C70 are project rows that name the repo they judge"
-else
-    fail "--json -> C33/C70 do not declare project + repo himmel: [$rp]"
-fi
-if [ -z "$(jq -r 'select(.id | test("^C(33|70)-") | not) | select(.repo != null) | .id' <<< "$js")" ]; then pass "--json -> no other check names a repo"; else fail "--json -> a check other than C33/C70 names a repo"; fi
 if [ "$n_js" -eq "$n_txt" ] && [ "$n_txt" -gt 0 ]; then pass "--json -> $n_js rows = $n_txt text emits"; else fail "--json -> $n_js rows vs $n_txt text emits"; fi
 if [ "$rc_js" -eq "$rc_txt" ]; then pass "--json -> exit code matches text run ($rc_js)"; else fail "--json -> rc=$rc_js vs text rc=$rc_txt"; fi
 if grepq "$js" 'Summary:'; then fail "--json -> Summary line leaked to stdout"; else pass "--json -> Summary line kept off stdout"; fi
 rm -rf "$t"
 
+write_mcp_warn() {
+    printf '{ "mcpServers": { "obsidian-vault": { "command": "uvx", "args": ["x"] } }, "hooks": {} }\n' > "$1/settings.json"
+}
+
+echo "== C45: daily qmd refresh on this computer =="
+t="$(mktemp -d)" || exit 1
+mkdir -p "$t/home" "$t/claude"
+echo 4242 > "$t/mcp.pid"
+printf '#!/bin/sh\necho "1024 01:00 qmd mcp"\n' > "$t/ps"
+printf '#!/bin/sh\necho enabled\n' > "$t/systemctl"
+printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+chmod +x "$t/ps" "$t/systemctl" "$t/crontab"
+c45_refresh() {
+    HOME="$t/home" CLAUDE_DIR="$t/claude" HIMMEL_DOCTOR_QMD_SYSTEMCTL="$t/systemctl" \
+        HIMMEL_DOCTOR_QMD_PIDFILE="$t/mcp.pid" HIMMEL_DOCTOR_QMD_PS="$t/ps" \
+        HIMMEL_DOCTOR_QMD_INDEX="$t/index.sqlite" QMD_REFRESH_STAMP="$t/refresh-stamp" \
+        QMD_CADENCE_CRONTAB="$t/crontab" bash "$DOC" --only C45 --no-color "$@" 2>&1
+}
+touch -t 202001010000 "$t/index.sqlite"
+touch "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh' && grepq "$out" -F 'bash scripts/luna/qmd-cadence.sh arm'; then
+    pass "C45 warns about the old index and gives the local arm command"
+else fail "C45 old index without a schedule -> $out"; fi
+printf '#!/bin/sh\necho "  # 0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh' && ! grepq "$out" 'OK   C45-qmd-refresh'; then
+    pass "C45 ignores a commented-out refresh job"
+else fail "C45 old index with a commented-out schedule -> $out"; fi
+printf '#!/bin/sh\necho "0 5 * * * /runner # HIMMEL-Qmd-Reindex"\n' > "$t/crontab"
+mkdir -p "$t/project/scripts"
+ln -s "$REPO_ROOT/scripts/lib" "$t/project/scripts/lib"
+out="$(c45_refresh --root "$t/project")"
+if grepq "$out" 'OK   C45-qmd-refresh' && ! grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 sees the station schedule before the first refresh runs even with --root"
+else fail "C45 old index with a schedule -> $out"; fi
+printf '#!/bin/sh\nexit 2\n' > "$t/crontab"
+out="$(c45_refresh)"
+if grepq "$out" 'INFO C45-qmd-refresh' && ! grepq "$out" -E '^(WARN|OK|FAIL) +C45-qmd-refresh'; then
+    pass "C45 reports an unreadable schedule without guessing whether it is armed"
+else fail "C45 failed schedule lookup -> $out"; fi
+printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+touch "$t/refresh-stamp"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a recent refresh even when the database did not change"
+else fail "C45 recent refresh -> $out"; fi
+touch -r "$t/index.sqlite" "$t/refresh-stamp"
+touch "$t/index.sqlite"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh index despite an old refresh stamp"
+else fail "C45 fresh index with an old stamp -> $out"; fi
+touch -r "$t/refresh-stamp" "$t/index.sqlite"
+printf 'write\n' > "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
+    pass "C45 accepts a fresh nonempty WAL despite an old index and stamp"
+else fail "C45 fresh WAL with an old index and stamp -> $out"; fi
+touch -t 202101010000 "$t/index.sqlite-wal"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 warns when the nonempty WAL is newer than the index but also stale"
+else fail "C45 stale nonempty WAL -> $out"; fi
+mv "$t/refresh-stamp" "$t/stamp-target"
+touch -t 202201010000 "$t/stamp-target"
+ln -s "$t/stamp-target" "$t/refresh-stamp"
+out="$(c45_refresh)"
+if grepq "$out" 'WARN C45-qmd-refresh'; then
+    pass "C45 uses the age of the refresh stamp even through a new symlink"
+else fail "C45 symlink to a stale stamp -> $out"; fi
+rm -rf "$t"
+
 echo "== --file-issue with gh stub -> creates with resolved repo =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" create
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" create
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'CREATE me/repo'; then pass "file-issue -> created"; else fail "file-issue -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue dedup (existing open issue) -> skip create =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" exists
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" exists
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'already exists' && ! grepq "$out" 'CREATE'; then pass "dedup -> skipped"; else fail "dedup -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
-    t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"
-    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
+    t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"
+    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
 else
     pass "gh-absent -> (skipped: could not build a gh-less PATH on this host)"
 fi
 
-echo "== C1-guardrail: guardrail block baked to a missing node -> FAIL C1-guardrail, rc 1 =="
-t="$(mktemp -d)"
-write_guardrail_settings "$t/claude" "$t/gone/node"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail'; then pass "guardrail stale node -> rc1, FAIL C1-guardrail"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
-echo "== C1-guardrail: guardrail block baked to a present node -> OK C1-guardrail =="
-_real_node="$(command -v node 2>/dev/null || true)"
-if [ -n "$_real_node" ]; then
-    t="$(mktemp -d)"
-    write_guardrail_settings "$t/claude" "$_real_node"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
-    if grepq "$out" 'OK   C1-guardrail'; then pass "guardrail present node -> OK C1-guardrail"; else fail "guardrail present node -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
-    rm -rf "$t"
-else
-    pass "guardrail present node -> (skipped: no node on PATH here)"
-fi
-
-echo "== C1-guardrail: --fix re-bakes the stale guardrail node (faked Linux uname) =="
-t="$(mktemp -d)"
+echo "== C1-guardrail: an existing machine-wide guard on a missing node -> FAIL, --fix leaves it =="
+t="$(mktemp -d -t himmel-doctor-c1.XXXXXX)" || exit 1
 write_guardrail_settings "$t/claude" "$t/gone/node"
-PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color >/dev/null 2>&1
-if grep -q "$t/gone/node" "$t/claude/settings.json"; then
-    fail "--fix -> stale node path still present in settings.json"
-else
-    pass "--fix -> stale node path replaced"
-fi
-if grep -q 'guardrail-skip-in-himmel.js' "$t/claude/settings.json"; then pass "--fix -> guardrail wiring still present"; else fail "--fix -> guardrail wiring missing after re-bake"; fi
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail' && grepq "$out" -F "$t/gone/node" && grep -qF "$t/gone/node" "$t/claude/settings.json"; then pass "guardrail stale node -> FAIL, settings untouched"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 c3_run() {
@@ -526,8 +568,24 @@ make_gh_stub() {
     else
         cat > "$d/gh" <<EOF
 #!/bin/sh
-# Stub for: gh pr list --head BRANCH --state merged --json number --jq length
-if [ "\$4" = "$merged_branch" ]; then echo 1; else echo 0; fi
+# Stub for: gh api graphql ... -f bN=BRANCH (C7's batched lookup). C7_STUB_DROP
+# names a branch GitHub leaves unanswered, C7_STUB_FAIL one whose lookup fails.
+[ "\$1" = api ] || exit 9
+echo call >> "$d/calls"
+for a in "\$@"; do
+    [ -z "\${C7_STUB_FAIL:-}" ] || [ "\${a#b*=}" != "\$C7_STUB_FAIL" ] || exit 1
+done
+printf '{"data":{"repository":{'
+sep=
+for a in "\$@"; do
+    case "\$a" in b[0-9]*=*) ;; *) continue ;; esac
+    v=\${a#*=}
+    [ "\$v" != "\${C7_STUB_DROP:-}" ] || continue
+    c=0; [ "\$v" != "$merged_branch" ] || c=1
+    printf '%s"%s":{"totalCount":%s}' "\$sep" "\${a%%=*}" "\$c"
+    sep=,
+done
+echo '}}}'
 EOF
     fi
     chmod +x "$d/gh"
@@ -658,6 +716,32 @@ else
 fi
 rm -rf "$t"
 
+echo "== C7: one lookup per 100 branches, a partial answer, the probe deadline =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C7: tmpdir failed"; exit 1; }
+make_wt_repo "$t/repo"
+for i in $(seq 1 101); do
+    git -C "$t/repo" worktree add -q --no-checkout -b "feat/b$i" "$t/wt$i"
+done
+make_gh_stub "$t/stub" "feat/b99"
+write_settings "$t/claude" "$WRAPPER"
+c7_run() {
+    env DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+        FORGE=github GH_CMD="$t/stub/gh" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+        C7_STUB_DROP="" C7_STUB_FAIL="" "$@" bash "$DOC" --only C7 --no-color 2>&1
+}
+out="$(c7_run)"
+calls="$(wc -l < "$t/stub/calls" | tr -d ' ')"
+if [ "$calls" = 2 ] && grepq "$out" -F '(branch feat/b99) maps to a MERGED PR'; then pass "C7 101 branches -> 2 lookups, the second page is read"; else fail "C7 pages: calls=$calls; $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_DROP=feat/b5)"
+if grepq "$out" -F 'WARN C7-shipped: merged-PR worktree scan is not judged healthy: looked at 100 of 101 branches' && ! grepq "$out" 'OK   C7'; then pass "C7 an unanswered name -> WARN, never OK"; else fail "C7 partial: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_FAIL=feat/b1)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'looked at 1 of 101 branches'; then pass "C7 a failed first lookup -> the next page is still read"; else fail "C7 failed page: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=09)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && ! grepq "$out" -F 'state not read'; then pass "C7 a probe limit with a leading zero is a decimal number"; else fail "C7 leading zero: $(printf '%s' "$out" | grep -A1 C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=0)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'state not read'; then pass "C7 past the probe deadline -> still warned, state not read"; else fail "C7 deadline: $(printf '%s' "$out" | grep -A1 C7)"; fi
+rm -rf "$t"
+
 echo "== C7 STATIC: check_c7 body must not contain destructive git verbs =="
 _c7_body="$(awk '/^check_c7\(\)/{found=1} found{print} found && /^\}$/{exit}' "$DOC")"
 _static_fail=0
@@ -741,32 +825,15 @@ rm -rf "$t"
 echo "== C8: no armed cadence runners -> OK C8-cadence =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: no armed cadence runners (skipped)'; then pass "C8 -> OK (no runners)"; else fail "C8 -> $(printf '%s' "$out" | grep C8)"; fi
-rm -rf "$t"
-
-echo "== C8: stale graphmap runner -> WARN + graphmap re-arm hint =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/graphmap"; write_settings "$t/claude" "$WRAPPER"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graphmap\n' "$STALE_CADENCE_VER" > "$t/graphmap/graphmap-luna.sh"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
-if grepq "$out" 'WARN C8-cadence: graphmap-cadence runners are stale' \
-    && grepq "$out" 'bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed'; then
-    pass "C8 -> WARN (stale graphmap runner)"
-else
-    fail "C8 -> $(printf '%s' "$out" | grep C8)"
-fi
 rm -rf "$t"
 
 echo "== C8: stale qmd runner -> WARN + qmd re-arm hint =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/qmd"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old qmd\n' "$STALE_CADENCE_VER" > "$t/qmd/qmd-reindex.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
@@ -782,7 +849,6 @@ echo "== C8: stale upstream-watch runner -> WARN + upstream-watch re-arm hint ==
 t="$(mktemp -d)" || exit 1; mkdir -p "$t/claude" "$t/uw"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old upstream-watch\n' "$STALE_CADENCE_VER" > "$t/uw/upstream-watch.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd-empty" UPSTREAMWATCH_BAT_DIR="$t/uw" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
@@ -794,26 +860,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C8: stale graph-choices runner -> WARN + graph-choices re-arm hint =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c8.XXXXXX")" || exit 1; mkdir -p "$t/claude" "$t/gc"; write_settings "$t/claude" "$WRAPPER"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graph-choices\n' "$STALE_CADENCE_VER" > "$t/gc/graph-choices.sh"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" GRAPH_CHOICES_BAT_DIR="$t/gc" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
-if grepq "$out" 'WARN C8-cadence: graph-choices-cadence runners are stale' \
-    && grepq "$out" 'bash scripts/graphify/graph-choices-cadence.sh arm --force'; then
-    pass "C8 -> WARN (stale graph-choices runner)"
-else
-    fail "C8 -> $(printf '%s' "$out" | grep C8)"
-fi
-rm -rf "$t"
-
 echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
 t="$(mktemp -d -t doctor-c8.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
@@ -824,7 +875,7 @@ else
 fi
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
@@ -839,7 +890,6 @@ echo "== C8: pipeline-only current runner -> OK, no false nudges =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/pipeline"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$CADENCE_VER" > "$t/pipeline/pipeline-harvest.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: pipeline-cadence runners current' \
@@ -897,19 +947,6 @@ printf '{"schemaVersion":2,"alwaysOn":false,"cadences":{"pipeline":"armed"}}\n' 
 out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/cache" \
        CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C9 --no-color 2>&1)"
 if grepq "$out" 'WARN C9-scheduler'; then pass "C9 armed -> WARN"; else fail "C9 armed: $(printf '%s' "$out" | grep C9)"; fi
-rm -rf "$t"
-
-echo "== C10: private→public propagation check is gone =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
-if [ "$rc" -ne 0 ] || ! grepq "$out" 'C9-scheduler' || ! grepq "$out" 'C12-codex'; then fail "C10 -> doctor did not run its neighbouring checks (rc=$rc)"
-elif grepq "$out" 'C10-propagation'; then fail "C10 -> still emitted: $(printf '%s' "$out" | grep C10)"; else pass "C10 -> not emitted"; fi
-rm -rf "$t"
-
-echo "== C11: glm-seed check is retired =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c11.XXXXXX")" || exit 1; mkdir -p "$t/claude" "$t/home/.claude-glm"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
-if grepq "$out" 'C11-glm-seed'; then fail "C11 -> still emitted: $(printf '%s' "$out" | grep C11)"; else pass "C11 -> not emitted"; fi
 rm -rf "$t"
 
 echo "== C13: himmel-ops hooks.json target missing -> WARN C13-plugin-hooks =="
@@ -2647,6 +2684,17 @@ if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! gr
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
+rm -f "$t/rows.jsonl"; c101_row 'maintainer-inherit (env)' ''
+c101_ticket 5 "To Do" 'guard-t3-thread-tools rule off-narrow only'
+out="$(c101_run)"
+if grepq "$out" -F 'rule=maintainer-inherit instance=- count=1'; then pass "C101 (env) with no ticket for its rule -> WARN under the rule name (another rule's ticket does not own it)"; else fail "C101 (env) unowned -> $out"; fi
+c101_ticket 6 "To Do" 'guard-t3-thread-tools refuses under rule maintainer-inherit.'
+c101_row 'maintainer-inherit (session-db)' ''
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 an open ticket naming the rule owns (env) and (session-db) rows"; else fail "C101 (env) owned -> $out"; fi
+c101_row 'maintainer-inherit (other)' ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-token instance=- count=1'; then pass "C101 another ending is not cut and stays unowned"; else fail "C101 other ending -> $out"; fi
 mv "$t/mirror" "$t/mirror.gone"
 out="$(c101_run)"
 if grepq "$out" 'INFO C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 no ticket mirror -> INFO, ownership not judged"; else fail "C101 no mirror -> $out"; fi
@@ -3441,7 +3489,25 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 5 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+rm -rf "$t"
+
+echo "== C23: a partial scan is WARN, and only a parallel run sets the budget =="
+t="$(mktemp -d -t c23p.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
+ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+# shellcheck disable=SC2016
+printf '%s\n' 'echo "${UNLANDED_BUDGET_SECS:-unset}" >> "$BUDGET_SEEN"' 'printf "PARTIAL 3 9\n"' > "$t/root/scripts/unlanded-work.sh"
+c23_partial() { env -u UNLANDED_BUDGET_SECS CLAUDE_DIR="$t/claude" HOME="$t/home" BUDGET_SEEN="$t/seen" DOCTOR_UNLANDED_DIR="$t/root" "$@" 2>&1 < /dev/null; }
+out="$(c23_partial bash "$DOC" --root "$t/root" --only C23 --no-color)"
+if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time, not judged healthy: looked at 3 of 9' && ! grepq "$out" 'OK   C23' && [ "$(cat "$t/seen")" = unset ]; then pass "C23 alone: no budget set, a PARTIAL answer -> WARN"; else fail "C23 partial -> seen=$(cat "$t/seen" 2>/dev/null); $(printf '%s' "$out" | grep C23)"; fi
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    : > "$t/seen"
+    out="$(c23_partial HIMMEL_DOCTOR_HEAVY_TIMEOUT=30 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color)"
+    if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time' && grep -qx 20 "$t/seen"; then pass "C23 in a full run gets two thirds of the bound"; else fail "C23 budget -> seen=$(cat "$t/seen"); $(printf '%s' "$out" | grep C23)"; fi
+else
+    echo "  SKIP: heavy budget — no timeout binary"
+fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
@@ -3474,6 +3540,34 @@ out="$(c140_run "$t/bad.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
 out="$(c140_run "$t/crash.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+rm -rf "$t"
+
+echo "== C48: a RAM-disk /tmp warns above 50%, every other or unreadable type at 80% =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c48.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "x 100 0 0 ${C48_PCT}%% /tmp"\n' > "$t/df"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$C48_TYPE"\n[ -n "$C48_TYPE" ]\n' > "$t/stat"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$2"\nexit 1\n' > "$t/bsd-stat"
+chmod +x "$t/df" "$t/stat" "$t/bsd-stat"
+c48_row() {
+    out="$(C48_PCT="$2" C48_TYPE="$3" HIMMEL_DOCTOR_TMP_DF="$t/df" HIMMEL_DOCTOR_TMP_STAT="$t/${5:-stat}" HOME="$t/home" bash "$DOC" --only C48 --no-color 2>&1)"
+    if grepq "$out" -F "$4"; then pass "C48 $1"; else fail "C48 $1 -> $(printf '%s' "$out" | grep C48)"; fi
+}
+for type in tmpfs ramfs; do
+    c48_row "$type at 60% warns and says it uses memory" 60 "$type" "WARN C48-tmp-usage: /tmp is 60% full (warn above 50%); it is a RAM disk ($type), so these files use memory"
+done
+c48_row "RAM disk at 51% warns" 51 tmpfs "WARN C48-tmp-usage"
+c48_row "RAM disk at 50% is OK" 50 tmpfs "OK   C48-tmp-usage"
+c48_row "RAM disk at 40% is OK" 40 tmpfs "OK   C48-tmp-usage: /tmp is 40% full (warn above 50%); it is a RAM disk (tmpfs), so these files use memory"
+c48_row "disk at 60% is OK" 60 btrfs "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "disk at 80% warns" 80 btrfs "WARN C48-tmp-usage: /tmp is 80% full (warn at 80%)"
+c48_row "disk at 85% warns" 85 btrfs "WARN C48-tmp-usage"
+c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
+c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
+c48_row "BSD stat at 85% warns" 85 "" "WARN C48-tmp-usage" bsd-stat
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::next_action: noPaths(o.redact(r.next_action))
+# mutate: scripts/config-ui/status-reader.ts::return { next_action: shown, mark:
 # tools: bun
 # evidence: the Status page's reader, run under Bun (https://bun.com) over a made-up ledger, gives the next step of a need with its file path shown as (file) and an address as it is
 # not-shown: the rendered line in a real browser (https://bun.sh)
@@ -22,7 +22,7 @@ printf '{"op":"add","id":"o2",%s,"text":"Check two","next_action":"Open /api/sta
 cat >"$w/check.mjs" <<'EOF'
 const [repo, w] = process.argv.slice(2);
 const { createStatusReader } = await import(`${repo}/scripts/config-ui/status-reader.ts`);
-const env = { PATH: process.env.PATH, HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_JIRA_MIRROR: `${w}/mirror`, JIRA_PROJECT_KEY: "PROJ", HIMMEL_CONFIG_DIR: `${w}/config`, TICK_STATE_DIR: `${w}/state`, TICKET_STATUS_STATE_DIR: `${w}/state` };
+const env = { PATH: process.env.PATH, GH_CMD: "false", HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_JIRA_MIRROR: `${w}/mirror`, JIRA_PROJECT_KEY: "PROJ", HIMMEL_CONFIG_DIR: `${w}/config`, TICK_STATE_DIR: `${w}/state`, TICKET_STATUS_STATE_DIR: `${w}/state` };
 const reader = createStatusReader({ env, senv: () => env, repo: w, now: () => Date.now(), redact: (s) => s });
 const { asks } = await reader.needs();
 for (const a of [...asks].sort((x, y) => x.id.localeCompare(y.id))) console.log(a.todo);

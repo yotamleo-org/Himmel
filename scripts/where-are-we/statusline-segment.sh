@@ -1,29 +1,6 @@
 #!/usr/bin/env bash
 # scripts/where-are-we/statusline-segment.sh — the where-are-we status-line
-# segment. Reads OFFLINE on the render path and emits ONE
-# line: the active-handover marker + ticket (+ its 514-ledger status) + the epic
-# rollup. Composed onto the base bar by scripts/where-are-we/statusline.sh.
-#
-#   ⎇ <KEY>[ 📋][ <ledger-status>][ · <EPIC> <done>/<total>]
-#
-# Sources (all offline; at most ONE node spawn — the ledger slice):
-#   - ticket KEY  : bash regex on the branch (no node).
-#   - 📋 marker   : presence of <handover_root>/breadcrumbs/<KEY>.json (the
-#                   resume breadcrumb; layout-agnostic, no node).
-#   - ledger stat : provision.mjs slice (the one node spawn; "—"/empty → omit).
-#   - epic rollup : a CACHED read of the rollup file (no network); a stale/cold
-#                   cache fires a DETACHED, lock-gated refresh (statusline-rollup.sh).
-#
-# FAIL-OPEN everywhere: any error omits only its own part; never errors/hangs.
-# Gated by HIMMEL_WHERE_ARE_WE (default ON — opt-out on an explicit
-# 0|false|off|no) — defense-in-depth (the wrapper also gates) so the segment is
-# testable in isolation.
-#
-# Test seams: --branch / --cwd ; HANDOVER_DIR (breadcrumb root, existing) ;
-#   --ledger (provision.mjs ledger path) ; HIMMEL_WHERE_ARE_WE_ROLLUP_DIR
-#   (rollup AND ledger-slice cache dir, default /tmp/claude) ; HIMMEL_WHERE_ARE_WE_ROLLUP_CMD
-#   (refresh command, default the sibling statusline-rollup.sh) ;
-#   HIMMEL_WHERE_ARE_WE_REFRESH_SYNC (run the refresh foreground, deterministic).
+# segment.
 set -uo pipefail
 
 branch_override="" cwd_override="" ledger_override=""
@@ -111,47 +88,52 @@ elif command -v gtimeout >/dev/null 2>&1; then seg_to="gtimeout"; fi
 node_to="${HIMMEL_WHERE_ARE_WE_NODE_TIMEOUT:-3}"
 case "$node_to" in ''|*[!0-9]*) node_to=3 ;; esac
 cachedir="${HIMMEL_WHERE_ARE_WE_ROLLUP_DIR:-/tmp/claude}"
+slice_stale_max_minutes=60
+slice_append_max_bytes=1048576
+
+slice_cache_still_valid() {
+    local raw ostamp oino_size oino osize added
+    [ -n "$stamp" ] && [ -f "$slice_cache" ] && [ ! -L "$slice_cache" ] && [ -O "$slice_cache" ] || return 1
+    raw="$(<"$slice_cache")" 2>/dev/null || raw=""
+    ostamp="${raw%%$'\n'*}"
+    case "$ostamp" in
+        "$ledger|"*) have=1; [ "$raw" != "$ostamp" ] && old="${raw#*$'\n'}" ;;
+    esac
+    [ "$ostamp" = "$stamp" ] && return 0
+    [ "$have" -eq 1 ] || return 1
+    oino_size="${ostamp#"$ledger|"}"
+    oino="${oino_size%% *}" osize="${oino_size#* }"
+    case "$osize" in ''|*[!0-9]*) osize="" ;; esac
+    [ -n "$osize" ] && [ "$oino" = "${lst%% *}" ] && [ "$lsize" -gt "$osize" ] \
+        && [ "$(( lsize - osize ))" -le "$slice_append_max_bytes" ] || return 1
+    added="$(tail -c +"$(( osize + 1 ))" "$ledger" 2>/dev/null | head -c "$(( lsize - osize ))"; printf x)"
+    added="${added%x}"
+    [ "${#added}" -gt 0 ] && [ "${added: -1}" = $'\n' ] && [[ "$added" != *"\"$key\""* ]] \
+        && [[ "$added" != *'\u'* ]] \
+        && . "$ROOT/scripts/lib/prim.sh" 2>/dev/null || return 1
+    printf '%s\n%s\n' "$stamp" "$old" | atomic_write "$slice_cache" 2>/dev/null || true
+}
+
+slice_cache_may_be_served_stale() {
+    [ "$have" -eq 1 ] && [ -n "$(find "$slice_cache" -mmin "-$slice_stale_max_minutes" 2>/dev/null)" ]
+}
+
 if [ -n "$node_bin" ] && [ -f "$ledger" ] && [ -n "$seg_to" ]; then
     slice_cache="$cachedir/where-are-we-slice-$key.txt"
     stamp="" lsize=""
     lst="$(stat -c '%i %s' "$ledger" 2>/dev/null || stat -f '%i %z' "$ledger" 2>/dev/null || true)"
     if [ -n "$lst" ]; then stamp="$ledger|$lst"; lsize="${lst#* }"; fi
-    hit=0 have=0 slice="" old=""
-    if [ -n "$stamp" ] && [ -f "$slice_cache" ] && [ ! -L "$slice_cache" ] && [ -O "$slice_cache" ]; then
-        raw="$(<"$slice_cache")" 2>/dev/null || raw=""
-        ostamp="${raw%%$'\n'*}"
-        case "$ostamp" in
-            "$ledger|"*) have=1; [ "$raw" != "$ostamp" ] && old="${raw#*$'\n'}" ;;
-        esac
-        if [ "$ostamp" = "$stamp" ]; then
-            hit=1
-        elif [ "$have" -eq 1 ]; then
-            oino_size="${ostamp#"$ledger|"}"
-            oino="${oino_size%% *}" osize="${oino_size#* }"
-            case "$osize" in ''|*[!0-9]*) osize="" ;; esac
-            if [ -n "$osize" ] && [ "$oino" = "${lst%% *}" ] && [ "$lsize" -gt "$osize" ] \
-               && [ "$(( lsize - osize ))" -le 1048576 ]; then
-                added="$(tail -c +"$(( osize + 1 ))" "$ledger" 2>/dev/null | head -c "$(( lsize - osize ))"; printf x)"
-                added="${added%x}"
-                if [ "${#added}" -gt 0 ] && [ "${added: -1}" = $'\n' ] && [[ "$added" != *"\"$key\""* ]] \
-                   && [[ "$added" != *'\u'* ]] \
-                   && . "$ROOT/scripts/lib/prim.sh" 2>/dev/null; then
-                    hit=1
-                    printf '%s\n%s\n' "$stamp" "$old" | atomic_write "$slice_cache" 2>/dev/null || true
-                fi
-            fi
-        fi
-        [ "$hit" -eq 1 ] && slice="$old"
-    fi
-    if [ "$hit" -eq 0 ]; then
+    have=0 slice="" old=""
+    if slice_cache_still_valid; then
+        slice="$old"
+    else
         mkdir -p "$cachedir" 2>/dev/null || true
         slice="$("$seg_to" "$node_to" "$node_bin" "$ROOT/scripts/where-are-we/provision.mjs" slice --ledger "$ledger" --for "$key" --index "$cachedir/where-are-we-slice-index.ndjson" 2>/dev/null)"
         slice_rc=$?
         if [ "$slice_rc" -eq 0 ] && [ -n "$stamp" ] && [ -d "$cachedir" ] \
            && . "$ROOT/scripts/lib/prim.sh" 2>/dev/null; then
             printf '%s\n%s\n' "$stamp" "$slice" | atomic_write "$slice_cache" 2>/dev/null || true
-        elif [ "$slice_rc" -ne 0 ] && [ "$have" -eq 1 ] \
-             && [ -n "$(find "$slice_cache" -mmin -60 2>/dev/null)" ]; then
+        elif [ "$slice_rc" -ne 0 ] && slice_cache_may_be_served_stale; then
             slice="$old"
         fi
     fi

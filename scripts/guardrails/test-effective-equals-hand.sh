@@ -32,7 +32,7 @@ const strip = ({ members, ...rest }) => rest;
 check('registry groups equal the hand-table entries, in table order, every wiring field included',
   JSON.stringify(reg.groups) === JSON.stringify(hand.map(strip)) ? [] : reg.groups.map((g, i) => JSON.stringify(g) === JSON.stringify(strip(hand[i] ?? {})) ? null : g.id).filter(Boolean).concat(hand.length !== reg.groups.length ? [`count ${reg.groups.length} vs ${hand.length}`] : []));
 const sample = (t) => t.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.[*+]/g, 'x');
-const samples = (m) => (m ?? '').split('|').map(sample).filter((s, i, all) => /^[A-Za-z0-9_-]+$/.test(s) && matcherMatches(m, s) && all.indexOf(s) === i);
+const samples = (m) => (m ?? '').replace(/\((\w+)\|[^()]*\)/g, '$1').split('|').map(sample).filter((s, i, all) => /^[A-Za-z0-9_-]+$/.test(s) && matcherMatches(m, s) && all.indexOf(s) === i);
 const tools = [null, 'UnknownTool', 'mcp__other__tool', 'BashOutput', 'KillBash', ...new Set(hand.flatMap((g) => samples(g.matcher)))];
 check('every regex matcher yields a sample tool name', hand.filter((g) => g.matcher && !['*', '.*'].includes(g.matcher) && samples(g.matcher).length === 0).map((g) => g.id));
 const handList = (table, event, tool) => hand.filter((g) => g.table === table && g.event === event && matcherMatches(g.matcher, tool))
@@ -66,13 +66,13 @@ fails=$((fails + $(printf '%s\n' "$out" | grep -c '^FAIL')))
 refused() {
   local name=$1 tables=$2 registry=$3
   case "$(parity "$tables" "$registry")" in
-    *FAIL*) echo "ok   $name" ;;
+    *FAIL* | *"the wirer calls malformed"*) echo "ok   $name" ;;
     *) echo "FAIL $name: parity did not fail"; fails=$((fails + 1)) ;;
   esac
 }
 mutated_registry() { jq "$1" "$ROOT/scripts/guardrails/guards.json" > "$TMP/reg.json" && printf '%s\n' "$TMP/reg.json"; }
-refused "two guards swapped in a chain fail parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets") | .order["claude:PreToolUse:0"]) = 8 | (.guards[] | select(.id == "read-clamp") | .order["claude:PreToolUse:0"]) = 7')"
-refused "a guard dropped from a group fails parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets")) |= (.group.codex = ["codex:PreToolUse:0"] | .order |= del(.["codex:PreToolUse:1"]))')"
+refused "two guards swapped in a chain fail parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets") | .order["claude:PreToolUse:0"]) = 2 | (.guards[] | select(.id == "block-destructive-commands") | .order["claude:PreToolUse:0"]) = 1')"
+refused "a guard dropped from a group fails parity" "$ROOT" "$(mutated_registry '(.guards[] | select(.id == "block-read-secrets")) |= (.group.codex = ["codex:PreToolUse:0"] | .order |= del(.["codex:PreToolUse:2"]))')"
 refused "a changed group timeout fails parity" "$ROOT" "$(mutated_registry '.groups[0].timeoutS = 170')"
 refused "a changed group matcher fails parity" "$ROOT" "$(mutated_registry '.groups[0].matcher = "Bash|Monitor"')"
 
@@ -93,7 +93,7 @@ accepted() {
   fails=$((fails + 1))
 }
 accepted "the copied hand tables reproduce parity"
-node "$ROOT/scripts/himmel/go-phase.mjs" --list "$ROOT/scripts/himmel/phase/live" --index-dir "$TMP/index" \
+node "$ROOT/scripts/himmel/go-phase.mjs" --list "$ROOT/scripts/himmel/phase/list" --index-dir "$TMP/index" \
   --hooks-out "$TMP/hooks.json" --table-out "$TMP/hand/.claude/settings.json" || exit 1
 grep -q 'phase-entry\.sh' "$TMP/hand/.claude/settings.json" || exit 1
 accepted "a table with entries behind the phase launcher reproduces parity"
@@ -102,14 +102,24 @@ mv "$claude" "$TMP/wrapped.json" || exit 1
 change_wrapped() {
   jq -e '
     . as $before
-    | (.hooks.PostToolUse[].hooks[] | select(.command | contains("phase-entry.sh\" PostToolUse record-read-clamp "))) |= ('"$1"')
+    | (.hooks.PostToolUse[].hooks[] | select(.command | contains("phase-entry.sh\" PostToolUse detect-token-in-output "))) |= ('"$1"')
     | select(. != $before)
   ' "$TMP/wrapped.json" > "$claude"
 }
-change_wrapped '.command |= gsub("/record-read-clamp\\.sh"; "/check-hook-file-parse.sh")' || exit 1
+change_wrapped '.command |= gsub("/detect-token-in-output\\.sh"; "/check-hook-file-parse.sh")' || exit 1
 refused "a changed script in a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 change_wrapped '.timeout -= 1' || exit 1
 refused "a changed timeout on a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+malformed() {
+  case "$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")" in
+    *"the wirer calls malformed"*) echo "ok   $1" ;;
+    *) echo "FAIL $1: the extractor read it"; fails=$((fails + 1)) ;;
+  esac
+}
+change_wrapped '.command |= . + " || exit 2"' || exit 1
+malformed "a wrapped hook with a stray refusal is not read"
+change_wrapped '.command |= gsub(" PostToolUse detect-token-in-output "; " Stop detect-token-in-output ")' || exit 1
+malformed "a wrapped hook with another event word is not read"
 mv "$TMP/wrapped.json" "$claude" || exit 1
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"

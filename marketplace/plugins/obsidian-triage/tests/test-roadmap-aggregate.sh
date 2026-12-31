@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Tests for roadmap-aggregate.mjs + lib/roadmap-aggregate.mjs.
-#
-# Scope (no live vault — uses a synthetic fixture vault):
-#   1. scripts parse (node --check)
-#   2. usage / arg-error exit codes
-#   3. pure lib: per-source parsers (daily / deferred / synthesis / promotion / component)
-#   4. CLI: JSON shape, counts, empty-source graceful, --emit none
-#   5. vault validation: missing .obsidian → rc2
-#
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 
@@ -112,7 +103,9 @@ assert "OBSIDIAN_VAULT_PATH resolves (total 7)" 7 "$et2"
 
 echo "Test 5: vault validation"
 NV="$tmpdir/novault"; mkdir -p "$NV"
-node "$SCRIPT" --vault "$NV" >/dev/null 2>&1; assert "vault without .obsidian exits 2" 2 "$?"
+out="$(node "$SCRIPT" --vault "$NV" 2>&1)"
+assert "vault without .obsidian exits 2" 2 "$?"
+case "$out" in *"missing vault marker (.obsidian/)"*) a=ok ;; *) a=no ;; esac; assert "vault without .obsidian says why" ok "$a"
 node "$SCRIPT" --vault "$tmpdir/does-not-exist" >/dev/null 2>&1; assert "missing vault exits 2" 2 "$?"
 
 echo ""

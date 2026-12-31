@@ -15,9 +15,7 @@ crashes.
 > AND its `--dangerously-load-development-channels` prompt hangs an unattended
 > launch ([§ WS-C](#ws-c--why-no---channels-dev-channels-spike-result)). So the
 > anti-lockout default is a **PLAIN relaunch** — keep the bun bridge up, drop
-> `--channels`. `scripts/handover/arm-resume.sh` enforces this: it **refuses**
-> `--channels` (rc=5) while the bridge is live (`ARM_CHANNELS_OK=1` overrides,
-> after `bun supervisor.ts --kill`).
+> `--channels`.
 
 ## Cold-spawn-per-message delivery
 
@@ -143,7 +141,12 @@ interactive runs (no dev-channel load, no prompt to hang on).
   `sessions/<S>/{inbox,outbox,context,meta}`. Single-writer-per-file
   (meta = poller only; outbox = run only; inbox = poller only;
   context = run only); readers use a sibling byte-cursor (`atomicWrite`) and
-  parse only complete `\n`-terminated lines. Also `sendToSession` + the
+  parse only complete `\n`-terminated lines. Every chat has its own `<S>`:
+  a group `group_<id>`, the first private chat `__chat__`, any further private
+  chat `chat_<id>`. A queued message is sent only while its chat is on the
+  access list or is a notice group in the settings; otherwise it waits, and the
+  log says so once. A group notice that names a private chat goes there instead.
+  Also `sendToSession` + the
   `bun bus.ts send` IPC CLI.
 - **bounded run** (`scripts/telegram/run.ts`) — the delivery primitive:
   `runSession` spawns interactive `claude "<prompt>" </dev/null` (Max quota,
@@ -170,7 +173,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 
 | Kind | Class | Sender | What it says |
 |---|---|---|---|
-| `merge-blocked` | escalate | `scripts/lib/merge-block-alert.sh` | Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants. A live chief that owns the PR gets it in its inbox; the operator gets it when no live chief can be confirmed, and a transient GitHub read failure whose marker check-ci wrote sends nothing |
+| `merge-blocked` | escalate | `scripts/lib/merge-block-alert.sh` | Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants. The live T3 chief gets it first; without one, a live chief gets it in its inbox. The operator gets it when neither is live or the T3 send cannot be confirmed, and a transient GitHub read failure whose marker check-ci wrote sends nothing |
 | `token-in-output` | escalate | `scripts/hooks/detect-token-in-output.sh` | A credential leaked: a GitHub token appeared in session 81843b5d. Blocks: nothing yet, it is in the transcript. Do: rotate the GitHub token |
 | `config-audit` | escalate | `scripts/lib/config-audit.sh` | A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup |
 | `hold-ask-operator` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker on a ticket needs a settings or CI file: .github/workflows/ci.yml. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
@@ -183,7 +186,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `chief-reply` | escalate | `docs/handover/running-a-chief.md` | A chief's reply to the operator, sent through chief-route.ts; ticket keys and PR numbers carry their plain words; a key whose title cannot be read stays bare (see title-unresolved). |
 | `chief-ask` | escalate | `scripts/handover/chief-kit/ask-mirror.sh` | A `Needs you:` ask the Stop hook posts from a chief's reply, or an owed operator notice `owed-service.py` sends. It is an owed send, so its group row decides the chat: the needs-you chat (else `TELEGRAM_STATUS_CHAT_ID`), else the DM; a request already queued to the DM stays there on retry, and a group that has not taken it after three sends is replaced by one send to the DM with the prefix `(the <group> group did not take this)`. The receipt, the `DELIVERED` line and the ask record (`asks.ndjson`, with the group id) follow that chat, and an answer typed in the group or in the DM binds to the ask. |
 | `hold-ask-chief` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
-| `api-lane-call-failed` | silent | `scripts/api-lane/claude-api.sh` | An API call failed for a reason the chief can handle (a per-call budget cap, a timeout, an error exit); the launcher appends one line to the chief's bridge inbox and sends nothing to any chat. With no live chief inbox it pages the operator as before. A rejected account (credit gone, key invalid) is not this kind: it still pages the operator. |
+| `api-lane-call-failed` | silent | `scripts/api-lane/claude-api.sh` | An API call failed for a reason the chief can handle (a per-call budget cap, a timeout, an error exit); the launcher sends one line to the live T3 chief, or without one to a live chief's bridge inbox, and nothing to any chat. With neither, or when the T3 send cannot be confirmed, it pages the operator. A rejected account (credit gone, key invalid) is not this kind: it still pages the operator. |
 | `denial-page` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A session was parked by classifier denials; chief-wait handles it, so nothing is sent to any chat. A page still parked after 30 minutes wakes the chief, and `denial-stuck` escalates to the operator 30 minutes after that wake, or at once if the waiter cannot record the wake. |
 | `title-unresolved` | monitor | `scripts/telegram/chief-route.ts` | A line sent through chief-route.ts named a ticket key whose title could not be read on the station. The line keeps the bare key. One report per line names such keys, ten at most, and counts the rest. A report that names a salus key goes to the operator chat instead. |
 | `worker-silent` | silent | `scripts/handover/chief-kit/chief-wait.sh` | A worker went silent; the chief handles it, so nothing is sent to any chat. |
@@ -231,11 +234,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
 | `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
-| `cadence:graphmap-himmel` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-himmel scheduled worker reported a failure. |
-| `cadence:graphmap-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-luna scheduled worker reported a failure. |
-| `cadence:graphmap-ast-himmel` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-ast-himmel scheduled worker reported a failure. |
-| `cadence:graphmap-ast-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-ast-luna scheduled worker reported a failure. |
-| `cadence:graphmap-semantic-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-semantic-luna scheduled worker reported a failure. |
 | `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
 | `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
@@ -247,6 +245,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:upstream-watch` | monitor | `scripts/upstreams/upstream-watch-cadence.sh` | The upstream-watch scheduled worker reported a failure. |
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
+| `cadence:api-credit` | escalate | `scripts/handover/morning-report-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
 | `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
@@ -269,7 +268,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-Observability_scrape_target_or_expected_metrics_absent` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Observability scrape target or expected metrics absent. |
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
-| `spec-cc` | escalate | `scripts/handover/chief-kit/spec-cc.sh` | The operator's copy of a core spec the chief signed: one text line, and the sealed page when one could be sent. The page file goes to the same `spec-copy` chat (the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright), or to the DM when none is set. |
+| `spec-cc` | escalate | `scripts/telegram/poller.ts` | The daily list of the core specs the chief signed. `spec-cc.sh` adds one row per signature to `consoles/spec-day.tsv` under the bridge root and sends nothing; the poller sends one message with every row signed before the last 18:00 local time, once. A page goes on request: the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright. |
 | `spec-signer` | escalate | `scripts/handover/chief-kit/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
@@ -294,13 +293,13 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 | Group | Chat | Kinds |
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
-| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired` |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
 | `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |
 
-Every `monitor` kind goes to the alerts chat, which is the monitoring chat (`TELEGRAM_MONITOR_BOT_TOKEN` / `TELEGRAM_MONITOR_CHAT_ID` in the bridge env). The alerts chat also gets a copy of each `escalate` line with a class row that was addressed to the DM, through the same monitoring spool. A chief's reply, an owed send, a file, a line addressed to another chat, a line that names salus, a silent kind and the monitor-down notice are never copied, and a copy that cannot be queued never stops the line itself.
+Every `monitor` kind goes to the alerts chat, which is the monitoring chat (`TELEGRAM_MONITOR_BOT_TOKEN` / `TELEGRAM_MONITOR_CHAT_ID` in the bridge env). An `escalate` line is not copied there: a message stands in one chat. When the DM does not confirm a warning, that chat hears its kind and never its words, because they may hold a code or something private; the words are kept in `unconfirmed.jsonl` in the bridge root. When that cannot be queued either, the warning is sent to the DM again.
 
 The chats come from the `telegram` section of `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR` moves it), which only the operator writes:
 

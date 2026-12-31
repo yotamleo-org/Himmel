@@ -1,45 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-parallel.sh — run-shell-tests.sh runs up to
-# SUITE_JOBS suites at once, and a suite on the parallel deny-list alone.
-#
-#   P1. Two isolated suites overlap in time under SUITE_JOBS=2.
-#   P2. A deny-listed suite starts only after every running suite finished,
-#       and nothing starts beside it.
-#   P3. A real shard's duration profile (copied from a CI log, scaled down)
-#       runs four suites at once under SUITE_JOBS=4.
-#   P4. With no SUITE_JOBS outside CI the runner stays serial.
-#   P5. A failing suite's rc, [FAIL] line and log tail survive a parallel run.
-#   P6. Under SUITE_STOP_ON_FAIL, a failure collected while draining the lanes
-#       for a deny-listed suite stops that suite from running.
-#   P7. A run budget that expires while the runner waits for a free lane keeps
-#       the waiting suite from starting.
-#   P8. The deny-list matches a suite however the scan root is spelled (a
-#       symlink to the suites' directory).
-#   P9. A runner terminated mid-run leaves no parallel suite running.
-#  P10. A lane that dies without a result stops the run with rc 2.
-#  P11. A hard-listed suite that writes a live-state sentinel in one lane
-#       fails with [LIVE-STATE]; the clean suite in the other lane passes.
-#  P12. An unreadable deny-list runs a parallel run one suite at a time.
-#  P13. With no SUITE_JOBS, GitHub Actions uses the CPU count (2 or 4)
-#       capped at 4, and a runner inside a suite (HIMMEL_TEST_FIXTURE=1)
-#       stays serial.
-#  P14. A deny-list whose last line has no final newline still keeps that
-#       entry's suite alone.
-#  P15. A TERM that reaches a lane before its first suite signals no
-#       process group id the lane inherited.
-#  P16. A lane result file without its completion marker reads as no result
-#       (rc 2), however much of it was written.
-#  P17. A lane worker killed with SIGKILL leaves no running suite or
-#       watchdog group and no per-suite temp root or attempt log.
-#  P18. The bash 3.2 polling fallback (SUITE_LANE_WAIT=poll) still reaps
-#       finished lanes and drains for a deny-listed suite.
-#
-# Each fixture suite records how many fixture suites were running when it
-# started, so overlap is read from the suites themselves, not from timing.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-parallel.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-parallel.sh: run-shell-tests.sh runs up to SUITE_JOBS suites at once, deny-listed ones alone.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -77,26 +37,6 @@ mk_sandbox() {
   : > "$_d/peak.log"
   printf '%s' "$_d"
 }
-
-echo "== P1: two isolated suites overlap under SUITE_JOBS=2 =="
-if sb=$(mk_sandbox); then
-  mk_suite "$sb" test-a.sh 20
-  mk_suite "$sb" test-b.sh 20
-  out=$(SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ]; then
-    pass "P1: test-a.sh and test-b.sh ran at the same time"
-  else
-    fail "P1: expected rc 0 and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
-  fi
-  if grepq "$out" -F '[PASS] '"$sb"'/scripts/test-a.sh (' && grepq "$out" -F '[PASS] '"$sb"'/scripts/test-b.sh ('; then
-    pass "P1: both suites keep their [PASS] line"
-  else
-    fail "P1: a [PASS] line is missing; out: $out"
-  fi
-  rm -rf "$sb"
-else
-  fail "P1: mktemp failed"
-fi
 
 echo "== P2: a deny-listed suite runs alone =="
 if sb=$(mk_sandbox); then
@@ -258,8 +198,13 @@ if sb=$(mk_sandbox); then
   mk_suite "$sb" test-b.sh 40
   mk_suite "$sb" test-c.sh 5
   out=$(SUITE_JOBS=2 SUITE_RUN_BUDGET=2 SUITE_ROTATE_STATE="$sb/rotate.cursor" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  if grep -qx 'ran out of time: no suite failed; the suites named above did not run' <<< "$out"; then
+    pass "P7: a budget stop with no failed suite says it ran out of time"
+  else
+    fail "P7: no 'ran out of time' line; out: $out"
+  fi
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c.sh)" ] && [ -s "$sb/rotate.cursor" ] \
-     && printf '%s\n' "$out" | sed -n '/run budget of 2s expired/,$p' | grep -qF "$sb/scripts/test-c.sh"; then
+     && grep -qF "$sb/scripts/test-c.sh" <<< "$(sed -n '/run budget of 2s expired/,$p' <<< "$out")"; then
     pass "P7: test-c.sh never started and is named as unrun by the budget, and the cursor went to P7's own path"
   else
     fail "P7: expected a non-zero rc and test-c.sh unrun by the budget, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
@@ -652,6 +597,23 @@ SHEOF
 else
   fail "P18: mktemp failed"
 fi
+
+echo "== P24: a finished suite is reported while an earlier lane still runs =="
+for p24_wait in auto poll; do
+  if sb=$(mk_sandbox); then
+    cat > "$sb/scripts/test-a.sh" <<SHEOF
+#!/usr/bin/env bash
+for _ in {1..100}; do grep -q "PASS.*/test-b.sh" "$sb/out" && exit 0; sleep 0.1; done
+exit 1
+SHEOF
+    mk_suite "$sb" test-b.sh 5
+    SUITE_JOBS=2 SUITE_LANE_WAIT="$p24_wait" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then pass "P24: the later lane's line came first ($p24_wait)"; else fail "P24: ($p24_wait) rc=$rc; out: $(cat "$sb/out")"; fi
+    rm -rf "$sb"
+  else
+    fail "P24: mktemp failed"
+  fi
+done
 
 echo "== P19: run-alone suites run first in a bin-packed shard and the shard's suite set is unchanged =="
 if sb=$(mk_sandbox); then

@@ -92,9 +92,9 @@ user_file="$CLAUDE_CONFIG_DIR/settings.json"
 
 P1="$work/starter"; new_repo "$P1"
 user_before=$(sha "$user_file")
-( cd "$P1" && "${noclaude[@]}" node "$wizard" install --scope project </dev/null ) > "$work/install.log" 2>&1 \
+( cd "$P1" && "${noclaude[@]}" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install.log" 2>&1 \
   || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $P1 failed"; }
-grep -q 'Reconciling enabledPlugins' "$work/install.log" && pass "starter: the floor reconcile ran" || fail "starter: the floor reconcile ran"
+grep -q 'does not change a project settings file' "$work/install.log" && pass "starter: the installer says a project file is not changed" || fail "starter: the installer says a project file is not changed"
 got=$(enabled "$P1/.claude/settings.json")
 [ "$got" = "$starter" ] && pass "starter: the shared settings enable himmel-ops only" || fail "starter: the shared settings enable himmel-ops only" "$got"
 got=$(jq -c '[.enabledPlugins // {} | keys[]]' "$P1/.claude/settings.local.json" 2>&1)
@@ -107,6 +107,9 @@ done
 for spec in lean-skills@himmel pstack@himmel qmd@himmel handover@himmel find-docs@himmel graphify@himmel; do
   grep -qxF "$spec" "$STUB_INSTALLS" && fail "starter: $spec is not installed" || pass "starter: $spec is not installed"
 done
+
+grep -q 'Installed but disabled' "$work/install.log" && fail "starter: a plugin it left out is called installed" || pass "starter: no left-out plugin is called installed"
+grep -q 'More plugins exist and are not installed' "$work/install.log" && pass "starter: the summary says more plugins exist" || fail "starter: the summary says more plugins exist"
 
 mkdir -p "$HOME/.claude/plugins/cache/himmel-ops" || die "mkdir plugin cache"
 jq -n --arg p "$HOME/.claude/plugins/cache/himmel-ops" '{version: 2, plugins: {"himmel-ops@himmel": [{scope: "user", installPath: $p}]}}' \
@@ -181,11 +184,11 @@ P3="$work/existing"; new_repo "$P3"
 mkdir -p "$P3/.claude" || die "mkdir $P3/.claude"
 printf '{"enabledPlugins":{"lean-skills@himmel":true,"qmd@himmel":true,"himmel-guard@himmel":true}}\n' > "$P3/.claude/settings.json"
 ( cd "$P3" && "${noclaude[@]}" bash "$W/scripts/machine-setup/install-plugins.sh" --scope project --strip-user-enable --plugin-set starter ) > "$work/existing.log" 2>&1 \
-  || { cat "$work/existing.log" >&2; die "starter reconcile of $P3 failed"; }
-grep -q 'Reconciling enabledPlugins' "$work/existing.log" && pass "existing: the floor reconcile ran" || fail "existing: the floor reconcile ran"
-kept='["himmel-ops@himmel","lean-skills@himmel","qmd@himmel"]'
+  || { cat "$work/existing.log" >&2; die "starter install into $P3 failed"; }
+grep -q 'does not change a project settings file' "$work/existing.log" && pass "existing: the installer says a project file is not changed" || fail "existing: the installer says a project file is not changed"
+kept='["himmel-guard@himmel","himmel-ops@himmel","lean-skills@himmel","qmd@himmel"]'
 got=$(enabled "$P3/.claude/settings.json")
-[ "$got" = "$kept" ] && pass "existing: the reconcile keeps enabled floor plugins and clears the rest" || fail "existing: the reconcile keeps enabled floor plugins and clears the rest" "got $got, want $kept"
+[ "$got" = "$kept" ] && pass "existing: what the project file enabled stays enabled" || fail "existing: what the project file enabled stays enabled" "got $got, want $kept"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-starter-plugin-set"

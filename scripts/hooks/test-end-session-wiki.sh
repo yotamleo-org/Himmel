@@ -254,7 +254,8 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault"
+mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault" "$SB/home/.claude"
+printf '{"vaults":{"cfg":"%s"}}\n' "$SB/cfgvault" > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"%s"}\n' "$SB/cfgvault" > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/envvault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
@@ -271,7 +272,8 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude" "$SB/home"
+mkdir -p "$SB/proj/.claude" "$SB/home/.claude"
+printf '{"vaults":{"mine":"~/myvault"}}\n' > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"~/myvault"}\n' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env -u LUNA_VAULT_PATH OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
@@ -668,9 +670,9 @@ else
 fi
 rm -rf "$SB"
 
-TOK_GQL="PRRT_k""wDOS8W""KNM6UP""mnU"
-TOK_KEY="api-Live_8""JxQ2mN7pR4""vT9yW6cK1h""F5dG0zB3uE"
-TOK_B64="AbCdEfGhIj""KlMnOpQrSt""UvWxYz0123""456789+/=="
+TOK_GQL="PRRT_kwDO$(printf 's8Xn5mB3%.0s' 1 2)"
+TOK_KEY="api-Live_8$(printf 'JxQ2mN7pR4%.0s' 1 2 3)"
+TOK_B64="$(printf 'AbCdEfGhIj01234567%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -729,8 +731,8 @@ else
 fi
 rm -rf "$SB"
 
-TOK_HEX_LOWER="f3a9c81b4e""72d0f6a1c8""9b3e5d7a02""c4f81b6e93"
-TOK_SCREAM_UPPER="API_TOKEN_""9XQ2M7B4RT""6PLW3ZN8H5""JC1FYD"
+TOK_HEX_LOWER="$(printf 'f3a9c81b4e72d065%.0s' 1 2 3 | cut -c1-40)"
+TOK_SCREAM_UPPER="API_TOKEN_$(printf '9XQ2M7B4R6LW3%.0s' 1 2)"
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -750,7 +752,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_B64_STANDALONE="QwErTyUiOp""AsDfGhJkLz""XcVbNm2468""013579+/=="
+TOK_B64_STANDALONE="$(printf 'QwErTyUiOp01357924%.0s' 1 2)+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -770,7 +772,7 @@ else
 fi
 rm -rf "$SB"
 
-TOK_MIXED_PREFIX="AbCdEfGhIj""KlMnOpQrSt""UvWxYz"
+TOK_MIXED_PREFIX="$(printf 'AbCdEfGhIjKlMnOp%.0s' 1 2)"
 TOK_POC="${TOK_MIXED_PREFIX}=tail"
 SB="$(make_sandbox)"
 printf '%s\n' \
@@ -1193,8 +1195,11 @@ check_mode() {
             ln -s "$sb/real" "$sb/proj"
             list="$(jq -cn --arg p "$(cd "$sb/real" && pwd -P)" '{opt_in:[$p]}')" ;;
     esac
+    if [ "$config" = vault ]; then
+        config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"
+        list="$(jq -c --arg p "$sb/other" '.vaults.other = $p' <<<"$list")"
+    fi
     if [ "$list" != "-" ]; then printf '%s\n' "$list" > "$sb/home/.claude/luna-vaults.json"; fi
-    if [ "$config" = vault ]; then config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"; fi
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi

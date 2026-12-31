@@ -1,38 +1,10 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-plan-shards.sh — scripts/ci/plan-shards.sh: the
-# plan job's list of shell-unit shards that have a suite to run. Each case runs
-# a COPY of plan-shards.sh beside a stub shard-has-work.sh that answers per shard
-# and a stub run-shell-tests.sh whose --list fails unless a case gives it a list.
-#
-#   PS1  every shard has work                  -> all n listed, nothing absent
-#   PS2  no shard has work (docs-only)         -> shards=[] , every shard absent
-#   PS3  some shards empty                     -> only those with work listed
-#   PS4  a probe that fails or prints nothing  -> that shard is listed (fail closed)
-#   PS5  a probe that prints garbage           -> that shard is listed (fail closed)
-#   PS6  usage error (no / non-numeric n)      -> rc 2
-#   PS7  the probe gets the shard spec and root it was asked about
-#   PS8  ci.yml feeds the shard matrix and the shard total from the plan output
-#   PS9  sizing off the real ledger: a few short suites take 1 shard, every
-#        ledger suite keeps all n
-#   PS11 a --list with nothing selected -> shards=[] , total 1
-#   PS12 a --list that fails or lacks its footer -> the probes at n (fail closed)
-#   PS13 the --list gets the runner args after -- and the root
-#   PS14 ci.yml runs the shards through home-canary.sh; no home-canary matrix
-#   PS15 an empty or missing ledger -> the probes at n
-#   PS16 a root omitted before -- defaults to .
-#   PS20 n above the 64 cap is clamped to 64 with a message naming CI_MAX_SHARDS,
-#        at the planner and through ci.yml's own plan step
-#   PS22 ci.yml's plan step with an empty CI_MAX_SHARDS plans a full real-ledger sweep at 32
-#   PS24 ci.yml's plan step asks its --list with a SUITE_MANIFEST, as the shards do
-#   PS21 n of 0 or a negative value is a usage error naming CI_MAX_SHARDS, and
-#        ci.yml's plan step then falls back to its empty output (PS28 sizes it)
-#
+# plan job's list of shell-unit shards that have a suite to run.
 # Platform guard: bash-only; Linux CI is the caller.
-#
-# Usage: bash scripts/ci/test-plan-shards.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+unset EVENT_NAME
 
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
@@ -68,6 +40,7 @@ cat > "$PS/run-shell-tests.sh" <<'STUB'
 printf '%s\n' "$*" >> "${RST_LOG:-/dev/null}"
 printf '%s\n' "${SUITE_TIER_MODE:-}" >> "${RST_TIER_LOG:-/dev/null}"
 printf '%s\n' "${SUITE_MANIFEST:+manifest}" >> "${RST_MANIFEST_LOG:-/dev/null}"
+printf '%s\n' "${SUITE_LEAVE_OUT_LIST:-none}|${SUITE_CHANGED_SINCE:-none}|${SUITE_IMPACTED_FROM_BASE:-none}" >> "${RST_SWEEP_LOG:-/dev/null}"
 [ "${1:-}" = --list ] || exit 1
 case "${STUB_LIST_MODE:-fail}" in fail) exit 1 ;; esac
 [ -z "${STUB_TIER_PR:-}" ] || printf 'selection: tier pr\n'
@@ -269,6 +242,8 @@ run_real_step() {
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"))
 step = next(s for s in doc["jobs"]["plan"]["steps"] if s.get("id") == "shards")
+if step["env"].get("EVENT_NAME") != "${{ github.event_name }}":
+    sys.exit(1)
 open(sys.argv[2], "w").write(step["run"])
 PY
   : > "$real_dir/gho"
@@ -290,6 +265,17 @@ if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger
 : > "$PS/manifest.log"
 if STUB_LIST="$PS/small.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_MANIFEST_LOG="$PS/manifest.log" run_real_step "" >/dev/null \
    && [ "$(sort -u "$PS/manifest.log")" = manifest ]; then pass "PS24 the plan step lists with a SUITE_MANIFEST, like the shards"; else fail "PS24 plan step failed or no SUITE_MANIFEST: got [$(cat "$PS/manifest.log")] rc $(cat "$real_dir/step.rc")"; fi
+
+for ev in schedule workflow_dispatch; do
+  : > "$PS/tier.log"; : > "$PS/sweep.log"
+  if got=$(EVENT_NAME=$ev STUB_LIST="$PS/all.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_TIER_LOG="$PS/tier.log" RST_SWEEP_LOG="$PS/sweep.log" run_real_step "") \
+     && [ "$got" = 32 ] && [ "$(sort -u "$PS/tier.log")" = all ] \
+     && [ "$(sort -u "$PS/sweep.log")" = 'scripts/ci/full-run-leaves-out.txt|none|none' ]; then
+    pass "PS29 $ev takes a shard plan over the full sweep"
+  else
+    fail "PS29 $ev: shards [$got] tier [$(cat "$PS/tier.log")] env [$(cat "$PS/sweep.log")]"
+  fi
+done
 
 for bad in 0 -3; do
   if STUB_ANSWERS="" bash "$PS/plan-shards.sh" "$bad" . >"$PS/bad.out" 2>"$PS/bad.err"; then rc=0; else rc=$?; fi
@@ -350,21 +336,5 @@ if [ "$rc" -eq 0 ] && [ "$err" = "plan-shards.sh: predicted longest shard 800s a
 printf '*/a  fixed port\n' > "$PS/deny.txt"
 err=$({ SUITE_PARALLEL_DENY="$PS/deny.txt" STUB_LIST="$PS/hand.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/hand.tsv" bash "$PS/plan-shards.sh" 8 . >/dev/null; } 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "$err" = "plan-shards.sh: predicted longest shard 2000s at N=2 of 8" ]; then pass "PS27 a run-alone suite is charged 4x in the plan"; else fail "PS27 weighted: rc=$rc got [$err]"; fi
-
-T=$(printf '\t')
-job="shell-unit-shard (ubuntu-latest, 12)${T}Run bash scripts/ci/home-canary.sh --shard 12/20 ."
-{
-  printf '%s%s2026-10-31T05:07:48.7255663Z [PASS] scripts/guardrails/test-lesson-write-fence.sh (84s)\n' "$job" "$T"
-  printf '%s%s2026-10-31T05:07:48.7255992Z [PASS] scripts/handover/chief-kit/test-chief-wait-pool.sh (125s)\n' "$job" "$T"
-  printf '%s%s2026-10-31T05:07:48.7256553Z [RETRY] scripts/handover/chief-kit/test-chief-wait-b.sh failed (rc=1); re-running it once\n' "$job" "$T"
-  printf '%s%s2026-10-31T05:07:48.7271309Z [QUARANTINE] scripts/handover/chief-kit/test-chief-wait-b.sh (rc=1, 499s) — tier quarantine, not failing the run\n' "$job" "$T"
-  printf '%s%s2026-10-31T05:07:48.7271999Z [FLAKE] scripts/flaky-fixture/test-retry.sh (first run rc=1, passed on retry, 90s)\n' "$job" "$T"
-} > "$PS/shard12.log"
-recipe=$(grep -m1 "^#     | sed -nE '" "$SRC_ROOT/scripts/ci/suite-durations.tsv")
-recipe=${recipe#"#     | sed -nE '"}
-recipe=${recipe%"' \\"}
-got=$(sed -nE "$recipe" "$PS/shard12.log" | sort -u)
-want=$(printf 'scripts/flaky-fixture/test-retry.sh\t90\nscripts/guardrails/test-lesson-write-fence.sh\t84\nscripts/handover/chief-kit/test-chief-wait-b.sh\t499\nscripts/handover/chief-kit/test-chief-wait-pool.sh\t125')
-if [ -n "$recipe" ] && [ "$got" = "$want" ]; then pass "PS26 the REFRESH recipe harvests a quarantined suite's and a retried suite's seconds"; else fail "PS26 recipe [$recipe]: got [$got]"; fi
 
 rst_tally

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-new-worktree-ceiling.sh: _new-worktree.sh refuses to create a worktree
 # once the live count under .claude/worktrees reaches HIMMEL_WORKTREE_CEILING
-# (refuse, never degrade). Real scratch origin + scratch HOME; no network.
-#
-# Bash 3.2-safe; shellcheck-clean.
+# (refuse, never degrade).
 
 set -euo pipefail
 
@@ -136,7 +134,9 @@ cat > "$SHIMDIR/git" <<SHIM
 #!/bin/sh
 case " \$* " in
     *" worktree add "*) [ -n "\${GIT_SHIM_SLOW_ADD:-}" ] && sleep "\$GIT_SHIM_SLOW_ADD" ;;
-    *" worktree list "*) [ "\${GIT_SHIM_FAIL_LIST:-}" = 1 ] && { echo "fatal: shim" >&2; exit 128; } ;;
+    *" worktree list "*)
+        [ "\${GIT_SHIM_FAIL_LIST:-}" = 1 ] && { echo "fatal: shim" >&2; exit 128; }
+        [ -n "\${GIT_SHIM_LOCKED_LIST:-}" ] && flock -n "\$GIT_SHIM_LOCKED_LIST" true && { echo "fatal: shim: listed without the creation lock" >&2; exit 128; } ;;
 esac
 exec "$REAL_GIT" "\$@"
 SHIM
@@ -271,6 +271,50 @@ if [ "$LIVE_AFTER" -eq "$CEIL" ] && { [ "$rcA" -eq 0 ] || [ "$rcB" -eq 0 ]; } &&
 else
     _fail "$NAME" "rcA=$rcA rcB=$rcB live_after=$LIVE_AFTER ceiling=$CEIL errA=[$(cat "$TMPBASE/errA")] errB=[$(cat "$TMPBASE/errB")]"
 fi
+fi
+
+over_a_half_record() {
+    local pid rc=0 limit=$(( 600 + $$ % 1000 )) tries=0 seen=0
+    git -C "$REPO" worktree add -q --detach "$TMPBASE/half" || return 1
+    exec 8>"$REPO/.git/himmel-worktree-create.lock"
+    flock 8
+    : >"$REPO/.git/worktrees/half/commondir"
+    HIMMEL_WORKTREE_LOCK_TIMEOUT=$limit "$@" 8>&- & pid=$!
+    while kill -0 "$pid" 2>/dev/null && ! pgrep -f -- "-w $limit 9" >/dev/null && [ "$tries" -lt 600 ]; do
+        sleep 0.1
+        tries=$(( tries + 1 ))
+    done
+    pgrep -f -- "-w $limit 9" >/dev/null || seen=1
+    printf '../..\n' >"$REPO/.git/worktrees/half/commondir"
+    exec 8>&-
+    wait "$pid" || rc=$?
+    [ "$seen" -eq 0 ] || [ "$rc" -ne 0 ] || rc=99
+    git -C "$REPO" worktree remove --force "$TMPBASE/half"
+    return "$rc"
+}
+resume_it() { frg_check "$TMPBASE" "$REPO" || return 1; ( cd "$REPO" && REUSE_MERGED_BRANCH_OK=1 bash "$NEW_WT" "$1" --resume --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
+
+NAME="a creator takes the lock before it reads the records: a half-written one does not refuse it"
+NAME_RESUME="--resume of a tree that is there lists the trees while it holds the creation lock"
+if ! command -v flock >/dev/null 2>&1; then
+    printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME"
+    printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME_RESUME"
+else
+cfgset 100
+frg_check "$TMPBASE" "$REPO" || exit 1
+rc=0; over_a_half_record mk fix/nwc-half || rc=$?
+if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-half" ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
+rc=0; GIT_SHIM_LOCKED_LIST="$REPO/.git/himmel-worktree-create.lock" PATH="$SHIMDIR:$PATH" resume_it fix/nwc-half || rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^RESUMED ' "$TMPBASE/out"; then
+    _pass "$NAME_RESUME"
+else
+    _fail "$NAME_RESUME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
+wg_ceiling_on
 fi
 
 NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"

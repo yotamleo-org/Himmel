@@ -241,7 +241,7 @@
 #   WAKE ready-mismatch <value>  the tick's ready-mismatch= carries ALERT: on entering ALERT and
 #                               when its flagged or NO-GO count rises (<inbox>.wait.readymismatch keeps
 #                               `<flagged> <nogo>`, removed when ALERT leaves). The tick line follows.
-#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL>
+#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED>
 #        disposition=<ok|open:<n>|STALLED> out=<file> [after-quota=<caller>]
 #   WAKE ready <pr> <head40> ready-check=STALLED out=<file> [after-quota=<caller>]
 #                               with --workers-from and the auto_go flag off
@@ -255,7 +255,7 @@
 #                               rate-limit refusal PAUSED) and `timeout -k 5 <CHIEF_WAIT_DISPOSITION_TIMEOUT,
 #                               default 90> cr-disposition.sh check <pr> <head> --trust-path
 #                               <ready-check's TRUST-PATH>` (read only; open:? = it could not
-#                               evaluate). coverage= is ready-check's item 7. At quota out the READY
+#                               evaluate). At quota out the READY
 #                               is not spent: a head with a rate-limit marker (see quota-back below)
 #                               runs no check; when every GraphQL route of quota.tsv reads 0 or refused
 #                               the waiter marks the head itself (caller=chief-wait) and runs none; when
@@ -379,7 +379,7 @@
 #                               periods). Urgent, never digested. Once per run id: <inbox>.wait.cadence holds
 #                               every run id woken or seen at the first sample (the baseline, so installing the
 #                               field wakes nothing for runs that already finished), a MISSED one as
-#                               missed-<last run id>; a re-armed waiter replays nothing. cadence=? wakes
+#                               missed-<last run id> (missed-none-<workflow> when it never ran); a re-armed waiter replays nothing. cadence=? wakes
 #                               nothing. The cause line comes from `ci-cadence.sh cause` (the first failing job
 #                               and step), CHIEF_WAIT_CADENCE replaces it (tests). More than one new run: one
 #                               line each under one WAKE, then the tick line.
@@ -846,7 +846,12 @@ if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
     exit 1
 fi
-if ! himmel_flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+lock_rc=0
+himmel_flock -n 9 || lock_rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+if [ "$lock_rc" -gt 1 ]; then
+    echo "chief-wait: cannot take $inbox.wait.lock (lock call exit $lock_rc)" >&2
+    exit 1
+elif [ "$lock_rc" -eq 1 ]; then
     # swallow-ok: the pid only decorates the refusal message below; exit 3 does not depend on it
     other="$(sed -n 's/.* pid=\([0-9][0-9]*\) .*/\1/p' "$hb_file" 2>/dev/null | head -n 1)"
     echo "chief-wait: a waiter is already live on $inbox (pid ${other:-?}) — not starting a second" >&2
@@ -1304,10 +1309,10 @@ tick_commit() {
 }" | atomic_write "$tick_shown_f" 2>/dev/null || true
 }
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
-trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
-trap "exit_reason='signal-TERM'; child_stop; exit 143" TERM
-trap "exit_reason='signal-INT'; child_stop; exit 130" INT
-trap "exit_reason='signal-HUP'; child_stop; exit 129" HUP
+trap 'trap "" TERM INT HUP; [ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
+trap "read -r _ </dev/null; exit_reason='signal-TERM'; child_stop; exit 143" TERM
+trap "read -r _ </dev/null; exit_reason='signal-INT'; child_stop; exit 130" INT
+trap "read -r _ </dev/null; exit_reason='signal-HUP'; child_stop; exit 129" HUP
 stream_stop_point() {
     [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || return 0
     if [ -e "$inbox.wait.stop" ]; then exit_reason='stream-stop'; exit 143; fi
@@ -2810,9 +2815,9 @@ cadence_wake() {
     while IFS= read -r e; do
         [ -n "$e" ] || continue
         IFS=: read -r name state _ id flag <<< "$e"
-        case "$id" in ''|0|*[!0-9]*) continue ;; esac
+        case "$id" in ''|*[!0-9]*) continue ;; 0) [ "$flag" = MISSED ] || continue ;; esac
         if [ "$base" -eq 1 ] && [ "$state" = running ]; then continue; fi
-        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"
+        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"; [ "$id" != 0 ] || key="missed-none-$name"
         grep -qxF -- "$key" "$cadence_file" 2>/dev/null && continue
         if [ "$base" -eq 0 ] && [ -z "$flag" ]; then continue; fi
         printf '%s\n' "$key" >> "$cadence_file" 2>/dev/null
@@ -3451,7 +3456,7 @@ stall_clear() {
     [ "$(_ghq_field "$quota_blocked/$1.$2" reason)" != stall ] || rm -f "$quota_blocked/$1.$2"
 }
 ready_wake() {
-    local label ldoc bullet rb pr head rc_out rc trust ci disp drc cov rck dsp outf word aq rcd ci_t disp_t
+    local label ldoc bullet rb pr head rc_out rc trust ci disp drc rck dsp outf word aq rcd ci_t disp_t
     ready_fold=""
     [ -n "$legs_from" ] || return 1
     if auto_go_on; then
@@ -3491,7 +3496,6 @@ ready_wake() {
             return 0
         fi
         if [ "$rc" -eq 0 ]; then rck=PASS; else rck=FAIL; fi
-        if printf '%s\n' "$rc_out" | grep -q '^\[PASS\] 7\.'; then cov=PASS; else cov=FAIL; fi
         if printf '%s\n' "$rc_out" | grep -qx 'TRUST-PATH: yes'; then trust=yes; else trust=no; fi
         heartbeat sampling
         ci="$(ready_ci "$pr" "$head" "$ci_t")"
@@ -3515,7 +3519,7 @@ ready_wake() {
         printf '%s %s\n' "$pr" "$head" >> "$ready_woke_file"
         stall_clear "$pr" "$head"
         ready_hint_drop "$pr" "$head"
-        printf 'WAKE ready %s %s ready-check=%s ci=%s coverage=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$cov" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
+        printf 'WAKE ready %s %s ready-check=%s ci=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
         return 0
     done <<EOF
 $(jq -r "$JQ_WR"'W[]? | [.label, .doc] | @tsv' "$legs_from")
@@ -4485,10 +4489,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
 fi
 tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
-if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
-    : >> "$inbox"
-    timeout -k 2 15 bun "$REPO/scripts/telegram/chief-route.ts" announce "$inbox" 9>&- >/dev/null 2>&1 || true  # gnu-ok: Linux-only kit
-fi
+: >> "$inbox"
 while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""

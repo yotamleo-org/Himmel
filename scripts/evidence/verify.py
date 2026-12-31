@@ -46,7 +46,7 @@ REFUSAL_FAIL = frozenset([
     'allow-marker', 'provider-key', 'private-key', 'jwt', 'auth-header', 'url-credential',
     'secret-query', 'secret-assignment', 'identity', 'high-entropy', 'secret-in-raw-output',
     'header-invalid', 'mutate-invalid', 'no-claim', 'flow-missing', 'claim-mismatch', 'exit-mismatch',
-    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames',
+    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames', 'mutant-crashed',
 ])
 REFUSAL_UNREAD = frozenset([
     'timeout', 'tool-missing', 'trace-unavailable', 'no-sandbox-available', 'scratch-unavailable',
@@ -55,7 +55,7 @@ REFUSAL_UNREAD = frozenset([
 ])
 SECRET_WORDS = REFUSAL_FAIL - frozenset([
     'header-invalid', 'mutate-invalid', 'no-claim', 'flow-missing', 'claim-mismatch', 'exit-mismatch',
-    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames'])
+    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames', 'mutant-crashed'])
 
 
 def classify_word(word):
@@ -525,21 +525,18 @@ class Verifier(object):
             self.mirrorless.add(key)
             return 'required', 'required', sha256(b'mirror-absent\0' + body)
         with tempfile.TemporaryDirectory(dir=self.scratch_dir()) as w:
-            pf, cf = os.path.join(w, 'proof'), os.path.join(w, 'changed')
-            with open(pf, 'wb') as f:
-                f.write(proof)
+            cf = os.path.join(w, 'changed')
             with open(cf, 'wb') as f:
                 f.write(body)
-            r = run(['bash', self.required, 'decide', '--proof', pf, '--changed', cf])
+            r = run(['bash', self.required, 'decide', '--changed', cf])
         if r.returncode != 0:
             raise Unreadable('decision-unreadable')
         answer = r.stdout.decode('utf-8', 'replace').rstrip('\n')
         ih = sha256(proof + b'\0' + body)
         if answer == 'evidence: required':
             return 'required', 'required', ih
-        m = re.fullmatch(r'evidence: not required \((exempt|opt-out): .+\)', answer)
-        if m:
-            return ('opt-out' if m.group(1) == 'opt-out' else 'not-required'), answer, ih
+        if re.fullmatch(r'evidence: not required \(exempt: .+\)', answer):
+            return 'not-required', answer, ih
         raise Unreadable('decision-unreadable')
 
     def read_signed(self, path):
@@ -1186,15 +1183,9 @@ echo ui-judged
 '''
 
 BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
-DELETED_STYLESHEET = 'templates/luna-second-brain/optional/plugins/github-sync/styles.css'
-DELETED_STYLESHEET_WHY = ('decision 2826: no picture for the deletion of this one stylesheet, this once; '
-                          'in general the answer is no, so nobody quotes this for another file')
 
 
-def asks_for_a_picture(v, path, deleted):
-    if path == DELETED_STYLESHEET and path in deleted:
-        sys.stderr.write('verify.py: %s: %s\n' % (path, DELETED_STYLESHEET_WHY))
-        return False
+def asks_for_a_picture(v, path):
     return v.class_match('ui', path) and not v.class_match('non-ui', path) and not BACKEND_UI_MODULE.search(path)
 
 
@@ -1218,7 +1209,7 @@ def run_cmd(args):
         mbtree = git('rev-parse', '--verify', '-q', args.base + '^{tree}')
         if not mbtree:
             return finish(args, [dict(key=k, verdict='unread', reasons=['merge-base'], receipt='-', category='tool', sides={}) for k in keys])
-        ui_path = any(asks_for_a_picture(v, p, v.paths['runtime_deleted']) for p in runtime_all)
+        ui_path = any(asks_for_a_picture(v, p) for p in runtime_all)
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
                    ui_path=ui_path)

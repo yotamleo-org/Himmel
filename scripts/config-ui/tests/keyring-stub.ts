@@ -1,8 +1,8 @@
 // A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 const SECRET_TOOL = [
   "#!/usr/bin/env bash",
@@ -28,6 +28,7 @@ const SECRET_TOOL = [
   '    done <"$KSTUB_STORE"; exit 1 ;;',
   "  search)",
   '    [ -n "${KSTUB_SEARCH_FAIL:-}" ] && { echo "secret-tool: Cannot autolaunch D-Bus" >&2; exit 1; }',
+  '    [ -n "${KSTUB_SEARCH_KILL:-}" ] && kill -TERM $$',
   '    while IFS="$(printf \'\\t\')" read -r attrs val; do',
   "      m=1",
   '      for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done',
@@ -55,9 +56,15 @@ const SECURITY = [
   "    exit 0 ;;",
   "  find-generic-password)",
   "    locked && exit 36",
-  '    [ -n "${KSTUB_LOOKUP_FAIL:-}" ] && exit 1',
   '    svc="" acct="" w=0',
   '    while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -w) w=1; shift ;; *) shift ;; esac; done',
+  '    if [ "$w" = 1 ]; then',
+  '      [ -n "${KSTUB_LOOKUP_FAIL:-}" ] && exit 1',
+  "    else",
+  '      [ -n "${KSTUB_SEARCH_FAIL:-}" ] && exit 1',
+  '      [ -n "${KSTUB_SEARCH_HANG:-}" ] && exec sleep 30',
+  '      [ -n "${KSTUB_SEARCH_KILL:-}" ] && kill -TERM $$',
+  "    fi",
   '    attrs "$svc" "$acct"',
   '    while IFS=$\'\\t\' read -r a val; do',
   '      if [ "$a" = "$q" ]; then [ "$w" = 0 ] || printf \'%s\\n\' "$val"; exit 0; fi',
@@ -88,10 +95,29 @@ const SECURITY = [
   "exit 1",
 ].join("\n") + "\n";
 
+function canonicalPath(p: string): string {
+  let cur = resolve(p);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync(cur), ...tail);
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException)?.code !== "ENOENT" || lstatSync(cur, { throwIfNoEntry: false })) throw e;
+      const parent = dirname(cur);
+      if (parent === cur) return join(cur, ...tail);
+      tail.unshift(basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 export function stubKeychain(home: string): void {
   if (process.platform !== "darwin") return;
-  if (!resolve(home).startsWith(resolve(tmpdir()) + sep)) throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
-  const dir = join(home, "Library", "Keychains"), file = join(dir, "login.keychain-db");
+  const tmpPrefix = realpathSync(tmpdir()) + sep;
+  const lib = join(home, "Library"), dir = join(lib, "Keychains"), file = join(dir, "login.keychain-db");
+  if ([home, lib, dir, file].some((p) => !canonicalPath(p).startsWith(tmpPrefix))) {
+    throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
+  }
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, "", { flag: "a" });
   if (statSync(file).size !== 0) throw new Error(`${file} is not the stub's empty keychain`);
@@ -104,6 +130,14 @@ function afterTeardownBin(): string {
     writeFileSync(join(goneDir, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
   }
   return goneDir;
+}
+
+export const KEYRING_TOOL = process.platform === "darwin" ? "security" : "secret-tool";
+
+export function stubHostKeyring(dir: string) {
+  const k = stubKeyring(dir);
+  if (process.platform === "darwin") rmSync(join(dir, "kbin", "secret-tool"));
+  return k;
 }
 
 export function stubKeyring(dir: string) {

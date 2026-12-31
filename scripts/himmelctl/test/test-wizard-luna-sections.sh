@@ -38,7 +38,7 @@ luna_config_lib_w="$(winpath "$luna_config_lib")"
 
 build_path() {
   local _stub="$1"; shift
-  local _present=(awk) _absent=(graphify) _stage=0 _tt
+  local _present=(awk cut dirname grep head) _absent=(graphify) _stage=0 _tt
   for _tt in "$@"; do
     if [ "$_tt" = "--" ]; then _stage=1; continue; fi
     if [ "$_stage" -eq 0 ]; then _present+=("$_tt"); else _absent+=("$_tt"); fi
@@ -46,6 +46,8 @@ build_path() {
   for _tt in "${_present[@]}"; do
     link_hermetic_tool "$_tt" "$_stub"
   done
+  printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
+  chmod +x "$_stub/claude"
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
@@ -2711,7 +2713,7 @@ set +e
 outPV31=$("${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV31")" HIMMELCTL_INTERACTIVE=0 \
   HIMMEL_LUNA_CONFIG_PATH="$configPV31" \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv31")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" \
+  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" HIMMEL_USER_SCOPE_INSTALL=1 \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV31")" </dev/null 2>&1); rcPV31=$?
 set -e
 [ "$rcPV31" -eq 0 ] || fail "PV31: replaying a vault=none profile with a private folder should succeed (got rc=$rcPV31): $outPV31"

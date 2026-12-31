@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# test-ci-runner.sh — hermetic suite for the self-hosted runner
-# tooling: the guest job-started fork guard, the host loop's preflight, kill
-# switch and JIT-config handling, and the guest provisioner's bare-metal
-# refusal. No VirtualBox, no network: gh, ssh and the VM lib are stubs.
-#
-# Platform guard (linux-only): the runner tooling it tests drives VirtualBox
-# on the Linux station and provisions an Ubuntu guest.
+# test-ci-runner.sh — hermetic suite for the self-hosted runner: fork guard, host loop and guest provisioner.
+# Platform guard (linux-only): the runner tooling it tests drives VirtualBox.
 set -u
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -105,6 +100,9 @@ exit 0
 EOF
 chmod +x "$TMP/bin/VBoxManage"
 cat > "$TMP/vmlib.sh" <<'EOF'
+if [ -z "${STUB_SSH_SLEEP:-}${STUB_SSH_HARD_SLEEP:-}" ]; then
+    sleep() { command sleep 0.05; }
+fi
 vm_env_init()  { VBOXMANAGE="$STUB_LOG/../bin/VBoxManage"; }
 vm_clone_ensure() { :; }
 vm_guest_assert_clean() { :; }

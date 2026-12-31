@@ -2,6 +2,7 @@
 # guard-t3-thread-tools.sh: PreToolUse check on the T3 Code tools; JSON on stdin, exit 0 allows, exit 2 refuses with the reason on stderr.
 # The rules stand in docs/internals/enforcement.md, section guard-t3-thread-tools.sh.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-thread-tools.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
 T3_SETTINGS="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"
@@ -70,7 +71,7 @@ judge_old_send() {
             elif .rule == "archived" then "\($t) is archived. " + (if .now == null then "Who holds the role can\u0027t be told. " else $to end)
             elif .rule == "epoch" then "\($t) belongs to epoch \(.epoch), and it is epoch \(.now) now. " + $to
             else "\($t) has been silent for \(.silent_minutes | span) and holds no role. " + $to end
-          + "If you mean this thread, add a line \"REASON: <why>\" to the message."' <<<"$old_send" 2>/dev/null) || return 0
+          + "If you mean this thread, add a line \"REASON: <why>\" to the message, before any code block."' <<<"$old_send" 2>/dev/null) || return 0
     record_old_send "$rule" refused "$title" ""
     printf 'BLOCKED: guard-t3-thread-tools refused %s (rule %s).\n%s\n' "$tool" "$rule" "$say" >&2
     exit 2

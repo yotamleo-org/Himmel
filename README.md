@@ -33,7 +33,7 @@ regressions. himmel enforces safety in four layers so the safe path is the
 default path:
 
 <p align="center">
-  <img src="docs/assets/safety-layers.svg" alt="Four layers of protection in himmel: Layer 1 blocks .env and key reads, destructive commands like rm -rf or git reset --hard, and direct edits on main before a tool runs; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent GPT or Claude review with ruled findings and chief GO in fleets; Layer 4 reserves specs, product calls, branch conflicts, and releases for humans." width="960">
+  <img src="docs/assets/safety-layers.svg" alt="Four layers of protection in himmel: Layer 1 blocks .env and key reads and direct edits on main before a tool runs, and with the optional himmel-guard plugin destructive commands like rm -rf or git reset --hard; Layer 2 runs local git hooks and gates merges on your existing CI; Layer 3 runs independent GPT or Claude review with ruled findings and chief GO in fleets; Layer 4 reserves specs, product calls, branch conflicts, and releases for humans." width="960">
 </p>
 
 <!-- The overview charts are rendered by scripts/docs/render-readme-charts.py: edit the script, not the images. -->
@@ -45,7 +45,7 @@ machine. himmel also protects your local checkout and the merge step itself:
 
 - **Stops risky commands before they run.** Local hooks catch attempts to read
   secrets (`.env`, SSH or API keys), run destructive shell commands (`rm -rf`,
-  `git reset --hard`, `git clean -f`), or edit `main` directly right at the tool
+  `git reset --hard`, `git clean -f`; these with the optional `himmel-guard` plugin), or edit `main` directly right at the tool
   call — before credentials enter model context or files are lost.
 - **Stops agents from merging broken or unreviewed PRs.** On GitHub (and
   Bitbucket Cloud), himmel refuses a Claude Code merge while your CI is red or
@@ -85,8 +85,9 @@ to fix before it can ship:
 You work in Claude Code as usual. The agent handles git branches, worktrees, and
 PR steps while himmel's checks run automatically along the way:
 
-1. **Give Claude a task or ticket.** If Claude tries to edit `main`, himmel
-   stops it and sends it into its own branch and folder (git worktree).
+1. **Give Claude a task or ticket.** Claude works in its own branch and folder (a
+   git worktree). If it tries to edit your project's original folder, or the branch `main` in
+   any folder, himmel stops it and sends it to its own.
 2. **Claude builds, tests, and commits.** Local git hooks automatically verify
    commit format, ticket reference, and branch safety on every commit and push.
 3. **Run an independent review pass** inside Claude Code:
@@ -130,7 +131,8 @@ only when they fit your workflow. Every track turns off cleanly:
   secret-file guard, local git commit and push checks, the local UI
   (`himmelctl ui`), and clean, reversible uninstall. Complete on its own. The
   destructive-command guard ships in the `himmel-guard` plugin: recommended but
-  off by default; tick it in the installer or pass `--with-guard-plugin`.
+  off by default; tick it in the installer, or pass `--with-guard-plugin` to
+  `scripts/adopt.sh --scope project`.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
   cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
@@ -181,12 +183,19 @@ Full methodology and failure taxonomy live in
 ## Quickstart (2 minutes, reversible)
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Uninstall removes everything cleanly.
+adding himmel to a real repo. Uninstall removes what it installed.
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
 (`curl -fsSL https://claude.ai/install.sh | bash`), plus `bun` for the local UI
-(the installer warns if `claude` is missing and never checks sign-in):
+(the installer stops if `claude` is missing, unless Codex is there, and never checks sign-in). On a Mac,
+do [step 1 of Getting started](docs/getting-started.md#1-install-the-tools) first, which adds
+Homebrew's tools and puts `claude` on your `PATH`. If you have never used git on this
+computer, set your name and email as
+[step 3](docs/getting-started.md#3-make-a-spare-project-and-name-the-folder-you-are-in) shows.
+gitleaks is needed before your first commit: the commit hook refuses without it.
+You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
+installer does not check for it, and the guards and commit checks work without it.
 
 ```bash
 # 1. Create a fresh folder, clone himmel once, preview and install
@@ -207,16 +216,17 @@ bash scripts/worktree.sh feat/try-himmel
 # 4. Open the local UI (from a terminal outside Claude Code)
 node ~/himmel/scripts/himmelctl/bin.js ui
 
-# 5. Remove everything cleanly whenever you want
+# 5. Uninstall (the trial worktree stays: git worktree remove --force .claude/worktrees/feat+try-himmel)
 node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
 No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
-project install copies the resume and storage-setup scripts, so run
-`/handover-setup` to choose where cross-session notes live; until you do, there
-is no handover root. For
-real-repo adoption, `--scope user`, Linux checksummed release tarballs, `.env`
+project install copies the `/handover-resume` command and the script that sets
+where cross-session notes live: run
+`bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you
+do, there is no handover root. For
+real-repo adoption, Linux checksummed release tarballs, `.env`
 variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 [`docs/getting-started.md`](docs/getting-started.md),
 [`docs/setup/install.md`](docs/setup/install.md), and
@@ -247,12 +257,12 @@ what `uninstall` does with it.
 |---|---|---|---|
 | Worktree & secret-file guards | Yes | Yes (+ attestation & secret gates) | — |
 | Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
-| Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
+| Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
-| Handovers & usage-cap auto-relaunch* | Setup & resume | Full write, ship & relaunch | Stored & indexed in vault |
+| Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, `graphify` map, auto-capture) | Optional | Code graph & search | Cross-project Obsidian vault |
 
-*\*Usage-cap auto-relaunch requires an OS scheduler backend ([`docs/setup/new-machine.md`](docs/setup/new-machine.md#4c-scheduler-backend-auto-arm-resume)). The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
+*\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
 
 ### Support matrix
 
@@ -261,8 +271,8 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 | Dimension | Status |
 |---|---|
 | **Linux** | Supported — required check on every PR ([CI runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain)); release tarball & project install/uninstall tested end to end. |
-| **macOS** | **Beta** — himmel installs and runs on Macs with Apple Silicon ([steps](docs/setup/new-machine.md#macos-clean-install-end-to-end)). Intel Macs are not supported. The [scheduled macOS suite runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) happen twice a week. The scripts run on the bash that ships with macOS. |
-| **Coding agents** | Built for Claude Code; guardrails also run under Codex CLI via hooks + `AGENTS.md` ([`docs/internals/harness-compat.md`](docs/internals/harness-compat.md)). |
+| **macOS** | **Beta** — himmel installs and runs on Macs with Apple Silicon ([steps](docs/getting-started.md#1-install-the-tools)). Intel Macs are not supported. The scripts run on the bash that ships with macOS. |
+| **Coding agents** | Built for Claude Code; inside a himmel checkout the guardrails also run under Codex CLI ([`docs/internals/harness-compat.md`](docs/internals/harness-compat.md)). |
 | **Git hosts** | GitHub and Bitbucket Cloud (worktree, PR & merge loop, with the CI and reviewer merge gate; Bitbucket reads the build statuses Pipelines posts, not the runs themselves), detected automatically from `origin`. |
 | **Install channels** | `git clone` + `himmelctl install` (Linux/macOS), checksummed Linux [release tarballs](https://github.com/yotamleo-org/Himmel/releases), Claude Code plugin marketplace (`marketplace/plugins/`), and Arch PKGBUILD recipe in [`packaging/aur/`](packaging/aur/) (not yet on AUR). |
 

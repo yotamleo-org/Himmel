@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -218,6 +218,14 @@ function cmdProof([, op, ...args]) {
   return 0;
 }
 
+function cmdWhere([, ticket, ...extra]) {
+  if (!ticket || extra.length) usage('where <ticket>');
+  const { db } = openRead();
+  if (!db) return noDb();
+  out(JSON.stringify(D.whereIs(db, ticket)));
+  return 0;
+}
+
 const GO_USAGE = 'go-step list [ticket [pr]] | go-step get <ticket> <pr> | go-step set <ticket> <pr> <head_sha> <step> [note] [--source-key <key>]';
 function cmdGoStep([, op, ...args], flags) {
   if (op === 'list' || op === 'get') {
@@ -233,25 +241,77 @@ function cmdGoStep([, op, ...args], flags) {
   if (op !== 'set' || !ticket || !/^[0-9]+$/.test(pr ?? '') || !head_sha || !step || rest.length) usage(GO_USAGE);
   const { R, db } = open(false);
   if (!db) throw new StateDbError('missing', 'no database');
-  const result = D.transact(db, (tx) => { D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note }, { ...OPR, source_key: flags.sourceKey }); }, { rows: true });
+  const result = D.transact(db, (tx) => {
+    const ready = step === 'ready' && flags.sourceKey === `go-ready-${pr}-${head_sha}`;
+    const detail = note ?? (ready ? D.readyRunNote(tx, ticket, head_sha) : undefined);
+    D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note: detail }, { ...OPR, source_key: flags.sourceKey });
+  }, { rows: true });
   reconcileHint(R, db);
   out(JSON.stringify(result.ids[0] === undefined ? { duplicate: true } : { event_id: result.ids[0] }));
   return 0;
 }
 
-const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
+function cmdSlice([, op, key, slice, spec, ...extra]) {
+  if (op !== 'add' || !/^[A-Z][A-Z0-9]*-[0-9]+$/i.test(key ?? '') || key.length > 1024 ||
+      !SLICE_RE.test(slice ?? '') || !spec?.trim() || spec.length > 1024 || extra.length) usage('slice add <ticket> <slice> <spec>');
+  const ticket = key.toUpperCase();
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  D.transact(db, (tx) => {
+    const blocked = tx.get('SELECT why FROM v_dispatch_blocked WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (blocked) throw new StateDbError('row-conflict', blocked.why);
+    const current = tx.get('SELECT spec FROM slices WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (current && current.spec !== spec) throw new StateDbError('row-conflict', 'slice already has a different spec');
+    if (current) return;
+    const { id } = tx.append({ ...OPR, kind: 'slice.added', subject: ticket, body: { ticket, slice, spec } });
+    L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
+  }, { rows: true });
+  out(`slice ${ticket} ${slice} is open`);
+  return 0;
+}
+
+function cmdImport([, op, file, flag, ...extra]) {
+  if (op === 'github-merges' && file && flag && !extra.length) {
+    const { db } = open(false);
+    if (db) out(`imported ${importGithubMerges(db, file, flag)} merge events`);
+    return 0;
+  }
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run] | import github-merges <repo-dir> <cursor-file>');
+  const { events, incomplete } = mergeHistory(file);
+  if (flag) out(`would consider ${events.length} merges`);
+  else {
+    const { db } = open(false);
+    if (!db) throw new StateDbError('missing', 'no database');
+    const { ids } = D.transact(db, (tx) => {
+      for (const e of events) tx.append(e);
+    }, { rows: true });
+    out(`imported ${ids.length} merge events`);
+  }
+  return incomplete ? 1 : 0;
+}
+
+/** One line per recorded merge: ticket, number, and `closes` when the feed itself has to close the ticket. */
+function cmdMerges() {
+  const { db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  for (const m of db.prepare("SELECT m.ticket, m.number, m.contract='yes' AND e.source='github' closes FROM merges m JOIN events e ON e.id=m.event_id").all()) out(`${m.ticket}\t${m.number}\t${m.closes ? 'closes' : '-'}`);
+  return 0;
+}
+
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line|heading <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line', 'heading'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
+  if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
   if (op === 'list' || op === 'log') {
     const { db } = openRead();
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    out(JSON.stringify((op === 'log' ? D.rowLog : D.listRows)(db, { type: a.type, id: a.id })));
+    process.stdout.write(JSON.stringify(op === 'log' ? D.rowLog(db, { type: a.type, id: a.id }) : D.listRows(db, a)) + '\n');
     return 0;
   }
   for (const data of op === 'line' && Array.isArray(a.data) ? a.data : [a.data]) {
@@ -262,11 +322,30 @@ function cmdRow([, op, json, ...rest]) {
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : op === 'heading' ? D.writeHeading(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
-    if (e.code === 'disabled') throw notReady();
+    if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
     throw e;
+  }
+  return 0;
+}
+
+const VC_USAGE = 'version-count list <version> | due | record <version> <came_in> <done> <open> | import <version> <trend-file>';
+function cmdVersionCount([, op, ...args]) {
+  const [version, ...rest] = args;
+  const good = op === 'due' ? !args.length : !!version?.trim() && (op === 'list' ? !rest.length
+    : op === 'import' ? rest.length === 1 : op === 'record' && rest.length === 3 && rest.every((n) => /^\d+$/.test(n)));
+  if (!good) usage(VC_USAGE);
+  const { R, db } = op === 'list' || op === 'due' ? openRead() : open(false);
+  if (!db && (op === 'record' || op === 'import')) throw new StateDbError('missing', 'no database');
+  if (!db) return noDb();
+  if (op === 'due') out(versionCountDue(db) ? 'yes' : 'no');
+  else if (op === 'list') out(JSON.stringify(D.versionCounts(db, version)));
+  else if (op === 'import') out(JSON.stringify(importVersionCounts(db, R.root, version, fs.readFileSync(rest[0], 'utf8'))));
+  else {
+    const [came_in, done, opened] = rest.map(Number);
+    out(JSON.stringify({ added: recordVersionCount(db, R.root, { version, came_in, done, open: opened }) }));
   }
   return 0;
 }
@@ -452,11 +531,16 @@ export function main(argv) {
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
     case 'row': return cmdRow(pos);
+    case 'slice': return cmdSlice(pos);
+    case 'import': return cmdImport(pos);
+    case 'merges': return cmdMerges();
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
     case 'proof': return cmdProof(pos);
     case 'go-step': return cmdGoStep(pos, flags);
+    case 'where': return cmdWhere(pos);
+    case 'version-count': return cmdVersionCount(pos);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
@@ -471,7 +555,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step version-count row slice import merges verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 
@@ -480,5 +564,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try { code = main(process.argv.slice(2)); } catch (e) {
     if (e instanceof StateDbError) { err(e.message); code = e.code === 'usage' ? 2 : e.exitCode; } else { err(e?.message ?? String(e)); code = 1; }
   }
-  process.exit(code);
+  process.exitCode = code;
 }

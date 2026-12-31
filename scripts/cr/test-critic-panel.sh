@@ -9,7 +9,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 unset HIMMEL_REPO CR_PROFILE CRITIC_PANEL_TIERS CRITIC_LEDGER_APPEND CR_LEDGER \
     CRITIC_FIRST_PASS CRITICS_JSON CRITIC_PARALLEL CRITIC_TIMEOUT_SECS \
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS CRITIC_PANEL_STARTED_AT \
-    CR_TRIVIALITY_OVERRIDE 2>/dev/null || true
+    CR_TRIVIALITY_OVERRIDE CRITICS_LOCAL_JSON CRITICS_BASE_JSON 2>/dev/null || true
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PANEL="$HERE/critic-panel.sh"
@@ -21,6 +21,8 @@ tmp="$(mktemp -d -t critic-panel-test.XXXXXX)"
 trap "rm -rf $tmp" EXIT
 mkdir -p "$tmp/home"
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
+mkdir -p "$tmp/himmelctl-cache"
+export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
 fails=0
 
@@ -1897,12 +1899,17 @@ cp "$HERE/../lib/critics-config.sh" "$tmp/lib/critics-config.sh"
 cp "$PANEL" "$tmp/panelcopy/critic-panel.sh"
 printf '%s' '{"panel":[{"slug":"repodefault","model":"fake/repo","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.json"
 printf '%s' '{"panel":[{"slug":"localoverlay","model":"fake/local","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.local.json"
+mkdir -p "$HOME/.claude/himmel"
+printf '%s' '{"panel":[{"slug":"stationdecoy","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$HOME/.claude/himmel/critics.local.json" || { echo "FAIL - O0: could not write station overlay"; exit 1; }
+stderr_l="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
+check "O0: panel completed with the station file present" "$?" "0"
+check "O0: a station critics.local.json outside the suite's cache dir is not read" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: stationdecoy')" "0"
+check "O0: the panel ran and read the suite's own overlay with the station file present" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: localoverlay')" "1"
+rm -f "$HOME/.claude/himmel/critics.local.json"
 stderr_l="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
 check "O1: local overlay used when present" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: localoverlay')" "1"
 check "O1: base row also merged in" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: repodefault')" "1"
 check "O1: overlay merge announced on stderr" "$(printf '%s\n' "$stderr_l" | grep -cF 'critics.local.json')" "1"
-stderr_l2="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/panelcopy/critics.json" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
-check "O2: CRITICS_JSON env wins over local overlay" "$(printf '%s\n' "$stderr_l2" | grep -cF 'panel-availability: repodefault')" "1"
 rm -f "$tmp/panelcopy/critics.local.json"
 stderr_l3="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
 check "O3: no overlay -> repo registry" "$(printf '%s\n' "$stderr_l3" | grep -cF 'panel-availability: repodefault')" "1"

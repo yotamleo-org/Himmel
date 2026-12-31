@@ -4,6 +4,7 @@
 # mutate: scripts/cr/panel-first-pass.sh::    cr_start
 # not-shown: the real CodeRabbit command line (https://docs.coderabbit.ai/cli) and the real critic panel (stand-ins answer here), the deadline, the packet of pr-check-collect.sh, and macOS
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 ROOT="${EVIDENCE_REPO:-$PWD}"
 no() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

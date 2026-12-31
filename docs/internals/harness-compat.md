@@ -272,7 +272,7 @@ additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
 `hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it schedules a resume and writes a snapshot
+lone PostToolUse guardrail) needs this: it writes a snapshot
 during execution, then exits 2 only to feed its "write a handover now" message
 to the model.
 
@@ -715,8 +715,8 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 `block-chokepoint-env-prefix`, `guard-memory-capture`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `graphify` hook-guards
-(Claude-specific tooling), `qmd-staleness-notice` /
-`graphify-freshness-advisory` (warn-only; cheap to mirror), and — the two the
+(Claude-specific tooling), `qmd-staleness-notice`
+(warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
 and `telegram-session-end.sh`, which was the gap and is now **mirrored** onto
@@ -807,7 +807,7 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 | Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
 | Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
-Today `.codex/hooks.json` has a 20-member Bash chain, a 4-member Edit/Write
+Today `.codex/hooks.json` has a 21-member and a 14-member Bash chain, a 4-member Edit/Write
 chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
 entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
 `peer-taint-gate`). SessionStart is one 6-member chain.
@@ -855,10 +855,9 @@ launch chain alone measures 0.6-3s under load, the same
 silent-no-run class as earlier timeout incidents. himmel-ops therefore declares `timeout: 3`
 on every SessionEnd entry, and every SessionEnd hook full-body detaches
 so the parent returns well inside the clamp — gate:
-`scripts/hooks/test-session-end-timeout-budget.sh`. The plugin cache is
-version-keyed, so a `hooks.json` change to SessionEnd needs a
-`.claude-plugin/plugin.json` version bump to reach an installed codex (every PR that
-changes a plugin bumps its version, so it arrives with that PR), plus the
+`scripts/hooks/test-session-end-timeout-budget.sh`. A changed `hooks.json`
+reaches an installed codex with the next update, also when the plugin's number
+is unchanged: the installer compares the files of Codex's copy. It needs the
 one-time hook re-trust the Trap above already describes.
 
 ### 2. Instruction file — CLAUDE.md is invisible; AGENTS.md must carry the rules
@@ -944,7 +943,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | graph-refresh | `.claude/commands/graph-refresh.md` | yes | no | an operator job; manual-only |
 | guard-fp-eval | `.agents/skills/guard-fp-eval/SKILL.md` | yes | no | an operator job with no Claude command; its folder is its own source |
 | handover | `marketplace/plugins/handover/skills/handover/SKILL.md` | yes | yes |  |
-| handover-arm-resume | `.claude/commands/handover-arm-resume.md` | no | no | claude-only (claude-session): arms a timed Claude Code relaunch; manual-only |
 | handover-commit | `.claude/commands/handover-commit.md` | yes | yes | manual-only |
 | handover-flush | `.claude/commands/handover-flush.md` | yes | yes |  |
 | handover-link | `.claude/commands/handover-link.md` | yes | yes |  |
@@ -1093,7 +1091,7 @@ neither marker is unmarked and rides the Claude chain unless manually
 flagged into the cheap lane by the operator/validating session (recorded as the
 lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap-lane: an unmarked
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
-item 22 requires a signed lane verdict for the exact head before the chief's GO.
+item 22 requires a judge's GO or a signed lane verdict for the exact head before the chief's GO.
 
 <a id="cursor--copilot-deep-dive"></a>
 

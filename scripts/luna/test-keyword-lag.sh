@@ -100,8 +100,8 @@ rmc() {
     LAST=$(git -C "$C/primary" rev-parse HEAD)
 }
 
-mkcase() {
-    C="$TMP_ROOT/$1"
+seed_case() {
+    C="$TMP_ROOT/seed"
     mkdir -p "$C/primary" "$C/state" "$C/cfg"
     g init -q "$C/primary" 2>/dev/null
     git -C "$C/primary" symbolic-ref HEAD refs/heads/main
@@ -109,6 +109,12 @@ mkcase() {
     cm $((BASE-1000)) README.md docs/a.md docs/b.md docs/c.md docs/gone.md
     python3 -I "$SQLH" "$C/index.sqlite" init
     : > "$C/flow.jsonl"
+}
+
+seed_case
+mkcase() {
+    C="$TMP_ROOT/$1"
+    cp -R "$TMP_ROOT/seed" "$C" || exit 1
 }
 
 idx_put() {
@@ -367,27 +373,6 @@ row_report_counts_pending_as_miss() {
     assert_contains "report_counts_pending_as_miss: and counts as a miss" "headline: 0/1 = 0.0000" "$LAG_OUT"
 }
 
-row_graph_share_from_flow_rows() {
-    mkcase graph
-    cm $((BASE-200000)) src/before_window.sh; local c0="$LAST"
-    cm $((BASE)) src/g1.sh
-    cm $((BASE+300)) src/g2.sh; local g2="$LAST"
-    cm $((BASE+10000)) src/g3.sh; local g3="$LAST"
-    cm $((BASE+20000)) src/g4.sh; local g4="$LAST"
-    cm $((BASE+30000)) src/g5.sh; local g5="$LAST"
-    NOW=$((BASE+30000+86400+1000))
-    plant_flow post-merge-graph A $((BASE+990)) $((BASE+1000)) 0 "$c0..$g2"
-    plant_flow post-merge-graph B $((BASE+10500)) $((BASE+13000)) 0 "$g2..$g3"
-    plant_flow post-merge-graph C $((BASE+24990)) $((BASE+25000)) 0 "$g3..$g4"
-    plant_flow post-merge-graph D $((BASE+30590)) $((BASE+30600)) 0 "$g4..$g5"
-    lag_report --days 1 --half graph
-    assert_eq "graph_share_from_flow_rows: exit 0" 0 "$LAG_RC"
-    assert_contains "graph_share_from_flow_rows: five merges in the window" "denominator: 5" "$LAG_OUT"
-    assert_contains "graph_share_from_flow_rows: headline within 45 min from the runs' from..to" "headline: 3/5 = 0.6000 within 45 min (no exclusions); wilson95 $(wil 3 5)" "$LAG_OUT"
-    assert_contains "graph_share_from_flow_rows: second line drops the slow-run floor" "second: 3/4 = 0.7500 within 45 min after drops; wilson95 $(wil 3 4)" "$LAG_OUT"
-    assert_contains "graph_share_from_flow_rows: the slow run is the one dropped" "dropped: reindex=0 failure_streak=0 slow_floor=1" "$LAG_OUT"
-}
-
 row_usage() {
     mkcase usage
     LAG_OUT=$(python3 -I "$LAG" 2>&1); LAG_RC=$?
@@ -490,7 +475,7 @@ def decide(now, times):
 STEP = 300
 first_tick = (rows[0][0] // STEP) * STEP - STEP
 last_tick = ((rows[-1][0] // STEP) + 1) * STEP + 3 * 3600
-idx = kw_wm = g_wm = 0
+idx = kw_wm = 0
 runs = 0
 started = time.time()
 T = first_tick
@@ -514,25 +499,14 @@ while T <= last_tick:
         index_merges(kw_wm, idx)
         kw_wm = idx
         runs += 1
-    if mode == "healthy":
-        times = [rows[j][0] for j in range(g_wm, idx)]
-        if times and decide(T, times):
-            note = "%s..%s" % (shas[g_wm], shas[idx])
-            rid = "g%d" % T
-            with open(flow, "a") as fh:
-                fh.write(json.dumps({"v": 1, "ev": "start", "flow": "post-merge-graph", "run_id": rid, "fired_at": iso(T),
-                                     "host": "t", "lane": None, "model": None, "task_name": None, "log_path": None, "pid": 1}) + "\n")
-                fh.write(json.dumps({"v": 1, "ev": "end", "flow": "post-merge-graph", "run_id": rid, "ended_at": iso(T),
-                                     "exit_code": 0, "outcome": "ok", "items_processed": None, "note": note}) + "\n")
-            g_wm = idx
     T += STEP
 elapsed = time.time() - started
 
 report_env = dict(os.environ, PMR_NOW=str(last_tick + 86400))
 
 
-def report(*extra):
-    out = subprocess.run(["python3", "-I", lag_py, "--report", "--days", "15", "--state", state, *extra],
+def report():
+    out = subprocess.run(["python3", "-I", lag_py, "--report", "--days", "15", "--state", state],
                          env=report_env, capture_output=True, text=True, check=True).stdout
     headline = [l for l in out.split("\n") if l.startswith("headline:")][0]
     share = headline.split("=")[1].split()[0]
@@ -542,13 +516,14 @@ def report(*extra):
 
 
 share, den, interval = report()
-graph_share = report("--half", "graph")[0] if mode == "healthy" else "n/a"
-print("REPLAY mode=%s calls=%d runs=%d ticks=%d secs=%.1f denominator=%s share=%s wilson95=%s graph_share=%s"
-      % (mode, calls, runs, (last_tick - first_tick) // STEP + 1, elapsed, den, share, interval, graph_share))
+print("REPLAY mode=%s calls=%d runs=%d ticks=%d secs=%.1f denominator=%s share=%s wilson95=%s"
+      % (mode, calls, runs, (last_tick - first_tick) // STEP + 1, elapsed, den, share, interval))
 PY
 
 row_replay_healthy_tick_share() {
-    local out share calls
+    local out share calls hourly_pid
+    python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-hourly" hourly >"$TMP_ROOT/hourly.out" 2>&1 &
+    hourly_pid=$!
     out=$(python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-healthy" healthy 2>&1)
     echo "    $out"
     share=$(sed -n 's/.* share=\([0-9.]*\) .*/\1/p' <<<"$out")
@@ -556,8 +531,8 @@ row_replay_healthy_tick_share() {
     assert_contains "replay_healthy_tick_share: the healthy tick replays the 14-day fixture" "REPLAY mode=healthy" "$out"
     if [ -n "$share" ] && awk -v s="$share" 'BEGIN { exit !(s >= 0.95) }'; then pass "replay_healthy_tick_share: healthy share $share is at least 0.95"; else fail "replay_healthy_tick_share: healthy share" "got '$share'"; fi
     if [ -n "$calls" ] && [ "$calls" -ge 1 ] && [ "$calls" -le 4000 ]; then pass "replay_healthy_tick_share: the replay made $calls tick calls, at most 4000"; else fail "replay_healthy_tick_share: the replay's call count" "got '$calls'"; fi
-    assert_contains "replay_healthy_tick_share: the graph half's share reads from the same flow rows" "graph_share=1.0000" "$out"
-    out=$(python3 -I "$REPLAY" "$LAG" "$TICK" "$FIXTURE" "$GOLDEN_INDEX" "$TMP_ROOT/replay-hourly" hourly 2>&1)
+    wait "$hourly_pid" || fail "hourly replay exited with status $?"
+    out=$(<"$TMP_ROOT/hourly.out")
     echo "    $out"
     share=$(sed -n 's/.* share=\([0-9.]*\) .*/\1/p' <<<"$out")
     if [ -n "$share" ]; then pass "replay_healthy_tick_share: the instant hourly writer's share $share is printed, and is not a fail condition"; else fail "replay_healthy_tick_share: no hourly share was printed" "$out"; fi
@@ -613,7 +588,7 @@ for row in first_call_seeds_cursor_at_main burst_of_three_scores_three later_cha
     deleted_file_counts_as_in reads_active_rows_only unconfirmed_24h_writes_null_row ignored_md_never_sampled \
     sampler_matches_sha256 keyword_lag_trimmed report_prints_denominator_two_lines_and_wilson \
     report_window_ends_24h_back report_skips_malformed_first_in_at replayed_finalize_writes_one_row replayed_cursor_write_adds_no_duplicate_pending report_counts_pending_as_miss \
-    graph_share_from_flow_rows usage curated_and_maintenance replay_healthy_tick_share; do
+    usage curated_and_maintenance replay_healthy_tick_share; do
     echo "-- $row"
     "row_$row"
 done

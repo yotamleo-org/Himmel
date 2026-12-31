@@ -2125,13 +2125,13 @@ SHEOF
                 holder_cmd=$(tr '\0' ' ' < "/proc/$HOLDER_PID/cmdline" 2>/dev/null || printf '')
                 holder_cwd=$(readlink -f "/proc/$HOLDER_PID/cwd" 2>/dev/null || printf '')
                 case "$holder_cmd" in
-                    *run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
+                    "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
                 esac
                 sleep 0.1
                 tries=$((tries + 1))
             done
             case "$holder_cmd" in
-                *run-shell-tests.sh*) holder_named=1 ;;
+                "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) holder_named=1 ;;
                 *) holder_named=0 ;;
             esac
             if [ "$holder_named" -ne 1 ] || [ "$holder_cwd" != "$(cd "$P_WT" && pwd -P)" ]; then
@@ -2921,10 +2921,11 @@ no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
 go_write_ct() {
-    local ct="$1" root="$2" head
+    local ct="$1" root="$2" head rem=""
     shift 2
+    [ "$ct" = yes ] || rem='Remaining: slice 2\n\n'
     for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY="## Ticket coverage\n- ask: done\n\n${rem}RED then GREEN: the new row failed before the change\n" HANDOVER_DIR="$root" \
         PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
 }
 ct_run() {
@@ -2947,8 +2948,8 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
 go_write_ct no "$GO_ROOT" 77 "$GO_SHA"
 if grep -qx 'contract=no' "$CT_GO"; then pass; else fail "ct-c: go.sh --contract no writes a contract=no line"; fi
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="$CT_BODY_NONE" \
-    ct_run 26 "ct-d: a contract=no GO still enforces the Remaining: line" -- --go "$CT_GO"
-assert_audit_has "ct-d: audited as a missing remainder" "REFUSED reason=partial-remainder-missing"
+    ct_run 0 "ct-d: a contract=no GO without a Remaining: line merges with a note" -- --go "$CT_GO"
+assert_err_has "ct-d: the note names the open ticket" "note: ACME-374 stays open"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
     ct_run 0 "ct-d2: a contract=no GO with a Remaining: line merges" -- --go "$CT_GO"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="$CT_TITLE" STUB_PR_BODY="Remaining: slice 2" \
@@ -3498,11 +3499,11 @@ MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST
 rm -rf "$TP_ROOT"
 
 RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-5 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-5 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC5_PRE_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
     rc5_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-pre.XXXXXX")
@@ -3567,11 +3568,11 @@ fi
 rm -f "$RC5_TRUNC_GOGATE"
 
 RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-6/RC-7 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC67_PRE_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
     rc67_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-pre.XXXXXX")

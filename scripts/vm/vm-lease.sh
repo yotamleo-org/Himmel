@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform guard (linux-only): it reads /proc, the station's VirtualBox and systemd user units; no VBoxManage or /proc exits 5 (skipped).
+# The read-only tick can also use macOS ps with VirtualBox and ss. Other lease operations require /proc.
 # Usage: vm-lease.sh take <vm> [--operator] [--ttl MIN] | drop <vm> | scope <vm> | port <vm> | status | tick
 # Exit: 0 ok; 1 write failed; 2 usage; 4 unreadable (status, tick); 5 skipped.
 set -uo pipefail
@@ -26,6 +26,10 @@ PEER_GOLDEN=himmel-peer-golden
 . "$HERE/../lib/session-name.sh"
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh"
+# shellcheck source=../lib/vm-mode.sh
+. "$HERE/../lib/vm-mode.sh"
+# shellcheck source=../lib/flock.sh
+. "$HERE/../lib/flock.sh"
 
 if [ -n "${VBOXMANAGE_PATH:-}" ]; then
     case "$VBOXMANAGE_PATH" in
@@ -44,6 +48,7 @@ say() { printf 'vm-lease: %s\n' "$*" >&2; }
 
 skip_reason() {
     if [ -z "$VBOX" ] || [ ! -x "$VBOX" ]; then echo "no VBoxManage"; return 0; fi
+    if [ "$verb" = tick ] && [ "$(uname -s)" = Darwin ] && command -v ss >/dev/null 2>&1; then return 1; fi
     [ -d /proc/self ] || { echo "no /proc"; return 0; }
     return 1
 }
@@ -59,16 +64,36 @@ REG_ROWS=""
 load_registry() {
     [ -r "$REGISTRY" ] || return 1
     REG_ROWS="$(python3 -I -c '
-import json, sys
-with open(sys.argv[1]) as f:
-    reg = json.load(f)
+import json, os, sys
+try:
+    with open(sys.argv[1]) as f:
+        reg = json.load(f)
+except (OSError, ValueError):
+    sys.exit(1)
 if not isinstance(reg, dict):
     sys.exit(1)
+cfg = os.environ.get("HIMMEL_VM_MODE_CONFIG") or os.path.expanduser("~/.himmel/config.json")
+if os.path.exists(cfg):
+    try:
+        with open(cfg) as f:
+            doc = json.load(f)
+        vm = doc.get("vm", {}) if isinstance(doc, dict) else None
+        extra = vm.get("registry", {}) if isinstance(vm, dict) else None
+        if not isinstance(extra, dict):
+            raise ValueError("vm.registry is not an object")
+        for k, v in extra.items():
+            if (isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
+                    and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536):
+                reg[k] = {**(reg[k] if isinstance(reg.get(k), dict) else {}), **v}
+            else:
+                sys.stderr.write("vm-lease: ignoring vm.registry entry %s: needs a non-empty os and an integer ssh_port 1..65535\n" % k)
+    except (OSError, ValueError) as e:
+        sys.stderr.write("vm-lease: ignoring vm.registry from %s: %s\n" % (cfg, e))
 for name, spec in reg.items():
     if not isinstance(spec, dict):
         sys.exit(1)
     print("\t".join([name, str(spec.get("kind", "vm")), str(spec.get("ssh_port", ""))]))
-' "$REGISTRY" 2>/dev/null)" || return 1
+' "$REGISTRY")" || return 1
     return 0
 }
 
@@ -84,15 +109,18 @@ reg_field() {
 }
 
 scope_of() {
-    local kind n ar_max="${HIMMEL_VM_AR_MAX:-2}" bvl_max="${HIMMEL_VM_BVL_MAX:-2}"
+    local kind n ar_max bvl_max="${HIMMEL_VM_BVL_MAX:-2}"
+    vm_pool_load
+    ar_max="$VM_POOL_MAX"
+    [ -z "$VM_POOL_ERROR" ] || ar_max=0
     if kind="$(reg_field "$1" 2)"; then
         if [ "$kind" = station ]; then echo out; else echo save; fi
         return 0
     fi
     case "$1" in
         "$PEERJOB_PREFIX"* | "$PEER_GOLDEN") echo out; return 0 ;;
-        himmel-ar-[1-9]*)
-            n="${1#himmel-ar-}"
+        "$VM_POOL_PREFIX"[1-9]*)
+            n="${1#"$VM_POOL_PREFIX"}"
             case "$n" in *[!0-9]*) ;; *)
                 case "$ar_max" in '' | *[!0-9]*) ;; *)
                     if reg_field ubuntu_new 2 >/dev/null && [ "$((10#$ar_max))" -ge 1 ] && [ "$((10#$n))" -le "$((10#$ar_max))" ]; then
@@ -110,7 +138,7 @@ scope_of() {
                 esac ;;
             esac ;;
     esac
-    case "$1" in himmel-*) echo show ;; *) echo out ;; esac
+    case "$1" in himmel-* | "$VM_POOL_PREFIX"[1-9]*) echo show ;; *) echo out ;; esac
 }
 
 info_field() {
@@ -146,7 +174,7 @@ boot_of() {
 start_epoch() {
     local _w a b c d
     read -r _w a b c d _ <<<"${1#posix:}"
-    TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null  # gnu-ok: Linux-only, the script reads /proc
+    LC_ALL=C TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null || LC_ALL=C TZ=UTC date -j -f '%b %e %T %Y' "$a $b $c $d" +%s
 }
 
 kv() {
@@ -320,7 +348,7 @@ write_kv() {
 lock_dir() {
     { exec 9>>"$1/.lock"; } 2>/dev/null || return 1
     # prim-ok: a bounded wait (-w) on a fd the caller keeps for its whole update; with_lock scopes a lock to one command and has no deadline
-    flock -w "$READ_BOUND" 9 2>/dev/null
+    "${HIMMEL_FLOCK_BIN:-flock}" -w "$READ_BOUND" 9 2>/dev/null
 }
 
 cmd_take() {
@@ -413,7 +441,9 @@ cmd_tick() {
     mkdir -p "$LEASES" 2>/dev/null || { say "tick: cannot write $LEASES"; return 1; }
     { exec 8>>"$LEASES/.tick.lock"; } 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
     # prim-ok: a non-blocking try-lock (-n): a tick that finds another running does nothing; with_lock only blocks
-    flock -n 8 || return 0
+    "${HIMMEL_FLOCK_BIN:-flock}" -n 8 || rc=$?
+    [ "$rc" -ne 1 ] || return 0
+    [ "$rc" -eq 0 ] || { say "tick: cannot take the tick lock (lock call exit $rc)"; return 1; }
     if why="$(skip_reason)"; then cache_write skipped; printf '# skipped %s\n' "$why"; return 5; fi
     scan || rc=$?
     if [ "$rc" -ne 0 ]; then cache_write unreadable; return 4; fi

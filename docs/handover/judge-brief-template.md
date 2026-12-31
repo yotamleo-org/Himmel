@@ -39,7 +39,7 @@ finished answer looks like, not what the answer should be.
 handover root.** `headed-arm-worker.sh` refuses (exit 15) any worker or judge whose
 doc's `resume_cwd` resolves inside the handover root (symlinks followed) — the root commonly lives in an Obsidian vault, and a judge
 whose working tree is there hung it twice. Write `resume_cwd` as an absolute
-path (a leading `~` is not expanded by `arm-resume.sh`) and `mkdir -p` it
+path (a leading `~` is not expanded at launch) and `mkdir -p` it
 before launch: a `resume_cwd` that is not yet a directory is ignored and the
 judge falls back to the chief's own cwd. A judge that needs a real worktree
 uses one under the repo's `.claude/worktrees/` instead.
@@ -94,12 +94,11 @@ template_version: 1
 > call with no clear precedent, a Sonnet worker returning the question as above
 > its tier.>
 
-> **Prior art (required):** <related tickets, prior fixes and graph
-> neighbours for THIS question, each with its source — pointers to what exists,
+> **Prior art (required):** <related tickets and prior fixes
+> for THIS question, each with its source — pointers to what exists,
 > never the chief's own conclusion (the judge stays blind). The chief fills
 > it at dispatch from one `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c <name>`
-> search over `jira-himmel` + the vault collection (lex+vec), plus one
-> `bash <primary checkout>/scripts/graphify/worker-graph.sh query` when code structure matters. If the
+> search over `jira-himmel` + the vault collection (lex+vec). If the
 > search found nothing, write `none found (<the query you ran>)`; a bare
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
@@ -337,26 +336,26 @@ gathering, per the rule below.>
 
 > **Judge checklist (code, CI and infra PRs).** A green CI and a
 > clean review are not a verdict. Rule on these, each with evidence:
-> 1. **Real environment, not fixtures.** For a CI, infra or environment change,
->    read this PR's own CI log and the upstream image or runner config; a unit
->    test on a hand-written fixture proves nothing about a real runner (PR #2268:
->    an apt mirror fallback was a no-op on the real runner, green with a
->    one-line fixture).
-> 2. **Mutation spot-check.** For every guard, gate or timeout the diff adds or
->    touches: remove it in a scratch copy; a test must go RED. A test that stays
->    green is vacuous (the chief's run is the control).
-> 3. **Recurring classes.** An env override sending a record away from the gate
+> 1. **The proof.** Read `## Proof` in the PR body and answer one question: is it the
+>    real thing, does it fit the kind of change, and could it fail? A stand-in or a
+>    hand-written fixture is not the real thing (PR #2268: a mirror fallback did nothing
+>    on the real runner, green with a one-line fixture). The kinds are the table in
+>    `worker-sections/shell-and-tests.md`: before and after, or one sentence that names
+>    the other check and why it fits; a removal is the flow working without the removed
+>    thing, never a lasting test that it is gone. It could fail when the before side
+>    failed; where there is no before (a guard, a gate, a timeout), take the changed line
+>    out in a scratch copy, and the proof must go red. For `# verify: refactor`, the duty
+>    under "Refactorings" in `docs/internals/pr-evidence.md` is part of this question.
+>    **A missing or unfit proof is a NO-GO, although no program refuses it.**
+> 2. **Recurring classes.** An env override sending a record away from the gate
 >    that reads it; a fail-open default (`${x:-0}`) beside fail-closed siblings;
 >    a silent rc-0 drop; a symlink target replaced, not refused; a string
 >    compared across processes or sessions (`ps lstart`, `date`, `sort`, `ls`)
 >    without `TZ` and `LC_ALL` pinned (`proc-tree.sh:94` is the reference;
 >    j2271a hit it).
-> 4. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
+> 3. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
 >    or shell script: name the tree-scan suites you ran in full (not only the impacted
 >    ones), with counts.
-> 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
->    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
->    any finding it names is a NO-GO.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if

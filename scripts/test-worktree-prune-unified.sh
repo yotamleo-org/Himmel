@@ -123,8 +123,6 @@ done
 printf 'edit\n' >> "$W_T3_DIRTY/README"
 mkdir -p "$TMP_ROOT/nm-target"
 ln -s "$TMP_ROOT/nm-target" "$W_T3_NM/node_modules"
-printf 'echo\n' > "$W_T3_NM/base-suites.sh"
-printf 'log\n' > "$W_T3_NM/base-suites.log"
 printf 'real source\n' > "$W_T3_SRC/new-module.js"
 ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
 for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
@@ -187,7 +185,7 @@ echo "CASE 3: --apply"
 out=$(run_prune --apply)
 expect "3: merged T3 tree pruned" "$out" is_gone "$W_T3_MERGED"
 expect "3: himmel_tmp tree with node_modules symlink pruned" "$out" is_gone "$W_TMPDIR"
-expect "3: T3 tree with node_modules symlink and scratch strays pruned" "$out" is_gone "$W_T3_NM"
+expect "3: T3 tree with node_modules symlink pruned" "$out" is_gone "$W_T3_NM"
 expect "3: T3 open PR kept" "$out" is_dir "$W_T3_OPEN"
 expect "3: open PR reason line" "$out" has "$out" "KEEP clean-garden: feat/t3-open"
 expect "3: T3 live process kept" "$out" is_dir "$W_T3_PID"
@@ -373,6 +371,39 @@ for kind in swap claim relock; do
     out=$(run_race "$kind" "$w")
     expect "10: $kind: a tree whose stale lock became a live one is kept" "$out" is_dir "$w"
     expect "10: $kind: the live lock is still held" "$out" test "$(lock_reason "$w")" = "locked live holder"
+done
+
+echo "CASE 11: --no-accounting only cleans, --accounting-only only reports"
+mkdir -p "$REPO/scripts" "$REPO/.git/cr-pending"
+printf 'printf "STALE\\tfeat/x\\t-\\t-\\t-\\t-\\t\\n"\n' > "$REPO/scripts/unlanded-work.sh"
+W_ACC="$TMP_ROOT/wt-acc"; mk_wt "$W_ACC" feat/acc
+printf 'x\n' > "$W_ACC/work.txt"; commit_in "$W_ACC" "work"
+printf 'feat/acc merged\n' >> "$STATES"
+: > "$REPO/.git/cr-pending/feat-gone"
+old_commit=$(GIT_COMMITTER_DATE='2000-01-01T00:00:00Z' git -C "$REPO" commit-tree -m old "$(git -C "$REPO" rev-parse 'main^{tree}')")
+git -C "$REPO" update-ref refs/checkpoints/old-one "$old_commit"
+before=$(snapshot)
+out=$(run_prune --accounting-only)
+expect "11: accounting-only changes no tree and no ref" "$out" test "$before" = "$(snapshot)"
+expect "11: accounting-only keeps the merged tree" "$out" is_dir "$W_ACC"
+expect "11: accounting-only keeps the stale marker" "$out" test -f "$REPO/.git/cr-pending/feat-gone"
+expect "11: accounting-only prints the kept accounting" "$out" has "$out" "full accounting — kept worktrees"
+expect "11: accounting-only prints the unlanded report" "$out" has "$out" "STALE=1"
+expect "11: accounting-only runs no prune phase" "$out" hasnt "$out" "prune summary"
+full=$(run_prune --plan)
+expect "11: without the option both reports still print" "$full" has "$full" "full accounting — kept worktrees"
+expect "11: without the option the unlanded report still prints" "$full" has "$full" "STALE=1"
+out=$(run_prune --no-accounting)
+expect "11: no-accounting prunes the merged tree" "$out" is_gone "$W_ACC"
+expect "11: no-accounting sweeps the stale marker" "$out" test ! -e "$REPO/.git/cr-pending/feat-gone"
+expect "11: no-accounting deletes the old checkpoint ref" "$out" test -z "$(git -C "$REPO" for-each-ref refs/checkpoints/old-one)"
+expect "11: no-accounting prints the cleanup summary" "$out" has "$out" "prune summary"
+expect "11: no-accounting prints no accounting" "$out" hasnt "$out" "accounting"
+expect "11: no-accounting prints no unlanded report" "$out" hasnt "$out" "unlanded"
+for bad_args in "--no-accounting --accounting-only" "--no-accounting --report" "--accounting-only --apply" "--accounting-only --report" "--accounting-only --max 1"; do
+    # shellcheck disable=SC2086
+    out=$(run_prune $bad_args)
+    expect "11: $bad_args is refused" "$out" has "$out" "rc=2"
 done
 
 echo

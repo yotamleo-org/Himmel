@@ -3,6 +3,8 @@
 # to the handover state root.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
@@ -44,8 +46,9 @@ wire_handover_dir() {
   local settings="$1" hdir="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-handover-dir: jq required" >&2; return 1; }
 
-  local hdir_fwd="${hdir//\\//}"
+  local hdir_fwd="$hdir"
 
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then
@@ -60,7 +63,7 @@ wire_handover_dir() {
 
   if printf '%s' "$base" | jq --arg hdir "$hdir_fwd" \
     '.env = ((.env // {}) + { HANDOVER_DIR: $hdir })' \
-    > "$settings.handoverdir.tmp" && mv "$settings.handoverdir.tmp" "$settings"; then
+    | atomic_settings_write "$settings"; then
     _wire_handover_dir_record "$settings" "$base" HANDOVER_DIR "$hdir_fwd" \
       || echo "wire-handover-dir: warning: provenance record failed (env.HANDOVER_DIR is wired; uninstall will keep it)" >&2
   else

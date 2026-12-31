@@ -1,7 +1,4 @@
-// the config UI's read and write of the review gate. The effective reviewer set comes from the ONE resolver
-// (scripts/lib/critics-config.sh), so this page cannot disagree with the gate. The only file ever written is a
-// critics.local.json overlay: a candidate overlay is resolved first, and nothing lands unless the resolver and the
-// "one hard reviewer" rule accept it. The base scripts/cr/critics.json is a trust path and is never opened for write.
+// the config UI's read and write of the review gate.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -26,7 +23,7 @@ const RECOMMENDED: Readonly<Record<string, { mode: string; required: boolean; en
 export const RATE_LIMIT = "CodeRabbit on best-effort (the default): rate limited or absent is a note and continue, the gate never waits for it. A reviewer set to hard holds the merge when it is rate limited or unavailable. Heavy CI releases on a clean CodeRabbit or a clean critic at the head.";
 const ENV_KNOBS: readonly { name: string; default: string; means: string }[] = [
   { name: "CR_PROFILE", default: "unset (paid codex anchor where configured)", means: "which critic tier /pr-check runs; none = no outside reviewer, only the agent running the check reviews" },
-  { name: "CR_REQUIRE_CROSS_MODEL", default: "off", means: "When on, at least one reviewer that is not Claude must have passed, whoever wrote the change, unless CR_FLOOR_FALLBACK stands in." },
+  { name: "CR_REQUIRE_CROSS_MODEL", default: "off", means: "When on, at least one non-Claude critic on the review panel must pass the current commit, whoever wrote it, unless CR_FLOOR_FALLBACK stands in." },
   { name: "CR_FLOOR_FALLBACK", default: "unset", means: "what stands in when every other critic is out of quota; claude-only is never counted as cross-model" },
   { name: "CRITIC_PANEL_TIERS", default: "free", means: "which tiers of reviewers run, comma separated" },
   { name: "CRITIC_TIMEOUT_SECS", default: "240", means: "how long one reviewer may run, in seconds" },

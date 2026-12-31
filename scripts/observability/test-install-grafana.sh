@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/observability/install-grafana.sh: the Linux
-# Prometheus + Grafana user-unit installer. Every external tool it drives —
-# uname, systemctl, curl, sha256sum, bun, sleep — is a PATH stub, tar is real
-# (a fixture tarball), and HOME/XDG point at a throwaway tree, so no case
-# touches a real service manager, a real unit dir or the network.
+# Prometheus + Grafana user-unit installer.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -147,7 +144,7 @@ run install
 assert_eq "mismatch rc" 1 "$RC"
 assert_contains "mismatch named" "sha256 mismatch for prometheus" "$OUT"
 assert_eq "no unit written" "no" "$([ -e "$HOME_DIR/$UNIT_REL/himmel-observability-prometheus.service" ] && echo yes || echo no)"
-assert_eq "no tree unpacked" "no" "$([ -e "$HOME_DIR/$DATA_REL/prometheus-3.16.0" ] && echo yes || echo no)"
+assert_eq "no tree unpacked" "no" "$([ -e "$HOME_DIR/$DATA_REL/prometheus-3.17.0" ] && echo yes || echo no)"
 assert_not_contains "nothing enabled" "enable" "$(cat "$LOG")"
 
 echo "case 3: services that never answer fail the install"

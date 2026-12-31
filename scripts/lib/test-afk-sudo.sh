@@ -2,11 +2,6 @@
 # shellcheck shell=bash extended-analysis=false
 # Tests for scripts/lib/afk-sudo/afk_sudo.py, the root helper that runs one
 # allowlisted privileged command after a Telegram TOTP approval.
-# Usage: bash scripts/lib/test-afk-sudo.sh
-# Hermetic: every case builds its own sandbox root through the helper's
-# AFK_SUDO_ROOT and AFK_SUDO_NOW seams (honoured only when euid != 0) and a fake
-# systemctl that records its argv; nothing privileged runs on the host. The
-# private-procfs fixture uses disposable unprivileged user/mount/PID namespaces.
 set -uo pipefail
 KP=HIMMEL
 
@@ -446,8 +441,30 @@ done
 rm -f "$tmp/tg-fail-members"
 
 echo "== no code, a wrong code and an expired id all deny =="
+set_test_nonce() {
+    python3 -I -c 'import json, sys
+path, request, nonce = sys.argv[1:]
+with open(path) as f:
+    state = json.load(f)
+slot, = state["slots"]
+assert slot["id"] == request
+slot["nonce"] = nonce
+with open(path, "w") as f:
+    json.dump(state, f)' "$R/var/lib/himmel/afk-sudo/state.json" "$1" "$2" || exit 1
+}
+new_root numeric-nonce
+out=$(req 0); id=$(rid "$out")
+set_test_nonce "$id" 1234
+out=$(approve 1 "$id" "")
+assert_contains "digits alone are read as a code without a nonce" "result=bad-nonce" "$out"
+assert_eq "a numeric nonce alone runs nothing" "0" "$(runs)"
+assert_contains "the request is still pending" "result=pending" "$(h 2 status "$id")"
+assert_contains "the numeric nonce with a valid code approves" "result=ran" "$(approve 3 "$id" "$(code 3)")"
+assert_eq "only the complete approval ran the command" "1" "$(runs)"
+
 new_root deny
 out=$(req 0); id=$(rid "$out")
+set_test_nonce "$id" A1B2
 out=$(approve 1 "$id" "")
 assert_contains "no code denies" "result=no-code" "$out"
 out=$(approve 2 "$id" "$(code 2)")
@@ -461,7 +478,7 @@ assert_contains "the request is burned after a wrong code" "result=no-pending" "
 out=$(req 100); id=$(rid "$out")
 out=$(approve 221 "$id" "$(code 221)")
 assert_contains "an id past the 2-minute window denies" "result=expired" "$out"
-assert_contains "no denied case ran the command" "0" "$(runs)"
+assert_eq "no denied case ran the command" "0" "$(runs)"
 
 echo "== a valid code refused before its check is spent =="
 new_root spend
@@ -1504,6 +1521,8 @@ ln -s /usr/bin "$tmp/usrlnk"
 expect_rule disk-wipe rm -rf "$tmp/usrlnk/.."
 expect_rule disk-wipe awk 'BEGIN{system("wipefs -a /dev/vdb")}'
 expect_rule disk-wipe env -S 'echo x; mkfs.ext4 /dev/vdb'
+expect_rule guards-off bash -c 'cd /repo/.claude && sed -i s/a/b/ settings.json' # gnu-ok: a fixture command for the floor, never run
+expect_text disk-wipe "a file-fed word with a shell escape" $'\\/\n' xargs rm -rf
 expect_rule none awk 'BEGIN{print 1}'
 expect_rule none rm -rf /tmp/build/x/y
 crafted=$(printf '"a=%.0s' $(seq 1 200))x

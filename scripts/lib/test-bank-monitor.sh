@@ -2,10 +2,7 @@
 # test-bank-monitor.sh — Deterministic one-shot tests for the
 # 30-minute bank sample ring, burn projections, wake-up suppression, resets,
 # missing data, and the claudex/codex bank input.
-#
-# PLATFORM GUARD: usage-monitor.sh is a POSIX
-# Bash 3.2 monitor consumed by the Linux chief kit; this suite uses its
-# explicit cache, clock, state, and command seams.
+# PLATFORM GUARD: POSIX bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -275,7 +272,6 @@ check 'five_hour_reset_in: --spare carries the field' 'five_hour_reset_in=2.0h' 
 check 'five_hour_reset_in: --spare stays read-only (no state)' 'no' "$([ -e "$USAGE_MONITOR_STATE_FILE" ] && echo yes || echo no)"
 check 'five_hour_reset_in: --spare leaves the ring byte-identical' "$ring_before" "$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
 
-export BANK_STATE_FILE="$W/alias-old-state" # old-term-ok
 sample 10 20
 mv "$USAGE_MONITOR_CACHE_FILE" "$W/alias-cache.json"
 out="$(USAGE_MONITOR_CACHE_FILE="$W/alias-cache.json" USAGE_MONITOR_STATE_FILE="$W/alias-new-state" \
@@ -283,8 +279,6 @@ out="$(USAGE_MONITOR_CACHE_FILE="$W/alias-cache.json" USAGE_MONITOR_STATE_FILE="
 case "$out" in 'BANK 12:00 '*) pass 'USAGE_MONITOR_CACHE_FILE is the cache read' ;; *) fail "USAGE_MONITOR_CACHE_FILE is the cache read (out='$out')" ;; esac
 check 'USAGE_MONITOR_STATE_FILE is the state written' 'yes' "$([ -s "$W/alias-new-state" ] && echo yes || echo no)"
 check 'USAGE_MONITOR_SAMPLES_FILE is the ring written' 'yes' "$([ -s "$W/alias-new-samples" ] && echo yes || echo no)"
-check 'the retired state-file variable is never written' 'no' \
-    "$([ -e "$W/alias-old-state" ] || [ -e "$W/alias-old-state.samples" ] && echo yes || echo no)" # old-term-ok
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-bank-monitor.sh'

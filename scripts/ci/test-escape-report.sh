@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/escape-report.sh.
-# A fake gh and a fake jira CLI serve recorded output; the script's own jq/awk
-# run for real. Fixtures under test-escape-report-fixtures/ are recorded copies of
-# the real services (jira list --labels, gh run list / run view / pr list /
-# issue list); the labelled-bug and catch-scenario files are written inline below
-# because no real Bug carries a found-by label yet. No gh write verb is ever served.
 set -uo pipefail
 _TK='ACME-'
 

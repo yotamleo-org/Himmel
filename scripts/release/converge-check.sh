@@ -1,37 +1,22 @@
 #!/usr/bin/env bash
 # converge-check.sh -- do two himmel installs end in the SAME state?
-# (ADR Q3: the tarball path and the clone path both end in
-# `himmelctl install`; that convergence is ASSERTED here, not assumed.)
-# An optional third side c (the AUR package, prefix
-# /opt/himmel) is diffed against side a the same way; any pair that
-# differs fails the run.
-#
-# Snapshots each side's post-install state into normalized text and diffs it:
-#   settings   <home>/.claude/settings.json          (jq -S; statusLine, env.HIMMEL_REPO, hooks)
-#   marketplaces / plugins   <home>/.claude/plugins/{known_marketplaces,installed_plugins}.json
-#                            (names only -- timestamps / commit shas are not state)
-#   seed       file list under <home>/.claude/himmel
-#   launcher   <home>/.local/bin/himmelctl
-#   gates      git hooks in each --a-target/--b-target repo (file name + content)
-# The side's own prefix and HOME are rewritten to {PREFIX} / {HOME} first, so two
-# installs at different paths compare equal iff they differ ONLY by location. A
-# path that is neither prefix (a leaked third location) is NOT masked.
-#
-# VACUOUS GUARD: a snapshot with no settings.json hooks proves nothing (two empty
-# homes are "identical"), so that is refused (exit 3) rather than passed -- counting
-# COMPARED ENTRIES, not event keys, so {"hooks":{"PreToolUse":[]}} does not count as
-# wired. The same for --a-target/--b-target when NEITHER repo has a git hook.
-#
-# USAGE:
-#   converge-check.sh --a-home <d> --a-prefix <d> --b-home <d> --b-prefix <d> \
-#                     [--c-home <d> --c-prefix <d>] \
-#                     [--a-target <repo> --b-target <repo> [--c-target <repo>]]
-#   (with a side c and targets, --c-target is required too)
-# Exit: 0 identical | 1 differ (diff on stdout) | 2 usage | 3 vacuous snapshot
+# Exit: 0 identical, 1 differ, 2 usage, 3 vacuous snapshot.
 # shellcheck disable=SC2015  # `A && B || usage` -- usage exits, so C never runs after a true A
 set -uo pipefail
 
-usage() { sed -n '/^# USAGE:/,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() {
+  cat >&2 <<'USAGE'
+USAGE:
+  converge-check.sh --a-home <d> --a-prefix <d> --b-home <d> --b-prefix <d> \
+                    [--c-home <d> --c-prefix <d>] \
+                    [--a-target <repo> --b-target <repo> [--c-target <repo>]]
+  (with a side c and targets, --c-target is required too)
+Sides b and c are each compared with side a. Only a side's own prefix, HOME and target are masked, so any other path counts.
+Vacuous: a side without hooks in its settings.json, targets without any git hook, or a JSON file that does not parse.
+Exit: 0 identical | 1 differ (diff on stdout) | 2 usage | 3 vacuous snapshot
+USAGE
+  exit 2
+}
 
 ah="" ap="" bh="" bp="" at="" bt="" ch="" cp="" ct=""
 while [ $# -gt 0 ]; do

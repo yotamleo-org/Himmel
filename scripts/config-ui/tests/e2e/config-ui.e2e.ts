@@ -1,6 +1,10 @@
 // the manual checklist for the config UI (PR 1841, bundles), automated.
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
 import { eachAreaShowsOnlyItsLinks, openPage, railLabels } from "./nav-helper";
 
@@ -22,6 +26,38 @@ const heads = (region: string) => `#${region} .bhead`;
 const titles = (page: Page, region: string) => page.locator(`${heads(region)} .bt`).allTextContents();
 const head = (page: Page, title: string) => page.locator(`#inventory .bhead`, { has: page.locator(".bt", { hasText: new RegExp(`^${title}$`) }) });
 const ALL = BUNDLES.map((b) => b.title);
+
+test("Configuration shows the assigned agent, route defaults and profile permissions without private fields", async ({ page }) => {
+  const canary = "private-fixture-value";
+  const source = join(__dirname, "../../../lanes");
+  const registry = JSON.parse(readFileSync(join(source, "plugin-profiles.json"), "utf8"));
+  registry.profiles["fixture-profile"] = { env: { PRIVATE_VALUE: canary } };
+  await openConfig(page, {}, { seedState(dir) {
+    const target = join(dir, "no-repo", "scripts", "lanes");
+    mkdirSync(target, { recursive: true });
+    for (const file of ["routing-table.json", "lanes.json"]) copyFileSync(join(source, file), join(target, file));
+    writeFileSync(join(target, "plugin-profiles.json"), JSON.stringify(registry));
+    return { PRIVATE_VALUE: canary };
+  } });
+  const response = page.waitForResponse("**/api/agent-setup");
+  await openPage(page, "agentsetup");
+  const body = await (await response).json();
+  expect(JSON.stringify(body)).not.toContain(canary);
+  await expect(page.getByRole("heading", { name: "Roles & Profiles" })).toBeVisible();
+  await page.locator("summary", { hasText: "Role routes" }).click();
+  const audit = page.getByRole("table", { name: "Role routes" }).getByRole("row").filter({ hasText: /^audit / });
+  await expect(audit).toContainText("auditor");
+  const model = body.catalog.routes.find((r: any) => r.kind === "audit").model;
+  expect(model).toMatch(/\S/);
+  await expect(audit.getByRole("cell").nth(2)).toHaveText(model);
+  await expect(audit).toContainText("medium");
+  await page.locator("summary", { hasText: "Profile permissions" }).click();
+  const profiles = page.getByRole("table", { name: "Profile permissions" });
+  await expect(profiles.locator("tbody tr")).toHaveCount(Object.keys(registry.profiles).length);
+  await expect(profiles.getByText("fixture-profile")).toBeVisible();
+  await expect(profiles.getByRole("row").filter({ hasText: /^auditor/ })).toContainText("Read-only");
+  expect(await page.locator("body").textContent()).not.toContain(canary);
+});
 
 test("1. Inventory renders as bundles in table order", async ({ page }) => {
   await open(page);
@@ -160,7 +196,7 @@ test("header without feed.himmel reads version unknown, never blank", async ({ p
 
 test("rail page links are [Configure, Board, Shift, Morning report, Fleet, Health, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await eachAreaShowsOnlyItsLinks(page);
@@ -191,7 +227,7 @@ const openTile = (page: Page, tile: string) => page.locator(`[data-act="health-t
 
 test("health: Config to Health to browser back; aria-current follows; one header on both", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await openPage(page, "health");
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Health");
   expect(await page.evaluate(() => location.hash)).toBe("#/health");
@@ -202,6 +238,38 @@ test("health: Config to Health to browser back; aria-current follows; one header
   await page.goBack();
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("#h-configure")).toBeVisible();
+});
+
+function oldPartRepo(): string {
+  const repo = mkdtempSync(join(tmpdir(), "cfgui-e2e-repo-"));
+  mkdirSync(join(repo, "scripts/jira/src"), { recursive: true });
+  writeFileSync(join(repo, "scripts/jira/package.json"), "{}\n");
+  writeFileSync(join(repo, "scripts/jira/src/index.ts"), "export {};\n");
+  writeFileSync(join(repo, "scripts/himmel-update.sh"), [
+    "#!/usr/bin/env bash",
+    "set -e",
+    'cd "$(dirname "$0")/.."',
+    'mkdir -p scripts/jira/dist "$HOME/.himmel/state"',
+    "echo built > scripts/jira/dist/index.js",
+    'stamp="$HOME/.himmel/state/jira_cli-built-tree"',
+    'git ls-tree HEAD -- scripts/jira/src scripts/jira/package.json | git hash-object --stdin > "$stamp.new"',
+    'mv "$stamp.new" "$stamp"',
+  ].join("\n") + "\n");
+  for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "fixture"]]) execFileSync("git", ["-C", repo, ...args]);
+  return repo;
+}
+
+test("health: a built part older than the local copy offers Rebuild now", async ({ page }) => {
+  const repo = oldPartRepo();
+  try {
+    await openHealth(page, {}, { himmelRepo: repo });
+    const banner = page.getByTestId("update-banner");
+    await expect(banner).toContainText("Rebuild needed for Jira CLI");
+    await banner.getByRole("button", { name: "Rebuild now" }).click();
+    await expect.poll(() => existsSync(join(h.home, ".himmel/state/jira_cli-built-tree"))).toBe(true);
+    await page.locator('[data-act="refresh-health"]').click();
+    await expect(banner).toHaveCount(0);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
 test("health: reloading at #/health starts loadHealth without a page error", async ({ page }) => {
@@ -372,4 +440,83 @@ test("health: at 390 px the page does not scroll horizontally", async ({ page })
   await page.setViewportSize({ width: 390, height: 800 });
   await openHealth(page, {}, { ledger: LEDGER, handover: { bullet: "- 03:00 LIVE — x" }, prom: { alerts: [PAGE_ALERT] } });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+const TK = "HIMMEL-";
+const PAPERS = [
+  { id: "made-up-1", repo: "demo", pr: 412, branch: "feat/made-up-export-a-calendar-with-a-very-long-branch-name-that-has-to-wrap", verdict: "NO-GO", cause: "defect", model: "made-up-model", writtenAt: "2026-10-01T12:00:00Z",
+    points: [{ kind: "why", text: "the export drops every event that repeats, so a weekly meeting shows once", state: "open" },
+      { kind: "repair", text: "expand repeats before writing, in src/export/calendar-file-writer.ts", state: "open" },
+      { kind: "place", text: "src/export/calendar-file-writer-with-a-path-long-enough-to-break.ts:118", state: "open" }] },
+  { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
+    points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
+  { id: "t3:made-up#1", repo: "himmel", pr: null, branch: TK + "77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-09-29T08:00:00Z", points: [] },
+];
+const NUMBERS = { go: 310, nogo: 90,
+  weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }],
+  reasons: [{ cause: null, nogo: 52, flipped: 3 }, { cause: "defect", nogo: 27, flipped: 0 }, { cause: "thin-question", nogo: 7, flipped: 4 }, { cause: "ci", nogo: 4, flipped: 2 }],
+  models: [{ model: "made-up-large-model", go: 250, nogo: 60 }, { model: "made-up-small-model", go: 40, nogo: 25 }, { model: null, go: 20, nogo: 5 }] };
+const FAULTS = { note: "Made-up example reading, 1 October 2026, about 5 points either way", rows: [
+  { kind: "The change does the wrong thing", share: "40 %", catch: "Reader (8 of 10)" },
+  { kind: "A test is missing or cannot fail", share: "35 %", catch: "Builder's own proof (9 of 9)" },
+  { kind: "Words claim what the code does not do", share: "25 %", catch: "Reader (5 of 6)" }] };
+const stub = (dir: string) => {
+  const cli = join(dir, "judges-stub.mjs");
+  const state = join(dir, "home", ".himmel", "state", "config-ui");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "judge-faults.json"), JSON.stringify(FAULTS));
+  writeFileSync(cli, [
+    "const [op] = process.argv.slice(2);",
+    'if (op === "list") console.log(' + JSON.stringify(JSON.stringify(PAPERS)) + ");",
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(NUMBERS)) + ");",
+    'else process.stdout.write("# VERDICT made up\\n\\nnote: the whole paper, with one-very-long-unbroken-token-' + "x".repeat(120) + '\\n");',
+  ].join("\n"));
+  return { CONFIG_UI_JUDGES_CLI: cli };
+};
+
+test("the Judges page reads on a narrow dark screen and one tap shows the whole paper", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  h = await boot({}, { seedState: stub });
+  await page.goto(h.url + "&page=judges");
+  const cards = page.locator("#main article.jp");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toContainText("The judge said no: something in the change has to be fixed.");
+  await expect(cards.nth(1)).toContainText("The judge said yes.");
+  await expect(cards.nth(1)).toContainText("ticket filed");
+  await expect(cards.nth(2)).toContainText(TK + "77");
+  await expect(cards.nth(2)).toContainText("Answered in its own session; the text is not copied here.");
+  await expect(cards.nth(2).locator("summary")).toHaveCount(0);
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await wide()).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "dark")).toBe("dark");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-list-390.png"), fullPage: true });
+  await cards.first().locator("summary").click();
+  await expect(cards.first().locator("pre")).toContainText("the whole paper");
+  expect(await wide()).toBe(0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
+  await cards.first().locator("summary").click();
+  const numbers = page.locator("#main details[data-numbers]");
+  await numbers.locator("summary").click();
+  await expect(numbers).toContainText("This does not compare the models");
+  await expect(numbers).toContainText("Made-up example reading");
+  expect(await wide()).toBe(0);
+  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 1800 });
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-numbers-390.png"), fullPage: true });
+  await numbers.locator("td").last().evaluate((el) => { el.textContent = "x".repeat(120); });
+  expect(await wide()).toBe(0);
+  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+});
+
+test("the Judges page keeps a tap made as the page repaints", async ({ page }) => {
+  h = await boot({}, { seedState: stub });
+  await page.goto(h.url + "&page=judges");
+  await expect(page.locator("#main article.jp")).toHaveCount(3);
+  await page.evaluate(() => {
+    (document.querySelector("#main article.jp summary") as HTMLElement).click();
+    (document.querySelector("#main details[data-numbers] summary") as HTMLElement).click();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  await expect(page.locator("#main article.jp").first().locator("pre")).toContainText("the whole paper");
+  await expect(page.locator("#main details[data-numbers]")).toHaveAttribute("open", "");
 });

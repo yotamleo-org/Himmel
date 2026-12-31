@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for dispatch-codex-exec.sh.
-# No real codex install: CODEX_BIN injects a stub that records its
-# argv/cwd/order. Asserts the lane invariants: critic-model default (unless caller-named), the
-# --background refusal, the workspace-redirect/sandbox-widening deny-list,
-# and the --reasoning-effort passthrough.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -966,7 +962,7 @@ assert_rc 0 "fully trusted worktree dispatches" "16b rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then pass "codex invoked when hooks are trusted"; else fail "16b codex not invoked"; fi
 
 : > "$LOG"
-trust_config "$TRUST_WT" 3
+trust_config "$TRUST_WT" - - "pre_tool_use:3:0"
 run_trust "$TRUST_WT"
 assert_rc 2 "a single untrusted PreToolUse hook refuses" "16c rc=$RC out=$OUT"
 case "$OUT" in *"pre_tool_use:3:0"*) pass "refusal names the missing hook key";; *) fail "16c out: $OUT";; esac
@@ -1193,13 +1189,13 @@ trust_keyed "$PRIM/.codex/hooks.json" "$PRIM" "$TRUST_HOME/config.toml"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 0 "18c linked worktree equal to the trusted primary dispatches" "rc=$RC out=$OUT"
-sed 's/guard-worker-context-handoff.sh/guard-worker-context-handoff-v2.sh/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
+sed 's/mcp-policy.sh/mcp-policy-v2.sh/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18d a worktree hooks.json edited away from the primary refuses" "rc=$RC out=$OUT"
 case "$OUT" in *"differs"*"primary"*) pass "18d refusal says the primary's hooks are the ones in effect";; *) fail "18d out: $OUT";; esac
 cp "$REAL_HOOKS" "$PRIM_WT/.codex/hooks.json"
-sed 's/guard-worker-context-handoff.sh/guard-worker-context-handoff-v2.sh/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
+sed 's/mcp-policy.sh/mcp-policy-v2.sh/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18e a primary edited under a stale worktree copy refuses" "rc=$RC out=$OUT"

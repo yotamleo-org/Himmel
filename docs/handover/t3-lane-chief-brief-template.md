@@ -30,9 +30,8 @@ and from the deterministic tools, not from your own reasoning. So:
   ruling rule binds cleanly. For `delegate_task`, match the `role` to the assignment. Use `implementation`
   for `build` and `design` or `review` for `design`, `spec`, `audit` and `docs`.
 - A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
-  `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
-  worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`); on the native lane
-  `claudeAgent_worker-impl` lacks the `lean-skills` planning skills Minerva calls.
+  `claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
+  worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`).
 - Before you brief a worker, critic or judge, read the guide of its model family: the table in
   `{{HIMMEL_DIR}}/docs/internals/prompting-by-family.md`.
 - Every worker brief also says: "When this brief authorizes implementation and the plan is clear, proceed
@@ -66,7 +65,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
 - Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. Ensure every T3 worker
   records author provenance (`{{HIMMEL_DIR}}/scripts/cr/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
   records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,
-  running every changed suite locally), and puts a `RED → GREEN:` line in every code PR body. Refresh the local
+  running every changed suite locally), and fills in `## Proof` in the PR body of every code change before it asks for a judge. Refresh the local
   Jira mirror (`jira mirror`) when a ticket is missing before running `ready-check.sh`.
 - You dispatch a cross-family judge from `{{HIMMEL_DIR}}/docs/handover/t3-judge-brief-template.md` with a
   recorded `launch-record.sh` dispatch binding and `route_id`. Once the judge signs its verdict, register the

@@ -1,12 +1,14 @@
 // Promise: the Status page reads the state database read-only, in one snapshot, and only at a path the state store allows.
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
+import { createStatusReader } from "../status-reader";
 // @ts-ignore the fixture is plain ESM
-import { HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -25,6 +27,94 @@ test("a populated database gives its tickets, open pull requests, holds", () => 
   expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z" }]);
 });
 
+function takeOrder(text: string) {
+  const base = join(userInfo().homedir, "himmel_tmp");
+  mkdirSync(base, { recursive: true, mode: 0o700 });
+  const dir = mkdtempSync(join(base, "order-"));
+  dirs.push(dir);
+  const { env, root } = seedStatusDb(dir), file = join(dir, "order.md");
+  writeFileSync(join(dir, "work-import.json"), JSON.stringify({ order: "order.md" }));
+  writeFileSync(file, text);
+  const lines = (...args: string[]) => execFileSync("node", [join(import.meta.dir, "../../state/lines.mjs"), ...args, "--by", "chief"], { env: { PATH: process.env.PATH, ...env } });
+  lines("cutover", dir, "--owner", "desk");
+  return { env, root, file, lines, dir };
+}
+
+test("the chief can end a wait and change owner without moving a ranked line", () => {
+  const { env, lines } = takeOrder("### In front\n| What | Runs or waits |\n|---|---|\n| Bind | waits forever |\n| Print | waits for paper |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
+  const [bind, print] = work();
+  expect(print).toMatchObject({ state: "waiting", owner: "desk", body: { text: "Print", waits: "paper", place: 2 } });
+  lines("state", print.id, "Print it", "--runs", "now", "--owner", "mcp:printer");
+  expect(work()[1]).toMatchObject({ id: print.id, state: "running", owner: "mcp:printer", body: { next: "Print it", waits: "", place: 2 } });
+  expect(bind.body.waits).toBe("forever");
+});
+
+test("a line set to a typed wait shows as waiting for it", () => {
+  const { env, lines } = takeOrder("### In front\n| What |\n|---|\n| Bind |\n| Print |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
+  const [bind, print] = work();
+  lines("state", bind.id, "Bind it", "--runs", "merged:PROJ-1");
+  lines("state", print.id, "Print it", "--runs", "word:operator");
+  expect(work().slice(0, 2).map((r) => [r.state, r.body.waits])).toEqual([["waiting", "merged:PROJ-1"], ["waiting", "word:operator"]]);
+});
+
+test("an order in the database keeps the word a chief wrote before the state sentence", () => {
+  const { env } = takeOrder("### In front\n| What | State | Owner |\n|---|---|---|\n| Bind | MERGING: two checks left | printer |\n| Print | NOBODY: not begun | - |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const [bind, print] = readDbFacts(env).rows.filter((r) => r.type === "work");
+  expect(bind).toMatchObject({ state: "running", owner: "printer", body: { next: "two checks left", stage: "merging" } });
+  expect(print).toMatchObject({ state: "open", owner: null, body: { next: "not begun", stage: "nobody" } });
+});
+
+test("a broken file after rollback hides only the order until the file is repaired", () => {
+  const { env, root, file, lines, dir } = takeOrder("### In front\n| What |\n|---|\n| Print |\n### Behind\n| What |\n|---|\n| Bind |\n");
+  lines("rollback", dir);
+  const text = readFileSync(file, "utf8");
+  const before = readDbFacts(env);
+  expect(before.rows.filter((r) => r.type === "line")).toHaveLength(2);
+  expect(before.orderLog).toBeNull();
+  writeFileSync(file, text.replace("| 1 | Print", "| 0 | Print"));
+  const broken = readDbFacts(env);
+  expect(broken.rows).toEqual([]);
+  expect(broken.tickets).toEqual(before.tickets);
+  expect(broken.prs).toEqual(before.prs);
+  expect(broken.holds).toEqual(before.holds);
+  writeFileSync(file, text);
+  expect(readDbFacts(env).rows).toEqual(before.rows);
+  const pointer = join(root, "chief-order.json"), saved = readFileSync(pointer);
+  rmSync(pointer);
+  for (const damaged of [false, true]) {
+    if (damaged) writeFileSync(pointer, "{}", { mode: 0o600 });
+    const facts = readDbFacts(env);
+    expect(facts.orderUnread).toBe(true);
+    expect(facts.rows).toEqual([]);
+    expect(facts.tickets).toEqual(before.tickets);
+    expect(facts.prs).toEqual(before.prs);
+    expect(facts.holds).toEqual(before.holds);
+  }
+  writeFileSync(pointer, saved);
+  expect(readDbFacts(env).rows).toEqual(before.rows);
+});
+
+test("a cutover that stopped before its source row hides only the order", () => {
+  const { env, root } = seed();
+  const before = readDbFacts(env);
+  writeFileSync(join(root, "chief-order.json"), "{}", { mode: 0o600 });
+  const facts = readDbFacts(env);
+  expect(facts.orderUnread).toBe(true);
+  expect(facts.tickets).toEqual(before.tickets);
+  expect(facts.prs).toEqual(before.prs);
+  expect(facts.holds).toEqual(before.holds);
+});
+
+test("a pointer with a mode the store refuses still says that the order cannot be read", async () => {
+  const { env, root } = seed(), pointer = join(root, "chief-order.json");
+  writeFileSync(pointer, "{}");
+  chmodSync(pointer, 0o644);
+  const reader = createStatusReader({ env, senv: () => env, repo: env.HOME, now: () => Date.now(), redact: (s) => s });
+  expect((await reader.read()).order).toEqual({ title: "The order of work", rows: [], unread: true });
+});
+
 test("the open work rows come with their owner, and a database without the rows table has none", () => {
   const f = readDbFacts(seed({ work: true }).env), of = (type: string) => f.rows.filter((r) => r.type === type).map((r) => [r.body.text, r.state]);
   expect(of("work")).toEqual([["Draw the month faster", "running"], ["Import events from a phone", "waiting"], ["Print the calendar", "open"], ["Mail the weekly report", "running"], ["Cheaper checks", "running"]]);
@@ -35,9 +125,28 @@ test("the open work rows come with their owner, and a database without the rows 
   expect(log.some((s) => s.includes("FROM rows"))).toBe(false);
 });
 
+test("a go counts only while no step but a recording follows it on a head, a held number only while its list is active", () => {
+  const dir = scratch(), s = seedStatusDb(dir, {}), step = (number: number, head_sha: string, name: string) => ["pr.go_step", "PROJ-2", { number, head_sha, step: name }];
+  addEvents(dir, ({ pr }: any) => [
+    ...["ready", "go-signed", "recorded"].map((name) => step(12, HEAD, name)), step(13, HEAD, "go-signed"), step(13, HEAD, "judge"),
+    ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "active" }], ["queue.held", "old.md", { doc: "old.md", name: "13" }], ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "retired" }],
+    ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
+  ]);
+  const f = readDbFacts(s.env);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
+});
+
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
+});
+
+test("the goal, the lines and each write that moved one come from the same read", () => {
+  const f = readDbFacts(seed({ work: true, top: true }).env), last = f.orderLog.at(-1)!;
+  expect(f.rows.filter((r) => r.type === "heading").map((r) => r.body.text)).toEqual(["Get the calendar onto everybody's phone"]);
+  expect(f.rows.filter((r) => r.type === "line").map((r) => r.state).sort()).toEqual(["behind", "behind", "front", "front", "front", "front", "parked"]);
+  expect([last.why, last.changes.length, last.changes[0].after.rank]).toEqual(["phones first", 4, 1]);
+  expect(readDbFacts(seed({ work: true }).env).orderLog).toEqual([]);
 });
 
 test("a database path outside the scratch root is refused through env too", () => {
@@ -56,7 +165,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
+const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [], events: [], queue_holds: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },

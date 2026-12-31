@@ -110,6 +110,38 @@ else
     fail "broken root -> expected exit 0, got rc=$rc4"
 fi
 
+run_with_stamp() {
+    HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$1" \
+        HIMMEL_WHERE_ARE_WE=1 \
+        HIMMEL_WHERE_ARE_WE_COLLECT_CMD="touch '$1/ran'" \
+        bash "$HOOK" __himmel_detached </dev/null >/dev/null 2>&1
+}
+
+state6="$TMP/s6"; mkdir -p "$state6"; touch "$state6/.refresh-started-at"
+run_with_stamp "$state6"; rc6=$?
+if [ "$rc6" = 0 ] && [ ! -e "$state6/ran" ]; then
+    pass "collection started just now -> none started, exit 0"
+else
+    fail "recent stamp -> expected no collection, rc=$rc6"
+fi
+
+state7="$TMP/s7"; mkdir -p "$state7"; touch -t 202001010000 "$state7/.refresh-started-at"
+run_with_stamp "$state7"; rc7=$?
+if [ "$rc7" = 0 ] && [ -e "$state7/ran" ] \
+    && [ -n "$(find "$state7/.refresh-started-at" -mmin -5)" ]; then
+    pass "old stamp -> collection starts and renews the stamp"
+else
+    fail "old stamp -> expected collection + renewed stamp, rc=$rc7"
+fi
+
+state8="$TMP/s8"; mkdir -p "$state8"
+run_with_stamp "$state8"; rm -f "$state8/ran"; run_with_stamp "$state8"; rc8=$?
+if [ "$rc8" = 0 ] && [ -e "$state8/.refresh-started-at" ] && [ ! -e "$state8/ran" ]; then
+    pass "second session end right after the first starts nothing"
+else
+    fail "second run -> expected no collection, rc=$rc8"
+fi
+
 if [ -n "$_TIMEOUT_BIN" ]; then
     state5="$TMP/s5"; mkdir -p "$state5"
     sentinel5="$TMP/sentinel5"

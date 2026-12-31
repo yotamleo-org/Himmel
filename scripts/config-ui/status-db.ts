@@ -1,23 +1,106 @@
 // The rows of the state database that the Status page needs, in one read-only pass (I6: never opens the database for writing).
 // The database is opened through scripts/state/db.mjs openReader (readOnly + query_only), and its path comes from
 // resolveRoot, so the containment rules of the state store apply here too. What the rows mean is decided in status-model.ts.
-import { openReader, resolveRoot } from "../state/db.mjs";
+import { openReader, resolveRoot, rowLog } from "../state/db.mjs";
+import { pilotLines } from "../state/chief-order.mjs";
+import { stageOf, waitOf } from "../state/order-tables.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
 export type DbRow = { id: string; type: string; state: string; owner: string | null; changed: string; body: Record<string, unknown> };
+type Placed = { place: string; rank: number };
+/** One write of the order of work: when, why, and each line it changed. */
+export type OrderWrite = { ts: string; why: string; changes: { id: string; before: Placed | null; after: Placed }[] };
 export type DbFacts = {
+  /** null = a file owns the order, so what moved is not in the database. */
+  orderLog?: OrderWrite[] | null;
   enabled: boolean; lastIngest: string | null;
   tickets: { key: string; state: string; malformed: boolean }[];
   prs: { repo: string; number: number; ticket: string | null; branch: string; author: string; head: string; draft: boolean }[];
   queue: { repo: string; pr: number; state: "intent" | "in_flight" | "unknown" }[];
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
-  rows: DbRow[];
+  rows: DbRow[]; orderUnread?: boolean;
+  signed: { pr: number; head: string }[];
+  parked: { repo: string; name: string }[];
+  gone: { repo: string; branch: string; number?: number; created?: string }[];
+  /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
+  steps?: GoStep[];
+  /** When the present head of an open pull request was first seen, by owner/name#12. */
+  headSince?: Map<string, string>;
+  /** Every head an open pull request was seen with, by owner/name#12. */
+  heads?: Map<string, Set<string>>;
+  /** The pull request numbers that more than one repository has, open or not. */
+  shared?: Set<number>;
+  record?: DbRecord;
 };
+export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
+export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
+/** The events of one ticket or pull request, the newest first. */
+export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
 
-export function factsOf(db: Db): DbFacts {
-  const all = (sql: string) => db.prepare(sql).all();
+function signedOf(rows: { number: number; head: string; step: string }[]): DbFacts["signed"] {
+  const last = new Map(rows.filter((r) => r.step !== "recorded").map((r) => [`${r.number}@${r.head}`, r]));
+  return [...last.values()].filter((r) => r.step === "go-signed").map((r) => ({ pr: r.number, head: r.head }));
+}
+
+function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
+  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+    .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
+  let order;
+  try {
+    order = root && pilotLines(db, root, onFile);
+  } catch (e) {
+    if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state<>'file'").all().length) throw e;
+    order = [];
+  }
+  if (!order) return { rows };
+  const visible = rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:"));
+  for (const [i, line] of order.entries()) {
+    const { id = "file-" + line.place + "-" + line.rank, place, owner, ...body } = line;
+    const changed = body.sentence_at ?? "";
+    const tickets = String(body.tickets ?? "").split(/[,\s]+/).filter((key) => /^[A-Z][A-Z0-9]+-\d+$/.test(key)).join(",");
+    visible.push({ id, type: "line", state: place, owner, changed, body: { ...body, tickets } });
+    if (place !== "front" && place !== "behind") continue;
+    const wait = waitOf(body.runs);
+    const { stage, state, next } = stageOf(body.sentence, wait !== null);
+    visible.push({ id, type: "work", state, owner: stage === "nobody" ? null : owner, changed,
+      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next, waits: wait ?? "", ...(stage ? { stage } : {}) } });
+  }
+  return { rows: visible, orderUnread: !order.length };
+}
+
+/** The writes of the database's lines. While a file owns the order they describe an order that is no longer the live one. */
+function movesOf(db: Db): OrderWrite[] | null {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) return null;
+  return rowLog(db, { type: "line" }) as OrderWrite[];
+}
+
+export const RECORD_LIMIT = 50;
+/** A pull request as the database names it: owner/name#12. */
+export const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
+const OF_TICKET = "e.subject = ?1 OR e.subject IN (SELECT repo || '#' || number FROM prs WHERE ticket = ?1)";
+/** A merge step names a ticket and a number but no repository, so the ticket or a head of this pull request has to fit too. */
+const OWN = "(SELECT ticket FROM prs WHERE repo = ?2 AND number = ?3)";
+const SEEN = "json_extract(e.body, '$.head_sha') IN (SELECT json_extract(body, '$.head') FROM events WHERE subject = ?1 AND kind = 'pr.seen')";
+const OF_PR = `e.subject = ?1 OR (e.kind = 'pr.go_step' AND json_extract(e.body, '$.number') = ?3 AND CASE
+  WHEN EXISTS (SELECT 1 FROM prs WHERE number = ?3 AND repo <> ?2) THEN ${SEEN} AND (${OWN} IS NULL OR e.subject = ${OWN})
+  ELSE e.subject = ${OWN} OR ${SEEN} END)`;
+
+/** The shadow events compare the database with older files and say nothing about the ticket, so they stay out. */
+function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): DbRecord {
+  const pr = PR_REF.exec(about), args = pr ? [about, pr[1], Number(pr[2])] : [about];
+  const rows = all(`SELECT e.ts, e.kind, k.doc, e.subject, e.actor, e.body FROM events e LEFT JOIN event_kinds k ON k.kind = e.kind
+    WHERE e.kind NOT LIKE 'shadow.%' AND (${pr ? OF_PR : OF_TICKET}) ORDER BY julianday(e.ts) DESC, e.id DESC LIMIT ${RECORD_LIMIT + 1}`, ...args);
+  const events = rows.slice(0, RECORD_LIMIT).map((e) => ({ at: e.ts, kind: e.kind, doc: e.doc, subject: e.subject, actor: e.actor, body: JSON.parse(e.body) }));
+  return { about, events, cut: rows.length > RECORD_LIMIT };
+}
+
+/** `about` asks for the record of one ticket or pull request in the same pass. */
+export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, about?: string): DbFacts {
+  const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
   db.exec("BEGIN");
   try {
     return {
@@ -29,16 +112,47 @@ export function factsOf(db: Db): DbFacts {
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
-      rows: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length
-        ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
+      ...visibleRows(db, root, onFile),
+      orderLog: movesOf(db),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
+      signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
+      parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
+      gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
+      steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
+        WHERE kind = 'pr.go_step' ORDER BY id`)
+        .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),
+      headSince: new Map(all(`SELECT e.subject, min(e.ts) AS since FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`).map((e) => [e.subject, e.since])),
+      heads: all(`SELECT e.subject, json_extract(e.body, '$.head') AS head FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen'`).reduce((m: Map<string, Set<string>>, e) => m.set(e.subject, (m.get(e.subject) ?? new Set()).add(e.head)), new Map()),
+      shared: new Set(all("SELECT number FROM prs GROUP BY number HAVING count(DISTINCT repo) > 1").map((p) => p.number)),
+      ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {
     db.exec("ROLLBACK");
   }
 }
 
-export function readDbFacts(env: Env): DbFacts {
+export function readTicketRuns(env: Env, key: string, limit: number): { rows: DbRow[]; total: number } {
   const db = openReader(resolveRoot({ env }).dbPath) as Db;
-  try { return factsOf(db); } finally { db.close(); }
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [], total: 0 };
+    const where = "FROM rows WHERE type = 'run' AND json_extract(body, '$.ticket') = ?";
+    db.exec("BEGIN");
+    try {
+      const rows: DbRow[] = db.prepare(`SELECT id, type, state, owner, changed, body ${where} ORDER BY json_extract(body, '$.started') DESC, event_id DESC LIMIT ?`).all(key, limit)
+        .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
+      return { rows, total: db.prepare(`SELECT count(*) n ${where}`).all(key)[0].n };
+    } finally {
+      db.exec("ROLLBACK");
+    }
+  } finally {
+    db.close();
+  }
+}
+
+export function readDbFacts(env: Env, onFile?: (file: string) => void, about?: string): DbFacts {
+  const { root, dbPath } = resolveRoot({ env });
+  const db = openReader(dbPath) as Db;
+  try { return factsOf(db, root, onFile, about); } finally { db.close(); }
 }

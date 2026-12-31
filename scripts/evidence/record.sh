@@ -19,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex> [--place boat|instabox]] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex> [--place boat|instabox]] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --lint <driver> [--title-file <file>] | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -34,7 +34,7 @@ print_header() {
             gsub(/^[ \t]+|[ \t\r]+$/, "", val)
             if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
             if (key == "verify") cls = val
-            if (key == "mutate" && val == "") { bad = key; exit }
+            if (key == "mutate" && (val == "" || targets[val]++)) { bad = key; exit }
             out = out key "\t" val "\n"
         }
         END {
@@ -42,6 +42,41 @@ print_header() {
             if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
             printf "%s", out
         }' "$1"
+}
+lint_driver() {
+    local drv="$1" rc=0 here check out out_rc line header cls
+    local -a scan_args
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+    command -v node >/dev/null 2>&1 || refuse "tool-missing node"
+    for check in driver address; do
+        scan_args=(--driver)
+        [ "$check" = driver ] || scan_args=(--identity /dev/null)
+        out="$(node "$here/secret-scan.mjs" "${scan_args[@]}" "$drv" 2>/dev/null)" && out_rc=0 || out_rc=$?
+        case "$out_rc" in
+            0) ;;
+            1) rc=1; while IFS= read -r line; do printf 'EVIDENCE-REFUSED %s\n' "$line" >&2; done <<<"$out" ;;
+            *) refuse "scanner-error" ;;
+        esac
+    done
+    if ! header="$(print_header "$drv" 2>&1)"; then
+        printf '%s\n' "$header" >&2
+        return 1
+    fi
+    if [ -n "$title_file" ]; then
+        command -v python3 >/dev/null 2>&1 || refuse "tool-missing python3"
+        cls="$(printf '%s\n' "$header" | awk -F'\t' '$1 == "verify" { print $2 }')"
+        python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import verify
+title = open(sys.argv[3], encoding="utf-8", errors="replace").read()
+sys.exit(0 if verify.fits(sys.argv[2], verify.title_type(title)) else 3)' "$here" "$cls" "$title_file"
+        case $? in
+            0) ;;
+            3) rc=1; printf 'EVIDENCE-REFUSED title-mismatch %s: class %s\n' "$drv" "${cls:-none}" >&2 ;;
+            *) refuse "scanner-error" ;;
+        esac
+    fi
+    return "$rc"
 }
 mask_extra_roots() {
     local p d under
@@ -64,7 +99,7 @@ DARWIN_TRACE=none
 
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref="" main_commit=""
 no_media=0 no_sandbox=0 gh_flag=0
-expect="" base="" mutate="" header_of="" probe_file=""
+expect="" base="" mutate="" header_of="" probe_file="" lint_of="" title_file=""
 pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0 place=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -84,6 +119,8 @@ while [ $# -gt 0 ]; do
         --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;
         --print-header) [ $# -ge 2 ] || usage; header_of="$2"; shift 2 ;;
         --probe) [ $# -ge 2 ] || usage; probe_file="$2"; shift 2 ;;
+        --lint) [ $# -ge 2 ] && [ -n "$2" ] || usage; lint_of="$2"; shift 2 ;;
+        --title-file) [ $# -ge 2 ] && [ -n "$2" ] || usage; title_file="$2"; shift 2 ;;
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
@@ -98,6 +135,13 @@ if [ -n "$header_of" ]; then
     print_header "$header_of"
     exit $?
 fi
+if [ -n "$lint_of" ]; then
+    [ -f "$lint_of" ] || refuse "driver-missing $lint_of"
+    [ -z "$title_file" ] || [ -r "$title_file" ] || refuse "title-unreadable $title_file"
+    lint_driver "$lint_of"
+    exit $?
+fi
+[ -z "$title_file" ] || usage
 [ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
 [ -z "$main_commit" ] || { [[ $main_commit =~ ^[0-9a-f]{40}$ ]] && [ -z "$pin_ref" ] && [ "$mode" != verify ]; } || usage
 if [ -z "$probe_file" ]; then
@@ -448,7 +492,7 @@ driver_blob="$(git -C "$ROOT" rev-parse "$driver_ref:$driver_path")"
 sc_out="$(node "$ROOT/scripts/evidence/secret-scan.mjs" --driver "$run/ev/driver.sh" 2>/dev/null)" && sc_rc=0 || sc_rc=$?
 case "$sc_rc" in
     0) ;;
-    1) sc_first="${sc_out%%$'\n'*}"; refuse "${sc_first//"$run/ev/driver.sh"/$driver_path}" 1 ;;
+    1) sc_first="${sc_out%%$'\n'*}"; sc_at="$run/ev/driver.sh"; refuse "${sc_first//"$sc_at"/$driver_path}" 1 ;;
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
@@ -459,7 +503,8 @@ if [ "$mode" = pr ] && [ "$drv_class" = refactor ]; then
     title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
     case "$title_type" in fix|feat) refuse "title-mismatch" ;; esac
 fi
-sed 's/^# mutate:.*/#/' "$run/ev/driver.sh" > "$run/scratch/driver.blank" &&
+cp "$run/ev/driver.sh" "$run/scratch/driver.header" &&
+    sed 's/^# mutate:.*/#/' "$run/ev/driver.sh" > "$run/scratch/driver.blank" &&
     mv "$run/scratch/driver.blank" "$run/ev/driver.sh" || refuse "scratch-unavailable"
 read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
@@ -488,8 +533,14 @@ if [ "$drv_class" = refactor ]; then
     mkdir -p "$run/work/${driver_path%/*}" && rm -f "$run/work/$driver_path" && cp "$run/ev/driver.sh" "$run/work/$driver_path" || refuse "checkout-failed"
 fi
 
+mutated_at=""
+crash_line() {
+    local found=""
+    found="$(tr -d '\r' | LC_ALL=C sed $'s/\x1b\\[[0-9;]*[mK]//g' | LC_ALL=C grep -aE -m1 ': line [0-9]+: (.*: unbound variable|.*: command not found|syntax error|unexpected EOF)|: [0-9]+: ([^:]+: (not found|parameter not set)$|Syntax error: )|^(NameError|UnboundLocalError|ReferenceError): ')"
+    printf '%s' "$found"
+}
 apply_mutant() {
-    local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
+    local path="${mutate%%:*}" line entry status body bun numstat has_runtime="" with="" other="" same=0
     [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
@@ -518,7 +569,20 @@ apply_mutant() {
     body="${body//[[:space:]]/}"
     case "$path" in *.sh|*.py) body="${body%%#*}" ;; *.tsv) case "$body" in \#*) body="" ;; esac ;; *.json) case "$body" in '['|']'|'},'|'],') body="" ;; esac ;; esac
     case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'finally:'|'except:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
-    { awk -v n="$line" 'NR == n + 0 { print ""; next } { print }' "$run/work/$path" > "$run/scratch/mutant" \
+    mutated_at="$path:$line"
+    if [ -f "$run/scratch/driver.header" ]; then
+        while IFS= read -r other; do
+            [ "${other%%:*}" = "$path" ] || continue
+            other="$(MUT_VALUE="$other" awk -f "$HERE/mutate-resolve.awk" "$run/work/$path" 2>/dev/null)" || continue
+            [ "$other" != "$line" ] || same=$((same + 1))
+        done < <(sed -n -e 's/[[:space:]]*$//' -e 's/^# mutate:[[:space:]]*//p' "$run/scratch/driver.header")
+        [ "$same" -le 1 ] || refuse "header-invalid mutate: two targets are the same line, $mutated_at"
+        with="$(MUT_VALUE="$mutate" awk '
+            hit { if (sub(/^# mutate-with:[ \t]*/, "")) { sub(/[ \t\r]+$/, ""); print } exit }
+            sub(/^# mutate:[ \t]*/, "") { sub(/[ \t\r]+$/, ""); if ($0 == ENVIRON["MUT_VALUE"]) hit = 1 }' "$run/scratch/driver.header")" || refuse "mutate-invalid"
+    fi
+    [ -z "$with" ] || printf 'EVIDENCE-MUTANT %s replaced with: %s\n' "$mutated_at" "$with"
+    { MUT_WITH="$with" awk -v n="$line" 'NR == n + 0 { if (ENVIRON["MUT_WITH"] == "") print ""; else { match($0, /^[ \t]*/); print substr($0, 1, RLENGTH) ENVIRON["MUT_WITH"] } next } { print }' "$run/work/$path" > "$run/scratch/mutant" \
         && cat "$run/scratch/mutant" > "$run/work/$path"; } || refuse "scratch-unavailable"
     case "$path" in
         *.sh) bash -n "$run/work/$path" >/dev/null 2>&1 ;;
@@ -536,6 +600,7 @@ apply_mutant() {
                     --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1
             fi ;;
         *.json) python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=sys.exit)' "$run/work/$path" >/dev/null 2>&1 ;;
+        *.go) command -v gofmt >/dev/null 2>&1 || refuse "tool-missing gofmt"; gofmt -e "$run/work/$path" >/dev/null 2>&1 ;;
         *.css|*.html|*.tsv) true ;;
         *) false ;;
     esac || refuse "mutate-invalid"
@@ -683,14 +748,27 @@ case "$last_line" in
     "EVIDENCE-CLAIM fails: "?*) claim="fails: ${last_line#EVIDENCE-CLAIM fails: }"; want_exit=1 ;;
 esac
 claim_kind="${claim%%:*}"
+mismatch() {
+    printf 'EVIDENCE-REFUSED claim-mismatch side=%s exit=%s\nrecord: claim line read: %s\n' "$side" "$drv_rc" "$last_line" >&2
+    exit 1
+}
 if [ "$mode" = verify ]; then
     [ -n "$claim" ] || refuse "no-claim"
-    [ "$claim_kind" = "$expect" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+    [ "$claim_kind" = "$expect" ] || mismatch
     [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
+    if [ "$side" = mutant ] && [ "$claim_kind" = fails ]; then
+        crash="$(crash_line < "$run/raw.log")"
+        for scrub in "${scrubs[@]}"; do
+            scrub_to="${scrub#*=}"
+            crash="${crash//"${scrub%%=*}"/$scrub_to}"
+        done
+        [ -z "$crash" ] || crash="$(printf '%s' "$crash" | node --input-type=module -e 'import { readFileSync } from "node:fs"; const { redact } = await import(process.argv[1]); process.stdout.write(redact(readFileSync(0, "utf8")));' "$ROOT/scripts/handover/chief-kit/redact.mjs" 2>/dev/null)" || crash="(its text cannot be shown)"
+        [ -z "$crash" ] || refuse "mutant-crashed $mutated_at: ${crash:0:200}"
+    fi
 else
     want_claim=holds
     { [ "$mode" = pr ] && [ "$side" = before ] && [ "$drv_class" != refactor ]; } && want_claim=fails
-    [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+    [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || mismatch
 fi
 
 out_dirty=1

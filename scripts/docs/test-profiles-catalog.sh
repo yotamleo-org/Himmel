@@ -98,7 +98,7 @@ d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1);
 [ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
-for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'have the same tools' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
+for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'differ in tools only by' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
 [ "$(grep -c '(profiles-matrix.md)' "$PAGE")" = 1 ] && ok "page links profiles-matrix.md exactly once" || bad "page does not hold exactly one link to profiles-matrix.md"
@@ -120,7 +120,7 @@ cell_eq() {
     [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
 }
 cell_eq agent auditor 'auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
-cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
+cell_eq launch auditor 'auditor | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | qmd | default'
 cell_eq route audit 'audit | route | deep | medium | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
 cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
@@ -139,13 +139,15 @@ L=scripts/lanes/plugin-profiles.json A=scripts/t3/antigravity-profiles.json C=sc
 t3_row claudeAgent Claude - no "Built-in Claude default (Artifact denied; prefer role-specific claudeAgent_<profile>)"
 t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva specs/plans, critics & research)"
 t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
-t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
+t3_row claudeAgent_worker-impl Claude worker-impl no "$(purpose_in $L worker-impl)"
 t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
 t3_row claudeAgent_creative Claude creative yes "$(purpose_in $L creative)"
 t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"
 t3_row antigravity_design Antigravity design yes "$(purpose_in $A design)"
 t3_row codex_design Codex design yes "$(purpose_in $C design)"
 t3_row codex_creative Codex creative yes "$(purpose_in $C creative)"
+[ -s "$PAGE" ] && ! grep -qF '| `codex_design-a11y` |' "$PAGE" && ok "a profile with no entry has no T3 row" || bad "a profile with no entry has a T3 row, or there is no page"
+grep -qF '`claudeAgent_worker-bus` (use `claudeAgent_worker-impl`)' "$PAGE" && ok "a replaced entry names its replacement" || bad "no replacement named for claudeAgent_worker-bus"
 
 bash "$GEN" --check >/dev/null 2>&1 && ok "live repo: --check GREEN" || bad "live repo: docs/profiles-catalog.md is stale; run scripts/docs/gen-profiles-catalog.sh"
 

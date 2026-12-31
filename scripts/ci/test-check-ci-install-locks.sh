@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/check-ci-install-locks.sh.
-#
-# The pre-fix fixtures under test-check-ci-install-locks-fixtures/ are the
-# verbatim install lines of the CI tree before the hash-pin change (ci.yml and
-# friends at 30f9d1237), so the lint is proven against what the real workflows held,
-# not against hand-written look-alikes. The mutation rows start from the live
-# tree and break one rule at a time.
-#
-# Usage: bash scripts/ci/test-check-ci-install-locks.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -36,8 +24,7 @@ says() {
 
 live() {
   local d="$tmp/$1"
-  mkdir -p "$d/scripts/machine-setup" && cp -R "$REPO_ROOT/.github" "$d/.github" && cp "$REPO_ROOT/.pre-commit-config.yaml" "$d/" \
-    && cp "$REPO_ROOT/scripts/machine-setup/installer-pins.sh" "$d/scripts/machine-setup/" || exit 1
+  cp -R "$seed" "$d" || exit 1
   printf '%s\n' "$d"
 }
 
@@ -60,6 +47,18 @@ says "dependabot without cooldown is named" "dependabot.yml: npm: no cooldown.de
 echo "== live tree =="
 expect "live tree is locked" 0 "$REPO_ROOT"
 expect "no .github is a scan failure" 2 "$tmp/nonexistent"
+
+seed="$tmp/seed"
+mkdir -p "$seed/.github/workflows" "$seed/scripts/machine-setup" || exit 1
+cp -R "$REPO_ROOT/.github/ci-image" "$REPO_ROOT/.github/dependabot.yml" "$seed/.github/" || exit 1
+cp "$REPO_ROOT/.pre-commit-config.yaml" "$seed/" || exit 1
+cp "$REPO_ROOT/scripts/machine-setup/installer-pins.sh" "$seed/scripts/machine-setup/" || exit 1
+sed -n '
+  /^ *CLAUDE_CLI_VERSION:/p
+  /^ *- id: claude-startup__cli$/,/^ *- id: /p
+  /pip install/p
+' "$REPO_ROOT/.github/workflows/ci.yml" > "$seed/.github/workflows/ci.yml" || exit 1
+bash "$LINT" "$seed" || exit 1
 
 echo "== pip =="
 t=$(live pip-nohash); sed -i.bak 's/--require-hashes//' "$t/.github/workflows/ci.yml"

@@ -73,7 +73,6 @@
     {
       "name": "telegram-himmel",
       "source": "./plugins/telegram-himmel",
-      "version": "0.0.27",
       "description": "[yotamleo fork] Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. Forked from telegram@claude-plugins-official — see marketplace/plugins/telegram-himmel/README.md.",
       "author": {
         "name": "Anthropic (upstream) / yotamleo (fork)"
@@ -114,7 +113,7 @@
     {
       "name": "lean-skills",
       "source": "./plugins/lean-skills",
-      "description": "[himmel vendor, one carried delta (VENDORED.md deviation=)] The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. Carries 12 of superpowers' 15 (the four himmel uses plus the seven they hand off to - the `superpowers:<name>` reference closure - plus receiving-code-review, which the worker preface cites) and grilling from mattpocock/skills; drops using-superpowers, whose SessionStart injection is most of the reclaimed context. Also hosts himmel's own context7-mcp skill, moved out of ~/.claude/skills because plugin membership is the only lever that scopes a skill to a profile. Upstream advance is detected at the release level by the superpowers-skills and mattpocock-skills rows in scripts/upstreams.json; repair is a reviewed re-vendor, never a synced_base bump. See marketplace/plugins/lean-skills/VENDORED.md.",
+      "description": "[himmel vendor, carried deltas (VENDORED.md deviation=)] The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. Carries 12 of superpowers' 15 (the four himmel uses plus the seven they hand off to - the `superpowers:<name>` reference closure - plus receiving-code-review, which the worker preface cites) and grilling from mattpocock/skills; drops using-superpowers, whose SessionStart injection is most of the reclaimed context. Also hosts himmel's own context7-mcp skill, moved out of ~/.claude/skills because plugin membership is the only lever that scopes a skill to a profile. Upstream advance is detected at the release level by the superpowers-skills and mattpocock-skills rows in scripts/upstreams.json; repair is a reviewed re-vendor, never a synced_base bump. See marketplace/plugins/lean-skills/VENDORED.md.",
       "author": {
         "name": "Jesse Vincent / Matt Pocock (upstream) / yotamleo (vendor)"
       },
@@ -130,7 +129,7 @@
     {
       "name": "pstack",
       "source": "./plugins/pstack",
-      "description": "[himmel vendor] Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
+      "description": "[himmel vendor] Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",
       "author": {
         "name": "Lauren Tan (upstream) / yotamleo (vendor)"
       },
@@ -176,10 +175,10 @@
       "name": "plannotator-effective-html",
       "source": {
         "source": "url",
-        "url": "https://github.com/yotamleo-org/effective-html.git",
-        "sha": "7aa4900cb2ca4765e09a23b6438550f1101dcc9f"
+        "url": "https://github.com/plannotator/effective-html.git",
+        "sha": "f285e00857e393b07c3f7bdfddc811161c36d1ec"
       },
-      "description": "[plannotator, himmel fork yotamleo-org/effective-html pending upstream PR https://github.com/plannotator/effective-html/pull/31 (next 16.4.1 bump); no other carried delta] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to a fork commit SHA per himmel supply-chain policy; re-pin to upstream once #31 merges. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
+      "description": "[plannotator] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to an upstream commit SHA per himmel supply-chain policy. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
       "author": {
         "name": "plannotator",
         "url": "https://github.com/plannotator"
@@ -206,9 +205,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/emilkowalski/skills.git",
-        "sha": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf"
+        "sha": "82d613b20ae1ef6e8c1951232d8f8edabf784f95"
       },
-      "description": "[emilkowalski/skills, MIT, vendor + attribution only, no carried delta] Emil Kowalski's design-engineering and animation skills: all 15 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). Manifest-less upstream, so the entry is strict:false with no skills list. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to a full commit sha (upstream has no release tag) per himmel supply-chain policy. Pilot entry of the design kit.",
+      "description": "[emilkowalski/skills, MIT, vendor + attribution only, no carried delta] Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). Upstream's manifest declares no components, so the entry is strict:false with no skills list. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH) and pinned to a full commit sha (upstream has no release tag) per himmel supply-chain policy. Pilot entry of the design kit.",
       "strict": false,
       "author": {
         "name": "Emil Kowalski",
@@ -332,9 +331,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/CloudAI-X/threejs-skills.git",
-        "sha": "0e181866f095b5f06d005133876e926515390d95"
+        "sha": "9dd1234d3a3bbc23be6d0d46bce63c2962b940c6"
       },
-      "description": "[CloudAI-X/threejs-skills, MIT per upstream README (no LICENSE file), vendor + attribution only, no carried delta] Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). Explicit HTTPS git url, pinned to a full sha 0e181866f095 per himmel supply-chain policy. Design kit, design-3d profile.",
+      "description": "[CloudAI-X/threejs-skills, MIT per upstream README (no LICENSE file), vendor + attribution only, no carried delta] Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). Explicit HTTPS git url, pinned to a full sha 9dd1234d3a3b per himmel supply-chain policy. Design kit, design-3d profile.",
       "strict": false,
       "author": {
         "name": "CloudAI-X",
@@ -365,9 +364,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/ehmo/platform-design-skills.git",
-        "sha": "38dad6e1e3c7f0c430a87903b3237f52922e0f4c"
+        "sha": "571fd52e2d9705253a73b8f919a424ff95ad5bbe"
       },
-      "description": "[ehmo/platform-design-skills, MIT, vendor + attribution only, no carried delta] Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). Accessibility source of the kit. Explicit HTTPS git url, pinned to a full sha 38dad6e1e3c7 per himmel supply-chain policy. Design kit, design-a11y profile.",
+      "description": "[ehmo/platform-design-skills, MIT, vendor + attribution only, no carried delta] Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). Accessibility source of the kit. Explicit HTTPS git url, pinned to a full sha 571fd52e2d97 per himmel supply-chain policy. Design kit, design-a11y profile.",
       "strict": false,
       "author": {
         "name": "ehmo",
@@ -380,9 +379,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/cathrynlavery/diagram-design.git",
-        "sha": "d493a68c765801dc4dd656f023d30534df41f51a"
+        "sha": "987b52658a9dd4f1677a9fdd44c26c41d259bda4"
       },
-      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha d493a68c765801dc4dd656f023d30534df41f51a per himmel supply-chain policy. Design kit, design-diagram profile.",
+      "description": "[cathrynlavery/diagram-design, MIT, vendor + attribution only, no carried delta] Diagram design skill + 5 slash commands (upstream plugin manifest). On-demand python scripts export SVG/PNG. Explicit HTTPS git url, pinned to a full sha 987b52658a9dd4f1677a9fdd44c26c41d259bda4 per himmel supply-chain policy. Design kit, design-diagram profile.",
       "author": {
         "name": "cathrynlavery",
         "url": "https://github.com/cathrynlavery"
@@ -395,9 +394,9 @@
         "source": "git-subdir",
         "url": "https://github.com/tt-a1i/archify.git",
         "path": "archify",
-        "sha": "fdca69ddb12499a0f1c9264f1857a8410bf3df49"
+        "sha": "61a8366a3cb50b2c6c69a0b9570adce324bcce15"
       },
-      "description": "[tt-a1i/archify, Apache-2.0 (historical MIT preserved), vendor + attribution only, no carried delta] Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. Root-skill shape: git-subdir path archify (SKILL.md at the subdir root; the companion archify-pr skill is not packaged). Runtime is local Node; a bounded 24 h update-awareness check calls archify.si and is disabled with ARCHIFY_UPDATE_CHECK_DISABLED=1. Explicit HTTPS git url, pinned to a full sha fdca69ddb12499a0f1c9264f1857a8410bf3df49 per himmel supply-chain policy. Design kit, design-diagram add-on only (UNPROVEN shape, never the design core).",
+      "description": "[tt-a1i/archify, Apache-2.0 (historical MIT preserved), vendor + attribution only, no carried delta] Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. Root-skill shape: git-subdir path archify (SKILL.md at the subdir root; the companion archify-pr skill is not packaged). Runtime is local Node; a bounded 24 h update-awareness check calls archify.si and is disabled with ARCHIFY_UPDATE_CHECK_DISABLED=1. Explicit HTTPS git url, pinned to a full sha 61a8366a3cb50b2c6c69a0b9570adce324bcce15 per himmel supply-chain policy. Design kit, design-diagram add-on only (UNPROVEN shape, never the design core).",
       "strict": false,
       "skills": [
         "./"
@@ -462,9 +461,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/heydamir/unslop.git",
-        "sha": "8091f22aaf303843caf45528541f746b4767e3de"
+        "sha": "86c7e48a902b3ebab404a79489efdf16ae068773"
       },
-      "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 8091f22aaf30 per himmel supply-chain policy. Design kit, design profile.",
+      "description": "[heydamir/unslop, CC-BY-4.0, vendor + attribution only, no carried delta] Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). Explicit HTTPS git url, pinned to a full sha 86c7e48a902b per himmel supply-chain policy. Design kit, design profile.",
       "strict": true,
       "author": {
         "name": "heydamir",
@@ -599,7 +598,7 @@
         "url": "https://github.com/higgsfield-ai/skills.git",
         "sha": "27000402070db19d958789d05b3b52b6f4718d7c"
       },
-      "description": "[higgsfield-ai/skills, MIT, vendor + attribution only, no carried delta] Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl | sh` CLI bootstrap is unpinned and must never be run, install only by npm. No MCP. Upstream ships nine skills at the pinned sha; eight are listed, and higgsfield-websites (public site deploy) is deliberately not listed. Every prompt and uploaded file goes to Higgsfield; block-agent-native-egress.sh denies a higgsfield Bash call for salus. strict:true with its eight skill dirs listed, exactly as upstream's own marketplace entry does: upstream keeps them at the repo root (no skills/ dir) and its plugin.json declares no components, so the list is the only thing that loads them. The install shape is unproven here until the operator station check. Explicit HTTPS git url, pinned to a full sha 27000402070d per himmel supply-chain policy. Design kit, design-imagegen add-on.",
+      "description": "[higgsfield-ai/skills, MIT, vendor + attribution only, no carried delta] Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl | sh` CLI bootstrap is unpinned and must never be run, install only by that script. No MCP. Upstream ships nine skills at the pinned sha; eight are listed, and higgsfield-websites (public site deploy) is deliberately not listed. Every prompt and uploaded file goes to Higgsfield; block-agent-native-egress.sh denies a higgsfield Bash call for salus. strict:true with its eight skill dirs listed, exactly as upstream's own marketplace entry does: upstream keeps them at the repo root (no skills/ dir) and its plugin.json declares no components, so the list is the only thing that loads them. The install shape is unproven here until the operator station check. Explicit HTTPS git url, pinned to a full sha 27000402070d per himmel supply-chain policy. Design kit, design-imagegen add-on.",
       "strict": true,
       "skills": [
         "./higgsfield-generate",
@@ -638,9 +637,9 @@
         "source": "git-subdir",
         "url": "https://github.com/upstash/context7.git",
         "path": "skills/find-docs",
-        "sha": "1a77754d9e40ecf82849bd55bd5917dc2116cf1c"
+        "sha": "3925157a3b3e931f5e8fc8538d2c6ba73568f2b8"
       },
-      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 1a77754d9e40ecf82849bd55bd5917dc2116cf1c per himmel supply-chain policy. Enabled by the `user` profile only.",
+      "description": "[upstash/context7, MIT, vendor + attribution only, no carried delta] /find-docs: current library, framework and API documentation lookup through the Context7 CLI. Replaces the user-scope ~/.claude/skills/find-docs copy, which ignored enabledPlugins and loaded in every session including bare. git-subdir on skills/find-docs (a single root SKILL.md, so strict:false with skills ./), explicit HTTPS git url, pinned to upstream commit 3925157a3b3e931f5e8fc8538d2c6ba73568f2b8 per himmel supply-chain policy. Enabled by the `user` profile only.",
       "strict": false,
       "skills": [
         "./"

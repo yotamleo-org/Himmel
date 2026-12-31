@@ -47,8 +47,11 @@ you a himmel-marketplace plugin is missing, or is being served from a
 non-`@himmel` marketplace whose `autoUpdate` shadows the himmel SHA pin
 (the report prints the `claude plugin install …@himmel` /
 migrate commands for any gap) — a **lean plugin-set reconcile**
-(warn-only unless `HIMMEL_RECONCILE_PLUGINS=1`), stale **cadence-runner** /
-**guardrail-mode block** drift checks, and a **dependency-readiness check**
+(warn-only unless `HIMMEL_RECONCILE_PLUGINS=1`; apart from what
+`settings.local.json` lists, it switches only plugins the
+install record says himmel installed, and names each plugin it leaves alone
+whose state differs from the list), stale **cadence-runner**
+drift checks, and a **dependency-readiness check**
 — surfaces an enabled skill missing its declared API key, or
 an enabled+keyed skill whose docs still mark its toolkit disabled
 (presence-only, no key values read), an
@@ -126,6 +129,5 @@ node "$REPO/scripts/himmelctl/bin.js" update          # same engine, thin wrappe
 
 After it finishes: hooks are live immediately; **restart any running Claude
 session** to pick up plugin / slash-command / skill changes. To act on a
-*shadowed* plugin (e.g. `claude-obsidian`, `obsidian` served from their
-external marketplaces), run the migration **operator-present, in a fresh
+*shadowed* plugin (one served from its own external marketplace), run the migration **operator-present, in a fresh
 session**: `$REPO/scripts/machine-setup/migrate-plugin-to-himmel.sh`.

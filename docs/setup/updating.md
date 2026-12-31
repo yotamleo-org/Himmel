@@ -48,7 +48,7 @@ machine, and where it is wired.
   download, so updating the download is the whole update.
 - **Project scope:** the install copied the hooks and scripts into the
   project's own `scripts/` and `.claude/`. Updating the download does **not**
-  refresh those copies; after the update, re-run the project install (step 4
+  refresh those copies; after the update, re-run the project install (step 5
   under [Update](#update)) and commit the result.
 
 Not sure which scope you have? `node ~/himmel/scripts/himmelctl/bin.js scope get`
@@ -83,29 +83,45 @@ fetch remote refs to compare against, which writes Git refs but never moves
 `HEAD`:
 
 ```bash
-bash ~/himmel/scripts/himmel-update.sh --check      # what each update step would do
-bash ~/himmel/scripts/himmel-update.sh --versions   # installed vs available, one row per component
+# what each update step would do
+bash ~/himmel/scripts/himmel-update.sh --check
+# installed vs available, one row per component
+bash ~/himmel/scripts/himmel-update.sh --versions
 ```
 
 `--check` reports the chain without pulling (on a release channel the fetch
-includes tags). On a tarball or
+includes tags). It prints a list, "what a real run goes through", built from the
+same lists of steps the real run walks, with the closing checks named after
+them. The plugin line gives two numbers:
+plugins installed, and how many are behind the version in the checkout as it is
+before the pull. Codex plugins outside the default set are named with their
+installed and checkout versions; the update does not refresh them. On a tarball or
 package install it compares the `VERSION` file with the latest release tag
 instead. For a project-scope install, also preview what re-running the install
 would change in the project:
 
 ```bash
 cd <your-project>
-bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prints "would replace <file>" per changed copy
+# lists each changed copy it would replace
+bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 ```
 
 ## Update
 
-1. Run one of these; they are the same engine:
+1. Run one of these; they are the same engine. `himmelctl update` takes no
+   `--check`: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
+   Inside Claude Code:
+
+   ```
+   /himmel-ops:himmel-update
+   ```
+
+   From a shell:
 
    ```bash
-   /himmel-ops:himmel-update                              # inside Claude Code
-   bash ~/himmel/scripts/himmel-update.sh      # from a shell
-   node ~/himmel/scripts/himmelctl/bin.js update   # or himmelctl update / himmel update
+   bash ~/himmel/scripts/himmel-update.sh
+   # or himmelctl update / himmel update
+   node ~/himmel/scripts/himmelctl/bin.js update
    ```
 
    `himmelctl update` on a tarball install with the versioned layout takes the
@@ -117,7 +133,7 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
    the installer could not converge, each with a remedy line. The first line is
    the path of the full log.
 3. Read the `.env migration` block: it shows where each `.env` key would go
-   and, without `-y`, refuses and prints the command to rerun with `-y`; after a
+   and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
    ran (a scrubbed backup is not a safe copy back; [detail](#the-env-migration)).
 4. If the graphify pin sync skipped because a Claude session was live, run
@@ -231,9 +247,15 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
+- Your search index, always, and the qmd search tool (with `--purge-state` the
+  uninstaller may ask whether to remove the tool).
 - The himmel download, its `.env`, your worktrees and handover notes (the
   state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
+- On a Mac, the Telegram bridge's start-up entry
+  (`~/Library/LaunchAgents/com.himmel.telegram-bridge.plist`), if you enabled
+  the bridge. Run `himmelctl bridge disable` before you uninstall, or the bridge
+  is started again.
 
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
 when you decommission the bot.
@@ -268,7 +290,7 @@ later steps), and `3` means the live-HOME safety fence refused a wet run.
 
 Under the hood it derives + confirms, then execs
 [`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of
-what `setup.sh`/`adopt` onboard. `bash scripts/uninstall.sh --help` states each step, the six
+what `setup.sh`/`adopt` onboard. `bash ~/himmel/scripts/uninstall.sh --help` states each step, the six
 rows a provenance ledger protects from guessing, and every flag. Telegram pairing + bridge
 state go only with `--purge-state`, and never while the bridge is still running. Invoke
 `uninstall.sh` directly for the manual or CI path, and skip steps with `--skip-plugins` /
@@ -278,10 +300,14 @@ your Claude login, an SSH key or `~/.gitconfig` refuses (exit 3) unless
 confirm:
 
 ```bash
-bash scripts/uninstall.sh --dry-run    # preview; nothing is executed
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes        # remove code wiring, keep operator state
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state   # ...and remove operator state + the provenance ledger too
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state --keep-backups   # ...but keep the ledger's backup copies
+# preview, nothing is executed
+bash ~/himmel/scripts/uninstall.sh --dry-run
+# remove code wiring, keep operator state
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes
+# also remove operator state + the provenance ledger
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes --purge-state
+# the same, keeping the ledger backup copies
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes --purge-state --keep-backups
 ```
 
 The paths it acts on are listed in
@@ -321,16 +347,7 @@ sweeps them all in **one best-effort, dry-run-first pass** instead of running
    the upgrade reports "NOT writing the version stamp" every time). If the new
    template's semantic content already reached your `_CLAUDE.md` another way,
    resolve ours-wins (change nothing) and hand-stamp `.vault-template.json` to the
-   new version so the next sweep reports current. Note the upgrade refreshing
-   template-owned `.obsidian` files on a live vault is designed behavior, with
-   one consequence to check before committing the result: bundled plugin files
-   (`.obsidian/plugins/*/{main.js,manifest.json,styles.css}`) are
-   overwrite-class, so the upgrade can clobber a plugin you've since updated
-   with the template's OLDER bundled copy. If your installed plugin versions
-   are newer, restore the affected plugin paths from the timestamped pre-apply
-   backup (`~/.claude/luna-upgrade-backups/<vault-slug>/<timestamp>/`) before
-   committing, or abandon the whole upgrade with
-   `luna-upgrade-all.sh restore --vault <path>`.
+   new version so the next sweep reports current.
 
 It is **best-effort**: a vault with uncommitted git changes under a path the
 upgrade would touch (any path in its dry-run plan, the version stamp) still
@@ -448,10 +465,14 @@ skipped.
 After a clean chain the **.env migration** runs; see
 [below](#the-env-migration).
 
+Two steps after the chain do more than advise. A failed memory-watcher restart
+fails the update. A full update from the primary checkout also arms an hourly
+`HIMMEL-TmpReap` crontab entry (`--skip tmp_reap` leaves it out).
+
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory
 steps** runs, among them: a codex plugin re-sync, the agent CLI sync, a
-statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
+statusLine hud re-wire, the graphify pin sync, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
@@ -466,11 +487,53 @@ plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
-the two manual commands and removes nothing), stale cadence-runner and
-guardrail-mode block checks, the node/npm/bun toolchain report, the probe-tool
+the two manual commands and removes nothing), stale cadence-runner
+checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
+
+Writing a scheduled job stops after 60 seconds without an answer, so an update
+does not stand still at the macOS permission question; the crontab entry stays as
+it was.
+
+### Which plugins an update calls
+
+`claude plugin update` starts the Claude CLI once per call, so the update step
+calls it only for a plugin that is behind or due:
+
+- A plugin whose installed version (or sha, or a recorded `ref` pin) equals what
+  its marketplace manifest offers is current and is never called. A plugin
+  installed ahead of the offered version is current too. A matching `ref` pin
+  is checked again after the retry wait below, since a `ref` can move.
+- A plugin the manifest cannot answer for (no version, project-scope only, an
+  unreadable clone) is an external item. Each external item, and each manual-tier
+  marketplace, has one row in `~/.himmel/state/external-refresh.tsv` and is
+  retried at most once per `HIMMEL_UPDATE_EXTERNAL_TTL_HOURS` (default 24, `0`
+  means every run). `--refresh-external` retries every item now, and
+  `--only marketplaces` always does for marketplaces. A failure marks only that
+  item, and each run prints `<item>: last attempt failed <h>h ago`. A himmel
+  plugin from the checkout that has no version is neither updated nor retried.
+- After a call the registry is read again. A plugin counts as updated only when
+  the registry shows the offered value; a recorded install directory must also
+  exist. One installed at
+  user scope that did not move gets one `uninstall --keep-data` plus `install`,
+  only when it is turned on, has no saved options in `pluginConfigs` and its
+  installed manifest declares no `userConfig` (a secret option lives in the
+  system's credential store, and an uninstall deletes it); else it is reported
+  `still behind`. A manifest that exists but cannot be read or parsed counts as
+  unsafe to reinstall. With the install directory already gone, a turned-on plugin
+  gets `install` alone, which restores it and keeps saved options. A plugin you turn off after a failed reinstall stays off. A failed install is tried
+  twice. If that moves it, it counts as updated; if
+  both installs fail it counts as failed; otherwise it is reported `still behind`.
+  A plugin that failed or is still behind is retried only after the TTL; one
+  that was uninstalled and not installed again is retried on every run. The step ends with one line:
+  `<c> current, <u> updated, <b> still behind, <f> failed, <d> deferred (TTL)`.
+  A retry record that cannot be read is left as it was. The record has no lock: two
+  updates running at the same time can lose one run's rows.
+- The update chain also prunes `@himmel` registry entries for deleted paths and for
+  linked worktrees of a plugin that keeps a user-scope install, and keeps the newest
+  10 `installed_plugins.json.bak-*` backups.
 
 ### Output, colour and the install log
 
@@ -522,7 +585,7 @@ The update refreshes four services itself, so there is no manual follow-up:
 - **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
   service manager whenever its script changed, as before; a failed restart is
   a red `failed` row.
-- **memory watcher** (`--only cgroup_watch`). From the primary checkout, the
+- **memory watcher** (`--only cgroup_watch`, Linux with systemd only). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
   the service. It reads the effective command from systemd and the precise start
@@ -530,7 +593,9 @@ The update refreshes four services itself, so there is no manual follow-up:
   The updater checks a restarted unit again after three seconds
   (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
   from another checkout, is left alone. `--check` previews the restart.
-- **telegram bridge** (`--only telegram`). When the pull changed
+- **telegram bridge** (`--only telegram`, Linux with systemd only; on a Mac run
+  `himmelctl bridge disable` and then `himmelctl bridge enable` after the bridge
+  changes). When the pull changed
   `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
   `telegram-bridge.service` (user unit) is restarted and checked to still be
   active; `HIMMEL_TELEGRAM_CONFIRM_SECS` (default 3) sets the wait. A stopped
@@ -701,7 +766,7 @@ Set it two ways, checked in this order (first one set wins):
 2. **`channel` in your install profile**:
    `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/install-profile.json`, the same
    cache `himmelctl install` writes its answers to. `himmelctl install`
-   defaults a **new** adopter's profile to `channel: stable`; it never
+   defaults a **new** adopter's profile to `channel: pre`; it never
    overwrites a profile that already has a `channel` value.
 
 Neither set → the channel is unset and the pull step is unchanged plain
@@ -758,10 +823,10 @@ tells that case apart by the install's own root having no `.git`, and:
   not run, with the last error, instead of staying silent.
 
 To actually update such an install, use the route it came from. A release
-tarball installed with the README recipe has the versioned layout (each release
+tarball install with the versioned layout keeps each release apart (each one
 in `~/.local/share/himmel/<version>/`, with `current` pointing at the live one;
 `himmelctl update` updates it: it downloads the latest
-release, verifies its sha256 (and its attestation when `gh` is installed and
+release (a pre-release too, as long as no newer full version exists), verifies its sha256 (and its attestation when `gh` is installed and
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`
@@ -779,9 +844,12 @@ executed.
 ### Is this station up to date?
 
 ```bash
-himmelctl --version         # himmel <VERSION> + git describe string + commit
-himmelctl --version --all   # ... plus one line per updatable component
-bash scripts/himmel-update.sh --versions   # the same report, without himmelctl
+# himmel VERSION + git describe string + commit
+himmelctl --version
+# plus one line per updatable component
+himmelctl --version --all
+# the same report, without himmelctl
+bash ~/himmel/scripts/himmel-update.sh --versions
 ```
 
 `--version` prints the `VERSION` file, the `git describe --tags` string
@@ -835,10 +903,9 @@ unconditional rather than drift-driven:
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
   attempted regardless of the previous row.
-- **qmd daemon-restart notice:** a new qmd build on disk does not
-  reload the daemon already resident on :8181, and stopping that process is
-  termination an agent may not perform. The step prints the operator commands;
-  it never kills anything.
+- **qmd daemon restart:** a new qmd build on disk does not reload the daemon
+  already resident on :8181. The step restarts it onto the new build, unless qmd
+  is turned off, and prints the operator commands if that restart fails.
 - **claude CLI sync:** `claude` is held to a launch floor
   (2.1.280, the first release with Opus 5.5 and `--autocompact`; one constant in
   `scripts/lib/claude-version.sh`). In apply mode a Claude Code below the floor
@@ -846,7 +913,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
+  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
   update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned
@@ -873,7 +940,7 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
+`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
@@ -926,27 +993,90 @@ Every **enabled** plugin injects its agents + skills + commands into the
 context at session start, whether or not you use it. Ad-hoc `/plugin` installs
 (and older maximal templates) drift the enabled set upward over time, and the
 plugin install step is *additive* (it enables the lean template's plugins but
-never disables the extras), so a manual prune used to drift back after the next
-update.
+never disables the extras), so a plugin himmel installed stays on after the
+template stops wanting it.
 
 The **lean floor** is the set of plugins flagged `true` in
 [`docs/setup/settings-template.json`](settings-template.json). To reconcile your
-`~/.claude/settings.json` back down to it:
+`~/.claude/settings.json` back to it, for the plugins himmel installed:
 
 ```bash
-# preview what would be disabled (writes nothing)
+# preview what would be switched (writes nothing)
 bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run
 # apply
 bash scripts/machine-setup/reconcile-enabled-plugins.sh
 ```
 
-It uses a **whitelist**: only floor plugins survive; every other enabled plugin
-(including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
+Apart from what you list in `settings.local.json` (below), it touches **only
+plugins himmel installed**. That is what the install record
+(`~/.himmel/provenance.jsonl`) says: a plugin that himmel's installer or
+`himmel-update` added and that was not there before. Where such a plugin has an entry in
+`enabledPlugins`, the entry is set to `true` when the template flags the plugin
+`true`, and to `false` when the template says `false` or no longer names it.
+A plugin counts as himmel's only when a record line written for that very
+`settings.json` says so (paths are compared after links are resolved), and
+Claude Code's `installed_plugins.json` gives it an install time no later than
+that line (2 seconds of margin) and no more than one hour before it. Each Claude
+config folder (`CLAUDE_CONFIG_DIR`) is judged by the lines written for its own
+`settings.json`.
+
+Every other plugin stays installed and as you left it, on or off, unless
+`settings.local.json` lists it. When it differs from the floor, one line names
+it with the reason:
+
+- there is no record line for it (you installed it, or the install is older
+  than the record);
+- the record has it only for another `settings.json`, or its line names no
+  settings file or one that cannot be found;
+- it was there before himmel, also when himmel's installer asked for it again;
+- himmel has not installed it since himmel was last uninstalled;
+- it was installed again after himmel installed it (for example you removed it
+  with `claude plugin uninstall` and installed it again);
+- its install time is more than an hour before the record line;
+- `installed_plugins.json` is missing or unreadable, or gives no readable
+  install time for it at user scope;
+- the record no longer matches it (for example it now comes from a different
+  marketplace source).
+
+Nothing at all is written, and the output says why, when the record is missing,
+unreadable or has a broken line, or when the target is not your user
+`settings.json` (the record cannot tell projects apart, so
+`--scope project` changes nothing).
+
+The record cannot show what you did after the install. A plugin himmel
+installed that **you switched on by hand** is switched off again, and one you
+switched off is switched on again while the floor wants it. Use
+`settings.local.json`, below, to keep your choice.
+
+Some plugins that himmel did install are left alone too:
+
+- If your install is older than the record and you ran the installer again, the
+  record says those plugins were already there. They are not switched, and the
+  reason given is "it was there before himmel".
+- A plugin that an older `himmel-update` installed, before the update kept the
+  record, has no record line, so it is not switched.
+- The record keeps the folder of a marketplace that was added from a folder,
+  with links resolved. When that folder changes (a new version of an install
+  from a release archive, or a checkout you moved and added again), the plugins
+  of that marketplace can count as changed by you and are then left alone.
+- Claude Code can give a plugin a new install time when it is installed again
+  while it is already there. That is what a second installer run does with
+  every plugin it lists, and what `/himmel-ops:himmel-update` does when it
+  reinstalls a plugin that its update did not move to the new version, or an
+  `@himmel` plugin whose cached files differ from the checkout.
+  Such a plugin counts as installed again and is left alone. The installer
+  lists the plugins the floor has on and the on-demand ones; a plugin the
+  floor had already dropped at the time of that run is not installed again and
+  is still switched off. A plugin that a second installer run installed again
+  counts as yours from then on, also when the floor drops it later: it stays as
+  you have it.
+
+**`/himmel-doctor`** (its plugin-drift check) counts only himmel's plugins as
+drift and lists the others as left alone.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
-`settings.json`** on every run, in both directions (a `true` keeps an off-floor
+`settings.json`** on every run that can use the record, in both directions (a `true` keeps an off-floor
 plugin like `codex@openai-codex` enabled; a `false` disables a floor plugin like
 `playwright`), so your choice survives each reconcile. The override is enforced
 by the reconciler itself, not by Claude Code's runtime settings precedence:
@@ -971,8 +1101,10 @@ pruned" switch), export the opt-in and persist it in your shell profile (once
 per machine) so it reaches `/himmel-ops:himmel-update` and every new shell:
 
 ```bash
-echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your profile
-export HIMMEL_RECONCILE_PLUGINS=1                        # this shell, now
+# or ~/.zshrc / your profile
+echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc
+# this shell, now
+export HIMMEL_RECONCILE_PLUGINS=1
 ```
 
 (The codex lane uses a different plugin model: its

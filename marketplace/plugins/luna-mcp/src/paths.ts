@@ -20,7 +20,10 @@ export type DenyKind =
   | "changed"
   | "unverifiable"
   | "too-large"
-  | "not-text";
+  | "not-text"
+  | "template-owned"
+  | "not-a-folder"
+  | "new-top-folder";
 
 export class Denied extends Error {
   readonly kind: DenyKind;
@@ -32,6 +35,7 @@ export class Denied extends Error {
 
 export const READ_CAP_BYTES = 512 * 1024;
 export const SCAN_BYTES = 64 * 1024;
+export const MAX_FRONTMATTER_CHARS = 64 * 1024;
 
 export interface PolicyScope {
   vault: boolean;
@@ -62,7 +66,7 @@ const CONTROL = new RegExp(
 );
 const COLLECTION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const MAX_PATH = 1024;
-const MAX_SEGMENT = 255;
+const MAX_SEGMENT_BYTES = 255;
 const MAX_DEPTH = 64;
 const MISSING = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM", "ENAMETOOLONG"]);
 
@@ -71,7 +75,7 @@ export function isVaultCollection(name: string, corpora: readonly string[]): boo
 }
 
 function validateSegment(seg: string): void {
-  if (seg === "" || seg.length > MAX_SEGMENT) throw new Denied("bad-path");
+  if (seg === "" || Buffer.byteLength(seg) > MAX_SEGMENT_BYTES) throw new Denied("bad-path");
   if (seg !== seg.normalize("NFC") || CONTROL.test(seg) || seg.includes("\\")) throw new Denied("bad-path");
   if (seg.startsWith(".")) throw new Denied("dot-segment");
   let decoded: string;
@@ -164,9 +168,11 @@ export function frontmatterVerdict(text: string): FrontmatterVerdict {
     }
   }
   if (close < 0) return "unreadable";
+  const header = lines.slice(1, close).join("\n");
+  if (header.length > MAX_FRONTMATTER_CHARS) return "unreadable";
   let data: unknown;
   try {
-    const doc = parseDocument(lines.slice(1, close).join("\n"), { uniqueKeys: true, merge: true });
+    const doc = parseDocument(header, { uniqueKeys: true, merge: true });
     if (doc.errors.length > 0 || doc.warnings.length > 0) return "unreadable";
     data = doc.toJS({ maxAliasCount: MAX_YAML_ALIASES });
   } catch {

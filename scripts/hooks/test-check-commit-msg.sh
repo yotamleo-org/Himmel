@@ -116,6 +116,27 @@ git -C "$R" merge side >/dev/null 2>&1 || true
 expect_rc "real merge is exempt" 0 "Merge branch 'side'" TICKET_ID_REQUIRED=1
 git -C "$R" merge --abort
 
+git -C "$R" checkout -q -b clean-side
+printf 'clean\n' > "$R/clean-file"
+git -C "$R" add clean-file
+git -C "$R" commit -q -m clean
+git -C "$R" checkout -q "$BASE_BRANCH"
+git -C "$R" merge -q --no-ff --no-edit clean-side
+MERGED_SHA=$(git -C "$R" rev-parse HEAD)
+git -C "$R" revert --no-edit -m 1 HEAD >/dev/null
+MERGE_REVERT_MSG=$(git -C "$R" log -1 --format=%B)
+case "$MERGE_REVERT_MSG" in
+  'Revert "'*"This reverts commit ${MERGED_SHA}"*) ;;
+  *)
+    printf '  FAIL  %s\n' "fixture: git revert -m 1 wrote no revert message for the merge"
+    failures=$((failures + 1)) ;;
+esac
+expect_rc "Git-generated revert of a merge is exempt" 0 "$MERGE_REVERT_MSG" \
+  TICKET_ID_REQUIRED=1
+expect_rc "revert of a merge that names no existing commit is rejected" 1 \
+  "${MERGE_REVERT_MSG/$MERGED_SHA/${MERGED_SHA//?/b}}" \
+  TICKET_ID_REQUIRED=1
+
 expect_rc "dependabot author is exempt locally" 0 "chore: bump dependency" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_AUTHOR=dependabot[bot]'
 expect_rc "trusted human blocks spoofed bot author" 1 "chore: bump dependency" \
@@ -351,6 +372,25 @@ case "$NOLIB_RC:$NOLIB_OUT" in
     failures=$((failures + 1))
     ;;
 esac
+
+mkdir -p "$R/rel/hooks" "$R/rel/lib"
+cp "$SCRIPT" "$R/rel/hooks/"
+cp "$HOOKS/../lib/load-dotenv.sh" "$HOOKS/../lib/project-mode.sh" "$R/rel/lib/"
+expect_rel() {
+  local name="$1" want="$2" message="$3" says="${4:-}" rc=0 out
+  printf '%s\n' "$message" > "$MSG"
+  out=$( ( cd "$R" && env -u TICKET_ID_REQUIRED -u TICKET_ID_PATTERN \
+      -u TICKET_ID_EXEMPT_AUTHORS -u TICKET_ID_AUTHOR -u TICKET_ID_TRUSTED_AUTHOR -u JIRA_PROJECT_KEY \
+      CDPATH=. bash rel/hooks/check-commit-msg.sh "$MSG" ) 2>&1 ) || rc=$?
+  case "$rc:$out" in
+    *project-mode.sh*) ;;
+    "$want":*"$says"*) printf '  PASS  %s\n' "$name"; return 0 ;;
+  esac
+  printf '  FAIL  %s (rc=%s, want %s, output: %s)\n' "$name" "$rc" "$want" "$out"
+  failures=$((failures + 1))
+}
+expect_rel "relative call, CDPATH exported, a ticketed message passes" 0 "chore: [#12] wire the thing"
+expect_rel "relative call, CDPATH exported, a ticketless message is refused for the ticket" 1 "chore: no ticket id here" "no ticket reference matched"
 
 expect_flag_rc() {
   local name="$1" want="$2" message="$3"

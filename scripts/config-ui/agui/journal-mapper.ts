@@ -1,68 +1,4 @@
 // journal-mapper.ts — Claude Code session journal (JSONL) → AG-UI events.
-//
-// Source: the transcript Claude Code writes per session at
-// ~/.claude/projects/<cwd-slug>/<session-id>.jsonl, one JSON record per line.
-// The format is not a documented API, so this module is tolerant by design and
-// pinned by the fixtures in tests/fixtures/agui/. Shapes it relies on (Claude
-// Code 2.1.x):
-//   user       message.content is a string or an array of {type:"text"} blocks
-//              (a prompt), or of {type:"tool_result", tool_use_id, content,
-//              is_error} blocks (tool output). isMeta marks injected context.
-//   assistant  ONE content block per record (text | tool_use | thinking); the
-//              blocks of one API message share message.id. isApiErrorMessage
-//              marks a synthetic API error record.
-//   system     subtype "turn_duration" closes a turn.
-//   others     (attachment, permission-mode, file-history-*, ...) carry no
-//              agent output.
-//
-// Mapping:
-//   prompt                     → RUN_STARTED, then TEXT_MESSAGE_* (role user)
-//   assistant text             → TEXT_MESSAGE_START / CONTENT / END (role assistant)
-//   assistant tool_use         → TOOL_CALL_START / ARGS (the input as JSON) / END
-//   tool_result                → TOOL_CALL_RESULT (isError: true on a failure)
-//   turn_duration              → RUN_FINISHED {outcome: success}
-//   "[Request interrupted…"    → RUN_FINISHED {outcome: cancelled}
-//   API error record           → RUN_ERROR
-//   a prompt while a run is open → RUN_FINISHED (no outcome) for the old run first
-//   critic-panel report result → STATE_SNAPSHOT { review }
-//   a bus delivery (isMeta)    → STATE_DELTA add /bus/msgs/<n>/delivered (<n> is the recipient's
-//     sequence number, the one id the delivery text carries); mcp__himmel-bus__send and its plugin-prefixed
-//     form both appear as mcp__himmel-bus__send
-//   a verdict-recording Bash   → STATE_DELTA, once its result comes back without error:
-//     write-verdicts.sh (its --from-file is the text an earlier successful
-//     Write left at that path, as later successful Edits changed it) or
-//     ledger-append.sh finding/amend rows its output confirms
-// A tool call's parentMessageId is the first text its API message streamed;
-// a call whose message streamed no text has none.
-// Agents: every TEXT_MESSAGE_START and TOOL_CALL_START carries
-// `agent`. The session's own agent is id "main", named by the latest
-// agent-name record (role from that name: -chief or -console, a worker's -N<digits>-, judge),
-// its model the latest assistant message.model. A sidechain record
-// (isSidechain + agentId, inline or fed from subagents/agent-<id>.jsonl) is a
-// subagent's: it is bound to the Agent call whose prompt equals its first
-// prompt (else to the call whose result names its agentId), taking that call's
-// description, subagent_type and model. A sidechain prompt, interrupt or turn
-// end is never a run boundary; a sidechain API error is a text, not RUN_ERROR.
-// Failures: TOOL_CALL_RESULT.failure is "denied" (a hook or permission
-// refusal), "suite" (a test run that exited non-zero), "error" (any other
-// is_error), or "blocked" (a call reporting a BLOCKED marker, error or not);
-// an assistant text that reports BLOCKED carries failure "blocked", and a
-// subagent's API-error text failure "error". When only an Agent call's result
-// names its subagent, that result carries the identity as `subagent`.
-// threadId is the journal's sessionId (or the caller's), runId the prompt
-// record's uuid. Agent output with no prompt before it opens an implicit run.
-//
-// API (consumed by the SSE endpoint and the AG-UI page):
-//   createJournalMapper({threadId?, lane?, redact?}) → JournalMapper, stateful and incremental:
-//     pushLine(line)    map one complete JSONL line
-//     pushChunk(text)   map raw appended bytes of a growing file; a partial
-//                       last line is held until its newline arrives
-//     flush()           end of input: map (or count as malformed) a held tail
-//     stats             { lines, events, ignored, unknown, malformed }
-//     state             the current { review } state, or undefined
-//   mapJournal(text, opts) / mapFile(path, opts) → { events, stats } for a whole file.
-// A run still open at the end of input stays open: the session may be live.
-// Nothing here throws on bad input; a bad line is counted and skipped.
 
 import { readFileSync } from "node:fs";
 import type { AgentInfo, AgentRole, AguiEvent, Failure, JsonPatchOp, ToolOutcome } from "./events.ts";
@@ -169,16 +105,16 @@ function confirmedRows(rows: LedgerRow[], text: string): VerdictUpdate[] {
     .map(({ amend: _, ...v }) => v);
 }
 
-export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
+export const journalIds = () => ({ seen: new Set<string>(), firstText: new Map<string, string>() });
+
+export function createJournalMapper(opts: MapperOptions = {}, ids = journalIds()): JournalMapper {
   const stats: MapperStats = { lines: 0, events: 0, ignored: 0, unknown: 0, malformed: 0 };
   let threadId = opts.threadId;
   let runId: string | undefined;
   let review: ReviewState | undefined;
   let tail = "";
-  const seen = new Set<string>();
   const pending = new Map<string, PendingCall>();
   const verdictFiles = new Map<string, string>();
-  const firstText = new Map<string, string>();
   let main: AgentInfo = { id: "main", name: "session", role: "agent" };
   let named = false;
   const agents = new Map<string, AgentInfo>();
@@ -417,13 +353,13 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
         ensureRun(rec, out);
         const id = str(rec.uuid) ?? `${messageId ?? "message"}:${i}`;
         textMessage(rec, out, id, "assistant", str(block.text)!);
-        if (messageId && !firstText.has(messageId)) firstText.set(messageId, id);
+        if (messageId && !ids.firstText.has(messageId)) ids.firstText.set(messageId, id);
         mapped = true;
       } else if (block.type === "tool_use" && str(block.id) && str(block.name)) {
         ensureRun(rec, out);
         const toolCallId = str(block.id)!;
         const toolCallName = BUS_SEND.test(str(block.name)!) ? "mcp__himmel-bus__send" : str(block.name)!;
-        const parentMessageId = messageId ? firstText.get(messageId) : undefined;
+        const parentMessageId = messageId ? ids.firstText.get(messageId) : undefined;
         const ts = epochMs(rec);
         const agent = agentOf(rec);
         out.push({ type: "TOOL_CALL_START", toolCallId, toolCallName, ...(parentMessageId ? { parentMessageId } : {}), ...(messageId ? { apiMessageId: messageId } : {}), agent, ...ts });
@@ -468,7 +404,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     const type = str(rec.type);
     nameFromRecord(rec);
     const uuid = str(rec.uuid);
-    if (uuid && seen.has(uuid)) {
+    if (uuid && ids.seen.has(uuid)) {
       stats.ignored++;
       return;
     }
@@ -488,7 +424,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     else if (type) stats.unknown++;
     else ok = false;
     if (!ok) stats.malformed++;
-    else if (uuid) seen.add(uuid);
+    else if (uuid) ids.seen.add(uuid);
     if (sideRun) {
       sideRun = false;
       finishRun(rec, out, "success");

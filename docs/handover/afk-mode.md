@@ -86,17 +86,17 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 ## The 11 phases (+ step 0: queue lock)
 
-0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire or an automatic stale takeover) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; the persisted token file is a safety net for a mid-run autocompact, not a replacement for carrying
-   the token forward. **rc=2** means the queue is owned by a LIVE session elsewhere
-   right now (the double-fire shape). Do NOT
+0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire, or a takeover from a provably dead owner) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; the persisted token file is a safety net for a mid-run autocompact, not a replacement for carrying
+   the token forward. **rc=2** means the queue is owned by a session that is not provably
+   dead (the double-fire shape), however old its heartbeat is. Do NOT
    proceed on this queue: load the coordination file, pick a different
    queue, or stop with a clear message to the operator. Do not set
-   `QUEUE_LOCK_TAKEOVER=1` to push past a FRESH lock unless you have
+   `QUEUE_LOCK_TAKEOVER=1` to push past that lock unless you have
    independently confirmed the other holder is gone (the operator said so,
    or the machine it names is verifiably offline): a live double-acquire
    is the failure this step exists to prevent. Release the lock at wrap
    (Phase 11, with the captured token) or via `/stop`; an un-released lock
-   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
+   is never freed by age. Past the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it) the next `acquire` takes it if its owner is provably dead on this machine. A lock from another machine, or one whose owner cannot be proven dead, needs `QUEUE_LOCK_TAKEOVER=1`, which is logged. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs --on` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
 1. **Plan:** `lean-skills:writing-plans` on the active brief; commit to `<plans-root>/YYYY-MM-DD-<slug>.md` where `<plans-root>` resolves as:
    - `$HANDOVER_DIR/plans/` when `HANDOVER_DIR` is set (Mode B: plans live with handover state in `<state-repo>/handovers/plans/`).
    - `<repo>/docs/superpowers/plans/` otherwise (Mode A default, for backwards-compat;
@@ -124,7 +124,7 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 Any prompt that launches an overnight/scheduled run carries the standing
 instructions below. Delivery paths: the
-`arm-resume.sh` / `schedule-resume.sh` relaunch prompt names this section
+`schedule-resume.sh` relaunch prompt names this section
 explicitly; the next-session `## Overnight Mode Trigger` block points here;
 and manual "overnight mode" invocations reach it because executing the
 pipeline requires reading this doc. This section is the SINGLE copy of the
@@ -256,15 +256,6 @@ well before the hours-scale TTL/aging thresholds fire. See
 [`environment-gotchas.md`](../internals/environment-gotchas.md) for the
 operator recovery.
 
-**A top-level scheduled session self-exits once its successor is scheduled
-(macOS/Linux; `HIMMEL_ARMED_RELAUNCH=1` marks it).** A session launched by
-`arm-resume.sh`'s crontab or `at` body carries `HIMMEL_ARMED_RELAUNCH=1` in
-its environment. When such a session's work is done and, if the plan calls
-for one, a successor is scheduled, it runs `kill -TERM "$CLAUDE_PID"`. SIGTERM
-runs SessionEnd hooks, so this is the clean shutdown path; never `kill -9`.
-This does not apply to a subagent: only the top-level session carries the
-grant.
-
 ## Operator-Gated Wrap
 
 If your only remaining dependency is an operator action, **wrap at once** — do
@@ -387,12 +378,11 @@ unverified base): **launch a worker on a fence only once every merged PR that
 touched it carries its after-report SUMMARY.**
 `scripts/chief/base-status.sh <fence-path>...` lists the merged PRs on a
 fence that are still PENDING (no after-report comment yet) or RED (a red
-one); `arm-resume.sh` reads the handover's own `fence:` frontmatter key and
-calls it before scheduling the launch, refusing (rc=21) on a non-clean fence, or when the
+one). Run it on the handover's own `fence:` frontmatter key before you start
+the run, and do not start on a non-clean fence, or when the
 certification itself fails (missing script, `gh` query error, truncated
-merged-PR list), because "cannot verify" refuses exactly like "verified
-dirty", unless `--provisional-base-ok` is passed, which WARNS loudly and
-prints the warning text for the worker's first message instead of refusing.
+merged-PR list), because "cannot verify" counts exactly like "verified
+dirty".
 `scripts/handover/merge-on-green.sh` records its own local
 after-report-pending marker at merge time (best-effort, mirrors the
 cr-pending marker dir), and `scripts/ci/run-shell-tests.sh --pr <N>` (or
@@ -498,20 +488,17 @@ gate does this, and only this:
 | 1 | Cross-model floor exhaustion: `CR_REQUIRE_CROSS_MODEL` set, every non-Claude critic down | `CR_FLOOR_FALLBACK=claude-only` (opt-in) when the exhaustion is VERIFIED quota/rate-limit; otherwise **park** the branch and continue |
 | 2 | Plugin-tool permission wall | Operator allow-rules close it; **park** the blocked item if hit |
 | 3 | CodeRabbit rate-limit vs. stale review | Neither blocks: CodeRabbit is best effort, so a rate-limited, absent or stale review is a NOTE from `check-ci.sh`, never a park. The gate that remains is CI green + zero unresolved threads + the panel; an unresolved CodeRabbit thread still blocks like any other reviewer's |
-| 4 | Live-worker rc=10 at scheduling | Wrap discipline (finish/reconcile the worker before scheduling the launch) closes it in-worker; **park** if it cannot be resolved before the worker ends |
-| 5 | `ARMAUTOMERGE` unset | Pre-scheduling WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
+| 4 | Live worker at wrap | Wrap discipline (finish or reconcile the worker before the session ends) closes it in-worker; **park** if it cannot be resolved before the worker ends |
+| 5 | `ARMAUTOMERGE` unset | The run still deliberately stops at every green PR instead of merging; not itself a park |
 
 ## Telegram relaunch — always PLAIN, never `--channels`
 
-When an overnight/scheduled session is scheduled to relaunch (via the
-`handover-arm-resume` skill / `scripts/handover/arm-resume.sh`), the relaunch
-is **PLAIN, with no `--channels`**. The always-on bun Telegram bridge
+A session started for overnight work is started **PLAIN, with no `--channels`**. The always-on bun Telegram bridge
 owns the single `getUpdates` slot and reaches Telegram
 independent of any session, so a `--channels` relaunch is actively harmful: it
 becomes a 2nd `getUpdates` consumer (409 Conflict) and its
 `--dangerously-load-development-channels` prompt **hangs the unattended
-launch**. `arm-resume.sh` enforces this: it refuses `--channels` (rc=5) while
-the bridge is live. Keep the bun bridge up; relaunch plain. Full rationale:
+launch**. Keep the bun bridge up; start plain. Full rationale:
 [`docs/internals/telegram-bridge.md`](../internals/telegram-bridge.md).
 
 ## Auto-mode classifier & attestation

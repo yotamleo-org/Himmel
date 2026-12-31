@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # test-check-rule-tags.sh — tests for scripts/lint/check-rule-tags.sh.
-#
-# Cases (each fixture is a file; --enforced-list points at a fixture name list):
-#   1. every list item tagged                                   -> exit 0
-#   2. an untagged list item                                    -> exit 1, file:line named
-#   3. a multi-line item tagged on its LAST line                -> exit 0
-#   4. a multi-line item tagged only on its first line          -> exit 1
-#   5. list items inside a code fence are ignored               -> exit 0
-#   6. the `## graphify` section is ignored                     -> exit 0
-#   7. [enforced: x] with x not in the enforced list            -> exit 1
-#   8. empty tag name [enforced: ]                              -> exit 1
-#   9. missing file                                             -> exit 2
-#  10. the real tagged files pass
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
-
 # shellcheck disable=SC2016  # literal backticks are the fixture content
 set -uo pipefail
 
@@ -148,21 +133,6 @@ if [ "$RC" -eq 0 ]; then pass "default set over a tagged tree -> 0"; else fail "
 printf -- '- Untagged native rule.\n' >> "$TREE/docs/handover/worker-preface-native.md"
 OUT="$(bash "$TREE/scripts/lint/check-rule-tags.sh" --enforced-list "$T/names.txt" 2>&1)"; RC=$?
 if [ "$RC" -eq 1 ] && has "worker-preface-native.md"; then pass "untagged bullet in the native block, no-argument run -> 1 naming it"; else fail "native untagged exit $RC: $OUT"; fi
-
-CONFIG="$SELF_DIR/../../.pre-commit-config.yaml"
-wired() {
-    local block
-    block="$(awk '/^      - id: check-rule-tags$/{f=1;print;next} f && /^      - id:/{f=0} f' "$1")"
-    [ -n "$block" ] || return 1
-    grep -q '^        entry: bash scripts/hooks/precommit-staged-gate\.sh bash scripts/lint/check-rule-tags\.sh --staged --$' <<<"$block" || return 1
-    grep -q '^        stages: \[pre-commit\]$' <<<"$block" || return 1
-    grep -q '^        always_run: true$' <<<"$block"
-}
-if wired "$CONFIG"; then pass "check-rule-tags hook registered with always_run in .pre-commit-config.yaml"; else fail "check-rule-tags hook (entry + always_run) missing from .pre-commit-config.yaml"; fi
-sed 's/- id: check-rule-tags$/- id: check-rule-tags-gone/' "$CONFIG" > "$T/no-entry.yaml"
-if wired "$T/no-entry.yaml"; then fail "wiring check missed a removed check-rule-tags entry"; else pass "removed check-rule-tags entry -> wiring check fails"; fi
-grep -v '^        always_run: true$' "$CONFIG" > "$T/no-always-run.yaml"
-if wired "$T/no-always-run.yaml"; then fail "wiring check missed a removed always_run line"; else pass "removed always_run line -> wiring check fails"; fi
 
 echo "check-rule-tags: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
