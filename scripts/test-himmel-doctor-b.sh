@@ -1654,9 +1654,9 @@ else
     else
         fail "C40 floor override raise -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=100 HIMMEL_DOCTOR_QMD_PENDING_WARN=50 c40_run stale)"
-    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '100 docs not embedded'; then
-        pass "C40 HIMMEL_DOCTOR_QMD_PENDING_WARN lowers the floor"
+    out="$(C40_PENDING=300 HIMMEL_DOCTOR_QMD_PENDING_WARN=200 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '300 docs not embedded'; then
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN lowers the floor below 600"
     else
         fail "C40 floor override lower -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
