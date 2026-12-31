@@ -3,7 +3,8 @@
 # shellcheck disable=SC2016
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-STOP="$HERE/stop.sh"
+ROOT="$(cd "$HERE/../../.." && pwd -P)"
+STOP="$ROOT/scripts/handover/stop.sh"
 GATE="$HERE/../../lib/go-gate.sh"
 # shellcheck source=../../lib/portable-timeout.sh
 . "$HERE/../../lib/portable-timeout.sh"
@@ -591,6 +592,20 @@ expect_rc "a stop without a reason is refused" 2
 run pr x "r"
 expect_rc "a non-number PR is refused" 2
 refute "nothing created by refused calls" test -d "$CP"
+
+echo "-- old chief-kit/stop.sh forwards to scripts/handover/stop.sh"
+fresh
+STOP="$HERE/stop.sh" run pr 7 "via old path"
+expect_rc "old path sets a stop through the forwarder" 0
+check "old path creates off.pr-7" test -f "$CP/off.pr-7"
+STOP="$HERE/stop.sh" run off pr 7
+expect_rc "old path lifts the stop through the forwarder" 0
+check "old path removes off.pr-7" test ! -e "$CP/off.pr-7"
+mkdir -p "$T/fwd/chief-kit"
+cp "$HERE/stop.sh" "$T/fwd/chief-kit/stop.sh"
+printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$T/fwd/stop.sh"
+fwd_out="$(bash "$T/fwd/chief-kit/stop.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "chief-kit/stop.sh forwards arguments and exit to ../stop.sh" test "$fwd_rc" = 7 -a "$fwd_out" = "forwarded:2|a|b c"
 
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]

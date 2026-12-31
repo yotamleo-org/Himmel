@@ -3,7 +3,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/station-sync.sh"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+SCRIPT="$ROOT/scripts/handover/station-sync.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ss-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
@@ -1102,5 +1103,15 @@ oid10="$(uahead scripts/config-ui/a)"
 SS_T_NEWEST="$oid10" ui_files
 check "82 a remote with another name is asked before any restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
 ugit remote rename upstream origin
+
+rm -f "$CUI_OWED"
+SCRIPT="$HERE/station-sync.sh" run "$W/ver-current" docs/x.md
+check "83 old chief-kit/station-sync.sh runs through the forwarder" "$rc" 0
+contains "83 old path reports STATION=OK" "$out" "STATION=OK"
+mkdir -p "$W/fwd/chief-kit"
+cp "$HERE/station-sync.sh" "$W/fwd/chief-kit/station-sync.sh"
+printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/station-sync.sh"
+fwd_out="$(bash "$W/fwd/chief-kit/station-sync.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "83 chief-kit/station-sync.sh forwards arguments and exit to ../station-sync.sh" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

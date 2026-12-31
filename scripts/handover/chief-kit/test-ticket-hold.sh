@@ -6,7 +6,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HOLD="$HERE/ticket-hold.sh"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+HOLD="$REPO_ROOT/scripts/handover/ticket-hold.sh"
 AUTO="$HERE/hold-auto-release.sh"
 KP=HIMMEL
 
@@ -424,6 +425,15 @@ check "auto 10: no log is nothing to do" "$rc/$out" "0/"
 
 out=$(HOLD_AUTO_RELEASE_TODAY=nope bash "$AUTO" 2>&1); rc=$?
 check "auto 11: a bad today is a usage error" "$rc" 2
+
+reset
+bash "$HERE/ticket-hold.sh" "$K" --reason r --owner op >"$tmp/out" 2>&1; rc=$?
+check "fwd 1: old chief-kit/ticket-hold.sh holds through the forwarder" "$rc:$(cat "$FX/labels.$K" 2>/dev/null)" "0:held"
+mkdir -p "$tmp/fwd/chief-kit"
+cp "$HERE/ticket-hold.sh" "$tmp/fwd/chief-kit/ticket-hold.sh"
+printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$tmp/fwd/ticket-hold.sh"
+fwd_out="$(bash "$tmp/fwd/chief-kit/ticket-hold.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "fwd 2: chief-kit/ticket-hold.sh forwards arguments and exit to ../ticket-hold.sh" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
 
 echo "ticket-hold: $fails failed"
 [ "$fails" -eq 0 ]

@@ -3,7 +3,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DRAIN="$HERE/drain-owe-spool.sh"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+DRAIN="$REPO_ROOT/scripts/handover/drain-owe-spool.sh"
 W="$(mktemp -d "${TMPDIR:?}/drain-spool.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
@@ -61,6 +62,14 @@ out="$(bash "$DRAIN" --bucket "$W/elsewhere" --chief chief-a --spool "$SPOOL" --
 check "8 a bucket outside the root fails closed" "$rc" 2
 check "8 it prints no success json" "$out" ""
 check "8 it says why" "$(grep -c 'outside the handover root' "$W/err")" 1
+
+out="$(bash "$HERE/drain-owe-spool.sh" --bucket "$BUCKET" --chief chief-a --spool "$W/empty-spool" --project ACME --handover-root "$ROOT")"; rc=$?
+check "9 old chief-kit/drain-owe-spool.sh works through the forwarder" "$rc:$out" '0:{"spool_bad": []}'
+mkdir -p "$W/fwd/chief-kit"
+cp "$HERE/drain-owe-spool.sh" "$W/fwd/chief-kit/drain-owe-spool.sh"
+printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/drain-owe-spool.sh"
+fwd_out="$(bash "$W/fwd/chief-kit/drain-owe-spool.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "9 chief-kit/drain-owe-spool.sh forwards arguments and exit to ../drain-owe-spool.sh" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"
