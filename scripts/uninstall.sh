@@ -2523,9 +2523,10 @@ EOF
     echo "  ERROR: could not read $settings back" >&2
     fail_step "[6/8] read-back: could not read $settings back"
   elif [ -n "$_left" ]; then
-    local unexpected=0
+    local unexpected=0 event
     while IFS= read -r _line; do
-      if [[ "$_mask_hooks" = 1 && "$_line" = "hook PreToolUse: "* ]]; then
+      event="${_line#hook }"
+      if [[ "$_mask_hooks" = 1 && "$_line" = "hook "* && "$_prot" = *$'\n'"/hooks/${event%%:*}"$'\n'* ]]; then
         echo "  kept (changed since install or already present): $_line  [$settings]"
       else
         echo "  STILL WIRED: $_line  [$settings]" >&2

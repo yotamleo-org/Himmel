@@ -689,10 +689,19 @@ for _file13381 in "$CASE_SETTINGS" "$_project13381"; do
   check "13381 clean: verified $_file13381" "$(_has13381 "$out13381" "verified: no himmel wiring left in $_file13381")" "1"
 done
 
-new_case other13381
-_edit13381 '.hooks.Stop = [{hooks:[{type:"command",command:"bash /x/scripts/hooks/block-read-secrets.sh"}]}]'
+new_case session13381
+bash "$repo_root/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$CASE_SETTINGS" "$repo_root" inject-initiative.sh >/dev/null
+_edit13381 '.hooks.SessionStart[0].hooks[0].command += " # mine"'
+out13381=$(run_uninstall "${_args13381[@]}"); rc13381=$?
+check "13381 edited session hook: exit status" "$rc13381" "0"
+check "13381 edited session hook: named as kept" "$(_has13381 "$out13381" "kept (changed since install or already present): hook SessionStart:")" "1"
+
+_seed13381 other13381
+_edit13381 '(.hooks.PreToolUse[].hooks[] | select(.command | test("block-read-secrets")) | .command) += " # mine"
+  | .hooks.Stop = [{hooks:[{type:"command",command:"bash /x/scripts/hooks/block-read-secrets.sh"}]}]'
 out13381=$(run_uninstall "${_args13381[@]}")
-check "13381 another event: still wired" "$(_has13381 "$out13381" "STILL WIRED: hook Stop:")" "1"
+check "13381 mixed events: protected command kept" "$(_has13381 "$out13381" "kept (changed since install or already present): hook PreToolUse:")" "1"
+check "13381 mixed events: unrelated event still wired" "$(_has13381 "$out13381" "STILL WIRED: hook Stop:")" "1"
 unset _project13381 _file13381 out13381 rc13381 _own13381 _args13381
 
 new_case locallink
