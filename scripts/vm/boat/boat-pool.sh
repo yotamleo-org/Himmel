@@ -95,29 +95,35 @@ before_expiry() {
     done
 }
 same_pool() { [ "$POOL_TEXT" = "$1" ]; }
-offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use; PLACES_HELD: the slots that hold a place
+offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use; N_ALL: its places; N_KEPT: those that are not just booked
     local rest="$1" one
-    OFFERS=" " PLACES_HELD=" "
+    OFFERS=" " N_ALL=0 N_KEPT=0
     while [[ "$rest" == *'"slot":"'* ]]; do
         rest="${rest#*\"slot\":\"}"
         one="${rest%%\"slot\":\"*}"
-        [[ "$one" == *'"state":"starting"'* ]] || PLACES_HELD="$PLACES_HELD${one%%\"*} "
+        N_ALL=$((N_ALL + 1))
+        [[ "$one" == *'"state":"starting"'* ]] || N_KEPT=$((N_KEPT + 1))
         [[ "$one" == *'"state":"warm"'* && "$one" == *'"busy":null'* && "$one" =~ \"last_used\":([0-9.]+) ]] &&
             OFFERS="$OFFERS${one%%\"*}=${BASH_REMATCH[1]} "
     done
 }
-nothing_new() { # true unless the pool now has an idle sandbox or a free place that the state $1 did not have
-    local had held one
-    [ "$POOL_TEXT" != "$1" ] || return 0
+# $1 is the state before the lease, SEEN_AFTER the one after it. False when the pool has an idle sandbox that both
+# did not have, or fewer places than were kept at any look of this wait (KEPT_MOST). A booking that is taken back does not count: each refused start
+# makes one, and waiting runs would wake each other; the longest sleep covers it.
+nothing_new() {
+    local had after one
+    [ "$POOL_TEXT" != "$1" ] || [ "$SEEN_AFTER" != "$1" ] || return 0
+    offers "$SEEN_AFTER"
+    after="$OFFERS"
     offers "$1"
-    had="$OFFERS" held="$PLACES_HELD"
+    had="$OFFERS"
+    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
     offers "$POOL_TEXT"
     for one in $OFFERS; do
-        [[ "$had" == *" $one "* ]] || return 1
+        [[ "$had" == *" $one "* && "$after" == *" $one "* ]] || return 1
     done
-    for one in $held; do
-        [[ "$PLACES_HELD" == *" $one "* ]] || return 1
-    done
+    [ "$N_ALL" -ge "$KEPT_MOST" ] || return 1
+    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
 }
 wait_change() { # $1 the pool state seen, $2 the pause, $3 the longest sleep, $4 what still counts as no change
     local began="$SECONDS"
@@ -1552,6 +1558,8 @@ cmd_run() {
             *)
                 [ "$WAITED" -lt "$WAIT" ] || { log "${CAPACITY:-every sandbox is busy and the pool is full}"; exit 125; }
                 left=$((WAIT - WAITED))
+                pool_text
+                SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0
                 before_expiry "$seen" $((left < 60 ? left : 60))
                 wait_change "$seen" 5 "$REPLY" nothing_new
                 WAITED=$((WAITED + SLEPT))
@@ -1655,6 +1663,8 @@ cmd_fanout() {
         lease "$WT"
         rc=$?
         if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
+            pool_text
+            SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0
             before_expiry "$seen" $((WAIT - WAITED < 60 ? WAIT - WAITED : 60))
             wait_change "$seen" 5 "$REPLY" nothing_new
             WAITED=$((WAITED + SLEPT))

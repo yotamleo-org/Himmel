@@ -421,6 +421,39 @@ for verb in run fanout; do
     check "a $verb that waits while the pool changes: other runs do not wake it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
     check "a $verb that waits while the pool changes: the counter saw the run" test "$once" -gt 0
 done
+busy_case wait-turnover
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+# a busy sandbox is replaced by another busy one
+pool_changes '.sandboxes[0] |= (.slot = "s\(.busy.until)" | .busy.until += 1)' 9999999999 .
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a waiting run sees busy sandboxes replaced: it does not wake" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+# the test of "nothing new" on its own: state before the lease, after it, and now
+box() { printf '{"id":"bx_%s","slot":"%s","state":"%s","type":"small","last_used":%s,"worktree":"","busy":%s}' "$1" "$1" "$2" "$3" "$4"; }
+quiet() { # $1 before, $2 after, then each later look
+    (
+        eval "$(sed -n '/^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
+        # shellcheck disable=SC2034
+        before="$1" SEEN_AFTER="$2" KEPT_MOST=0
+        shift 2
+        # shellcheck disable=SC2034
+        for POOL_TEXT in "$@"; do nothing_new "$before" || exit 1; done
+    )
+}
+wakes() { ! quiet "$@"; }
+idle="$(box a warm 5 null)" taken="$(box a warm 5 '{"pid":1}')" booked="$(box n starting 5 '{"pid":1}')"
+check "a reservation taken back after the lease wakes the waiter" wakes "$idle" "$taken" "$idle"
+check "a sandbox released during the lease wakes the waiter" wakes "$taken" "$idle" "$idle"
+check "an idle sandbox the waiter passed over does not wake it" quiet "$idle" "$idle" "$idle $booked"
+check "a place that is gone wakes the waiter" wakes "$taken" "$taken" ""
+check "a place that is booked again does not wake the waiter" quiet "$taken" "$taken" "$booked"
+check "a sandbox that was booked, then ran, then is gone wakes the waiter" wakes "$booked" "$booked" "$(box n warm 5 '{"pid":1}')" ""
+check "a booking that is taken back does not wake the waiter" quiet "$taken $booked" "$taken $booked" "$taken"
+
 busy_case wait-freed
 pool_changes "$others" $((T0 + 10)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 10)) else . end))"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
