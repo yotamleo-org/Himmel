@@ -1591,7 +1591,7 @@ rulings_inbox_paragraph() {
 
 add_inbox_words_from_fd8() {
     local more
-    more="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
+    more="$(bash "$repo/scripts/handover/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
     [ -n "$more" ] || return 0
     n=$((n + $(printf '%s\n' "$more" | wc -l)))
     words="$words$(printf '%s\n' "$more" | python3 -I -c '

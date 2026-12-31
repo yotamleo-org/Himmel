@@ -128,7 +128,10 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
           ev('pr.seen', 'o/n#15', pr('o/n', 15, 'proj-8-work'), ts),
         ]) tx.append(e);
       }
-      for (const e of events) tx.append(ev(...e));
+      for (const [kind, subject, body, at] of events) {
+        const prev = kind === 'row.close' ? { prev: tx.get('SELECT event_id FROM rows WHERE id=?', [subject]).event_id } : {};
+        tx.append(ev(kind, subject, { ...body, ...prev }, at));
+      }
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
   if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});

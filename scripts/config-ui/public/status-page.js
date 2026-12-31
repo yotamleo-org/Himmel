@@ -7,6 +7,7 @@ import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
 import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock, dropsFor, listsDropped } from "./status-dropped.js";
+import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
@@ -292,7 +293,7 @@ export function statusPage(page) {
     }
     const { count, sub, other } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
     let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };

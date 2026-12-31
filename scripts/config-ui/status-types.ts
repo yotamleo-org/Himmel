@@ -58,9 +58,13 @@ export type Order = { title: string; rows: { title: string; state?: OrderState; 
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
 export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
 export type OtherLive = { key: string; title: string; version: string; step: StepId; prs: Pr[]; sessions: Session[]; changed: string; type?: string; priority?: string; area?: string; labels?: string[]; parent?: string | null; jira?: string; promise?: number; owed?: number; dropped?: true };
+/** One cause of an alert, from the first time to its end. since = the start of this spell, over = its end, "" while it is open. */
+export type Alert = { id: string; worker: string; text: string; why: string; todo: string; log: string; who: "you" | "chief"; count: number; first: string; since: string; over: string };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
+  /** Absent when none is open and none ended within a day. */
+  alerts?: Alert[];
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */

@@ -162,7 +162,6 @@ misfits are flagged only.
 | `scripts/lanes/profile-context-probe.mjs:292` | `-p --max-turns 1 --permission-mode dontAsk` | One-shot profile measurement probe, plus a `/context` call per profile for the post-cap skill listing | Fits |
 | `scripts/probes/claude-p/*.sh` (~20 sites) | `-p` | Probes exercising specific `-p` behaviors, named for the mode they test | Fits (probes for `-p` are `-p` calls by construction) |
 | `docs/internals/token-economy-bench.md:94` | `-p` (bench recipe) | Operator-run bench recipe in a quiet window | Fits |
-| `scripts/graphify/refresh-graph-map.sh` | Not controlled by these scripts — they configure graphify's `claude-cli` backend, which is graphify's own upstream dispatch code, not a `claude -p`/`--bg` flag visible in this repo | Graphify's intentional CLI dispatch (documented, not this repo's call site) | Out of scope — external tool |
 | `scripts/handover/headed-arm.sh` | `--bg --permission-mode auto` | Chief-launched worker | Fits |
 
 No misfits found: every direct `-p` site in this repo is a one-shot,
