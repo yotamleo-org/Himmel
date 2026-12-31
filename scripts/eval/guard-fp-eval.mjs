@@ -169,7 +169,7 @@ export function findOpenTicket(jira, member, project = null) {
 
 export function evaluate(env, { repoRoot = null, claudeDir, logs = null, now = Date.now(), days = WINDOW_DAYS } = {}) {
   const window = windowOf(now, days);
-  const files = logs?.length ? logs : chainLogPaths(env, repoRoot).run;
+  const files = logs?.length ? logs : chainLogPaths(env, repoRoot, window).run;
   const { rows, unreadable, readable } = readDenyRows(files, window);
   if (readable === 0) return { state: 'absent', logs_unreadable: unreadable, window };
   const report = guardFpFromRows(rows, { claudeDir, ...window });

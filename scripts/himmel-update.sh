@@ -5262,9 +5262,20 @@ if [ "${1:-}" = "--only" ]; then
     exit "$only_rc"
 fi
 
+rotate_hook_logs() {
+    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err=""
+    [ -f "$script" ] || return 0
+    command -v node >/dev/null 2>&1 || return 0
+    if ! err="$(node "$script" "$ROOT" 2>&1 >/dev/null)"; then
+        printf '    warn: hook log rotation failed (non-fatal): %s\n' "${err%%$'\n'*}" >&2
+    fi
+    return 0
+}
+
 if [ "${1:-}" = "--rebuild-stale" ]; then
     rebuild_rc=0
     rebuild_stale || rebuild_rc=$?
+    rotate_hook_logs
     exit "$rebuild_rc"
 fi
 
@@ -5619,6 +5630,7 @@ UPD_STEP=7
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
+rotate_hook_logs
 
 _note_services
 print_status_table

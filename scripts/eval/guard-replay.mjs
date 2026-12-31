@@ -209,7 +209,7 @@ function build(opt, env) {
   if (Number.isNaN(now)) throw new Usage('--now must be an ISO timestamp');
   const days = opt.days ?? 21, allowedCap = opt.allowed ?? 300;
   const window = { firstDay: new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10), lastDay: new Date(now).toISOString().slice(0, 10) };
-  const logs = opt.log.length ? opt.log : chainLogPaths(env, roots[0]).run;
+  const logs = opt.log.length ? opt.log : chainLogPaths(env, roots[0], window).run;
   const { denied, allowed, readable } = readCalls(logs, { ...window, allowedCap });
   if (!readable) { console.log('no hook run log was readable; no corpus written'); return 3; }
 
@@ -297,7 +297,7 @@ function weekly(opt, env) {
       counts.set(m.member, c);
     }
   };
-  for (const file of opt.log.length ? opt.log : chainLogPaths(env, repoRoots(repo)[0]).run) {
+  for (const file of opt.log.length ? opt.log : chainLogPaths(env, repoRoots(repo)[0], { firstDay, lastDay }).run) {
     try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
   }
   if (!readable) { console.log('no hook run log was readable; nothing to report'); return 3; }

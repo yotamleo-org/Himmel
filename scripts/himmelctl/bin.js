@@ -3749,6 +3749,14 @@ async function cmdUpdateVersioned(args, layout) {
     err: (m) => console.error(m),
   });
   if (rc !== 0) return rc;
+  const hookRotator = path.join(layout.current, 'scripts', 'observability', 'hook-log-rotate.mjs');
+  if (fs.existsSync(hookRotator)) {
+    const rot = spawnSync(process.execPath, [hookRotator, layout.current], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
+    if (rot.error || rot.status !== 0) {
+      const msg = (rot.stderr || rot.error?.message || `exit ${rot.status}`).split('\n')[0];
+      console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);
+    }
+  }
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }

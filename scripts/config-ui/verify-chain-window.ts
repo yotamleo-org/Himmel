@@ -1,7 +1,8 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { chainLogPaths, chainWindow, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
+import { basename, dirname, join, resolve } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { chainLogPaths, chainWindow, eachLineOfFileSync, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
 import { startServer, stationRoot } from "./server";
 
 const args = process.argv.slice(2);
@@ -33,16 +34,18 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAI
 function copyUpTo(from: string, to: string): boolean {
   let buf: Buffer;
   try { buf = readFileSync(from); } catch (e: any) { if (e?.code === "ENOENT") return false; throw e; }
+  const plain = from.endsWith(".gz") ? gunzipSync(buf) : buf;
   const kept: Buffer[] = [];
-  for (let at = 0; at < buf.length;) {
-    const nl = buf.indexOf(10, at), end = nl < 0 ? buf.length : nl + 1;
+  for (let at = 0; at < plain.length;) {
+    const nl = plain.indexOf(10, at), end = nl < 0 ? plain.length : nl + 1;
     let ts = NaN;
-    try { ts = Date.parse(JSON.parse(buf.toString("utf8", at, end)).ts); } catch { }
-    if (!(ts > through)) kept.push(buf.subarray(at, end));
+    try { ts = Date.parse(JSON.parse(plain.toString("utf8", at, end)).ts); } catch { }
+    if (!(ts > through)) kept.push(plain.subarray(at, end));
     at = end;
   }
   mkdirSync(dirname(to), { recursive: true });
-  writeFileSync(to, Buffer.concat(kept));
+  const out = Buffer.concat(kept);
+  writeFileSync(to, to.endsWith(".gz") ? gzipSync(out) : out);
   return true;
 }
 
@@ -56,7 +59,7 @@ function snapshot(): number {
     for (const file of live[name]) {
       const dir = dirname(file);
       if (!slots.has(dir)) slots.set(dir, join(copyRepo, ".claude", "worktrees", String(slots.size).padStart(4, "0"), ".claude", "logs"));
-      const to = join(slots.get(dir)!, FILE[name]);
+      const to = join(slots.get(dir)!, basename(file));
       if (copyUpTo(file, to)) bytes += statSync(to).size;
     }
   }
@@ -65,18 +68,18 @@ function snapshot(): number {
 
 const window = chainWindow(new URLSearchParams({ since }), through);
 function independent() {
-  const paths = chainLogPaths(env, copyRepo);
+  const paths = chainLogPaths(env, copyRepo, window);
   const source = (name: Name) => {
     const rows: unknown[] = [];
     let malformed = 0, files = 0;
     for (const file of paths[name]) {
-      let text: string;
-      try { text = readFileSync(file, "utf8"); } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
-      files++;
-      for (const line of text.split("\n")) {
-        if (!line.trim()) continue;
-        try { rows.push(JSON.parse(line)); } catch { malformed++; }
-      }
+      try {
+        eachLineOfFileSync(file, (line: string) => {
+          if (!line.trim()) return;
+          try { rows.push(JSON.parse(line)); } catch { malformed++; }
+        });
+        files++;
+      } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
     }
     return { state: files ? "ok" : "absent", rows, malformed, files };
   };
@@ -136,7 +139,7 @@ try {
   check(sameObject, "repeated lookups reuse the cached answer");
   check(lookup < 10, "warm lookup under 10 ms");
 
-  const paths = chainLogPaths(env, copyRepo);
+  const paths = chainLogPaths(env, copyRepo, { liveOnly: true });
   const present = (name: Name) => paths[name].filter((f: string) => { try { return statSync(f).size > 0; } catch { return false; } });
   const largest = (files: string[]) => files.sort((a, b) => statSync(b).size - statSync(a).size)[0];
   const stamp = new Date(through).toISOString();
