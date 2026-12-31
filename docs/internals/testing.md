@@ -16,6 +16,15 @@ that fails for an unrelated reason). Before removing a test it requires a
 candidate-evidence record. A new or repaired assertion is shown RED against the
 broken subject before it goes green.
 
+Five traps that pass at home and fail on GitHub:
+
+- **A full home folder.** GitHub's is nearly empty. Build what the test reads in a scratch `HOME`.
+- **User namespaces.** Some containers have none. Ask first, and report a skip as a skip.
+- **Output cut at 64 KB.** `process.exit()` in Node drops what a pipe has not taken yet. Set
+  `process.exitCode` and return.
+- **A new prompt file.** It needs its entry in `scripts/models/prompt-targets.json`.
+- **A suite over 600 seconds.** The runner ends it there. Split it before it gets close.
+
 ## Removal ratchets are one-shot helpers
 
 A removal ratchet checks that something removed stays removed: a retired term,
