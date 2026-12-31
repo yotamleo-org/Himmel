@@ -17,7 +17,7 @@ Build the claude.ai upload bundle of the plugin skills a cloud brief uses. It up
 Skills under .claude/skills load from the clone and are not bundled.
 
 Usage: package-skills.sh [--out <dir>]   write <dir>/<skill>.zip per skill (default dir: himmel-cloud-skills
-                                         under $TMPDIR, or /tmp when it is unset); choose none inside the repo
+                                         under $TMPDIR, else in the system temp folder); choose none inside the repo
        package-skills.sh --list          print each skill and its source folder
 
 HIMMEL_CLOUD_SKILLS_DIR   folder the skills are read from (default: marketplace/plugins/lean-skills/skills)

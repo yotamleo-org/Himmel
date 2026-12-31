@@ -6,26 +6,26 @@ NET=1
 case "${1:-}" in
   --no-net) NET=0 ;;
   -h|--help) cat <<'USAGE'
-# scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
-# Run the same script on the station and in a cloud session; diff the two
-# outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
-#
-# It changes no setting and no repo file: it reads settings, versions and the
-# tree, pipes synthetic hook inputs into the guard scripts (a guard only
-# evaluates and answers, it never runs the command it is shown), and sends
-# bounded GET requests to public hosts. The guard and commit-message probes
-# make temporary files and delete them, with --no-net too. It installs nothing
-# and never calls Jira.
-#
-# Deny probes: each PreToolUse guard is fed one input it MUST refuse. The row
-# is `guard:<name><TAB>DENY` when it refused (rc 2), `ALLOW` when it did not
-# (a gap, or a bypass variable set in this shell), `ERR rc=<n>` otherwise. This
-# proves the guard SCRIPT behaves in this environment; whether the harness
-# fires it on a real tool call is the `hooks-wired` row plus a session's own
-# refused call. Worker-only guards are probed with HIMMEL_CONSOLE_LEG=1.
-#
-# Usage: parity-probe.sh [--no-net]   (--no-net skips the egress probes)
-# Test seam: HIMMEL_CLOUD_ROOT is the tree to probe (default: this script's repo).
+scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
+Run the same script on the station and in a cloud session; diff the two
+outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
+
+It changes no setting and no repo file: it reads settings, versions and the
+tree, pipes synthetic hook inputs into the guard scripts (a guard only
+evaluates and answers, it never runs the command it is shown), and sends
+bounded GET requests to public hosts. The guard and commit-message probes
+make temporary files and delete them, with --no-net too. It installs nothing
+and never calls Jira.
+
+Deny probes: each PreToolUse guard is fed one input it MUST refuse. The row
+is `guard:<name><TAB>DENY` when it refused (rc 2), `ALLOW` when it did not
+(a gap, or a bypass variable set in this shell), `ERR rc=<n>` otherwise. This
+proves the guard SCRIPT behaves in this environment; whether the harness
+fires it on a real tool call is the `hooks-wired` row plus a session's own
+refused call. Worker-only guards are probed with HIMMEL_CONSOLE_LEG=1.
+
+Usage: parity-probe.sh [--no-net]   (--no-net skips the egress probes)
+Test seam: HIMMEL_CLOUD_ROOT is the tree to probe (default: this script's repo).
 USAGE
     exit 0 ;;
   "") ;;
