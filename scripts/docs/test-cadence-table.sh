@@ -308,5 +308,28 @@ else
     bad "18 U+2028 inline marker" "rc=$rc: $err"
 fi
 
+f_large=$(fixture large)
+bash "$GEN" --root "$f_large" >/dev/null 2>&1
+python3 -I - "$f_large/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8", newline="").read()
+open(p, "w", encoding="utf-8", newline="").write(("x\n" * 250000) + s)
+PY
+err=$(python3 -I - "$GEN" "$f_large" 2>&1 <<'PY'
+import subprocess, sys
+r = subprocess.run(["bash", sys.argv[1], "--check", "--root", sys.argv[2]], capture_output=True, text=True, timeout=3)
+if r.returncode != 0:
+    sys.stderr.write(r.stderr)
+    sys.exit(r.returncode)
+PY
+)
+rc=$?
+if [ "$rc" -eq 0 ]; then
+    ok "19 large LF-only page completes --check in linear time"
+else
+    bad "19 large LF-only linear scan" "rc=$rc: $err"
+fi
+
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]
