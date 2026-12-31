@@ -1841,6 +1841,45 @@ art_clip "$CAP/Clippings/many.md" 17 "media_probe_result: photo"
 run_tool "$CAP" >"$tmp/cap.out" 2>&1
 assert "article with 25 images embeds all 25" 25 "$(grep -c '^!\[\[Clippings/_media/' "$CAP/Clippings/many.md")"
 
+echo "Test: fxtwitter probe timeout and per-clip rate-limit wait stay inside X_MEDIA_BUDGET_S"
+cat > "$tmp/bin/fxt-hang" <<'STUB'
+#!/usr/bin/env bash
+exec python3 -c 'import signal; signal.pause()'
+STUB
+chmod +x "$tmp/bin/fxt-hang"
+VPT="$tmp/vault-probe-timeout"; mkdir -p "$VPT/Clippings"
+printf -- '---\ntitle: "hang"\nsource: "https://x.com/u/status/978"\ntype: tweet\n---\n# hang\ntext only\n' > "$VPT/Clippings/hang.md"
+t0=$SECONDS
+X_MEDIA_FXT_CMD="$tmp/bin/fxt-hang" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VPT" >"$tmp/pt.out" 2>"$tmp/pt.err"
+rc=$?
+took=$((SECONDS - t0))
+assert "probe cut by budget exits 0" 0 "$rc"
+[ "$took" -lt 8 ] && a=ok || a="took ${took}s"
+assert "probe timeout is cut at the remaining budget" ok "$a"
+grep -qF 'x-media-fetch: 1 not started (budget 2s spent' "$tmp/pt.out" && a=ok || a="$(cat "$tmp/pt.out")"
+assert "probe cut by budget counts the clip as not started" ok "$a"
+grep -q '^media_enrich' "$VPT/Clippings/hang.md" && a=enriched || a=not-enriched
+assert "probe cut by budget leaves clip unenriched" not-enriched "$a"
+
+VRL="$tmp/vault-rate-limit-budget"; mkdir -p "$VRL/Clippings"
+for n in 1 2; do
+  printf -- '---\ntitle: "rl%s"\nsource: "https://x.com/u/status/98%s"\ntype: tweet\n---\n# rl%s\n%s\n' \
+    "$n" "$n" "$n" "$VIDEO_MEDIA" > "$VRL/Clippings/rl$n.md"
+done
+t0=$SECONDS
+X_MEDIA_NO_SLEEP='' X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VRL" >"$tmp/rl.out" 2>"$tmp/rl.err"
+rc=$?
+took=$((SECONDS - t0))
+assert "rate-limit wait cut by budget exits 0" 0 "$rc"
+[ "$took" -lt 8 ] && a=ok || a="took ${took}s"
+assert "per-clip rate-limit wait is cut at the remaining budget" ok "$a"
+grep -qF 'x-media-fetch: 0 selected, 0 enriched, 0 partial, 0 failed' "$tmp/rl.out" && a=ok || a="$(cat "$tmp/rl.out")"
+assert "per-clip wait that spends the budget starts no clip" ok "$a"
+grep -qF 'x-media-fetch: 2 not started (budget 2s spent' "$tmp/rl.out" && a=ok || a="$(cat "$tmp/rl.out")"
+assert "per-clip wait that spends the budget counts all clips as not started" ok "$a"
+grep -q '^media_enriched_at:' "$VRL/Clippings/rl1.md" && a=enriched || a=not-enriched
+assert "first clip stays unenriched after spent per-clip wait" not-enriched "$a"
+
 echo ""
 echo "x-media-enrich tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
