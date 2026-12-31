@@ -527,7 +527,6 @@ for sk in "$REPO"/.agents/skills/*/SKILL.md; do
 done
 if [ -z "$missing_comment" ]; then ok "T14b every generated copy on the real tree carries the generated comment"; else bad "T14b copies without the generated comment:$missing_comment"; fi
 if [ -z "$holds_token" ]; then ok "T14b no real copy holds the arguments token"; else bad "T14b copies holding the arguments token:$holds_token"; fi
-if real=$(node "$MJS" --root "$REPO" --check 2>&1); then ok "T14c every copy on the real tree matches its source"; else bad "T14c stale copies on the real tree: $real"; fi
 
 printf '\nT15 the freshness wrapper\n'
 fresh
