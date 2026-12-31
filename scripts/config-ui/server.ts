@@ -32,7 +32,7 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { resolveRoot } from "../state/db.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
@@ -1028,21 +1028,31 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const faultsFile = join(stateDir, "judge-faults.json");
     const paths = [dbFile, `${dbFile}-wal`, t3, `${t3}-wal`, faultsFile, cli];
     const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
-    const stamp0 = await judgesStamp(paths);
-    const key0 = keyOf(jiraBase());
-    if (judgesServed && judgesServed.stamp === stamp0 && judgesServed.key === key0) {
+    const fpBefore = await judgesStamp(paths);
+    const keyBefore = keyOf(jiraBase());
+    if (judgesServed && judgesServed.stamp === fpBefore && judgesServed.key === keyBefore) {
       return cached(req, judgesServed.etag, () => judgesServed.body);
     }
     const read = async () => {
-      const run = spawnJudges(cli, env);
+      let allOk = true;
+      const baseRun = spawnJudges(cli, env);
+      const run: JudgesRead = async (args) => {
+        const r = await baseRun(args);
+        if (!r.ok) allOk = false;
+        return r;
+      };
       await run(["threads", t3]);
       const res = await readJudges(run);
       const data = redactOut({ ...res, faults: readFaults(faultsFile) });
       const jb = jiraBase();
       const body = JSON.stringify({ ...data, jiraBase: jb });
       const etag = weakEtag(url, body);
-      const after = await judgesStamp(paths);
-      judgesServed = res.state !== "error" ? { stamp: after, key: keyOf(jb), body, etag } : null;
+      const fpAfter = await judgesStamp(paths);
+      const keyAfter = keyOf(jb);
+      const clean = allOk && res.state !== "error" && (res.state !== "ok" || res.numbers !== null);
+      judgesServed = clean && fpBefore === fpAfter && keyBefore === keyAfter
+        ? { stamp: fpAfter, key: keyAfter, body, etag }
+        : null;
       return { body, etag };
     };
     const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));

@@ -106,9 +106,10 @@ test("GET /api/judges needs the token, serves jiraBase and ETag with 304, and se
     'import { appendFileSync } from "node:fs";',
     "const [op, id] = process.argv.slice(2);",
     'appendFileSync(' + JSON.stringify(calls) + ', op + " " + (op === "threads" ? id : "") + "\\n");',
-    'if (op === "list") console.log(' + JSON.stringify(JSON.stringify([paper()])) + ");",
+    'if (op === "threads") console.log("{\\"written\\":0}");',
+    'else if (op === "list") console.log(' + JSON.stringify(JSON.stringify([paper()])) + ");",
     'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
-    'else if (id === "known") process.stdout.write("the whole paper");',
+    'else if (op === "text" && id === "known") process.stdout.write("the whole paper");',
     "else process.exitCode = 1;",
   ].join("\n"));
   chmodSync(cli, 0o644);
@@ -219,6 +220,129 @@ test("repeated unchanged /api/judges polls do not re-run the CLI until a source 
   expect(count()).toBe(15);
 });
 
+test("/api/judges does not cache stale output when a tracked file changes mid-CLI-run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "judges-race-"));
+  dirs.push(dir);
+  const dbDir = join(dir, ".himmel", "state", "db");
+  mkdirSync(dbDir, { recursive: true });
+  const dbFile = join(dbDir, "himmel-state.db");
+  const walFile = `${dbFile}-wal`;
+  const modeFile = join(dir, "mode.json");
+  const calls = join(dir, "calls");
+  const cli = join(dir, "reader.mjs");
+  writeFileSync(dbFile, "v1");
+  writeFileSync(walFile, "v1");
+  writeFileSync(modeFile, JSON.stringify({ mutate: true, papers: [paper({ pr: 7 })] }));
+  writeFileSync(cli, [
+    'import { appendFileSync, readFileSync, writeFileSync } from "node:fs";',
+    "const [op] = process.argv.slice(2);",
+    'appendFileSync(' + JSON.stringify(calls) + ', op + "\\n");',
+    'const cfg = JSON.parse(readFileSync(' + JSON.stringify(modeFile) + ', "utf8"));',
+    'if (op === "threads") console.log("{\\"written\\":0}");',
+    'else if (op === "list") {',
+    "  console.log(JSON.stringify(cfg.papers));",
+    "  if (cfg.mutate) {",
+    '    writeFileSync(' + JSON.stringify(walFile) + ', "mid-flight-write-v2");',
+    '    writeFileSync(' + JSON.stringify(modeFile) + ', JSON.stringify({ mutate: false, papers: [' + JSON.stringify(paper({ pr: 8 })) + "] }));",
+    "  }",
+    "}",
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
+  ].join("\n"));
+  chmodSync(cli, 0o644);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
+    env: { PATH: process.env.PATH, HOME: dir, HANDOVER_DIR: dir, JIRA_BASE_URL: "https://jira.example.test", CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_JUDGES_CLI: cli } });
+  stops.push(() => s.stop());
+  const get = (headers: Record<string, string> = { "X-Himmel-Token": TOKEN }) => fetch("http://127.0.0.1:" + s.port + "/api/judges", { headers });
+  const count = () => readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
+
+  const r1 = await get();
+  expect(r1.status).toBe(200);
+  const etag1 = r1.headers.get("etag")!;
+  expect((await r1.json()).papers[0].pr).toBe(7);
+  expect(count()).toBe(3);
+
+  const r2 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r2.status).toBe(200);
+  const etag2 = r2.headers.get("etag")!;
+  expect((await r2.json()).papers[0].pr).toBe(8);
+  expect(count()).toBe(6);
+
+  const r3 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag2 });
+  expect(r3.status).toBe(304);
+  expect(count()).toBe(6);
+});
+
+test("/api/judges does not cache partial responses when threads or numbers exits non-zero", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "judges-partial-"));
+  dirs.push(dir);
+  const dbDir = join(dir, ".himmel", "state", "db");
+  mkdirSync(dbDir, { recursive: true });
+  const dbFile = join(dbDir, "himmel-state.db");
+  const walFile = `${dbFile}-wal`;
+  const modeFile = join(dir, "mode.json");
+  const calls = join(dir, "calls");
+  const cli = join(dir, "reader.mjs");
+  writeFileSync(dbFile, "v1");
+  writeFileSync(walFile, "v1");
+  writeFileSync(modeFile, JSON.stringify({ failOp: "threads", papers: [paper({ pr: 7 })] }));
+  writeFileSync(cli, [
+    'import { appendFileSync, readFileSync } from "node:fs";',
+    "const [op] = process.argv.slice(2);",
+    'appendFileSync(' + JSON.stringify(calls) + ', op + "\\n");',
+    'const cfg = JSON.parse(readFileSync(' + JSON.stringify(modeFile) + ', "utf8"));',
+    "if (cfg.failOp === op) { process.exitCode = 1; }",
+    'else if (op === "threads") console.log("{\\"written\\":0}");',
+    'else if (op === "list") console.log(JSON.stringify(cfg.papers));',
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
+  ].join("\n"));
+  chmodSync(cli, 0o644);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
+    env: { PATH: process.env.PATH, HOME: dir, HANDOVER_DIR: dir, JIRA_BASE_URL: "https://jira.example.test", CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_JUDGES_CLI: cli } });
+  stops.push(() => s.stop());
+  const get = (headers: Record<string, string> = { "X-Himmel-Token": TOKEN }) => fetch("http://127.0.0.1:" + s.port + "/api/judges", { headers });
+  const count = () => readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
+
+  const r1 = await get();
+  expect(r1.status).toBe(200);
+  const b1 = await r1.json();
+  expect(b1.state).toBe("ok");
+  expect(b1.papers[0].pr).toBe(7);
+  expect(count()).toBe(3);
+
+  writeFileSync(modeFile, JSON.stringify({ failOp: null, papers: [paper({ pr: 8 })] }));
+  const r2 = await get();
+  expect(r2.status).toBe(200);
+  const etag2 = r2.headers.get("etag")!;
+  expect((await r2.json()).papers[0].pr).toBe(8);
+  expect(count()).toBe(6);
+
+  const r3 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag2 });
+  expect(r3.status).toBe(304);
+  expect(count()).toBe(6);
+
+  writeFileSync(modeFile, JSON.stringify({ failOp: "numbers", papers: [paper({ pr: 8 })] }));
+  writeFileSync(walFile, "v2-numbers-fail");
+  const r4 = await get();
+  expect(r4.status).toBe(200);
+  const b4 = await r4.json();
+  expect(b4.state).toBe("ok");
+  expect(b4.numbers).toBeNull();
+  expect(count()).toBe(9);
+
+  writeFileSync(modeFile, JSON.stringify({ failOp: null, papers: [paper({ pr: 8 })] }));
+  const r5 = await get();
+  expect(r5.status).toBe(200);
+  const etag5 = r5.headers.get("etag")!;
+  const b5 = await r5.json();
+  expect(b5.state).toBe("ok");
+  expect(b5.numbers).toEqual(numbers);
+  expect(count()).toBe(12);
+
+  const r6 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag5 });
+  expect(r6.status).toBe(304);
+  expect(count()).toBe(12);
+});
+
 test("ticketOf prefers real ticket fields and finds lowercase himmel tickets without guessing epoch numbers", () => {
   const low = TK.toLowerCase();
   expect(ticketOf({ ticket: `${TK}14220`, branch: "feat/e20-judges-14220" })).toBe(`${TK}14220`);
@@ -231,6 +355,14 @@ test("ticketOf prefers real ticket fields and finds lowercase himmel tickets wit
   expect(ticketOf({ branch: "feat/e20-14220" })).toBeNull();
   expect(ticketOf({ branch: `feat/not-${low}14298a` })).toBeNull();
   expect(ticketOf({ branch: `feat/x-pre${low}14298` })).toBeNull();
+  expect(ticketOf({ ticket: "T-3", branch: "feat/e20-judges-14220" })).toBe("T-3");
+  expect(ticketOf({ ticket: "t-3" })).toBe("T-3");
+  expect(ticketOf({ ticket: "TEAM2-42", branch: "feat/e20-judges-14220" })).toBe("TEAM2-42");
+  expect(ticketOf({ ticket: "team2-42" })).toBe("TEAM2-42");
+  expect(ticketOf({ ticket: "UTF-8" })).toBeNull();
+  expect(ticketOf({ ticket: "2TEAM-42" })).toBeNull();
+  expect(ticketOf({ branch: "feat/t-3" })).toBeNull();
+  expect(ticketOf({ branch: "feat/team2-42" })).toBeNull();
   const fromBranch = paper({ id: "branch-mid", pr: 9100, branch: `t3/guards-${low}14298-single-entries` });
   const fromDb = paper({ id: "db-ticket", pr: 9339, branch: "feat/e20-judges-14220", ticket: `${TK}14220` });
   const html = renderJudges({ state: "ok", papers: [fromBranch, fromDb], jiraBase: "https://jira.example.test" }, view());

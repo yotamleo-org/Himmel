@@ -21,7 +21,7 @@ const UNNAMED = "not recorded";
 const UPPER_TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)[A-Z]{2,}-[0-9]+\b/;
 const KNOWN_TICKET = /(?:^|[^a-z0-9])(himmel-[0-9]+)(?=$|[^a-z0-9])/i;
 const BRANCH_TICKET = /(?:^|\/)(?!(?:pr|utf|sha|iso|rfc|cve|md|aes|round|step|part|slice|feat|fix|chore|docs|test|ci|build|refactor|perf|revert)-)([a-z]{2,12}-[0-9]+)(?=$|[^a-z0-9])/i;
-const EXPLICIT_TICKET = /^(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)([A-Z]{2,}-[0-9]+)$/i;
+const EXPLICIT_TICKET = /^(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)([A-Z][A-Z0-9]*-[0-9]+)$/i;
 
 export const headline = (p) => (p.verdict === "GO" ? "The judge said yes." : `The judge said no${CAUSE[p.cause] ? `: ${CAUSE[p.cause]}` : ""}.`);
 

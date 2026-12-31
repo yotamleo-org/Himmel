@@ -259,3 +259,77 @@ test('the list resolves real tickets from the database or paper header without g
   const rows = JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.pr, p.ticket]);
   assert.deepEqual(rows, [[9339, `${TK}14220`], [9340, `${TK}14221`], [9341, `${TK}14222`], [9342, null]]);
 });
+
+test('head-only lookups do not assign another PR or repo ticket when two PRs share a head commit', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const himmel = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const other = path.join(f.store, 'user', 'other', 'verdicts');
+  const hShared = '5'.repeat(40), hShared2 = '6'.repeat(40), hUnique = '7'.repeat(40);
+  paper(himmel, 'q1', 'judge', { head: hShared, at: '2026-01-06T00:00:00Z', header: ['pr: 9401', 'repo: o/himmel', 'branch: feat/e20-judges-14220', 'model: made-up-model'] });
+  paper(himmel, 'q2', 'judge', { head: hShared, at: '2026-01-05T00:00:00Z', header: ['pr: 9402', 'repo: o/himmel', 'branch: feat/e20-other', 'model: made-up-model'] });
+  paper(other, 'q3', 'judge', { head: hShared, at: '2026-01-04T00:00:00Z', header: ['pr: 9401', 'repo: o/other', 'branch: feat/e20-other-repo', 'model: made-up-model'] });
+  paper(other, 'q4', 'judge', { head: hShared, at: '2026-01-03T00:00:00Z', header: ['pr: 9403', 'repo: o/other', 'branch: feat/e20-other-repo2', 'model: made-up-model'] });
+  paper(himmel, 'q5', 'judge', { head: hShared2, at: '2026-01-02T00:00:00Z', header: ['pr: 9404', 'repo: o/himmel', 'branch: feat/e20-owner', 'model: made-up-model'] });
+  paper(himmel, 'q6', 'judge', { head: hShared2, at: '2026-01-01T00:00:00Z', header: ['pr: 9405', 'repo: o/himmel', 'branch: feat/e20-bystander', 'model: made-up-model'] });
+  paper(himmel, 'q7', 'judge', { head: hUnique, at: '2026-01-01T01:00:00Z', header: ['pr: 9406', 'repo: o/himmel', 'branch: feat/e20-single', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', himmel);
+  f.ok('verdicts.mjs', 'import', other);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-06T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('pr.seen', 'o/himmel#9401', { repo: 'o/himmel', number: 9401, branch: 'feat/e20-judges-14220', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-06T00:00:00Z', head: hShared });
+      ev('pr.go_step', `${TK}14220`, { number: 9401, head_sha: hShared, step: 'judge' });
+      ev('row.open', 'run-shared', { id: 'run-shared', type: 'run', state: 'green', data: { run_id: 'run-shared', commit: hShared, ticket: `${TK}14220` } });
+      ev('pr.seen', 'o/himmel#9404', { repo: 'o/himmel', number: 9404, branch: 'feat/acme-44', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-02T00:00:00Z', head: hShared2 });
+      ev('pr.seen', 'o/himmel#9406', { repo: 'o/himmel', number: 9406, branch: 'feat/e20-single', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-01T01:00:00Z', head: hUnique });
+      ev('row.open', 'run-unique', { id: 'run-unique', type: 'run', state: 'green', data: { run_id: 'run-unique', commit: hUnique, ticket: `${TK}14226` } });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const got = Object.fromEntries(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [`${p.repo}#${p.pr}`, p.ticket]));
+  assert.deepEqual(got, {
+    'himmel#9401': `${TK}14220`,
+    'himmel#9402': null,
+    'other#9401': null,
+    'other#9403': null,
+    'himmel#9404': 'ACME-44',
+    'himmel#9405': null,
+    'himmel#9406': `${TK}14226`,
+  });
+});
+
+test('explicit paper ticket beats a branch guess and allows single-letter and digit Jira keys while branch guesses stay strict', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const bucket = path.join(f.store, 'user', 'demo', 'verdicts');
+  paper(bucket, 'q1', 'judge', { head: '1'.repeat(40), at: '2026-01-08T00:00:00Z', header: ['pr: 9501', 'branch: fix/demo-9', 'ticket: ACME-412', 'model: made-up-model'] });
+  paper(bucket, 'q2', 'judge', { head: '2'.repeat(40), at: '2026-01-07T00:00:00Z', header: ['pr: 9502', 'branch: fix/demo-9', 'ticket: ACME-413', 'model: made-up-model'] });
+  paper(bucket, 'q3', 'judge', { head: '3'.repeat(40), at: '2026-01-06T00:00:00Z', header: ['pr: 9503', 'branch: fix/demo-9', 'model: made-up-model'] });
+  paper(bucket, 'q4', 'judge', { head: '4'.repeat(40), at: '2026-01-05T00:00:00Z', header: ['pr: 9504', 'branch: feat/e20-short', 'ticket: T-3', 'model: made-up-model'] });
+  paper(bucket, 'q5', 'judge', { head: '5'.repeat(40), at: '2026-01-04T00:00:00Z', header: ['pr: 9505', 'branch: feat/e20-digit', 'ticket: team2-42', 'model: made-up-model'] });
+  paper(bucket, 'q6', 'judge', { head: '6'.repeat(40), at: '2026-01-03T00:00:00Z', header: ['pr: 9506', 'branch: feat/t-3', 'model: made-up-model'] });
+  paper(bucket, 'q7', 'judge', { head: '7'.repeat(40), at: '2026-01-02T00:00:00Z', header: ['pr: 9507', 'branch: feat/team2-42', 'model: made-up-model'] });
+  paper(bucket, 'q8', 'judge', { head: '8'.repeat(40), at: '2026-01-01T00:00:00Z', header: ['pr: 9508', 'branch: feat/e20-utf', 'ticket: UTF-8', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', bucket);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      tx.append({ ts: '2026-01-07T00:00:00Z', kind: 'pr.seen', subject: 'o/demo#9502', actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h',
+        body: { repo: 'o/demo', number: 9502, branch: 'fix/demo-9', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-07T00:00:00Z', head: '2'.repeat(40) } });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const rows = JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.pr, p.ticket]);
+  assert.deepEqual(rows, [
+    [9501, 'ACME-412'],
+    [9502, 'ACME-413'],
+    [9503, 'DEMO-9'],
+    [9504, 'T-3'],
+    [9505, 'TEAM2-42'],
+    [9506, null],
+    [9507, null],
+    [9508, null],
+  ]);
+});
