@@ -151,13 +151,14 @@ _mba_live_chief() {
 
 # name text -> one T3 message to that chief's registered thread; 0 only when t3-send confirms it.
 _mba_send_thread() {
-    local root="$1" name="$2" text="$3" thread common guard_rc=0
+    local root="$1" name="$2" text="$3" thread common send guard_rc=0
     bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
     [ "$guard_rc" != 77 ] || return 1
     thread=$(_mba_t3_thread "$root" "$name") || return 1
     common=$(git -C "$_MBA_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-    printf '%s' "$text" | T3_SEND_PROJECT="${T3_SEND_PROJECT:-${common%/.git}}" T3_SEND_TIMEOUT=8 \
-        _mba_bounded bash "${MERGE_BLOCK_ALERT_T3_SEND:-$_MBA_LIB_DIR/../t3/t3-send.sh}" \
+    send="${common%/.git}/scripts/t3/t3-send.sh"
+    [ -f "$send" ] || send="$_MBA_LIB_DIR/../t3/t3-send.sh"
+    printf '%s' "$text" | T3_SEND_TIMEOUT=8 _mba_bounded bash "${MERGE_BLOCK_ALERT_T3_SEND:-$send}" \
         --refuse-settled --refuse-retired "$thread" - >/dev/null 2>&1
 }
 
@@ -440,33 +441,6 @@ _mba_chief_inbox_path() {
         *[[:space:]]*) return 1 ;;
     esac
     printf '%s/consoles/%s.md' "$root" "$name"
-}
-
-_mba_append_if_exists() {
-    local file="$1" line="$2" node
-    # shellcheck source=./resolve-node.sh
-    # shellcheck disable=SC1091
-    node=$(. "$_MBA_LIB_DIR/resolve-node.sh" 2>/dev/null && resolve_node) || return 1
-    [ -n "$node" ] || return 1
-    _MBA_APPEND_FILE="$file" _MBA_APPEND_LINE="$line" "$node" -e '
-        const fs = require("fs");
-        const file = process.env._MBA_APPEND_FILE;
-        const line = process.env._MBA_APPEND_LINE;
-        let fd;
-        try {
-            fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND);
-        } catch (e) {
-            process.exit(1);
-        }
-        try {
-            // fs.writeSync can write fewer bytes than requested;
-            // appendFileSync on the same fd loops until the whole buffer
-            // is written (reuses that fd existing flags, no new O_CREAT).
-            fs.appendFileSync(fd, line + "\n");
-        } finally {
-            fs.closeSync(fd);
-        }
-    ' 2>/dev/null
 }
 
 _mba_route_chief() {

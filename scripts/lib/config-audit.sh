@@ -82,8 +82,7 @@
 #   alerts.jsonl  every alert the watcher raised; alerted = the last one sent
 #
 # An alert goes to the operator's Telegram DM (the bridge outbox, as
-# merge-block-alert.sh does) and to every armed chief inbox
-# (<bridge root>/consoles/*.md, appended only when the file exists). It names
+# merge-block-alert.sh does) and to the live chief's T3 thread. It names
 # the file, the lost keys and the newest backup that still holds them.
 #
 # Values never reach stdout, stderr, the audit log or an alert: keys are read
@@ -1034,20 +1033,14 @@ _ca_sender_door() {
 }
 
 _ca_alert() {
-    local text="$1" root ok=1 f chat tmo=""
+    local text="$1" ok=1 chat tmo=""
     if [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ]; then
         "$HIMMEL_CONFIG_ALERT_CMD" "$text"
         return
     fi
     if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${BRIDGE_ROOT:-}" ]; then return 1; fi
-    root="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}"
-    for f in "$root"/consoles/*.md; do
-        [ -f "$f" ] || continue
-        CA_FILE="$f" CA_LINE="[config-audit] $text" node -e '
-            const fs = require("fs");
-            const fd = fs.openSync(process.env.CA_FILE, fs.constants.O_WRONLY | fs.constants.O_APPEND);
-            try { fs.appendFileSync(fd, process.env.CA_LINE + "\n"); } finally { fs.closeSync(fd); }' 2>/dev/null && ok=0
-    done
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    bash -c '. "$1" && chief_alert "$2"' config-audit "$_CA_DIR/merge-block-alert.sh" "[config-audit] $text" </dev/null >/dev/null 2>&1 && ok=0
     command -v timeout >/dev/null 2>&1 && tmo="timeout -k 5 30"
     if chat="$(_ca_operator_chat)" && command -v bun >/dev/null 2>&1 && _ca_sender_door; then
         # shellcheck disable=SC2086 # $tmo is "" or "timeout ..."
