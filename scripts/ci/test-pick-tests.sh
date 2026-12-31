@@ -258,6 +258,40 @@ STUB
 mixed+=(marketplace/plugins/obsidian-triage/tests/test-x.sh)
 part=1/2 starts "a shell part without notes skips their packages" 'shell|' "${mixed[@]}"
 part=2/2 starts "the shell part with notes gets their packages" 'deps|shell|' "${mixed[@]}"
+uv_step=$(awk '/^      - name: Put pinned uv on PATH \(requirements-resolve suite\)$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+if grep -q "!startsWith(matrix.part, 'others ')" <<< "$uv_step" && grep -q "contains(needs.pick.outputs.picked, 'test-requirements-resolve.sh')" <<< "$uv_step"; then
+    pass "the uv step skips non-shell parts and runs only when test-requirements-resolve.sh is picked"
+else
+    fail "the uv step condition is too wide or missing"
+fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$uv_step" > "$fx/uv-step"
+cat > "$fx/bin/curl" << 'STUB'
+#!/usr/bin/env bash
+echo curl >> "$CALLS"
+exit 99
+STUB
+chmod +x "$fx/bin/curl"
+cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
+case "$*" in
+    --list*'--shard 1/2 '*) echo '[RUN ] scripts/a/test-run.sh' ;;
+    --list*'--shard 2/2 '*) echo '[RUN ] marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh' ;;
+esac
+STUB
+printf '%s\n' scripts/a/test-run.sh marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh > "$fx/picked"
+: > "$fx/calls"
+if ( cd "$fx" && PART=1/2 CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/uv-step" ) > "$fx/log" 2>&1 && [ ! -s "$fx/calls" ]; then
+    pass "a shell part without test-requirements-resolve.sh skips fetching uv"
+else
+    fail "a shell part without test-requirements-resolve.sh tried to fetch uv: $(cat "$fx/calls") $(tail -n 1 "$fx/log")"
+fi
+: > "$fx/calls"
+uv_rc=0
+( cd "$fx" && PART=2/2 CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/uv-step" ) > "$fx/log" 2>&1 || uv_rc=$?
+if [ "$uv_rc" = 99 ] && [ "$(cat "$fx/calls")" = curl ]; then
+    pass "the shell part with test-requirements-resolve.sh fetches uv"
+else
+    fail "the shell part with test-requirements-resolve.sh did not fetch uv: rc=$uv_rc calls=$(cat "$fx/calls") $(tail -n 1 "$fx/log")"
+fi
 : > "$fx/scripts/ci/pick-parts.sh"
 if run_part; then fail "an empty part passed"; else pass "an empty part is red"; fi
 printf 'echo n.test.mjs\nexit 1\n' > "$fx/scripts/ci/pick-parts.sh"
