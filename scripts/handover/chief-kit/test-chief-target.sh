@@ -46,6 +46,12 @@ for via in "$T/repo/scripts/handover/row.sh" "$OLDKIT/row.sh"; do
     n=$((n+1)); out="$(HOME="$T/via-home$n" bash "$via" chief "thr-via$n" 2>&1)"; rc=$?
     if [ "$rc" = 0 ] && [ "$(cat "$T/via-home$n/.himmel/state/line/chief-thread" 2>/dev/null)" = "thr-via$n" ]; then ok "row.sh chief through ${via#"$T/repo/"}"; else bad "row.sh chief through ${via#"$T/repo/"} (rc=$rc: $out)"; fi
 done
+FWD="$T/fwd/scripts/handover"; mkdir -p "$FWD/chief-kit" && cp "$HERE/chief-target.sh" "$HERE/row.sh" "$FWD/chief-kit/" || exit 1
+for name in chief-target row; do
+    printf 'printf "reached %s"; printf " [%%s]" "$@"\n' "$name" > "$FWD/$name.sh"
+    out="$(cd "$T" && bash "fwd/scripts/handover/chief-kit/$name.sh" pass-on 'a b' 2>&1)"
+    [ "$out" = "reached $name [pass-on] [a b]" ] && ok "the old chief-kit/$name.sh hands its words unchanged to scripts/handover/$name.sh" || bad "chief-kit/$name.sh does not forward to scripts/handover/$name.sh: $out"
+done
 
 expect 2 "no verb -> 2"
 expect 2 "unknown verb -> 2" frob
