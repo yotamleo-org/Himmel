@@ -114,6 +114,7 @@
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 — allow
 #   2 — block; stderr is shown to Claude and the user
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
