@@ -490,10 +490,12 @@ for p in $SELECTED; do
     fi
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
-    if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" '
-        [.entries[].include_only[]] | sort as $actual
-        | ($reg[0].profiles[$p] | (.skillAllow + [.localSkills[]?.include[]]) | sort) as $wanted
-        | $actual == $wanted and ($actual | length > 0 and length <= 22 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
+    if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" --rawfile admitted "$WORK/$p.pairs.allowed" '
+        [.entries[].include_only[]] as $actual
+        | ($reg[0].profiles[$p] | .skillAllow + [.localSkills[]?.include[]]) as $wanted
+        | ($admitted | split("\n") | map(split("\t")[1])) as $via
+        | $wanted - $actual == [] and $actual - $wanted - $via == []
+          and ($wanted | length) <= 22 and ($actual | length > 0 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
         [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
         printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
     fi

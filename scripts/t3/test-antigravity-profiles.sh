@@ -963,6 +963,9 @@ expect_ok "worker apply uses inherited operational plugins" worker_env bash "$GE
 expect_eq "worker resolves only allowed operational skills" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
 expect_eq "worker materializes an explicit empty external MCP config" "$(jq -c . "$worker_home/config/mcp_config.json")" '{"mcpServers":{}}'
 expect_ok "worker home passes check" worker_env bash "$GEN" --check --profile worker
+jq '.profiles.worker += {skillAllow:["a1"],allowPluginSkills:["b@mp"]}' "$T/worker-registry.json" > "$T/worker-registry-admit.json"
+expect_ok "worker takes the skills of a plugin it admits" worker_env env T3_AP_REGISTRY="$T/worker-registry-admit.json" bash "$GEN" --apply --profile worker
+expect_eq "worker holds its listed skill and the admitted plugin's" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
 if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
     mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
     out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?
