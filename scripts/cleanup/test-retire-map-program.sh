@@ -64,6 +64,8 @@ switched "$USER_FILE" false
 stays "a switch himmel wrote as off and the user turned on"
 ledger installed_and_stripped "$USER_FILE"
 stays "a switch set after an install that took its own out again"
+ledger prov_record register plugin "$USER_FILE" --unit graphify@himmel --field preexisted=false "${ROW[@]:0:6}" --writer himmel-update.sh
+stays "a switch set after an update installed the plugin, which turns nothing on,"
 mkdir -p "$W/elsewhere/.claude"; cp "$W/before" "$W/elsewhere/.claude/settings.json"
 installed "$W/elsewhere/.claude/settings.json" false
 stays "a switch himmel wrote only in another file"

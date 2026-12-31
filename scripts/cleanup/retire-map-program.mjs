@@ -35,7 +35,8 @@ function writtenByHimmel(record) {
     if (row?.op === 'uninstall-begin') rows = [];
     const strippedAgain = row?.op === 'noop' && row.kind === 'json-key' && row.unit === '/enabledPlugins';
     if (strippedAgain) rows = rows.filter((r) => r.iid !== row.iid || r.path !== row.path);
-    const installed = row?.op === 'register' && row.kind === 'plugin' && row.unit === PLUGIN && row.preexisted === false;
+    const installed = row?.op === 'register' && row.kind === 'plugin' && row.unit === PLUGIN && row.preexisted === false
+      && row.writer !== 'himmel-update.sh';
     const switched = row?.op === 'create' && row.kind === 'json-key' && row.unit === `/enabledPlugins/${PLUGIN}` && row.post?.sha === on;
     if (installed || switched) rows.push(row);
   }
@@ -96,7 +97,7 @@ for (const file of new Set([user, ...files])) {
     if (!check) {
       await withSettingsLock(file, () => {
         const before = readFileSync(file, 'utf8');
-        const after = without(before);
+        const after = goneOnce(realpathSync(file)) ? null : without(before);
         if (after !== null) replaceUnlessChanged(file, before, after);
       });
     }
