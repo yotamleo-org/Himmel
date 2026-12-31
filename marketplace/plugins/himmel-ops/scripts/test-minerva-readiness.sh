@@ -8,8 +8,9 @@ repo="$(cd "$here/../../../.." && pwd -P)"
 gate="$here/minerva-spec-gate.sh"
 fx="$here/fixtures/minerva-readiness"
 judge="$repo/scripts/handover/chief-kit/critic-findings.py"
+judge_src="$repo/scripts/handover/critic-findings.py"
 real_py="$(command -v python3)" || { echo "FATAL: python3 is needed"; exit 2; }
-[ -f "$judge" ] && [ -f "$repo/scripts/lib/initiative-workers.sh" ] || { echo "FATAL: the Judge delegate or the checkout marker is missing"; exit 2; }
+[ -f "$judge" ] && [ -f "$judge_src" ] && [ -f "$repo/scripts/lib/initiative-workers.sh" ] || { echo "FATAL: the Judge delegate or the checkout marker is missing"; exit 2; }
 SH=0123456789abcdef0123456789abcdef01234567
 
 td="$(mktemp -d "${TMPDIR:-/tmp}/minerva-readiness.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
@@ -34,7 +35,7 @@ judge_run(){ JOUT="$("$real_py" -I "$judge" "$@" 2>/dev/null)"; JRC=$?; }
 
 plant_decoy_checkout(){
   mkdir -p "$1/scripts/lib" "$1/scripts/handover/chief-kit"
-  : >"$1/scripts/lib/initiative-workers.sh"; cp "$judge" "$1/scripts/handover/chief-kit/critic-findings.py"
+  : >"$1/scripts/lib/initiative-workers.sh"; cp "$judge_src" "$1/scripts/handover/chief-kit/critic-findings.py"
 }
 mktree(){
   local name="$1" specs_subdir="$2"
@@ -222,14 +223,14 @@ no_delegate_call && ok "judge-anchor-resolution: no relative, PATH, cwd or SPEC-
 GATE="$cache/minerva-spec-gate.sh" CWD="$repo" ANCHOR="." run "$A_SPEC" "$m/r1-good.json"
 expect "judge-anchor-resolution: a relative HIMMEL_REPO is not an anchor" 3 refused intake-incomplete
 no_delegate_call && ok "judge-anchor-resolution: the relative anchor launched nothing" || bad "judge-anchor-resolution: calls $(tr '\n' ' ' <"$td/calls")"
-mkdir -p "$td/nomarker/scripts/handover/chief-kit"; cp "$judge" "$td/nomarker/scripts/handover/chief-kit/critic-findings.py"
+mkdir -p "$td/nomarker/scripts/handover/chief-kit"; cp "$judge_src" "$td/nomarker/scripts/handover/chief-kit/critic-findings.py"
 GATE="$cache/minerva-spec-gate.sh" ANCHOR="$td/nomarker" run "$A_SPEC" "$m/r1-good.json"
 expect "judge-anchor-resolution: an anchor without the initiative-workers.sh marker is refused" 3 refused intake-incomplete
 run "$A_SPEC" "$m/r1-good.json"
 expect "judge-anchor-resolution: the gate's own marker-bound checkout is the fallback" 0 ready -
 [ "$(argv_line 1)" = "$judge" ] && ok "judge-anchor-resolution: the fallback ran the checkout's absolute delegate" || bad "judge-anchor-resolution: argv $(tr '\n' ' ' <"$td/argv")"
 fco="$td/fixco"; mkdir -p "$fco/scripts/lib" "$fco/scripts/handover/chief-kit" "$fco/marketplace/plugins/himmel-ops/scripts"
-: >"$fco/scripts/lib/initiative-workers.sh"; cp "$judge" "$fco/scripts/handover/chief-kit/critic-findings.py"
+: >"$fco/scripts/lib/initiative-workers.sh"; cp "$judge_src" "$fco/scripts/handover/chief-kit/critic-findings.py"
 cp "$gate" "$fco/marketplace/plugins/himmel-ops/scripts/minerva-spec-gate.sh"
 GATE="$fco/marketplace/plugins/himmel-ops/scripts/minerva-spec-gate.sh" run "$A_SPEC" "$m/r1-good.json"
 expect "judge-anchor-resolution: a gate inside a himmel fixture checkout uses that checkout" 0 ready -

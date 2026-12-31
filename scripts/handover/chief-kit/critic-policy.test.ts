@@ -7,8 +7,9 @@ import { spawnSync } from "node:child_process";
 import * as route from "../../telegram/chief-route";
 import { gitCleanEnv } from "../../lanes/git-clean.mjs";
 
-const policy = () => import("./critic-policy");
-const CLI = join(import.meta.dir, "critic-policy.ts");
+const policy = () => import("../critic-policy");
+const CLI = join(import.meta.dir, "..", "critic-policy.ts");
+const OLD_CLI = join(import.meta.dir, "critic-policy.ts");
 const BUN = process.execPath;
 const T = 300_000;
 setDefaultTimeout(T);
@@ -78,6 +79,26 @@ function check(fx: Fx, body: unknown, extra: string[] = [], env?: NodeJS.Process
   writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
   return run(fx.root, ["check", file, ...extra], env);
 }
+
+test("old_chief_kit_path_forwards", async () => {
+  const fx = fixture();
+  const file = join(fx.root, "request.json");
+  writeFileSync(file, JSON.stringify(request(fx)));
+  const moved = spawnSync(BUN, [CLI, "check", file], { cwd: fx.root, encoding: "utf8" });
+  const old = spawnSync(BUN, [OLD_CLI, "check", file], { cwd: fx.root, encoding: "utf8" });
+  expect(moved.status).toBe(0);
+  expect(JSON.parse(moved.stdout).action).toBe("eligible");
+  expect({ code: old.status, out: old.stdout }).toEqual({ code: moved.status, out: moved.stdout });
+  const oldMod = await import("./critic-policy");
+  const newMod = await policy();
+  expect(oldMod.main).toBe(newMod.main);
+  expect(oldMod.checkCriticSnapshot).toBe(newMod.checkCriticSnapshot);
+  const d = tmp("critic-policy-fwd-");
+  put(join(d, "chief-kit/critic-policy.ts"), readFileSync(OLD_CLI));
+  put(join(d, "critic-policy.ts"), 'export async function main(a: string[]) { console.log("forwarded:" + a.join(" ")); return 7; }\n');
+  const stub = spawnSync(BUN, [join(d, "chief-kit/critic-policy.ts"), "check", "x"], { encoding: "utf8" });
+  expect({ code: stub.status, out: stub.stdout }).toEqual({ code: 7, out: "forwarded:check x\n" });
+});
 
 test("round_owner_parity", async () => {
   const a = fixture({ spec: 5 });

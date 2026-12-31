@@ -7,9 +7,11 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY C
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd -P)"
-FINDINGS="$HERE/critic-findings.py"
+FINDINGS="$REPO_ROOT/scripts/handover/critic-findings.py"
+OLD_FINDINGS="$HERE/critic-findings.py"
 TSV="$HERE/fixtures/canonical-verdict-names.tsv"
-SEALSH="$HERE/critic-seal.sh"
+SEALSH="$REPO_ROOT/scripts/handover/critic-seal.sh"
+OLD_SEALSH="$HERE/critic-seal.sh"
 MINERVA="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/minerva"
 SKILL="$MINERVA/SKILL.md"
 FORMAT="$MINERVA/critic-return-format.md"
@@ -523,6 +525,26 @@ t_seal_after_index_stale_then_renormalize() {
   check "both archives are kept" test "$(nfiles "$R/specs/design" '*.finding-index.json.previous.*')" = 2
 }
 
+t_old_paths_forward() {
+  newsealroot fwd; mkret spec 1 2; local v i h1; v=$(vpath spec 1); i=$(idx spec 1)
+  OUT=$(python3 -I "$OLD_FINDINGS" normalize --spec "$SPEC" --kind spec --round 1 --verdict "$v" --out "$i" 2>"$T/err"); RC=$?
+  okrun "normalize through the old chief-kit path writes the index"
+  check "the old path's index counts both findings" jq -e '.complete==true and (.findings|length)==2' "$i"
+  bash "$OLD_SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; local src=$?
+  check "a seal through the old chief-kit path succeeds (0)" test "$src" = 0 -a "$(grep -c '^CONTENT-SHA256 ' "$v")" = 1
+  h1=$(sha "$v")
+  bash "$OLD_SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; src=$?
+  check "a second seal through the old path is refused (1) and leaves the verdict unchanged" test "$src" = 1 -a "$(sha "$v")" = "$h1"
+  local d="$T/fwd-tree"; mkdir -p "$d/chief-kit"
+  cp "$OLD_SEALSH" "$OLD_FINDINGS" "$d/chief-kit/"
+  printf '%s\n' 'echo "forwarded:$*"; exit 7' > "$d/critic-seal.sh"
+  printf '%s\n' 'import sys; print("forwarded:" + " ".join(sys.argv[1:])); sys.exit(7)' > "$d/critic-findings.py"
+  OUT=$(bash "$d/chief-kit/critic-seal.sh" a 'b c' 2>&1); RC=$?
+  check "chief-kit/critic-seal.sh hands its arguments and exit to ../critic-seal.sh" test "$RC" = 7 -a "$OUT" = "forwarded:a b c"
+  OUT=$(python3 -I "$d/chief-kit/critic-findings.py" bundle --spec x 2>&1); RC=$?
+  check "chief-kit/critic-findings.py hands its arguments and exit to ../critic-findings.py" test "$RC" = 7 -a "$OUT" = "forwarded:bundle --spec x"
+}
+
 forged_notice() {
   local dest=$1 tail_line=${2:-}
   {
@@ -623,7 +645,7 @@ t_seal_refuses_forged_notice() {
   OUT=$(bash "$SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" 2>&1); RC=$?
   check "the refusal says no tool-use-id or output-file frame" test "$RC" = 1 -a -n "$(grep -F 'no tool-use-id or no output-file' <<<"$OUT")"
   local mutdir="$T/mutant"; mkdir -p "$mutdir"
-  sed -e "s|^HERE=.*|HERE=\"$HERE\"|" -e '/-z "[$]notice_refusal"/d' "$SEALSH" > "$mutdir/critic-seal.sh"
+  sed -e "s|^HERE=.*|HERE=\"$(dirname "$SEALSH")\"|" -e '/-z "[$]notice_refusal"/d' "$SEALSH" > "$mutdir/critic-seal.sh"
   check "the mutant lost the refusal line and nothing else" test "$(grep -c 'task-notification block' "$SEALSH")" = 1 -a "$(grep -c 'task-notification block' "$mutdir/critic-seal.sh")" = 0 -a "$(wc -l <"$SEALSH")" = "$(( $(wc -l <"$mutdir/critic-seal.sh") + 1 ))"
   check "mutant: the notice row fails with the refusal check removed" neg notice_row "$mutdir/critic-seal.sh"
   newsealroot mutseal; v=$(vpath spec 1); forged_notice "$v" "SPEC CLEAN"
@@ -757,7 +779,7 @@ print(r.returncode, r.stdout)
   check "and wrote no output" test ! -e "$R/held.bundle.json"
 }
 
-TESTS="charters_bytes_unchanged prompt_metadata_contract format_file_example_normalizes structured_index_count clean_requires_complete_index empty_previous_bundle legacy_missing_not_zero legacy_return_refused_exit3 canonical_filename_kind_round canonical_verdict_names_shared noncanonical_location_refused every_declared_prior_bound private_previous_original_root index_symlink_or_escape_refused intake_exit_json original_verdict_immutable idempotent_output_no_overwrite forged_empty_index_refused seal_after_index_stale_then_renormalize seal_refuses_forged_notice seal_refuses_malformed_read rebuild_archives_old_index current_hash_conflict_refused rebuild_race_refused concurrent_rebuild_no_lost_update"
+TESTS="old_paths_forward charters_bytes_unchanged prompt_metadata_contract format_file_example_normalizes structured_index_count clean_requires_complete_index empty_previous_bundle legacy_missing_not_zero legacy_return_refused_exit3 canonical_filename_kind_round canonical_verdict_names_shared noncanonical_location_refused every_declared_prior_bound private_previous_original_root index_symlink_or_escape_refused intake_exit_json original_verdict_immutable idempotent_output_no_overwrite forged_empty_index_refused seal_after_index_stale_then_renormalize seal_refuses_forged_notice seal_refuses_malformed_read rebuild_archives_old_index current_hash_conflict_refused rebuild_race_refused concurrent_rebuild_no_lost_update"
 ONLY="${1:-}"
 if [ -n "$ONLY" ] && ! case " $TESTS " in *" $ONLY "*) true ;; *) false ;; esac; then
   echo "FATAL: unknown test name: $ONLY"; exit 2
