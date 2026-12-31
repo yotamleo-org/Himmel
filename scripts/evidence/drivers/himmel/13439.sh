@@ -5,6 +5,7 @@
 # not-shown: the station's real ledger, which is private; there one full read went from 27.1 to 3.8 seconds of computing with the same output, byte for byte (https://nodejs.org/api/process.html#processcpuusagepreviousvalue)
 # billed-exempt: hermetic evidence driver; runs the real release code under node type stripping on generated rows, no model call and no network
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo "fixture setup failed: $1" >&2; exit 2; }

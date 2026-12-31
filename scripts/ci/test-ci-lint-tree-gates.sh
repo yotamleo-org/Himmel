@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for the lint-job step of ci.yml that runs the tree-only
 # pre-commit gates (bundle-registry-lint, no-mcp-sdk-v1, fail-open-lint,
-# pip-hashes) from their BASE copies. The step text is extracted from the real
-# workflow and run in a throwaway repo shaped like a PR checkout.
+# pip-hashes) from their BASE copies.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

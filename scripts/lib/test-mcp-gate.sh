@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for the opt-in MCP launch gate (marketplace/plugins/*/mcp-gate.sh).
-# Mirrors scripts/lib/test-run-bun.sh. Runs every assertion against
-# BOTH shipped copies so the two stay byte-identical and neither regresses.
-# Usage: bash scripts/lib/test-mcp-gate.sh
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

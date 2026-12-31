@@ -246,7 +246,8 @@ export function statusPage(page) {
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
-    host.replaceChildren(...(shownModel ? content(shownModel) : waiting()));
+    const lapse = shownModel?.credit ? [make("p", "w21-credit w21-warn", shownModel.credit)] : [];
+    host.replaceChildren(...lapse, ...(shownModel ? content(shownModel) : waiting()));
     keepStream(has(ui.t) && !host.querySelector(".w21-subpage") ? ui.t : "", host);
     const h1 = host.querySelector("h1");
     if (h1) h1.tabIndex = -1;

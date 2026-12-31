@@ -81,8 +81,8 @@ case_b() {
 
 case_c() {
   new_case
-  printf 'node_modules\n' > "$A/.gitignore"
-  cp "$A/.gitignore" "$X/gitignore.before"
+  printf 'node_modules\n' > "$A/.worktreeinclude"
+  cp "$A/.worktreeinclude" "$X/worktreeinclude.before"
   commit_all "$A" || { echo "fixture commit failed" >&2; exit 1; }
   if install_into "$A" && install_into "$B"; then
     uninstall_from "$B"
@@ -102,7 +102,7 @@ case_c() {
       un_rc=0
       ( cd "$B" && bash -c "$cmd" </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
       complete "c: the named command completes"
-      same "c: the first project's file is restored" "$X/gitignore.before" "$A/.gitignore"
+      same "c: the first project's file is restored" "$X/worktreeinclude.before" "$A/.worktreeinclude"
     fi
   fi
   echo DONE
@@ -125,8 +125,8 @@ STUB
   chmod 755 "$X/home/.git/hooks/pre-commit"
   cp "$X/home/.git/hooks/pre-commit" "$X/parent-hook.before"
   printf '{"permissions":{"allow":["Bash(ls:*)"]}}\n' > "$T/.claude/settings.json"
-  printf 'node_modules\n' > "$T/.gitignore"
-  cp "$T/.gitignore" "$X/gitignore.before"
+  printf 'node_modules\n' > "$T/.worktreeinclude"
+  cp "$T/.worktreeinclude" "$X/worktreeinclude.before"
   git -C "$T" init -q -b main || exit 1
   commit_all "$T" || { echo "fixture commit failed" >&2; exit 1; }
   if install_into "$T" && install_into "$B"; then
@@ -140,7 +140,7 @@ STUB
       un_rc=0
       ( cd "$B" && bash -c "$cmd" </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
       complete "d: the named command completes"
-      same "d: the project's file is restored" "$X/gitignore.before" "$T/.gitignore"
+      same "d: the project's file is restored" "$X/worktreeinclude.before" "$T/.worktreeinclude"
       same "d: the parent repository's hook is still there" "$X/parent-hook.before" "$X/home/.git/hooks/pre-commit"
     fi
   fi

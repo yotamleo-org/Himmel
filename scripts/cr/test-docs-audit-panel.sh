@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/docs-audit-panel.sh.
-# Hermetic: the critic panel is a stub, so the paid panel is never invoked.
-# rtk is hidden from the script under test unless a row puts the stub rtk on PATH.
+# test-docs-audit-panel.sh: suite for docs-audit-panel.sh; the paid critic panel is stubbed.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUT_SRC="$DIR/docs-audit-panel.sh"

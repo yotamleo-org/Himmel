@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/gate-repo-resolver.sh.
-# Usage: bash scripts/lib/test-gate-repo-resolver.sh
-# Hermetic: a primary repo with a linked worktree carrying a copy of the lib, a decoy
-# repo and a directory outside any repo stand in for a chief's checkout and cwd.
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2016  # the bash -c bodies expand their own "$1", not this shell's
 set -uo pipefail

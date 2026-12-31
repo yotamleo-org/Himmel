@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-suite-ledger.sh — the local suite-result ledger.
-#
-# quiet-run.sh (label `suite`) and run-shell-tests.sh append one JSON row per
-# suite run to the ledger (default ~/.himmel/state/suite-runs.jsonl) with
-# ts, suite, head, rc, sec, station; suite-runs-summary.sh --days N prints
-# per-suite red counts. Every case points HIMMEL_SUITE_LEDGER at a temp file:
-# the real ledger is never written.
-#
-#   L1  quiet-run: one row per suite run, all six fields, rc/ok output kept
-#   L2  quiet-run: a failing suite keeps its exit code and logs rc != 0
-#   L3  quiet-run: a missing ledger directory is created
-#   L4  quiet-run: an unwritable ledger never changes the suite's exit code
-#   L5  quiet-run: a fixture-marked run without an override writes no row
-#   L6  run-shell-tests: one row per suite, rc of a failing suite recorded
-#   L7  suite-runs-summary.sh: per-suite red counts inside --days, old rows out
-#
 # Platform guard: bash-only; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-suite-ledger.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

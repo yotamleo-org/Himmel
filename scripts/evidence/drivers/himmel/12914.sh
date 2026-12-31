@@ -42,7 +42,7 @@ while read -r kind profile; do
     echo "$kind on $profile: allowed"
 done <<'EOF'
 build claudeAgent_worker-impl
-spec claudeAgent_worker-docs
+spec claudeAgent_worker-impl
 judge claudeAgent_console-judge
 audit claudeAgent_auditor
 critic-plan claudeAgent_lane-review

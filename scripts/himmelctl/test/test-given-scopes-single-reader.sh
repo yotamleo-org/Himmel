@@ -17,10 +17,7 @@ scripts/himmelctl/lib/status-report.js
 scripts/himmelctl/lib/install-engine.js
 scripts/himmelctl/lib/migrate-scopes.js'
 
-REGISTRY_TRANSITIONAL='scripts/lib/launch-guard-check.sh
-scripts/handover/chief-kit/adopted-primary.sh
-scripts/handover/chief-kit/headed-arm-worker.sh
-scripts/config-ui/projects.ts'
+REGISTRY_TRANSITIONAL='scripts/handover/chief-kit/headed-arm-worker.sh'
 
 OTHER_STATE_JSON='scripts/codex/companion-liveness.sh
 scripts/config-ui/shift.ts

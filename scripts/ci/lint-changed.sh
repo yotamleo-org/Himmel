@@ -5,7 +5,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -61,6 +61,8 @@ run_lint() {
             git diff --name-only --diff-filter=d -z "$base" HEAD -- 'requirements*.txt' '*/requirements*.txt' > "$tmp/requirements" || return
             while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/requirements"
             bash "$gate/scripts/hooks/check-pip-hashes.sh" ${paths[@]+"${paths[@]}"} ;;
+        test-ratchet)
+            from_rules scripts/ci/check-test-ratchet.sh && bash "$gate/scripts/ci/check-test-ratchet.sh" --range "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }
