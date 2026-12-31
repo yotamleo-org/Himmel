@@ -52,7 +52,7 @@ Exit:
   0  ok or nothing to do; also a batch that was submitted or is still pending
   1  usage error, or no graph.json yet
   2  refused before a model call, or the batch, graphify or the merge failed
-  3  usage budget reached, a waiting batch, or over the spend cap
+  3  usage budget reached, --result-file while a batch waits, or over the spend cap
   4  another graph refresh holds the promote lock
   5  some chunks failed: the good ones merged; fix the cause before a rerun
 EOF
