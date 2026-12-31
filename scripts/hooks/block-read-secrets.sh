@@ -769,7 +769,7 @@ rs_edits_in_place() {
         d=${w//[\'\"\\]/}
         if [ -e "$d" ] && [ ! -f "$d" ]; then return 1; fi
         if [[ $w =~ $redir ]]; then continue; fi
-        case "$d" in */dev/*|*/proc/*|*system*|*\|*|*\>*|*@*|-f*|--file*|-l*|--load*) return 1 ;; esac
+        case "$d" in *END*|*getline*|*/dev/*|*/proc/*|*system*|*\|*|*\>*|*@*|-f*|--file*|-l*|--load*) return 1 ;; esac
     done
     return 0
 }

@@ -2337,6 +2337,8 @@ assert_rc "11982 P2" 2 "$(run_case "$(j_bash "sed -i 's/a/b/w /dev/stderr' .env"
 assert_rc "11982 P3" 2 "$(run_case "$(j_bash "sed -i -e 's/a/b/' -e 'e cat .env' notes.txt .env")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 P4" 2 "$(run_case "$(j_bash "awk -i inplace '{print > \"/dev/stderr\"}' .env")")"
 assert_rc "11982 P5" 2 "$(run_case "$(j_bash "sed 's/a/b/' -i .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P6" 2 "$(run_case "$(j_bash "awk -i inplace 'END{print}' .env")")"
+assert_rc "11982 P7" 2 "$(run_case "$(j_bash "awk -i inplace '{a[NR]=\$0} END{for(i in a) print a[i]}' .env")")"
 assert_rc "11982 ctl delete a line" 0 "$(run_case "$(j_bash "sed -i '/^KEY=/d' .env")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl BSD empty suffix" 0 "$(run_case "$(j_bash "sed -i '' 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl two edits" 0 "$(run_case "$(j_bash "sed -i -E 's|a|b|g;s/c/d/' .env 2>/dev/null")")" # gnu-ok: command text fed to the hook, never run
