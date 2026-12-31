@@ -4,7 +4,7 @@
 // settings and the projects Himmel knows, and keeps a copy of each file it changes. No other value in a file changes.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 
@@ -19,7 +19,7 @@ const HOOK_GROUP = {
 };
 const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME } = process.env;
 const uvBinDir = UV_TOOL_BIN_DIR || XDG_BIN_HOME || (XDG_DATA_HOME ? join(XDG_DATA_HOME, '..', 'bin') : join(home, '.local', 'bin'));
-const himmelServer = (s) => typeof s?.command === 'string' && resolve(s.command) === resolve(uvBinDir, 'graphify-mcp')
+const himmelServer = (s) => s?.command === `${uvBinDir}/graphify-mcp`
   && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
 const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
