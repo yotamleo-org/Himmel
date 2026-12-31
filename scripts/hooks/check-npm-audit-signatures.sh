@@ -8,18 +8,20 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/git-clean.sh"
 git_env_scrub
 
-list=('*package.json' ':(exclude)*/node_modules/*' ':(exclude)scripts/lanes/bench/fixtures/*')
 listing="$(mktemp -t npmsig.XXXXXX)" || { echo "ERROR: mktemp failed — cannot enumerate packages to verify." >&2; exit 1; }
 trap 'rm -f "$listing"' EXIT
-if ! git ls-files -z "${list[@]}" >"$listing"; then
-    echo "ERROR: 'git ls-files' failed — cannot enumerate packages to verify." >&2
+if ! {
+    git ls-files -z ':(glob)**/package.json' ':(exclude,glob)**/node_modules/**' ':(exclude)scripts/lanes/bench/fixtures/*' &&
+        { [ ! -d scripts ] || find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*' -print0; }
+} >"$listing" || ! LC_ALL=C sort -zu -o "$listing" "$listing"; then
+    echo "ERROR: the package folders could not be listed — cannot enumerate packages to verify." >&2
     exit 1
 fi
 pkgs=()
 while IFS= read -r -d '' _line; do pkgs+=("$_line"); done <"$listing"
 
 if [ ${#pkgs[@]} -eq 0 ]; then
-    echo "→ npm audit signatures: no committed package.json found — nothing to verify"
+    echo "→ npm audit signatures: no package.json found — nothing to verify"
     exit 0
 fi
 

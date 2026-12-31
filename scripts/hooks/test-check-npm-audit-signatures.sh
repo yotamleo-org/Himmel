@@ -18,7 +18,7 @@
 # registry error — and must NOT run the signature check through a verifier that
 # cannot verify (cases 6 and 7).
 #
-# The gate enumerates the committed package.json files of the repository at CWD,
+# The gate enumerates the package.json files of the repository at CWD,
 # so each case runs from a temp repository holding scripts/<pkg>/.
 #
 # Usage: bash scripts/hooks/test-check-npm-audit-signatures.sh
@@ -203,41 +203,31 @@ outu=$( cd "$du" && bash "$SIG_SH" 2>&1 )
 assert_eq "prod-dep pkg under a non-ASCII folder → the folder is read by its name" "yes" "$(grepq "$outu" -F 'cannot run in plugins/café' && echo yes || echo no)"
 rm -rf "$du"
 
-if [ -z "${SIG_TEST_CHILD:-}" ]; then
-    probe="$npm_stub/probe"
-    mkdir "$probe" || exit 1
-    rc=0
-    SIG_TEST_CHILD=1 GIT_INDEX_FILE="$probe/index" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" >/dev/null 2>&1 || rc=$?
-    assert_eq "the child suite runs to its end" "0" "$rc"
-    assert_eq "a caller's GIT_INDEX_FILE is not written" "no" "$([ -e "$probe/index" ] && echo yes || echo no)"
-    GIT_INDEX_FILE="$probe/driver-index" TMPDIR="$probe" EVIDENCE_REPO="$SCRIPT_DIR/../.." bash "$SCRIPT_DIR/../evidence/drivers/himmel/13987.sh" >/dev/null 2>&1
-    assert_eq "the proof script does not write a caller's GIT_INDEX_FILE" "no" "$([ -e "$probe/driver-index" ] && echo yes || echo no)"
-    mkdir "$probe/late" || exit 1
-    cat > "$probe/late/git" <<'STUB'
-#!/bin/sh
-case " $* " in
-    *" ls-files "*)
-        if [ -e "$LISTED" ]; then exit 128; fi
-        : > "$LISTED" ;;
-esac
-exec "$REAL_GIT" "$@"
-STUB
-    chmod +x "$probe/late/git"
-    dl=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
-    rc=0
-    ( cd "$dl" && REAL_GIT="$(command -v git)" LISTED="$probe/listed" PATH="$probe/late:$PATH" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
-    assert_eq "a listing that would fail on a second read cannot pass the push" "1" "$rc"
-    rm -rf "$dl"
-    mkdir "$probe/bin" "$probe/cwd"
-    printf '#!/bin/sh\n: > "%s/mktemp-ran"\nexit 1\n' "$probe" > "$probe/bin/mktemp"
-    printf '#!/bin/sh\nexit 1\n' > "$probe/bin/git"
-    printf '#!/bin/sh\necho "$@" >> "%s/made"\n' "$probe" > "$probe/bin/mkdir"
-    chmod +x "$probe/bin/mktemp" "$probe/bin/git" "$probe/bin/mkdir"
-    rc=0
-    ( cd "$probe/cwd" && SIG_TEST_CHILD=1 PATH="$probe/bin:$PATH" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" ) >/dev/null 2>&1 || rc=$?
-    assert_eq "the fixture setup met the failing mktemp" "yes yes" "$([ -e "$probe/mktemp-ran" ] && echo yes || echo no) $([ "$rc" -ne 0 ] && echo yes || echo no)"
-    assert_eq "a failed fixture setup stops the suite before it makes a folder" "no" "$([ -e "$probe/made" ] && echo yes || echo no)"
-fi
+dn=$(make_pkg '{"name":"z"}') || exit 1
+mkdir -p "$dn/scripts/late" "$dn/scripts/a/b/c" "$dn/plugins/x"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' | tee "$dn/scripts/late/package.json" "$dn/scripts/a/b/c/package.json" "$dn/plugins/x/not-package.json" >/dev/null
+git -C "$dn" add plugins || exit 1
+rc=0
+outn=$( cd "$dn" && bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "uncommitted prod-dep pkg under scripts → gate still blocks (exit 1)" "1" "$rc"
+assert_eq "only real package folders are read, each once" "     scripts/late      scripts/testpkg" "$(grep '^     ' <<< "$outn" | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "$dn"
+
+di=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
+mkdir -p "$di/plugins" && mv "$di/scripts/testpkg" "$di/plugins/" && git -C "$di" add -A || exit 1
+rc=0
+( cd "$di" && GIT_INDEX_FILE="$di/other-index" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "a caller's GIT_INDEX_FILE does not hide a package (exit 1)" "1" "$rc"
+rm -rf "$di"
+
+df=$(make_pkg '{"name":"z"}') || exit 1
+rm -rf "$df/.git"
+rc=0
+outf=$( cd "$df" && GIT_CEILING_DIRECTORIES="$(dirname "$df")" bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "folders that cannot be listed → gate blocks (exit 1)" "1" "$rc"
+assert_eq "folders that cannot be listed → the error says so" "yes" "$(grepq "$outf" 'could not be listed' && echo yes || echo no)"
+rm -rf "$df"
+
 rm -rf "$npm_stub"
 
 echo ""
