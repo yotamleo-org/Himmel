@@ -1,12 +1,5 @@
 // journal-merge.ts — a session's journal plus its subagent transcripts, as one stream of lines in time
-// order. The order rule is defined here once: journalStream (sse.ts) applies it to the
-// lines it has read so far, and mergeJournalFiles applies it to whole files for a batch reader (the worker
-// digest), so the page and the digest interleave subagent lines the same way.
-//
-// Order: by the record's "timestamp"; a line with none, or older than its file's last, takes that last one; ties
-// keep read order (files in the order given, then line order). A session's subagents write
-// <session>/subagents/agent-<id>.jsonl beside <session>.jsonl; only plain names are joined, a file whose
-// realpath leaves the journal's own directory is skipped, and at most MAX_SUBAGENTS are followed.
+// order.
 
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";

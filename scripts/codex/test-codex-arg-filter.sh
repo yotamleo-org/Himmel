@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # CAF_* globals configure sourced filter calls.
-# Hermetic tests for codex-arg-filter.sh. The filter cases are
-# cross-checked against test-dispatch-codex-exec.sh — the exec lane's
-# messages must stay byte-identical (that suite is the extraction proof);
-# THIS suite pins the lib's own contract + the caller-supplied parameterization.
+# Hermetic tests for codex-arg-filter.sh.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

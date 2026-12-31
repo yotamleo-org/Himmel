@@ -1,14 +1,6 @@
 # shellcheck shell=bash
 # sourced-lib: only ever sourced by the test-himmel-doctor parts; the parts run in the environment their caller gives them
 # shellcheck disable=SC2034
-
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 case "${TMPDIR:-}" in ?*/) TMPDIR="${TMPDIR%/}" ;; esac

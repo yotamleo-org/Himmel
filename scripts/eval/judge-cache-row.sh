@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
-# judge-cache-row.sh — one prompt-cache ledger row per judge subagent
-# transcript. Read-only: reads the subagent JSONL and its
-# sibling .meta.json, prints one TSV row, appends it to --ledger if given.
-#
-# Usage:
-#   bash scripts/eval/judge-cache-row.sh [--ledger <file>] [--header] <agent-*.jsonl>...
-#
-# Columns: judge  agent  model  ttl  wall_s  turns  cc_5m  cc_1h  cache_read
-#          longest_gap_s  gaps_over_300s
-#   judge          the meta.json description (e.g. "Judge <qid> PR 2334")
-#   agent          agentType from meta.json (Explore | judge-ro | console-judge-ro | ...)
-#   ttl            "1h" if any 1h write was billed, "5m" if only 5m writes,
-#                  "unknown" when the run billed no cache write at all
-#   turns          distinct API messages (usage rows are deduped by message id:
-#                  one message is written once per content block)
-#   longest_gap_s  largest gap between consecutive distinct messages; a gap
-#                  over 300 s on a 5m run is a cold re-prime
+# judge-cache-row.sh — one prompt-cache ledger row per judge subagent transcript.
 set -uo pipefail
 
 ledger=""
@@ -25,7 +9,26 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --ledger) ledger="${2:?--ledger needs a file}"; shift 2 ;;
         --header) header=1; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) cat <<'USAGE'
+judge-cache-row.sh — one prompt-cache ledger row per judge subagent
+transcript. Read-only: reads the subagent JSONL and its
+sibling .meta.json, prints one TSV row, appends it to --ledger if given.
+
+Usage:
+  bash scripts/eval/judge-cache-row.sh [--ledger <file>] [--header] <agent-*.jsonl>...
+
+Columns: judge  agent  model  ttl  wall_s  turns  cc_5m  cc_1h  cache_read
+         longest_gap_s  gaps_over_300s
+  judge          the meta.json description (e.g. "Judge <qid> PR 2334")
+  agent          agentType from meta.json (Explore | judge-ro | console-judge-ro | ...)
+  ttl            "1h" if any 1h write was billed, "5m" if only 5m writes,
+                 "unknown" when the run billed no cache write at all
+  turns          distinct API messages (usage rows are deduped by message id:
+                 one message is written once per content block)
+  longest_gap_s  largest gap between consecutive distinct messages; a gap
+                 over 300 s on a 5m run is a cold re-prime
+USAGE
+            exit 0 ;;
         *) files+=("$1"); shift ;;
     esac
 done

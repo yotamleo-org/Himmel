@@ -11,11 +11,23 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/u/.claude/himmel"
 printf '{"enabledPlugins":{"keep@demo":true,"extra@demo":false}}\n' > "$w/template.json"
 
+(
+    export HOME="$w/u" HIMMEL_PROVENANCE_DIR="$w/record" HIMMEL_PROVENANCE_NOW=2000-01-01T00:00:00Z
+    . "$PWD/scripts/lib/provenance.sh" || exit 1
+    prov_begin --writer install-plugins.sh --target "$w" -- || exit 1
+    prov_record register plugin "$w/u/.claude/settings.json" --unit extra@demo --scope user --class code --row plugins \
+        --field 'cli_scope="user"' --field preexisted=false --writer install-plugins.sh || exit 1
+    prov_end ok
+) > /dev/null || { echo "EVIDENCE-CLAIM fails: cannot write the install record"; exit 1; }
+
+mkdir -p "$w/u/.claude/plugins"
+printf '%s\n' '{"version":2,"plugins":{"extra@demo":[{"scope":"user","installedAt":"2000-01-01T00:00:00.000Z"}]}}' > "$w/u/.claude/plugins/installed_plugins.json"
+
 run() {
     local items="$1"
     printf '{"enabledPlugins":{"keep@demo":true,"extra@demo":true}}\n' > "$w/u/.claude/settings.json"
     node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({schemaVersion:1,harness:"claude",targets:{user:{items:JSON.parse(process.argv[2])}}}) + "\n")' "$w/u/.claude/himmel/state.json" "$items"
-    env -u CLAUDE_CONFIG_DIR HOME="$w/u" HIMMELCTL_CACHE_DIR="$w/u/.claude/himmel" bash "$RC" --template "$w/template.json" 2>&1 | sed "s|$w|<scratch>|g"
+    env -u CLAUDE_CONFIG_DIR HOME="$w/u" HIMMEL_PROVENANCE_DIR="$w/record" HIMMELCTL_CACHE_DIR="$w/u/.claude/himmel" bash "$RC" --template "$w/template.json" 2>&1 | sed "s|$w|<scratch>|g"
     after="$(jq -c .enabledPlugins "$w/u/.claude/settings.json")"
     echo "   settings after: $after"
 }

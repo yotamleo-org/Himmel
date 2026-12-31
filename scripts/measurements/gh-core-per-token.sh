@@ -1,35 +1,38 @@
 #!/usr/bin/env bash
 # gh-core-per-token.sh — how many REST/core calls an hour each GitHub token spends.
-# Read-only and free: `gh api rate_limit` is not charged against the limit.
-#
-#   sample [--log F]
-#       Appends one row per token ("main" and "read") from rate_limit. A token
-#       whose read fails writes no row and the exit is 1; the other token's row
-#       is kept.
-#
-#   loop [--log F] [--interval S] [--samples N]
-#       Runs sample every S seconds (default 300). N samples then stops
-#       (default 0 = until killed).
-#
-#   report [--log F] [--from EPOCH] [--to EPOCH]
-#       Prints, per token, the core calls an hour over the samples inside the
-#       window. Calls are the growth of "used" between two consecutive samples of
-#       the SAME reset; an interval that crosses a reset cannot be told apart from
-#       the calls made before the reset, so it is left out of both calls and seconds.
-#
-# Log row: epoch <TAB> token <TAB> used <TAB> limit <TAB> reset.
-# "main" is plain gh (the station's main token); "read" goes through
-# scripts/lib/gh-read.sh, the router that picks the read-only token.
-#
-# Env: GHCT_LOG default log; GHCT_MAIN_CMD / GHCT_READ_CMD a single command word
-# that prints the rate_limit JSON (test seams); GHCT_SLEEP_CMD (default sleep);
-# GHCT_NOW a fixed epoch for the row (test seam).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DEFAULT="${GHCT_LOG:-${TMPDIR:-/tmp}/gh-core-per-token.log}"
 
-usage() { sed -n '2,23p' "$0" >&2; exit 64; }
+usage() {
+    cat >&2 <<'USAGE'
+gh-core-per-token.sh — how many REST/core calls an hour each GitHub token spends.
+Read-only and free: `gh api rate_limit` is not charged against the limit.
+
+  sample [--log F]
+      Appends one row per token ("main" and "read") from rate_limit. A token
+      whose read fails writes no row and the exit is 1; the other token's row
+      is kept.
+
+  loop [--log F] [--interval S] [--samples N]
+      Runs sample every S seconds (default 300). N samples then stops
+      (default 0 = until killed).
+
+  report [--log F] [--from EPOCH] [--to EPOCH]
+      Prints, per token, the core calls an hour over the samples inside the
+      window. Calls are the growth of "used" between two consecutive samples of
+      the SAME reset; an interval that crosses a reset cannot be told apart from
+      the calls made before the reset, so it is left out of both calls and seconds.
+
+Log row: epoch <TAB> token <TAB> used <TAB> limit <TAB> reset.
+"main" is plain gh (the station's main token); "read" goes through
+scripts/lib/gh-read.sh, the router that picks the read-only token.
+
+GHCT_LOG names the default log.
+USAGE
+    exit 64
+}
 
 _rate_limit() {
     case "$1" in

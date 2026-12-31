@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # scripts/ci/test-suite-concurrency.sh -- regression suite for the
-# run-shell-tests.sh harness guards: the machine-wide concurrency lock, the
-# per-suite cap that must reap descendants, the whole-run budget, and stdin
-# isolation.
-#
-# These are the four ways a full-suite run could grind unattended for hours on
-# 2026-07-28: nothing stopped a fifth concurrent run from starting, nothing
-# stopped one run from going forever, a suite's wedged grandchildren outlived
-# every cap, and a suite that read stdin ate the remaining suite list.
-#
-# Every case runs against a mktemp sandbox with its OWN lock path, so the suite
-# never touches the real machine lock and can run inside a full-suite run.
-#
-# SELF-CONTAINED TERMINATION: the blocking-suite cases spawn processes and let
-# the RUNNER reap them; nothing here signals a process the harness did not
-# start, and the final guard below fails the suite if a fixture leaks.
-#
-# Usage: bash scripts/ci/test-suite-concurrency.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# run-shell-tests.sh harness guards: concurrency lock, per-suite cap, run budget, stdin.
 set -uo pipefail
 
 unset SUITE_LOCK_WAIT FAIL_LOG_DIR
