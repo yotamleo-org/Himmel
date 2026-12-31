@@ -15,8 +15,8 @@ Prints one of:
   STALL:<age>,<files>[,<reason>]  changed files wait too long: the automatic commit is stuck. To see
                                   why, run the vault's pre-commit hook by hand
   PUSH-LAG:<age>                  commits wait too long for their push
-  skip                            no vault is set, or it is no git repository
-  unknown                         git could not be read
+  skip                            no vault is set, or it is no repository
+  unknown                         its state could not be read
 
 env:  TICK_VAULT_DIR          the vault, or `none` for skip; without it the parent of HANDOVER_DIR
       TICK_VAULT_STALL_MIN    minutes before changed files are a stall (default 20)
