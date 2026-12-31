@@ -664,6 +664,39 @@ test('paginates over 200 open PRs and over 100 merges inside one 90-minute slice
   assert.equal(f.pullRows().filter((row) => row.state === 'open').length, 205);
   assert.equal(f.pullRows().filter((row) => row.state === 'merged').length, 120);
 
+  const callsBeforeMany = f.asked().length;
+  const manyOpen = Array.from({ length: 22 }, (_, i) => openPr(3000 + i, `feat: [ACME-${3000 + i}] page ${i}`, H2));
+  f.env.HIMMEL_STATE_NOW = T1;
+  f.answerSequence([
+    {
+      payload: answerBody([manyOpen[0]], [], {
+        openOld: [],
+        openTotal: 22,
+        openHasNext: true,
+        openCursor: 'many-c1',
+        recentClosed: Array.from({ length: 205 }, (_, i) => 1001 + i),
+      }),
+    },
+    ...Array.from({ length: 21 }, (_, i) => ({
+      payload: {
+        data: {
+          repository: {
+            open: {
+              totalCount: 22,
+              pageInfo: { hasNextPage: i < 20, endCursor: `many-c${i + 2}` },
+              nodes: [manyOpen[i + 1]],
+            },
+          },
+        },
+      },
+    })),
+  ]);
+  const rMany = f.sync();
+  assert.equal(rMany.status, 0, rMany.stderr + rMany.stdout);
+  assert.equal(f.asked().length - callsBeforeMany, 22);
+  assert.equal(f.pullRows().filter((row) => row.state === 'open').length, 22);
+
+  const callsBeforeLoop = f.asked().length;
   f.answerSequence([
     {
       payload: answerBody(openPage1, [], {
@@ -682,8 +715,18 @@ test('paginates over 200 open PRs and over 100 merges inside one 90-minute slice
         },
       },
     },
+    {
+      payload: {
+        data: {
+          repository: {
+            open: { totalCount: 205, pageInfo: { hasNextPage: false, endCursor: 'loop-c2' }, nodes: openPage3 },
+          },
+        },
+      },
+    },
   ]);
   assert.notEqual(f.sync().status, 0);
+  assert.equal(f.asked().length - callsBeforeLoop, 2);
   f.replay();
 });
 
@@ -779,18 +822,18 @@ test('older overlapping sync never overwrites a newer head or reverts merged to 
 
   f.env.HIMMEL_STATE_NOW = T2;
   f.answer(answerBody([
-    openPr(80, 'feat: [ACME-80] newer head', H2),
+    openPr(80, 'feat: [ACME-80] same-ts real head update', H5),
     openPr(81, 'feat: [ACME-81] same-ts stale open cannot revert merged', H4),
     openPr(82, 'chore: ticketless pr merged in outage', H3),
   ]));
   assert.equal(f.sync().status, 0);
-  assert.equal(f.eventsCount(), countAtT1);
   rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(80).body.head, H5);
   assert.equal(rows.get(81).state, 'merged');
 
   f.env.HIMMEL_STATE_NOW = '2027-01-02T12:00:00.000Z';
   f.answerSequence([
-    { payload: answerBody([openPr(80, 'feat: [ACME-80] newer head', H2)], []) },
+    { payload: answerBody([openPr(80, 'feat: [ACME-80] same-ts real head update', H5)], []) },
     {
       payload: {
         data: {
@@ -813,13 +856,14 @@ test('older overlapping sync never overwrites a newer head or reverts merged to 
   assert.equal(rows.get(81).state, 'gone');
   assert.equal(rows.get(82).state, 'gone');
 
-  const countAtGone = f.eventsCount();
   f.answer(answerBody([
-    openPr(80, 'feat: [ACME-80] newer head', H2),
+    openPr(80, 'feat: [ACME-80] same-ts real head update at gone', H6),
     openPr(81, 'feat: [ACME-81] same-ts stale open cannot revive gone', H4),
   ]));
   assert.equal(f.sync().status, 0);
-  assert.equal(f.eventsCount(), countAtGone);
+  rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(80).body.head, H6);
   assert.equal(f.pullRows().filter((row) => row.body.number === 81).length, 1);
+  assert.equal(rows.get(81).state, 'gone');
   f.replay();
 });
