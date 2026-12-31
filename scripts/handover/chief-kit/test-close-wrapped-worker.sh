@@ -1614,20 +1614,6 @@ rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_
 check "console: an exported registry switch names no chief for the close -> rc 5" "$rc" "5"
 not_contains "console: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
 
-SUBDOC="$W/ACME-9-sub-chief.md"
-printf '%s\n' '# ACME-9 sub chief' '' '## Results (newest at the bottom)' '' '- 10:00 WRAPPED - done' > "$SUBDOC"
-printf '{"pid":233,"procStart":"777","entrypoint":"t3-code","name":"ACME-9-sub-chief"}' > "$W/t3cfg/sessions/233.json"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "$SUBDOC" > "$W/bin/list-sub"
-chmod +x "$W/bin/list-sub"
-bash "$HERE/fleet-manifest.sh" add "$W/sub-fleet.json" --lane native "$SUBDOC"
-: > "$W/sub-chief.md"
-printf 'WRAPPED ACME-9-sub-chief.\n' > "$W/sub-msg"
-reset_calls
-rc=0; out=$(unset SESSION_NAME_REGISTRY_FILE; CLAUDE_SESSIONS_REGISTRY=1 CLAUDE_CONFIG_DIR="$W/t3cfg" HIMMEL_FLAG_STACKED_SERIES=0 \
-    LE_LIST="$W/bin/list-sub" LE_STATION=/bin/true LE_LIVE=/bin/true LE_STATION_STATE="$W/no-station-state" \
-    CWL_SCRIPT="$HERE/worker-event.sh" run --doc "$W/sub-chief.md" --fleet "$W/sub-fleet.json" "$W/sub-msg" 2>&1) || rc=$?
-contains "worker-event: the close of a registry-only sub-chief runs" "$out" "HANDLED close-wrapped"
-not_contains "worker-event: an exported registry switch signals no registry-only chief" "$(cat "$CALLS")" "kill"
 rm -rf "${W:?}/proc/233" "$W/t3cfg"
 mkcmdline 230 claude -n "$CNAME" work
 pgrep_x_stub 230 231

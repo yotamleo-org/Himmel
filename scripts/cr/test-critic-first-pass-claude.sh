@@ -89,11 +89,16 @@ EOF
 chmod +x "$W/alert-rec.sh"
 export HIMMEL_API_LANE=on CR_CRITIC_ALERT_CMD="$W/alert-rec.sh" ALERTS
 export BRIDGE_ROOT="$W/bridge" HIMMEL_CONSOLE_NAME=test-chief
-CHIEF_INBOX="$BRIDGE_ROOT/consoles/test-chief.md"
+export CHIEF_SENT="$W/chief-sent.log" MERGE_BLOCK_ALERT_T3_SEND="$W/t3-send"
 mkdir -p "$BRIDGE_ROOT/consoles"
+printf '{"thread":"thread-test-chief"}\n' > "$BRIDGE_ROOT/consoles/test-chief.t3.json"
+cat > "$MERGE_BLOCK_ALERT_T3_SEND" <<'EOF'
+#!/usr/bin/env bash
+{ cat; echo; } >> "$CHIEF_SENT"
+EOF
 alerts() { if [ -f "$ALERTS" ]; then grep -c . "$ALERTS"; else echo 0; fi; }
-reset_alerts() { rm -f "$ALERTS"; : > "$CHIEF_INBOX"; }
-chief_lines() { grep -c 'CRITIC-ALERT' "$CHIEF_INBOX" 2>/dev/null || true; }
+reset_alerts() { rm -f "$ALERTS"; : > "$CHIEF_SENT"; }
+chief_lines() { grep -c 'CRITIC-ALERT' "$CHIEF_SENT" 2>/dev/null || true; }
 
 fresh_rec() { REC="$W/rec.$1"; rm -rf "$REC"; mkdir -p "$REC"; export REC; }
 run_cfp() {
@@ -414,7 +419,7 @@ check "13c exactly one loud Telegram alert" 1 "$(alerts)"
 has "13c the alert says the subscription was used" "subscription" "$ALERTS"
 has "13c the alert is a no-review escalation" "critic subscription-used|critic-no-review|" "$ALERTS"
 has "13c the alert carries a Do: step" ". Do: check the API lane account" "$ALERTS"
-check "13c exactly one line to the chief's inbox" 1 "$(chief_lines)"
+check "13c exactly one message to the chief's thread" 1 "$(chief_lines)"
 fresh_rec 13d; reset_alerts; mkdir -p "$W/alerts.13d"
 printf '%s\n' '#!/usr/bin/env bash' "echo \"called key=\${ANTHROPIC_API_KEY:+set}\" >> \"$REC/sub-claude\"" 'exit 0' > "$W/sub-claude.sh"; chmod +x "$W/sub-claude.sh"
 printf '%s\n' '#!/usr/bin/env bash' "echo sent >> \"$REC/api-alert\"" > "$W/api-alert.sh"; chmod +x "$W/api-alert.sh"
@@ -433,7 +438,7 @@ for sp in claude-subscription subscription; do
     check "13e provider $sp named explicitly: claude runs" yes "$([ -e "$REC/argv" ] && echo yes || echo no)"
     check "13e provider $sp named explicitly: no alert" 0 "$(alerts)"
 done
-check "13e an explicit subscription run wrote nothing to the chief's inbox" 0 "$(chief_lines)"
+check "13e an explicit subscription run sent nothing to the chief's thread" 0 "$(chief_lines)"
 
 printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.1-sol","provider":"openai-codex","tier":"paid"},{"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid"}]}' > "$W/base-with-claude.json"
 printf '%s\n' '{"panel":[{"slug":"claude","drop":true}]}' > "$W/local-drop14.json"
