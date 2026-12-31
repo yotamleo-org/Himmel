@@ -1,7 +1,7 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
 ^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
-# these three list every hook, so a new or renamed one must meet them before the merge
-^(scripts|marketplace/plugins/himmel-(ops|guard))/hooks/[^/]+$|^(\.claude/settings|\.codex/hooks|docs/setup/settings-template)\.json$	scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh	wide
+# these three list every hook, so a new or renamed one must meet them in the pull request
+^(scripts|marketplace/plugins/himmel-(ops|guard))/hooks/[^/]+$|^(\.claude/settings|\.codex/hooks|docs/setup/settings-template)\.json$|^scripts/(lib/wire-pretooluse-hooks|luna/pipeline-cadence)\.sh$	scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh	wide
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
