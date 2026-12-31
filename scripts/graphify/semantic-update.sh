@@ -56,6 +56,7 @@ Exit:
      --result-file while a batch waits
   4  another graph refresh holds the promote lock
   5  some chunks failed: the good ones merged; fix the cause before a rerun
+graph-cadence.sh --semantic takes 3 and 4 as a skip: its next run tries again.
 EOF
   exit 1
 }

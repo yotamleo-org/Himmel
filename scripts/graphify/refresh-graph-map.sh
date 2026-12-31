@@ -39,7 +39,8 @@ Options:
   --out-root DIR       put graphify-out below DIR, outside the corpus (default:
                        $GRAPHIFY_OUT_ROOT, else the corpus itself)
   --merge-into-live    merge the extraction into the live graph
-  --scratch DIR        parent of the scratch copy (default $TMPDIR, else /tmp)
+  --scratch DIR        parent of the scratch copy (default $TMPDIR, else the
+                       system temp folder)
   --no-update          no extraction: publish the map note from the existing report
   --promote-only WORKDIR
                        promote a finished extraction that was left in its scratch
