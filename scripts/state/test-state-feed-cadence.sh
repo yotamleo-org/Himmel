@@ -91,7 +91,6 @@ printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\nexit "${STUB_LOST_RC:-
 export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
 mkdir -p "$TMP/cp"
 : >"$T3_SEND_DB"
-git -C "$TMP" init -q && git -C "$TMP" remote add origin https://example.invalid/o/r.git
 printf '{"v":1,"chiefs":{"old":{"state":"retired","mode":"t3","primary":true,"nwo":"o/r","registered_epoch":9,"threadId":"gone"},"side":{"state":"active","mode":"t3","primary":false,"nwo":"o/r","registered_epoch":8,"threadId":"side-1"},"far":{"state":"active","mode":"t3","primary":true,"nwo":"o/other","registered_epoch":7,"threadId":"far-1"},"c":{"state":"active","mode":"t3","primary":true,"nwo":"O/R","registered_epoch":1,"threadId":"chief-1"}}}\n' >"$TMP/cp/chief-target.json"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
@@ -124,13 +123,16 @@ bash "$CAD" arm --doc relative.md --force >/dev/null 2>&1; rc=$?
 check "arm with a relative --doc exits 1" '[ "$rc" = 1 ]'
 
 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/run0.out" 2>&1; rc=$?
-check "run looks for threads that stand still and names the active chief" 'grep -q -- "^--wake --report $TMP/state/waiting-threads.json --chief-thread chief-1$" "$TMP/lost.calls"'
 check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] && grep -q "^pr list --limit 200 --json " "$TMP/gh.args"'
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
 check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+git init -q "$TMP/origin" && git -C "$TMP/origin" remote add origin https://example.invalid/o/r.git
+: >"$TMP/lost.calls"
+HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP/origin" >/dev/null 2>&1
+check "run looks for threads that stand still and names the repo's active primary chief" 'grep -q -- "^--wake --report $TMP/state/waiting-threads.json --chief-thread chief-1$" "$TMP/lost.calls"'
 : >"$TMP/lost.calls"
 STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
 check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
