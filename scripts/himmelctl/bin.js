@@ -151,6 +151,7 @@ commands:
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
+                          (needs a T3 CLI with thread delete)
   t3-compact apply --plan <file> --confirm <sha>
                           refuses every plan: the usage store it needs is removed
   t3-update-compare --clone <dir> <old tag> <new tag>
