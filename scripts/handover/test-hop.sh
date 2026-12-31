@@ -18,6 +18,8 @@ chmod +x "$TMP/bin/claude"
 export PATH="$TMP/bin:$PATH"
 SLUG="dpz$$"
 mkdir -p "$TMP/handovers/$SLUG"
+export HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" HANDOVER_DIR="$TMP/handovers" USER_SLUG="$SLUG"
+git init -q "$TMP/handovers" || { echo "FAIL setup: git init in the fixture handover root"; exit 1; }
 
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
@@ -160,6 +162,7 @@ assert_contains "T18 snapshot under own-checkout's HANDOVER_DIR, not the foreign
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "banner" 2>&1)
 assert_contains "T19 live default run says nothing was scheduled" "Nothing was scheduled" "$out"
 assert_contains "T19 live default run prints the operator command" "claude --settings '" "$out"
+assert_contains "T19 live run sweeps the fixture root, never a configured one" "hop (flush): flush: no local handover/* branches" "$out"
 
 printf '# real handover\n' > "$TMP/real-handover.md"
 snap_before=$(find "$TMP/handovers/$SLUG" -name 'context-hop-*.md' | wc -l)
