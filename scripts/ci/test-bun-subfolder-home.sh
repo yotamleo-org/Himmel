@@ -343,13 +343,18 @@ if [ -n "$BUN_BIN" ]; then
     fi
   done
 
+  stub_commander="$SCRATCH/stub-commander.ts"
+  cat > "$stub_commander" <<'EOF'
+import { mock } from 'bun:test';
+mock.module('commander', () => ({ InvalidArgumentError: Error, Command: class {} }));
+EOF
   leave_log="$SCRATCH/leave-refuse.log"
   rc=0
   (
     cd "$REPO_ROOT/scripts/jira/src/release" && \
     env -u HIMMEL_CONFIG_DIR -u HANDOVER_DIR -u BRIDGE_ROOT -u HIMMEL_RELEASE_STATE_DIR \
       HOME="$STAND_IN_HOME" TMPDIR="$BUN_TMP" HIMMEL_SECRETS_KEYRING=off HIMMEL_ADMISSIONS_LEDGER="$BUN_TMP/ledger.jsonl" \
-      "$BUN_BIN" test ./leave.test.ts
+      "$BUN_BIN" test --preload "$stub_commander" ./leave.test.ts
   ) >"$leave_log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'writes the mirror under HOME' "$leave_log" && [ ! -e "$STAND_IN_HOME/.himmel/state/jira-mirror/ACME.versions.tsv" ]; then
     pass "leave.test.ts refuses a non-test HOME without writing versions.tsv"
