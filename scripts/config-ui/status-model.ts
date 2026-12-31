@@ -146,6 +146,13 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
   const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = parkedMap(f.db?.parked);
+  const ticketHoldReason = new Map<string, { operator: boolean; reason: string }>();
+  for (const h of f.db?.holds ?? []) {
+    if (!h.reason) continue;
+    const prev = ticketHoldReason.get(h.ticket);
+    if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldReason.set(h.ticket, { operator: h.kind === "operator", reason: h.reason });
+  }
+  const cleanText = plain ?? ((s: string) => s);
   const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
@@ -175,7 +182,10 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : prDraft;
-    const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
+    const isHeldPr = step === "checks/parked" || (derived && !("merged" in derived) && (derived.step === "On hold" || derived.step === "Waiting for you"));
+    const tHold = isHeldPr ? ticketHoldReason.get(ticket ?? p.ticket ?? "") : undefined;
+    const holdReasonFallback = isHeldPr ? (tHold?.reason ? cleanText(tHold.reason) : held ? "Held in the merge queue" : undefined) : undefined;
+    const note = derived && !("merged" in derived) ? derived.note ?? holdReasonFallback ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : holdReasonFallback;
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
@@ -195,12 +205,12 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
 }
 
 function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): Map<string, Session[]> {
-  const of = new Map<string, Session[]>();
+  const of = new Map<string, Session[]>(), ownPrs = new Map(prs.filter((p) => same(p.repo, f.slug)).map((p) => [p.number, p]));
   for (const n of f.t3 ?? []) {
     if (n.state !== "running") continue;
     const keys = [n.ticket, ...(n.title.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])].filter((k): k is string => !!k && known(k)).slice(0, 1);
     for (const m of n.title.matchAll(/#(\d+)\b/g)) {
-      const pr = prs.find((p) => p.number === Number(m[1]) && same(p.repo, f.slug));
+      const pr = ownPrs.get(Number(m[1]));
       if (pr?.ticket) keys.push(pr.ticket);
     }
     const s: Session = { threadId: n.threadId, title: n.title, kind: sessionKind(n), role: n.role, model: n.model, since: n.createdAt };
@@ -372,7 +382,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const prs = openPrs(f, known, mergedPrs, plain), sessions = runningSessions(f, prs, known);
   const prWords = (p: { draft?: boolean; conflict?: boolean; ci?: string }) => (p.draft ? "draft" : p.conflict ? "conflict" : !p.ci || p.ci === "unknown" || p.ci === "none" ? "open" : `checks ${p.ci}`);
   const livePrs = prs.filter((p) => p.pullStep !== "Merged");
-  const extra = [...(f.github ?? [])].filter(([n, g]) => !g.merged && !mergedPrs.has(n) && !prs.some((p) => same(p.repo, f.slug) && p.number === n))
+  const ownPrNums = new Set(prs.filter((p) => same(p.repo, f.slug)).map((p) => p.number));
+  const extra = [...(f.github ?? [])].filter(([n, g]) => !g.merged && !mergedPrs.has(n) && !ownPrNums.has(n))
     .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
   const linksPrs = f.sources.github.state === "ok" ? [...livePrs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null;
   const prTicket = new Map([...prs.filter((p) => same(p.repo, f.slug) && p.ticket).map((p) => [p.number, p.ticket!] as const), ...extra.filter((p) => p.ticket).map((p) => [p.number, p.ticket!] as const)]);

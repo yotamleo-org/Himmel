@@ -18,7 +18,7 @@ export type DbFacts = {
   tickets: { key: string; state: string; malformed: boolean }[];
   prs: { repo: string; number: number; ticket: string | null; branch: string; author: string; head: string; draft: boolean }[];
   queue: { repo: string; pr: number; state: "intent" | "in_flight" | "unknown" }[];
-  holds: { ticket: string; kind: string; reviewBy: string | null }[];
+  holds: { ticket: string; kind: string; reviewBy: string | null; reason?: string }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
   rows: DbRow[]; orderUnread?: boolean;
   signed: { pr: number; head: string }[];
@@ -134,7 +134,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       prs: all("SELECT repo, number, ticket, branch, author, head, is_draft FROM prs WHERE gh_state = 'open' ORDER BY repo, number")
         .map((p) => ({ repo: p.repo, number: p.number, ticket: p.ticket, branch: p.branch, author: p.author, head: p.head ?? "", draft: !!p.is_draft })),
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
-      holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
+      holds: all("SELECT ticket, kind, review_by, reason FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by, ...(h.reason ? { reason: h.reason } : {}) })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       ...visibleRows(db, root, onFile),
       orderLog: movesOf(db),

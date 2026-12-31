@@ -597,3 +597,31 @@ test("unfinished work and review extras are counted apart on open tickets", () =
   const { model: m } = build(f);
   expect([m.counts.open, m.counts.remainder, m.counts.residual]).toEqual([6, 2, 3]);
 });
+
+test("held pull requests carry explicit hold reasons from pull rows, ticket holds, or queue holds", () => {
+  const HEAD = "a".repeat(40);
+  const github = new Map([
+    [11, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD }],
+    [12, { ci: "green" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    [13, { ci: "green" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+  ]);
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+    github,
+    plain: (s) => s.replace("/secret/path", "(file)"),
+    db: db({
+      prs: [dbPr(11, "PROJ-1", { head: HEAD }), dbPr(12, "PROJ-2", { head: HEAD }), dbPr(13, "PROJ-3", { head: HEAD })],
+      rows: [
+        pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
+        pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "" }),
+      ],
+      holds: [{ ticket: "PROJ-2", kind: "operator", reviewBy: null, reason: "Confirm format in /secret/path" }],
+      parked: [{ repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" }],
+    }),
+  })).model;
+  const byNum = Object.fromEntries((m.openPullRequests ?? []).map((p) => [p.number, p.note]));
+  expect(byNum).toEqual({
+    11: "Wait for schema migration",
+    12: "Confirm format in (file)",
+    13: "Held in the merge queue",
+  });
+});

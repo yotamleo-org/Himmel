@@ -1,12 +1,21 @@
-// The first view of the Status page: what is going on, what needs the operator and what nobody has, in sentences, then the lists behind them.
-import { btn, fmt, link, make } from "./status.js";
+// The first view of the Status page: top progress drawing, Needs you, named pull requests on hold, and one unified ordered list with filters.
+import { btn, fmt, isMergedPr, link, make, pct, prLink, press, span } from "./status.js";
+import { CLEAR } from "./status-breakdown.js";
 import { unreadList } from "./status-notes.js";
 import { alertBlock } from "./status-alerts.js";
 
-const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8, PARKED_SHOWN = 5;
+const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 25;
 const FRONT_STATES = ["BEING BUILT", "WAITS FOR YOU", "IN REVIEW", "PART ON MAIN", "NOT KNOWN", "LET GO", "MERGING", "WAITING", "BLOCKED", "MERGED", "NOBODY", "WAITS", "NEXT"];
 const FRONT_STATE = new RegExp(`^(${FRONT_STATES.join("|")})(?::\\s*|\\s+[—–-](?:\\s+|$)|$)`);
 const FRONT_PRIO = /^(Highest|High|Medium|Low|Lowest)(?:[,;:]\s*|\.\s+|\s*[·—–]\s*|\s+-\s+|\s+(?=\()|\.?$)/i;
+const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
+const NAMES = { ledger: "The list of open work", needs: "Your own list", order: "The order of work", merged: "The list of merged changes" };
+const PLACES = ["1", "2", "3", "4", "5", "6", "7"];
+const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
+const RUN_STATES = new Set(["being built", "in review", "merging", "part on main"]);
+const WAIT_STATES = new Set(["waits", "waiting", "blocked", "waits for you"]);
+const GENERIC_HOLD_NOTES = new Set(["On hold", "Waiting for you", "Also queued to merge", "Also in the merge queue"]);
+const SECTION_NAMES = { front: "In front", behind: "Behind", work: "Other open work", audit: "From audits", parked: "Parked or let go" };
 
 export function parseFrontNote(note) {
   const m = FRONT_STATE.exec(note);
@@ -16,22 +25,6 @@ export function parseFrontNote(note) {
   return { state: m[1].toLowerCase(), priority: p[1][0].toUpperCase() + p[1].slice(1).toLowerCase(), text: after.slice(p[0].length) };
 }
 
-function frontNote(note) {
-  const { state, priority, text } = parseFrontNote(note);
-  if (!state) return [make("p", "", note)];
-  const tags = make("div", "w21-tags"), label = make("span", "w21-tag", state);
-  label.dataset.state = state;
-  tags.append(label);
-  if (priority) {
-    const prio = make("span", "w21-prio", priority);
-    prio.dataset.prio = priority;
-    tags.append(prio);
-  }
-  return text ? [tags, make("p", "", text)] : [tags];
-}
-const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
-const NAMES = { ledger: "The list of open work", needs: "Your own list", order: "The order of work", merged: "The list of merged changes" };
-
 export const ageWords = (ms) => {
   const m = Math.max(0, Math.floor(ms / MIN)), n = m < 60 ? [m, "minute"] : m < 48 * 60 ? [Math.floor(m / 60), "hour"] : [Math.floor(m / 1440), "day"];
   return m < 1 ? "less than a minute" : `${n[0]} ${n[1]}${n[0] === 1 ? "" : "s"}`;
@@ -39,7 +32,7 @@ export const ageWords = (ms) => {
 
 /** "Your own list was last written 3 minutes ago." */
 export function writtenLine(work, id, now) {
-  const at = Date.parse(work.lists[id] ?? ""), old = !Number.isFinite(at) || now - at > OLD[id], failed = Date.parse(work.failed?.[id] ?? "");
+  const at = Date.parse(work?.lists?.[id] ?? ""), old = !Number.isFinite(at) || now - at > OLD[id], failed = Date.parse(work?.failed?.[id] ?? "");
   const written = Number.isFinite(at) ? `${NAMES[id]} was last written ${ageWords(now - at)} ago${old ? ". It is old, so this may not be true any more" : ""}.` : `${NAMES[id]} cannot be read here.`;
   const text = Number.isFinite(failed) ? `${written} It could not be read since ${ageWords(now - failed)} ago, so what stands here is from before.` : written;
   const p = make("p", old || Number.isFinite(failed) ? "w21-written w21-warn" : "w21-written", text);
@@ -55,11 +48,9 @@ export const plainTitle = (title) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 const sentences = (parts) => parts.filter(Boolean).join(" ");
-
-const PLACES = ["1", "2", "3", "4", "5", "6", "7"];
 const placeName = (place) => (place ? `Place ${place}` : "No place");
 export const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.place : String(r.place) === ui.place);
-const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
+
 /** The rows a filter leaves, and what they add up to. */
 export function listCounts(work, ui) {
   const place = inPlace(ui), fits = (r) => place(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who));
@@ -73,24 +64,24 @@ export function totalLine(work, ui) {
     ...(work.lost ? [make("span", "w21-warn", `${fmt(work.lost)} left out`)] : [])];
 }
 
-const canRead = (m) => m.sources.git.state === "ok" && !!m.sources.git.at;
+const canRead = (m) => m.sources?.git?.state === "ok" && !!m.sources.git.at;
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
-const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
+const hasList = (work, id) => Number.isFinite(Date.parse(work?.lists?.[id] ?? ""));
 
 function askWords(m) {
-  const { work, asks } = m, ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
-  const unread = (work.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
+  const { work, asks = [] } = m, ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length;
+  const unread = (work?.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) || (m.owed?.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
   return {
-    ready: ready.length, unread, later: later ? `${fmt(later)} more can wait` : "",
+    ready: ready.length, laterCount: later, unread, later: later ? `${fmt(later)} more can wait` : "",
     first: ready.length ? `${fmt(ready.length)} ${ready.length === 1 ? "thing waits" : "things wait"} for you now. First: ${ready[0].text}.` : unread ? "" : "Nothing waits for you right now.",
   };
 }
 const leftOut = (n) => `${pieces(n)} of the list could not be taken in and ${isAre(n)} not on this page.`;
-const lostWords = (m) => hasList(m.work, "ledger") && (m.sources.db.state === "error" || !!m.work.failed?.ledger) && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
+const lostWords = (m) => hasList(m.work, "ledger") && (m.sources?.db?.state === "error" || !!m.work?.failed?.ledger) && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
 const behindWords = (m) => sentences([
-  m.work.failed?.order && `${NAMES.order} could not be read again just now, so this is how it was before.`,
-  !m.work.failed?.order && m.order?.unread && `${NAMES.order} could not be read, so it is not on this page.`,
-  Object.keys(m.work.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
+  m.work?.failed?.order && `${NAMES.order} could not be read again just now, so this is how it was before.`,
+  !m.work?.failed?.order && m.order?.unread && `${NAMES.order} could not be read, so it is not on this page.`,
+  Object.keys(m.work?.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
 ]);
 
 export function nowWords(m, now = Date.now()) {
@@ -124,6 +115,12 @@ export function nowWords(m, now = Date.now()) {
   };
 }
 
+/** The order last changed at 14:05: “phones first”. */
+export function orderChanged({ at, why }, now) {
+  const when = new Date(at), day = when.toDateString() === new Date(now).toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} `;
+  return `The order last changed ${day}at ${when.toTimeString().slice(0, 5)}: “${why}”.`;
+}
+
 const opened = new Set();
 export function more(r) {
   const said = r.said?.filter(Boolean) ?? [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);
@@ -138,18 +135,6 @@ export function more(r) {
   box.ontoggle = () => { opened[box.open ? "add" : "delete"](r.id); };
   box.append(make("summary", "", "More"), p);
   return [box];
-}
-
-function rowOf(r, now, prBase) {
-  const li = make("li"), words = make("div"), side = make("span", r.why ? "w21-warn" : "");
-  li.dataset.work = r.id;
-  li.dataset.place = String(r.place);
-  const marks = [r.busy && make("small", "w21-busy", "A session works on it now"), ...r.prs.map((n) => link(prBase && `${prBase}/pull/${n}`, `#${n}`))].filter(Boolean);
-  words.append(make("b", "", r.text), ...(r.who ? [make("small", "", `With ${r.who}`)] : []), ...marks, ...more(r));
-  const state = r.why === "nobody" || r.stage === "nobody" ? "nobody has it" : r.why === "silent" ? "silent" : r.stage || (r.state === "open" ? "not started" : r.state);
-  side.append(make("span", "", state), make("small", "", r.since ? `last word ${ageWords(now - Date.parse(r.since))} ago` : ""));
-  li.append(words, side);
-  return li;
 }
 
 export function block({ id, title, count, lead, written, rows, all, go }) {
@@ -167,122 +152,667 @@ export function block({ id, title, count, lead, written, rows, all, go }) {
   return box;
 }
 
-export function placeChips(ui, go) {
-  const chips = make("div", "w21-places");
-  for (const [value, name] of [["", "All places"], ...PLACES.map((p) => [p, `Place ${p}`]), ["none", "No place"]]) {
-    const b = btn("w21-chip", name, () => go({ place: value }));
-    b.setAttribute("aria-pressed", String((ui.place ?? "") === value));
-    chips.append(b);
-  }
-  return chips;
-}
-
-/** The place filter, the rows by what they do, and the open pull requests no row names. */
-export function listBlocks(m, ui, go, now = Date.now()) {
-  const { work } = m, el = [];
-  el.push(placeChips(ui, go));
-  const add = (id, title, rows, lists, lead) => el.push(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => {
-    const li = rowOf(r, now, m.prBase);
-    if (id === "faster") delete li.dataset.place;
-    return li;
-  }), all: ui.all, go }));
-  const kept = (rows) => rows.filter(inPlace(ui));
-  add("dropped", "Dropped or without an owner", kept(work.dropped), ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");
-  if (work.unstarted.length) add("unstarted", "Not started yet", kept(work.unstarted), ["ledger"]);
-  if (work.faster.length) add("faster", "Makes our own work faster", kept(work.faster), ["order", "ledger"].filter((list) => work.lists[list]), "What we change about how we work, first things first.");
-  add("running", "Running", kept(work.running), ["ledger"]);
-  add("waiting", "Waiting for something", kept(work.waiting), ["ledger"]);
-  const off = (work.offRows ?? []).map((n) => {
-    const li = make("li");
-    li.append(link(m.prBase && `${m.prBase}/pull/${n}`, `#${n}`), make("span", "", "on no row"));
-    return li;
-  });
-  el.push(block({ id: "offrows", title: "Open pull requests on no row", count: work.offRows && off.length, lead: work.offRows ? "" : "GitHub cannot be read, so this is not known.", written: [], rows: off, all: ui.all, go }));
-  return el;
-}
-
-/** The order last changed at 14:05: “phones first”. */
-export function orderChanged({ at, why }, now) {
-  const when = new Date(at), day = when.toDateString() === new Date(now).toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} `;
-  return `The order last changed ${day}at ${when.toTimeString().slice(0, 5)}: “${why}”.`;
-}
-
-const openList = (go) => btn("w21-btn", "Open your list", () => go({ view: "needs" }));
-
-function topBlock(m, go, now) {
-  const { top, work } = m, asked = askWords(m), box = make("div", "w21-plan");
-  const warn = (text) => make("p", "w21-written w21-warn", text);
-  const names = (list) => {
-    const ul = make("ul");
-    ul.append(...list.map((name) => make("li", "", name)));
-    return ul;
+/** All open pull requests on hold, each named with its number and hold reason, oldest wait first. */
+export function heldPullRequests(m) {
+  const seen = new Map();
+  const add = (p) => {
+    if (!p || isMergedPr(p)) return;
+    const key = `${(p.repo ?? "").toLowerCase()}#${p.number}`;
+    if (!seen.has(key)) seen.set(key, p);
   };
-  const part = (id, title, ...rest) => {
-    const s = make("section");
-    s.dataset.top = id;
-    s.append(make("h2", "", title), ...rest);
-    box.append(s);
-    return s;
+  for (const p of m.openPullRequests ?? []) add(p);
+  for (const t of m.tickets ?? []) for (const p of t.prs ?? []) add(p);
+  for (const p of m.loosePrs ?? []) add(p);
+  const out = [];
+  for (const p of seen.values()) {
+    const waitingYou = Boolean(p.awaitingApproval || p.pullStep === "Waiting for you");
+    const held = waitingYou || p.pullStep === "On hold" || p.step === "checks/parked";
+    if (!held) continue;
+    const rawNote = typeof p.note === "string" ? p.note.trim() : "";
+    const reason = rawNote && !GENERIC_HOLD_NOTES.has(rawNote)
+      ? rawNote
+      : waitingYou ? "Waiting for your approval" : "No hold reason recorded";
+    out.push({
+      repo: p.repo ?? "",
+      number: p.number,
+      ticket: p.ticket ?? null,
+      reason,
+      who: p.who || (waitingYou ? "you" : "the chief"),
+      since: p.since ?? null,
+      waitingYou,
+    });
+  }
+  const timeOf = (s) => { const t = Date.parse(s ?? ""); return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY; };
+  return out.sort((a, b) => timeOf(a.since) - timeOf(b.since) || a.number - b.number);
+}
+
+const normTitle = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const oncePieces = (pieces) => {
+  const seen = new Set(), unit = (p) => (!p.ticket ? p.id : p.state === "letgo" ? `${p.ticket} ${p.note}` : p.ticket);
+  return (pieces ?? []).filter((p) => !seen.has(unit(p)) && seen.add(unit(p)));
+};
+const lastNum = (n) => (n > 0 ? n : Number.MAX_SAFE_INTEGER);
+const byDbWork = (a, b) => lastNum(a.place) - lastNum(b.place) || lastNum(a.rank) - lastNum(b.rank) || String(a.since ?? "").localeCompare(String(b.since ?? "")) || a.id.localeCompare(b.id);
+
+function workBucket(r) {
+  if (!r.who || r.why === "nobody" || r.stage === "nobody") return { bucket: "nobody", stateLabel: "nobody has it" };
+  if (r.state === "running") return { bucket: "runs", stateLabel: r.why === "silent" ? "silent" : (r.stage || "runs") };
+  if (r.state === "waiting") return { bucket: "waits", stateLabel: r.waits ? `waits for ${r.waits}` : (r.tags?.[0] || "waits") };
+  return { bucket: "waits", stateLabel: r.waits ? `waits for ${r.waits}` : (r.stage || "not started") };
+}
+
+function orderBucket(row, parsed, matched) {
+  if (row.place === "parked" || row.state === "let go") {
+    return { bucket: "parked", stateLabel: row.state === "let go" ? "let go" : "parked" };
+  }
+  const silent = matched.some((w) => w.why === "silent");
+  const hasRunning = matched.some((w) => w.who && w.state === "running");
+  const hasWaiting = matched.some((w) => w.who && (w.state === "waiting" || w.state === "open"));
+  const matchedWait = matched.find((w) => w.waits)?.waits ?? "";
+  const waitText = row.wait || matchedWait;
+  if (RUN_STATES.has(row.state) || RUN_STATES.has(parsed.state) || hasRunning) {
+    const label = silent ? "silent" : (parsed.state && RUN_STATES.has(parsed.state) ? parsed.state : (row.state && row.state !== "not known" ? row.state : (matched.find((w) => w.stage)?.stage || "runs")));
+    return { bucket: "runs", stateLabel: label };
+  }
+  if (WAIT_STATES.has(row.state) || WAIT_STATES.has(parsed.state) || waitText || hasWaiting) {
+    const label = parsed.state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : (parsed.state && WAIT_STATES.has(parsed.state) ? parsed.state : matched.some((w) => w.state === "open" && w.who) ? "not started" : "waits");
+    return { bucket: "waits", stateLabel: label };
+  }
+  return { bucket: "nobody", stateLabel: parsed.state === "next" ? "next" : "nobody has it" };
+}
+
+function orderItems(rawOrder, ctx) {
+  const rankCounter = { front: 0, behind: 0, parked: 0 }, out = [];
+  for (const [idx, row] of rawOrder.entries()) {
+    if (row.state === "merged") continue;
+    const placeGroup = row.place ?? "front";
+    rankCounter[placeGroup] = (rankCounter[placeGroup] ?? 0) + 1;
+    const matched = ctx.matchOrderWork(row);
+    const linkedAudits = ctx.consumeOrderAudits(row, matched);
+    const parsed = parseFrontNote(row.note ?? "");
+    const { bucket, stateLabel } = orderBucket(row, parsed, matched);
+    const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean)])];
+    const prs = ctx.collectPrs(keys, matched);
+    out.push({
+      id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
+      title: row.title,
+      section: bucket === "parked" ? "parked" : placeGroup,
+      orderRank: placeGroup === "front" || placeGroup === "behind" ? rankCounter[placeGroup] : 0,
+      place: matched.find((w) => w.place)?.place ?? 0,
+      bucket,
+      stateLabel,
+      priority: parsed.priority,
+      note: parsed.text,
+      onMain: row.onMain ?? "",
+      moved: placeGroup === "behind" && ctx.movedSet.has(row.title),
+      who: matched.find((w) => w.who)?.who ?? "",
+      busy: matched.some((w) => w.busy) || ctx.hasLiveSession(keys),
+      silent: matched.some((w) => w.why === "silent"),
+      since: matched.map((w) => w.since).filter(Boolean).sort()[0] ?? null,
+      keys,
+      prs,
+      heldPrs: ctx.heldFor(prs),
+      waits: row.wait || matched.find((w) => w.waits)?.waits || "",
+      wakes: matched.find((w) => w.wakes)?.wakes || "",
+      next: matched.find((w) => w.next)?.next || "",
+      worth: linkedAudits[0]?.worth ?? null,
+      audit: linkedAudits[0]?.audit ?? "",
+    });
+  }
+  return out;
+}
+
+function remainingWorkItems(allWork, ctx) {
+  const out = [];
+  for (const r of allWork.filter((w) => !ctx.consumedWork.has(w.id)).sort(byDbWork)) {
+    const p = ctx.consumeWorkAudit(r);
+    const { bucket, stateLabel } = workBucket(r);
+    const keys = [...new Set([r.key, p?.ticket].filter(Boolean))];
+    const prs = ctx.collectPrs(keys, [r]);
+    const useAuditTitle = p && /^Row\s+\S+$/i.test(r.text.trim()) && p.text;
+    out.push({
+      id: r.id,
+      title: useAuditTitle ? p.text : r.text,
+      section: "work",
+      orderRank: 0,
+      place: r.place || 0,
+      bucket,
+      stateLabel: p?.state === "part" && bucket === "runs" ? "part on main" : stateLabel,
+      priority: "",
+      note: p?.note || "",
+      onMain: "",
+      moved: false,
+      who: r.who,
+      busy: r.busy || ctx.hasLiveSession(keys),
+      silent: r.why === "silent",
+      since: r.since,
+      keys,
+      prs,
+      heldPrs: ctx.heldFor(prs),
+      waits: r.waits || p?.waits || "",
+      wakes: r.wakes || "",
+      next: r.next || p?.next || "",
+      worth: p?.worth ?? null,
+      audit: p?.audit ?? "",
+    });
+  }
+  return out;
+}
+
+function remainingAuditItems(auditUnits, ctx) {
+  const out = [];
+  for (const p of auditUnits) {
+    if (p.state === "main" || ctx.consumedAudit.has(p.id)) continue;
+    ctx.consumedAudit.add(p.id);
+    const bucket = p.state === "letgo" ? "parked" : p.state === "working" || p.state === "part" ? "runs" : p.state === "waits" ? "waits" : "nobody";
+    const stateLabel = p.state === "letgo" ? "let go" : p.state === "part" ? "part on main" : p.state === "working" ? "runs" : p.state === "waits" ? (p.waits ? `waits for ${p.waits}` : "waits") : "nobody has it";
+    const keys = p.ticket ? [p.ticket] : [];
+    const prs = ctx.collectPrs(keys, []);
+    out.push({
+      id: p.id,
+      title: p.text,
+      section: bucket === "parked" ? "parked" : "audit",
+      orderRank: 0,
+      place: 0,
+      bucket,
+      stateLabel,
+      priority: "",
+      note: p.state === "letgo" && p.note ? `Let go: ${p.note}` : p.note,
+      onMain: "",
+      moved: false,
+      who: p.state === "nobody" ? "" : p.who,
+      busy: false,
+      silent: false,
+      since: null,
+      keys,
+      prs,
+      heldPrs: ctx.heldFor(prs),
+      waits: p.waits,
+      wakes: "",
+      next: p.next,
+      worth: p.worth,
+      audit: p.audit,
+    });
+  }
+  return out;
+}
+
+/**
+ * Every open (and parked/let-go) piece of work ONCE, in database order:
+ * front lines, then behind lines, then remaining work ledger rows by place/rank, then audit-only pieces, then parked/let-go.
+ */
+export function nowItems(m) {
+  const work = m.work;
+  const workById = new Map();
+  if (work) {
+    for (const r of [...(work.running ?? []), ...(work.waiting ?? []), ...(work.unstarted ?? []), ...(work.dropped ?? []), ...(work.faster ?? [])]) {
+      if (!workById.has(r.id)) workById.set(r.id, r);
+    }
+  }
+  const allWork = [...workById.values()];
+  const byTitle = new Map(), byKey = new Map();
+  for (const r of allWork) {
+    const t = normTitle(r.text);
+    if (t) byTitle.set(t, [...(byTitle.get(t) ?? []), r]);
+    if (r.key) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
+  }
+  const ticketByKey = new Map((m.tickets ?? []).map((t) => [t.key, t]));
+  const heldByNum = new Map(heldPullRequests(m).map((h) => [h.number, h]));
+  const auditUnits = oncePieces(work?.audit?.pieces ?? []);
+  const auditByRowId = new Map(), auditByTicket = new Map();
+  for (const p of auditUnits) {
+    if (p.state === "main") continue;
+    if (p.rowId && !auditByRowId.has(p.rowId)) auditByRowId.set(p.rowId, p);
+    if (p.ticket && p.state !== "letgo" && !auditByTicket.has(p.ticket)) auditByTicket.set(p.ticket, p);
+  }
+  const consumedWork = new Set(), consumedAudit = new Set();
+  const ctx = {
+    consumedWork,
+    consumedAudit,
+    movedSet: new Set(m.top?.moved ?? []),
+    hasLiveSession: (keys) => keys.some((k) => (ticketByKey.get(k)?.sessions ?? []).some((s) => s.kind !== "chief")),
+    heldFor: (prs) => prs.map((n) => heldByNum.get(n)).filter(Boolean),
+    collectPrs: (keys, rows) => {
+      const nums = new Set();
+      for (const r of rows) for (const n of r.prs ?? []) nums.add(n);
+      for (const k of keys) for (const p of ticketByKey.get(k)?.prs ?? []) if (!isMergedPr(p)) nums.add(p.number);
+      return [...nums];
+    },
+    matchOrderWork: (row) => {
+      const map = new Map();
+      for (const w of byTitle.get(normTitle(row.title)) ?? []) map.set(w.id, w);
+      for (const k of row.keys ?? []) for (const w of byKey.get(k) ?? []) map.set(w.id, w);
+      const matched = [...map.values()];
+      for (const w of matched) consumedWork.add(w.id);
+      return matched;
+    },
+    consumeOrderAudits: (row, matched) => {
+      const list = [];
+      for (const w of matched) {
+        const p = auditByRowId.get(w.id);
+        if (p && !consumedAudit.has(p.id)) { consumedAudit.add(p.id); list.push(p); }
+      }
+      for (const k of row.keys ?? []) {
+        const p = auditByTicket.get(k);
+        if (p && !consumedAudit.has(p.id)) { consumedAudit.add(p.id); list.push(p); }
+      }
+      return list;
+    },
+    consumeWorkAudit: (r) => {
+      const p = auditByRowId.get(r.id) ?? (r.key ? auditByTicket.get(r.key) : undefined);
+      if (p) consumedAudit.add(p.id);
+      return p;
+    },
   };
-  const stale = m.sources.db.state === "error" ? `${NAMES.order} could not be read again just now, so this is how it was before.` : behindWords(m);
-  if (stale) box.append(warn(stale));
-  if (work.failed?.ledger) box.append(warn(lostWords(m) || `${NAMES.ledger} cannot be read here.`));
-  if (work.lost) box.append(warn(leftOut(work.lost)));
-  const front = part("front", "In front now"), cards = make("ol"), later = make("ol");
-  for (const [i, line] of top.front.entries()) {
-    const li = make("li");
-    li.value = i + 1;
-    li.append(make("b", "", line.title));
-    if (line.note) li.append(...frontNote(line.note));
-    (line.now ? cards : later).append(li);
+  const rawOrder = m.order?.rows?.length
+    ? m.order.rows
+    : m.top
+      ? [...(m.top.front ?? []).map((r) => ({ title: r.title, note: r.note, keys: [], place: "front" })), ...(m.top.parked ?? []).map((title) => ({ title, keys: [], place: "parked" }))]
+      : [];
+  return [...orderItems(rawOrder, ctx), ...remainingWorkItems(allWork, ctx), ...remainingAuditItems(auditUnits, ctx)];
+}
+
+/** Exact counts for the top drawing and filter parity. */
+export function nowSummary(m, items = nowItems(m)) {
+  const done = m.counts?.done ?? 0;
+  let runs = 0, waits = 0, nobody = 0, parked = 0;
+  for (const item of items) {
+    if (item.bucket === "runs") runs++;
+    else if (item.bucket === "waits") waits++;
+    else if (item.bucket === "nobody") nobody++;
+    else if (item.bucket === "parked") parked++;
   }
-  if (!top.front.length) front.append(make("p", "", "Nothing is in front."));
-  if (cards.children.length) front.append(cards);
-  if (later.children.length) {
-    const next = make("details", "w21-next");
-    next.append(make("summary", "", `Next: ${later.children.length} more`), later);
-    front.append(next);
+  const open = runs + waits + nobody;
+  return { done, runs, waits, nobody, parked, open, total: done + open };
+}
+
+function matchesSearch(item, q) {
+  if (!q) return true;
+  const hay = [item.title, item.stateLabel, item.who, item.note, item.waits, item.next, item.audit, ...item.keys, ...item.prs.map((n) => `#${n}`)].join(" ").toLowerCase();
+  return hay.includes(q);
+}
+
+function matchesPlace(item, place) {
+  if (!place) return true;
+  if (place === "front" || place === "behind") return item.section === place;
+  if (place === "none") return !item.place && item.section !== "front" && item.section !== "behind";
+  return String(item.place) === place;
+}
+
+/** Filters the unified list by place, search query, and state bucket (nf). */
+export function filterNowItems(items, ui = {}) {
+  const q = String(ui.nq ?? "").trim().toLowerCase();
+  const place = String(ui.place ?? "");
+  const nf = String(ui.nf ?? "");
+  const base = items.filter((item) => matchesPlace(item, place) && matchesSearch(item, q));
+  const counts = { all: 0, runs: 0, waits: 0, nobody: 0, parked: 0 };
+  for (const item of base) {
+    if (item.bucket === "parked") counts.parked++;
+    else {
+      counts.all++;
+      counts[item.bucket]++;
+    }
   }
-  const old = hasList(work, "needs") ? writtenLine(work, "needs", now) : null;
-  const you = part("you", "Needs you", ...(asked.first ? [make("p", "", asked.first)] : []), ...(asked.later ? [make("small", "", `${asked.later}.`)] : []), ...(asked.unread ? [warn(asked.unread)] : []),
-    ...(old?.className.includes("w21-warn") ? [old] : []), ...(m.asks.length ? [openList(go)] : []));
-  if (asked.ready) you.dataset.waits = "1";
-  part("moved", "Moved back in the last two days", ...(!top.moved ? [make("p", "", "Not known: a file owns the order of work, so what moved is not recorded here.")] : top.moved.length ? [names(top.moved), make("small", "", "Nothing is lost. They come after what is in front.")] : [make("p", "", "Nothing.")]));
-  if (top.parked.length) {
-    const shown = top.parked.slice(0, PARKED_SHOWN), rest = top.parked.slice(PARKED_SHOWN);
-    if (rest.length) {
-      const more = make("details", "w21-parked-more");
-      more.append(make("summary", "", `${rest.length} more`), names(rest));
-      part("parked", "Parked", names(shown), more);
-    } else part("parked", "Parked", names(shown));
+  const validNf = ["runs", "waits", "nobody", "parked"].includes(nf) ? nf : "";
+  const shown = base.filter((item) => (validNf ? item.bucket === validNf : item.bucket !== "parked"));
+  return { shown, counts, nf: validNf };
+}
+
+function topDrawing(m, summary, ui, go, now) {
+  const { work } = m, box = make("section", "w21-now-viz");
+  box.dataset.now = "viz";
+  box.setAttribute("aria-label", "Version progress");
+  const verTitle = m.version ? (m.version.name === "none" ? "No version" : m.version.name) : "Work progress";
+  const head = make("div", "w21-now-viz-head");
+  const left = make("div", "w21-now-viz-title");
+  left.append(make("h2", "", verTitle), make("span", "w21-now-pct", summary.total ? `${pct(summary.done, summary.total)} done` : "No work recorded"));
+  const right = make("span", "w21-now-viz-tot", `${fmt(summary.done)} done · ${fmt(summary.open)} open${summary.parked ? ` · ${fmt(summary.parked)} parked` : ""}`);
+  head.append(left, right);
+  box.append(head);
+
+  const openDone = () => go({ ...CLEAR, view: "breakdown", step: "done/merged", t: "", sub: "" });
+  const pickBucket = (bucket) => {
+    const active = ui.nf === bucket && !ui.place && !ui.nq;
+    go({ nf: active ? "" : bucket, place: "", nq: "", all: active ? "" : "now-list" });
+  };
+
+  const buckets = [
+    { id: "done", label: "Done", n: summary.done, act: openDone, active: false },
+    { id: "runs", label: "Runs", n: summary.runs, act: () => pickBucket("runs"), active: ui.nf === "runs" && !ui.place && !ui.nq },
+    { id: "waits", label: "Waits", n: summary.waits, act: () => pickBucket("waits"), active: ui.nf === "waits" && !ui.place && !ui.nq },
+    { id: "nobody", label: "Has nobody", n: summary.nobody, act: () => pickBucket("nobody"), active: ui.nf === "nobody" && !ui.place && !ui.nq },
+  ];
+
+  const bar = make("div", "w21-now-bar");
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Progress by state");
+  if (summary.total > 0) {
+    for (const b of buckets) {
+      if (!b.n) continue;
+      const seg = btn(`w21-now-seg w21-b-${b.id}`, "", b.act);
+      seg.style.setProperty("flex", `${b.n} 0 0`);
+      seg.dataset.seg = b.id;
+      seg.setAttribute("aria-label", `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`);
+      seg.title = `${b.label}: ${fmt(b.n)} (${pct(b.n, summary.total)})`;
+      if (b.active) seg.setAttribute("aria-pressed", "true");
+      bar.append(seg);
+    }
+  } else {
+    bar.append(make("div", "w21-now-bar-empty"));
   }
+  box.append(bar);
+
+  const tiles = make("div", "w21-now-tiles");
+  for (const b of buckets) {
+    const tile = btn(`w21-now-tile w21-b-${b.id}`, "", b.act);
+    tile.dataset.bucket = b.id;
+    if (b.id === "done" && b.n === 0) tile.disabled = true;
+    press(tile, b.active);
+    const lbl = make("span", "w21-now-tile-lbl");
+    lbl.append(make("i", "w21-now-dot"), b.label);
+    const val = make("b", "", fmt(b.n));
+    const share = make("small", "", summary.total ? pct(b.n, summary.total) : "0%");
+    tile.append(lbl, val, share);
+    tiles.append(tile);
+  }
+  box.append(tiles);
+
+  const warns = [];
+  const listed = hasList(work, "ledger");
+  if (!listed) warns.push(`${NAMES.ledger} cannot be read here.`);
+  else {
+    const lost = lostWords(m);
+    if (lost) warns.push(lost);
+    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(writtenLine(work, "ledger", now).textContent);
+  }
+  const behind = behindWords(m);
+  if (behind) warns.push(behind);
+  if (work?.lost) warns.push(leftOut(work.lost));
+  if (work?.audit?.missing) warns.push(`${fmt(work.audit.missing)} ${work.audit.missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${work.audit.missing === 1 ? "is" : "are"} not counted here.`);
+  if (m.top?.moved === null) warns.push("What moved back is not recorded while a file owns the order of work.");
+  for (const text of warns) box.append(make("p", "w21-written w21-warn", text));
+
   return box;
 }
 
-function answerCards(m, go, now) {
-  const { work } = m, words = nowWords(m, now), answers = make("div", "w21-answers");
-  const oldList = () => (hasList(work, "ledger") && (work.failed?.ledger || now - Date.parse(work.lists.ledger) > OLD.ledger) ?[writtenLine(work, "ledger", now)] : []);
-  const answer = (id, title, text, ...more) => {
-    const s = make("section");
-    s.dataset.answer = id;
-    s.append(make("h2", "", title), make("p", "", text), ...more);
-    answers.append(s);
-  };
-  answer("now", "What is going on now", words.now, ...oldList());
-  answer("you", "What needs you", words.you, ...(hasList(work, "needs") ? [writtenLine(work, "needs", now)] : []), ...(m.asks.length ? [openList(go)] : []));
-  answer("stuck", "What is stuck or dropped", words.stuck, ...oldList());
-  return answers;
+function actionCards(m, held, go, now) {
+  const row = make("div", "w21-now-cards");
+  const { work } = m, asked = askWords(m);
+
+  const you = make("section", "w21-now-card");
+  you.dataset.now = "you";
+  if (asked.ready) you.dataset.waits = "1";
+  const youHead = make("h2", "", "Needs you");
+  youHead.append(" ", make("span", "w21-count", asked.unread && !asked.ready ? "–" : fmt(asked.ready)));
+  you.append(youHead);
+  if (asked.first) you.append(make("p", "", asked.first));
+  if (asked.later) you.append(make("small", "", `${asked.later}.`));
+  if (asked.unread) you.append(make("p", "w21-written w21-warn", asked.unread));
+  const oldNeeds = hasList(work, "needs") ? writtenLine(work, "needs", now) : null;
+  if (oldNeeds?.className.includes("w21-warn")) you.append(oldNeeds);
+  if (m.asks?.length) you.append(btn("w21-btn", "Open your list", () => go({ view: "needs" })));
+  row.append(you);
+
+  const holds = make("section", "w21-now-card w21-holds-card");
+  holds.dataset.now = "holds";
+  if (held.length) holds.dataset.waits = "1";
+  const holdsHead = make("h2", "", "Pull requests on hold");
+  const ghReading = m.sources?.github?.state === "reading";
+  const dbErr = m.sources?.db?.state === "error";
+  holdsHead.append(" ", make("span", "w21-count", ghReading && !held.length ? "–" : fmt(held.length)));
+  holds.append(holdsHead);
+  if (held.length) {
+    const ul = make("ul", "w21-hold-list");
+    for (const h of held) {
+      const li = make("li");
+      li.dataset.pr = String(h.number);
+      const top = make("div", "w21-hold-top");
+      top.append(prLink(m, { repo: h.repo, number: h.number }));
+      if (h.ticket) {
+        const a = make("a", "w21-key", h.ticket);
+        a.href = `#/status?t=${encodeURIComponent(h.ticket)}`;
+        top.append(" ", a);
+      }
+      const meta = [h.who && `for ${h.who}`, Number.isFinite(Date.parse(h.since ?? "")) && span(now - Date.parse(h.since))].filter(Boolean).join(" · ");
+      if (meta) top.append(" ", make("small", "", meta));
+      li.append(top, make("p", "w21-hold-reason", h.reason));
+      ul.append(li);
+    }
+    holds.append(ul);
+  } else if (ghReading) {
+    holds.append(make("p", "w21-dim", "Reading pull requests from GitHub…"));
+  } else if (dbErr) {
+    holds.append(make("p", "w21-written w21-warn", "Hold state could not be read from the database."));
+  } else {
+    holds.append(make("p", "w21-dim", "No pull requests on hold."));
+  }
+  row.append(holds);
+
+  return row;
+}
+
+function itemRow(item, now, prBase, m) {
+  const li = make("li");
+  li.dataset.work = item.id;
+  li.dataset.bucket = item.bucket;
+  li.dataset.section = item.section;
+  if (item.place) li.dataset.place = String(item.place);
+
+  const main = make("div", "w21-now-main");
+  const titleLine = make("div", "w21-now-title");
+  if (item.orderRank) titleLine.append(make("span", "w21-now-rank", String(item.orderRank)));
+  titleLine.append(make("b", "", item.title));
+  main.append(titleLine);
+
+  const metaBits = [];
+  if (item.priority) {
+    const prio = make("span", "w21-prio", item.priority);
+    prio.dataset.prio = item.priority;
+    metaBits.push(prio);
+  }
+  if (item.moved) metaBits.push(make("span", "w21-tag w21-tag-moved", "moved back"));
+  if (item.busy) metaBits.push(make("span", "w21-busy", "A session works on it now"));
+  if (item.who) metaBits.push(make("span", "", `With ${item.who}`));
+  if (item.onMain) metaBits.push(make("span", "", item.onMain));
+  if (item.worth) metaBits.push(make("span", "", `worth ${item.worth} of 5`));
+  for (const k of item.keys) {
+    const a = make("a", "w21-key", k);
+    a.href = `#/status?t=${encodeURIComponent(k)}`;
+    metaBits.push(a);
+  }
+  const heldSet = new Map(item.heldPrs.map((h) => [h.number, h]));
+  for (const n of item.prs) {
+    const h = heldSet.get(n);
+    if (h) {
+      const pill = make("span", "w21-hold-pill");
+      pill.append(prLink(m, { repo: h.repo, number: n }), ` on hold: ${h.reason}`);
+      metaBits.push(pill);
+    } else {
+      metaBits.push(link(prBase && `${prBase}/pull/${n}`, `#${n}`));
+    }
+  }
+  if (metaBits.length) {
+    const meta = make("div", "w21-now-meta");
+    meta.append(...metaBits);
+    main.append(meta);
+  }
+  if (item.note) main.append(make("p", "w21-now-note", item.note));
+  const detailItems = more({
+    id: item.id,
+    said: [
+      item.waits && !item.stateLabel.includes(item.waits) && `Waits for: ${item.waits}`,
+      item.wakes && `Ends when: ${item.wakes}`,
+      item.next && `Next: ${item.next}`,
+      item.audit && `Audit: ${item.audit}`,
+    ],
+  });
+  if (detailItems.length) main.append(...detailItems);
+
+  const side = make("div", "w21-now-side");
+  const badge = make("span", `w21-tag w21-state-${item.silent ? "silent" : item.bucket}`, item.stateLabel);
+  badge.dataset.state = item.silent ? "silent" : item.stateLabel;
+  side.append(badge);
+  if (item.since && Number.isFinite(Date.parse(item.since))) {
+    side.append(make("small", "", `last word ${ageWords(now - Date.parse(item.since))} ago`));
+  }
+
+  li.append(main, side);
+  return li;
+}
+
+function placeOptions(items, current) {
+  const hasFront = items.some((x) => x.section === "front");
+  const hasBehind = items.some((x) => x.section === "behind");
+  const nums = PLACES.filter((p) => items.some((x) => String(x.place) === p) || current === p);
+  const hasNone = items.some((x) => !x.place && x.section !== "front" && x.section !== "behind");
+  const out = [["", "All"]];
+  if (hasFront || current === "front") out.push(["front", "In front"]);
+  if (hasBehind || current === "behind") out.push(["behind", "Behind"]);
+  for (const p of nums) out.push([p, `Place ${p}`]);
+  if (hasNone && (hasFront || hasBehind || nums.length)) out.push(["none", "Other"]);
+  return out;
+}
+
+function unifiedListBlock(m, items, ui, go, now) {
+  const { shown, counts, nf } = filterNowItems(items, ui);
+  const box = make("section", "w21-block w21-now-list");
+  box.dataset.block = "now-list";
+
+  const head = make("h2", "", nf === "parked" ? "Parked or let go" : "Work in order");
+  head.append(" ", make("span", "w21-count", fmt(shown.length)));
+  box.append(head);
+
+  const filters = make("div", "w21-now-filters");
+  const stateChips = make("div", "w21-now-chips");
+  stateChips.setAttribute("role", "group");
+  stateChips.setAttribute("aria-label", "Filter by state");
+  const states = [
+    ["", "All open", counts.all],
+    ["runs", "Runs", counts.runs],
+    ["waits", "Waits", counts.waits],
+    ["nobody", "Has nobody", counts.nobody],
+    ...(counts.parked || nf === "parked" ? [["parked", "Parked / Let go", counts.parked]] : []),
+  ];
+  for (const [id, label, n] of states) {
+    const b = press(btn("w21-chip", `${label} · ${fmt(n)}`, () => go({ nf: id, all: "now-list" })), nf === id);
+    b.dataset.nf = id || "all";
+    stateChips.append(b);
+  }
+  filters.append(stateChips);
+
+  const places = placeOptions(items, ui.place ?? "");
+  if (places.length > 1) {
+    const pChips = make("div", "w21-places");
+    pChips.setAttribute("role", "group");
+    pChips.setAttribute("aria-label", "Filter by place");
+    for (const [value, label] of places) {
+      const b = press(btn("w21-chip", label, () => go({ place: value, all: "now-list" })), (ui.place ?? "") === value);
+      b.dataset.placeChip = value || "all";
+      pChips.append(b);
+    }
+    filters.append(pChips);
+  }
+
+  const q = make("input", "w21-find w21-now-find");
+  q.type = "search";
+  q.placeholder = "Find by name, ticket, PR or owner";
+  q.value = ui.nq ?? "";
+  q.setAttribute("aria-label", "Find a piece of work");
+  q.oninput = (e) => { if (!e?.isComposing) go({ nq: q.value }); };
+  q.oncompositionend = () => go({ nq: q.value });
+  filters.append(q);
+  box.append(filters);
+
+  const ul = make("ul");
+  const expanded = ui.all === "now-list" || Boolean(nf || ui.place || ui.nq);
+  const visible = expanded ? shown : shown.slice(0, SHOWN);
+  const multiSection = new Set(visible.map((x) => x.section)).size > 1 || visible.some((x) => x.section === "front" || x.section === "behind");
+  let prevSection = "", prevPlace = "";
+  for (const item of visible) {
+    if (multiSection && item.section !== prevSection) {
+      ul.append(make("li", "w21-place", SECTION_NAMES[item.section] ?? item.section));
+      prevSection = item.section;
+      prevPlace = "";
+    } else if (!multiSection && item.section === "work") {
+      const pk = String(item.place);
+      if (pk !== prevPlace) {
+        ul.append(make("li", "w21-place", placeName(item.place)));
+        prevPlace = pk;
+      }
+    }
+    ul.append(itemRow(item, now, m.prBase, m));
+  }
+  if (!visible.length) ul.append(make("li", "w21-dim", "No piece of work matches these filters."));
+  box.append(ul);
+
+  if (!expanded && shown.length > SHOWN) {
+    const b = btn("w21-btn", `Show all ${fmt(shown.length)}`, () => go({ all: "now-list" }));
+    b.setAttribute("aria-expanded", "false");
+    box.append(b);
+  } else if (ui.all === "now-list" && !nf && !ui.place && !ui.nq && shown.length > SHOWN) {
+    const b = btn("w21-btn", `Show the first ${SHOWN}`, () => go({ all: "" }));
+    b.setAttribute("aria-expanded", "true");
+    box.append(b);
+  }
+
+  return box;
 }
 
 export function nowView(m, ui, go, now = Date.now()) {
   const { work } = m, el = make("div", "w21-now");
-  el.append(m.top ? topBlock(m, go, now) : answerCards(m, go, now), ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []), ...listBlocks(m, ui, go, now));
-  const mergedRows = work.merged.map((p) => {
-    const li = make("li"), text = make("div");
-    text.append(make("b", "", plainTitle(p.title)));
-    li.append(text, link(m.prBase && `${m.prBase}/pull/${p.number}`, `#${p.number}`));
-    return li;
-  });
-  el.append(block({ id: "merged", title: "Merged today", count: work.merged.length || readToday(m, now) ? work.merged.length : null, lead: work.merged.length || !canRead(m) ? "" : readToday(m, now) ? "Nothing yet." : "Not known: the list was last read before today.", written: [writtenLine({ lists: { merged: m.sources.git.at } }, "merged", now)], rows: mergedRows, all: ui.all, go }));
+  const items = nowItems(m);
+  const summary = nowSummary(m, items);
+  const held = heldPullRequests(m);
+  const heldByNum = new Map(held.map((h) => [h.number, h]));
+  const openByNum = new Map((m.openPullRequests ?? []).map((p) => [p.number, p]));
+
+  el.append(
+    topDrawing(m, summary, ui, go, now),
+    actionCards(m, held, go, now),
+    ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []),
+    unifiedListBlock(m, items, ui, go, now),
+  );
+
+  if (work && (work.offRows === null || work.offRows.length > 0)) {
+    const off = (work.offRows ?? []).map((n) => {
+      const li = make("li"), h = heldByNum.get(n), pr = openByNum.get(n);
+      const left = make("div");
+      left.append(link(m.prBase && `${m.prBase}/pull/${n}`, `#${n}`));
+      if (h) left.append(make("small", "w21-warn", `On hold: ${h.reason}`));
+      else if (pr?.pullStep) left.append(make("small", "", pr.pullStep));
+      li.append(left, make("span", h ? "w21-warn" : "", h ? "on hold" : "on no row"));
+      return li;
+    });
+    el.append(block({
+      id: "offrows",
+      title: "Open pull requests on no row",
+      count: work.offRows && off.length,
+      lead: work.offRows ? "" : "GitHub cannot be read, so this is not known.",
+      written: [],
+      rows: off,
+      all: ui.all,
+      go,
+    }));
+  }
+
+  if (work) {
+    const mergedRows = work.merged.map((p) => {
+      const li = make("li"), text = make("div");
+      text.append(make("b", "", plainTitle(p.title)));
+      li.append(text, link(m.prBase && `${m.prBase}/pull/${p.number}`, `#${p.number}`));
+      return li;
+    });
+    el.append(block({
+      id: "merged",
+      title: "Merged today",
+      count: work.merged.length || readToday(m, now) ? work.merged.length : null,
+      lead: work.merged.length || !canRead(m) ? "" : readToday(m, now) ? "Nothing yet." : "Not known: the list was last read before today.",
+      written: [writtenLine({ lists: { merged: m.sources?.git?.at } }, "merged", now)],
+      rows: mergedRows,
+      all: ui.all,
+      go,
+    }));
+  }
+
   return el;
 }

@@ -27,7 +27,7 @@ test("a populated database gives its tickets, open pull requests, holds", () => 
     { repo: "o/n", number: 12, ticket: "PROJ-2", branch: "proj-2-review", author: "human", head: HEAD, draft: false }, { repo: "o/n", number: 13, ticket: "PROJ-3", branch: "proj-3-draft", author: "human", head: "", draft: true },
     { repo: "o/n", number: 14, ticket: null, branch: "stray-branch-no-ticket", author: "human", head: "", draft: false },
   ]);
-  expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z" }]);
+  expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z", reason: "operator hold" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z", reason: "chain-order hold" }]);
 });
 
 function takeOrder(text: string) {

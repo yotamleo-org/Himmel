@@ -9,7 +9,7 @@ import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, listCounts, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -475,25 +475,24 @@ test("a list that is missing, not read or old never reads as good news", () => {
   const none = { dropped: [], running: [], waiting: [], faster: [], merged: [] }, fine = { ledger: ago(0.2) }, noLedger = "The list of open work cannot be read here.";
   const later = [{ id: "b", text: "Read it", now: false }], good = /Nothing waits|Nothing\. Every|0 pieces|Nothing was merged|Nothing yet/;
   const cases: [string, object, object, object[], string, Record<string, string>][] = [
-    ["A no list of open work", { lists: { needs: ago(0.2) } }, {}, later, "", { now: `${noLedger} What was merged today is not known: the list was last read before today.`, stuck: noLedger }],
+    ["A no list of open work", { lists: { needs: ago(0.2) } }, {}, later, "", { viz: noLedger }],
     ["B the ledger cannot be read", { lists: fine }, { state: "failed" }, [], "", { you: "This list could not be read." }],
     ["C the questions are still being read", { lists: fine }, { state: "ok", reading: ["questions"] }, [], "", { you: "The open questions are still being read." }],
     ["D some places could not be read", { lists: fine }, { state: "ok", outsideMissing: true }, [], "", { you: "Some places could not be read, so this list may be incomplete." }],
     ["E the operator's list is nine days old", { lists: { ...fine, needs: ago(216) } }, { state: "ok" }, later, "you", {}],
-    ["F main was read yesterday", { lists: fine }, { state: "absent" }, [], "", { now: "0 pieces of work are being done, and 0 wait for something. What was merged today is not known: the list was last read before today.", you: "There is no list for you on this machine." }],
-    ["the list of open work is old", { lists: { ...fine, ledger: ago(5) } }, { state: "ok" }, [], "stuck", {}],
+    ["F main was read yesterday", { lists: fine }, { state: "absent" }, [], "", { you: "There is no list for you on this machine." }],
+    ["the list of open work is old", { lists: { ...fine, ledger: ago(5) } }, { state: "ok" }, [], "viz", {}],
   ];
   for (const [name, work, owed, asks, old, words] of cases) {
     const m = { ...withWork({ ...none, ...work }, asks), owed } as ReturnType<typeof withWork>;
     m.sources.git = { state: "ok", at: ago(20), stale: false };
-    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, answer = (id: string) => el.marked("answer", id)[0];
+    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, part = (id: string) => el.marked("now", id)[0];
     for (const [id, text] of Object.entries(words)) {
-      expect([name, id, answer(id).tags("p")[0].textContent]).toEqual([name, id, text]);
-      if (id !== "now" || name.startsWith("A")) expect([name, answer(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
+      expect([name, id, part(id).textContent]).toEqual([name, id, expect.stringContaining(text)]);
+      if (id === "you") expect([name, part(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
     }
-    if (old) expect([name, answer(old).textContent]).toEqual([name, expect.stringContaining("It is old, so this may not be true any more.")]);
+    if (old) expect([name, part(old).textContent]).toEqual([name, expect.stringContaining("It is old, so this may not be true any more.")]);
     expect([name, el.marked("block", "merged")[0].textContent]).toEqual([name, expect.stringContaining("Merged today –Not known")]);
-    if (name.startsWith("A")) for (const id of ["dropped", "running", "waiting"]) expect([id, el.marked("block", id)[0].tags("h2")[0].textContent]).toEqual([id, expect.stringMatching(/ –$/)]);
   }
 });
 
@@ -521,48 +520,46 @@ test("rows that were left out give no all-clear for every piece of work", () => 
 });
 
 const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
-const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}) => {
-  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "" }, (p: Patch) => went.push(p), NOW) as unknown as El;
-  return { el, went, part: (id: string) => el.marked("top", id)[0] };
+const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}, ui: Patch = {}) => {
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "", ...ui }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  return { el, went, part: (id: string) => el.marked("now", id)[0], list: () => el.marked("block", "now-list")[0] };
 };
 
-test("without the history of the order the block says that what moved back is not known", () => {
-  expect(drawTop({ moved: null }).part("moved").textContent).toBe("Moved back in the last two daysNot known: a file owns the order of work, so what moved is not recorded here.");
+test("without the history of the order the top drawing says that what moved back is not recorded", () => {
+  expect(drawTop({ moved: null }).part("viz").textContent).toContain("What moved back is not recorded while a file owns the order of work.");
 });
 
-test("the order of work opens the first view in words, in place of the three answers", () => {
-  const { el, went, part } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
-  expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
+test("the redesigned Now view opens with the top drawing, Needs you, named holds, and one ordered list", () => {
+  const { el, went, part, list } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
+  expect(el.find((e) => !!e.dataset.now).map((e) => e.dataset.now)).toEqual(["viz", "you", "holds"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
-  expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
-  expect(part("front").tags("summary").map((s) => s.textContent)).toEqual(["Next: 2 more"]);
-  expect(part("front").tags("details")[0].tags("li").map((li) => li.value)).toEqual([1, 2]);
-  expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
+  expect(list().tags("li").filter((li) => li.dataset.section === "front").map((li) => li.tags("b")[0].textContent)).toEqual(["Import events", "Draw the month"]);
+  expect(part("you").textContent).toBe("Needs you 11 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
   expect(part("you").dataset.waits).toBe("1");
-  expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
-  expect(part("parked").textContent).toBe("ParkedTeam calendar");
   part("you").tags("button")[0].onclick!();
   expect(went).toEqual([{ view: "needs" }]);
+  const parkedView = drawTop({}, [], {}, {}, { nf: "parked" }).list();
+  expect(parkedView.tags("li").filter((li) => li.dataset.work).map((li) => li.tags("b")[0].textContent)).toEqual(["Team calendar"]);
 });
 
-test("an order with nothing in front, moved or parked says so, and nothing is marked for you", () => {
+test("an order with nothing waiting for you says so and removes the amber mark", () => {
   const { part } = drawTop({ front: [], moved: [], parked: [] });
-  expect([part("front").textContent, part("moved").textContent, part("parked")]).toEqual(["In front nowNothing is in front.", "Moved back in the last two daysNothing.", undefined]);
-  expect([part("you").textContent, part("you").dataset.waits]).toEqual(["Needs youNothing waits for you right now.", undefined]);
+  expect([part("you").textContent, part("you").dataset.waits]).toEqual(["Needs you 0Nothing waits for you right now.", undefined]);
 });
 
 test("the top of the first view never reads as good news when something was not read, left out or is old", () => {
   const unread = drawTop({}, [], { owed: { state: "failed" } }).part("you").textContent;
-  expect(unread).toBe("Needs youThis list could not be read.");
-  const lost = drawTop({}, [], { sources: { ...withWork({}).sources, db: { state: "error", stale: false } } }, { lost: 2 }).el.textContent;
-  expect(lost).toStartWith("The order of work could not be read again just now, so this is how it was before.2 pieces of work of the list could not be taken in and are not on this page.");
+  expect(unread).toBe("Needs you –This list could not be read.");
+  const lost = drawTop({}, [], { sources: { ...withWork({}).sources, db: { state: "error", stale: false } } }, { lost: 2 }).part("viz").textContent;
+  expect(lost).toContain("The list of open work could not be read again just now, so this is how it was before.");
+  expect(lost).toContain("2 pieces of work of the list could not be taken in and are not on this page.");
   expect(drawTop({}, [], {}, { lists: { ...WORK.lists, needs: ago(216) } }).part("you").textContent).toContain("It is old, so this may not be true any more.");
   expect(drawTop().part("you").textContent).not.toContain("last written");
 });
 
 test("text from outside is text in the top of the first view", () => {
-  const { el } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
-  expect([el.marked("top", "front")[0].tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
+  const { el, list } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
+  expect([list().tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
 });
 
 test("the last change of the order has its time, its day when that is not today, and its reason", () => {
@@ -571,37 +568,35 @@ test("the last change of the order has its time, its day when that is not today,
   expect(orderChanged({ at: at.toISOString(), why: "phones first" }, next)).toBe("The order last changed on 15 January at 14:05: “phones first”.");
 });
 
-test("each block has its count, its rows and the time its source was written, and an old source is called old", () => {
-  const text = (work: object) => {
+test("the single unified list shows every piece once with its state mark, owner, details and merged list", () => {
+  const drawNow = (work: object) => {
     const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
-    return { el, block: (id: string) => el.marked("block", id)[0], written: (id: string) => el.marked("block", id)[0].find((e) => !!e.dataset.list)[0] };
+    return { el, list: el.marked("block", "now-list")[0], merged: el.marked("block", "merged")[0] };
   };
-  const fresh = text({});
-  expect(fresh.el.find((e) => !!e.dataset.block).map((b) => [b.dataset.block, b.tags("h2")[0].textContent])).toEqual([
-    ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["offrows", "Open pull requests on no row 0"], ["merged", "Merged today 1"]]);
-  for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
-  expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*nobody has itlast word 9 hours ago/);
-  const more_rows = text({ unstarted: [piece("u1", { state: "open" })], running: [piece("s1", { why: "silent" })], lost: 2 });
-  expect(more_rows.block("unstarted").textContent).toContain("not started");
-  expect(more_rows.block("running").textContent).toContain("silent");
+  const fresh = drawNow({});
+  expect(fresh.el.find((e) => !!e.dataset.block).map((b) => b.dataset.block)).toEqual(["now-list", "merged"]);
+  expect(fresh.list.tags("h2")[0].textContent).toBe("Work in order 5");
+  expect(fresh.list.tags("li").filter((li) => li.dataset.work)).toHaveLength(5);
+  expect(fresh.list.textContent).toContain("nobody has it");
+  expect(fresh.list.textContent).toContain("last word 9 hours ago");
+  expect(fresh.list.textContent).toContain("With builder-1");
+  expect(fresh.list.textContent).toContain("waits for a turn");
+  expect(fresh.list.tags("details").map((d) => d.textContent)).toEqual(["MoreNext: measure it"]);
+  expect(fresh.merged.tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
+  const moreRows = drawNow({ unstarted: [piece("u1", { state: "open" })], running: [piece("s1", { why: "silent" })], lost: 2 });
+  expect(moreRows.list.textContent).toContain("not started");
+  expect(moreRows.list.textContent).toContain("silent");
   expect(nowWords(withWork({ lost: 2 }), NOW).now).toContain("2 pieces of work of the list could not be taken in and are not on this page.");
-  const more = (id: string) => fresh.block(id).tags("details").map((d) => d.textContent);
-  expect([more("running"), more("waiting"), more("faster")]).toEqual([["MoreNext: measure it · PROJ-7"], ["MoreWaits for: a turn"], []]);
-  expect(fresh.block("running").tags("small")[0].textContent).toBe("With builder-1");
-  expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
-  const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
-  expect(old.block("faster").find((e) => !!e.dataset.list).map((e) => e.dataset.list)).toEqual(["order", "ledger"]);
-  expect(text({ dropped: [piece("d3", { why: "nobody", who: "", state: "open" })] }).block("dropped").textContent).toContain("nobody has it");
-  for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
 });
 
-test("a long list shows eight rows, and one press shows all", () => {
-  const running = Array.from({ length: 11 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
-  const drawn = (all: string) => (nowView(withWork({ running }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "running")[0];
-  expect(drawn("").tags("li").filter((li) => li.dataset.work)).toHaveLength(8);
-  drawn("").tags("button")[0].onclick!();
-  expect(went).toEqual([{ all: "running" }]);
-  expect(drawn("running").tags("li").filter((li) => li.dataset.work)).toHaveLength(11);
+test("a long unified list shows twenty-five rows by default, and one press shows all", () => {
+  const running = Array.from({ length: 30 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
+  const drawn = (all: string) => (nowView(withWork({ running, dropped: [], waiting: [], faster: [] }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "now-list")[0];
+  expect(drawn("").tags("li").filter((li) => li.dataset.work)).toHaveLength(25);
+  const toggle = drawn("").tags("button").find((b) => b.textContent === "Show all 30")!;
+  toggle.onclick!();
+  expect(went).toEqual([{ all: "now-list" }]);
+  expect(drawn("now-list").tags("li").filter((li) => li.dataset.work)).toHaveLength(30);
 });
 
 const sectionOf = (audits: string[], ui: Patch = {}) => {
@@ -631,7 +626,7 @@ test("no answer says that every piece has somebody while a piece of an audit has
 });
 
 test("a row's More stays open when the page draws itself again", () => {
-  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "running")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
+  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
   const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
   expect([details().open, press(true), press(false)]).toEqual([false, true, false]);
 });
@@ -1033,15 +1028,15 @@ test("the total, the groups and a place filter are the same rows", () => {
   expect(listCounts(withWork(work).work, { place: "" })).toEqual({ total: 2, parts: [["running", 1], ["waiting", 1], ["not started", 0], ["without an owner", 0]], busy: 1 });
   expect(listCounts(withWork(work).work, { place: "5" }).total).toBe(1);
   const el = nowView(withWork(work), { all: "", place: "" }, () => {}, NOW) as unknown as El;
-  expect(el.marked("block", "running")[0].textContent).toContain("Place 5");
-  expect(el.marked("block", "running")[0].textContent).toContain("A session works on it now");
+  expect(el.marked("block", "now-list")[0].textContent).toContain("Place 5");
+  expect(el.marked("block", "now-list")[0].textContent).toContain("A session works on it now");
   expect(el.marked("block", "offrows")[0].textContent).toContain("#9");
 });
 
-test("the rows that make our own work faster get no place headings", () => {
-  const m = withWork({ faster: [piece("f1", { place: 1 }), piece("f2", { place: 9 })] });
+test("work rows with no order keep database place ordering in the single list", () => {
+  const m = withWork({ running: [piece("r2", { place: 5 }), piece("r1", { place: 1 })], waiting: [], dropped: [], faster: [] });
   const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
-  expect(el.marked("block", "faster")[0].find((e) => e.className === "w21-place")).toEqual([]);
+  expect(el.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work).map((li) => li.dataset.work)).toEqual(["r1", "r2"]);
 });
 
 test("the person filter narrows the row total too", () => {
@@ -1218,37 +1213,153 @@ test("14220: front line notes show plain state and priority labels without losin
     { title: "Later one", note: `WAITS FOR YOU: High, confirm ${HOSTILE}` },
     { title: "Later plain", note: "Starts after the review." },
   ];
-  const { part } = drawTop({ front });
-  const items = part("front").tags("li");
+  const { list } = drawTop({ front }, [], {}, { dropped: [], running: [], waiting: [], faster: [] });
+  const items = list().tags("li").filter((li) => li.dataset.section === "front");
   expect(items).toHaveLength(4);
-  expect(items[0].find((e) => e.className === "w21-tag").map((e) => [e.dataset.state, e.textContent])).toEqual([["being built", "being built"]]);
+  expect(items[0].find((e) => e.className.includes("w21-tag")).map((e) => [e.dataset.state, e.textContent])).toEqual([["being built", "being built"]]);
   expect(items[0].find((e) => e.className === "w21-prio").map((e) => [e.dataset.prio, e.textContent])).toEqual([["Highest", "Highest"]]);
   expect(items[0].tags("p").map((p) => p.textContent)).toEqual(["for users. Two checks run."]);
-  expect(items[1].find((e) => e.className === "w21-tag")).toEqual([]);
   expect(items[1].tags("p").map((p) => p.textContent)).toEqual(["Two of three work."]);
-  expect(items[2].find((e) => e.className === "w21-tag").map((e) => e.textContent)).toEqual(["waits for you"]);
+  expect(items[2].find((e) => e.className.includes("w21-tag")).map((e) => e.textContent)).toEqual(["waits for you"]);
   expect(items[2].find((e) => e.className === "w21-prio").map((e) => e.textContent)).toEqual(["High"]);
   expect(items[2].tags("p").map((p) => p.textContent)).toEqual([`confirm ${HOSTILE}`]);
   expect(items[2].tags("img")).toEqual([]);
-  expect(items[3].find((e) => e.className === "w21-tag")).toEqual([]);
   expect(items[3].tags("p").map((p) => p.textContent)).toEqual(["Starts after the review."]);
 });
 
-test("14220: Parked keeps five lines open and folds the rest in order", () => {
-  const five = Array.from({ length: 5 }, (_, i) => `Parked ${i + 1}`);
-  const exact = drawTop({ parked: five }).part("parked");
-  expect(exact.tags("details")).toEqual([]);
-  expect(exact.tags("li").map((li) => li.textContent)).toEqual(five);
-
+test("Parked lines move into the Parked / Let go filter instead of duplicating active work", () => {
   const eight = Array.from({ length: 8 }, (_, i) => `Parked ${i + 1}`);
-  const folded = drawTop({ parked: eight }).part("parked");
-  const details = folded.tags("details");
-  expect(details).toHaveLength(1);
-  expect(details[0].className).toBe("w21-parked-more");
-  expect(details[0].tags("summary").map((s) => s.textContent)).toEqual(["3 more"]);
-  expect(folded.children.filter((c) => c instanceof El && c.tag === "ul")[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(0, 5));
-  expect(details[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(5));
-  expect(folded.tags("li").map((li) => li.textContent)).toEqual(eight);
+  const active = drawTop({ parked: eight }, [], {}, { dropped: [], running: [], waiting: [], faster: [] });
+  expect(active.list().tags("li").filter((li) => li.dataset.work && li.dataset.bucket === "parked")).toEqual([]);
+  const parkedChip = active.list().tags("button").find((b) => b.dataset.nf === "parked")!;
+  expect(parkedChip.textContent).toBe("Parked / Let go · 8");
+  const filtered = drawTop({ parked: eight }, [], {}, { dropped: [], running: [], waiting: [], faster: [] }, { nf: "parked" });
+  expect(filtered.list().tags("li").filter((li) => li.dataset.work).map((li) => li.tags("b")[0].textContent)).toEqual(eight);
+});
+
+test("Now deduplicates order, work, cap, faster, and audit pieces into one database-ordered list", () => {
+  const capRow = piece("cap-1", { text: "Shared speed work", state: "running", place: 1 });
+  const frontWork = piece("w-front", { text: "Import events from phone", state: "waiting", waits: "file reader", place: 2, key: "PROJ-2", prs: [12] });
+  const auditRow = piece("row-p2", { text: "Row P2", state: "running", who: "builder-2", place: 4 });
+  const m = {
+    ...withWork({
+      running: [capRow, auditRow],
+      waiting: [frontWork],
+      unstarted: [piece("u-1", { text: "Queued item", state: "open", who: "builder-3", place: 5 })],
+      dropped: [piece("d-1", { text: "Unowned item", state: "open", who: "", why: "nobody", place: 3 })],
+      faster: [capRow, piece("f-dup", { text: "Import events from phone", state: "waiting", place: 1 })],
+      audit: {
+        missing: 0,
+        pieces: [
+          { id: "a#PROJ-32", audit: "a", key: "PROJ-32", ticket: "PROJ-32", version: "v0.9.1", text: "Repeat weekly events", worth: 4, state: "working", who: "builder-2", waits: "", next: "", note: "", rowId: "row-p2" },
+          { id: "a#PROJ-33", audit: "a", key: "PROJ-33", ticket: "PROJ-33", version: "v0.9.1", text: "Standalone audit gap", worth: 5, state: "nobody", who: "", waits: "", next: "", note: "" },
+          { id: "a#PROJ-34", audit: "a", key: "PROJ-34", ticket: "PROJ-34", version: "v0.9.1", text: "Already merged piece", worth: 2, state: "main", who: "", waits: "", next: "", note: "PR #99" },
+          { id: "a#PROJ-35", audit: "a", key: "PROJ-35", ticket: "PROJ-35", version: "v0.9.1", text: "Dropped old idea", worth: 1, state: "letgo", who: "", waits: "", next: "", note: "obsolete" },
+        ],
+      },
+    }),
+    order: {
+      title: "The order of work",
+      rows: [
+        { title: "Import events from phone", place: "front", state: "waits", wait: "file reader", keys: ["PROJ-2"] },
+        { title: "Already shipped goal", place: "front", state: "merged", keys: ["PROJ-1"] },
+        { title: "Translate menu", place: "behind", state: "not known", keys: [] },
+        { title: "Old parked line", place: "parked", state: "not known", keys: [] },
+      ],
+    },
+    top: { heading: "Goal", front: [{ title: "Import events from phone" }], moved: ["Translate menu"], parked: ["Old parked line"], changed: null },
+  };
+  const items = nowItems(m);
+  const active = items.filter((x) => x.bucket !== "parked");
+  const parked = items.filter((x) => x.bucket === "parked");
+  expect(active.map((x) => [x.section, x.title, x.bucket])).toEqual([
+    ["front", "Import events from phone", "waits"],
+    ["behind", "Translate menu", "nobody"],
+    ["work", "Shared speed work", "runs"],
+    ["work", "Unowned item", "nobody"],
+    ["work", "Repeat weekly events", "runs"],
+    ["work", "Queued item", "waits"],
+    ["audit", "Standalone audit gap", "nobody"],
+  ]);
+  expect(parked.map((x) => [x.title, x.stateLabel])).toEqual([
+    ["Old parked line", "parked"],
+    ["Dropped old idea", "let go"],
+  ]);
+  expect(active.find((x) => x.title === "Translate menu")!.moved).toBe(true);
+});
+
+test("Now names every pull request on hold with its PR number and explicit hold reason", () => {
+  const heldPr1 = { repo: "example/repo", number: 12, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", pullStep: "On hold", who: "the chief", since: ago(5), note: "Waiting for schema migration", scope: "here" };
+  const heldPr2 = { repo: "example/repo", number: 13, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", pullStep: "Waiting for you", who: "you", since: ago(2), note: "Needs your approval on export format", scope: "here" };
+  const normalPr = { repo: "example/repo", number: 14, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-4", pullStep: "Checks running", scope: "here" };
+  const m = {
+    ...withWork({ running: [piece("r1", { key: "PROJ-2", prs: [12] })], waiting: [], dropped: [], faster: [] }),
+    openPullRequests: [heldPr1, heldPr2, normalPr],
+  };
+  expect(heldPullRequests(m).map((h) => [h.number, h.ticket, h.reason])).toEqual([
+    [12, "PROJ-2", "Waiting for schema migration"],
+    [13, "PROJ-3", "Needs your approval on export format"],
+  ]);
+  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  const holdsCard = el.marked("now", "holds")[0];
+  expect(holdsCard.tags("h2")[0].textContent).toBe("Pull requests on hold 2");
+  expect(holdsCard.tags("li").map((li) => li.dataset.pr)).toEqual(["12", "13"]);
+  expect(holdsCard.textContent).toContain("PR #12");
+  expect(holdsCard.textContent).toContain("Waiting for schema migration");
+  expect(holdsCard.textContent).toContain("PR #13");
+  expect(holdsCard.textContent).toContain("Needs your approval on export format");
+  expect(el.marked("block", "now-list")[0].textContent).toContain("PR #12 on hold: Waiting for schema migration");
+});
+
+test("every count in the top drawing and filter bar opens the exact number of matching rows", () => {
+  const m = {
+    ...withWork({
+      running: [piece("r1", { place: 1 }), piece("r2", { place: 2 })],
+      waiting: [piece("w1", { state: "waiting", waits: "review", place: 2 })],
+      unstarted: [piece("u1", { state: "open", who: "builder-2", place: 5 })],
+      dropped: [piece("d1", { state: "open", who: "", why: "nobody", place: 1 }), piece("d2", { state: "open", who: "", why: "nobody", place: 5 }), piece("d3", { state: "open", who: "", why: "nobody", place: 5 })],
+      faster: [],
+    }),
+    counts: { ...model.counts, done: 4, open: 7, total: 11 },
+    top: { heading: "Goal", front: [], moved: [], parked: ["Later A", "Later B"], changed: null },
+  };
+  const items = nowItems(m), summary = nowSummary(m, items);
+  expect(summary).toEqual({ done: 4, runs: 2, waits: 2, nobody: 3, parked: 2, open: 7, total: 11 });
+
+  const clicks: Patch[] = [];
+  const root = nowView(m, { all: "" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
+  const viz = root.marked("now", "viz")[0];
+  for (const [bucket, expected] of [["runs", 2], ["waits", 2], ["nobody", 3]] as const) {
+    const tile = viz.marked("bucket", bucket)[0];
+    expect(tile.tags("b")[0].textContent).toBe(String(expected));
+    clicks.length = 0;
+    tile.onclick!();
+    const afterTile = nowView(m, clicks[0], () => {}, NOW) as unknown as El;
+    expect(afterTile.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
+
+    const seg = viz.marked("seg", bucket)[0];
+    clicks.length = 0;
+    seg.onclick!();
+    const afterSeg = nowView(m, clicks[0], () => {}, NOW) as unknown as El;
+    expect(afterSeg.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
+  }
+
+  clicks.length = 0;
+  viz.marked("bucket", "done")[0].onclick!();
+  expect(clicks[0]).toMatchObject({ view: "breakdown", step: "done/merged", t: "" });
+
+  const filterBar = root.marked("block", "now-list")[0];
+  for (const [nf, expected] of [["all", 7], ["runs", 2], ["waits", 2], ["nobody", 3], ["parked", 2]] as const) {
+    const chip = filterBar.marked("nf", nf)[0];
+    expect(chip.textContent).toContain(`· ${expected}`);
+    clicks.length = 0;
+    chip.onclick!();
+    const afterChip = nowView(m, clicks[0], () => {}, NOW) as unknown as El;
+    expect(afterChip.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work)).toHaveLength(expected);
+  }
+
+  expect(filterNowItems(items, { place: "5" }).counts).toEqual({ all: 3, runs: 0, waits: 1, nobody: 2, parked: 0 });
+  expect(filterNowItems(items, { place: "5", nf: "nobody" }).shown).toHaveLength(2);
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {
