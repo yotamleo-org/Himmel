@@ -107,13 +107,18 @@ test("GET /api/health returns cache-probe summary and rolling history, and rende
   expect(html).toContain("<polyline");
 });
 
-test("prompt cache degrades to absent when no session transcripts exist and escapes untrusted session names", async () => {
-  const s = boot();
+test("prompt cache degrades to absent while keeping valid history, marks truncated samples, and escapes untrusted session names", async () => {
+  const hist = [
+    JSON.stringify({ ts: 1767220000, overall: 91.2, roles: { worker: 91.2 } }),
+    JSON.stringify({ ts: 1767223600, overall: 84.5, roles: { worker: 84.5 } }),
+  ];
+  const s = boot({}, hist);
   const j = await getHealth(s.port);
   expect(j.promptCache.state).toBe("absent");
   const absentHtml = renderHealth(null, j, { tile: "usage" });
   expect(absentHtml).toContain('id="prompt-cache"');
   expect(absentHtml).toContain("No data:");
+  expect(absentHtml).toContain('aria-label="fleet prompt-cache hit rate over time"');
 
   const evil = `<img src=x onerror=alert(1)>`;
   const xssHtml = renderHealth(null, {
@@ -121,6 +126,9 @@ test("prompt cache degrades to absent when no session transcripts exist and esca
     monitoring: { state: "absent" },
     promptCache: {
       state: "ok",
+      truncated: 12,
+      total_files: 62,
+      skipped_files: 1,
       fleet: { sessions: 1, turns: 2, cache_read: 1000, total_tokens: 2000, read_ratio: 0.5, rewrites: { ttl: 0, compacted: 0, invalidated: 1, total: 1 }, rewrite_tokens: { ttl: 0, compacted: 0, invalidated: 1000, total: 1000 } },
       sessions: [{ session: evil, turns: 2, ttl_s: 300, cache_read: 1000, total_tokens: 2000, read_ratio: 0.5, rewrites: { ttl: 0, compacted: 0, invalidated: 1, total: 1 }, rewrite_tokens: { ttl: 0, compacted: 0, invalidated: 1000, total: 1000 } }],
       history: [],
@@ -128,4 +136,6 @@ test("prompt cache degrades to absent when no session transcripts exist and esca
   }, { tile: "usage" });
   expect(xssHtml).not.toContain("<img");
   expect(xssHtml).toContain("&lt;img");
+  expect(xssHtml).toContain("Sample total (1 of 62)");
+  expect(xssHtml).toContain("1 unreadable skipped");
 });

@@ -68,12 +68,12 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 MODE="$1"; shift
 case "$MODE" in invalidation|idle-gap|first-turn|summary) ;; -h|--help) usage ;; *) die "unknown mode '$MODE' (invalidation|idle-gap|first-turn|summary)" ;; esac
 
-EVENT_RAW=""; SINCE_RAW=""; UNTIL_RAW=""; TURNS=3; MIN_TURNS=2; FILES=""
+EVENT_RAW=""; SINCE_RAW=""; UNTIL_RAW=""; HAS_SINCE=0; HAS_UNTIL=0; TURNS=3; MIN_TURNS=2; FILES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --event) [ $# -ge 2 ] || die "--event needs a value"; EVENT_RAW="$2"; shift 2 ;;
-    --since) [ $# -ge 2 ] || die "--since needs a value"; SINCE_RAW="$2"; shift 2 ;;
-    --until) [ $# -ge 2 ] || die "--until needs a value"; UNTIL_RAW="$2"; shift 2 ;;
+    --since) [ $# -ge 2 ] || die "--since needs a value"; SINCE_RAW="$2"; HAS_SINCE=1; shift 2 ;;
+    --until) [ $# -ge 2 ] || die "--until needs a value"; UNTIL_RAW="$2"; HAS_UNTIL=1; shift 2 ;;
     --turns) [ $# -ge 2 ] || die "--turns needs a value"; TURNS="$2"; shift 2 ;;
     --min-turns) [ $# -ge 2 ] || die "--min-turns needs a value"; MIN_TURNS="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -104,10 +104,10 @@ if [ "$MODE" = invalidation ]; then
   [ -n "$EVENT_RAW" ] || die "invalidation needs --event <epoch|ISO-Z|@file>"
   EVENT=$(parse_ts "$EVENT_RAW" "--event") || exit 64
 fi
-if [ -n "$SINCE_RAW" ] || [ -n "$UNTIL_RAW" ]; then
+if [ "$HAS_SINCE" -eq 1 ] || [ "$HAS_UNTIL" -eq 1 ]; then
   [ "$MODE" = summary ] || die "--since/--until are only valid in summary mode"
-  [ -n "$SINCE_RAW" ] && { SINCE=$(parse_ts "$SINCE_RAW" "--since") || exit 64; }
-  [ -n "$UNTIL_RAW" ] && { UNTIL=$(parse_ts "$UNTIL_RAW" "--until") || exit 64; }
+  [ "$HAS_SINCE" -eq 1 ] && { SINCE=$(parse_ts "$SINCE_RAW" "--since") || exit 64; }
+  [ "$HAS_UNTIL" -eq 1 ] && { UNTIL=$(parse_ts "$UNTIL_RAW" "--until") || exit 64; }
   if [ "$SINCE" != null ] && [ "$UNTIL" != null ] && [ "$SINCE" -gt "$UNTIL" ]; then
     die "--since must be <= --until"
   fi
@@ -206,12 +206,14 @@ def changes($a; $b; $shapes; $byid):
     ($T | map(select(($since == null or .t >= $since) and ($until == null or .t <= $until)))) as $W
     | if ($W | length) == 0 then empty
       else
-        ($W | map(.cr) | add // 0) as $wcr
+        (($T | map(select(($until == null or .t <= $until) and .cc > 0)) | last) as $sw
+         | if $sw != null and $sw.h1 > 0 then 3600 else 300 end) as $sttl
+        | ($W | map(.cr) | add // 0) as $wcr
         | ($W | map(.in + .cr + .cc) | add // 0) as $wall
         | ([ range(1; $T | length) as $i
              | $T[$i - 1] as $p | $T[$i] as $c
              | select(($since == null or $c.t >= $since) and ($until == null or $c.t <= $until))
-             | { k: cls($p; $c; comp($p; $c); $ttl), cc: $c.cc }
+             | { k: cls($p; $c; comp($p; $c); $sttl), cc: $c.cc }
              | select(.k != "kept") ]) as $rw
         | ($rw | map(select(.k == "ttl"))) as $rt
         | ($rw | map(select(.k == "compacted"))) as $rc
@@ -219,7 +221,7 @@ def changes($a; $b; $shapes; $byid):
         | {
             session: $sid,
             turns: ($W | length),
-            ttl_s: $ttl,
+            ttl_s: $sttl,
             cache_read: $wcr,
             total_tokens: $wall,
             read_ratio: (if $wall > 0 then ($wcr / $wall) else null end),
@@ -257,18 +259,27 @@ def changes($a; $b; $shapes; $byid):
   end
 JQ
 
-JQ_FLAGS="-rs"
-[ "$MODE" = summary ] && JQ_FLAGS="-crs"
-ROWS=""
+ROWS=""; SKIPPED=0
 OLDIFS=$IFS; IFS='
 '
 for f in $(printf '%s\n' "$FILES" | sed '/^$/d' | LC_ALL=C sort); do
   sid=$(basename "$f" .jsonl)
-  row=$(jq "$JQ_FLAGS" --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
-        --argjson since "$SINCE" --argjson until "$UNTIL" \
-        --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f") || { IFS=$OLDIFS; die "cannot parse '$f' as JSONL"; }
-  [ -n "$row" ] && ROWS="$ROWS$row
+  if [ "$MODE" = summary ]; then
+    if row=$(jq -crs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
+          --argjson since "$SINCE" --argjson until "$UNTIL" \
+          --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f"); then
+      [ -n "$row" ] && ROWS="$ROWS$row
 "
+    else
+      SKIPPED=$((SKIPPED + 1))
+    fi
+  else
+    row=$(jq -rs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
+          --argjson since "$SINCE" --argjson until "$UNTIL" \
+          --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f") || { IFS=$OLDIFS; die "cannot parse '$f' as JSONL"; }
+    [ -n "$row" ] && ROWS="$ROWS$row
+"
+  fi
 done
 IFS=$OLDIFS
 
@@ -317,10 +328,11 @@ case "$MODE" in
       }'
     exit $? ;;
   summary)
-    printf '%s' "$ROWS" | jq -s --argjson since "$SINCE" --argjson until "$UNTIL" '
+    printf '%s' "$ROWS" | jq -s --argjson since "$SINCE" --argjson until "$UNTIL" --argjson skipped "$SKIPPED" '
       {
         schema: 1,
         window: { since: $since, until: $until },
+        skipped_files: $skipped,
         fleet: (
           (map(.cache_read) | add // 0) as $cr
           | (map(.total_tokens) | add // 0) as $all

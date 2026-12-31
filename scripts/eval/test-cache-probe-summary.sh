@@ -61,9 +61,23 @@ eq "empty window: zero fleet and empty sessions" "$(jq_val "$empty" '[.fleet.ses
 bad=$(bash "$PROBE" summary --since notatime "$TMP/mixed.jsonl" 2>&1); rc=$?
 eq "bad --since: exit 64" "$rc" "64"
 case "$bad" in *"unparseable --since"*) pass "bad --since: names flag" ;; *) fail "bad --since: expected flag error, got '$bad'" ;; esac
+emptysince=$(bash "$PROBE" summary --since "" "$TMP/mixed.jsonl" 2>&1); rc=$?
+eq "empty --since: exit 64" "$rc" "64"
+case "$emptysince" in *"unparseable --since"*) pass "empty --since: names flag" ;; *) fail "empty --since: expected flag error, got '$emptysince'" ;; esac
 rev=$(bash "$PROBE" summary --since 2026-01-02T00:00:00Z --until 2026-01-01T00:00:00Z "$TMP/mixed.jsonl" 2>&1); rc=$?
 eq "reversed window: exit 64" "$rc" "64"
 case "$rev" in *"--since must be <= --until"*) pass "reversed window: names error" ;; *) fail "reversed window: expected order error, got '$rev'" ;; esac
+
+cp "$TMP/mixed.jsonl" "$TMP/mixed-late1h.jsonl"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T01:00:00.000Z","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"cache_read_input_tokens":22600,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_1h_input_tokens":500,"ephemeral_5m_input_tokens":0}}}}' >> "$TMP/mixed-late1h.jsonl"
+late=$(bash "$PROBE" summary --until 2026-01-01T00:15:00Z "$TMP/mixed-late1h.jsonl" 2>&1); rc=$?
+eq "late 1h write outside --until: exit 0" "$rc" "0"
+eq "late 1h write outside --until: keeps 300s ttl and ttl rewrite" "$(jq_val "$late" '.sessions[0] | [.ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[300,1,1]"
+
+printf '{broken json\n' > "$TMP/corrupt.jsonl"
+partial=$(bash "$PROBE" summary "$TMP/mixed.jsonl" "$TMP/corrupt.jsonl" 2>/dev/null); rc=$?
+eq "corrupt file beside healthy: exit 0" "$rc" "0"
+eq "corrupt file beside healthy: keeps healthy session and counts skipped" "$(jq_val "$partial" '[.skipped_files, .fleet.sessions, .sessions[0].session]')" '[1,1,"mixed"]'
 
 echo "test-cache-probe-summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
