@@ -20,7 +20,6 @@
   ],
   "modeReaders": {
     "antigravity_orchestration": { "script": "scripts/hooks/antigravity-hook-adapter.sh", "startedBy": ".agents/hooks.json" },
-    "rogue_codex_exec": { "script": "scripts/codex/codex-exec-shim.sh", "startedBy": "scripts/lanes/worker-claude-launcher.sh" },
     "worktree_ceiling": { "script": "scripts/lib/worktree-ceiling.sh", "startedBy": "scripts/_new-worktree.sh" }
   },
   "hotSwitch": {
