@@ -51,7 +51,7 @@ git -C "$w/down" remote add origin https://github.com/other/down.git || fail "no
 
 node - "$HOME/.t3/bin/threads.json" <<'EOF'
 const one = (threadId, parentThreadId = 'top') => ({ threadId, parentThreadId, relationshipToParent: parentThreadId && 'subagent', settled: true,
-  settledAt: '2026-01-01T00:00:00Z', openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed' });
+  settledAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', openPullRequestCount: 0, pendingBackgroundTasks: [], status: 'completed' });
 require('fs').writeFileSync(process.argv[2], JSON.stringify([one('top', null), one('idle-leaf'), one('chief-named'), one('verdict-named'),
   one('pr-named'), one('forked'), one('the-fork', 'forked'), one('no-repo'), one('repo-down'), one('repo-named')].map((t) => (t.threadId === 'the-fork' ? { ...t, settled: false, settledAt: null } : t))));
 EOF

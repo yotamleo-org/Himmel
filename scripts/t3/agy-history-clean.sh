@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agy-history-clean.sh - opt-in retention for the T3 Antigravity provider homes. Usage: agy-history-clean.sh run [--dry-run] [--older-than <days>] [--keep-recent <n>] [--apply --copy-confirmed] | arm [--dry-run] [age and count flags] | status | disarm [--dry-run]
-# DRY RUN unless --apply AND --copy-confirmed (the compressed history copy comes first, then this). Per provider home <home>/antigravity-acp it removes conversation databases (with -wal and -shm) and their work folders (brain/<id>) older than --older-than days (default 30), keeps the --keep-recent newest conversations (default 5), skips a conversation a live process names or holds open, skips symlinks, and keeps the top-level *.md artifact files of a work folder.
+# DRY RUN unless --apply AND --copy-confirmed (the compressed history copy comes first, then this). Per provider home <home>/antigravity-acp it removes conversation databases (with -wal and -shm) and their work folders (brain/<id>) older than --older-than days (default 180, and --apply refuses less), keeps the --keep-recent newest conversations (default 5), skips a conversation a live process names or holds open, skips symlinks, and keeps the top-level *.md artifact files of a work folder.
 # It never calls agy, never writes a harness setting, and never touches a Codex, Claude or Gemini store. arm installs a daily systemd user timer: a dry-run schedule only. Exit: 0 done; 1 inventory, removal or unit operation failed; 2 usage error, refused flags or no systemd user manager for arm.
 set -uo pipefail
 unset GLOBIGNORE
@@ -28,7 +28,7 @@ sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "$sub" in run|arm|status|disarm) ;; *) usage ;; esac
 
-DAYS=30
+DAYS=180
 KEEP=5
 APPLY=0
 CONFIRMED=0
@@ -51,6 +51,9 @@ if [[ $sub == arm && ( $APPLY == 1 || $CONFIRMED == 1 ) ]]; then
 fi
 if [ "$APPLY" -eq 1 ] && [ "$CONFIRMED" -eq 0 ]; then
     die "--apply needs --copy-confirmed: take and verify the history copy first (docs/setup/session-history.md), then clean"
+fi
+if [ "$APPLY" -eq 1 ] && [ "$DAYS" -lt 180 ]; then
+    die "--apply needs --older-than 180 or more: history stays for 180 days (a preview may use less)"
 fi
 
 stat_time=(-c %Y)

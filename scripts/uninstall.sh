@@ -2951,6 +2951,9 @@ else
   else
     echo "  no $_user_settings — nothing to unwire."
   fi
+  if jq -e 'has("cleanupPeriodDays")' "$_user_settings" >/dev/null 2>&1; then
+    echo "  kept: cleanupPeriodDays in $_user_settings (without it Claude Code deletes sessions after 30 days)"
+  fi
   [ "$HALTED" -eq 1 ] || unwire_user_files
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"

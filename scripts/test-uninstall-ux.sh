@@ -281,8 +281,11 @@ rm -f "$STUB/schtasks"
 assert_not_has "E06 a host with schtasks on PATH still lists no logon task" "logon task" "$out"
 
 fixture s1
+printf '%s\n' "$SETTINGS_JSON" | jq '. + {cleanupPeriodDays: 180}' > "$FX_HOME/.claude/settings.json"
 run_uninstall --yes --skip-plugins
 assert_rc "S1 default uninstall" 0 "$rc"
+assert_has "S1 the session history period stays" "180" "$(jq .cleanupPeriodDays "$FX_HOME/.claude/settings.json")"
+assert_has "S1 says why the session history period stays" "kept: cleanupPeriodDays in $FX_HOME/.claude/settings.json (without it Claude Code deletes sessions after 30 days)" "$out"
 assert_exists "S1 telegram pairing kept by default" "$FX_HOME/.claude/channels/telegram/access.json"
 assert_exists "S1 bridge state kept by default" "$FX_HOME/.claude/handover/bridge/sessions/S1/inbox.jsonl"
 assert_absent "S1 himmelctl cache removed (himmel's own code/cache)" "$FX_HOME/.claude/himmel"

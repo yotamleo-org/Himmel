@@ -20,6 +20,7 @@ setup_home() {
   cat > "$TEST_HOME/.claude/settings.json" <<'JSON'
 {
   "model": "operator-default",
+  "cleanupPeriodDays": 365,
   "hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": "should-not-run"}]}]},
   "disableAllHooks": false,
   "env": {
@@ -111,6 +112,7 @@ const settings = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 if (settings.disableAllHooks !== true) throw new Error('disableAllHooks is not true');
 if (Object.hasOwn(settings, 'hooks')) throw new Error('hooks key survived');
 if (Object.hasOwn(settings, 'model')) throw new Error('model key survived');
+if (settings.cleanupPeriodDays !== 365) throw new Error('the session history period of the main home was not taken over');
 for (const key of Object.keys(settings.env || {})) {
   const upper = key.toUpperCase();
   if (upper.startsWith('ANTHROPIC_') || upper.startsWith('CLAUDE_CODE_USE_') || upper === 'CLAUDE_CODE_OAUTH_TOKEN') throw new Error(`forbidden env key survived: ${key}`);

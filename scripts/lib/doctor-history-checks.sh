@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor-history-checks.sh — sourced by himmel-doctor.sh: C149, the scheduled session-history copy against Claude Code's retention.
+# doctor-history-checks.sh — sourced by himmel-doctor.sh: C149, the scheduled session-history copy against Claude Code's retention, and C154, the retention itself in every Claude home.
 
 . "$(dirname "${BASH_SOURCE[0]}")/claude-config-dir.sh"
 
@@ -17,6 +17,32 @@ _hist_retention_days() {
 _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *) printf '%s' "$v" ;; esac; }
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
+
+history_check_retention() {
+    command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
+    local main dir days low="" main_low=0
+    main="$(claude_config_dir)"
+    set -- "$main"
+    for dir in "${GRAPHIFY_CLAUDE_CONFIG_DIR:-${HOME:-}/.claude-graphify}" "${HOME:-}/.claude-deepseek" "${HOME:-}/.claude-openrouter"; do
+        if [ "$dir" != "$main" ] && [ -d "$dir" ]; then set -- "$@" "$dir"; fi
+    done
+    for dir in "$@"; do
+        days=$(_hist_retention_days "$dir")
+        case "$days" in
+            ''|*[!0-9]*) days="no usable cleanupPeriodDays" ;;
+            *) [ "$days" -lt 180 ] || continue; days="$days days" ;;
+        esac
+        [ "$dir" != "$main" ] || main_low=1
+        low="$low${low:+, }$dir ($days)"
+    done
+    if [ -z "$low" ]; then
+        emit OK C154-history-retention "every Claude home keeps session history for 180 days or more"
+    elif [ "$main_low" -eq 1 ]; then
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
+    else
+        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "seed that home again, it takes the value over from $main: claude-deepseek --reseed, claude-openrouter --reseed or bash $(printf '%q' "$REPO_ROOT/scripts/graphify/seed-claude-config.sh")"
+    fi
+}
 
 history_check_copy_schedule() {
     command -v jq >/dev/null 2>&1 || { emit INFO C149-history-copy-schedule "jq missing — the copy status file is not read"; return; }

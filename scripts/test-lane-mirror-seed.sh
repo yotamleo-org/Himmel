@@ -358,6 +358,11 @@ seed_config_dir
  }
  test('helper: a source changed during copy refuses completion',()=>{const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,true);assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');});
  for(const lane of ['openrouter','deepseek']) {
+  test(lane+': the session history period follows the main home',()=>{
+   const f=setup(lane),main=path.join(f.home,'.claude','settings.json'),days=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'settings.json'),'utf8')).cleanupPeriodDays;
+   fs.writeFileSync(main,'{"cleanupPeriodDays":180}');run(f);assert.strictEqual(days(),180);
+   fs.writeFileSync(main,'{"cleanupPeriodDays":3650}');run(f);assert.strictEqual(days(),3650);
+  });
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));
   test(lane+': empty legacy retirement stays non-empty across delayed renames',()=>raceRun(setup(lane),'rename',true));

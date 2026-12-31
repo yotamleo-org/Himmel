@@ -60,3 +60,24 @@ atomic_settings_stage() {
   fi
   printf '%s' "$tmp"
 }
+
+settings_keep_history() {
+  local file="$1" dry="${2:-0}" base="" state=""
+  command -v jq >/dev/null 2>&1 || { echo "settings-write: jq is missing, so the session history period was not set in $file" >&2; return 1; }
+  if [ -e "$file" ]; then base="$(cat "$file" 2>/dev/null)" || state=bad; fi
+  [ "$state" = bad ] || state="$(printf '%s' "$base" | jq -rs '
+    if length == 0 then "absent"
+    elif length > 1 or (.[0] | type) != "object" then "bad"
+    elif .[0] | has("cleanupPeriodDays") then "set"
+    else "absent" end' 2>/dev/null)" || state=bad
+  case "$state" in
+    set*) echo "  session history: cleanupPeriodDays already stands in $file, left as it is"; return 0 ;;
+    absent*) ;;
+    *) echo "settings-write: $file cannot be read as one JSON object; the file is unchanged and the session history period was not set" >&2; return 1 ;;
+  esac
+  ! settings_link_refused "$file" || return 1
+  if [ "$dry" = 1 ]; then echo "DRY: would set cleanupPeriodDays to 180 in $file"; return 0; fi
+  mkdir -p "$(dirname "$file")" || return 1
+  printf '%s' "$base" | jq -s '(.[0] // {}) + {cleanupPeriodDays: 180}' | atomic_settings_write "$file" || return 1
+  echo "  session history: Claude Code keeps sessions for 180 days (cleanupPeriodDays in $file)"
+}

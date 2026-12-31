@@ -42,16 +42,16 @@ build() {
     local h="$1/h1"
     rm -rf "$1"
     mkdir -p "$h"
-    conv "$h" old-a 90
-    conv "$h" old-b 60
-    conv "$h" old-live 70
-    conv "$h" mid-keep 45
+    conv "$h" old-a 270
+    conv "$h" old-b 240
+    conv "$h" old-live 250
+    conv "$h" mid-keep 225
     conv "$h" new-a 3
     conv "$h" new-b 1
     mkdir -p "$h/antigravity-acp/brain/orphan-old/.system_generated"
     printf 'x\n' > "$h/antigravity-acp/brain/orphan-old/.system_generated/step.json"
     printf 'keep-me\n' > "$h/antigravity-acp/brain/orphan-old/notes.md"
-    age_touch 80 "$h/antigravity-acp/brain/orphan-old/.system_generated/step.json" "$h/antigravity-acp/brain/orphan-old/notes.md" "$h/antigravity-acp/brain/orphan-old/.system_generated" "$h/antigravity-acp/brain/orphan-old"
+    age_touch 260 "$h/antigravity-acp/brain/orphan-old/.system_generated/step.json" "$h/antigravity-acp/brain/orphan-old/notes.md" "$h/antigravity-acp/brain/orphan-old/.system_generated" "$h/antigravity-acp/brain/orphan-old"
     mkdir -p "$1/h2"
     conv "$1/h2" young-1 2
 }
@@ -106,7 +106,7 @@ check "--copy-confirmed alone deletes nothing" "$(listing "$HOMES")" "$before"
 echo "3. the real run removes only old items, keeps the newest N and a live one"
 build "$HOMES"
 h="$HOMES/h1/antigravity-acp"
-out="$(bash "$TOOL" run --apply --copy-confirmed --older-than 30 --keep-recent 3 2>&1)"; rc=$?
+out="$(bash "$TOOL" run --apply --copy-confirmed --older-than 180 --keep-recent 3 2>&1)"; rc=$?
 check "real run exits 0" "$rc" 0
 check "old-a database removed" "$(yn "$h/conversations/old-a.db")" no
 check "old-a write-ahead file removed" "$(yn "$h/conversations/old-a.db-wal")" no
@@ -117,7 +117,7 @@ check "orphan work folder log removed" "$(yn "$h/brain/orphan-old/.system_genera
 check "orphan work folder artifact kept" "$(yn "$h/brain/orphan-old/notes.md")" yes
 check "the live conversation database stays" "$(yn "$h/conversations/old-live.db")" yes
 check "the live conversation work folder stays" "$(yn "$h/brain/old-live/.system_generated/logs/transcript.jsonl")" yes
-check "mid-keep (45 days, within the newest 3 after the live one) database stays" "$(yn "$h/conversations/mid-keep.db")" yes
+check "mid-keep (225 days, within the newest 3 after the live one) database stays" "$(yn "$h/conversations/mid-keep.db")" yes
 check "new-a database stays" "$(yn "$h/conversations/new-a.db")" yes
 check "new-b database stays" "$(yn "$h/conversations/new-b.db")" yes
 check "new-b work folder stays" "$(yn "$h/brain/new-b/.system_generated/logs/transcript.jsonl")" yes
@@ -127,7 +127,7 @@ case "$out" in *"live"*"old-live"*) pass "the live skip is reported" ;; *) fail 
 echo "4. keep-recent keeps an old conversation"
 build "$HOMES"
 h="$HOMES/h1/antigravity-acp"
-bash "$TOOL" run --apply --copy-confirmed --older-than 30 --keep-recent 5 >/dev/null 2>&1
+bash "$TOOL" run --apply --copy-confirmed --older-than 180 --keep-recent 5 >/dev/null 2>&1
 check "keep-recent 5 keeps old-b (5th newest of 6)" "$(yn "$h/conversations/old-b.db")" yes
 check "keep-recent 5 still removes old-a (oldest)" "$(yn "$h/conversations/old-a.db")" no
 
@@ -138,7 +138,7 @@ mkdir -p "$WORK/outside"
 printf 'precious\n' > "$WORK/outside/data"
 rm -rf "$h/brain/orphan-old"
 ln -s "$WORK/outside" "$h/brain/orphan-old"
-bash "$TOOL" run --apply --copy-confirmed --older-than 30 --keep-recent 1 >/dev/null 2>&1
+bash "$TOOL" run --apply --copy-confirmed --older-than 180 --keep-recent 1 >/dev/null 2>&1
 check "symlink skip succeeds" "$?" 0
 [ -L "$h/brain/orphan-old" ] || fail "link removed"
 check "the symlink target is intact" "$(cat "$WORK/outside/data" 2>/dev/null)" precious
@@ -150,15 +150,15 @@ printf 'fresh work\n' >> "$log"
 out="$(bash "$TOOL" run --keep-recent 0)" || fail "fresh work preview"
 [[ $out != *old-a* ]] || fail "preview would remove fresh work"
 apply_all || fail "fresh work apply"
-check "fresh nested work protects a 90-day-old database" "$(yn "$h/conversations/old-a.db")" yes
+check "fresh nested work protects a 270-day-old database" "$(yn "$h/conversations/old-a.db")" yes
 check "fresh work protects the WAL" "$(yn "$h/conversations/old-a.db-wal")" yes
 check "fresh nested work survives apply" "$(tail -1 "$log" 2>/dev/null)" "fresh work"
 check "unrelated old database still removed" "$(yn "$h/conversations/old-b.db")" no
 
 build "$HOMES"
-age_touch 35 "$log"
+age_touch 215 "$log"
 out="$(bash "$TOOL" run --keep-recent 0)" || fail "work age preview"
-[[ $out == *"old-a  "*'  35d'* ]] || fail "preview uses newest work timestamp"
+[[ $out == *"old-a  "*'  215d'* ]] || fail "preview uses newest work timestamp"
 bash "$TOOL" run --apply --copy-confirmed --keep-recent 3 >/dev/null || fail "work age ranking"
 check "newest work counts toward keep-recent" "$(yn "$h/conversations/old-a.db")" yes
 
@@ -200,7 +200,7 @@ for dir in "$HOMES" "$HOMES/h2" "$h" "$h/conversations" \
     check "unreadable inventory preserves work" "$(listing "$HOMES")" "$before"
 done
 rm -rf "$HOMES"
-conv "$HOMES/h1" old-a 90
+conv "$HOMES/h1" old-a 270
 cat > "$SHIM/writer" <<'EOF'
 #!/usr/bin/env bash
 echo /usr/bin/bash
@@ -216,14 +216,14 @@ check "new work survives process inspection" "$(tail -1 "$log" 2>/dev/null)" "re
 
 build "$HOMES"
 touch "$WORK/precious"
-age_touch 90 "$h/brain/old-a/"$'line\nprecious' "$h/brain/old-a"
+age_touch 270 "$h/brain/old-a/"$'line\nprecious' "$h/brain/old-a"
 (cd "$WORK" && apply_all) || fail "newline cleanup"
 check "newline stays one operand" "$(yn "$WORK/precious")" yes
 check "newline entry removed" "$(yn "$h/brain/old-a/"$'line\nprecious')" no
 
 rm -rf "$HOMES"
 id="agy-long-$$"
-conv "$HOMES/h1" "$id" 90
+conv "$HOMES/h1" "$id" 270
 printf -v padding '%0120d' 0
 (exec -a "$padding-$id" sleep 120) &
 live_pid=$!
@@ -231,6 +231,22 @@ AGYCLEAN_PS="" COLUMNS=80 apply_all || fail "real process scan at 80 columns"
 kill "$live_pid" || fail "long-argument process exited early"
 wait "$live_pid" 2>/dev/null || true
 check "live id beyond column 80 protects its database" "$(yn "$h/conversations/$id.db")" yes
+
+rm -rf "$HOMES"
+conv "$HOMES/h1" keep-179 179
+conv "$HOMES/h1" take-181 181
+before="$(listing "$HOMES")"
+out="$(bash "$TOOL" run --keep-recent 0)" || fail "180 day preview"
+[[ $out == *take-181* && $out != *keep-179* ]] && pass "the default age is 180 days" || fail "the default age is 180 days: $out"
+out="$(bash "$TOOL" run --older-than 30 --keep-recent 0)"
+check "a preview below 180 days is allowed" "$?" 0
+[[ $out == *keep-179* ]] && pass "that preview uses the age it was given" || fail "that preview uses the age it was given: $out"
+bash "$TOOL" run --apply --copy-confirmed --older-than 179 --keep-recent 0 >/dev/null 2>&1
+check "a real run below 180 days exits 2" "$?" 2
+check "that refusal deletes nothing" "$(listing "$HOMES")" "$before"
+apply_all || fail "180 day apply"
+check "a 179-day-old conversation stays" "$(yn "$h/conversations/keep-179.db")" yes
+check "a 181-day-old conversation goes" "$(yn "$h/conversations/take-181.db")" no
 
 echo "6. an empty or missing provider folder is not an error"
 rm -rf "$HOMES"

@@ -360,6 +360,34 @@ has "a retention value that Claude Code refuses is WARN" "$out" "WARN C149-histo
 has "that WARN names the setting" "$out" "cleanupPeriodDays"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
+echo "== the doctor warns when a Claude home keeps history for less than 180 days"
+period() { GRAPHIFY_CLAUDE_CONFIG_DIR='' bash "$REPO/scripts/himmel-doctor.sh" --only C154 --no-color --root "$REPO" 2>&1; }
+out="$(period)"
+has "no settings file means 30 days: WARN" "$out" "WARN C154-history-retention"
+has "the WARN has the repair in one line" "$out" "set \"cleanupPeriodDays\": 180 in $CLAUDE_CONFIG_DIR/settings.json"
+for days in 30 179; do
+    retention "$days"
+    has "a chosen $days is WARN" "$(period)" "$CLAUDE_CONFIG_DIR ($days days)"
+done
+for days in 180 3650; do
+    retention "$days"
+    has "$days is OK" "$(period)" "OK   C154-history-retention"
+done
+printf '{"cleanupPeriodDays": "canary-value", "env": {"X": "canary-value"}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+out="$(period)"
+has "a value that is no number is WARN" "$out" "WARN C154-history-retention"
+lacks "nothing of the file is printed" "$out" "canary-value"
+retention 180
+for extra in .claude-graphify .claude-deepseek .claude-openrouter; do
+    mkdir -p "$HOME/$extra"
+    printf '{"cleanupPeriodDays": 30}\n' > "$HOME/$extra/settings.json"
+    out="$(period)"
+    has "an extra home below 180 is WARN: $extra" "$out" "$HOME/$extra (30 days)"
+    lacks "the main home is not blamed for $extra" "$out" "$CLAUDE_CONFIG_DIR (180 days)"
+    rm -rf "${HOME:?}/$extra"
+done
+rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+
 echo "== a copy counts only for the schedule of the same store and folder"
 FIXED_NOW="$NOW"; NOW="$(date +%s)"; export HIMMEL_DOCTOR_NOW="$NOW"
 OTHER="$WORK/claude-other"; mkdir -p "$OTHER/projects/p"; cp -p "$SRC/proj-a/old1.jsonl" "$OTHER/projects/p/"
