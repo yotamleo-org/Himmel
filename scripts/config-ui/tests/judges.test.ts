@@ -65,8 +65,9 @@ test("GET /api/judges needs the token, serves the list and one paper's text", as
   const cli = join(dir, "reader.mjs");
   const calls = join(dir, "calls");
   writeFileSync(cli, [
+    'import { appendFileSync } from "node:fs";',
     "const [op, id] = process.argv.slice(2);",
-    'require("node:fs").appendFileSync(' + JSON.stringify(calls) + ', op + " " + (op === "threads" ? id : "") + "\\n");',
+    'appendFileSync(' + JSON.stringify(calls) + ', op + " " + (op === "threads" ? id : "") + "\\n");',
     'if (op === "list") console.log(' + JSON.stringify(JSON.stringify([paper()])) + ");",
     'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
     'else if (id === "known") process.stdout.write("the whole paper");',
