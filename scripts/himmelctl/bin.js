@@ -152,7 +152,7 @@ commands:
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
   t3-compact apply --plan <file> --confirm <sha>
-                          delete them through T3 (both need a T3 CLI with thread delete)
+                          refuses every plan: the usage store it needs is removed
   t3-update-compare --clone <dir> <old tag> <new tag>
                           what two T3 Code builds differ in, where himmel
                           depends on them. exit 0 nothing gone, 1 something is,
@@ -2932,6 +2932,15 @@ function commitOnMainState(answers, dryRun) {
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };
 }
 
+function sessionEndHookOnDisk(scope) {
+  const shared = settingsPathForScope(scope);
+  if (scope === 'user') return adopterProfileLib.sessionEndHookState([shared]);
+  return adopterProfileLib.sessionEndHookState(
+    [path.join(path.dirname(shared), 'settings.local.json'), shared],
+    { inherited: [settingsPathForScope('user')], projectDir: process.cwd() },
+  );
+}
+
 function gitGateHooksState() {
   const target = process.cwd();
   if (!fs.existsSync(path.join(target, '.git'))) return { applicable: false };
@@ -3054,6 +3063,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     gitHooks: dryRun ? null : gitGateHooksState(),
     userSlug: (dryRun || !answers.devOverlay) ? null : userSlugState(),
     workspaceTrust: dryRun ? null : applyWorkspaceTrust(),
+    sessionEndHook: dryRun ? null : sessionEndHookOnDisk(answers.scope),
     commitOnMain: commitOnMainState(answers, dryRun),
   });
   for (const line of adopterProfileLib.summaryLines(summary)) console.log(line);
@@ -3336,7 +3346,14 @@ async function installUiHandoff(answers) {
   try { await collectSecrets(makeAsk(rl), answers); } finally { rl.close(); }
 }
 
+function claudeVersionOk() {
+  const lib = path.join(__dirname, '..', 'lib', 'claude-version.sh');
+  const r = spawnSync(resolveBash(), ['-c', '. "$1" && chain_floor_install_gate "himmelctl install" 0', 'bash', lib], { stdio: 'inherit' });
+  return r.status === 0;
+}
+
 async function cmdInstall(args) {
+  if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);

@@ -126,7 +126,7 @@ phase total to the T3 Code subtotal. The subtotal skips Claude sessions already 
 phase table. The breakdown groups dollars by billing plan, so Gemini on Antigravity appears
 under Antigravity. Native Codex and Antigravity usage outside T3 Code is excluded.
 The phase table and its shares still use only the collector's Claude transcripts (by default
-`$HOME/.claude/projects`). In telemetry mode only that table contributes to the headline.
+`$HOME/.claude/projects`).
 One more thing is not read, by design: a transcript deeper than
 `<slug>/<session>/subagents/` (the workflow agents under `subagents/workflows/`; on the first
 station 85 files, 0.06 % of the bytes). And a model with no price row is not priced: an older
