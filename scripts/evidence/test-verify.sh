@@ -410,7 +410,7 @@ check "before-cache-bad-mac: a tampered entry is not reused" "$(side_called befo
 
 echo "--- refusal words"
 fix_pr "" fix "scripts/x/run.sh:1"
-for w in side-read driver-secret-path driver-header nul-byte text-shape provider-key secret-in-raw-output header-invalid mutate-invalid no-claim flow-missing exit-mismatch driver-missing output-cap control-sequence too-many-frames; do
+for w in side-read driver-secret-path driver-header nul-byte text-shape provider-key secret-in-raw-output header-invalid mutate-invalid no-claim flow-missing exit-mismatch driver-missing output-cap control-sequence too-many-frames mutant-crashed; do
     clear_stub
     side before "{\"refuse\": \"$w\"}"
     vrun --profile rehearsal
