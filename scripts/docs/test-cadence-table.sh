@@ -314,21 +314,61 @@ python3 -I - "$f_large/docs/cadences.md" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8", newline="").read()
-open(p, "w", encoding="utf-8", newline="").write(("x\n" * 250000) + s)
+open(p, "w", encoding="utf-8", newline="").write(("x\n" * 200) + s)
 PY
-err=$(python3 -I - "$GEN" "$f_large" 2>&1 <<'PY'
-import subprocess, sys
-r = subprocess.run(["bash", sys.argv[1], "--check", "--root", sys.argv[2]], capture_output=True, text=True, timeout=3)
-if r.returncode != 0:
-    sys.stderr.write(r.stderr)
-    sys.exit(r.returncode)
+f_cr=$(fixture large-cr)
+bash "$GEN" --root "$f_cr" >/dev/null 2>&1
+python3 -I - "$f_cr/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8", newline="").read().replace("\r\n", "\n").replace("\n", "\r")
+open(p, "w", encoding="utf-8", newline="").write(("x\r" * 200) + s)
+PY
+err=$(python3 -I - "$GEN" "$f_large" "$f_cr" 2>&1 <<'PY'
+import builtins, os, sys
+gen_path = sys.argv[1]
+src = open(gen_path, encoding="utf-8").read()
+py_code = src.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+real_open = builtins.open
+for root_dir in sys.argv[2:]:
+    target = os.path.abspath(os.path.join(root_dir, "docs/cadences.md"))
+    counts = {"miss": 0}
+    class TrackedStr(str):
+        def find(self, sub, *args):
+            res = super().find(sub, *args)
+            if res == -1:
+                counts["miss"] += 1
+            return res
+    def wrapped_open(file, *args, **kwargs):
+        fh = real_open(file, *args, **kwargs)
+        if os.path.abspath(str(file)) == target:
+            data = fh.read()
+            fh.close()
+            return type("FH", (), {
+                "__enter__": lambda self: self,
+                "__exit__": lambda self, *a: False,
+                "read": lambda self: TrackedStr(data),
+            })()
+        return fh
+    builtins.open = wrapped_open
+    sys.argv = ["gen-cadence-table.sh", root_dir, "check"]
+    try:
+        exec(compile(py_code, gen_path, "exec"), {"__name__": "__main__"})
+    except SystemExit as exc:
+        if exc.code != 0:
+            sys.exit(exc.code)
+    finally:
+        builtins.open = real_open
+    if counts["miss"] < 1 or counts["miss"] > 2:
+        sys.stderr.write(f"{root_dir}: expected 1..2 EOF miss scans, got {counts['miss']}\n")
+        sys.exit(1)
 PY
 )
 rc=$?
 if [ "$rc" -eq 0 ]; then
-    ok "19 large LF-only page completes --check in linear time"
+    ok "19 LF-only and CR-only pages do not rescan to EOF per line"
 else
-    bad "19 large LF-only linear scan" "rc=$rc: $err"
+    bad "19 linear EOF scan count" "rc=$rc: $err"
 fi
 
 echo "passed=$pass failed=$fail"
