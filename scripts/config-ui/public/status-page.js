@@ -1,10 +1,10 @@
 // The Status page: its frame, its reads and its state. app.js makes one and drives it.
-import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
-import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
+import { STATUS_VIEWS, DROPPED, ago, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
+import { CLEAR, breakdown, depth, match, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
-import { columns, deskMessages, kept, live } from "./status-live.js";
-import { weigh, withItems } from "./status-items.js";
+import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
+import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock, dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
@@ -120,11 +120,11 @@ export function statusPage(page) {
     for (const [scope, label] of [["here", m.version ? "This version" : "With a ticket"], ["elsewhere", "Other versions or no version"], ["unlinked", "No known ticket"]]) {
       const group = rows.filter((p) => p.scope === scope);
       if (!group.length) continue;
-      const items = make("ul");
+      const items = make("ul"), now = Date.now();
       for (const p of group) {
-        const row = make("li");
-        row.append(prLink(m, p), p.draft ? " · Draft" : "", " · ", stepLabel(m, p.step));
-        if (p.ticket) row.append(" · ", jiraLink(m, p.ticket));
+        const row = make("li"), stepText = p.pullStep ?? stepLabel(m, p.step);
+        const parts = [prLink(m, p), p.draft && !p.pullStep ? "Draft" : "", stepText, p.who && `for ${p.who}`, Number.isFinite(Date.parse(p.since ?? "")) && ago(p.since, now), p.ticket && jiraLink(m, p.ticket)].filter(Boolean);
+        row.append(...parts.flatMap((x, i) => (i ? [" · ", x] : [x])));
         items.append(row);
       }
       box.append(make("h2", "", `${label} · ${fmt(group.length)}`), items);
@@ -136,6 +136,43 @@ export function statusPage(page) {
     const cols = zoom ? [zoom] : columns(table, seen), rows = kept(table, seen);
     return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
   }
+  function otherVersionsBox(m, otherRows, otherTickets) {
+    const box = make("section", "w21-order w21-other-list");
+    box.setAttribute("aria-label", "In other versions");
+    const items = m.work ? otherRows : otherTickets;
+    const grouped = new Map();
+    for (const r of items) {
+      const v = r.version ?? "none";
+      if (!grouped.has(v)) grouped.set(v, []);
+      grouped.get(v).push(r);
+    }
+    const order = [...(m.versions ?? []).map((v) => v.name).filter((n) => grouped.has(n)), ...[...grouped.keys()].filter((n) => !(m.versions ?? []).some((v) => v.name === n))];
+    const repo = m.prBase?.split("/").slice(-2).join("/") ?? "";
+    const now = Date.now();
+    for (const ver of order) {
+      const rows = grouped.get(ver), head = make("h2"), ul = make("ul");
+      head.append(`${versionName({ name: ver })} · ${fmt(rows.length)} `, btn("w21-lnk", `Open ${versionName({ name: ver })}`, () => go({ v: ver, showOther: false })));
+      for (const r of rows) {
+        const li = make("li"), info = make("div"), meta = make("small");
+        if (m.work) {
+          const state = make("span", "", r.stage || (r.state === "open" ? "not started" : r.state));
+          const bits = [r.key && btn("w21-lnk", r.key, () => go({ v: ver, t: r.key, showOther: false })), ...r.prs.map((n) => prLink(m, { repo, number: n })), r.who || "Nobody has it", Number.isFinite(Date.parse(r.since ?? "")) && ago(r.since, now)].filter(Boolean);
+          meta.append(...bits.flatMap((x, i) => (i ? [" · ", x] : [x])));
+          info.append(make("b", "", r.text), meta);
+          li.append(info, state);
+        } else {
+          const state = make("span", "", stepLabel(m, r.step));
+          const bits = [btn("w21-lnk", r.key, () => go({ v: ver, t: r.key, showOther: false })), ...(r.prs ?? []).map((p) => prLink(m, p)), Number.isFinite(Date.parse(r.changed ?? "")) && ago(r.changed, now)].filter(Boolean);
+          meta.append(...bits.flatMap((x, i) => (i ? [" · ", x] : [x])));
+          info.append(make("b", "", r.title), meta);
+          li.append(info, state);
+        }
+        ul.append(li);
+      }
+      box.append(head, ul);
+    }
+    return box;
+  }
   function followUpCounts(c) {
     if (ui.view !== "breakdown") return [];
     const out = [];
@@ -145,18 +182,58 @@ export function statusPage(page) {
   }
   function countLine(m, seen) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
+    if (ui.view === "live") {
+      const d = liveData(m, seen), vName = m.version ? versionName(m.version) : "", inVer = vName ? ` in ${vName}` : "";
+      const of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "", by = ui.who ? ` ${ui.who === "none" ? "without an owner" : `with ${ui.who}`}` : "";
+      const asTicket = (t) => ({ type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0, ...t });
+      const inBand = (t) => (t.sessions ?? []).some((s) => s.kind !== "chief") || stageOf(t.step) !== "todo" || READY.has(t.step);
+      const otherSeen = { ...seen, epics: null, promise: "" };
+      const otherTickets = m.work ? [] : (m.otherLive ?? []).filter((t) => (d.stage ? stageOf(t.step) === d.stage.id : inBand(t)) && match(asTicket(t), otherSeen));
+      const otherCount = m.work ? d.otherRows.length : otherTickets.length;
+      const otherBtn = otherCount ? [(() => {
+        const b = btn("w21-lnk w21-other-versions", `in other versions: ${fmt(otherCount)}`, () => go({ showOther: !ui.showOther }));
+        b.setAttribute("aria-expanded", String(!!ui.showOther));
+        return b;
+      })()] : [];
+      const share = !filtered && !ui.place && !ui.who ? [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`] : [];
+      const head = make("span", "w21-live-count");
+      if (m.work) {
+        if (d.visible < d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), d.count === d.tracks
+            ? ` of ${fmt(d.tracks)} rows of open work${inVer}${of}${by}`
+            : ` of ${fmt(d.tracks)} tracks · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else if (d.count !== d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "track" : "tracks"} · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "row" : "rows"} of open work${inVer}${of}${by}`);
+        }
+        const parts = d.bands ? [make("span", "", `${fmt(weigh(d.bands.now))} worked on now`), make("span", "", `${fmt(weigh(d.bands.queue))} waiting in a queue`), make("span", "", `${fmt(weigh(d.bands.next))} next in line`)] : [];
+        return {
+          count: inColumns(m, seen),
+          sub: [...share, head, ...parts, ...(m.work.lost ? [make("span", "w21-warn", `${fmt(m.work.lost)} left out`)] : []), ...otherBtn],
+          other: ui.showOther && otherCount ? otherVersionsBox(m, d.otherRows, []) : null,
+        };
+      }
+      head.append(make("b", "", fmt(d.visible)), d.visible < d.tracks
+        ? ` of ${fmt(d.tracks)} open tickets${inVer}`
+        : ` ${d.visible === 1 ? "open ticket" : "open tickets"}${inVer}`);
+      return {
+        count: inColumns(m, seen),
+        sub: [...share, head, ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : []), ...otherBtn],
+        other: ui.showOther && otherCount ? otherVersionsBox(m, [], otherTickets) : null,
+      };
+    }
     if (!filtered) {
       const all = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      const live = ui.view === "live" ? inColumns(m, seen) : all;
       const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
-      if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
-      return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...followUpCounts(k), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
+      if (m.work && ui.view === "waves") return { count: all, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(partitionWork(m).here ?? m.work, ui)], other: null };
+      return { count: all, sub: [...share, make("span", "", many(k.open, "open ticket")), ...followUpCounts(k), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])], other: null };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read", ...followUpCounts(c)]
       : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown", ...followUpCounts(c)]
         : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`), ...followUpCounts(c)];
-    return { count: ui.view === "live" ? inColumns(m, seen) : (s) => c.stage[s.id] ?? 0, sub };
+    return { count: (s) => c.stage[s.id] ?? 0, sub, other: null };
   }
   function notStarted(m) {
     const rows = ui.view === "breakdown" && m.closed && !ui.step ? rowsOf(m, ui) : [], still = rows.filter((r) => r.counts.open && !r.counts.moving).length;
@@ -214,8 +291,8 @@ export function statusPage(page) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
-    const { count, sub } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
+    const { count, sub, other } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
+    const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now())] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = (own = false) => {
@@ -291,6 +368,7 @@ export function statusPage(page) {
     ui = next;
     if (after !== before) history[changed.every((k) => k === "q" || k === "dq") ? "replaceState" : "pushState"](null, "", after);
     if (newVersion) {
+      next.showOther = false;
       answer = closed = null;
       failed = unknown = "";
       compose();
