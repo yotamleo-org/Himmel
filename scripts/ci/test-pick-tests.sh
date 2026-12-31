@@ -173,11 +173,13 @@ cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
 echo deps >> "$CALLS"
 STUB
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
+cp "$here"/{pick-parts.sh,other-durations.tsv} "$fx/scripts/ci/"
+run_part() { ( cd "$fx" && PART="${part:-others 1/1}" CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1; }
 starts() {
     local label="$1" expected="$2" got
     shift 2
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
-    if ( cd "$fx" && PART=others CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
+    if run_part && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
 starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
@@ -187,6 +189,27 @@ starts "a folder of Bun tests starts with the program of the full run" 'folder s
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 mkdir -p "$fx/scripts/jira"
 starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
+mkdir -p "$fx/scripts/k"
+printf 'import os\nopen(os.environ["CALLS"], "a").write("python\\n")\n' > "$fx/scripts/k/test-proof-transition.py"
+starts "and before the Python test that starts it" 'npm ci --ignore-scripts|npm run build|python|' scripts/k/test-proof-transition.py
+mixed=(bun:scripts/config-ui marketplace/plugins/obsidian-triage/tests/test-x.mjs scripts/k/readiness-tools.test.mjs scripts/a/test-run.sh)
+part='others 1/2' starts "a part without notes or Jira skips both preparations" 'folder scripts/config-ui scripts/config-ui|' "${mixed[@]}"
+part='others 2/2' starts "only the part with both readers prepares them" 'deps|npm ci --ignore-scripts|npm run build|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|node --test scripts/k/readiness-tools.test.mjs|' "${mixed[@]}"
+cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
+case "$*" in
+    --list*'--shard 1/2 '*) echo '[RUN ] scripts/a/test-run.sh' ;;
+    --list*'--shard 2/2 '*) echo '[RUN ] marketplace/plugins/obsidian-triage/tests/test-x.sh' ;;
+    --list*) sed 's/^/[RUN ] /' "$RUNNER_TEMP/shell" ;;
+    *) echo shell >> "$CALLS" ;;
+esac
+STUB
+mixed+=(marketplace/plugins/obsidian-triage/tests/test-x.sh)
+part=1/2 starts "a shell part without notes skips their packages" 'shell|' "${mixed[@]}"
+part=2/2 starts "the shell part with notes gets their packages" 'deps|shell|' "${mixed[@]}"
+: > "$fx/scripts/ci/pick-parts.sh"
+if run_part; then fail "an empty part passed"; else pass "an empty part is red"; fi
+printf 'echo n.test.mjs\nexit 1\n' > "$fx/scripts/ci/pick-parts.sh"
+if run_part; then fail "a partial list passed"; else pass "a failed split is red even after printing an entry"; fi
 
 if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
