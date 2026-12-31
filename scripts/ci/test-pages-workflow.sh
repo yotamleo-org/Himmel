@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-pages-workflow.sh -- static suite for Pages
-# source is build_type=workflow, so pages.yml must deploy once a day plus on
-# demand, never on every push (the legacy branch build redeployed the site on
-# every push to main, ~30 deployments in 12 h). Properties asserted over the
-# workflow text:
-#   1. triggers are exactly a daily schedule (cron 17 3 * * *) plus
-#      workflow_dispatch (no push, no pull_request, no tags);
-#   2. three jobs: build, docs-check (calls docs-check.yml with contents:read
-#      and packages:read, no if, no with, no secrets) and deploy (needs: [build,
-#      docs-check], no status function in its if). The workflow token is
-#      contents:read only and the build job holds no write permission; the
-#      deploy job holds pages:write + id-token:write;
-#   3. build job: checkout with persist-credentials:false, `npm ci --ignore-scripts`
-#      and `npm run build` in one step with working-directory: site, then the
-#      upload-pages-artifact step (after the build) whose own with.path is
-#      site/dist; deploy job: configure-pages + deploy-pages, no repo code;
-#      docs/.nojekyll exists;
-#   4. concurrency group pages, never cancelling a running deploy;
-#   5. a timeout-minutes on each job; the workflow is not named `CI`
-#      (cut-tag.sh keys on a workflow named exactly CI); workflow_dispatch
-#      takes no inputs, so a manual run cannot skip a job.
-# Mutation controls prove each check can fail; no network.
-#
-# Usage: bash scripts/ci/test-pages-workflow.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-pages-workflow.sh: pins pages.yml: daily or dispatched deploys, least privilege.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

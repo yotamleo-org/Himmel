@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-main-cron.sh -- regression suite for the full CI run on main.
-#
-# Asserts, over .github/workflows/ci.yml (comment-stripped):
-#   - main-full.yml or a hand starts it: no push, no schedule, no pull request;
-#   - no step or job is gated on `push`;
-#   - a run lists the merges since the previous main run;
-#   - the slow guard-corpus replay runs at night, in proofs-nightly.yml;
-# and runs the counting step of main-full.yml with a gh stand-in: ten merged commits start the full
-# run, nine do not, the night starts it at one and leaves the store out, a cancelled run is no run.
-#
-# Usage: bash scripts/ci/test-ci-main-cron.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -69,7 +58,7 @@ case "$*" in
 esac
 STUB
 chmod +x "$T/gh"
-count() { # <event> <commits since the last run> <runs json>: prints what was started
+count() {
   rm -f "$T/runs.started" "$T/runs.compared"
   printf '{"workflow_runs":%s}' "$3" > "$T/runs"
   PATH="$T:$PATH" RUNS="$T/runs" AHEAD="$2" REPO=o/r EVENT="$1" GITHUB_STEP_SUMMARY="$T/summary" bash "$T/count.sh" > "$T/out" 2>&1 || echo "rc $?"

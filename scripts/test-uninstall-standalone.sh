@@ -72,7 +72,7 @@ build_closure() {
     cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE/scripts/install/uninstall-manifest.tsv" || return 1
     for f in provenance-read.sh provenance-identity.sh provenance.sh canon-path.sh qmd-bin.sh \
              unwire-statusline.sh unwire-himmel-repo.sh unwire-luna-vault.sh \
-             unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh unwire-hud-config.sh \
+             unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh settings-write.sh unwire-hud-config.sh \
              unwire-user-claude-md.sh; do
         cp "$SRC_SCRIPTS/lib/$f" "$BUNDLE/scripts/lib/$f" || return 1
     done

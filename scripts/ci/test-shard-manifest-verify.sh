@@ -1,54 +1,6 @@
 #!/usr/bin/env bash
-# scripts/ci/test-shard-manifest-verify.sh — scripts/ci/shard-manifest-verify.sh:
-# the shell-unit aggregator's check that the fixed shards ran
-# exactly what the base-sourced selection picked, at this head.
-#
-# Manifests and the aggregator's `--list .` output (disc.txt) are hand-built
-# here so each case varies ONE property:
-#
-#   MV1   impacted, every selected suite ran once and passed    -> rc 0
-#   MV2   a shard's manifest is missing                         -> rc 1
-#   MV3   a manifest from another head sha                      -> rc 1
-#   MV4   the shards ran fewer suites than selected             -> rc 1
-#   MV5   a selected suite ran and FAILED                       -> rc 1
-#   MV6   the selection says full, a shard ran impacted         -> rc 1
-#   MV7   one suite ran on two shards                           -> rc 1
-#   MV8   a shard ran a suite outside the selection             -> rc 1
-#   MV9   a shard left a suite unrun (budget)                   -> rc 1
-#   MV10  a selected suite tier-skipped (listed SKIP) is a NOTE -> rc 0
-#   MV11  full mode: all green -> rc 0; one red -> rc 1
-#   MV12  a manifest that claims another shard number           -> rc 1
-#   MV13  docs-only: impacted, empty selection, nothing ran     -> rc 0
-#   MV14  usage error / unreadable selection / no --discovered  -> rc 2
-#   MV15  `notfound`, but the list names it to RUN              -> rc 1
-#   MV16  `notfound`, and absent from the list (deleted)        -> rc 0
-#   MV17  `notfound`, but the list names it (SKIP)              -> rc 1
-#   MV18  a --discovered list naming no suite                   -> rc 2
-#   MV19  impacted: a shard `skip`s a selected suite listed RUN -> rc 1
-#   MV20  full: a suite listed RUN that no shard ran            -> rc 1
-#   MV21  impacted: a shard `skip`s a selected suite not listed -> rc 1
-#   MV22  the accounting awk fails                              -> rc 1
-#   MV25  --absent-ok shard with no manifest, nothing assigned  -> rc 0
-#   MV26  --absent-ok shard that was really assigned a suite    -> rc 1
-#   MV27  --absent-ok does not excuse a different missing shard -> rc 1
-#   MV28  --absent-ok with a non-numeric list                   -> rc 2
-#   MV29  REAL manifests (PR 2617 run 38607773672), all 8       -> rc 0
-#   MV30  the same, shards 2 and 3 dropped and called absent   -> rc 1
-#   MV33  pr, impacted: the floor ran beside the selection      -> rc 0; under fast -> rc 1
-#   MV34  pr, impacted: a floor suite listed RUN never ran      -> rc 1
-#   MV35  pr, impacted: a shard `skip`s a selected local suite  -> rc 1
-#   MV36  pr, full: a shard `skip`s a local suite               -> rc 1; ran -> rc 0
-#   MV37  REAL manifests, one suite ran rc 1 and is quarantined -> rc 0 in all and pr mode;
-#         the same failure with no quarantine row                -> rc 1
-#   MV38  pr, impacted: the list capability-skips a pr-tier suite the shard ran -> rc 0;
-#         a shard that did not run it -> rc 1; a local-tier suite or not pr mode -> rc 1
-#   MV39  the same with no row for the suite -> rc 0; a shard that did not run it -> rc 1;
-#         an unreadable tiers file or not pr mode -> rc 1
-#
+# scripts/ci/test-shard-manifest-verify.sh — scripts/ci/shard-manifest-verify.sh
 # Platform guard: bash-only; the aggregator runs on Linux.
-#
-# Usage: bash scripts/ci/test-shard-manifest-verify.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

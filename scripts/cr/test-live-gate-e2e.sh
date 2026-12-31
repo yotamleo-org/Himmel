@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-live-gate-e2e.sh — offline guard rows for live-gate-e2e.sh
-# The live run itself is on-demand and never runs here; these
-# rows only prove the runner refuses to run where it must not.
+# test-live-gate-e2e.sh: offline rows proving live-gate-e2e.sh refuses to run where it must not.
 # Platform guard: bash 3.2+.
 set -uo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/live-gate-e2e.sh"

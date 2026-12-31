@@ -1,123 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # semantic-update.sh — incremental semantic layer for one corpus.
-#
-# WHY: the armed graphmap cadence rebuilds only the AST graph (hourly/daily
-# `graphify update`); semantic extraction of markdown never runs on a schedule.
-# refresh-graph-map.sh can run it, but it copies the whole corpus, re-runs
-# clustering + LLM community labeling and has no change gate or spend cap.
-# This step re-extracts ONLY the markdown files whose content changed since the
-# last semantic pass and merges the result into the live graph.json.
-#
-# Flow: fence --eval (salus / any DENY refuses before anything is copied) ->
-# content-hash plan against <out>/semantic-manifest.json -> no change = no-op
-# (no bank, no copy) -> promote lock, re-planned under it (the protocol ast-update.sh and
-# refresh-graph-map.sh share) -> bank-preflight -> scratch copy of the changed
-# files only (+ `.graphify-corpus` marker + seeded semantic cache) ->
-# `graphify extract --no-cluster` -> semantic-merge.py merge -> harden-graph.py.
-# Clustering is left to the next AST pass, which reclusters and keeps semantic
-# nodes. Each run appends one line to <out>/semantic-runs.jsonl (nodes/edges
-# added and removed, backlog, runtime, tokens, cost equivalent).
-# Measure the result with semantic-metrics.py <graph.json> [--files a.md,b.md]
-# (rationale coverage, cross-file and doc-to-code edges).
-#
-# BILLING: the default backend is claude-api. --backend claude-cli (explicit opt-in only) makes graphify shell `claude -p` once per chunk,
-# which draws the SAME subscription 5h/weekly bank as interactive use
-#; hence the bank-preflight gate and the --max-files cap. Changed
-# files above the cap stay unstamped and roll to the next run (reported as
-# `backlog`).
-#
-# --backend claude-api bills API credit, not the subscription bank:
-# graphify's claude-cli path runs through scripts/api-lane/claude-api.sh (per-
-# account key, roster, credit gate, reserve/settle ledger all stay in the lane;
-# this script never reads or handles a key). A scratch `claude` shim first on
-# PATH adapts graphify's call to the lane's flag allowlist. It needs
-# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter>|auto in the launching shell,
-# refuses a caller ANTHROPIC_API_KEY, and fails closed (exit 2) otherwise,
-# before any call: it never switches itself to the claude-cli backend. Each
-# chunk call then follows the lane's own failure rule: a refusal or a failed
-# call alerts, and re-runs the chunk once on the subscription, replaying its
-# stdin prompt, only with HIMMEL_API_FALLBACK=on (default off; docs/internals/api-lane.md). With it on,
-# when the credit runs out mid-run the run carries on chunk by chunk on the
-# subscription, gated only by the lane's per-call usage preflight; that cost is
-# never added to the API spend or reserve files (it is not API spend). Spend is bounded by
-# --max-files, a per-call lane budget (GRAPHIFY_API_CALL_BUDGET_USD, default
-# 1.00) and the batch is sized to the run cap. The plan's estimate line prints
-# before any call, and --dry-run stops right after it.
-#
-# claude-api runs the extraction at GRAPHIFY_API_EFFORT (default high; low,
-# medium, high, xhigh or max, what `claude --effort` accepts). A/B 2026-10-16:
-# low/medium missed more facts and carried about 4 weak edges in
-# 10 (high about 2); max costs over 5x and returned rc 1 rows. Measured at high:
-# about 0.36 USD per 30k-token chunk, 23.70 USD for a full 680-file himmel run.
-# A high-effort call needs a 1.00 USD cap at 30k-token chunks (at 0.50 and 60k
-# it fails the per-call budget stop), so 1.00 is the default cap.
-#
-# claude-api also appends two requirements graphify's own prompt lacks to every
-# chunk prompt (through the shim): a `rationale` on every non-code node, and
-# doc-to-code edges of relation `documents`, `explains` or `rationale_for`. Its
-# extraction cache is kept apart (cache/semantic-r1), so a chunk cached under the
-# old prompt is never replayed without them. The per-run spend cap (--max-run-usd,
-# default 15.00; GRAPHIFY_API_RUN_BUDGET_USD) sizes the run and holds on both paths. On the synchronous lane path a
-# call is not sent when the verified spend, the budgets reserved by failed and in-flight calls, and its own per-call
-# budget would pass the cap: the shim exits 7, the finished chunks merge, the refused files stay unstamped and the run
-# ends over-cap (exit 3). A batch is held to it too: its chunks are sized with
-# the batch client's per-request bound (`semantic-batch.mjs bound`: the prompt's bytes, framing and the output cap),
-# the same figure the client sums, and the client refuses a submit whose estimate is over the cap (exit 7). The
-# plan counts chunks by ideal packing, while graphify slices a large markdown file into more requests, so on that
-# refusal the run halves the plan and records and submits again; a single file still over the cap is over-cap
-# (exit 3, nothing submitted, nothing pending). The run row carries the summed cost
-# (`cost_usd`), the backend and the cap, and for a batch the account that paid.
-#
-# GRAPHIFY_API_SYSTEM_PROMPT=1 (synchronous lane path only, default off) moves graphify's fixed instructions and
-# those requirements into one per-run --append-system-prompt-file, removed with the run's scratch dir, leaving the
-# "Now extract" line and the chunk on stdin, so the fixed text caches across chunks (docs/internals/prompt-cache.md).
-# Its extraction cache is kept apart too (cache/semantic-r1-system), so neither mode replays the other's answers.
-#
-# claude-api goes through the Message Batches API at half price (GRAPHIFY_API_BATCH=0 keeps the synchronous lane
-# path). Nothing waits on a graph refresh, so a run is two-phase: graphify extract runs once with the record shim
-# (semantic-batch-shim.mjs as `claude`), semantic-batch.mjs submits the recorded chunk prompts as ONE batch, and
-# the run ends with the graph untouched. The plan, the frozen scratch corpus and batch.json wait in
-# <out>/semantic-batch/. A later run polls that batch and never resubmits it: still in progress = graph untouched;
-# ended = the results are replayed through the same graphify extract (the replay shim answers each chunk prompt from
-# its result by hash), then merged and hardened as usual. A chunk the batch did not answer fails like any failed
-# chunk: its files stay unstamped and ride the next batch. The account follows HIMMEL_API_ACCOUNT (auto picks by
-# the lane's credit state); a credit-exhausted answer or a rejected key (HTTP 401 or 403) marks the account and an auto route goes on to the accounts not yet tried, each at most once per pass (any other error stops the pass).
-# The batch estimate is gated before the submit (above); its measured cost lands in the run row. Every run prints one
-# `semantic-update: BATCH id=… state=submitted|pending|merged requests=N cost_usd=…` line for the cadence ledger.
-#
-# --account-order C,A (claude-api batch only) walks those letters in that order instead of HIMMEL_API_ACCOUNT: a
-# letter with no configured roster row is skipped before any pick, a letter with no room is skipped, a credit-exhausted
-# or rejected-key answer marks it and moves on, a credit state that cannot be read (BANK-UNKNOWN) or any other answer
-# stops. Under it an estimate still over --max-run-usd after sizing refuses the submit (over-cap).
-# --result-file F writes one word on every exit as its first line (no-op pending merged submitted extracted partial
-# no-route key-rejected bank-refused batch-pending fence-denied over-cap locked corpus-failed stopped), and a second
-# line `rejected <letters>` when a letter rejected its key. With it a claude-cli run refuses while a batch waits and
-# goes on only on an exact PROCEED from the usage preflight.
-#
-# Usage:
-#   semantic-update.sh --name N --corpus-root R --corpus-class C
-#       [--backend claude-api|claude-cli|ollama] [--max-files 150] [--max-run-usd 15.00] [--seed-manifest] [--dry-run]
-#       [--account-order C,A] [--result-file F]
-#
-# --backend ollama runs the local model (OLLAMA_MODEL, default qwen3.6:27b) at
-# --max-concurrency 1 and skips bank-preflight (no subscription draw). It
-# refuses a non-loopback or unparseable endpoint and an Ollama cloud model.
-#
-# --seed-manifest stamps the current hashes as the baseline without extracting:
-# run it once on a corpus whose graph already carries a semantic pass, or the
-# first run treats every file as changed.
-#
-# Exit: 0 ok / no-op (a batch submitted or still pending is 0: the graph is untouched, the next run resumes it); 1 usage or IO; 2 fence deny, batch submit failure (nothing submitted), graphify or merge failure, a leftover .graph.pre-ast.json (nothing merged), a claude-api run while the station's graph config reads unreadable (nothing copied, no model call; --seed-manifest and --dry-run are exempt);
-# 3 bank at/over threshold, or a refusal only the new flags make (a waiting batch, a verdict other than PROCEED),
-# nothing touched, or over-cap (a batch: nothing submitted; the synchronous path: the chunks sent before the cap
-# merged, the refused files unstamped); 4 promote lock held; 5 some chunks failed (the good ones merged, the failed
-# files stay unstamped): either a plain chunk failure or the lane's exit 6, a credit or key rejection that the
-# subscription fallback did not replay (fallback off, or its usage preflight skipped it), which also stops
-# dispatching the remaining chunks (one rejection on a pinned account, one per account in play on auto routing). A rejection the fallback
-# does replay is not exit 6: the chunk runs on the subscription and the run goes on. Do not rerun until fixed.
-# graph-cadence.sh --semantic treats 3 and 4 as benign skips (the next fire
-# retries, nothing was touched) and alerts on every other non-zero rc.
+# Exit: 0 ok or nothing to do, 1 usage or no graph, 2 refused or failed, 3 usage budget or cap, 4 promote lock held, 5 some chunks failed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -134,7 +18,48 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-usage() { sed -n '/^# Usage:/,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  semantic-update.sh --name N --corpus-root R --corpus-class C
+      [--backend claude-api|claude-cli|ollama] [--max-files 150] [--max-run-usd 15.00] [--seed-manifest] [--dry-run]
+      [--account-order C,A] [--result-file F]
+
+Re-extract only the markdown files whose content changed since the last semantic
+pass and merge the result into the live graph.json. claude-api submits a batch and
+a later run merges its answers.
+
+  --backend ollama     the local model (OLLAMA_MODEL, default qwen3.6:27b), one call
+                       at a time; a non-loopback endpoint and a cloud model are
+                       refused
+  --max-files N        changed files per run; the rest wait for the next run
+  --max-run-usd USD    spend cap of a claude-api run (default
+                       $GRAPHIFY_API_RUN_BUDGET_USD, else 15.00)
+  --seed-manifest      stamp the current files as the baseline without extracting:
+                       run it once on a corpus whose graph already has a semantic
+                       pass, or the first run treats every file as changed
+  --dry-run            print the plan and stop before the copy and any model call
+  --account-order C,A  claude-api batch only: try these accounts in this order
+  --result-file F      write one result word to F on every exit; with it a
+                       claude-cli run needs a PROCEED from the usage check and
+                       refuses while a batch waits
+
+A claude-api run reads these variables. HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT
+are required; GRAPHIFY_API_BATCH=0 makes synchronous calls; GRAPHIFY_API_EFFORT (default high);
+GRAPHIFY_API_CALL_BUDGET_USD (default 1.00).
+
+Exit:
+  0  ok or nothing to do; also a batch that was submitted or is still pending
+  1  usage error, or no graph.json yet
+  2  refused before a model call, or the batch, graphify or the merge failed
+  3  usage budget reached, over the spend cap, or a claude-cli run with
+     --result-file while a batch waits
+  4  another graph refresh holds the promote lock
+  5  some chunks failed: the good ones merged; fix the cause before a rerun
+graph-cadence.sh --semantic takes 3 and 4 as a skip: its next run tries again.
+EOF
+  exit 1
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --account-order) ACCOUNT_ORDER="${2:-}"; ORDER_GIVEN=1; shift 2 ;;
