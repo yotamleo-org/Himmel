@@ -5123,17 +5123,6 @@ api_credit_lines=''
 if [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
     api_credit_lines="$(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --text 2>/dev/null)" || api_credit_lines='api-credit: unknown (summary-failed)'  # gnu-ok: Linux-only kit (timeout); swallow-ok: the failure is printed as unknown
 fi
-if [ "$tick_fast" != 1 ] && [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
-    # shellcheck source=../../lib/flock.sh
-    . "$HERE/../../lib/flock.sh"
-    mkdir -p "${HOME:-}/.himmel/state" 2>/dev/null
-    (
-        himmel_flock -n 9 || exit 0  # prim-ok: a second tick skips rather than waits, so one alert is not sent twice
-        for credit_day in $(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --due 2>/dev/null); do  # gnu-ok: Linux-only kit (timeout); swallow-ok: an unread summary already stands as unknown in the api-credit line
-            CADENCE_ALERT_FILE=/dev/null MERGE_BLOCK_ALERT_TIMEOUT_SECS=5 timeout -k 1 15 bash "$REPO/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $credit_day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page" >/dev/null 2>&1 9>&-  # gnu-ok: Linux-only kit (timeout); swallow-ok: an alert never changes the tick, and an unsent one is retried on the next tick
-        done
-    ) 9>>"${HOME:-}/.himmel/state/api-credit-alert.lock"
-fi
 
 orphans_line="$(REPO="$REPO" bash "$HERE/orphan-loops.sh" 2>/dev/null | tail -n 1)" || orphans_line=""
 orphans="${orphans_line#orphans=}"
