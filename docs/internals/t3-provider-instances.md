@@ -66,7 +66,8 @@ takes its work, and `guard-t3-route.sh` names it when a launch still uses the ol
 - The Claude or Antigravity instance the script wrote for such a profile, and its `_relay`
   copy, is removed. Codex instances are never removed, and neither is `operator`'s. The
   removal happens only while it is exactly what the script writes: enabled, its generated name, no
-  further key, no environment entry of your own, and a config holding only the generated
+  further key (`"usageAccess": "allowed"`, which T3 Code writes once you allow usage reading, does
+  not count and goes with the entry), no environment entry of your own, and a config holding only the generated
   launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
   `config`). Anything else under that id is named and left alone.
 - An entry with a thread that is neither settled nor archived is kept, whatever
