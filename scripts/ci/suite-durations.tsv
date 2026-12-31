@@ -656,7 +656,7 @@ scripts/himmelctl/test/test-wizard-qmd-daemon.sh	5
 scripts/himmelctl/test/test-wizard-questions.sh	15
 scripts/himmelctl/test/test-wizard-reconcile.sh	1
 scripts/himmelctl/test/test-wizard-recorded-profile.sh	2
-scripts/himmelctl/test/test-wizard-save-profile.sh	307
+scripts/himmelctl/test/test-wizard-save-profile.sh	310
 scripts/himmelctl/test/test-wizard-scope-switch.sh	2
 scripts/himmelctl/test/test-wizard-state.sh	0
 scripts/himmelctl/test/test-wizard-status-cmd.sh	4
