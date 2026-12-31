@@ -83,16 +83,25 @@ Behavior:
     <path>.tmproot) and Claude instances also get CLAUDE_CODE_TMPDIR set to
     the system temp directory.
   - Maintainer-grant profiles refused by the resolver with rc 4 are skipped.
-    "operator" alone may resolve to no settings and receives only the default
-    Artifact deny (as does built-in "claudeAgent" when it has no custom
-    launchArgs).
+    Built-in "claudeAgent" receives the default Artifact deny when it has no
+    custom launchArgs; profiles marked null or t3Entry=false in their registry
+    (including "operator") are skipped and get no new entry.
   - Relay copies listed in .t3.relay_instances (~/.himmel/config.json) add
     <id>_relay entries (skipped for denied roles, Antigravity profile
     instances, and registered Codex roles; built-in "codex" requires
     T3_PI_BUILTIN_RELAY=1).
-  - Antigravity profile instances (antigravity_<p>) are added only when
-    antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>";
-    existing Antigravity entries are left untouched.
+  - Antigravity profile instances (antigravity_<p>) are added when
+    antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
+    "NOT OK" skips; other failures exit 2); existing Antigravity entries are
+    not replaced wholesale, though generated displayName labels, missing
+    worker HIMMEL_CONSOLE_LEG=1 or TMPDIR env entries, and retirement cleanup
+    still apply.
+  - Codex profile instances (codex_<p>) are added—or have their launchArgs
+    updated while preserving operator launch policy—when codex-profiles.sh
+    --check --profile <p> exits 0 with "OK codex_<p>" (entries with a custom
+    homePath or shadowHomePath are left alone; rc 1 "NOT OK" skips after an
+    --apply refresh attempt unless a Codex session is busy; other failures
+    exit 2).
   - Retired profile entries written by this tool are dropped unless open
     threads still reference them (or open thread state is unreadable).
 

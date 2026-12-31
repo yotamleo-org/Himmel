@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-queue-lock.sh -- regression test for scripts/handover/queue-lock.sh
+# Exit: 0 all pass, 1 one or more failures.
 
 set -uo pipefail
 KP=ACME
