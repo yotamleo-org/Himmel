@@ -799,6 +799,7 @@ assert_rc "11550 control: find -exec cat {} (no name)"     0 "$(run_in_shiftdir 
 assert_rc "11550 control: cd empty && find -exec non-secret" 0 "$(run_in_shiftdir 'cd empty && find . -exec cat notes.txt \;')"
 assert_rc "11550 control: a secret name after the terminator" 0 "$(run_in_shiftdir 'find . -exec echo {} \; -name .env')"
 }
+assert_rc "13389 still allowed after a cd: fd -x grep" 0 "$(run_in_shiftdir 'cd empty && fd x -x grep foo {}')"
 rm -rf "$SHIFTDIR"
 nolib=$(mktemp -d "${TMPDIR:-/tmp}/guard-nolib.XXXXXX") || exit 1
 cp "$HOOK" "$nolib/block-read-secrets.sh"
@@ -2638,7 +2639,6 @@ for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel e
     "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin'; do
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
-assert_rc "13389 still allowed after a cd: fd -x grep" 0 "$(run_in_shiftdir 'cd empty && fd x -x grep foo {}')"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
