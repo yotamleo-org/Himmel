@@ -5548,28 +5548,28 @@ test("a line addressed by full name to a chief that handed over lands in its suc
   expect(reply).toContain(HY);
 });
 
-test("the alias and the bare path follow the hand-over marker too", async () => {
-  for (const [text, line] of [["/chief chief:himmel by alias", "by alias"], ["/chief by the newest chief", "by the newest chief"]]) {
-    const r = root(); heartbeat(r, HX); heartbeat(r, HY); handOver(r, HY, HX);
+test("the alias and the single-live-chief path follow the hand-over marker too", async () => {
+  for (const [text, line] of [["/chief chief:himmel by alias", "by alias"], ["/chief by the only live chief", "by the only live chief"]]) {
+    const r = root(); heartbeat(r, HX); armInbox(r, HY); handOver(r, HX, HY);
     const reply = await routeText(r, text);
-    expect(inboxText(r, HX)).toContain(`] ${line}\n`);
-    expect(inboxText(r, HY)).toBe("");
-    expect(reply).toContain(HX);
+    expect(inboxText(r, HY)).toContain(`] ${line}\n`);
+    expect(inboxText(r, HX)).toBe("");
+    expect(reply).toContain(HY);
   }
 });
 
 test("a hand-over chain is followed to its end, and a loop stops and still delivers once", async () => {
-  const r = root(); heartbeat(r, HX); armInbox(r, HY); heartbeat(r, HZ); handOver(r, HX, HY); handOver(r, HY, HZ);
+  const r = root(); heartbeat(r, HX); armInbox(r, HY); armInbox(r, HZ); handOver(r, HX, HY); handOver(r, HY, HZ);
   await routeText(r, `/chief ${HX} chained`);
   expect(inboxText(r, HZ)).toContain("] chained\n");
   expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
-  const c = root(); const a = heartbeat(c, HX); armInbox(c, HY); heartbeat(c, HZ); handOver(c, HX, HY); handOver(c, HY, HZ);
+  const c = root(); const a = heartbeat(c, HX); armInbox(c, HY); armInbox(c, HZ); handOver(c, HX, HY); handOver(c, HY, HZ);
   const t = Date.now() / 1000;
   utimesSync(a + ".handover", t - 60, t - 60);
   writeFileSync(a, "- 00:02 [telegram from=1 chat=1] raced the hand-over\n");
   await routeText(c, `/chief ${HX} after the chain`);
   expect(inboxText(c, HZ)).toMatch(/^- 00:02 \[telegram from=1 chat=1\] raced the hand-over\n- \d\d:\d\dZ \[telegram from=1 chat=1\] after the chain\n$/);
-  const l = root(); heartbeat(l, HX); heartbeat(l, HY); handOver(l, HX, HY); handOver(l, HY, HX);
+  const l = root(); heartbeat(l, HX); armInbox(l, HY); handOver(l, HX, HY); handOver(l, HY, HX);
   await routeText(l, `/chief ${HX} looped`);
   expect(inboxText(l, HY)).toContain("] looped\n");
   expect(inboxText(l, HX)).toBe("");
@@ -5618,7 +5618,7 @@ test("an unread line that reached the old inbox after the hand-over moves to the
 });
 
 test("an unread tail behind a hand-over marker older than the window stays put; the new line still reaches the successor", async () => {
-  const r = root(); const x = heartbeat(r, HX); heartbeat(r, HY); handOver(r, HX, HY);
+  const r = root(); const x = heartbeat(r, HX); armInbox(r, HY); handOver(r, HX, HY);
   writeFileSync(x, "- 09:00 [telegram from=1 chat=1] yesterday's line\n");
   const t = Date.now() / 1000;
   utimesSync(x + ".handover", t - 61 * 60, t - 61 * 60);
@@ -5629,7 +5629,7 @@ test("an unread tail behind a hand-over marker older than the window stays put; 
 });
 
 test("a config-audit broadcast in an old inbox is never moved, only the operator's lines are", async () => {
-  const r = root(); const x = heartbeat(r, HX); const y = armInbox(r, HY); const z = heartbeat(r, HZ); handOver(r, HX, HY); handOver(r, HY, HZ);
+  const r = root(); const x = heartbeat(r, HX); const y = armInbox(r, HY); const z = armInbox(r, HZ); handOver(r, HX, HY); handOver(r, HY, HZ);
   const broadcast = "[config-audit] settings.json lost keys\n";
   writeFileSync(x, broadcast + "- 00:02 [telegram from=1 chat=1] raced\n");
   writeFileSync(y, broadcast);
@@ -5641,10 +5641,13 @@ test("a config-audit broadcast in an old inbox is never moved, only the operator
 });
 
 test("a line for a chief whose successor no longer listens is not put into the successor's inbox", async () => {
-  const r = root(); heartbeat(r, HX); armInbox(r, HY); handOver(r, HX, HY);
-  const reply = await routeText(r, "/chief halt the wave");
-  expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
-  expect(reply).toContain("nothing was sent");
+  for (const [text, back] of [["/chief halt the wave", false], [`/chief ${HX} halt the wave`, false], [`/chief ${HX} halt the wave`, true]] as const) {
+    const r = root(); heartbeat(r, HX); writeFileSync(join(r, "consoles", `${HY}.md`), ""); handOver(r, HX, HY);
+    if (back) handOver(r, HY, HX);
+    const reply = await routeText(r, text);
+    expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
+    expect(reply).toContain("nothing was sent");
+  }
 });
 
 const US_KEY = "ACME-9731"; const US_OTHER = "ACME-9732";
@@ -11599,6 +11602,17 @@ describe("T3 chief delivery", () => {
     expect(sent.map((s) => s.thread)).toEqual([T3]);
     expect(readFileSync(f, "utf8")).toBe("");
     expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+  });
+
+  test("a chief that handed over to a registered successor without a waiter: the line goes to the successor's thread", async () => {
+    for (const name of [HX, ""]) {
+      const r = root(); heartbeat(r, HX); writeFileSync(join(r, "consoles", `${HY}.md`), ""); handOver(r, HX, HY);
+      writeFileSync(join(r, "consoles", `${HY}.t3.json`), JSON.stringify({ thread: T3 }));
+      const { sent, send } = recorder();
+      await run(r, { kind: "console", name, text: "go" }, send);
+      expect(sent.map((s) => s.thread)).toEqual([T3]);
+      expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
+    }
   });
 
   test("an unregistered name with no inbox is still refused as before and nothing reaches T3", async () => {
