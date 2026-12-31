@@ -104,7 +104,9 @@ Note: `-term` only works in lex queries, not vec/hyde.
 { "collections": ["docs", "notes"] }     // Multiple (OR)
 ```
 
-Omit to search all collections.
+Always pass `collections` (list multiple names to search across more than one
+collection; leaving `collections` unset makes the server search every
+default-included collection).
 
 ### What works here (himmel fork, measured)
 
