@@ -1764,11 +1764,11 @@ assert_rc 2 "20y the probe refuses when the profile cannot run a command" "rc=$R
 case "$OUT" in *"the review sandbox probe failed (run) - refusing"*) pass "20y the refusal names the run step" ;; *) fail "20y refusal text: $OUT" ;; esac
 
 f3_new
-f3_run F3_PROBE_TRUE_RC=1 F3_PROBE_TRUE_ERR="$(printf 'bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted in %s/secret\ndiag 1\ndiag 2\ndiag 3\ndiag 4\ndiag 5\ndiag 6\n' "$HOME")" -- --review-scratch "$SCR" --stdin-brief
+f3_run F3_PROBE_TRUE_RC=1 F3_PROBE_TRUE_ERR="$(printf 'sandbox warn 1\nsandbox warn 2\nsandbox warn 3\nsandbox warn 4\nsandbox warn 5\nbwrap: loopback: Failed RTM_NEWADDR: Operation not permitted in %s/secret\n' "$HOME")" -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20y2 a failing probe with stderr still refuses" "rc=$RC out=$OUT"
 case "$OUT" in
   *"the review sandbox probe failed (run) - refusing"*"bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"*)
-    pass "20y2 the refusal keeps codex's bwrap stderr line even before trailing diagnostics" ;;
+    pass "20y2 the refusal prioritizes bwrap stderr ahead of generic sandbox lines" ;;
   *) fail "20y2 refusal text: $OUT" ;;
 esac
 case "$OUT" in
