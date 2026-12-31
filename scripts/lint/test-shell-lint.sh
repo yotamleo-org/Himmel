@@ -587,9 +587,13 @@ sed -E \
   's/\bfoo\b/bar/' "$f"
 cat <<<"$(ls -l "/proc/$pid/fd")"
 touch -d 'yesterday' "$f" || true || touch -t 202001010000 "$f"
+cat "${PROC_ROOT:-${ALT_PROC_ROOT:-/proc/self}}/stat"
+BASH_BIN=${BASH_BIN:-"/usr/bin/bash"}
+touch report\ #1 \
+  -d yesterday "$f"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -631,6 +635,16 @@ cat /proc/self/stat
 EOF
 OUT15_SIX_CLEAN="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_CLEAN" 2>&1)"
 assert_not_contains "15b clean fixture produces no [gnu-flag] false alarms" "[gnu-flag]" "$OUT15_SIX_CLEAN"
+GF_HD_DELIM="$TMP_ROOT/gf_hd_delim.sh"
+cat > "$GF_HD_DELIM" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+cat <<"$(touch -d yesterday f)"
+body
+$(touch -d yesterday f)
+EOF
+OUT15_HD_DELIM="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_HD_DELIM" 2>&1)"
+assert_not_contains "15b heredoc delimiter line does not trigger [gnu-flag]" "[gnu-flag] line 3:" "$OUT15_HD_DELIM"
 GF_SHB_OK="$TMP_ROOT/gf_shb_ok.sh"
 printf '#!/usr/bin/bash # gnu-ok: Linux-only\nset -uo pipefail\nprintf ok\n' > "$GF_SHB_OK"
 OUT15_SHB_OK="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SHB_OK" 2>&1)"

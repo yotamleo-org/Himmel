@@ -626,6 +626,7 @@ function has_param_default_path(tok, pat,   n, i, c, q, endp, expr) {
                 endp = scan_param_exp(tok, i, n)
                 expr = substr(tok, i, endp - i + 1)
                 if (expr ~ pat) return 1
+                if (endp - i > 2 && has_param_default_path(substr(tok, i + 2, endp - i - 2), pat)) return 1
                 i = endp + 1
                 continue
             }
@@ -639,6 +640,7 @@ function has_param_default_path(tok, pat,   n, i, c, q, endp, expr) {
                 endp = scan_param_exp(tok, i, n)
                 expr = substr(tok, i, endp - i + 1)
                 if (expr ~ pat) return 1
+                if (endp - i > 2 && has_param_default_path(substr(tok, i + 2, endp - i - 2), pat)) return 1
                 i = endp + 1
                 continue
             }
@@ -650,7 +652,7 @@ function has_param_default_path(tok, pat,   n, i, c, q, endp, expr) {
 
 function is_hardcoded_bash_rhs(tok, rhs) {
     if (rhs == "/usr/bin/bash" || rhs ~ /^\/usr\/bin\/bash[[:space:]]/) return 1
-    return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?][\"\047]?/usr/bin/bash([[:space:]}]|$)")
+    return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?][\"\047]?/usr/bin/bash([[:space:]}\"\047]|$)")
 }
 
 function is_proc_token(tok, u) {
@@ -661,31 +663,33 @@ function is_proc_token(tok, u) {
     return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?][\"\047]?/proc/")
 }
 
-function strip_unquoted_comment(s,   n, i, c, q, p) {
+function strip_unquoted_comment(s,   n, i, c, q, ws) {
     n = length(s)
     q = ""
+    ws = 1
     i = 1
     while (i <= n) {
         c = substr(s, i, 1)
         if (q == "'") {
             if (c == "'") q = ""
+            ws = 0
             i++
         } else if (q == "$'") {
-            if (c == "\\") { i += 2; continue }
+            if (c == "\\") { ws = 0; i += 2; continue }
             if (c == "'") q = ""
+            ws = 0
             i++
         } else if (q == "\"") {
-            if (c == "\\") { i += 2; continue }
+            if (c == "\\") { ws = 0; i += 2; continue }
             if (c == "\"") q = ""
+            ws = 0
             i++
         } else {
-            if (c == "\\") { i += 2; continue }
-            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i += 2; continue }
-            if (c == "'" || c == "\"") { q = c; i++; continue }
-            if (c == "#") {
-                p = (i == 1) ? "" : substr(s, i - 1, 1)
-                if (i == 1 || p ~ /[[:space:];&|()]/) return substr(s, 1, i - 1)
-            }
+            if (c == "\\") { ws = 0; i += 2; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; ws = 0; i += 2; continue }
+            if (c == "'" || c == "\"") { q = c; ws = 0; i++; continue }
+            if (c == "#" && ws) return substr(s, 1, i - 1)
+            ws = (c ~ /[[:space:];&|()]/)
             i++
         }
     }
@@ -699,7 +703,7 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
-function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs, rtok, ru, cmd_pos, in_sed, sed_saw_ef, sed_expect_expr, sed_saw_script, sed_opts_done, sed_after_i, in_touch, touch_opts_done, cur_touch_d, cur_touch_t, pending_touch_d, in_seq, seq_opts_done, in_realpath, realpath_opts_done, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s, is_or) {
+function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs, rtok, ru, op_start, rop, is_heredoc, cmd_pos, in_sed, sed_saw_ef, sed_expect_expr, sed_saw_script, sed_opts_done, sed_after_i, in_touch, touch_opts_done, cur_touch_d, cur_touch_t, pending_touch_d, in_seq, seq_opts_done, in_realpath, realpath_opts_done, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s, is_or) {
     if (depth > 4) return 0
     if (s ~ /^[[:space:]]*[0-9]+\|[0-9]+\|/) return 0
     n = length(s)
@@ -752,11 +756,14 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
         if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
             j = i
             while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            op_start = j
             while (j <= n && substr(s, j, 1) ~ /[><&-]/) j++
+            rop = substr(s, op_start, j - op_start)
+            is_heredoc = (rop == "<<" || rop == "<<-")
             if (j - i >= 2 && (substr(s, j - 2, 2) == ">&" || substr(s, j - 2, 2) == "<&")) {
                 while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
             }
-            if (substr(s, j - 1, 1) ~ /[><]/) {
+            if (substr(s, j - 1, 1) ~ /[><]/ || is_heredoc) {
                 while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
                 rtok = ""
                 while (j <= n) {
@@ -775,7 +782,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         }
                         continue
                     }
-                    if (c == "$" && substr(s, j + 1, 1) == "{") {
+                    if (!is_heredoc && c == "$" && substr(s, j + 1, 1) == "{") {
                         endp = scan_param_exp(s, j, n)
                         sub_s = extract_param_subs(s, j, endp, 1)
                         if (sub_s != "" && has_gnu_cmd_construct(sub_s, depth + 1)) return 1
@@ -796,7 +803,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         while (j <= n && substr(s, j, 1) != "\"") {
                             nxt = substr(s, j, 1)
                             if (nxt == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
-                            if (nxt == "$" && substr(s, j + 1, 1) == "{") {
+                            if (!is_heredoc && nxt == "$" && substr(s, j + 1, 1) == "{") {
                                 endp = scan_param_exp(s, j, n)
                                 sub_s = extract_param_subs(s, j, endp, 1)
                                 if (sub_s != "" && has_gnu_cmd_construct(sub_s, depth + 1)) return 1
@@ -804,7 +811,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                                 j = endp + 1
                                 continue
                             }
-                            if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                            if (!is_heredoc && nxt == "$" && substr(s, j + 1, 1) == "(") {
                                 endp = scan_cmdsub(s, j, n)
                                 inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
                                 if (has_gnu_cmd_construct(inner, depth + 1)) return 1
@@ -812,7 +819,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                                 j = endp + 1
                                 continue
                             }
-                            if (nxt == "`") {
+                            if (!is_heredoc && nxt == "`") {
                                 endp = scan_backtick(s, j, n)
                                 inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
                                 if (has_gnu_cmd_construct(unescape_backtick(inner), depth + 1)) return 1
@@ -826,7 +833,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         if (j <= n) { rtok = rtok "\""; j++ }
                         continue
                     }
-                    if (c == "$" && substr(s, j + 1, 1) == "(") {
+                    if (!is_heredoc && c == "$" && substr(s, j + 1, 1) == "(") {
                         endp = scan_cmdsub(s, j, n)
                         inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
                         if (has_gnu_cmd_construct(inner, depth + 1)) return 1
@@ -834,7 +841,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         j = endp + 1
                         continue
                     }
-                    if (c == "`") {
+                    if (!is_heredoc && c == "`") {
                         endp = scan_backtick(s, j, n)
                         inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
                         if (has_gnu_cmd_construct(unescape_backtick(inner), depth + 1)) return 1
@@ -845,7 +852,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                     rtok = rtok c
                     j++
                 }
-                if (rtok != "") {
+                if (!is_heredoc && rtok != "") {
                     ru = unquote_shell_word(rtok)
                     if (is_proc_token(rtok, ru)) return 1
                 }
