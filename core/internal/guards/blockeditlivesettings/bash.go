@@ -32,6 +32,8 @@ type command struct {
 	low      string
 	noParser bool
 
+	openTarget bool
+
 	dots, flip bool
 
 	nestedPrimary string

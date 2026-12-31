@@ -28,7 +28,15 @@ func (g *guard) withoutBodies() {
 		return
 	}
 	var c catCommands
-	if !c.all(list) || !g.onlyCat(c.calls) && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
+	if !c.all(list) {
+		return
+	}
+	note, written := g.savedNote(c.calls)
+	if note && !written {
+		g.openTarget = true
+		return
+	}
+	if !note && (g.match(bareHeredocRE, g.cmd) || !g.commitMessage(c.calls)) {
 		return
 	}
 	if text := chomp(joinedCalls(c.calls)); text != "" {
@@ -86,6 +94,11 @@ func (c *catCommands) call(s *shell.Statement) bool {
 	if len(s.Cmd.Assigns) != 0 || len(argv) == 0 || argv[0].Type != "lit" || !c.inWords(argv) {
 		return false
 	}
+	for _, r := range s.Redirs {
+		if r.Word != nil && !c.inWords([]shell.Word{*r.Word}) {
+			return false
+		}
+	}
 	c.calls = append(c.calls, s)
 	return true
 }
@@ -130,28 +143,32 @@ func (g *guard) writtenOut(w shell.Word) bool {
 	return w.Type == "lit" && !slices.ContainsFunc(w.Values, func(v shell.Value) bool { return v.Glob || g.match(devicePathRE, v.Text) })
 }
 
-/** onlyCat: every command is cat or tee, and one at least reads a heredoc. */
-func (g *guard) onlyCat(calls []*shell.Statement) bool {
+/** savedNote: every command is cat or tee, and one at least reads a heredoc. written: each target is written out. */
+func (g *guard) savedNote(calls []*shell.Statement) (note, written bool) {
+	written = true
 	for _, s := range calls {
 		if !oneOf(s.Cmd.Argv[0].Raw, "cat", "tee") {
-			return false
+			return false, false
 		}
 		if s.Cmd.Argv[0].Raw == "tee" && slices.ContainsFunc(s.Cmd.Argv, func(w shell.Word) bool { return !g.writtenOut(w) }) {
-			return false
+			written = false
 		}
 		for _, r := range s.Redirs {
 			if r.Here != nil {
 				if !plainBody(r) {
-					return false
+					return false, false
 				}
 				continue
 			}
-			if r.Op != ">" && r.Op != ">>" || r.Word == nil || len(r.Word.Values) != 1 || !g.writtenOut(*r.Word) {
-				return false
+			if r.Op != ">" && r.Op != ">>" {
+				return false, false
+			}
+			if r.Word == nil || len(r.Word.Values) != 1 || !g.writtenOut(*r.Word) {
+				written = false
 			}
 		}
 	}
-	return slices.ContainsFunc(calls, hasHeredoc)
+	return slices.ContainsFunc(calls, hasHeredoc), written
 }
 
 type argument struct {

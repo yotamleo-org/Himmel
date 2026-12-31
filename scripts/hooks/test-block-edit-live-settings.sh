@@ -3063,6 +3063,7 @@ tee '/scratch/$F' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat > "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat "$F" - > /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat <<'EOT' | tee /scratch/a.md\nsee @P@/.claude/settings.json\nEOT
+tee "$PWD/a.md" > $PWD/b.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 ROWS
 rows_both 14320 2 "any other command is judged as a whole and denies" <<'ROWS'
 tee "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
@@ -3079,6 +3080,7 @@ cat > '/dev/fd/3' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat > //dev/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 sort -o /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee /scratch/a.md <<'EOT' && sh /scratch/a.md\nsee @P@/.claude/settings.json\nEOT
+tee /scratch/$PWD <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 ROWS
 rows_both 14340 0 "a note with a target from a variable that names no settings path allows" <<'ROWS'
 tee "$F" <<'EOT'\nplain words\nEOT
@@ -4097,6 +4099,19 @@ case "$(msg_of "$WT2" "cp -r src2/. $PRIMARY")" in
     *"matched operand: $PRIMARY"*"rc=2") assert_rc "11804i a recursive-copy refusal names the destination it read" 0 0 ;;
     *) assert_rc "11804i a recursive-copy refusal names the destination it read" 0 1 ;;
 esac
+if [ "$HD_ALLOW" = 0 ]; then
+    for w in 'tee "$F"' 'tee /scratch/a*' 'tee /dev/fd/3' 'cat > "$F"'; do
+        case "$(msg_of "$PRIMARY" "$w <<'EOT'"$'\nsee .claude/settings.json\nEOT')" in
+            *"is not a bare"*) assert_rc "14341 the refusal says the target must be written out: $w" 0 1 ;;
+            *"a target is not written"*"rc=2") assert_rc "14341 the refusal says the target must be written out: $w" 0 0 ;;
+            *) assert_rc "14341 the refusal says the target must be written out: $w" 0 1 ;;
+        esac
+    done
+    case "$(msg_of "$PRIMARY" "sh <<'EOT'"$'\nsee .claude/settings.json\nEOT')" in
+        *"is not a bare"*"rc=2") assert_rc "14342 another reader of the text keeps its refusal" 0 0 ;;
+        *) assert_rc "14342 another reader of the text keeps its refusal" 0 1 ;;
+    esac
+fi
 T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
 T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
 T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"

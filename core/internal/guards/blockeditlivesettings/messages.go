@@ -64,10 +64,17 @@ launch):
     cd .claude/worktrees/<your-worker>
     # edit .claude/settings.json there
 
-If this is a heredoc that only MENTIONS a settings path in its body (the
+`
+
+const otherReaderText = `If this is a heredoc that only MENTIONS a settings path in its body (the
 write target is some other file) and its consumer is not a bare ` + "`cat` or `tee`" + `, the
 guard cannot tell it from a write: write that file with the
 Write tool instead and retry.
+`
+
+const openTargetText = `The text of this note counts as part of the command because a target is not written
+out: name each file ` + "`cat` or `tee`" + ` writes in full (no variable but $HOME or a leading
+$PWD, no wildcard, nothing under /dev/ or /proc/) and retry.
 `
 
 const noParserText = "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first)."
@@ -104,11 +111,14 @@ func (g *guard) registryMessage(what, on string) {
 }
 
 func (g *guard) denyMessage(what, on, why string) {
-	note := ""
+	advice, note := otherReaderText, ""
+	if g.openTarget {
+		advice = openTargetText
+	}
 	if g.noParser {
 		note = noParserText
 	}
-	g.say(refusing, what, " on `", on, "` — ", why, ".\n", liveText, note, "\n\n", bypassText, commentOutText)
+	g.say(refusing, what, " on `", on, "` — ", why, ".\n", liveText, advice, note, "\n\n", bypassText, commentOutText)
 }
 
 func (g *guard) denyCommand(why string) {

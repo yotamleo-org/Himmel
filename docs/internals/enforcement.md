@@ -2268,10 +2268,12 @@ the tar/unzip/checkout mode checks fail closed on it.
 command is `cat` or `tee` and one of them reads a heredoc, the guard drops the
 heredoc text before it judges the command, so the note may name a settings
 file. Each target (every `tee` word, every `>` and `>>` of both) must be written
-out in the command: no variable other than `$HOME`, no substitution, no
-wildcard, and no path under `/dev/` or `/proc/`. The text itself must hold no
-expansion and no backslash. A commit message in a quoted heredoc is read the
-same way. Every other command is judged as a whole, its heredoc text included.
+out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
+`.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
+note that fails only on a target is refused with a sentence that says so. The
+text itself must hold no expansion and no backslash. A commit message in a
+quoted heredoc is read the same way. Every other command is judged as a whole,
+its heredoc text included.
 
 Word boundaries around the verbs and around `cd` are the **complement of a
 word character**, not a list of shell metacharacters. An enumerated class
