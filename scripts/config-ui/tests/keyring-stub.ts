@@ -113,8 +113,11 @@ function canonicalPath(p: string): string {
 
 export function stubKeychain(home: string): void {
   if (process.platform !== "darwin") return;
-  if (!canonicalPath(home).startsWith(realpathSync(tmpdir()) + sep)) throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
-  const dir = join(home, "Library", "Keychains"), file = join(dir, "login.keychain-db");
+  const tmpPrefix = realpathSync(tmpdir()) + sep;
+  const lib = join(home, "Library"), dir = join(lib, "Keychains"), file = join(dir, "login.keychain-db");
+  if ([home, lib, dir, file].some((p) => !canonicalPath(p).startsWith(tmpPrefix))) {
+    throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
+  }
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, "", { flag: "a" });
   if (statSync(file).size !== 0) throw new Error(`${file} is not the stub's empty keychain`);
