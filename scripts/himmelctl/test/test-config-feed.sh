@@ -157,7 +157,7 @@ classify() { "$node_bin" -e 'const f=require(process.argv[1]);const [src,id]=pro
 classifyJ() { "$node_bin" -e 'const f=require(process.argv[1]);const r=f.classifyRow(JSON.parse(process.argv[2]));console.log([r.scope,r.by,r.tile||"-"].join(" "))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$1"; }
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":"gh auth login"}}')" = "shared operator -" ] || fail "a4 gh auth"
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":""}}')" = "shared chief -" ] || fail "a4 an operator row with no command falls to the chief"
-for c in C38-uv C44-skill-index C45-qmd-daemon C83-qmd-embed-backlog C80-status-drift C86-morning-report C40-qmd-vec; do
+for c in C38-uv C44-skill-index C45-qmd-daemon C83-qmd-embed-backlog C80-status-drift C40-qmd-vec; do
   row=$(printf '{"source":"doctor","id":"doctor:%s","scope":"shared","fix":{"remedy":""}}' "$c")
   [ "$(classifyJ "$row")" = "shared chief -" ] || fail "a4 $c declared shared reads $(classifyJ "$row")"
 done

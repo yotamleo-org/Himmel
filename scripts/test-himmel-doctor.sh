@@ -70,9 +70,9 @@ if jq -e -s 'length > 0 and all(.[]; (keys == ["id","msg","remedy","scope","sev"
 else
     fail "--json -> stdout is not JSON lines: $(head -3 <<< "$js")"
 fi
-sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
-if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
-    pass "--json -> C22 C38 C44 C45 C80 C83 C86 (and C40, C12) declare scope shared"
+sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
+if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|45|80|83)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
+    pass "--json -> C22 C38 C44 C45 C80 C83 (and C40, C12) declare scope shared"
 else
     fail "--json -> machine checks not declared shared: [$sc]"
 fi
@@ -1614,6 +1614,35 @@ if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'expected-but-abs
 else
     fail "C24 absent -> $(printf '%s' "$out" | grep C24)"
 fi
+rm -rf "$t"
+
+echo "== C24: retired code-map and morning-report tasks are ignored in expected_tasks and crontab, while live tasks still warn =="
+t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
+printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Himmel","HIMMEL-GraphMapAst-Luna","HIMMEL-GraphPublish-Himmel","HIMMEL-GraphSemantic-Luna","HIMMEL-GraphChoices","HIMMEL-MorningReport"]}\n' > "$t/home/.himmel/observability.json"
+fake_cron_lines "$t/probe" "15 06 * * * $t/missing-retired-runner.sh # HIMMEL-GraphMap-Himmel"
+out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
+if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'no cadence tasks expected' && ! grepq "$out" -E '(WARN|FAIL) C24-cadence-registry'; then
+    pass "C24 -> OK (retired map and morning-report tasks ignored in registry and crontab)"
+else
+    fail "C24 retired-only -> $(printf '%s' "$out" | grep C24)"
+fi
+printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Himmel","HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
+out="$(PATH="$t/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
+if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HIMMEL-Qmd-Reindex' && ! grepq "$out" -F 'HIMMEL-GraphMap-Himmel'; then
+    pass "C24 -> WARN names only the absent live task, not the retired task"
+else
+    fail "C24 retired+live -> $(printf '%s' "$out" | grep C24)"
+fi
+rm -rf "$t"
+
+echo "== Retired checks C68 C86 C98 C99 C100 are absent from --only =="
+t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home"; write_settings "$t/claude" "$WRAPPER"
+retired_ok=1
+for cid in C68 C86 C98 C99 C100; do
+    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only "$cid" >/dev/null 2>&1
+    if [ "$?" -ne 2 ]; then retired_ok=0; fail "retired $cid still accepted by --only"; fi
+done
+if [ "$retired_ok" -eq 1 ]; then pass "retired checks C68 C86 C98 C99 C100 are rejected by --only (rc 2)"; fi
 rm -rf "$t"
 
 # shellcheck disable=SC2016  # $1 is emitted literally for the fake binary's own /bin/sh

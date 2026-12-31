@@ -145,7 +145,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -1074,6 +1074,15 @@ _c24_line_paths() {
         case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
     done
 }
+_c24_retired_task() {
+    case "$1" in
+        HIMMEL-GraphMap-*|HIMMEL-GraphMapAst-*|HIMMEL-GraphPublish-*|HIMMEL-GraphSemantic-*|HIMMEL-GraphChoices|HIMMEL-MorningReport)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
 _c24_dead_cron_paths() {
     local cron line task cmd words w p runner rline rwords
     cron="$(crontab -l 2>/dev/null)" || return 0
@@ -1081,6 +1090,8 @@ _c24_dead_cron_paths() {
         line="${line#"${line%%[![:space:]]*}"}"
         case "$line" in '#'*) continue ;; *'# HIMMEL-'*) ;; *) continue ;; esac
         task="${line##*# }"
+        task="${task%"${task##*[![:space:]]}"}"
+        _c24_retired_task "$task" && continue
         read -r _ _ _ _ _ cmd <<< "$line"
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
@@ -1124,11 +1135,17 @@ check_c24() {
         emit INFO C24-cadence-registry "jq not on PATH — expected-cadence check skipped"
         return
     fi
-    local expected
-    if ! expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
+    local expected raw_expected task
+    if ! raw_expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
         emit INFO C24-cadence-registry "registry ($registry) could not be parsed — expected-cadence check skipped" "inspect/repair $registry (invalid JSON?)"
         return
     fi
+    expected=""
+    while IFS= read -r task; do
+        [ -n "$task" ] || continue
+        _c24_retired_task "$task" && continue
+        expected="${expected:+$expected$'\n'}$task"
+    done <<< "$raw_expected"
     if [ -z "$expected" ]; then
         emit OK C24-cadence-registry "registry present but no cadence tasks expected"
         return
@@ -1682,133 +1699,6 @@ check_c97_codex_mcp_literal_key() {
         "write each value to a 0600 file ~/.config/himmel/mcp-secrets/<server>/<VAR> (e.g. .../$first_srv/$first_var), set the server's command to node with args [$REPO_ROOT/scripts/mcp/secret-launch.mjs, <server>, <the real command>, <its args>], keep only non-secret variables in the env table of $cfg_q, restart Codex, then rotate the key — the doctor does not edit codex config"
 }
 
-check_c99_gemini_local() {
-    local rule="$REPO_ROOT/.agents/rules/graphify.md" cfg="$REPO_ROOT/.gemini/settings.json" stale=0 node_bin rc
-    if [ -f "$rule" ] && grep -Eq "(^|[[:space:]\`])graphify[[:space:]]+(query|explain|path|build|update|scan)([[:space:]\`]|$)" "$rule"; then
-        emit WARN C99-gemini-local "stale .agents/rules/graphify.md recommends bare graphify" \
-            "review the local rule manually"
-        stale=1
-    fi
-    if [ -f "$cfg" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch -- .gemini/settings.json >/dev/null 2>&1; then
-        if ! node_bin="$(resolve_node 2>/dev/null)"; then
-            emit INFO C99-gemini-local "node unavailable -- untracked .gemini/settings.json paths not checked"
-            return 0
-        fi
-        "$node_bin" - "$cfg" <<'JS'
-const { readFileSync, existsSync } = require('node:fs');
-let config;
-try { config = JSON.parse(readFileSync(process.argv[2], 'utf8')); }
-catch { process.exit(2); }
-let broken = false;
-function inspect(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-        if (key === 'command' && typeof item === 'string') {
-            const match = item.trim().match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/);
-            const executable = match?.slice(1).find(Boolean) || '';
-            if (/(^|[/\\])graphify\.exe$/i.test(executable) ||
-                (/^(\/|[A-Za-z]:[/\\])/.test(executable) && !existsSync(executable))) broken = true;
-        }
-        inspect(item);
-    }
-}
-inspect(config);
-process.exit(broken ? 1 : 0);
-JS
-        rc=$?
-        if [ "$rc" = 1 ]; then
-            emit WARN C99-gemini-local "untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths" \
-                "review the local hook paths manually; use the guarded Antigravity T3 lane"
-            stale=1
-        elif [ "$rc" != 0 ]; then
-            emit INFO C99-gemini-local "cannot parse untracked .gemini/settings.json -- paths not checked"
-            return 0
-        fi
-    fi
-    [ "$stale" = 1 ] || emit OK C99-gemini-local "no stale local Gemini rules or hook paths"
-}
-
-check_c98_wrapped_window() {
-    local min bucket root slug common repo rows rc pid name doc docs=() dated=() aged=() g now mt kind lingering="" unread=""
-    min="${HIMMEL_DOCTOR_WRAPPED_MIN:-15}"
-    case "$min" in ''|*[!0-9]*) min=15 ;; esac
-    min=$((10#$min))
-    bucket="${HIMMEL_BUCKET_DIR:-}"
-    if [ -z "$bucket" ]; then
-        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
-        root="$(doctor_handover_root 2>/dev/null)" || root=""
-        # shellcheck source=lib/user-slug.sh
-        # shellcheck disable=SC1091
-        slug="$(cd "$REPO_ROOT" 2>/dev/null && . "$SELF_DIR/lib/user-slug.sh" && user_slug 2>/dev/null)" || slug=""
-        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
-        if [ -n "$common" ]; then repo="$(basename "$(dirname "$common")")"; else repo="$(basename "$REPO_ROOT")"; fi
-        [ -z "$root" ] || [ -z "$slug" ] || bucket="$root/$slug/$repo"
-    fi
-    if [ -z "$bucket" ] || [ ! -d "$bucket" ]; then
-        emit INFO C98-wrapped-window "no handover bucket resolved${bucket:+ ($bucket is not a directory)} -- wrapped windows not checked"
-        return 0
-    fi
-    # shellcheck source=lanes/lib/claude-sessions.sh
-    # shellcheck disable=SC1091
-    . "$SELF_DIR/lanes/lib/claude-sessions.sh" || { emit INFO C98-wrapped-window "cannot load claude-sessions.sh -- wrapped windows not checked"; return 0; }
-    rows="$(claude_sessions 2>/dev/null)"; rc=$?
-    if [ "$rc" -ne 0 ] && { [ "$rc" -ne 3 ] || [ -z "$rows" ]; }; then
-        emit INFO C98-wrapped-window "the live session census failed (rc $rc) -- wrapped windows not checked"
-        return 0
-    fi
-    [ "$rc" -eq 0 ] || unread="the census could not read every live session"
-    while IFS=$'\t' read -r pid name _; do
-        case "$pid" in ''|'#'*) continue ;; esac
-        [[ $name =~ ^(.+)-r[0-9]+$ ]] && name="${BASH_REMATCH[1]}"
-        case "$name" in ''|.*|*[!A-Za-z0-9._#+-]*) continue ;; esac
-        doc="$bucket/$name.md"
-        if [ ! -f "$doc" ]; then
-            dated=()
-            for g in "$bucket/$name"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md; do [ ! -f "$g" ] || dated+=("$g"); done
-            [ "${#dated[@]}" -ne 1 ] || doc="${dated[0]}"
-        fi
-        [ -f "$doc" ] && [ ! -L "$doc" ] || continue
-        case " ${docs[*]-} " in *" $doc "*) continue ;; esac
-        docs+=("$doc")
-    done <<< "$rows"
-    now="$(date +%s)"
-    aged=()
-    for doc in ${docs[@]+"${docs[@]}"}; do
-        [ -r "$doc" ] || { unread="${unread:+$unread; }cannot read $doc"; continue; }
-        mt="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || mt=""
-        case "$mt" in
-            ''|*[!0-9]*) unread="${unread:+$unread; }cannot read the age of $doc" ;;
-            *) [ $(( now - mt )) -lt $(( min * 60 )) ] || aged+=("$doc") ;;
-        esac
-    done
-    docs=(${aged[@]+"${aged[@]}"})
-    if [ "${#docs[@]}" -gt 0 ]; then
-        while IFS=$'\t' read -r kind doc; do
-            [ -n "$doc" ] || continue
-            bash "$SELF_DIR/handover/queue-lock.sh" status "$doc" </dev/null >/dev/null 2>&1 || continue
-            lingering="${lingering:+$lingering, }$(basename "$doc" .md) ($kind)"
-        done <<< "$(awk '
-            function emit() { if (l ~ /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)/) print kind "\t" f }
-            FNR == 1 { if (f != "") emit(); f = FILENAME; kind = ($0 ~ / — CHIEF — /) ? "chief" : "worker"; r = 0; seen = 0; fence = ""; l = "" }
-            /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
-            fence != "" { next }
-            /^## Results([ \t]|$)/ { r = 1; seen = 1; next }
-            /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
-            r && /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/ { l = $0 }
-            END { if (f != "") emit() }' "${docs[@]}" 2>/dev/null)"
-    fi
-    if [ -z "$lingering" ] && [ -n "$unread" ]; then
-        emit INFO C98-wrapped-window "no wrapped, lock-free window found past $min min, but not every session was read ($unread) -- not judged clean"
-        return 0
-    fi
-    if [ -z "$lingering" ]; then
-        emit OK C98-wrapped-window "no wrapped, lock-free chief or worker window in $bucket has stayed open past $min min"
-        return 0
-    fi
-    emit WARN C98-wrapped-window "wrapped, lock-free window(s) still open past $min min: $lingering -- each idle window still draws the subscription budget" \
-        "for each: bash $REPO_ROOT/scripts/handover/chief-kit/close-wrapped-worker.sh --check [--chief for a chief] $bucket/<name>.md, then the same without --check; a chief's waiter closes these on its own each sample, so check that one is armed"
-}
-
 check_c124_vm_orphan() {
     local lease="${HIMMEL_DOCTOR_VMLEASE:-$REPO_ROOT/scripts/vm/vm-lease.sh}" bound="${HIMMEL_DOCTOR_VMLEASE_TIMEOUT:-75}"
     local out rc=0 vm state a b c owned="" bad="" line
@@ -1944,165 +1834,6 @@ check_c131_state_ledger() {
         emit "$sev" C131-state-backup "${why}the newest state database backup is $((bage / 60)) minutes old (limit 120): $bname" "$fix"
     else
         emit OK C131-state-backup "the newest state database backup is $((bage / 60)) minutes old (limit 120)"
-    fi
-}
-
-c100_python_error() {
-    local text="${1:-}" last
-    last="$(printf '%s\n' "$text" | awk 'NF { l = $0 } END { print l }' | tr '\t\r' '  ' | cut -c1-300)"
-    printf 'BAD\tpython3 failed: %s\n' "${last:-no error text}"
-}
-
-check_c100_fleet() {
-    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader held
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    root="$(doctor_handover_root 2>/dev/null)" || root=""
-    if [ -z "$root" ] || [ ! -d "$root" ]; then
-        emit INFO C100-fleet "no handover root resolved -- fleet attempts not checked"
-        return 0
-    fi
-    for anchor in "$root"/*/*/fleet-control.json; do
-        [ -f "$anchor" ] || continue
-        anchors+=("$anchor")
-    done
-    if [ "${#anchors[@]}" -eq 0 ]; then
-        emit INFO C100-fleet "no fleet-control.json under $root -- no fleet to check"
-        return 0
-    fi
-    if ! command -v python3 >/dev/null 2>&1; then
-        emit WARN C100-fleet "python3 not on PATH -- fleet attempts not read" "install python3; the fleet runtime is a python script"
-        return 0
-    fi
-    for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
-        tb="$(command -v "$t" 2>/dev/null)" && break
-        tb=""
-    done
-    if [ -z "$tb" ]; then
-        emit WARN C100-fleet "no timeout or gtimeout binary -- fleet attempts not read, since an unbounded read could hang the doctor" "on macOS: brew install coreutils"
-        return 0
-    fi
-    secs="${HIMMEL_DOCTOR_FLEET_TIMEOUT:-20}"
-    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
-    secs=$((10#$secs)); [ "$secs" -gt 0 ] || secs=20
-    if [ -n "${HIMMEL_DOCTOR_FLEET_ACK:-}" ]; then ackcmd=("$HIMMEL_DOCTOR_FLEET_ACK"); else ackcmd=(python3 -I "$SELF_DIR/lib/fleet_runtime.py"); fi
-    for anchor in "${anchors[@]}"; do
-        n=$((n + 1))
-        if [ "$n" -gt "$cap" ]; then
-            emit WARN C100-fleet "${#anchors[@]} fleets under $root; only the first $cap were read" "move wrapped fleets out of $root"
-            read_all=0
-            break
-        fi
-        picked="$(python3 -I - "$anchor" 2>&1 <<'PY'
-import glob, json, os, sys
-anchor = sys.argv[1]
-try:
-    with open(anchor) as stream:
-        control = json.load(stream)
-    attempts = control.get('attempts') or {}
-    manifest = ''
-    records = list(attempts.values()) if isinstance(attempts, dict) else []
-    records.reverse()
-    for record in records:
-        path = record.get('manifest') if isinstance(record, dict) else None
-        if isinstance(path, str) and os.path.isfile(path):
-            manifest = path
-            break
-    if not manifest:
-        listed = sorted(glob.glob(os.path.join(os.path.dirname(anchor), '*.fleet.json')))
-        manifest = listed[0] if len(listed) == 1 else ''
-    print('MANIFEST\t' + manifest if manifest else ('NOMANIFEST' if attempts else 'SKIP'))
-except (OSError, ValueError, AttributeError) as error:
-    print('BAD\t' + str(error).replace('\n', ' '))
-PY
-)" || picked="$(c100_python_error "$picked")"
-        picked="${picked##*$'\n'}"
-        kind="${picked%%$'\t'*}"; manifest="${picked#*$'\t'}"
-        case "$kind" in
-            SKIP) continue ;;
-            NOMANIFEST)
-                emit WARN C100-fleet "cannot read fleet attempts for $anchor: its attempts name no manifest that exists and the bucket does not hold exactly one *.fleet.json" \
-                    "the attempts there cannot be listed; read $anchor by eye, and settle none by hand-editing it"
-                found=1; continue ;;
-            BAD)
-                emit WARN C100-fleet "cannot read fleet attempts for $anchor: $manifest"
-                found=1; continue ;;
-        esac
-        out="$("$tb" -k 2 "$secs" "${ackcmd[@]}" ack --read-only --manifest "$manifest" 2>/dev/null </dev/null)"; rc=$?
-        if [ "$rc" -ne 0 ]; then
-            emit WARN C100-fleet "cannot read fleet attempts for $anchor: the read-only ack exited $rc$([ "$rc" -ne 124 ] || printf ' (no answer within %ss)' "$secs")"
-            found=1; continue
-        fi
-        answer_reader="$(cat <<'PY'
-import glob, os, re, sys, json
-
-def readable(path):
-    return os.path.isfile(path) and os.access(path, os.R_OK)
-
-def archived_copy(doc):
-    if not isinstance(doc, str) or not doc or '\x00' in doc or os.path.lexists(doc):
-        return None
-    parent, name = os.path.split(doc)
-    archive = os.path.join(parent, 'archive')
-    for month in sorted(glob.glob(os.path.join(glob.escape(archive), '*'))):
-        path = os.path.join(month, name)
-        if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)) and readable(path):
-            return path
-    return None
-
-def clean(value):
-    text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
-    return text or '-'
-
-try:
-    data = json.loads(sys.stdin.read())
-except ValueError as error:
-    print('BAD\t' + clean('the answer is not JSON (%s)' % error))
-    sys.exit(0)
-if not isinstance(data, dict) or data.get('managed') is not True:
-    print('BAD\t' + clean('the answer says the fleet is not managed or is not an object'))
-    sys.exit(0)
-for key in ('unknown', 'legacy_unknown', 'launched'):
-    if not isinstance(data.get(key), list) or not all(isinstance(item, dict) for item in data[key]):
-        print('BAD\t' + clean('%s is not a list of records' % key))
-        sys.exit(0)
-for item in data['unknown']:
-    hint = item.get('settle_hint')
-    print('\t'.join(['UNKNOWN', clean(item.get('attempt_id')), clean(item.get('name')), clean(item.get('doc')),
-                     clean(hint.get('text') if isinstance(hint, dict) else 'no settle hint')]))
-for item in data['legacy_unknown']:
-    print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
-for item in data['launched']:
-    doc = item.get('doc')
-    moved = archived_copy(doc)
-    if moved:
-        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
-    elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
-        print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
-PY
-)"
-        picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
-        legacy_n=0; legacy_docs=""
-        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
-        while IFS=$'\t' read -r a b c d h; do
-            case "$a" in
-                '') ;;
-                BAD) emit WARN C100-fleet "cannot read fleet attempts for $anchor: $b"; found=1 ;;
-                UNKNOWN) emit WARN C100-fleet "fleet attempt $b ($c, $d) is unknown: $h" \
-                             "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
-                LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
-                UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
-                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
-                MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
-                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
-            esac
-        done <<< "$picked"
-        if [ "$legacy_n" -gt 0 ]; then
-            emit WARN C100-fleet "$legacy_n fleet $([ "$legacy_n" -eq 1 ] && echo row || echo rows) in $anchor held by a legacy registration that is not proven wrapped; first: $legacy_docs" \
-                "check each worker, then retire its row with fleet-manifest.sh remove"
-        fi
-    done
-    if [ "$found" -eq 0 ] && [ "$read_all" -eq 1 ]; then
-        emit OK C100-fleet "no fleet attempt is unknown across ${#anchors[@]} fleet(s) under $root"
     fi
 }
 
@@ -4125,20 +3856,6 @@ check_c59_codex_quota_cache() {
     fi
 }
 
-check_c68_konsole_dbus() {
-    local rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/konsolerc"
-    if ! command -v "${DOCTOR_KONSOLE:-konsole}" >/dev/null 2>&1; then
-        emit INFO C68-konsole-dbus "konsole not installed — bus-idle-waker's sendText wake is not used here"
-        return
-    fi
-    if [ -f "$rc" ] && awk '/^\[/ { in_win = ($0 == "[KonsoleWindow]") } in_win && /^EnableSecuritySensitiveDBusAPI[ \t]*=/ { on = ($0 ~ /=[ \t]*true[ \t]*$/) } END { exit !on }' "$rc" 2>/dev/null; then
-        emit OK C68-konsole-dbus "konsolerc sets EnableSecuritySensitiveDBusAPI=true ($rc)"
-        return
-    fi
-    emit WARN C68-konsole-dbus "$rc lacks EnableSecuritySensitiveDBusAPI=true under [KonsoleWindow] — konsole refuses sendText, so bus-idle-waker cannot wake an idle chief (rc 3)" \
-        "add 'EnableSecuritySensitiveDBusAPI=true' under [KonsoleWindow] in $rc, then restart konsole"
-}
-
 check_c71_verdict_scratch() {
     local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
     local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
@@ -4871,50 +4588,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c86_morning_report() {
-    local root newest="" m now age cron runner rm_
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ] || [ ! -d "$root" ]; then
-        emit INFO C86-morning-report "no handover root resolved -- morning report age not checked"
-        return 0
-    fi
-    # shellcheck disable=SC2012  # names are morning-report-YYYY-MM-DD.md only
-    newest="$(ls "$root"/morning-report-????-??-??.md 2>/dev/null | sort | tail -n 1)"
-    now="$(date +%s)"
-    if [ -n "$newest" ]; then
-        m="$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)" || m=""
-        case "$m" in ''|*[!0-9]*) emit INFO C86-morning-report "cannot read the mtime of $newest"; return 0 ;; esac
-        age=$(( (now - m) / 3600 ))
-        if [ "$age" -gt 36 ]; then
-            emit WARN C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old, over 36 h, so no report is being written" \
-                "bash scripts/handover/morning-report-cadence.sh status  (arm: bash scripts/handover/morning-report-cadence.sh arm)"
-        else
-            emit OK C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old"
-        fi
-        return 0
-    fi
-    cron="$(LC_ALL=C "${MORNINGREPORT_CRONTAB:-crontab}" -l 2>/dev/null | grep -F '# HIMMEL-MorningReport')" || cron=""
-    if [ -z "$cron" ]; then
-        emit INFO C86-morning-report "no morning report under $root and the cadence is not armed" \
-            "bash scripts/handover/morning-report-cadence.sh arm  (himmel-update arms it)"
-        return 0
-    fi
-    runner="${MORNINGREPORT_RUNNER_DIR:-$HOME/.claude/morning-report-cadence}/morning-report-cadence.sh"
-    rm_="$(stat -c %Y "$runner" 2>/dev/null || stat -f %m "$runner" 2>/dev/null)" || rm_=""
-    case "$rm_" in
-        ''|*[!0-9]*)
-            emit WARN C86-morning-report "the morning-report cadence is armed but its runner is missing or unreadable ($runner), so no report can be written" \
-                "bash scripts/handover/morning-report-cadence.sh arm --force"
-            return 0 ;;
-    esac
-    if [ $(( (now - rm_) / 3600 )) -gt 36 ]; then
-        emit WARN C86-morning-report "the morning-report cadence is armed but no report exists under $root" \
-            "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
-    else
-        emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
 }
 
 check_c102_lane_grants() {
@@ -6188,7 +5861,6 @@ run_check C62 check_c62_oxlint_runner
 run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
-run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
@@ -6204,7 +5876,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C86 check_c86_morning_report
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin
@@ -6212,9 +5883,6 @@ run_check C91 check_c91_api_policy_refusals
 run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
-run_check C98 check_c98_wrapped_window
-run_check C99 check_c99_gemini_local
-run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
 run_check C104 check_c104_agy_profiles
