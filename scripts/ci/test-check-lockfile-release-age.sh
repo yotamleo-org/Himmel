@@ -181,6 +181,39 @@ printf '{"noresolved@2.0.0":"2026-10-22T12:00:00Z"}\n' > "$tmp/nores-times.json"
 run "an entry without resolved is checked" 1 --times "$tmp/nores-times.json" --allow "$tmp/noallow.txt" "$nores/package-lock.json"
 says "only the registry entry is examined" "1 unique entry in 1 lockfile(s)"
 
+echo "== every address is read =="
+address() {
+  printf '%s\n' "$3" > "$tmp/$2"
+  run "$1" 1 --times "$tmp/aged.json" --allow "$tmp/allow-fresh.txt" "$tmp/$2"
+  says "it is named: $4" "$2: $4 is taken from \"$5\""
+}
+npm_entry() { address "$1" package-lock.json "{\"packages\":{\"\":{},\"$2\":$3}}" "$4" "$5"; }
+bun_entry() { address "$1" bun.lock "{\"packages\":{\"freshpkg\":$2,}}" "$3" "$4"; }
+other="https://packages.example/freshpkg-9.9.9.tgz"
+npm_entry "npm: another registry" node_modules/freshpkg "{\"version\":\"9.9.9\",\"resolved\":\"$other\"}" freshpkg@9.9.9 "$other"
+npm_entry "npm: a git address" node_modules/freshpkg '{"version":"9.9.9","resolved":"git+ssh://git@git.example/x/y.git#abc"}' freshpkg@9.9.9 "git+ssh://git@git.example/x/y.git#abc"
+npm_entry "npm: a tarball file" node_modules/freshpkg '{"version":"9.9.9","resolved":"file:freshpkg.tgz"}' freshpkg@9.9.9 "file:freshpkg.tgz"
+npm_entry "npm: no version" node_modules/freshpkg "{\"resolved\":\"$other\"}" freshpkg@undefined "$other"
+npm_entry "npm: bundled, with an address" node_modules/freshpkg "{\"version\":\"9.9.9\",\"inBundle\":true,\"resolved\":\"$other\"}" freshpkg@9.9.9 "$other"
+npm_entry "npm: outside node_modules" lib/freshpkg "{\"version\":\"9.9.9\",\"resolved\":\"$other\"}" lib/freshpkg@9.9.9 "$other"
+bun_entry "bun: another registry" "[\"freshpkg@9.9.9\",\"$other\",{},\"sha512-x\"]" freshpkg@9.9.9 "$other"
+bun_entry "bun: a tarball address" "[\"freshpkg@$other\",{}]" freshpkg "$other"
+bun_entry "bun: an address that ends like a version" '["freshpkg@https://packages.example/x@9.9.9",{}]' freshpkg "https://packages.example/x@9.9.9"
+bun_entry "bun: a git address" '["freshpkg@github:x/y#abc",{},"x-y-abc"]' freshpkg "github:x/y#abc"
+bun_entry "bun: a tarball file" '["freshpkg@file:freshpkg.tgz",{}]' freshpkg "file:freshpkg.tgz"
+
+printf '%s\n' '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"node_modules/a":{"resolved":"lib/a","link":true},"node_modules/freshpkg":{"version":"9.9.9"},"node_modules/freshpkg/node_modules/b":{"version":"1.0.0","inBundle":true}}}' > "$tmp/package-lock.json"
+printf '%s\n' '{"packages":{"a":["a@workspace:lib/a"],"b":["b@file:lib/b",{}],"freshpkg":["freshpkg@9.9.9","https://registry.npmjs.org/freshpkg/-/freshpkg-9.9.9.tgz",{},"sha512-x"],}}' > "$tmp/bun.lock"
+run "local folders and registry entries still pass" 0 --times "$tmp/aged.json" --allow "$tmp/noallow.txt" "$tmp/package-lock.json" "$tmp/bun.lock"
+says "only the registry entries are examined" "1 unique entry in 2 lockfile(s), 0 young, 0 allowlisted, 0 unknown, 0 from another address"
+
+printf '%s\n' '{"packages":{"node_modules/freshpkg":{"version":"9.9.9","resolved":"https://registry.npmjs.org/freshpkg/-/freshpkg-9.9.9.tgz"}}}' > "$repo/pkg/package-lock.json"
+g add -A && g commit -q -m registry; base=$(g rev-parse HEAD)
+printf '{"packages":{"node_modules/freshpkg":{"version":"9.9.9","resolved":"%s"}}}\n' "$other" > "$repo/pkg/package-lock.json"
+run "--base: the same version from a new address is refused" 1 --root "$repo" --base "$base" --times "$tmp/aged.json" --allow "$tmp/noallow.txt"
+g add -A && g commit -q -m moved; base=$(g rev-parse HEAD)
+run "--base: an address already on the base is not checked" 0 --root "$repo" --base "$base" --times "$tmp/aged.json" --allow "$tmp/noallow.txt"
+
 v1="$tmp/v1"; mkdir -p "$v1"
 printf '{"lockfileVersion":1,"dependencies":{"foo":{"version":"1.0.0"}}}\n' > "$v1/package-lock.json"
 run "a version-1 lockfile is a usage error" 2 --times "$tmp/empty.json" --allow "$tmp/noallow.txt" "$v1/package-lock.json"
