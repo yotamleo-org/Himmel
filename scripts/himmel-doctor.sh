@@ -4751,7 +4751,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit INFO C80-status-drift "the last list is from $hm; for a new one use the check button on the Board page"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
         return 0
     fi
     parts=""
