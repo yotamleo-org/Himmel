@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-timing.sh — the run-shell-tests.sh cases
-# that spend their wall clock WAITING on the runner's own watchdog.
-#
-#   16. CAP EXCEEDED vs a genuine rc=124: a watchdog-killed
-#       suite renders distinctly from a real assertion failure, keyed on
-#       `capped` not on the exit code; the Disposition order block appears
-#       only when fail>0.
-#   20. CAP EXCEEDED with every OBSERVED assertion passing
-#       renders distinctly from a genuine failure in the same run.
-#
-# Both fixtures must outlive a real cap, so their 41s is timer waits, not work
-# that could be made cheaper — but they were never the reason the pre-split
-# file took 382s. That was Case 17, at 327s. The rest of the family is
-# test-run-shell-tests.sh (the core cases), -discovery.sh (18, 21) and the
-# three -rotation*.sh suites; shared fixtures are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-timing.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-timing.sh: run-shell-tests.sh cases that wait on the runner's watchdog.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

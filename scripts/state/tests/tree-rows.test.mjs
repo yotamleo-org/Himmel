@@ -34,6 +34,7 @@ function sandbox() {
   const hub = path.join(root, 'hub.git');
   execFileSync('git', ['init', '-q', '--bare', hub], { env });
   git('config', `url.${hub}.insteadOf`, 'https://github.com/o/r');
+  const publish = `git -C '${hub}' fetch -q '${repo}' main:main`;
   const pull = (number, head) => git('push', '-q', 'origin', `${head}:refs/pull/${number}/head`);
   const run = (script, ...args) => spawnSync(process.execPath, [path.join(STATE, script), ...args], { env, encoding: 'utf8' });
   assert.equal(run('himmel-state.mjs', 'enable').status, 0);
@@ -50,7 +51,7 @@ function sandbox() {
     git('checkout', '-q', 'main');
     return head;
   };
-  return { root, home, repo, env, git, run, tree, pass, rows, branch, work, pull, hub, events, dbPath };
+  return { root, home, repo, env, git, run, tree, pass, rows, branch, work, pull, publish, hub, events, dbPath };
 }
 
 test('T1 a new branch with work is in no query before a pass and listed with its head and ticket after it', () => {
@@ -498,7 +499,7 @@ test('T28 a name deleted before main here has the squash commit stays open until
   s.pass();
   s.git('commit', '-q', '--allow-empty', '-m', 'feat: a (#5)');
   const theirs = s.git('rev-parse', 'HEAD');
-  s.git('push', '-q', s.hub, 'main');
+  execFileSync('bash', ['-c', s.publish], { env: s.env });
   s.git('reset', '-q', '--keep', 'HEAD~1');
   s.git('branch', '-q', '-D', 'squashed');
   s.pass();
@@ -511,10 +512,12 @@ test('T28 a name deleted before main here has the squash commit stays open until
 test('T29 a merge and delete while the other computer is being read closes no row as lost', () => {
   const s = sandbox();
   s.pull(5, s.work('squashed'));
-  s.git('push', '-q', s.hub, 'main');
+  execFileSync('bash', ['-c', s.publish], { env: s.env });
   s.pass('--ssh', 'other');
   const g = `git -C '${s.repo}' -c user.name=t -c user.email=t@t`;
-  fs.writeFileSync(path.join(s.root, 'during'), `${g} commit -q --allow-empty -m 'feat: a (#5)' && ${g} push -q '${s.hub}' main && ${g} reset -q --keep HEAD~1 && ${g} branch -q -D squashed\n`);
+  fs.writeFileSync(path.join(s.root, 'during'), `${g} commit -q --allow-empty -m 'feat: a (#5)' && ${s.publish} && ${g} reset -q --keep HEAD~1 && ${g} branch -q -D squashed\n`);
   s.pass('--ssh', 'other');
+  assert.equal(s.git('-C', s.hub, 'log', '-1', '--format=%s', 'main'), 'feat: a (#5)');
+  assert.equal(s.git('branch', '--list', 'squashed'), '');
   assert.equal(s.branch('squashed', '--host', 'other').state, 'underway');
 });
