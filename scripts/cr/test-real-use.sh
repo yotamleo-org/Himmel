@@ -446,7 +446,7 @@ assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($ou
 printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
 for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash -c 'cd /srv/x && pytest'" '(cd /srv/x && export A=b && node --test)' \
     'cd /srv/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /srv/x && time bash scripts/test-x.sh' 'cd /srv/x && bash scripts/test-x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'"; do
+    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' | /usr/bin/tee tests.log" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
