@@ -551,7 +551,10 @@ export function importGithubMerges(db, repoDir, cursorFile) {
 
 const PULL_SLICES = 16;
 const PULL_SLICE_MS = DAY / PULL_SLICES;
-const PULL_OPEN_FIELDS = 'totalCount pageInfo{hasNextPage}nodes{number title isDraft headRefOid mergeable commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}';
+const PULL_MAX_OPEN_PAGES = 20;
+const PULL_MAX_SLICE_PAGES = 10;
+const PULL_LOOKUP_BATCH = 50;
+const PULL_OPEN_FIELDS = 'totalCount pageInfo{hasNextPage endCursor}nodes{number title isDraft headRefOid mergeable commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}';
 const PULL_QUERY = [
   `query($owner:String!,$name:String!,${Array.from({ length: PULL_SLICES }, (_, i) => `$m${i}:String!`).join(',')}){`,
   'repository(owner:$owner,name:$name){',
@@ -560,9 +563,11 @@ const PULL_QUERY = [
   'recentMerged:pullRequests(states:MERGED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title headRefOid mergedAt}}',
   'recentClosed:pullRequests(states:CLOSED,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number}}',
   '}',
-  Array.from({ length: PULL_SLICES }, (_, i) => `m${i}:search(query:$m${i},type:ISSUE,first:100){pageInfo{hasNextPage}nodes{... on PullRequest{number title headRefOid mergedAt}}}`).join(''),
+  Array.from({ length: PULL_SLICES }, (_, i) => `m${i}:search(query:$m${i},type:ISSUE,first:100){pageInfo{hasNextPage endCursor}nodes{... on PullRequest{number title headRefOid mergedAt}}}`).join(''),
   '}',
 ].join('');
+const PULL_OPEN_PAGE_QUERY = `query($owner:String!,$name:String!,$after:String!){repository(owner:$owner,name:$name){open:pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){${PULL_OPEN_FIELDS}}}}`;
+const PULL_MERGED_PAGE_QUERY = 'query($q:String!,$after:String!){search(query:$q,type:ISSUE,first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{... on PullRequest{number title headRefOid mergedAt}}}}';
 
 const PULL_ROLLUP = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'running', EXPECTED: 'running' };
 const PULL_MERGEABLE = new Set(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']);
@@ -620,54 +625,156 @@ function parseMergedNode(p) {
   return { number, title: p.title, head, mergedAt, mergedMs };
 }
 
-function parsePullAnswer(raw, cutoffMs) {
+function runPullGraphql(gh, repoDir, env, args) {
+  const r = spawnSync(gh, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 16 * KB * KB, env: { ...env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+  const why = String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}`;
+  if (r.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no pull request status: ' + why);
   let resp;
-  try { resp = JSON.parse(raw); } catch { return null; }
-  if (!resp || typeof resp !== 'object' || Array.isArray(resp)) return null;
-  if (Array.isArray(resp.errors) && resp.errors.length > 0) return null;
+  try { resp = JSON.parse(r.stdout); } catch { resp = null; }
+  if (!resp || typeof resp !== 'object' || Array.isArray(resp) || (Array.isArray(resp.errors) && resp.errors.length > 0)) {
+    throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  }
+  return resp;
+}
+
+function addOpenNodes(openMap, nodes) {
+  const seen = new Set();
+  for (const rawNode of nodes) {
+    const node = parseOpenNode(rawNode);
+    if (!node || seen.has(node.number)) return false;
+    seen.add(node.number);
+    if (!openMap.has(node.number)) openMap.set(node.number, node);
+  }
+  return true;
+}
+
+function addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs) {
+  const node = parseMergedNode(rawNode);
+  if (!node) return false;
+  if (node.mergedMs < cutoffMs) mergedOlder.add(node.number);
+  else if (!mergedMap.has(node.number)) mergedMap.set(node.number, node);
+  return true;
+}
+
+function parsePullAnswer(resp, cutoffMs) {
   const repoObj = resp.data?.repository;
   const openConn = repoObj?.open;
   const openOldConn = repoObj?.openOld;
   const recentMergedConn = repoObj?.recentMerged;
   const recentClosedConn = repoObj?.recentClosed;
   if (!openConn || typeof openConn !== 'object' || !Array.isArray(openConn.nodes) || typeof openConn.pageInfo?.hasNextPage !== 'boolean') return null;
+  if (!Number.isSafeInteger(openConn.totalCount) || openConn.totalCount < 0) return null;
   if (!openOldConn || typeof openOldConn !== 'object' || !Array.isArray(openOldConn.nodes)) return null;
   if (!recentMergedConn || typeof recentMergedConn !== 'object' || !Array.isArray(recentMergedConn.nodes)) return null;
   if (!recentClosedConn || typeof recentClosedConn !== 'object' || !Array.isArray(recentClosedConn.nodes)) return null;
   const openMap = new Map();
-  for (const list of [openConn.nodes, openOldConn.nodes]) {
-    const seen = new Set();
-    for (const rawNode of list) {
-      const node = parseOpenNode(rawNode);
-      if (!node || seen.has(node.number)) return null;
-      seen.add(node.number);
-      if (!openMap.has(node.number)) openMap.set(node.number, node);
-    }
-  }
-  if (openConn.pageInfo.hasNextPage) {
-    if (!Number.isSafeInteger(openConn.totalCount) || openConn.totalCount > 200 || openMap.size < openConn.totalCount) return null;
+  if (!addOpenNodes(openMap, openConn.nodes) || !addOpenNodes(openMap, openOldConn.nodes)) return null;
+  let openMore = null;
+  if (!openConn.pageInfo.hasNextPage) {
+    if (openMap.size < openConn.totalCount) return null;
+  } else if (openMap.size < openConn.totalCount) {
+    openMore = { cursor: openConn.pageInfo.endCursor, minTotal: openConn.totalCount };
   }
   const mergedMap = new Map();
   const mergedOlder = new Set();
-  const addMerged = (rawNode) => {
-    const node = parseMergedNode(rawNode);
-    if (!node) return false;
-    if (node.mergedMs < cutoffMs) mergedOlder.add(node.number);
-    else if (!mergedMap.has(node.number)) mergedMap.set(node.number, node);
-    return true;
-  };
-  for (const rawNode of recentMergedConn.nodes) if (!addMerged(rawNode)) return null;
+  for (const rawNode of recentMergedConn.nodes) if (!addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs)) return null;
+  const sliceMore = [];
   for (let i = 0; i < PULL_SLICES; i++) {
     const slice = resp.data?.[`m${i}`];
-    if (!slice || typeof slice !== 'object' || !Array.isArray(slice.nodes) || slice.pageInfo?.hasNextPage !== false) return null;
-    for (const rawNode of slice.nodes) if (!addMerged(rawNode)) return null;
+    if (!slice || typeof slice !== 'object' || !Array.isArray(slice.nodes) || typeof slice.pageInfo?.hasNextPage !== 'boolean') return null;
+    for (const rawNode of slice.nodes) if (!addMergedNode(mergedMap, mergedOlder, rawNode, cutoffMs)) return null;
+    if (slice.pageInfo.hasNextPage) sliceMore.push({ index: i, cursor: slice.pageInfo.endCursor });
   }
   const recentClosed = new Set();
   for (const rawNode of recentClosedConn.nodes) {
     if (!rawNode || typeof rawNode !== 'object' || !Number.isSafeInteger(rawNode.number) || rawNode.number < 1) return null;
     recentClosed.add(rawNode.number);
   }
-  return { open: [...openMap.values()], merged: [...mergedMap.values()], mergedOlder, recentClosed };
+  return { openMap, mergedMap, mergedOlder, recentClosed, openMore, sliceMore, stillOpen: new Set() };
+}
+
+function paginateOpenPulls(gh, repoDir, env, owner, name, parsed) {
+  if (!parsed.openMore) return;
+  let { cursor, minTotal } = parsed.openMore;
+  let hasNext = true;
+  for (let page = 0; page < PULL_MAX_OPEN_PAGES && hasNext; page++) {
+    if (typeof cursor !== 'string' || !cursor) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    const resp = runPullGraphql(gh, repoDir, env, [
+      'api', 'graphql', '-f', `query=${PULL_OPEN_PAGE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `after=${cursor}`,
+    ]);
+    const conn = resp.data?.repository?.open;
+    if (!conn || typeof conn !== 'object' || !Array.isArray(conn.nodes) || typeof conn.pageInfo?.hasNextPage !== 'boolean'
+      || !Number.isSafeInteger(conn.totalCount) || conn.totalCount < 0 || !addOpenNodes(parsed.openMap, conn.nodes)) {
+      throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    }
+    minTotal = Math.min(minTotal, conn.totalCount);
+    hasNext = conn.pageInfo.hasNextPage;
+    cursor = conn.pageInfo.endCursor;
+  }
+  if (hasNext || parsed.openMap.size < minTotal) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+}
+
+function paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed) {
+  for (const item of parsed.sliceMore) {
+    let cursor = item.cursor;
+    let hasNext = true;
+    for (let page = 0; page < PULL_MAX_SLICE_PAGES && hasNext; page++) {
+      if (typeof cursor !== 'string' || !cursor) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      const resp = runPullGraphql(gh, repoDir, env, [
+        'api', 'graphql', '-f', `query=${PULL_MERGED_PAGE_QUERY}`, '-f', `q=${sliceQueries[item.index]}`, '-f', `after=${cursor}`,
+      ]);
+      const search = resp.data?.search;
+      if (!search || typeof search !== 'object' || !Array.isArray(search.nodes) || typeof search.pageInfo?.hasNextPage !== 'boolean') {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+      for (const rawNode of search.nodes) {
+        if (!addMergedNode(parsed.mergedMap, parsed.mergedOlder, rawNode, cutoffMs)) {
+          throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+        }
+      }
+      hasNext = search.pageInfo.hasNextPage;
+      cursor = search.pageInfo.endCursor;
+    }
+    if (hasNext) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  }
+}
+
+function resolveMissingPulls(db, gh, repoDir, env, repo, owner, name, cutoffMs, parsed) {
+  const knownMerged = new Set([
+    ...db.prepare('SELECT number FROM merges WHERE lower(repo) = ?').all(repo).map((r) => r.number),
+    ...db.prepare("SELECT number FROM prs WHERE lower(repo) = ? AND gh_state = 'merged'").all(repo).map((r) => r.number),
+  ]);
+  const openNums = db.prepare("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'open' AND json_extract(body, '$.repo') = ?")
+    .all(repo)
+    .map((r) => r.number)
+    .filter((n) => Number.isSafeInteger(n) && n > 0 && !parsed.openMap.has(n) && !parsed.mergedMap.has(n)
+      && !parsed.mergedOlder.has(n) && !parsed.recentClosed.has(n) && !knownMerged.has(n));
+  for (let i = 0; i < openNums.length; i += PULL_LOOKUP_BATCH) {
+    const batch = openNums.slice(i, i + PULL_LOOKUP_BATCH);
+    const fields = batch.map((n, j) => `p${j}:pullRequest(number:${n}){number state title headRefOid mergedAt}`).join('');
+    const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields}}}`;
+    const resp = runPullGraphql(gh, repoDir, env, ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`]);
+    const repoObj = resp.data?.repository;
+    if (!repoObj || typeof repoObj !== 'object') throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+    for (let j = 0; j < batch.length; j++) {
+      const n = batch[j];
+      if (!Object.hasOwn(repoObj, `p${j}`)) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      const pr = repoObj[`p${j}`];
+      if (pr === null) { parsed.recentClosed.add(n); continue; }
+      if (!pr || typeof pr !== 'object') throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      if (pr.state === 'MERGED') {
+        if (!addMergedNode(parsed.mergedMap, parsed.mergedOlder, { ...pr, number: n }, cutoffMs)) {
+          throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+        }
+      } else if (pr.state === 'CLOSED') {
+        parsed.recentClosed.add(n);
+      } else if (pr.state === 'OPEN') {
+        parsed.stillOpen.add(n);
+      } else {
+        throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+      }
+    }
+  }
 }
 
 function holdForPull(number, tickets, ticketHolds, queueHolds) {
@@ -684,8 +791,8 @@ function holdForPull(number, tickets, ticketHolds, queueHolds) {
 }
 
 function pullStep(pr, conflict, queued, hold) {
-  if (pr.isDraft) return ['Draft', 'agent', ''];
   if (hold) return hold.operator ? ['Waiting for you', 'you', hold.reason] : ['On hold', 'chief', hold.reason];
+  if (pr.isDraft) return ['Draft', 'agent', ''];
   if (conflict === 'yes') return ['Clashes with main', 'agent', ''];
   if (pr.checks === 'failed') return ['A check failed', 'agent', ''];
   if (queued === 'yes') return ['Queued to merge', 'merge program', ''];
@@ -723,22 +830,31 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
   const cutoffMs = nowMs - DAY;
   const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
   const args = ['api', 'graphql', '-f', `query=${PULL_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+  const sliceQueries = [];
   for (let i = 0; i < PULL_SLICES; i++) {
     const from = stamp(cutoffMs + i * PULL_SLICE_MS);
     const to = stamp(cutoffMs + (i + 1) * PULL_SLICE_MS);
     const range = i === PULL_SLICES - 1 ? `>=${from}` : `${from}..${to}`;
-    args.push('-f', `m${i}=repo:${owner}/${name} is:pr is:merged merged:${range}`);
+    const q = `repo:${owner}/${name} is:pr is:merged merged:${range}`;
+    sliceQueries.push(q);
+    args.push('-f', `m${i}=${q}`);
   }
   const gh = env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
-  const r = spawnSync(gh, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 16 * KB * KB, env: { ...env, GH_READ_NO_MAIN_FALLBACK: '1' } });
-  const why = String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}`;
-  if (r.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no pull request status: ' + why);
-  const parsed = parsePullAnswer(r.stdout, cutoffMs);
+  const parsed = parsePullAnswer(runPullGraphql(gh, repoDir, env, args), cutoffMs);
   if (!parsed) throw new StateDbError('bad-call', 'GitHub gave a partial or invalid pull request status');
+  paginateOpenPulls(gh, repoDir, env, owner, name, parsed);
+  paginateMergedSlices(gh, repoDir, env, sliceQueries, cutoffMs, parsed);
+  resolveMissingPulls(db, gh, repoDir, env, repo, owner, name, cutoffMs, parsed);
   const queueDir = env.HIMMEL_MERGE_QUEUE_DIR || '';
   const R = root ?? resolveRoot({ env });
   let written = 0;
   transact(db, (tx) => {
+    const latestRow = tx.get(
+      "SELECT max(e.ts) AS ts FROM events e JOIN rows r ON r.event_id = e.id WHERE r.type = 'pull' AND json_extract(r.body, '$.repo') = ?",
+      [repo],
+    );
+    const latestMs = latestRow?.ts ? Date.parse(latestRow.ts) : NaN;
+    if (Number.isFinite(latestMs) && latestMs > nowMs) return;
     const ticketHolds = new Map();
     for (const h of tx.all('SELECT ticket, kind, reason FROM ticket_holds WHERE released_event IS NULL ORDER BY event_id')) {
       ticketHolds.set(String(h.ticket).toUpperCase(), { operator: h.kind === 'operator', reason: h.reason });
@@ -747,7 +863,22 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
       tx.all("SELECT h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' AND lower(d.repo) = ?", [repo])
         .map((h) => String(h.name).toUpperCase()),
     );
-    const dbMerged = new Set(tx.all('SELECT number FROM merges WHERE repo = ?', [repo]).map((row) => row.number));
+    const prTickets = new Map();
+    for (const row of tx.all("SELECT number, ticket FROM prs WHERE lower(repo) = ? AND ticket IS NOT NULL AND ticket != ''", [repo])) {
+      prTickets.set(row.number, String(row.ticket).toUpperCase());
+    }
+    const dbQueued = new Set(
+      tx.all("SELECT pr, head FROM merge_queue WHERE lower(repo) = ? AND state IN ('intent', 'in_flight', 'unknown')", [repo])
+        .map((row) => `${row.pr}:${String(row.head).toLowerCase()}`),
+    );
+    const dbMerged = new Set([
+      ...tx.all('SELECT number FROM merges WHERE lower(repo) = ?', [repo]).map((row) => row.number),
+      ...tx.all("SELECT number FROM prs WHERE lower(repo) = ? AND gh_state = 'merged'", [repo]).map((row) => row.number),
+    ]);
+    const goneMerged = new Set(
+      tx.all("SELECT json_extract(body, '$.number') AS number FROM rows WHERE type = 'pull' AND state = 'gone' AND json_extract(body, '$.repo') = ?", [repo])
+        .map((row) => row.number),
+    );
     const have = new Map(
       tx.all("SELECT id, state, body, event_id FROM rows WHERE type = 'pull' AND state IN ('open', 'merged') AND json_extract(body, '$.repo') = ? ORDER BY event_id", [repo])
         .map((row) => {
@@ -756,13 +887,16 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
         }),
     );
     const wanted = new Map();
-    for (const p of parsed.open) wanted.set(p.number, { kind: 'open', pr: p });
-    for (const p of parsed.merged) wanted.set(p.number, { kind: 'merged', pr: p });
+    for (const p of parsed.openMap.values()) wanted.set(p.number, { kind: 'open', pr: p });
+    for (const p of parsed.mergedMap.values()) wanted.set(p.number, { kind: 'merged', pr: p });
     const changes = [];
     for (const [number, entry] of [...wanted].sort((a, b) => a[0] - b[0])) {
       const cur = have.get(number);
+      if (entry.kind === 'open' && (cur?.state === 'merged' || goneMerged.has(number))) continue;
       const p = entry.pr;
       const tickets = pullTickets(p.title);
+      const dbTicket = prTickets.get(number);
+      if (dbTicket && !tickets.includes(dbTicket)) tickets.push(dbTicket);
       const ticket = tickets[0] ?? '';
       let state;
       let rawData;
@@ -782,7 +916,7 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
             : cur && cur.body.head === p.head
               ? cur.body.conflict
               : 'no';
-        const queued = isQueuedHead(queueDir, number, p.head) ? 'yes' : 'no';
+        const queued = dbQueued.has(`${number}:${p.head}`) || isQueuedHead(queueDir, number, p.head) ? 'yes' : 'no';
         const hold = holdForPull(number, tickets, ticketHolds, queueHolds);
         const [step, waitsFor, holdReason] = pullStep(p, conflict, queued, hold);
         const since = cur && cur.body.step === step && cur.body.head === p.head ? cur.body.since : ts;
@@ -803,6 +937,7 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
         changes.push({ kind: 'row.close', cur, state: 'gone' });
         continue;
       }
+      if (parsed.stillOpen.has(number)) continue;
       const wasMerged = !parsed.recentClosed.has(number) && (parsed.mergedOlder.has(number) || dbMerged.has(number));
       changes.push({ kind: 'row.close', cur, state: wasMerged ? 'gone' : 'closed' });
     }

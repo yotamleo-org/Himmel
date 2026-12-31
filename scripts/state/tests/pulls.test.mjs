@@ -64,8 +64,12 @@ function answerBody(open, merged = [], extra = {}) {
   const openOld = extra.openOld ?? [...open].reverse();
   const slices = {};
   for (let i = 0; i < SLICES; i++) {
+    const hasNext = extra.sliceHasNext === i;
     slices[`m${i}`] = {
-      pageInfo: { hasNextPage: extra.sliceHasNext === i },
+      pageInfo: {
+        hasNextPage: hasNext,
+        ...(hasNext && extra.sliceCursor ? { endCursor: extra.sliceCursor } : {}),
+      },
       nodes: extra.bySlice ? (extra.bySlice[i] ?? []) : (i === 0 ? merged : []),
     };
   }
@@ -74,7 +78,10 @@ function answerBody(open, merged = [], extra = {}) {
       repository: {
         open: {
           totalCount: extra.openTotal ?? open.length,
-          pageInfo: { hasNextPage: extra.openHasNext ?? false },
+          pageInfo: {
+            hasNextPage: extra.openHasNext ?? false,
+            ...(extra.openCursor ? { endCursor: extra.openCursor } : {}),
+          },
           nodes: open,
         },
         openOld: {
@@ -127,8 +134,11 @@ function validateGraphqlArgs(argv) {
     }
   }
   if (depth !== 0) throw new Error(`unclosed braces: ${depth}`);
-  if (repoStart < 0 || repoEnd < 0 || searchStart < 0 || repoEnd > searchStart) {
+  if (searchStart >= 0 && (repoStart < 0 || repoEnd < 0 || repoEnd > searchStart)) {
     throw new Error('repository block must close before m0:search');
+  }
+  if (repoStart < 0 && !query.includes('search(')) {
+    throw new Error('query must select repository or search');
   }
 }
 
@@ -146,12 +156,22 @@ function fixture(t) {
   const calls = path.join(scratch, 'calls.jsonl');
   const bodyFile = path.join(scratch, 'answer.json');
   const rcFile = path.join(scratch, 'rc');
+  const queueFile = path.join(scratch, 'queue.json');
   const gh = path.join(scratch, 'gh');
   fs.writeFileSync(gh, `#!/usr/bin/env node
 const fs = require('node:fs');
 const argv = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(argv) + '\\n');
 (${validateGraphqlArgs.toString()})(argv);
+if (fs.existsSync(${JSON.stringify(queueFile)})) {
+  const items = JSON.parse(fs.readFileSync(${JSON.stringify(queueFile)}, 'utf8'));
+  if (items.length > 0) {
+    const next = items.shift();
+    fs.writeFileSync(${JSON.stringify(queueFile)}, JSON.stringify(items));
+    process.stdout.write(typeof next.payload === 'string' ? next.payload : JSON.stringify(next.payload));
+    process.exit(next.code ?? 0);
+  }
+}
 process.stdout.write(fs.readFileSync(${JSON.stringify(bodyFile)}, 'utf8'));
 process.exit(Number(fs.readFileSync(${JSON.stringify(rcFile)}, 'utf8').trim()));
 `, { mode: 0o755 });
@@ -181,8 +201,12 @@ process.exit(Number(fs.readFileSync(${JSON.stringify(rcFile)}, 'utf8').trim()));
     .map((r) => ({ ...r, body: JSON.parse(r.body) }));
   const eventsCount = () => q('SELECT count(*) n FROM events')[0].n;
   const answer = (payload, code = 0) => {
+    if (fs.existsSync(queueFile)) fs.unlinkSync(queueFile);
     fs.writeFileSync(bodyFile, typeof payload === 'string' ? payload : JSON.stringify(payload));
     fs.writeFileSync(rcFile, String(code));
+  };
+  const answerSequence = (items) => {
+    fs.writeFileSync(queueFile, JSON.stringify(items));
   };
   const sync = () => cli('import', 'github-pulls', repoDir);
   const asked = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -201,7 +225,7 @@ process.exit(Number(fs.readFileSync(${JSON.stringify(rcFile)}, 'utf8').trim()));
     ok('export', dir);
     assert.match(ok('rebuild', dir), /zero differences/);
   };
-  return { env, cli, ok, q, pullRows, eventsCount, answer, sync, asked, seedEvents, replay, queueDir, repoDir, dbPath };
+  return { env, cli, ok, q, pullRows, eventsCount, answer, answerSequence, sync, asked, seedEvents, replay, queueDir, repoDir, dbPath };
 }
 
 test('writes all nine step values in one read-only GitHub call and keeps holds, queue, multi-ticket and replay exact', (t) => {
@@ -345,11 +369,14 @@ test('mergeable UNKNOWN keeps conflict and since on same head, writes nothing, a
 
 test('handles over 100 merges across slices, recentMerged without search lag, and distinguishes closed vs aged-out merge', (t) => {
   const f = fixture(t);
+  const cutoffMs = Date.parse(T0) - 24 * 3600 * 1000;
+  const sliceMs = (24 * 3600 * 1000) / SLICES;
   const bySlice = {};
   for (let s = 0; s < 4; s++) {
     bySlice[s] = Array.from({ length: 30 }, (_, j) => {
       const n = 200 + s * 30 + j;
-      return mergedPr(n, `feat: [ACME-${n}] slice ${s}`, H9, '2026-12-30T10:00:00Z');
+      const at = new Date(cutoffMs + s * sliceMs + (j + 1) * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
+      return mergedPr(n, `feat: [ACME-${n}] slice ${s}`, H9, at);
     });
   }
   f.answer(answerBody(
@@ -430,8 +457,9 @@ test('failed or partial GitHub answers write nothing and keep existing rows inta
     ['non-zero exit', answerBody([]), 1],
     ['invalid json', '{not-json', 0],
     ['graphql errors', answerBody([], [], { errors: [{ message: 'rate limited' }] }), 0],
-    ['open over 200', answerBody([openPr(30, 'feat: [ACME-30] open', H1)], [], { openHasNext: true, openTotal: 201 }), 0],
-    ['truncated merged slice', answerBody([], [], { sliceHasNext: 5 }), 0],
+    ['open over 200 without cursor', answerBody([openPr(30, 'feat: [ACME-30] open', H1)], [], { openHasNext: true, openTotal: 201 }), 0],
+    ['partial open with hasNextPage false', answerBody([openPr(30, 'feat: [ACME-30] open', H1)], [], { openHasNext: false, openTotal: 2 }), 0],
+    ['truncated merged slice without cursor', answerBody([], [], { sliceHasNext: 5 }), 0],
     ['unknown rollup state', answerBody([openPr(30, 'feat: [ACME-30] open', H1, { rollupState: 'BOGUS' })]), 0],
     ['mismatched commit oid', answerBody([openPr(30, 'feat: [ACME-30] open', H1, { commitOid: H2 })]), 0],
     ['missing repository', { data: {} }, 0],
@@ -545,5 +573,178 @@ test('general row commands cannot open or modify pull rows, and released holds a
   assert.equal(f.sync().status, 0);
   rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
   assert.equal(rows.get(40).state, 'gone');
+  f.replay();
+});
+
+test('paginates over 200 open PRs and over 100 merges inside one 90-minute slice', (t) => {
+  const f = fixture(t);
+  const openPage1 = Array.from({ length: 100 }, (_, i) => openPr(1205 - i, `feat: [ACME-${1205 - i}] open`, H1));
+  const openOld = Array.from({ length: 100 }, (_, i) => openPr(1001 + i, `feat: [ACME-${1001 + i}] open`, H1));
+  const openPage2 = Array.from({ length: 105 }, (_, i) => openPr(1105 - i, `feat: [ACME-${1105 - i}] open`, H1)).slice(0, 100);
+  const openPage3 = Array.from({ length: 5 }, (_, i) => openPr(1005 - i, `feat: [ACME-${1005 - i}] open`, H1));
+  const slice0Page1 = Array.from({ length: 100 }, (_, i) => {
+    const at = new Date(Date.parse(T0) - 24 * 3600 * 1000 + (i + 1) * 30_000).toISOString().replace(/\.\d+Z$/, 'Z');
+    return mergedPr(2000 + i, `feat: [ACME-${2000 + i}] burst`, H9, at);
+  });
+  const slice0Page2 = Array.from({ length: 20 }, (_, i) => {
+    const at = new Date(Date.parse(T0) - 24 * 3600 * 1000 + (101 + i) * 30_000).toISOString().replace(/\.\d+Z$/, 'Z');
+    return mergedPr(2100 + i, `feat: [ACME-${2100 + i}] burst`, H9, at);
+  });
+  f.answerSequence([
+    {
+      payload: answerBody(openPage1, [], {
+        openOld,
+        openTotal: 205,
+        openHasNext: true,
+        openCursor: 'open-c1',
+        bySlice: { 0: slice0Page1 },
+        sliceHasNext: 0,
+        sliceCursor: 'slice-c1',
+      }),
+    },
+    {
+      payload: {
+        data: {
+          repository: {
+            open: { totalCount: 205, pageInfo: { hasNextPage: true, endCursor: 'open-c2' }, nodes: openPage2 },
+          },
+        },
+      },
+    },
+    {
+      payload: {
+        data: {
+          repository: {
+            open: { totalCount: 205, pageInfo: { hasNextPage: false, endCursor: 'open-c3' }, nodes: openPage3 },
+          },
+        },
+      },
+    },
+    {
+      payload: {
+        data: {
+          search: { pageInfo: { hasNextPage: false, endCursor: 'slice-c2' }, nodes: slice0Page2 },
+        },
+      },
+    },
+  ]);
+  const r = f.sync();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(f.asked().length, 4);
+  assert.equal(f.pullRows().filter((row) => row.state === 'open').length, 205);
+  assert.equal(f.pullRows().filter((row) => row.state === 'merged').length, 120);
+  f.replay();
+});
+
+test('held drafts keep hold status and reason, prs.ticket matches holds, and active merge_queue marks queued without env dir', (t) => {
+  const f = fixture(t);
+  delete f.env.HIMMEL_MERGE_QUEUE_DIR;
+  f.seedEvents([
+    {
+      kind: 'ticket.held', subject: 'ACME-70', actor: 'operator', actor_role: 'ingest', trust: 'claim', source: 'status-log',
+      body: { ticket: 'ACME-70', kind: 'operator', reason: 'confirm draft scope', owner: 'operator', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
+    },
+    {
+      kind: 'ticket.held', subject: 'ACME-71', actor: 'chief', actor_role: 'ingest', trust: 'claim', source: 'status-log',
+      body: { ticket: 'ACME-71', kind: 'gate', reason: 'branch ticket hold', owner: 'chief', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
+    },
+    {
+      kind: 'queue.doc', subject: 'queue:branch.md', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'tick',
+      body: { doc: 'branch.md', repo: 'acme/primary', state: 'active' },
+    },
+    {
+      kind: 'queue.held', subject: 'queue:branch.md', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'tick',
+      body: { doc: 'branch.md', name: 'ACME-72' },
+    },
+    {
+      kind: 'pr.seen', subject: 'acme/primary#71', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'github',
+      body: { repo: 'acme/primary', number: 71, branch: 'feat/acme-71-from-branch', author: 'dev', head: H2, gh_state: 'open', is_draft: 0, is_fork: 0, created_at: T0 },
+    },
+    {
+      kind: 'pr.seen', subject: 'acme/primary#72', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'github',
+      body: { repo: 'acme/primary', number: 72, branch: 'fix/acme-72-queue-branch', author: 'dev', head: H3, gh_state: 'open', is_draft: 0, is_fork: 0, created_at: T0 },
+    },
+  ]);
+  const evId = f.q('SELECT max(id) id FROM events')[0].id;
+  const db = D.openWriter(f.dbPath);
+  try {
+    db.prepare("INSERT INTO merge_queue(repo,base,pr,head,state,event_id) VALUES ('acme/primary','main',73,?,'in_flight',?)").run(H4, evId);
+    db.prepare("INSERT INTO merge_queue(repo,base,pr,head,state,event_id) VALUES ('acme/primary','main',74,?,'released',?)").run(H5, evId);
+  } finally { db.close(); }
+
+  f.answer(answerBody([
+    openPr(70, 'feat(state): [ACME-70] held draft', H1, { isDraft: true, rollupState: null }),
+    openPr(71, 'chore: title without ticket', H2),
+    openPr(72, 'chore: another title without ticket', H3),
+    openPr(73, 'feat(state): [ACME-73] queued in db', H4),
+    openPr(74, 'feat(state): [ACME-74] released from db queue', H5),
+  ]));
+  const r = f.sync();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const byNum = new Map(f.pullRows().map((row) => [row.body.number, row.body]));
+  assert.equal(byNum.get(70).step, 'Waiting for you');
+  assert.equal(byNum.get(70).waits_for, 'you');
+  assert.equal(byNum.get(70).hold_reason, 'confirm draft scope');
+  assert.equal(byNum.get(71).ticket, 'ACME-71');
+  assert.equal(byNum.get(71).step, 'On hold');
+  assert.equal(byNum.get(71).hold_reason, 'branch ticket hold');
+  assert.equal(byNum.get(72).ticket, 'ACME-72');
+  assert.equal(byNum.get(72).step, 'On hold');
+  assert.equal(byNum.get(73).queued, 'yes');
+  assert.equal(byNum.get(73).step, 'Queued to merge');
+  assert.equal(byNum.get(73).waits_for, 'merge program');
+  assert.equal(byNum.get(74).queued, 'no');
+  assert.equal(byNum.get(74).step, 'Checks passed');
+});
+
+test('older overlapping sync never overwrites a newer head or reverts merged to open, and ticketless outage merge resolves to gone', (t) => {
+  const f = fixture(t);
+  f.env.HIMMEL_STATE_NOW = T1;
+  f.answer(answerBody(
+    [
+      openPr(80, 'feat: [ACME-80] newer head', H2),
+      openPr(82, 'chore: ticketless pr merged in outage', H3),
+    ],
+    [mergedPr(81, 'feat: [ACME-81] already merged', H4, T1)],
+  ));
+  assert.equal(f.sync().status, 0);
+  const countAtT1 = f.eventsCount();
+
+  f.env.HIMMEL_STATE_NOW = T0;
+  f.answer(answerBody([
+    openPr(80, 'feat: [ACME-80] stale head', H1),
+    openPr(81, 'feat: [ACME-81] stale open', H4),
+    openPr(82, 'chore: ticketless pr merged in outage', H3),
+  ]));
+  assert.equal(f.sync().status, 0);
+  assert.equal(f.eventsCount(), countAtT1);
+  let rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(80).body.head, H2);
+  assert.equal(rows.get(81).state, 'merged');
+
+  f.env.HIMMEL_STATE_NOW = '2027-01-02T12:00:00.000Z';
+  f.answerSequence([
+    { payload: answerBody([openPr(80, 'feat: [ACME-80] newer head', H2)], []) },
+    {
+      payload: {
+        data: {
+          repository: {
+            p0: {
+              number: 82,
+              state: 'MERGED',
+              title: 'chore: ticketless pr merged in outage',
+              headRefOid: H3,
+              mergedAt: '2026-12-31T10:00:00Z',
+            },
+          },
+        },
+      },
+    },
+  ]);
+  const r = f.sync();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(81).state, 'gone');
+  assert.equal(rows.get(82).state, 'gone');
   f.replay();
 });
