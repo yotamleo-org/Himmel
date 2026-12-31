@@ -60,15 +60,14 @@ chief change without your token is ignored, not merely distrusted.
 
 ## Before you start
 
-1. Acquire the queue lock on your own handover doc. The launcher has already
-   exported `HANDOVER_DIR` into your environment, so type no `HANDOVER_DIR=`
+1. Acquire the queue lock on your own handover doc. Type no `HANDOVER_DIR=`
    prefix and fill in no root:
    `bash <repo>/scripts/handover/queue-lock.sh acquire <doc>`, where `<doc>` is
    the **absolute** path to your handover doc. A bare filename is not
    relativized against the root, so the bucket prefix drops out of the lock's
    key and `status` reads `free` for a live judge. Write the printed
    release-token into your LIVE bullet **in backticks**. Release it at WRAP the
-   same way, still with no prefix. A root other than the launcher's reaches you
+   same way, still with no prefix. A root other than the configured one reaches you
    in your brief as a per-worker deviation; it is never yours to choose.
 2. Run `bash scripts/lib/usage-preflight.sh` — adjudication still draws the
    same usage a worker does.

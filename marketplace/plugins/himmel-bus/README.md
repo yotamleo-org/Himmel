@@ -66,7 +66,7 @@ when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), th
 ## Identity and registration CLI
 
 `bin/bus register|bind|rebind|adopt|succeed|status|peers` (spec §8). Identity is
-`(name, pid, start time)`, written by the launcher under `peers/<name>.json`;
+`(name, pid, start time)`, written by `register` and `bind` under `peers/<name>.json`;
 `lib/identity.mjs` stamps a caller by its **nearest** claude ancestor whose bound
 `{pid, start}` matches (comm `claude`, `/proc` root injectable). A nested or
 pid-reused claude is `identity unbound`. Names are single-use once bound (re-registering a never-bound name with the same role, chief, pair and predecessor is adopted, so a re-armed launch is not burned); `bind` is once;

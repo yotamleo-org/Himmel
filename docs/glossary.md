@@ -171,11 +171,8 @@ under `HIMMEL_CONSOLE_RELAY`; `inbox-send.sh` refuses `--token` under
 ## Judge: call and session
 
 A judge is a **worker kind**: a *judge session*. The chief starts a judge session
-as a T3 thread. It runs under the
-worker guards and carries the same `HIMMEL_CONSOLE_LEG` identity variable as any worker, plus a
-`HIMMEL_CONSOLE_JUDGE` identity variable that `scripts/hooks/guard-judge-writes.sh` reads
-to confine its writes to its own doc and qid; it cannot write its
-own GO. What differs from an implementing worker is the job: it reads, verifies, writes one verdict file and stops. It
+as a T3 thread, on one of the profiles that
+`scripts/lanes/routing-table.json` lists for a judge. What differs from an implementing worker is the job: it reads, verifies, writes one verdict file and stops. It
 does not implement, push or merge.
 
 | Shape | What it is | Brief |
@@ -418,7 +415,7 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 | **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger, the claudex inbox ledger, and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
 | **board** | The chief's board, a generated HTML page of fleet state. | The Jira board, set by `JIRA_BOARD_ID`. The chief's board does not replace it. | A `JIRA_BOARD_ID` or a Jira URL means the Jira board. |
 | **tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none`. | The roadmap page `tracker.py`, until its rename ticket lands. The version-first roadmap view. Neither is the `TRACKER` backend. | The `TRACKER` variable means the backend. A page or a ticket means one of the others. The page is `scripts/handover/chief-kit/tracker.py`. |
-| **profile** | A plugin profile: the plugin set a worker launches with (`--profile <name>`). | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). The Hermes profile `himmel_agent`. | A `--profile` flag on a worker launcher means the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The Hermes profile is in `docs/hermes-runbook.md`. The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |
+| **profile** | A plugin profile: the plugin set a worker starts with. | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). The Hermes profile `himmel_agent`. | A `--profile` flag of `scripts/lanes/profile-settings.sh` means the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The Hermes profile is in `docs/hermes-runbook.md`. The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |
 
 ## Overlap map
 

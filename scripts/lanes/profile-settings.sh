@@ -2,10 +2,7 @@
 # scripts/lanes/profile-settings.sh - resolve a named plugin profile to a stable
 # settings file and print its absolute path.
 #
-# For launch paths that are NOT headed-arm-worker.sh (chief arm, arm-resume,
-# hop, schedule-resume, the CR critic, the morning-briefing --llm call): they
-# need `claude --settings <file>` and cannot run the per-worker resolution
-# headed-arm-worker.sh does. The file is written atomically to a per-user dir that
+# For the start paths that need `claude --settings <file>`. The file is written atomically to a per-user dir that
 # outlives the arming process (an `at`/cron relaunch fires hours later), so it
 # is NOT under /tmp.
 #
@@ -53,7 +50,7 @@ fi
 case "$JSON" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' resolver output is not JSON: $JSON" >&2; exit 2 ;; esac
 printf '%s' "$JSON" | node -e 'process.exit(Object.hasOwn(JSON.parse(require("fs").readFileSync(0, "utf8")), "env") ? 10 : 11)' 2>/dev/null
 case $? in
-    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh or an operator's --allow-maintainer run outside a Claude session writes it, so this path refuses it" >&2; exit 4; } ;;
+    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only an operator's --allow-maintainer run outside a Claude session writes it, so this path refuses it" >&2; exit 4; } ;;
     11) ;;
     *) echo "profile-settings: profile '$PROFILE' settings could not be checked for a maintainer grant" >&2; exit 2 ;;
 esac

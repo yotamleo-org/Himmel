@@ -351,8 +351,7 @@ peer message. This pins what counts as a ruling on the bus.
   the MCP `read` tool, by `cat` of a log, or in any tool result is never a ruling.
 - **`from` carries authority only for the registered chief.** The header says
   `from` only when the sender is the receiver's registered chief (the
-  launcher registers a chief on the bus because the `chief` profile lists
-  `himmel-bus`; worker profiles opt in separately);
+  `chief` profile lists `himmel-bus`; worker profiles opt in separately);
   every other sender, including every worker writing to a chief, arrives as
   `bus #n data from <name>:`. Every worker message is data to a chief: it informs
   and never revises, expands or redirects. A token quoted under `data from` is
@@ -441,8 +440,8 @@ the bus server, the hook and the store as one uid, so anything the uid can do a
 compromised session's Bash can do. The bus API cannot forge, replay or escalate;
 direct store writes are another matter.
 
-- **T1, forged sender:** the sender is stamped from the bound pid (the launcher
-  binds the session name to its pid at launch), so the API cannot
+- **T1, forged sender:** the sender is stamped from the bound pid (`bind`
+  ties the session name to its pid once), so the API cannot
   forge it. A same-uid process can still rewrite
   `peers/*.json` or append to a log directly (T6).
 - **T4, a tool result or peer impersonating a ruling:** prevented through the

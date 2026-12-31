@@ -462,8 +462,8 @@ prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
 list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
 when short; `POOL-EMPTY` lists the tier-5 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
-`chief-kit/gen-briefs.py` writes the briefs and launchers (nothing launches
-itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
+`chief-kit/gen-briefs.py` writes the briefs and the manifest lines (nothing starts
+by itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
 `--no-worktree` refuses a worker whose worktree does not exist and prints the
 `worktree.sh new` line to run.
 Before dispatching a chain of PRs, `python3 scripts/handover/chief-kit/chain-graph.py --prs <n>,<n>,...`
@@ -491,7 +491,7 @@ handover-doc paths; the tick compares that list with the `## Live state` worker
 line (its field name: [`chief-sections/live-state.md`](live-state.md)).
 A relative path drops the bucket prefix out of the lock key and the worker reads
 `free` while it is live. The
-queue-lock owner pid is the launcher **wrapper**, so every owner reads dead
+queue-lock owner pid can read dead
 while its worker is alive, and the release token a worker pasted into its LIVE
 bullet can be wrong; recover the real one from
 `${XDG_RUNTIME_DIR}/himmel-queue-lock/` before calling a lock stale.

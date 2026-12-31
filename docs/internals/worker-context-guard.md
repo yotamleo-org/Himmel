@@ -52,9 +52,9 @@ contracts are over 10 KB. So in 293 of 346 read-backs over 14 days to 2026-11-28
 the worker got only the first 2 KB of its brief back, and it was always told its
 launch chief, even after a succession.
 
-**The restore.** The launcher's SessionStart `compact` hook now runs
-`python3 -I scripts/handover/compact-restore.py --doc <worker doc>` (timeout 60
-seconds). It prints a header far under the cap (under 2,000 bytes) and writes
+**The restore.** `python3 -I scripts/handover/compact-restore.py --doc <worker doc>`
+is written for a SessionStart `compact` hook; a session has it only when its
+start sets that hook. It prints a header far under the cap (under 2,000 bytes) and writes
 two mode-600 files in `HIMMEL_WORKER_RESTORE_DIR`:
 
 - `contract-<n>.md`: the launch contract, copied only when its sha256 equals

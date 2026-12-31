@@ -5358,9 +5358,6 @@ a refused send appends no record and no ack. No Bash-matcher entry runs the hook
   so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
   write of the bus record passes. A ceilings-ledger row records it.
 - A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
-- `HIMMEL_CONSOLE_JUDGE` is not in the launcher's `WORKER_SESSION_ENV_SCRUB`, so a
-  session launched from a judge's shell keeps the judge's `LIVE` / `WRAPPED`
-  exemption.
 - A marker that is not the first word passes.
 - Older refusal texts still tell a worker to "send READY to your chief"
   (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,

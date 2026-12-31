@@ -117,8 +117,7 @@ rules are omitted entirely and remain on the classifier path. A suite run
 that wants the deterministic rule uses the label `suite`; any other label
 simply falls back to today's classifier path — no regression. Unlisted suite
 directories also retain that path. The matcher's handling of the env prefix
-and of a tail glob is unproven until the chief's first native
-`--profile worker-impl` dispatch. Operator-managed
+and of a tail glob is unproven. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
 `worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +

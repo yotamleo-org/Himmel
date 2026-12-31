@@ -29,8 +29,8 @@ write the store files directly.
 ## Identity
 
 A session's identity is `(name, pid, start time)`, written under
-`peers/<name>.json` by the **launcher** when it starts the session. A session
-never registers or binds itself; the one exception is an Antigravity chief, which
+`peers/<name>.json` by `register` and `bind`. Starting a T3 thread runs neither, and a
+session never does it for itself; the one exception is an Antigravity chief, which
 runs `agy-chief` from inside its own thread. The CLI and MCP server stamp a caller by its
 nearest `claude` ancestor (an Antigravity chief: its own `agy` process) whose bound pid and
 start time match; a nested or pid-reused `claude` is `identity unbound`, and `send` and
@@ -43,15 +43,15 @@ Run `node marketplace/plugins/himmel-bus/bin/bus <verb>`.
 
 | Verb | Purpose |
 |---|---|
-| `register <name> --role worker\|chief\|judge\|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]` | Reserve an identity (launcher use) |
+| `register <name> --role worker\|chief\|judge\|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]` | Reserve an identity |
 | `agy-chief <name> [--predecessor <old>]` | Register and bind an Antigravity chief in one step; it runs only from inside the Antigravity chief thread, and `--predecessor` names the earlier Antigravity chief, which must be gone |
 | `bind <name> <pid>` | Bind a registered name to a live pid, once |
 | `rebind <name> <pid>` | Rebind, only when the bound pid is gone |
 | `adopt <new-chief>` | Run as the worker: adopt a successor chief, only when the old one is gone or its own record names the new one |
 | `succeed <new-chief>` | Run as the outgoing chief: stamp the successor chief, whose registered predecessor must be the caller |
 | `status <name>` | Print `live`, `gone` or `unbound` |
-| `unread <name>` | Print `1` when a record is undelivered and not read by hand, or the log is about to halt, else `0` (read-only, for the idle waker) |
-| `tip <name>` | Print the newest record number, `0` for an empty log (read-only, for the idle waker) |
+| `unread <name>` | Print `1` when a record is undelivered and not read by hand, or the log is about to halt, else `0` (read-only) |
+| `tip <name>` | Print the newest record number, `0` for an empty log (read-only) |
 | `peers` | Print the caller's own edges |
 | `send <to> <body-file> [--re <n>] [--summary <text>] [--doc <handover doc>]` | Send a message; the sender is never an argument. A record a non-chief sends to a chief that stamped its successor lands with the newest live chief on that stamp chain and prints `sent #<n> to <successor> (for <to>)` |
 | `wait [--timeout <seconds>]` | Block until the caller has an undelivered record not read by hand, then print `{"event":"bus-wake"}`; it prints no record and commits nothing, since only the delivery hook advances the cursor and `read n` writes a mark instead |
