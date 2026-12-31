@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-trust-slot-sample.sh - fixture suite for trust-slot-sample.sh (slice 2 of the 24-hour trust run, sampler 2).
-# The first rows are the plan's control: two free slots, one listed ticket and no attempt row report that
-# ticket unfilled (silent); with an attempt-started row it is reported started. Hermetic: the preflight and
-# the dispatcher are stubs from fixtures/trust-slot/, the launch record is a fixture file.
-#
 # PLATFORM GUARD: the chief kit is Linux-only; this Bash 3.2 suite exercises that platform-specific script.
 set -uo pipefail
 

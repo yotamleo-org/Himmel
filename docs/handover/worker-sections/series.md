@@ -58,6 +58,9 @@ bash scripts/handover/chief-kit/series-next.sh abandon --ledger <p> --doc <doc> 
   nothing, while an `authoring` or `committed` item's worktree is dirty, and prints
   `SERIES-DRIFT <key> wip` and refuses while any worktree HEAD differs from the ledger.
 - `abandon` marks the item `abandoned`, for a ticket that was split, dropped or NO-GO'd.
+- `series-publish.sh --ledger <p> --doc <doc> <KEY>` pushes a committed item as its own branch on
+  main once the item before it has merged. `PUBLISH-WAIT <KEY>` means that one may still merge: try
+  again after it has. `PUBLISH-CONFLICT <files>` means nothing was pushed.
 
 ## The item's own scope
 

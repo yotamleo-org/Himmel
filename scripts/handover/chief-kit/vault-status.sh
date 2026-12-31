@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # vault-status.sh — One-token health of the luna vault's commit
-# path, for tick.sh's vault= field and chief-wait.sh's wake:
-#   ok               nothing staged/dirty past the threshold, nothing unpushed past it
-#   STALL:<age>,<n>[,<reason>]  <n> staged/modified tracked files, the oldest <age> old (the
-#                    auto-commit is stuck: reproduce with `git -C <vault> hook run pre-commit`);
-#                    <reason> = `<hook id>:<first refused file>` from <git-dir>/vault-autosync-reason,
-#                    written by the vault's auto-commit (absent → the two-field form)
-#   PUSH-LAG:<age>   local commits ahead of upstream, the oldest <age> old
-#   skip             no vault configured, or the path is not a git repo
-#   unknown          a git read failed (fail-soft: always exit 0)
-# --path prints the resolved vault dir instead (empty when skip).
-#
-# Vault: TICK_VAULT_DIR (`none` = skip), else the parent of the handover root
-# (HANDOVER_DIR, e.g. <luna>/handovers). Thresholds, minutes:
-# TICK_VAULT_STALL_MIN (default 20), TICK_VAULT_PUSHLAG_MIN (default 60).
-# Git plumbing only, no index refresh, read-only (--no-optional-locks), bounded.
-# bash 3.2-safe (the chief kit is Linux-only).
+# path, for tick.sh's vault= field and chief-wait.sh's wake.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+vault-status.sh - is the notes vault being committed and pushed?
+
+usage: vault-status.sh [--path]        --path prints the vault directory instead
+
+Prints ok, STALL:<age>,<files>[,<reason>], PUSH-LAG:<age>, skip (no vault) or unknown.
+
+env:  TICK_VAULT_DIR          the vault, or `none`; otherwise HANDOVER_DIR names it
+      TICK_VAULT_STALL_MIN    minutes before uncommitted files are a stall (default 20)
+      TICK_VAULT_PUSHLAG_MIN  minutes before unpushed commits are a lag (default 60)
+exit: 0 for every answer
+HELP
+        exit 0 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""

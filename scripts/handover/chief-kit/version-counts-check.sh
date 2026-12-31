@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/version-counts-check.sh - read-only side-by-side of live Jira and the
-# Jira mirror's per-version counts.
-#
-# Usage: JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [<version>...]
-#   One line per unreleased version (the .versions.tsv rows not marked released), or per version named:
-#     <version> open live=<n> mirror=<n> residual-regex live=<n> mirror=<n> SAME|DIFF
-#   then `VERDICT SAME` or `VERDICT DIFF`. A line's verdict compares OPEN only: open is the version
-#   size. residual-regex is the board/tick rule, a label matching (^|-)residual(-|$) on an open
-#   ticket; it is shown beside, never reported as a version size, and does not move the verdict.
-#   open excludes terminal status/category: Done, Resolved, Closed, In Public, and wont do/fix.
-#
-# Surfaces mode: JIRA_PROJECT_KEY=<KEY> version-counts-check.sh --board-json <board.json> [--tracker-html <tracker.html>] [<version>...]
-#   Compares the board's (`--json` milestones: open, residual) and the tracker's (a version row's data-open,
-#   data-residual) per-version counts with the tick's, which the mirror gives by the one open rule above. One line:
-#     <version> surfaces tick open=<n> residual=<n> board open=<n> residual=<n> tracker open=<n> residual=<n> SAME|DIFF
-#   (a surface not given or not showing the version prints `-`), then `VERDICT SAME` or `VERDICT DIFF`. It never
-#   calls Jira. A version no named surface shows is skipped; a surface file that shows none of them, or an
-#   unavailable board milestone, is exit 2.
-# Exit: 0 SAME, 1 DIFF, 2 bad input or an unreadable source.
-# Seams: VERSION_COUNTS_JIRA (the jira CLI command; default: node dist/index.js of the primary
-#   checkout), VERSION_COUNTS_MIRROR (mirror root; default ~/.himmel/state/jira-mirror/<KEY>).
-#
+# version-counts-check.sh - read-only side-by-side of live Jira and the Jira mirror's per-version counts.
 # Platform guard: Linux/macOS bash 3.2+, python3.
+# Exit: 0 SAME, 1 DIFF, 2 bad input or an unreadable source.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+version-counts-check.sh - compare the open tickets of each version in live Jira and in the mirror.
+
+usage: JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [<version>...]
+       JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [--board-json FILE] [--tracker-html FILE]
+                                                      [<version>...]
+
+The second form compares the board or the tracker with the mirror and does not call Jira.
+Only the open counts decide; the residual counts are shown beside them.
+
+exit: 0 SAME; 1 DIFF; 2 bad input or an unreadable source (this help too, so it never reads as SAME)
+HELP
+        exit 2 ;;
+esac
 
 fail2() { echo "version-counts-check: $*" >&2; exit 2; }
 

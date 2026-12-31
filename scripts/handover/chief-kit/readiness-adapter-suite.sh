@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is the check() shape of the sibling suites
 # readiness-adapter-suite.sh - the readiness adapter's own suite (readiness-tools.test.mjs), run whole, with its accounting.
-#
-#   bash scripts/handover/chief-kit/readiness-adapter-suite.sh
-#
-# The file's credential and port groups drive the BUILT primary Jira CLI (scripts/jira, npm run build; READINESS_PRIMARY_CLI names
-# another build) against a loopback fixture with fake credentials. A checkout without that build has no stand-in client and no skip:
-# the run fails by name (PREREQUISITE-ABSENT). So this is not a test-*.sh suite, which the shell runner would also run on checkouts
-# that have no build: CI runs it in the node-suites (jira) job, after the build, and a local run needs the build the same way.
-# test-readiness-worker.sh keeps the rows that need no build.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"

@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lanes/bench/scorecard/review-rounds.sh - review rounds per merged PR
 # for a [--since, --until) window, and their per-day distribution.
-#
-# A round is one counted review-round.sh start on the PR's head branch. That
-# script keeps the count in <git common dir>/cr-review-rounds/<branch>.round, so
-# the count is read from that record, never from transcripts. A merged PR whose
-# branch has no (or a non-numeric) counter is unmeasured: shown as `-`, kept out
-# of the distribution and counted apart.
-#
-# Default output, one line per UTC merge day:
-#   <day> prs=<n> median=<m> p90=<p> max=<x> top=#<pr>:<rounds>,... unmeasured=<k>
-# --tsv prints the per-PR rows instead:  <day> <pr> <branch> <rounds|->
-#
-#
 # Platform guard: POSIX bash 3.2+ plus jq and gh.
-#
-# Usage: review-rounds.sh --since <ISO8601> [--until <ISO8601>] [--tsv]
-# The repo is this checkout's own remote: the counters are this checkout's too.
-# Seams: REVIEW_ROUNDS_GH (gh), REVIEW_ROUNDS_STATE_DIR (the counter dir).
 set -u
 set -o pipefail
 

@@ -2,17 +2,6 @@
 # shellcheck disable=SC2015
 # scripts/handover/chief/test-chief-handoff-roundtrip.sh — a chief hop
 # keeps every `## Live state` field.
-#
-# A fixture chief doc carries every Live-state field; `chief.sh next` hands
-# it over, and each field must reach the successor doc (the carried fields) or
-# the HANDOFF (the per-shift fields), equal to what the predecessor held. The
-# field list below is checked against the template and chief.sh, so a field
-# added to either without a row here fails loudly.
-#
-# `next --dry-run` renders nothing, so the round trip runs the real `next`
-# against a temp handover root and a throwaway fixture repo (same shape as
-# test-chief.sh).
-#
 # Platform guard: POSIX bash 3.2+; same scope as chief.sh.
 set -uo pipefail
 

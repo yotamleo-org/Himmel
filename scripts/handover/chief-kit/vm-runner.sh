@@ -1,31 +1,24 @@
 #!/usr/bin/env bash
 # vm-runner.sh — the chief's ONE entry point for the himmel-vm self-hosted
-# Actions runner. The host loop is scripts/vm/ci-runner.sh;
-# this wraps it in one user-level systemd unit per VM and the repo kill switch.
-#
-#   vm-runner.sh on  [--vms N]   check policy, ensure the clones, set the repo
-#                                variable HIMMEL_VM_RUNNER=on, drop the stop
-#                                file, start one unit per VM (default 2, max 2)
-#   vm-runner.sh off             variable off, stop file written, every unit
-#                                stopped (a loop deregisters its runner and
-#                                powers its VM off on the way out)
-#   vm-runner.sh status          units up/idle/busy, current job, last error
-#   vm-runner.sh status --tick   the one tick token (tick.sh's vmrun= field):
-#                                off | ok:<up>/<want>,busy=<n> | DEAD | STUCK | FAILING
-#                                | DISAGREE:<up>/<want>,online=<n> (more units have
-#                                a registered, unfinished runner than GitHub
-#                                shows himmel-vm runners online)
-#   vm-runner.sh doctor          `<OK|WARN|FAIL><TAB><id><TAB><message>` rows
-#                                for himmel-doctor's C64 check
-#
-# VM i is `himmel-ci-<i>`: VM 1 is the baked himmel-ci-1@ci-runner-v3
-# (`ci-runner.sh build`), every other VM a linked clone of that snapshot.
-# Nothing here boots a VM itself; the unit's ci-runner.sh loop does, one job per
-# clean restore. The raw `ci-runner.sh run` is deliberately NOT in any allow rule.
-#
+# Actions runner.
 # Platform guard (linux-only): systemd --user units and VirtualBox.
-#
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+vm-runner.sh - switch the CI runner on the local virtual machines on or off.
+
+usage: vm-runner.sh on [--vms N]        N is 1 or 2 (default 2)
+       vm-runner.sh off
+       vm-runner.sh status [--tick]     --tick prints one word for the tick line
+       vm-runner.sh doctor
+
+exit: 0 ok; 1 failed; 2 usage; 3 refused, the repository's approval policy for pull requests from
+      forks is not strict enough; 96 refused by the seam guard
+HELP
+        exit 0 ;;
+esac
 
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"

@@ -1,39 +1,25 @@
 #!/usr/bin/env bash
-# intake-backfill.sh: the one-time backfill of open tickets that carry no fixVersion. It reads the Jira
-# mirror and PRINTS a proposed version for each one; it files nothing and writes nothing.
-#
-# USAGE  intake-backfill.sh [--mirror DIR] [--commands --release R] [--batch N]
-#   --mirror DIR  the mirror directory (default: $NEXT_DISPATCH_MIRROR, else the project's mirror from jira_mirror_dir);
-#                 DIR.versions.tsv beside it lists the versions (name, released, date, archived)
-#   --commands    print label and reasoned INTAKE commands for at most 20 keys; never execute them
-#   --release R   the chief's declared release identifier (required for commands; never guessed from a version)
-#   --batch N     one-based command batch (default 1). Keep the same mirror snapshot for stable offsets;
-#                 drain one batch through the tick's RM before filing the next. No guard override.
-#
-# UNPLACED  intake-backfill.sh --unplaced [--list] [--state STATE.json] [--since YYYY-MM-DD | --since-door]
-#   Read-only count of the open tickets with no version and not in Backlog (the door places every new one). Prints `<new>`, then
-#   `pending=<n> legacy=<n> stale-label=<n> serious-later=<n>`; --list adds one `KEY<TAB>bucket` row per counted ticket first.
-#   pending = the key has an open request (STATE's requests.pending_keys); new = created on or after the date, else legacy;
-#   stale-label holds a version and either the status Backlog or the legacy label; serious-later = High or Highest, its earliest declared version later than the
-#   declared current one (STATE's `versions` order and `current`, never the dated versions file). --since-door takes the date from
-#   the git commit that added door.ts (HIMMEL_DOOR_REPO overrides the repository); with no such commit nothing is new.
-#
-# Output: `<KEY>\t<proposed>\t<basis>` rows (proposed is an open version or `backlog`), then `# counts` lines:
-# the total, the count per proposed version, the count per basis and the open tickets that already carry a
-# proposed-<v> label (no longer skipped: a label does not prove an INTAKE was queued). Open means statusCategory To Do or In Progress; a
-# Sub-task is skipped (it follows its parent). The current version is the first open one in the versions file.
-#
-# Basis, first match wins:
-#   proposed-label     an existing proposed-<v> for an open version or backlog       -> v
-#   scope-label        carries scope-<v> for an open version v                      -> v
-#   operator-directed  carries the operator-directed label                           -> current
-#   high-bug           a Bug at High or Highest                                      -> current
-#   in-progress        already being worked                                          -> current
-#   low-label          backlog, unscheduled, residual*, stale, needs-standard, fu-*, cr-deferred -> backlog
-#   sector-active      High or Highest, and its sector has an open ticket in the current version -> current
-#   no-signal          none of the above                                             -> backlog
+# intake-backfill.sh: the one-time backfill of open tickets that carry no fixVersion.
 # git-env-ok: the one git call is a read-only log of the door's adding commit
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+intake-backfill.sh - propose a version for each open ticket that has none. It writes nothing.
+
+usage: intake-backfill.sh [--mirror DIR]                              the proposals
+       intake-backfill.sh --commands --release R [--batch N]          the commands to run by hand
+       intake-backfill.sh --unplaced [--list] [--state FILE] [--since D | --since-door]
+
+Read all batches from one unchanged mirror: a ticket that got its version leaves the list, and
+the batches after it shift.
+
+env:  NEXT_DISPATCH_MIRROR  the default mirror
+exit: 0 ok; 1 unreadable input, or a bad release or batch; 2 usage
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/jira-project.sh
