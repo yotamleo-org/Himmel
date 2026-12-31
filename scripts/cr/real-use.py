@@ -146,14 +146,15 @@ def only_before_head(seen, body, head):
 
 def only_after_head(seen, body, head):
     """The effect stands only in the run of another head: below a line shaped like the first one that names this head, with another hash."""
-    shapes, current, found = set(), True, False
+    shape, current, found = None, True, False
     for line in body.splitlines():
         m = HASH.search(line.lower())
         words = re.sub(r'[\d\W]+', ' ', line[:m.start()].lower()).strip() if m else ''
-        if m and head.startswith(m.group(0)):
-            shapes.add(words)
+        opens = m and (words or line.strip().lower() == m.group(0))
+        if opens and head.startswith(m.group(0)):
+            shape = words if shape is None else shape
             current = True
-        elif m and words in shapes and (words or line.strip().lower() == m.group(0)):
+        elif opens and words == shape:
             current = False
         if seen in line:
             if current:

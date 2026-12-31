@@ -310,11 +310,12 @@ printf 'export default {\n  testDir: ".",\n  testMatch: "login*.e2e.ts",\n};\n' 
 printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  projects: [{ name: "a", testIgnore: "draft*" }],\n};\n' > "$R/scripts/one-line/playwright.config.ts"
 printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/unstarted/playwright.config.ts"
 for n in ui/e2e flat dyn skip narrow one-line; do
-  printf 'jobs:\n  e2e:\n    steps:\n      - working-directory: scripts/%s\n        run: bunx playwright test\n' "$n" > "$R/.github/workflows/${n%%/*}.yml"
+  printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - working-directory: scripts/%s\n        run: bunx playwright test\n' "$n" > "$R/.github/workflows/${n%%/*}.yml"
 done
+printf 'on: pull_request\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      # not scripts/unstarted\n      - run: cd scripts/elsewhere && bunx playwright test\n' > "$R/.github/workflows/elsewhere.yml"
 cp "$CHECK" "$HERE/check-live-caller.sh" "$R/scripts/testing/"
 cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
-printf 'export default {\n  testDir: "./specs",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/ui/e2e/playwright.config.ts"
+printf '// no testIgnore here\nexport default {\n  testDir: "./specs",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/ui/e2e/playwright.config.ts"
 printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/flat/playwright.config.ts"
 printf 'export default {\n  testDir: ".",\n  testMatch: /e2e/,\n};\n' > "$R/scripts/dyn/playwright.config.ts"
 git init -q -b main "$R" || exit 1
