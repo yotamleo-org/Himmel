@@ -232,17 +232,20 @@ fi
 rm -f "$pstate2/install_fail"
 pstate2b=$(new_scratch_posix); proot2b=$(make_root); mv "$proot2b" "$pstate2b/root"
 printf '0 3 * * * keep-other # OTHER\n' > "$pstate2b/tab"
-mkdir -p "$pstate2b/failmv"
-cat > "$pstate2b/failmv/mv" <<'MVEOF'
+mkdir -p "$pstate2b/failmv" "$pstate2b/home"
+cat > "$pstate2b/failmv/mv" <<MVEOF
 #!/usr/bin/env bash
-case "$*" in *upstream-watch.sh*) exit 1 ;; esac
-exec /bin/mv "$@"
+case "\$*" in *upstream-watch.sh*)
+  printf '0 9 * * * added-mid-arm # CONCURRENT\n' >> "$pstate2b/tab"
+  exit 1 ;;
+esac
+exec /bin/mv "\$@"
 MVEOF
 chmod +x "$pstate2b/failmv/mv"
-out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
+out=$(HOME="$pstate2b/home" PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix mv-fail rollback: rc=4"; else fail "posix mv-fail rollback: expected rc=4 got rc=$rc"; fi
-if ! grep -qF "HIMMEL-UpstreamWatch" "$pstate2b/tab" && grep -qF "keep-other" "$pstate2b/tab"; then
-  pass "posix mv-fail rollback: removed new cron row and kept unrelated row"
+if ! grep -qF "HIMMEL-UpstreamWatch" "$pstate2b/tab" && grep -qF "keep-other" "$pstate2b/tab" && grep -qF "added-mid-arm" "$pstate2b/tab"; then
+  pass "posix mv-fail rollback: removed new cron row and kept both prior and concurrent rows"
 else
   fail "posix mv-fail rollback: crontab not cleanly rolled back: $(cat "$pstate2b/tab")"
 fi

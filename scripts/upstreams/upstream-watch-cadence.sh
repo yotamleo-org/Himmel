@@ -420,10 +420,19 @@ cmd_arm() {
         rm -f "$tmp_runner" 2>/dev/null || true
         # shellcheck disable=SC2329
         _uw_rollback_edit() {
-            if [ -n "$CRON_TAB" ]; then
-                printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true
+            [ -n "$CRON_TAB" ] || return 0
+            if ! printf '%s\n' "$CRON_TAB" | grep -Fxq -- "$entry_line"; then
+                printf '%s\n' "$CRON_TAB"
+                return 0
             fi
-            [ -z "$existing" ] || printf '%s\n' "$existing"
+            awk -v cur="$entry_line" -v prev="$existing" '
+                $0 == cur && !done {
+                    done = 1
+                    if (prev != "") print prev
+                    next
+                }
+                { print }
+            ' <<< "$CRON_TAB"
         }
         crontab_locked_rmw "$CRONTAB_BIN" _uw_rollback_edit || echo "WARN upstream-watch-cadence: could not restore prior crontab" >&2
         exit 4
