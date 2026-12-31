@@ -211,7 +211,7 @@ export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision): {
   const psnap = snapOf(input, parent);
   if (heldOf(input, psnap).some((v) => held.has(v))) return null;
   const pv = psnap ? parentVersion(input, parent) : null;
-  if (psnap && pv === null && held.size === 0) return null;
+  if (psnap?.fixVersions.length === 0 && held.size === 0) return null;
   return { parent, parent_version: !psnap ? 'unknown' : pv ?? 'none' };
 }
 

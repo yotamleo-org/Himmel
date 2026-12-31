@@ -133,6 +133,7 @@ describe('rule A above rule S, and the apart test (decision 1187)', () => {
     expect(placed(d)).toEqual({ outcome: 'MOVE', op: 'remove', from: C, to: null, ground: `door:operator-apart:K-1@${C}` });
     expect((d as RuledDecision).reason).toContain(`; the key ends in backlog, its parent K-1 in ${C}`);
     expect(removed({ fixVersions: [] }).ground).toBe('door:operator:O-R-0001');
+    expect(removed({ fixVersions: ['v0.9'] }).ground).toBe('door:operator-apart:K-1@none');
     expect(removed().ground).toBe('door:operator-apart:K-1@unknown');
   });
 
