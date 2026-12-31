@@ -142,7 +142,7 @@ ordinary Bash call.
 
 **Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn and cache-read thresholds, their env names, the exit codes and the `fill=` readout, which never changes the verdict, are in its header). Hand over at `HANDOVER`. The waiter reads it first in every tick pass and raises `WAKE handover-budget` ahead of any other wake, repeating it while the verdict holds (`chief-wait.sh` header), so a wake absorbed mid-turn is not lost. An `OK` without `fill=` leaves that repeat marker alone (the header's "clears on OK" means an `OK` that carries `fill=`), and the TICK line's `fill=` field shows the budget's measured fill. Run it by hand in an ordinary Bash call.
 
-**Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its header). A worker at `SOFT` sends the
+**Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its `--help`). A worker at `SOFT` sends the
 chief a `FINDING` quoting the line; at `HARD` it `WRAP`s with a resume brief. On the chief
 side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
@@ -153,7 +153,7 @@ request: ask the worker to hand off.
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with
 its age, run `<kit>/stuck-scan.sh [--version vX]` by hand (its `STUCK` and `BLOCKED-BY` rows are in
-its header). Give each one a disposition:
+its `--help`). Give each one a disposition:
 `<kit>/stuck-scan.sh dispose <KEY> RESUME <worker> | BLOCKED-BY <ref> | OPERATOR <ask> | PARKED <reason>`.
 A RESUME row that shares a file with a worker, an open PR or another listed row is information,
 never a hold (`next-dispatchable.sh` header, "Overlaps"). The tick also re-reads the Live-state
@@ -173,7 +173,7 @@ which adds the label `chief-miss` and records the kind on the ticket. From a chi
 (`HIMMEL_CONSOLE=1`) a `jira create --type Bug` without that label is refused unless it
 carries `--not-chief-miss`; the operator counts your misses with the label.
 
-**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is the only real limit, so only `concurrent-jobs` can read OVER; every other row is INFO and never alerts or holds anything. Its header lists the `ciguard=` / `ALERT` / `INFO` lines, the restart rule and the `--runs` / `--jobs` / `--now` replay.
+**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is the only real limit, so only `concurrent-jobs` can read OVER; every other row is INFO and never alerts or holds anything. Its `--help` lists the `ciguard=` / `ALERT` / `INFO` lines, when an alert re-arms and the `--runs` / `--jobs` / `--now` replay.
 
 The tick runs it once per tick and carries `ciguard=ok|OVER:<metric>[,<metric>]|unknown` on
 the TICK line, with one `ACTION ci-guardrail <metric>=<count>><line> (<where>)` line per new
@@ -185,6 +185,6 @@ It never holds a dispatch or a rerun on a run count,
 however large, or on `startup_failure` runs; an old reading that a run count was OVER is
 not a reason to wait. The waiter's wake key does not carry `ciguard`.
 
-**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once and carries `vmismatch=<n|?>` on the TICK line (`tick.sh` header; the RESET classes are in the audit's header). The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`). On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
+**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once and carries `vmismatch=<n|?>` on the TICK line (`tick.sh` header; the classes are in the audit's `--help`). The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`). On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
 
-**24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers from `<kit>/`: `trust-owner-sample.sh`, `trust-slot-sample.sh [--since ISO]`, `trust-refusal-sample.sh [--since ISO]` and `trust-reach-sample.sh [--since ISO]`. None writes Jira, a status, a version, a launch, a ledger or a doc; each prints JSON lines on stdout (row fields in its header), and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list).
+**24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers from `<kit>/`: `trust-owner-sample.sh`, `trust-slot-sample.sh [--since ISO]`, `trust-refusal-sample.sh [--since ISO]` and `trust-reach-sample.sh [--since ISO]`. None writes Jira, a status, a version, a launch, a ledger or a doc; each prints JSON lines on stdout (row fields in its `--help`), and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list).

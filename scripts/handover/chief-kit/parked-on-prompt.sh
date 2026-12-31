@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 # parked-on-prompt.sh — name the workers whose newest trust-ledger row is an
 # unanswered permission prompt.
+# PLATFORM GUARD: Linux-only chief kit (GNU date -d).
+set -uo pipefail
+
+min="${TICK_PARKED_MIN:-5}"
+tail_bytes="${TICK_PARKED_TAIL_BYTES:-16777216}"
+trust_dir="${HIMMEL_TRUST_LEDGER_DIR:-$HOME/.claude/himmel/trust}"
+ledger="$trust_dir/ledger.jsonl"
+single=0
+docs=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --min) min="${2:-}"; shift; [ "$#" -gt 0 ] && shift ;;
+        --ledger) ledger="${2:-}"; single=1; shift; [ "$#" -gt 0 ] && shift ;;
+        -h|--help)
+            cat <<'HELP'
+# parked-on-prompt.sh — name the workers whose newest trust-ledger row is an
+# unanswered permission prompt.
 #
 # A headed worker that trips the auto-mode "3 consecutive actions were blocked"
 # dialog sits on a modal nobody can see: its lock heartbeat stays fresh and
@@ -18,20 +35,8 @@
 #
 #
 # READ-ONLY. Bash 3.2-compatible. PLATFORM GUARD:
-# Linux-only chief kit (GNU date -d).
-set -uo pipefail
-
-min="${TICK_PARKED_MIN:-5}"
-tail_bytes="${TICK_PARKED_TAIL_BYTES:-16777216}"
-trust_dir="${HIMMEL_TRUST_LEDGER_DIR:-$HOME/.claude/himmel/trust}"
-ledger="$trust_dir/ledger.jsonl"
-single=0
-docs=()
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --min) min="${2:-}"; shift; [ "$#" -gt 0 ] && shift ;;
-        --ledger) ledger="${2:-}"; single=1; shift; [ "$#" -gt 0 ] && shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+HELP
+            exit 0 ;;
         *) docs+=("$1"); shift ;;
     esac
 done
