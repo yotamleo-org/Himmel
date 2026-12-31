@@ -462,9 +462,11 @@ cmd_swap() {
         esac
     done
     [ -n "$copy" ] || die 1 "swap needs --copy <re-embedded index>"
+    [ ! -L "$copy" ] || die 2 "--copy must be a regular file, not a symlink"
     [ -f "$copy" ] || die 1 "no copy at $copy"
     live="$(index_file)"
     [ "$copy" != "$live" ] || die 1 "--copy is the live index"
+    [ ! "$copy" -ef "$live" ] || die 2 "--copy is the same file as the live index"
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
@@ -473,12 +475,15 @@ cmd_swap() {
     if daemon_running; then
         die 2 "a qmd process (mcp daemon, update or embed) is running; it holds the live index open. Stop it first (qmd mcp stop, any MCP client, and wait out a scheduled reindex), then re-run swap"
     fi
-    local live_real copy_real
-    live_real="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$live")" || die 4 "cannot resolve $live"
-    copy_real="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$copy")" || die 4 "cannot resolve $copy"
-    for s in "$live-wal" "$live_real-wal" "$copy-wal" "$copy_real-wal"; do
+    for s in "$live-wal" "$copy-wal"; do
         [ ! -s "$s" ] || die 2 "$s is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     done
+    python3 -I -c 'import os, sys
+for p in sys.argv[1:]:
+    w = os.path.realpath(p) + "-wal"
+    if os.path.exists(w) and os.path.getsize(w) > 0:
+        sys.exit(1)' "$live" "$copy" \
+        || die 2 "canonical WAL for $live or $copy is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
     n="$(printf '%s\n' "$models" | grep -c . || true)"
     [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
