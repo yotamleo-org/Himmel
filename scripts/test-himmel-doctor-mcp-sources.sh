@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-himmel-doctor-mcp-sources.sh — doctor C82-mcp-sources lists every MCP server with its source layer.
-#   user config (~/.claude.json mcpServers), project .mcp.json, an enabled plugin's .mcp.json,
-#   the himmel lane catalog (scripts/lanes/plugin-profiles.json mcpCatalog) and the runtime
-#   built-in plugins (easel). easel is never listed as unknown; no env or secret value is printed.
-# Every fixture lives under a temp dir; the real HOME and settings are never read.
-# Run: bash scripts/test-himmel-doctor-mcp-sources.sh
+# test-himmel-doctor-mcp-sources.sh: doctor C82 lists every MCP server with its source layer.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"

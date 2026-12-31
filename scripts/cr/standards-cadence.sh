@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
+# Exit: 0 ok, 2 usage or missing input.
 # shellcheck disable=SC2016  # single quotes in node -e intentional (shell vars arrive via env)
-# scripts/cr/standards-cadence.sh — weekly standards feedback cadence
-# Reads `known-findings.sh --ladder` (read-only), keeps the classes that recurred in the window, gives each
-# EXACTLY ONE structural target and writes <handover-root>/cr-tune/proposals-YYYY-MM-DD.md. Lean-invoke
-# (/cr-tune, /cr-learnings-refresh); nothing here changes a rung, config, hook or setting.
-#
-# Usage: standards-cadence.sh [--since <N>d]     window for "keeps recurring" (default 7d)
-# Target per class, most to least preferred: lint or check · shared helper plus a check · standard line ·
-#   critic rule · CodeRabbit rule · rebuttal.
-#   retire -> rebuttal · advisory->gate -> lint or check · kind fix -> lint or check ·
-#   kind checklist -> standard line · kind rebuttal -> CodeRabbit rule when its source is a CodeRabbit
-#   learning, else critic rule.
-# Approval: CodeRabbit rule and critic rule (.coderabbit.yaml, critics.json) = operator; every other target
-#   = chief GO with an opus judge.
-# Expiry: a proposal lasts 14 days. A class listed in an older file (>= 14 days) that is proposed again is
-#   REFIRED; one that is not is EXPIRED; one promoted (rung_since) or removed since is BUILT.
-# Promoted classes (`rung_since` set) show real findings per week before and after promotion; a class whose
-#   rate does not fall is demoted to restructure (S5).
-# Env: KNOWN_FINDINGS_FILE, CR_LEDGER (both passed through), HANDOVER_DIR (via scripts/lib/handover-path.sh),
-#      STANDARDS_CADENCE_TODAY (YYYY-MM-DD, test injection).
-# Exit: 0, 2 usage / missing input.
+# standards-cadence.sh: weekly standards feedback: one structural target per recurring finding class.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 KF="${KNOWN_FINDINGS_FILE:-$SCRIPT_DIR/known-findings.json}"
@@ -30,7 +12,29 @@ while [ $# -gt 0 ]; do
              case "$2" in [1-9]*d) SINCE="${2%d}";; *) echo "standards-cadence.sh: --since must look like 7d (got '$2')" >&2; exit 2;; esac
              case "$SINCE" in *[!0-9]*) echo "standards-cadence.sh: --since must look like 7d (got '$2')" >&2; exit 2;; esac
              shift 2;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0;;
+    -h|--help)
+cat <<'EOF'
+Reads `known-findings.sh --ladder` (read-only), keeps the classes that recurred in the window, gives each
+EXACTLY ONE structural target and writes <handover-root>/cr-tune/proposals-YYYY-MM-DD.md. Lean-invoke
+(/cr-tune, /cr-learnings-refresh); nothing here changes a rung, config, hook or setting.
+
+Usage: standards-cadence.sh [--since <N>d]     window for "keeps recurring" (default 7d)
+Target per class, most to least preferred: lint or check · shared helper plus a check · standard line ·
+  critic rule · CodeRabbit rule · rebuttal.
+  retire -> rebuttal · advisory->gate -> lint or check · kind fix -> lint or check ·
+  kind checklist -> standard line · kind rebuttal -> CodeRabbit rule when its source is a CodeRabbit
+  learning, else critic rule.
+Approval: CodeRabbit rule and critic rule (.coderabbit.yaml, critics.json) = operator; every other target
+  = chief GO with an opus judge.
+Expiry: a proposal lasts 14 days. A class listed in an older file (>= 14 days) that is proposed again is
+  REFIRED; one that is not is EXPIRED; one promoted (rung_since) or removed since is BUILT.
+Promoted classes (`rung_since` set) show real findings per week before and after promotion; a class whose
+  rate does not fall is listed with the advice to demote it to restructure (S5).
+Env: KNOWN_FINDINGS_FILE, CR_LEDGER (both passed through), HANDOVER_DIR (via scripts/lib/handover-path.sh),
+     STANDARDS_CADENCE_TODAY (YYYY-MM-DD, test injection).
+Exit: 0, 2 usage / missing input.
+EOF
+      exit 0;;
     *) echo "standards-cadence.sh: unknown option $1" >&2; exit 2;;
   esac
 done
