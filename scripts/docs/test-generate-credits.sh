@@ -254,6 +254,17 @@ test('a licence page with no passages block is refused', () => {
   red(run(), /missing credits passages/);
 });
 
+test('a git-ignored standalone skill directory is skipped, while a non-ignored one still fails', () => {
+  green(run());
+  const init = spawnSync('git', ['init', '-q'], { cwd: root, encoding: 'utf8' });
+  assert.equal(init.status, 0, init.stderr);
+  put('.gitignore', '.claude/skills/graphify/\n');
+  put('.claude/skills/graphify/SKILL.md', '# Local graphify skill\n');
+  green(run('--check'));
+  put('.claude/skills/uncredited/SKILL.md', '# Uncredited skill\n');
+  red(run('--check'), /missing credits metadata.*skill:uncredited/i);
+});
+
 test('the checked-in credits page matches the real shipped inventories', () => {
   root = repo;
   green(run('--check'));

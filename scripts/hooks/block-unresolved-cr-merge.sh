@@ -138,14 +138,17 @@ while [ "$#" -gt 0 ] && [ "$seen_merge" = "0" ]; do
     shift
 done
 [ "$seen_merge" = "1" ] || _deny "a command naming a merge must be exactly gh [-R <v>] pr [-R <v>] merge <args>; no merge verb found — refusing (GATE INTEGRITY). Use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
+disarm=0; merges=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo=*) repo="${1#--repo=}" ;;
-        --repo|-R) if [ "$#" -ge 2 ]; then repo="$2"; shift; fi ;;
-        --match-head-commit=*) match_head="${1#--match-head-commit=}" ;;
+        --repo|-R) if [ "$#" -ge 2 ]; then repo="$2"; shift; else merges=1; fi ;;
+        --match-head-commit=*) match_head="${1#--match-head-commit=}"; merges=1 ;;
         --match-head-commit)
+            merges=1
             if [ "$#" -ge 2 ]; then match_head="$2"; shift; fi ;;
-        -s|--squash|-m|--merge|-r|--rebase|-d|--delete-branch|--disable-auto) ;;
+        -s|--squash|-m|--merge|-r|--rebase|-d|--delete-branch) merges=1 ;;
+        --disable-auto) disarm=1 ;;
         -*) _deny "gh pr merge accepts only -s -m -r -d --squash --merge --rebase --delete-branch --disable-auto, -R/--repo <v> and --match-head-commit <v>; got '$1' (grouped or attached flags, -b/-t/-F/-A and unknown flags are refused): gh pr merge must be a single plain command — refusing (GATE INTEGRITY). Use scripts/handover/merge-on-green.sh for a custom subject/body. (For help run: gh help pr merge)" ;;
         *)
             if [ -n "$sel" ]; then
@@ -155,6 +158,7 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+[ "$disarm" = "1" ] && [ "$merges" = "0" ] && [ "${repo#-}" = "$repo" ] && exit 0
 
 sel="${sel#\"}"; sel="${sel%\"}"; sel="${sel#\'}"; sel="${sel%\'}"
 repo="${repo#\"}"; repo="${repo%\"}"; repo="${repo#\'}"; repo="${repo%\'}"

@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false disable=SC2030,SC2031
-# scripts/lib/test-go-gate.sh -- fixture test for scripts/lib/go-gate.sh's
-# chief_worker() predicate.
-#
-# Before go-gate.sh the HIMMEL_CONSOLE_LEG truthiness test was hand-copied at
-# three sites (merge-on-green.sh's _truthy(), block-unresolved-cr-merge.sh's
-# gate 3, chief-kit/go.sh's inline check) with no shared source of truth --
-# nothing stopped one copy drifting from the other two. This suite is a single
-# table-driven test: one spellings list, checked directly against chief_worker()
-# and, for the cheapest call site (go.sh, which only needs a HANDOVER_DIR
-# fixture and no gh/network calls), against the live end-to-end behaviour too.
-# It also asserts structurally that none of the three sites still hand-rolls
-# its own case statement -- each must call chief_worker instead.
-#
-# RED-control instructions for reviewers:
-#   BEFORE the fix: `git stash` the go-gate.sh/merge-on-green.sh/
-#   block-unresolved-cr-merge.sh/go.sh changes (keep this test file) and rerun
-#   -- FAIL, because scripts/lib/go-gate.sh has no chief_worker() to source.
-#   AFTER the fix, to prove the table itself can fail: temporarily add a
-#   spelling (e.g. 'disabled') to ONE call site's own copy in a scratch file,
-#   point this suite's *_SRC override at it, rerun -- FAIL naming the site;
-#   then `bash scripts/git/restore-to-head.sh <path>` to restore.
-#
-# Platform guard: POSIX bash 3.2+ (no hook
-# dispatch here).
+# scripts/lib/test-go-gate.sh — fixture test for scripts/lib/go-gate.sh's chief_worker() predicate.
+# Platform guard: POSIX bash 3.2+ (no hook dispatch here).
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 

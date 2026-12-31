@@ -12,7 +12,7 @@ scratch="$(himmel_tmp_mkdir state-shadow)" || exit 1
 running="$scratch/running"
 pid=""
 trap '[ -z "$pid" ] || kill -KILL -- "-$pid" 2>/dev/null; rm -rf "$scratch"' EXIT
-: > "$running" || exit 1
+echo 'setup, before the first case' > "$running" || exit 1
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -22,7 +22,7 @@ pid=$!
 set +m
 wait "$pid"
 rc=$?
-name="$(cat "$running")"
+name="$(cat "$running")" || name='unknown, marker unreadable'
 if [ "$rc" -gt 128 ] || [ -n "$name" ]; then
   signal=none
   [ "$rc" -le 128 ] || signal="SIG$(kill -l "$rc")"

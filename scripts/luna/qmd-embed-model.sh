@@ -95,7 +95,7 @@ configured_model() {
 }
 
 write_yml_embed() {
-    local file="$1" uri="$2" db="${3:-}" tmp
+    local file="$1" uri="$2" db="${3:-}" rw="${4:-}" tmp
     [ -n "$db" ] || db="$(index_file)"
     mkdir -p "$(dirname "$file")"
     tmp="$file.tmp.$$"
@@ -120,7 +120,7 @@ write_yml_embed() {
     else
         printf 'models:\n  embed: %s\n' "$uri" >"$tmp" || return 1
     fi
-    jina_gate_ok "$tmp" "$db" || { rm -f "$tmp"; return 2; }
+    jina_gate_ok "$tmp" "$db" "$rw" || { rm -f "$tmp"; return 2; }
     # prim-ok: after the index swap, publish the validated stage without atomic_write's second allocation.
     mv -f "$tmp" "$file"
 }
@@ -131,7 +131,11 @@ jina_gate_ok() {
     if [ "$remote" -eq 0 ] && ! grep -Eqs '^[^#]*(openai:|\\)' "$1"; then return 0; fi
     command -v node >/dev/null 2>&1 || { warn "node is missing; cannot check the egress gate for $1"; return 1; }
     [ -f "$HERE/../qmd/qmd-jina-gate.mjs" ] || { warn "qmd-jina-gate.mjs is missing; refusing to write a remote model"; return 1; }
-    node "$HERE/../qmd/qmd-jina-gate.mjs" "$1" "$2" >&2
+    if [ "${3:-}" = rw ]; then
+        node "$HERE/../qmd/qmd-jina-gate.mjs" --rw-fallback "$1" "$2" >&2
+    else
+        node "$HERE/../qmd/qmd-jina-gate.mjs" "$1" "$2" >&2
+    fi
 }
 
 capability() {
@@ -180,10 +184,13 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
-    if [ "${2:-}" = reembed ]; then
-        local uri_path="${1//%/%25}"
+    if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
+        local abs_path="$1"
+        case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
+        local uri_path="${abs_path//%/%25}"
         uri_path="${uri_path//\?/%3F}"
         uri_path="${uri_path//\#/%23}"
+        uri_path="${uri_path//$'\n'/%0A}"
         sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql"
     else
         sqlite3 -readonly -init /dev/null "$1" "$sql" 2>/dev/null
@@ -455,17 +462,15 @@ cmd_swap() {
         esac
     done
     [ -n "$copy" ] || die 1 "swap needs --copy <re-embedded index>"
+    [ ! -L "$copy" ] || die 2 "--copy must be a regular file, not a symlink"
     [ -f "$copy" ] || die 1 "no copy at $copy"
     live="$(index_file)"
     [ "$copy" != "$live" ] || die 1 "--copy is the live index"
+    [ ! "$copy" -ef "$live" ] || die 2 "--copy is the same file as the live index"
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
-    models="$(index_models "$copy")" || die 4 "cannot read $copy"
-    n="$(printf '%s\n' "$models" | grep -c . || true)"
-    [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
-    uri="$models"
     swap_lock_acquire
     if daemon_running; then
         die 2 "a qmd process (mcp daemon, update or embed) is running; it holds the live index open. Stop it first (qmd mcp stop, any MCP client, and wait out a scheduled reindex), then re-run swap"
@@ -473,6 +478,16 @@ cmd_swap() {
     for s in "$live-wal" "$copy-wal"; do
         [ ! -s "$s" ] || die 2 "$s is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     done
+    python3 -I -c 'import os, sys
+for p in sys.argv[1:]:
+    w = os.path.realpath(p) + "-wal"
+    if os.path.exists(w) and os.path.getsize(w) > 0:
+        sys.exit(1)' "$live" "$copy" \
+        || die 2 "canonical WAL for $live or $copy is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
+    models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
+    n="$(printf '%s\n' "$models" | grep -c . || true)"
+    [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
+    uri="$models"
 
     ts="$(date +%Y%m%d-%H%M%S)"
     backup="$live.pre-swap-$ts"
@@ -486,15 +501,15 @@ cmd_swap() {
     fi
     gate_cfg="$(mktemp "${TMPDIR:-/tmp}/qmd-swap-gate.XXXXXX")" || die 5 "mktemp failed; cannot stage the egress check"
     [ ! -f "$cfg" ] || cp "$cfg" "$gate_cfg" || { rm -f "$gate_cfg"; die 5 "could not stage the config for the egress check; nothing was changed"; }
-    write_yml_embed "$gate_cfg" "$uri" "$copy" || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
+    write_yml_embed "$gate_cfg" "$uri" "$copy" rw || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
     rm -f "$gate_cfg"
     mv -f "$copy" "$live" || die 5 "the rename failed; the live index is unchanged (backup at $backup)"
     rm -f "$copy-wal" "$copy-shm" "$live-shm"
     if [ -n "${QMD_EMBED_SWAP_MID_HOOK:-}" ]; then bash -c "$QMD_EMBED_SWAP_MID_HOOK" || true; fi
-    write_yml_embed "$cfg" "$uri" \
+    write_yml_embed "$cfg" "$uri" "" rw \
         || die 5 "the index was swapped but the config write failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     local rc=0
-    compare_index "$live" "$uri" || rc=$?
+    compare_index "$live" "$uri" rw || rc=$?
     if [ "$rc" -ne 0 ]; then
         die 5 "post-swap check failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     fi
