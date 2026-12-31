@@ -84,7 +84,7 @@
 # alone: `acquire` supersedes a STALE lock only when its owner is provably dead
 # (this host only, see _ql_owner_provably_dead). Any other foreign lock, one held
 # on another host included, refuses (rc=2) unless QUEUE_LOCK_TAKEOVER=1 forces
-# the takeover. Every takeover (stale or forced) appends one line to the lock's takeovers.log naming
+# the takeover. Every takeover (stale or forced) appends one line to the lock's takeovers.log (to the queue's own for a mis-keyed lock) naming
 # the previous and new holder, so the next reader sees the trail. `status`,
 # `heartbeat` and `release` warn when a lock's heartbeat age exceeds half the
 # TTL (aging).
@@ -1171,8 +1171,17 @@ queue_lock_acquire() {
     legacy_lk=$(_ql_scan_pick "$ho" "$lockdir")
     local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
     case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
-    if [ -n "$legacy_lk" ] && { _ql_lock_is_fresh "$legacy_lk" \
-        || { [ "${QUEUE_LOCK_TAKEOVER:-}" != "1" ] && ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; }; }; then
+    if [ -n "$legacy_lk" ] && [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ] && ! _ql_lock_is_fresh "$legacy_lk" \
+        && ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; then
+        local l_session l_host
+        l_session=$(_ql_json_field "$legacy_lk/owner.json" session)
+        l_host=$(_ql_json_field "$legacy_lk/owner.json" host)
+        _ql_release_remove "$legacy_lk" "$(_ql_read_gen "$legacy_lk")" "$(_ql_read_arbiter "$legacy_lk")" || return 2
+        printf '%s took over from session=%s host=%s lock=%s reason=forced (QUEUE_LOCK_TAKEOVER=1, non-canonical key, owner not proven dead) new_session=%s new_host=%s\n' \
+            "$now" "$l_session" "$l_host" "$legacy_lk" "$session" "$host" >> "$(dirname "$legacy_lk")/takeovers.log"
+        legacy_lk=""
+    fi
+    if [ -n "$legacy_lk" ] && { _ql_lock_is_fresh "$legacy_lk" || ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; }; then
         echo "queue-lock: held under a non-canonical key by session=$(_ql_json_field "$legacy_lk/owner.json" session) host=$(_ql_json_field "$legacy_lk/owner.json" host) -- $legacy_lk"
         echo "Work is owned elsewhere: one doc, one lock. Its owner releases it by token (release <doc> <token>); check with: queue-lock.sh status <doc>"
         return 2
@@ -1315,6 +1324,10 @@ queue_lock_acquire() {
         local t_doc=""
         if _ql_owner_provably_dead "$lockdir" "$ttl" acquire; then
             t_doc=$(_ql_json_field_str "$o_raw" handover)
+        elif [ "$dead" -eq 1 ]; then
+            _ql_takeover_claim_release "$claim" "$claim_token" || true
+            echo "queue-lock: takeover aborted -- the owner showed a sign of life after it was read as dead; nothing was deleted" >&2
+            return 2
         fi
         _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
         rm -rf "$lockdir" 2>/dev/null
@@ -1724,7 +1737,8 @@ queue_lock_status() {
         _ql_usage >&2
         return 1
     fi
-    local lockdir
+    local lockdir ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
+    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     _ql_enter "$ho" "queue-lock: could not resolve handover root" || return 1
     lockdir="$_QL_LOCKDIR"
     ho="$_QL_DOC"
@@ -1749,6 +1763,9 @@ queue_lock_status() {
         if [ -n "$legacy_fresh" ] && _ql_lock_is_fresh "$legacy_fresh"; then
             echo "WARN queue-lock: the canonical lock $lockdir is STALE but a FRESH lock for this doc is keyed at $legacy_fresh (a mis-keyed lock) -- reporting it; nothing is moved" >&2
             lockdir="$legacy_fresh"
+        elif [ -n "$legacy_fresh" ] && _ql_owner_provably_dead "$lockdir" "$ttl" && ! _ql_owner_provably_dead "$legacy_fresh" "$ttl"; then
+            echo "WARN queue-lock: the owner of the canonical lock $lockdir is dead but a lock whose owner is not proven dead is keyed at $legacy_fresh (a mis-keyed lock) -- reporting it; nothing is moved" >&2
+            lockdir="$legacy_fresh"
         fi
     fi
     if [ ! -f "$lockdir/owner.json" ]; then
@@ -1760,8 +1777,6 @@ queue_lock_status() {
     if _ql_gen_unreadable "$lockdir"; then
         echo "WARN queue-lock: this lock's generation file ($lockdir/gen) is unreadable (permissions?) -- every takeover attempt will be refused as if the lock changed hands, even when it did not; recover with QUEUE_LOCK_FORCE_RELEASE=1 queue-lock.sh release '$ho'" >&2
     fi
-    local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
-    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     local o_heartbeat hb_epoch now_epoch age=-1 stale=0
     o_heartbeat=$(_ql_json_field "$lockdir/owner.json" heartbeat)
     hb_epoch=$(_ql_epoch_of_iso "$o_heartbeat")

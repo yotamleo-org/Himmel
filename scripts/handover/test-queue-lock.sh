@@ -3469,12 +3469,48 @@ else
 fi
 bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
 
+l_lock HIMMEL-1-N1-worker "$DEAD_TOKEN" "$DEAD_HOST"
+tail -f "$L_DOC" >/dev/null 2>&1 & l_pid=$!
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+kill "$l_pid" 2>/dev/null; wait "$l_pid" 2>/dev/null
+if [ "$rc" -eq 2 ] && grepq "$out" 'never taken by age' && grep -qF "$DEAD_TOKEN" "$L_LK/owner.json"; then
+    pass "T10367 age: a worker's own kind of token is refused past the TTL while a process names its doc"
+else
+    fail "T10367 age: a worker token with a live process (rc=$rc out=$out)"
+fi
+
+l_lock woke-up "$DEAD_TOKEN" "$DEAD_HOST"
+printf 'host=%s\ntranscript=%s\n' "$DEAD_HOST" "$L_TR.woke" > "$L_LK/liveness"
+L_P="$TMPDIR_ROOT/woke.gate"; : > "$L_P"
+( QUEUE_LOCK_TEST_PAUSE_AT=takeover-verified QUEUE_LOCK_TEST_PAUSE_FILE="$L_P" \
+    bash "$LIB" acquire "$L_DOC" second > "$TMPDIR_ROOT/woke.out" 2>&1 ) & l_pid=$!
+f_wait_reached "$L_P"
+: > "$L_TR.woke"
+rm -f "$L_P"
+wait "$l_pid"; rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'sign of life' "$TMPDIR_ROOT/woke.out" && grep -qF "$DEAD_TOKEN" "$L_LK/owner.json"; then
+    pass "T10367 woke: an owner that shows life during the takeover keeps its lock"
+else
+    fail "T10367 woke: (rc=$rc out=$(cat "$TMPDIR_ROOT/woke.out"))"
+fi
+
+l_lock both-keys 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/both-legacy.lock"
+l_lock both-keys "$DEAD_TOKEN" "$DEAD_HOST"
+out="$(bash "$LIB" status "$L_DOC" 2>/dev/null)"; rc=$?
+if [ "$rc" -eq 12 ] && grepq "$out" 'foreign-host' && ! grepq "$out" 'STALE-DEAD'; then
+    pass "T10367 status: a held misplaced lock is reported over a dead owner's lock at the right place"
+else
+    fail "T10367 status: (rc=$rc out=$out)"
+fi
+
 l_lock legacy-key 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
 mv "$L_LK" "$F_HO/.locks/queue/legacy-key.lock"
 out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
 QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; l_forced=$?
-if [ "$rc" -eq 2 ] && [ "$l_forced" -eq 0 ]; then
-    pass "T10367 legacy: a stale lock under a non-canonical key is refused, and passed only explicitly"
+if [ "$rc" -eq 2 ] && [ "$l_forced" -eq 0 ] && [ ! -e "$F_HO/.locks/queue/legacy-key.lock" ] \
+    && grep -q 'session=0f1e2d3c-.*legacy-key.*reason=forced' "$F_HO/.locks/queue/takeovers.log" 2>/dev/null; then
+    pass "T10367 legacy: a stale lock under a non-canonical key is refused; an explicit takeover removes and logs it"
 else
     fail "T10367 legacy: stale non-canonical lock (rc=$rc forced rc=$l_forced out=$out)"
 fi
@@ -3505,6 +3541,8 @@ out="$(bash -c '. "$1"
     export QUEUE_LOCK_ON_BEHALF=1
     queue_lock_acquire "$2" old >/dev/null 2>&1
     _ql_owner_matches "$3" old || echo "NOT-VERIFIED"
+    _ql_write_liveness "$3" "$4"
+    grep -qF "$4" "$3/liveness" || echo "OWN-WRITE-LOST"
     queue_lock_release "$2" old >/dev/null 2>&1
     queue_lock_acquire "$2" new >/dev/null 2>&1
     _ql_write_liveness "$3" "$4"' _ "$LIB" "$L_DOC" "$L_LK" "$L_TR" 2>&1)"

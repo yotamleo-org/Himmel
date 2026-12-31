@@ -40,6 +40,8 @@ export REAL_MKDIR
 printf '%s\n' '#!/usr/bin/env bash' '"$REAL_MKDIR" "$@" || exit "$?"' 'case "$*" in "$KILL_AT"*) kill -9 "$PPID" ;; esac' > "$w/bin/mkdir"
 chmod +x "$w/bin/mkdir"
 ( PATH="$w/bin:$PATH" KILL_AT="$w/h/.locks/queue/killed.lock" bash "$lock" acquire "$doc" victim ) > /dev/null 2>&1
+rc=$?
+[ "$rc" -eq 137 ] || { echo "setup: the first start was not killed (code $rc)" >&2; exit 2; }
 bash "$lock" acquire "$doc" later > /dev/null 2>&1
 rc=$?
 echo "after a killed start: the next session gets code $rc"
