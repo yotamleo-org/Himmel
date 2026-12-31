@@ -17,7 +17,8 @@ Usage: check-operator-voice.sh [--ticket] [<file>...]
             blank and not a heading
   no files  the chief reply style, the voice-line section, the ticket standard and
             the Telegram reply kinds and bridge sources
-In a .ts file only the calls that send a message are judged.
+In a .ts file only the calls that send a message are judged. A line that holds
+the words "time estimate" itself is skipped.
 Exit: 0 clean; 1 findings (file:line: text); 2 usage error or cannot evaluate.
 EOF
         exit 0 ;;
