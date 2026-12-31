@@ -95,7 +95,10 @@ function world(threads, { args = ['advise'], database = false, busyAt = 0, regis
   if (registry) writeFileSync(join(dir, '.himmel', 'machines.json'), registry === 'broken' ? '{' : JSON.stringify([m('here', HERE, { busyAt }), m('there', THERE)]));
   writeFileSync(join(dir, 'list.json'), JSON.stringify({ threads }));
   writeFileSync(join(dir, 'bin', 'ssh'), `#!/bin/sh\necho "$@" >"${dir}/asked"\necho "${id} ${clock}"\necho '${up}'\necho 12\ncat "${dir}/list.json"\n${tail}\nexit ${exit}\n`);
-  writeFileSync(join(dir, 'bin', 't3'), `#!/bin/sh\necho "$@" >"${dir}/asked-t3"\n${t3}\n`);
+  writeFileSync(join(dir, 'bin', 't3'), `#!/bin/sh
+if [ "$1" = thread ]; then echo "Unrecognized flag: --unsettled"; exit 1; fi
+echo "$@" >"${dir}/asked-t3"
+${t3}\n`);
   chmodSync(join(dir, 'bin', 't3'), 0o755);
   chmodSync(join(dir, 'bin', 'ssh'), 0o755);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o755 });
@@ -104,17 +107,15 @@ function world(threads, { args = ['advise'], database = false, busyAt = 0, regis
   for (const [name, file] of Object.entries(vars)) env[name] = file.startsWith('/') ? file : join(dir, file);
   delete env.HIMMEL_MACHINES_CONFIG;
   if (database) {
-    env.T3_USERDATA = join(dir, '.t3', 'userdata');
-    env.T3_SEND_BIN = join(dir, 'bin', 't3');
-    env.T3_SEND_PROJECT = '/p';
+    const userdata = join(dir, '.t3', 'userdata');
     const fixture = fileURLToPath(new URL('../../t3/fixtures/t3-state.py', import.meta.url));
-    const made = spawnSync('python3', [fixture, 'make', env.T3_USERDATA, 'two'], { encoding: 'utf8' });
+    const made = spawnSync('python3', [fixture, 'make', userdata, database], { encoding: 'utf8' });
     assert.equal(made.status, 0, made.stderr);
     const sql = spawnSync('python3', ['-c', `import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("UPDATE orchestration_v2_projection_runs SET status='running' WHERE thread_id IN ('far','done')")
 con.execute("UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledOverride','settled') WHERE thread_id='done'")
-con.commit()`, join(env.T3_USERDATA, 'statev2.sqlite')]);
+con.commit()`, join(userdata, 'statev2.sqlite')]);
     assert.equal(sql.status, 0, String(sql.stderr));
   }
   const began = Date.now();
@@ -148,9 +149,7 @@ test('the age of a start is measured on the clock of the machine it runs on', ()
 });
 
 test('both censuses count running threads in two projects and exclude a settled run', () => {
-  const t3 = `if [ "$1" = thread ]; then echo "Unrecognized flag: --unsettled"; exit 1; fi
-echo '${JSON.stringify(LINKED)}'`;
-  const r = world([], { database: true, t3, busyAt: 1e9 });
+  const r = world([], { database: 'two', busyAt: 1e9 });
   assert.equal(r.answer.here.active, 2);
   assert.equal(r.answer.here.state, 'full');
   assert.equal(r.answer.move.id, 'there');
@@ -159,7 +158,7 @@ echo "${THERE} $(date +%s)"
 echo 'load average: 0.1'
 echo 4
 printf '%s\\n' "$6" | sed -n '/^python3 /,$p' | sed 's@/srv/himmel/@"$REPO"/@' | bash`;
-  const remote = world([], { database: true, t3, files: { 'bin/ssh': ssh }, vars: { REPO: fileURLToPath(new URL('../../../', import.meta.url)) } });
+  const remote = world([], { database: 'two', files: { 'bin/ssh': ssh }, vars: { REPO: fileURLToPath(new URL('../../../', import.meta.url)) } });
   assert.equal(remote.answer.rows[1].active, 2);
   assert.equal(remote.answer.machine, null);
 });
@@ -172,11 +171,11 @@ test('plain and JSON advice compare both machines even with low local load', asy
   const result = advise(rows);
   assert.equal(result.machine, 'there');
   assert.match(result.why, /here.*2 of 3.*there.*2 of 8/);
-  const plain = world([row('running')], { args: [] });
-  assert.match(plain.stdout, /^Use there.*there.*1 of 2.*\n$/);
-  const json = world([row('running')], { args: ['--json'] });
+  const plain = world([row('running')], { args: [], database: 'two', busyAt: 1e9 });
+  assert.match(plain.stdout, /^Use there.*here.*2 of 2.*there.*1 of 2.*\n$/);
+  const json = world([row('running')], { args: ['--json'], database: 'two', busyAt: 1e9 });
   assert.equal(json.answer.machine, 'there');
-  assert.match(json.answer.why, /there.*1 of 2/);
+  assert.match(json.answer.why, /here.*2 of 2.*there.*1 of 2/);
 });
 
 test('missing and invalid machine lists give the example command without contacting anyone', () => {
@@ -195,8 +194,9 @@ test('missing and invalid machine lists give the example command without contact
 
 test('a silent peer is named in the line even when this machine has low load', () => {
   assert.equal(advise([]).why, 'this computer is not in the machine registry');
-  const r = world([], { args: [], busyAt: 1e9, exit: 4 });
-  assert.match(r.stdout, /^No recommendation.*there.*no answer.*\n$/);
+  const r = world([], { args: [], database: 'working', busyAt: 1e9, exit: 4 });
+  assert.match(r.stdout, /^Use here.*here.*1 of 2.*there.*no answer.*\n$/);
+  assert.match(world([], { args: [], exit: 4 }).stdout, /^No recommendation.*there.*no answer.*\n$/);
   assert.equal(world([], { exit: 4 }).answer.move, null);
 });
 

@@ -63,10 +63,17 @@ ids = {r[0] for r in con.execute("""
       AND (json_extract(payload_json, '$.settledOverride') IS NOT NULL
            OR coalesce(json_extract(payload_json, '$.settledAt'), '') = '')
 """)}
+if not ids:
+    print('{"threads":[]}')
+    sys.exit(0)
+root, = con.execute("SELECT workspace_root FROM projection_projects WHERE deleted_at IS NULL AND workspace_root <> '' LIMIT 1").fetchone()
 con.close()
-args = ["bash", sys.argv[1], "--census"]
-if ids:
-    args.extend(["--also", ",".join(ids)])
+os.environ["T3_SEND_PROJECT"] = os.path.expanduser(root)
+acp = os.access(os.getenv("T3_ACP_MCP_NODE", ""), os.X_OK) and os.access(os.getenv("T3_ACP_MCP_ENTRYPOINT", ""), os.R_OK)
+if not os.getenv("T3_SEND_BIN") and not acp and not os.access(Path.home() / ".t3/bin/t3", os.X_OK):
+    os.environ["T3_SEND_BIN"] = "t3"
+    os.environ["T3_USERDATA"] = str(db.parent)
+args = ["bash", sys.argv[1], "--census", "--also", ",".join(ids)]
 rows = json.loads(subprocess.check_output(args))["threads"]
 if ids.difference(t["threadId"] for t in rows):
     sys.exit(1)
