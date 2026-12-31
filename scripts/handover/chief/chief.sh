@@ -49,7 +49,7 @@
 # owned by this user, is group/other-writable, or could not be created; 4 `wrap` refused: this session has a live in-process
 # subagent, or live-subagents.sh could not prove it has none; 5 `wrap` refused:
 # this session has a live non-harness process (wrap-subtree-check.sh WITHHELD),
-# other than its own chief-wait.sh waiter, or that check could not run;
+# or that check could not run;
 # 6 `next` refused: a Results bullet quotes an operator ruling (verbatim) that
 # the decisions: line does not hold; 7 `next` refused: the outgoing doc has no
 # real `## Current direction` block; 10 `next` refused: a launch still writes to the
@@ -110,7 +110,7 @@ usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
        chief.sh next [--doc <path>] [--date <YYYY-MM-DD>] [--name <slug>]
                        [--arm] [--dry-run] [--model <m>] [--bucket <b>]
                        [--prefix <P>] [--project <dir>] [--deadline-min <n>]
-                       [--context <1m|standard>] [--no-relay-on-live]
+                       [--context <1m|standard>]
                        [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
        chief.sh overflow --doc <chief-doc>
@@ -135,11 +135,6 @@ never refuses a hand-over.
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to the standard context.
 
-next leaves a marker beside the outgoing console's inbox; its chief-wait.sh waiter
-then wakes the outgoing console ONCE, when the successor holds its queue lock, with
-relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
-relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
---relay-on-live is the default and stays accepted.
 next --arm fires the successor's start signal itself: a detached watcher touches it
 once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (default
 300) seconds after next, whichever comes first. A hand touch only fires it sooner.
@@ -402,72 +397,15 @@ while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" 
 }
 
 wrap_subtree_gate() {
-    local sub src=0 plan kills blocks pid subs sp cmd now
+    local sub src=0
     sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
     [ "$src" -ne 0 ] || return 0
+    printf '%s\n' "$sub" >&2
     if [ "$src" -ne 1 ]; then
-        printf '%s\n' "$sub" >&2
         err "wrap refused: cannot prove this session has no live processes (above) - run it from the console's own session"
         exit 5
     fi
-    plan=$(printf '%s\n' "$sub" | awk '
-        /^  pid=/ { n++; for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == "pid") p = kv[2]; if (kv[1] == "ppid") q = kv[2] }
-                    pid[n] = p; par[n] = q; row[n] = $0 }
-        function wrapper(r) { return r ~ /cmd=[^ ]*(bash|zsh|sh) -c (source|\.) [^ ]*shell-snapshots\/snapshot-/ }
-        END {
-            for (a = 1; a <= n; a++) if (row[a] ~ /cmd=([^ ]*\/)?(bash|sh|zsh) ([^ ]*\/)?chief-wait\.sh( |$)/) { ex[pid[a]] = 1; w[pid[a]] = 1 }
-            for (pass = 0; pass < 8; pass++) for (a = 1; a <= n; a++) {
-                if (par[a] in ex) ex[pid[a]] = 1
-                if (wrapper(row[a])) {
-                    kids = 0; bad = 0
-                    for (b = 1; b <= n; b++) if (par[b] == pid[a]) { kids++; if (!(pid[b] in ex)) bad++ }
-                    if (kids > 0 && !bad) ex[pid[a]] = 1
-                }
-            }
-            for (a = 1; a <= n; a++) if (pid[a] in w) dep[pid[a]] = 0
-            for (pass = 0; pass < 8; pass++) for (a = 1; a <= n; a++) if ((par[a] in dep) && !(pid[a] in dep)) dep[pid[a]] = dep[par[a]] + 1
-            for (a = 1; a <= n; a++) { if (pid[a] in w) print "KILL " pid[a]; else if (pid[a] in dep) { c = row[a]; sub(/^.*cmd=/, "", c); print "SUB " dep[pid[a]] " " pid[a] " " c } else if (!(pid[a] in ex)) print "BLOCK " row[a] }
-        }')
-    blocks=$(printf '%s\n' "$plan" | sed -n 's/^BLOCK //p')
-    kills=$(printf '%s\n' "$plan" | sed -n 's/^KILL //p')
-    subs=$(printf '%s\n' "$plan" | sed -n 's/^SUB //p' | sort -rn)
-    if [ -n "$blocks" ] || [ -z "$kills" ]; then
-        printf '%s\n' "$sub" >&2
-        err "wrap refused: this session has live non-harness processes (above) - stop them or let them finish, then re-run"
-        exit 5
-    fi
-    for pid in $kills; do
-        if { ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null; } | grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)'; then
-            while read -r _ sp cmd; do
-                now=$(ps -ww -o args= -p "$sp" 2>/dev/null || ps -o args= -p "$sp" 2>/dev/null) || now=""
-                [ -n "$now" ] || continue
-                case "$now" in "$cmd"*) [ -n "$cmd" ] || { err "wrap refused: descendant $sp of the chief-wait waiter has no recorded command - waiter left running, re-run"; exit 5; } ;; *)
-                    err "wrap refused: descendant $sp of the chief-wait waiter changed since the check (now: $now) - waiter left running, re-run"
-                    exit 5 ;;
-                esac
-                kill -TERM "$sp" 2>/dev/null || true
-                for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$sp" 2>/dev/null || break; sleep 0.2; done
-                if kill -0 "$sp" 2>/dev/null; then
-                    kill -KILL "$sp" 2>/dev/null || true
-                    sleep 0.2
-                fi
-                if kill -0 "$sp" 2>/dev/null; then
-                    err "wrap refused: descendant $sp of the chief-wait waiter survived TERM and KILL - waiter left running, re-run once it exits"
-                    exit 5
-                fi
-            done <<EOS
-$subs
-EOS
-            kill -TERM "$pid" 2>/dev/null || true
-        fi
-    done
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        src=0; sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
-        [ "$src" -ne 0 ] || return 0
-        sleep 0.5
-    done
-    printf '%s\n' "$sub" >&2
-    err "wrap refused: processes are still alive after stopping the chief-wait waiter (above) - re-run once they exit"
+    err "wrap refused: this session has live non-harness processes (above) - stop them or let them finish, then re-run"
     exit 5
 }
 
@@ -660,7 +598,6 @@ esac
 NAME="chief"
 NAME_GIVEN=0
 ARM=0
-RELAY_ON_LIVE=1
 DRY_RUN=0
 MODEL=""
 CONTEXT=""
@@ -700,12 +637,6 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || { usage >&2; exit 1; }
             REASON="$2"; shift 2 ;;
         --arm) ARM=1; shift ;;
-        --relay-on-live)
-            [ "$CMD" = next ] || { err "--relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
-            RELAY_ON_LIVE=1; shift ;;
-        --no-relay-on-live)
-            [ "$CMD" = next ] || { err "--no-relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
-            RELAY_ON_LIVE=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --model) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; MODEL="$2"; shift 2 ;;
         --model=*) MODEL="${1#--model=}"; shift ;;
@@ -3063,7 +2994,6 @@ cmd_next() {
     fi
 
     local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${predecessor_stem}.md"
-    [ "$RELAY_ON_LIVE" -eq 1 ] || rm -f "$pred_inbox.relay-on-live"
     wait_launches_settled "$predecessor_dir/${predecessor_stem}.fleet.json" || exit 10
 
     mkdir -p "$state_dir"
@@ -3106,7 +3036,7 @@ cmd_next() {
             err "warning: could not record the predecessor's manifest in $successor_manifest; ACTION ZERO will not carry a launch that lands after this copy"
         fi
         repoint_resume_rows "$staged_manifest"
-        manifest_note="carried from the predecessor, already in place: start the waiter with --workers-from on it"
+        manifest_note="carried from the predecessor, already in place: read it with tick.sh --workers-from"
     fi
     local tracker_kept dir_short dir_rc
     tracker_kept="$(tracker_head "$predecessor_tracker")"
@@ -3404,19 +3334,11 @@ cmd_next() {
     echo "launch: $launch_line"
     if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
         echo "handover-mode: $pred_inbox.handover"
-        if [ "$RELAY_ON_LIVE" -eq 1 ]; then
-            if printf '%s\n%s\n' "$session" "$doc" > "$pred_inbox.relay-on-live.tmp" 2>/dev/null \
-                && mv -f "$pred_inbox.relay-on-live.tmp" "$pred_inbox.relay-on-live" 2>/dev/null; then
-                echo "relay-on-live: $pred_inbox.relay-on-live"
-            else
-                rm -f "$pred_inbox.relay-on-live"
-            fi
-        fi
     fi
 
     if [ "$ARM" -eq 1 ]; then
         do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
-        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED naming any worker not relayed, then run chief.sh wrap and stop"
+        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (relay-batch.sh once), send RELAYED naming any worker not relayed, then run chief.sh wrap and stop"
     fi
 }
 

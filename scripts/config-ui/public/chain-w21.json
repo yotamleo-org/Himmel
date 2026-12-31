@@ -3,7 +3,6 @@
     "steps": {
       "go/signed": ["Go signed", "The go is signed for this exact change. Next: it merges. A new push needs a new go."],
       "checks/parked": ["Pull request held back", "The pull request is already open, and is parked."],
-      "agent/blocked": ["Start blocked, awaiting chief", "A new launch is blocked until the chief answers the block."],
       "todo/decide": ["Chief decides: close or keep", "The proof agent only recommends. The chief decides."],
       "todo/proof": ["Proof agent runs the proof", "A new read-only agent runs the owed proof."],
       "todo/locked": ["A file is held by another agent", "A file is locked, not a ticket. The ticket waits before any instructions are written. The lock is checked again when the pull request opens."],

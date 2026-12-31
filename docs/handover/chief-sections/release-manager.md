@@ -59,11 +59,9 @@ release is declared (`jira release state <R>` prints a status other than
   request for the key, a later `O-` record naming it, the ticket closing, or your
   ack ends one. The tick prints `rm-refused=<n>:<KEY>@<ruling>,...` (n counts all,
   the list names the operator-asked ones) and writes them to
-  `rm-refused-<doc stem>.tsv` in its state dir; the waiter wakes you once per new
-  operator-asked pair (`WAKE rm-refused <KEY>@<ruling> — fix: <reason> — ground: <ground> — remedy: <the exact command>`)
-  and sends the rest as one digest a day (`WAKE rm-refused-digest <n> new: ... — remedy: <the first command>`). The tsv
-  rows carry the ground and remedy (bounded, control characters flattened); an older four-column row wakes as before.
-  A changed ruling is a new pair and wakes again; the same pair wakes once. Answer an
+  `rm-refused-<doc stem>.tsv` in its state dir. The tsv
+  rows carry the ground and remedy (bounded, control characters flattened).
+  Answer an
   operator-asked one by asking again with the operator's words (`--decision
   --words`), recording an `O-` record, or closing the ticket. A refusal you hold
   right on any other key ends with `jira release ack <R> --ruling <R-id> --reason
@@ -77,10 +75,7 @@ release is declared (`jira release state <R>` prints a status other than
   `asks_apart` (an operator ask placed apart from its parent, one entry per key, version,
   parent and parent version; a second ruling of the same tuple adds none). The tick prints
   `prio-review=<n>:<oldest KEY>`, `chief-placed=<n>:<KEY>,...` and `ask-apart=<n>:<KEY>,...`,
-  each absent at zero and outside the waiter's action key. The waiter wakes you once per new
-  chief placement (`WAKE chief-placed <KEY> <reason>`) and once per new ask apart
-  (`WAKE ask-apart <KEY> <version> parent <P> <parent version>`); a priority entry wakes
-  nothing and waits for your next tick. What each list asks of you: for a priority entry,
+  each absent at zero. What each list asks of you: for a priority entry,
   check the ground fits the ticket and relay it to the operator only when it does not (a `door:mild` entry
   stays in the backlog unless the promise needs it: check it is truly below High, a High ticket goes to
   current, and a ticket below High that the promise still needs goes to the next version only when you
@@ -103,8 +98,8 @@ release is declared (`jira release state <R>` prints a status other than
   `--required-by <new-parent>`. These append the changed evidence through the
   normal request writer; they do not admit the child or close the parent.
 
-  An unfinished move marked `blocked` belongs to the chief (the tick and the waiter
-  tell you: see "A blocked ruling wakes you" below). Read its observed
+  An unfinished move marked `blocked` belongs to the chief (the tick
+  tells you: see "A blocked ruling wakes you" below). Read its observed
   membership and actual finish/restore remedy before running another batch;
   `rm-run` alone cannot resolve conflicting membership. A read-only release
   directory or unavailable repair-state lock is an explicit read/attempt failure,
@@ -206,7 +201,7 @@ release is declared (`jira release state <R>` prints a status other than
   (Highest or Blocker, a red main run, a regression of a merged PR) is placed
   in the current version under `O-<R>-emergency`, and repair starts at once.
   The next `rm-run` records its class and sector.
-- **Open requests are ruled without you.** The waiter's tick shows
+- **Open requests are ruled by the tick.** It shows
   `rm-queue=<n>,<oldest age>m[,claimed=<n>][,replay=<n>][,run]` and, when the oldest open request is older than
   `TICK_RMRUN_MIN` minutes (default 2), the lease is free and no run started in
   the last `TICK_RMRUN_MIN_SECS` seconds (default 600), it launches one detached
@@ -216,8 +211,7 @@ release is declared (`jira release state <R>` prints a status other than
   reported once, as `WARN release rm-run failed: ...` or
   `WARN release repair <R> failed: ...` (every release folder is read), by the
   next `tick.sh` you run yourself; past the newest 3 (per release for repairs,
-  in all for `rm-run`) they are only counted. The waiter's and the board's ticks leave them for you,
-  and no wake announces them. A run whose output cannot be copied into that log
+  in all for `rm-run`) they are only counted. The board's tick leaves them for you. A run whose output cannot be copied into that log
   keeps its `*.out.*` file even after exit 0. Individual warnings name the
   retained files. The count of older failures omits their paths.
   `rm-queue=off` means a declared release has no usable doc line,
@@ -256,20 +250,12 @@ release is declared (`jira release state <R>` prints a status other than
   `?` when the tick cannot tell: the state read failed or is not OK, the state's
   mirror input is `UNKNOWN` (the engine then lists every unfinished ruling as
   `replay`, a blocked one too), or `unfinished_rulings` is not a list of rows that
-  each carry a key and a ruling id. The field is in the waiter's key, so it wakes you
-  once for a set (a `WAKE tick` naming `rm-blocked` in `changed=`, the tick line
-  follows) and again only when the set changes: a ruling joins, leaves or is swapped
-  for another. A `?` keeps the last known set and wakes nobody, so the same set coming
-  back after one wakes nobody and a different set wakes once; a set that empties
-  wakes nobody. Nothing reminds you while a set stands, and nothing stores it: the
-  tick derives it from the state on every tick. A set already on the tick line when a
-  waiter has no saved key, or a saved key taken under different tick args or manifest
-  worker set, is that waiter's silent baseline, so a chief that starts or takes over
-  reads `rm-blocked=` on the tick line. To act, read `jira release state <R> --json`,
+  each carry a key and a ruling id. The tick derives it from the state on
+  every tick, so read `rm-blocked=` on the tick line; nothing wakes you for it. To act, read `jira release state <R> --json`,
   find each listed ruling under `unfinished_rulings`, and follow its `observed` and
   `next` (finish or restore the move with `jira fix-version`); then
   `jira release rm-run <R>` writes the row and receipt once. A ruling stuck in
-  `replay` still wakes nobody.
+  `replay` stays off the list.
 - **Version drift is repaired by the tick, not alerted.** Three fields follow
   `rm-queue=`, each elided when empty, none in the wake key, none a message.
   `held=<n>:<sig8>` is the count of keys the repair cannot place on its own and

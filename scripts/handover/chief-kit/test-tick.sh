@@ -73,7 +73,7 @@ if [ "${1:-}" = --launcher-effort-only ]; then
 fi
 
 idle_held_cases() (
-    local stamp out fresh idle1 idle2 idle3 rc wakes
+    local stamp out fresh idle1 idle2 idle3
     export WORKERS=$KP-111-legN61
     export STUB_FLEET_LINE='bank-preflight: FLEET native=1 claudex=0 openrouter=0 reserved=0 total=1/1'
     export HIMMEL_CLASSIFIER_DENIALS_LOG="$W/idle-denials.jsonl"
@@ -141,34 +141,6 @@ idle_held_cases() (
     out="$(bash "$SUT")"
     contains 'missing session activity evidence leaves a held lock FRESH' "$out" 'workers=N61:FRESH'
 
-    mkdir -p "$W/idle-wake/consoles"
-    printf '%s\n' "$fresh" "$idle1" "$idle2" "$idle3" > "$W/idle-wake/samples"
-    printf '0\n' > "$W/idle-wake/count"
-    cat > "$W/idle-wake/tick.sh" <<'STUB'
-#!/usr/bin/env bash
-n="$(cat "$IDLE_WAKE/count")"
-[ "$n" -lt 4 ] || exit 1
-n=$((n + 1))
-printf '%s\n' "$n" > "$IDLE_WAKE/count"
-sed -n "${n}p" "$IDLE_WAKE/samples"
-STUB
-    printf '#!/bin/sh\nprintf "PROCEED\\n"\n' > "$W/idle-wake/bank.sh"
-    printf '#!/bin/sh\nexit 0\n' > "$W/idle-wake/off.sh"
-    export IDLE_WAKE="$W/idle-wake"
-    export CHIEF_WAIT_TICK="$IDLE_WAKE/tick.sh" CHIEF_WAIT_USAGE="$IDLE_WAKE/bank.sh"
-    export CHIEF_WAIT_INTERVAL=0 CHIEF_WAIT_POLL_SEC=0.1 CHIEF_WAIT_FAIL_WAKE=1000
-    export CHIEF_WAIT_DISPATCH="$IDLE_WAKE/missing" CHIEF_WAIT_BUDGET="$IDLE_WAKE/off.sh"
-    export WAIT_SWEEP_CMD="$IDLE_WAKE/off.sh" WAIT_FOCUS_CMD="$IDLE_WAKE/off.sh"
-    export HOUSEKEEPING_DIGEST_SECS=0
-    timeout -k 1 10 bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md > "$IDLE_WAKE/wake" 2> "$IDLE_WAKE/err"
-    rc=$?
-    [ "$rc" -eq 0 ] && pass 'idle transition wakes the waiter' || fail "idle transition did not wake the waiter (rc $rc)"
-    contains 'the wake names the worker state change' "$(cat "$IDLE_WAKE/wake")" 'WAKE tick changed=workers usage=PROCEED'
-    timeout -k 1 2 bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md >> "$IDLE_WAKE/wake" 2>> "$IDLE_WAKE/err"
-    rc=$?
-    [ "$rc" -eq 124 ] && pass 'unchanged idle state keeps the re-armed waiter silent' || fail "idle re-arm unexpectedly exited (rc $rc)"
-    wakes="$(grep -c '^WAKE ' "$IDLE_WAKE/wake")"
-    [ "$wakes" = 1 ] && [ "$(cat "$IDLE_WAKE/count")" = 4 ] && pass 'one wake over three idle ticks' || fail "expected one wake over three idle ticks, got $wakes wakes"
     rm -f "$TICK_PROJECTS_DIR/p/idle.jsonl"
     mk_pgrep_x "$W/bin" 101 102 103
     [ "$fails" -eq 0 ]

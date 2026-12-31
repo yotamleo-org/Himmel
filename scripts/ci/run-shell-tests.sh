@@ -295,10 +295,6 @@ _suite_timeout_for() {
       printf '1500' ;;
     scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
-    scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
-      printf '1200' ;;
-    scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
-      printf '1250' ;;
     scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
@@ -431,14 +427,11 @@ scripts/vm/test-vm-clone-lib.sh  # prim-ok: skip-list reason text, no lock runs 
 scripts/vm/test-provenance-roundtrip-dry.sh
 scripts/upstreams/test-apply-drift-bump.sh
 scripts/release/test-tarball-vs-clone.sh
-scripts/handover/chief-kit/test-chief-wait.sh
-scripts/handover/chief-kit/test-chief-wait-b.sh
 scripts/handover/chief-kit/test-board.sh
 scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
-scripts/handover/chief-kit/test-chief-wait-r0.sh
 scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
@@ -451,28 +444,17 @@ scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
 scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
-scripts/handover/chief-kit/test-chief-wait-pool.sh
-scripts/handover/chief-kit/test-chief-wait-pool-b.sh
-scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chain-graph.sh  # prim-ok: skip-list reason text, no file is written here
 scripts/handover/chief-kit/test-station-sync.sh
-scripts/handover/chief-kit/test-chief-wait-intake.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-lease.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed-stale.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-quota.sh  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-resume-stale.sh
 scripts/handover/chief-kit/test-orphan-pr-check.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-pr-watch.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-readiness.sh
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-parked.sh
 scripts/handover/chief-kit/test-tick-pool-stale.sh  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh

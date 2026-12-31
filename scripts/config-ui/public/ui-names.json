@@ -139,7 +139,6 @@
     "todo/brief": "Waiting for an agent to start",
     "agent/dispatch": "Handed to an agent",
     "agent/building": "Building",
-    "agent/blocked": "Start blocked, awaiting chief",
     "agent/testing": "Testing its own work",
     "agent/stuck": "Agent is stuck",
     "agent/parked": "Paused, out of budget",

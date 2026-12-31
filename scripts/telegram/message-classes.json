@@ -29,25 +29,9 @@
       "kind": "hold-ask-operator",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh",
-      "pin": "*) kind=hold-ask-operator ;;",
+      "sender": "scripts/handover/chief-kit/holds.py",
+      "pin": "else 'hold-ask-operator'",
       "sample": "A worker on a ticket needs a settings or CI file: .github/workflows/ci.yml. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket"
-    },
-    {
-      "kind": "hold-ask-stuck",
-      "class": "escalate",
-      "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh",
-      "pin": "\"$end\" hold-ask-stuck",
-      "sample": "A file ask waited 30 min: a worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket"
-    },
-    {
-      "kind": "denial-stuck",
-      "class": "escalate",
-      "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh",
-      "pin": "\"$end\" denial-stuck",
-      "sample": "A worker N4992b has been parked 30 min by a classifier denial (PAUSE-RISK). Blocks: its ticket. Do: open the session in Remote Control, or run ack-denial.sh with the label"
     },
     {
       "kind": "monitor-chat-down",
@@ -82,19 +66,13 @@
     {
       "kind": "hold-ask-chief",
       "class": "silent",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh",
+      "sender": "scripts/handover/chief-kit/holds.py",
       "sample": "A worker wants scripts/cr/critic-panel.sh, held by another ticket. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket"
     },
     {
       "kind": "api-lane-call-failed",
       "class": "silent",
       "sender": "scripts/api-lane/claude-api.sh"
-    },
-    {
-      "kind": "denial-page",
-      "class": "silent",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh",
-      "sample": "Session 81843b5d of the himmel chief has 3 classifier denials (PAUSE-RISK). Blocks: that session. Do: open it in Remote Control and answer the prompt"
     },
     {
       "kind": "title-unresolved",
@@ -105,11 +83,6 @@
         "to": "chief",
         "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
       }
-    },
-    {
-      "kind": "worker-silent",
-      "class": "silent",
-      "sender": "scripts/handover/chief-kit/chief-wait.sh"
     },
     {
       "kind": "denied-launch",
@@ -919,14 +892,6 @@
       "sender": "scripts/telegram/poller.ts",
       "pin": "kindChat(\"bridge-dispatch-failed\"",
       "sample": "The bridge failed every dispatch for one session 5 times and keeps retrying. Blocks: that chat's replies. Do: check the poller log, then restart the bridge"
-    },
-    {
-      "kind": "chief-heartbeat-stale",
-      "class": "escalate",
-      "group": "errors",
-      "sender": "scripts/telegram/poller.ts",
-      "pin": "kindChat(\"chief-heartbeat-stale\"",
-      "sample": "A chief's wait heartbeat has been stale for 900s while its session runs. Blocks: that chief's wakes. Do: check the chief session"
     },
     {
       "kind": "critic-floor-only",

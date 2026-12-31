@@ -26,8 +26,8 @@ apply. `0` = success/neutral/skipped, `1` = failed/cancelled (job and
 Pending at the deadline prints `DEADLINE-PENDING` (`7` instead of `2` with
 `CHECK_CI_DISTINCT_DEADLINE=1`). Bounded reads require GNU timeout/gtimeout.
 The heartbeat path is printed at launch; `CHECK_CI_RUN_HEARTBEAT` overrides it.
-Its `hb=... pid=... key=... tick=... state=... [exit=...]` shape matches
-chief-wait; an abandoned sampling/waiting heartbeat never means success.
+Its `hb=... pid=... key=... tick=... state=... [exit=...]` shape is
+the run's own; an abandoned sampling/waiting heartbeat never means success.
 Return the verdict; the PR-specific instructions below do not apply in this mode.
 
 ## PR mode

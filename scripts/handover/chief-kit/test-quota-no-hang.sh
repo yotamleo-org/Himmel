@@ -4,7 +4,7 @@
 #
 #   test-quota-no-hang.sh [--caller <name>] [--mode <stub mode>] [--keep] [--strict] [--full] [--slow <sec>]
 #     --caller  run one caller's rows (go.sh, ready-check.sh, cr-disposition.sh, tick.sh,
-#               next-dispatchable.sh, check-ci.sh, chief-wait.sh, pr-sweep.sh; scans =
+#               next-dispatchable.sh, check-ci.sh, pr-sweep.sh; scans =
 #               status-sweep.sh and focus-refresh.sh)
 #     --mode    run one stub mode only (debugging a row); --keep leaves the scratch tree
 #               (each row's out and stub.log) and prints its path
@@ -300,9 +300,9 @@ base_env() {
         "STUB_FINAL_GH=$FINALBIN/gh" "STUB_NEXT_GH=${READY_BIN:+$READY_BIN/gh}"
     if [ "$scaled" = 1 ]; then
         printf '%s\n' "GH_READ_TIMEOUT=2" "GHQ_PROBE_TIMEOUT=1" "READY_CHECK_DEADLINE=6" "GO_DEADLINE=12" \
-            "TICK_DEADLINE_SEC=6" "CHIEF_WAIT_TICK_TIMEOUT=20" "NEXT_DISPATCH_DEADLINE=10" \
-            "CR_DISPOSITION_GH_TIMEOUT=3" "CHIEF_WAIT_READY_CI_TIMEOUT=5" "CHIEF_WAIT_DISPOSITION_TIMEOUT=8" \
-            "NEXT_DISPATCH_GH_TIMEOUT=3" "CHIEF_WAIT_DISPATCH_TIMEOUT=8"
+            "TICK_DEADLINE_SEC=6" "NEXT_DISPATCH_DEADLINE=10" \
+            "CR_DISPOSITION_GH_TIMEOUT=3" \
+            "NEXT_DISPATCH_GH_TIMEOUT=3"
     fi
 }
 
@@ -526,118 +526,6 @@ STUB
     EXTRA_ENV=""
 }
 
-affect_cw() { case "$1" in read-only | main-only) echo no ;; *) echo yes ;; esac; }
-
-drive_chief_wait() {
-    CUR=chief-wait.sh
-    local script="$HERE/chief-wait.sh" m bound rb scaled class envs l pid hb samp tsent t0 t1 killed
-    [ -f "$script" ] || { emit "SKIP absent chief-wait.sh"; return 0; }
-    [ -r "$HERE/tick-test-fixture.sh" ] || { emit "FAIL chief-wait.sh setup tick-test-fixture.sh unreadable"; return 0; }
-    setup_caller_dir cw
-    gate_fixture || { emit "FAIL chief-wait.sh setup gate_fixture"; return 0; }
-    nd_fixture || { emit "FAIL chief-wait.sh setup nd fixture"; return 0; }
-    rm -f "$cdir/jira-mirror/HIMMEL/ACME-1.md"
-    local inbox="$cdir/h/consoles/c.md" doc="$cdir/h/ACME-9-N1.md" legs="$cdir/legs.json"
-    mkdir -p "$cdir/h/consoles" "$cdir/denial-acks"
-    printf '# worker\n\n## Results\n- 11:00 READY 77 %s GREEN\n' "$SHA" > "$doc"
-    printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$doc" > "$legs"
-    printf '#!/usr/bin/env bash\nexec bash -c '"'"'. "$1"; export PATH="$2:$PATH" STUB_NEXT_GH="$W/bin/gh"; shift 2; exec bash "$SUT" "$@"'"'"' "%s" "%s" "%s" "$@"\n' \
-        "$HERE/test-quota-no-hang.sh" "$HERE/tick-test-fixture.sh" "$STUBBIN" > "$cdir/tick-real.sh"
-    printf '#!/usr/bin/env bash\necho PROCEED\n' > "$cdir/bank.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$cdir/off.sh"
-    printf '#!/usr/bin/env bash\nexit 2\n' > "$cdir/budget-off.sh"
-    chmod +x "$cdir/tick-real.sh" "$cdir/bank.sh" "$cdir/off.sh" "$cdir/budget-off.sh"
-    cd "$GATE_REPO" || return 0
-    for m in $(modes_for); do
-        class=$(mode_class "$m")
-        scaled=1; bound=30; rb=110
-        [ "$class" = rate ] && scaled=0 && bound=$rb
-        [ "$class" = stall ] && [ "$FULL" = 1 ] && scaled=0 && bound=$(full_bound chief-wait.sh "$m")
-        ROW_DIR="$cdir/rows/$m"; mkdir -p "$ROW_DIR"
-        rm -f "$inbox".wait* "$cdir/h/consoles/c.md.wait"* "$inbox.cursor"; : > "$inbox"; : > "$inbox.announced"
-        rm -rf "$cdir/quota/blocked" "$cdir/quota/quota.tsv"
-        printf 'N9\n' > "$inbox.wait.unwatched"
-        envs=()
-        while IFS= read -r l; do envs+=("$l"); done < <(base_env "$cdir" "$m" "$scaled"; printf '%s\n' "$ND_ENV" \
-            "CHIEF_WAIT_TICK=$cdir/tick-real.sh" "CHIEF_WAIT_USAGE=$cdir/bank.sh" "CHIEF_WAIT_INTERVAL=1" "CHIEF_WAIT_POLL_SEC=0.2" \
-            "CHIEF_WAIT_FAIL_WAKE=1000" "CHIEF_WAIT_PAGE_CMD=$cdir/off.sh" "CHIEF_WAIT_BUDGET=$cdir/budget-off.sh" \
-            "CHIEF_WAIT_ORPHAN=$cdir/off.sh" "WAIT_SWEEP_CMD=$cdir/off.sh" "WAIT_FOCUS_CMD=$cdir/off.sh" \
-            "HIMMEL_DENIAL_ACK_DIR=$cdir/denial-acks" "HIMMEL_FLAG_AUTO_GO=off" \
-            "STUB_FLEET_LINE=bank-preflight: FLEET native=8 claudex=0 openrouter=0 reserved=0 total=8/8")
-        t0=$(date +%s)
-        env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME -u himmel_github_token_vm2 -u GITHUB_TOKEN \
-            "${envs[@]}" timeout -k 3 "$((bound * 3))" bash "$script" "$inbox" --workers-from "$legs" \
-            > "$ROW_DIR/out" 2>&1 < /dev/null &
-        pid=$!
-        samp="" tsent="" prev=waiting sdone="" stopped=0
-        while kill -0 "$pid" 2> /dev/null; do
-            hb=$(cat "$inbox.wait" 2> /dev/null)
-            case "$hb" in
-                *state=sampling*)
-                    if [ "$prev" != sampling ] && [ -z "$samp" ]; then
-                        samp=$(date +%s)
-                        printf 'status please\n' >> "$inbox"; tsent=$(date +%s)
-                    fi
-                    prev=sampling ;;
-                *state=waiting*)
-                    [ "$prev" != sampling ] || [ -n "$sdone" ] || sdone=$(date +%s)
-                    prev=waiting ;;
-            esac
-            if [ -n "$tsent" ] && [ -n "$sdone" ] && [ $(($(date +%s) - tsent)) -gt $((bound + 5)) ]; then
-                stopped=1; kill "$pid" 2> /dev/null; break
-            fi
-            sleep 0.5
-        done
-        wait "$pid" 2> /dev/null; ROW_RC=$?
-        pkill -f "$inbox" 2> /dev/null || true
-        [ "$stopped" = 0 ] || ROW_RC=0
-        t1=$(date +%s)
-        [ -n "$sdone" ] || sdone=$t1
-        ROW_OUT="$(cat "$ROW_DIR/out" 2> /dev/null)"  # read-sink-ok: the row's own capture file
-        killed=0; case "$ROW_RC" in 124 | 137) killed=1 ;; esac
-        if [ "$killed" = 1 ]; then
-            emit "FAIL chief-wait.sh $m bound UNBOUNDED killed after $((t1 - t0))s (limit $((bound * 3))s)"
-        elif [ -z "$samp" ]; then
-            emit "FAIL chief-wait.sh $m bound the waiter never reached state=sampling"
-        elif [ $((sdone - samp)) -le "$bound" ]; then
-            emit "PASS chief-wait.sh $m bound sample $((sdone - samp))s<=${bound}s"
-        else
-            emit "FAIL chief-wait.sh $m bound sample $((sdone - samp))s>${bound}s"
-        fi
-        emit "PASS chief-wait.sh $m names-limit n/a (a gate that is out prints no waiter line; the tick's quota= names it)"
-        if [ "$(affect_cw "$m")" = no ] && [ "$class" = rate ]; then
-            emit "PASS chief-wait.sh $m exit n/a"
-            emit "PASS chief-wait.sh $m telegram-latency n/a"
-            emit "PASS chief-wait.sh $m no-false-wake n/a"
-            emit "PASS chief-wait.sh $m ready-unspent n/a"
-        else
-            if [ "$killed" = 0 ] && [ -n "$tsent" ] && grep -q '^WAKE telegram' <<< "$ROW_OUT" && [ $((t1 - tsent)) -le $((bound + 5)) ]; then
-                emit "PASS chief-wait.sh $m telegram-latency $((t1 - tsent))s"
-            else
-                emit "FAIL chief-wait.sh $m telegram-latency no WAKE telegram within $((bound + 5))s of the line (waited $((t1 - ${tsent:-$t0}))s; the run ended on: $(printf '%s' "$ROW_OUT" | grep -m1 '^WAKE' | cut -c1-90))"
-            fi
-            if grep -q '^WAKE ready' <<< "$ROW_OUT"; then
-                emit "FAIL chief-wait.sh $m no-false-wake a refused gate woke the chief with a READY verdict"
-            else
-                emit "PASS chief-wait.sh $m no-false-wake"
-            fi
-            if grep -qxF "77 $SHA" "$inbox.wait.readywoke" 2> /dev/null; then
-                emit "FAIL chief-wait.sh $m ready-unspent the READY row is spent in readywoke"
-            else
-                emit "PASS chief-wait.sh $m ready-unspent"
-            fi
-            if [ "$killed" = 1 ]; then emit "FAIL chief-wait.sh $m exit rc=$ROW_RC"; else emit "PASS chief-wait.sh $m exit rc=$ROW_RC"; fi
-        fi
-        if [ "$(affect_cw "$m")" = no ] && [ "$class" = rate ]; then
-            emit "PASS chief-wait.sh $m no-false-phrase n/a (nothing is refused: an empty pool is a real one)"
-        elif fp=$(false_phrase_in "$ROW_OUT"); then
-            emit "FAIL chief-wait.sh $m no-false-phrase said '$fp'"
-        else
-            emit "PASS chief-wait.sh $m no-false-phrase"
-        fi
-    done
-}
-
 affect_scans() { case "$1" in read-only) echo no ;; *) echo yes ;; esac; }
 affect_focus() { case "$1" in read-only) echo maybe ;; *) echo yes ;; esac; }
 
@@ -743,7 +631,7 @@ drive_pr_sweep() {
     emit "SKIP absent pr-sweep.sh (rows land with T9)"
 }
 
-CALLERS="cr-disposition ready-check go tick next-dispatchable check-ci chief-wait scans pr-sweep"
+CALLERS="cr-disposition ready-check go tick next-dispatchable check-ci scans pr-sweep"
 driver_of() {
     case "$1" in
         scans) echo drive_scans ;;
@@ -753,7 +641,6 @@ driver_of() {
         tick) echo drive_tick ;;
         next-dispatchable) echo drive_next_dispatchable ;;
         check-ci) echo drive_check_ci ;;
-        chief-wait) echo drive_chief_wait ;;
         pr-sweep) echo drive_pr_sweep ;;
     esac
 }
@@ -841,8 +728,6 @@ fi
 full_bound() {
     case "$1:$2" in
         tick.sh:*) echo 100 ;;
-        chief-wait.sh:hung) echo 140 ;;
-        chief-wait.sh:*) echo 1240 ;;
         next-dispatchable.sh:hung) echo 25 ;;
         next-dispatchable.sh:*) echo 405 ;;
         check-ci.sh:hung) echo 130 ;;

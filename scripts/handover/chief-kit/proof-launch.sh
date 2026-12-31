@@ -3,8 +3,7 @@
 #
 # usage: proof-launch.sh --bucket <bucket> --doc <chief doc> --workers-from <fleet manifest>
 #
-# Started detached by chief-wait.sh (after a duty sweep with a `DUTY proof-wake` line, and every 30 minutes; the
-# waiter's CHIEF_WAIT_PROOF_LAUNCH=0 turns that off). It fetches the chief doc's repo, reads proof_wake.py fired, claims
+# The chief runs it (chief-duty-sweep.sh prints `DUTY proof-wake`). It fetches the chief doc's repo, reads proof_wake.py fired, claims
 # each fired key's rows with an O_EXCL claim file, has gen-briefs.py write the proof brief (kind proof, proof_rows) and
 # runs the launcher it wrote, then launch-confirm.sh. proof_launch.py holds the logic and the lifecycle of a claim
 # (launched, refused, lost, refired, three attempts then a proof-launch-failed notice) and the caps

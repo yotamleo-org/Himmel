@@ -72,7 +72,7 @@ explicit locator required`. With `--fleet`, a doc that another chief's
 manifest still lists for a worker that has not wrapped is refused as
 `unknown legacy family ownership`. Every refused or failed launch leaves one
 `LAUNCH-REFUSED <session> <reason>` line in `<log>`. The line also goes to your
-chief inbox, which wakes the waiter. The full stderr is in
+chief inbox. The full stderr is in
 `<log>.launcher.out`. `--dry-run` runs the same worktree check and, without
 writing anything, the same fleet admission a real launch makes before it
 claims a slot: the manifest reference, a paused fleet, and a family that
@@ -81,7 +81,7 @@ the real launch passes them too. The launcher opens each attempt with a `LAUNCH-
 and closes an exit-0 attempt with `LAUNCH-OK`. `launch-confirm.sh` reads only
 the attempt that started at or after `--since`, the epoch taken just before
 the launch, so an earlier attempt or session never decides it. It waits up to
-240 s by default (`--secs` sets it; the waiter's relaunch of a silent worker passes 60), since a managed launch
+240 s by default (`--secs` sets it; a shorter wait is `--secs 60`), since a managed launch
 runs two fleet admissions and each can wait its turn for the admission lock, for that attempt to end `LAUNCH-OK` with a claude session named
 `<session-name>` running. It prints `LAUNCH-CONFIRMED <session> pid=<pid>`, or exits 1
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
@@ -533,7 +533,7 @@ launched for `TICK_UNDERFILL_MIN` minutes, default 10), pull dispatchable work
 from the Jira backlog, not only the held queue, and launch up to `<slack>` workers.
 `bash scripts/handover/chief-kit/fleet-fill.sh --doc <chief doc> --workers-from <manifest> --plan-only`
 prints the picks for those slots, inside the worktree ceiling and the build cap.
-`chief-wait.sh` wakes on it once per streak (`WAKE underfilled`) and prints
+Nothing wakes you for it: when the tick shows free slots, run
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
 list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
 when short; `POOL-EMPTY` lists the tier-5 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
@@ -574,12 +574,10 @@ bullet can be wrong; recover the real one from
 makes no tool calls. Verify with `pgrep` against the worker's session name;
 never force-release on the flag alone.
 **`NOLIVE` and `FORKED`.** A worker that never took its lock or wrote
-a marker bullet reads `FREE` forever, so the waiter's key never moved and the
-chief was never woken. `workers=` now shows `<N>:NOLIVE` once a worker with no held
+a marker bullet reads `FREE` forever. `workers=` now shows `<N>:NOLIVE` once a worker with no held
 lock and no marker bullet at all is older than `TICK_NOLIVE_MIN` minutes
 (default 10), counted from the fleet manifest's `added` time, else the launch
-log's `armed:` line, else the doc's mtime; the change from `FREE` wakes the
-waiter. `<N>:FORKED` means the worker's session transcript (found only by its
+log's `armed:` line, else the doc's mtime. `<N>:FORKED` means the worker's session transcript (found only by its
 `custom-title`, never guessed) ends in a `continued-in` record: the session was
 forked or backgrounded into another one, usually without its worker system prompt. A
 `WRAPPED`, `READY`, `LIVE`, `BLOCKED` or held-lock worker is never either. Act on
@@ -589,7 +587,7 @@ token; if it is gone, relaunch it.
 `tick.sh --workers-from <manifest>` reads the same absolute docs
 from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
 (an add by hand needs `--lane <lane>`, the lane the worker runs on; `headed-arm-worker.sh --fleet` passes its own),
-re-read every sample, so a dispatch or wrap needs no waiter re-start.
+re-read at every tick.
 Pass `--fleet <manifest>` before the positional arguments to
 `chief-kit/headed-arm-worker.sh` and `chief-kit/close-wrapped-worker.sh` to keep
 that manifest updated automatically: launch adds its doc only after a successful
@@ -600,10 +598,8 @@ never update the manifest. An update failure returns nonzero and reports that
 the launch/close already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
-A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
-`chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`
-routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
-<reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
+A merged worker is one call, not a turn sequence:
+`chief-kit/wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).
 

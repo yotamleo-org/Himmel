@@ -459,7 +459,7 @@ station the station sync that runs after each handled merge asks himmel-update's
 needs no operator step. The doctor's `C103-bypass-launcher` row (`bash scripts/himmel-doctor.sh --only C103`) shows the
 launcher's state and names the way back; a launcher that is turned off or not installed is INFO there, not a WARN.
 The sync calls no `systemctl` or
-`launchctl` itself. Where no sync runs (a merge the chief's waiter never handled, a macOS station), run
+`launchctl` itself. Where no sync runs (a merge with no `station-sync.sh` run, a macOS station), run
 `bash <primary checkout>/scripts/himmel-update.sh --only bypass_daemon`; a session may run it, and a worktree's copy
 does nothing. A request that is waiting for your go when the restart
 lands is asked again with a new code, and the old code no longer works.

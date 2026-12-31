@@ -382,7 +382,6 @@ scripts/handover/chief-kit/test-priority.sh
 scripts/handover/chief-kit/test-next-dispatchable.sh
 scripts/handover/chief-kit/test-gen-briefs.sh
 scripts/handover/chief/test-chief-b.sh
-scripts/handover/chief-kit/test-chief-wait-pool.sh
 scripts/handover/chief-kit/test-tick-fields-late.sh
 docs/handover/chief-sections/fill-order.md"
 hits="$(git -C "$REPO_ROOT" grep -l --untracked -e specs/priority -e HIMMEL_FILL_ORDER 2>/dev/null | sort)"

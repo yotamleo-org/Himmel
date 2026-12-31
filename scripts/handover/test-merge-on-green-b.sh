@@ -606,22 +606,16 @@ assert_alerts 0  "10925-M1: no operator DM for a transient read"
 assert_err_has   "10925-M1: the MERGE-BLOCKED line still prints" "MERGE-BLOCKED owner/repo#77"
 assert_err_has   "10925-M1: and says nothing was sent" "transient required-set read"
 
-mog_m3_setup() {
-    mkdir -p "$1/scripts/telegram" "$1/scripts/lanes/lib"
-    cp "$SCRIPT_DIR/../telegram/chief-census.sh" "$1/scripts/telegram/chief-census.sh"
-    cp "$SCRIPT_DIR/../lanes/lib/claude-sessions.sh" "$1/scripts/lanes/lib/claude-sessions.sh"
-}
 if command -v timeout >/dev/null 2>&1; then
     M3_ROOT="$MOG_SUITE_TMP/m3"
-    mkdir -p "$M3_ROOT/bridge/consoles" "$M3_ROOT/proc/41001"
+    mkdir -p "$M3_ROOT/bridge/consoles"
     : > "$M3_ROOT/bridge/consoles/opsdesk.md"
-    printf 'hb=%s pid=%s key=- tick=ok state=waiting\n' "$(date +%s)" "$$" > "$M3_ROOT/bridge/consoles/opsdesk.md.wait"
-    printf 'claude\0-n\0opsdesk\0' > "$M3_ROOT/proc/41001/cmdline"
-    printf '%s\n' '#!/usr/bin/env bash' "[ \"\${1:-}\" = -x ] || exit 1" 'echo 41001' > "$M3_ROOT/pgrep"
-    chmod +x "$M3_ROOT/pgrep"
+    printf '{"thread":"t-opsdesk"}\n' > "$M3_ROOT/bridge/consoles/opsdesk.t3.json"
+    # shellcheck disable=SC2016  # the stub expands these when it runs
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/consoles/${3#t-}.md"' > "$M3_ROOT/t3-send"
     go_write "$GO_ROOT" 77 "$GO_SHA"
-    MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" CLAUDE_SESSIONS_PROC="$M3_ROOT/proc" CLAUDE_SESSIONS_PGREP="$M3_ROOT/pgrep" \
-        MOG_ANCHOR_SETUP=mog_m3_setup MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
+    MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" MERGE_BLOCK_ALERT_T3_SEND="$M3_ROOT/t3-send" \
+        MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
         HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_CI_RC=5 \
         run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
     if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "10925-M3: the stub check-ci ran"; fi
@@ -2092,7 +2086,10 @@ rm -f "$CR9697_LEDGER"
 bk_title="feat(jira): [ACME-374] reconciler"
 bk_out_line="OUTSIDE ACME-374 v1.1.4 current=v1.1.3 open=5"
 bk_root="$(mktemp -d "${TMPDIR:-/tmp}/mog-bk.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
-bk_arm() { mkdir -p "$bk_root/consoles"; : > "$bk_root/consoles/chief.md"; }
+# shellcheck disable=SC2016  # the stub expands these when it runs
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/consoles/${3#t-}.md"' > "$bk_root/t3-send"
+export MERGE_BLOCK_ALERT_T3_SEND="$bk_root/t3-send"
+bk_arm() { mkdir -p "$bk_root/consoles"; : > "$bk_root/consoles/chief.md"; printf '{"thread":"t-chief"}\n' > "$bk_root/consoles/chief.t3.json"; }
 bk_inbox_lines() { grep -c . "$bk_root/consoles/chief.md" 2>/dev/null || true; }
 assert_bk_rows() {
     local n; n=$(grep -c '"event":"bucket-leak"' "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null || true)
@@ -2122,12 +2119,12 @@ assert_err_has "9001-a2: the stderr line says none" "merged outside the bucket: 
 if grep -qF 'It sits in no version; current is v1.1.3, 2 open.' "$bk_root/consoles/chief.md"; then pass
 else fail "9001-a2: the inbox line says no version ($(cat "$bk_root/consoles/chief.md"))"; fi
 
-rm -f "$bk_root/consoles/chief.md"
+rm -f "$bk_root/consoles/chief.md" "$bk_root/consoles/chief.t3.json"
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" \
-    run_mog 0 "9001-b: OUTSIDE with no armed inbox"
+    run_mog 0 "9001-b: OUTSIDE with no registered chief"
 assert_audit_has "9001-b: the field is still written" " bucket=OUTSIDE"
 assert_bk_rows "9001-b: the row is still written" 1
-if [ -e "$bk_root/consoles/chief.md" ]; then fail "9001-b: the route created the inbox it found absent"; else pass; fi
+if [ -e "$bk_root/consoles/chief.md" ]; then fail "9001-b: a line was sent with no chief registered"; else pass; fi
 bk_arm
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-b2: OUTSIDE with HIMMEL_CONSOLE_NAME unset"

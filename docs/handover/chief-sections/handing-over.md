@@ -25,17 +25,16 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `python3 scripts/handover/chief-kit/branch-owners.py collect --repo <checkout>`, then `report` with the same `--repo`.
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
-   Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
+   Results tail.**
 3. The successor starts itself once no `` `<...>` `` is left in the HANDOFF, or
    in 5 min; a `touch` of the `armed:` signal path only starts it sooner.
 4. **Re-brief every live worker before you release, never by hand.**
-   `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
-   `--no-relay-on-live`) is the waiter's batch, else run
+   `ListAgents` finds the successor; once it holds its lock, run
    `relay-batch.sh <this doc> --successor <it>` once: a bus record relays each native
    worker, an inbox relay plus a bus notice each claudex one. A failed or absent
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
-   `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
+   `FAILED-INBOX` and `UNRESOLVED` too; if the run fails, any undelivered.
    Quote only the token its row prints. Never re-run it (it resends). It carries
    no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the

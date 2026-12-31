@@ -56,16 +56,15 @@ test("the answer joins the sources, with Jira first", async () => {
 });
 
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
-const NINE = ["todo/held", "todo/locked", "todo/sign", "checks/parked", "go/signed", "agent/blocked", "todo/proof", "todo/decide"];
+const NINE = ["todo/held", "todo/locked", "todo/sign", "checks/parked", "go/signed", "todo/proof", "todo/decide"];
 const PROG = { status: "In Progress", cat: "In Progress" };
-const AT = [31, 32, 33, 34, 35, 37, 38, 39];
+const AT = [31, 32, 33, 34, 35, 38, 39];
 function withRecords() {
-  const b = boot(), src = b.src!, acks = join(b.db.home, ".himmel/state/denial-acks"), at = {
-    ack: (name: string) => join(acks, name),
+  const b = boot(), src = b.src!, at = {
     claim: (name: string) => join(src.state, "proof-launch", `${name}.json`), design: (name: string) => join(src.bucket, "specs/designs", name),
   };
-  const page = (ts: number) => `leg=x\ncount=2\nclass=SHIP-STEP\nts=${ts}\n`, claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
-  const files: [number, object][] = [[31, {}], [32, {}], [33, { labels: ["phase:design"] }], [34, {}], [35, {}], [36, PROG], [37, PROG], [38, { labels: ["phase:build"] }], [39, { labels: ["phase:build"] }], [40, PROG], [41, PROG], [42, PROG], [43, PROG], [44, {}]];
+  const claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
+  const files: [number, object][] = [[31, {}], [32, {}], [33, { labels: ["phase:design"] }], [34, {}], [35, {}], [36, PROG], [38, { labels: ["phase:build"] }], [39, { labels: ["phase:build"] }], [44, {}]];
   for (const [n, x] of files) put(join(src.mirror, `PROJ-${n}.md`), issue(n, `Row ${n}`, x));
   seedGithub(dirname(b.db.env.GH_CMD), [34, 35].map((n) => ghPr(n, `feat/proj-${n}-x`, `feat: [PROJ-${n}] row`)));
   addEvents(b.dir, ({ pr, hold }: any) => [
@@ -76,9 +75,6 @@ function withRecords() {
   put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
   put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
   execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
-  for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
-  put(at.ack("feat+proj-42-x.ack"), page(1000));
-  put(at.ack("feat+proj-43-x.1000.wack"), page(1000));
   put(at.claim("PROJ-38-0123456789ab-1"), claim("PROJ-38"));
   put(at.claim("PROJ-44-0123456789ab-1"), claim("PROJ-44", { ended: 5 }));
   put(at.claim("archive/PROJ-44-0123456789ab-2"), claim("PROJ-44"));
@@ -87,18 +83,17 @@ function withRecords() {
 }
 const counted = (m: StatusModel) => Object.fromEntries(NINE.map((id) => [id, m.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count]));
 
-test("eight steps get their tickets from records that are already on the machine", async () => {
+test("seven steps get their tickets from records that are already on the machine", async () => {
   const { ask } = withRecords(), text = await (await ask()).text(), m = JSON.parse(text) as StatusModel, of = steps(m);
   expect(Object.fromEntries(NINE.map((id, i) => [id, of[`PROJ-${AT[i]}`]]))).toEqual(Object.fromEntries(NINE.map((id) => [id, id])));
   expect(counted(m)).toEqual({ ...Object.fromEntries(NINE.map((id) => [id, 1])), "todo/held": 2 });
-  expect([40, 41, 42, 43, 44].map((n) => of[`PROJ-${n}`])).toEqual([...Array(4).fill("agent/building"), "todo/ready"]);
-  for (const word of ["not for the page", HEAD, "SHIP-STEP"]) expect([word, text.includes(word)]).toEqual([word, false]);
+  expect(of["PROJ-44"]).toBe("todo/ready");
+  for (const word of ["not for the page", HEAD]) expect([word, text.includes(word)]).toEqual([word, false]);
 });
 
 test("a record that cannot be read leaves its step without a number, not with a zero", async () => {
   const { at, db, src, model } = withRecords();
   writeFileSync(db.dbPath, "this is no database");
-  writeFileSync(at.ack("feat+proj-37-x.page"), "class=SHIP-STEP\n");
   writeFileSync(at.claim("PROJ-38-0123456789ab-1"), "{");
   writeFileSync(join(src!.bucket, "owed.jsonl"), "{");
   put(join(src!.bucket, "specs/ledgers/spec-rounds/PROJ-33.jsonl"), "{ half\n");

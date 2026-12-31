@@ -61,15 +61,15 @@ does not replace this.
 
 ## Daily drift duty
 
-Every tick counts the actionable rows of the open nightly drift issue and prints `drift=<n>` on the TICK line (`tick.sh` header). The first tick of each UTC day that sees a positive count prints one `WAKE drift-actionable <n>`, once per station per UTC day and shared by every chief of the bucket, so a chief handover does not wake it again. While a drift worker of the day is in the fleet manifest or a drift PR of the day is open, the wake is held and `<inbox>.wait.drift.held` says `held-by <label|PR>` (`chief-wait.sh` header).
+Every tick counts the actionable rows of the open nightly drift issue and prints `drift=<n>` on the TICK line (`tick.sh` header). The first tick of each UTC day that sees a positive count prints one `WAKE drift-actionable <n>`, once per station per UTC day and shared by every chief of the bucket, so a chief handover does not wake it again.
 On that wake, if an undispatched drift brief of the day already exists in the bucket, reuse it; do not write a second; unless a drift or combined worker is already out, whatever its date: then dispatch nothing; its WRAPPED leaves the rest for the next wake. Otherwise, from the primary checkout, write the worker brief for exactly those rows with
 `python3 -I scripts/handover/chief-kit/drift-brief.py brief --body-file <issue body> --holds scripts/upstreams/pin-holds.json --out <bucket> --worktree <new worktree> --chief <you> --worker <label> --date <today>`
 (the issue body is `gh issue list --label fork-drift --state open --limit 1 --json body --jq '.[0].body'` run in the primary checkout), run
 `bash scripts/handover/chief-kit/brief-lint.sh` on it, and dispatch it as one small worker.
 No row, no wake, no brief.
 
-**Dependabot PRs (decision 1243).** `WAKE dependabot <prs> oldest=<age>` names every open
-Dependabot PR. In that turn, dispatch ONE combined bump worker written with
+**Dependabot PRs (decision 1243).** The tick line's `dependabot=` field names every open
+Dependabot PR. When it shows one and no drift or combined worker is out, dispatch ONE combined bump worker written with
 `drift-brief.py brief --dependabot-prs <prs> --prs-file <file>`, where the file is
 `gh pr list --state open --limit 200 --json number,title,headRefName,body,files`, run in the primary checkout.
 The worker lands every named PR and the drift issue's actionable rows in one bump PR. A CI image

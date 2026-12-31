@@ -814,8 +814,7 @@ tick reads it into two compact fields:
 
 Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
 reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
-line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
-growing older does not wake it, and neither does `vms=`.
+line drops. The chief's tick line shows a VM that enters `vmorphan=`.
 
 **The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
 75-second bound. It WARNs on an orphan or an unknown VM and names the `take

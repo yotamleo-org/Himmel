@@ -5,7 +5,7 @@
 # selector: names usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
 # selector: names check-no-force-push.sh check-push-target.sh
 # selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
-# selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
+# selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs
 # selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh chief-budget.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3, git.
 set -uo pipefail

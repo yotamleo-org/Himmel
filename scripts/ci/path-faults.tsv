@@ -53,10 +53,6 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/board.mjs::else if (tail === 'READY') phase = info.pr ? 'READY' : 'READY-TO-OPEN';	-	scripts/handover/chief-kit/test-board.sh#--json: a READY worker is a go need
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::FINDING*) m=FINDING ;;	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a FINDING wakes worker-finding
-# not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE worker-ready %s pr=%s head=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes worker-ready
-# not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::if pid_is_siblings_window "$pid"; then continue; fi	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9648 1: the original doc closes with its relaunch live -> rc 0

@@ -2,7 +2,7 @@
 # test-tick-deadwin.sh — tick.sh reports a worker konsole whose session died (its
 # tabtitle names a fleet worker and the konsole has no child process) as
 # `deadwin=<label>:closed|held`, TERMs it only when the worker's lock is free or a
-# newer -r<n> relaunch is live, and chief-wait.sh wakes on a new deadwin.
+# newer -r<n> relaunch is live.
 # Hermetic: stubs for every external probe, scratch HOME / handover / projects.
 #
 # PLATFORM GUARD: The chief kit is Linux-only.
@@ -12,7 +12,6 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
-WAIT="$HERE/chief-wait.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-deadwin-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
@@ -143,25 +142,6 @@ out="$(run "$d_rel")"
 check 'a dead -r1 window with a live -r2 window is closed' 'N811:closed' "$(field deadwin "$out")"
 check 'only the dead -r1 pid is TERMed' '5011' "$(tr -d '\n' < "$KILLLOG")"
 rm -f "$TICK_STATE_DIR/tick-deadwin-closed"
-
-STUB="$W/stub"; mkdir -p "$STUB"
-printf '#!/usr/bin/env bash\ncat "$STUB/tick.line"\n' > "$STUB/tick.sh"
-printf '#!/usr/bin/env bash\ncat "$STUB/bank"\n' > "$STUB/bank.sh"
-export STUB CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
-export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
-printf 'PROCEED\n' > "$STUB/bank"
-tick_line() {
-    printf 'TICK 03:00 hb=1m workers=N1:FREE livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip%s\n' "$1" > "$STUB/tick.line"
-}
-inbox="$W/in/consoles/c.md"; mkdir -p "$(dirname "$inbox")"; : > "$inbox"
-tick_line ''
-bash "$WAIT" "$inbox" --workers "N1.md" > "$W/w.out" 2>/dev/null &
-wpid=$!
-n=0; while [ "$n" -lt 50 ] && ! grep -q 'key=[0-9a-f]' "$inbox.wait" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-tick_line ' deadwin=N2315:held'
-n=0; while [ "$n" -lt 80 ] && kill -0 "$wpid" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-if kill -0 "$wpid" 2>/dev/null; then kill "$wpid" 2>/dev/null; fail 'the waiter did not wake on a new deadwin'; else wait "$wpid"; fi
-case "$(cat "$W/w.out")" in *'WAKE tick changed=deadwin'*) pass 'the waiter wakes with changed=deadwin' ;; *) fail "waiter out: $(cat "$W/w.out")" ;; esac
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed"; exit 1

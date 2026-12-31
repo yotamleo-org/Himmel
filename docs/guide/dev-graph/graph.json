@@ -379,12 +379,12 @@
       "id": "c.wait",
       "lane": "console",
       "phase": "dispatch",
-      "label": "Waiter",
-      "summary": "chief-wait.sh stays silent until an urgent event or a due housekeeping digest, then prints one WAKE block",
+      "label": "Wait",
+      "summary": "The chief ends its turn; no program samples the fleet, so the next turn starts with a message that reaches the chief",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/chief-wait.sh",
-          "anchor": "printing one WAKE block, on an urgent event or when the"
+          "file": "docs/handover/chief-template.md",
+          "anchor": "**Telegram lines arrive in this thread.**"
         }
       ],
       "pos": {
@@ -400,14 +400,8 @@
         "name": "Wait for the next event",
         "who": "chief",
         "place": "above the line: the chief's loop",
-        "plain": "The chief stays quiet until something needs it, then wakes with one short summary of why.",
+        "plain": "The chief stays quiet until a message reaches it.",
         "detail": "The loop waits; the next event starts its next turn.",
-        "changes": [
-          {
-            "text": "Housekeeping arrives as one digest every 15 minutes, and the wait stays armed.",
-            "state": "in progress"
-          }
-        ],
         "stage": "assign"
       }
     },
@@ -1397,12 +1391,12 @@
       "id": "c.legevent",
       "lane": "console",
       "phase": "merge",
-      "label": "Worker event",
-      "summary": "MERGED or WRAPPED goes to wrap-merged; anything else is ESCALATE",
+      "label": "Worker report",
+      "summary": "A merged or wrapped worker is closed out with wrap-merged; anything else needs the chief",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/worker-event.sh",
-          "anchor": "route one worker message to the"
+          "file": "docs/handover/chief-sections/wrapping.md",
+          "anchor": "**Nothing wraps a worker by itself.**"
         }
       ],
       "pos": {
@@ -1549,8 +1543,8 @@
       "condition": "tick capacity=UNDERFILLED:<n> without a recent launch, or unresolved current-version tickets even with a full fleet",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/chief-wait.sh",
-          "anchor": "WAKE underfilled capacity=UNDERFILLED:<n> the tick's capacity"
+          "file": "scripts/handover/chief-kit/tick.sh",
+          "anchor": "TICK_UNDERFILL_MIN minutes (default 10); capacity=ok otherwise"
         }
       ],
       "path": {
@@ -1621,27 +1615,6 @@
       "move": {
         "lead": "stops if",
         "say": "the usage budget is spent: your decision"
-      }
-    },
-    {
-      "id": "e.arm.denial",
-      "from": "c.arm",
-      "to": "o.ruling",
-      "kind": "refusal",
-      "exit": 14,
-      "condition": "an un-acked SHIP-STEP/PAUSE-RISK denial page; fixed by ack-denial.sh",
-      "sources": [
-        {
-          "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "launch a worker even though it has an un-acked"
-        }
-      ],
-      "path": {
-        "wide": "M1003,254 H1033 V62 H1003"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "a refusal page is still waiting for you"
       }
     },
     {
@@ -2268,8 +2241,8 @@
       "condition": "MERGED or WRAPPED with a manifest label",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/worker-event.sh",
-          "anchor": "MERGED / WRAPPED  -> wrap-merged.sh"
+          "file": "scripts/handover/chief-kit/wrap-merged.sh",
+          "anchor": "a worker's MERGED and"
         }
       ],
       "path": {
@@ -2285,12 +2258,11 @@
       "from": "c.legevent",
       "to": "c.residual",
       "kind": "refusal",
-      "exit": 10,
-      "condition": "ESCALATE unfiled-residual",
+      "condition": "a wrap line names put-off work with no ticket",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/worker-event.sh",
-          "anchor": "A WRAPPED line that mentions deferred, follow-up or residual with"
+          "file": "scripts/handover/chief-kit/residual-lines.sh",
+          "anchor": "a deferred item cannot live only as verdict or wrap prose"
         }
       ],
       "path": {
@@ -2309,8 +2281,8 @@
       "condition": "READY or FINDING: needs a judge or the chief",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/worker-event.sh",
-          "anchor": "or say ESCALATE"
+          "file": "docs/handover/chief-sections/wrapping.md",
+          "anchor": "For each new `WRAPPED` or `MERGED` worker run the"
         }
       ],
       "path": {
@@ -2367,11 +2339,11 @@
       "from": "c.next",
       "to": "c.wait",
       "kind": "decision",
-      "condition": "WAKE succession complete <k/n>: every worker quoted back",
+      "condition": "every worker's SUCCESSION accepted bullet is in its doc",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/chief-wait.sh",
-          "anchor": "WAKE succession complete <k/n>   with --succession <successor>"
+          "file": "docs/handover/chief-sections/successor-start.md",
+          "anchor": "Nothing tallies the bullets for you"
         }
       ],
       "path": {
@@ -2945,9 +2917,9 @@
     {
       "id": "m.c.start.c.wait",
       "source": {
-        "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 3,
-        "text": "The chief's one event waiter."
+        "file": "docs/handover/chief-template.md",
+        "line": 48,
+        "text": "**Register this thread as the T3 chief**"
       },
       "from": "c.start",
       "to": "c.wait",
@@ -2964,20 +2936,20 @@
     {
       "id": "m.o.ruling.c.wait",
       "source": {
-        "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 25,
-        "text": "WAKE telegram"
+        "file": "docs/handover/chief-template.md",
+        "line": 51,
+        "text": "**Telegram lines arrive in this thread.**"
       },
       "from": "o.ruling",
       "to": "c.wait",
       "kind": "flow",
-      "condition": "your note reaches the chief on its next wake",
+      "condition": "your note reaches the chief in its thread",
       "path": {
         "wide": "M853,70 H818 V190 H803"
       },
       "move": {
         "lead": "next",
-        "say": "your note reaches the chief on its next wake"
+        "say": "your note reaches the chief in its thread"
       }
     },
     {
@@ -3045,8 +3017,8 @@
       "steps": [
         {
           "at": "c.wait",
-          "caption": "WAKE underfilled: live is below the cap",
-          "say": "The chief wakes: fewer workers run than the fleet can hold"
+          "caption": "The tick shows free slots: live is below the cap",
+          "say": "The tick shows fewer workers than the fleet can hold"
         },
         {
           "at": "c.pick",
@@ -3528,63 +3500,6 @@
       "unmapped": {
         "4": "note only: the review readings recorded for the head, never a FAIL, so no workflow decision",
         "15": "warn only: a head whose CodeRabbit status reads rate limited, never a FAIL, so no workflow decision"
-      }
-    },
-    "scripts/handover/chief-kit/chief-wait.sh": {
-      "table": "wake",
-      "floor": 9,
-      "mapped": {
-        "worker-event": "c.legevent",
-        "underfilled": "e.wake.underfilled",
-        "pool-unresolved": "e.wake.underfilled",
-        "succession complete": "e.next.complete",
-        "handover-budget": "e.next.fill",
-        "ready": "c.verify"
-      },
-      "unmapped": {
-        "telegram": "operator inbound message: not a workflow decision",
-        "tick": "generic action-key change: shown as the tick node",
-        "tick-fail": "monitor health: operational",
-        "tick-usage": "the status check refused a flag the arm line carries: the chief fixes the arm line and re-arms, operational",
-        "budget-recovered": "the usage verdict came back to PROCEED and live workers on the manifest were nudged: the chief confirms they resumed, operational",
-        "tracker-stale": "tracker housekeeping: operational",
-        "housekeeping": "due digest of buffered board, status-sweep and informational marker changes: operational",
-        "predecessor-open": "succession housekeeping: operational",
-        "succession partial": "succession progress report: operational",
-        "relay-on-live": "succession relay housekeeping: operational",
-        "unowned-prs": "PR ownership housekeeping: operational",
-        "unowned-pr": "an open PR with no live owner for 30 minutes or more: the chief relaunches, holds or closes it, operational triage",
-        "orphan-pr": "an open PR with no live worker record or queue: hold: the chief relaunches or names it, operational triage",
-        "unwatched": "a live worker missing from the fleet manifest: watch housekeeping, not a workflow decision",
-        "doctor": "a new doctor WARN/FAIL check id: the chief fixes, tickets or rules on it, operational triage",
-        "untracked": "a live worker or open PR no fleet doc lists, or a live worker whose PR merged: the chief adopts, relaunches or closes it, operational triage",
-        "pool-stale": "a pool disposition whose blocker shipped: the chief re-rules the parked ticket, operational triage",
-        "resume-stale": "a free RESUME row parked past its resume wait: the chief relaunches the parked ticket or names who owns it, operational triage",
-        "focus": "FOCUS page refresh failure or stale dirty state: operational",
-        "status-sweep": "Jira status sweep moved or missed tickets: operational",
-        "resolve": "a worker's BLOCKED resolve marker: the chief resolves the thread itself, not a workflow decision",
-        "worker-silent": "a worker gone quiet: the chief relaunches it or takes over its one blocked step, operational triage",
-        "hold-ask": "a worker's denied trust-path write the chief may grant: the chief runs the printed grant or rules the ask out, operational triage",
-        "denial-stuck": "a classifier-denial page still un-acked and unprogressed 30 minutes on: the chief reviews the worker and acks it with ack-denial.sh before the operator is paged, operational triage",
-        "silent-go": "a GO'd PR whose worker went silent: the waiter merged it through merge-on-green.sh --go, or held it and paged, operational triage",
-        "unclosed": "a worker window left open on two ticks with no disposition bullet: the chief closes it, parks it with a named wake or gives it up with a reason, operational triage",
-        "owed-undelivered": "an operator-owed item with no Telegram delivery receipt after 5 minutes: the chief sends it with the receipt command or tells the operator another way, operational triage",
-        "waiting-ask-drift": "the operator's open owed rows and the chief doc's delivered asks disagree: the chief sends the missing ask or closes the stale row, operational triage",
-        "rm-lease-stale": "the release-manager lease holder is gone (no live pid, run doc missing or untouched for 30 minutes): the chief runs the printed takeover command, operational triage",
-        "rm-intake": "INTAKE stood above 0 for over 6 hours while the fleet is underfilled: the chief files each INTAKE key and runs the printed rm-run, operational triage",
-        "idle-slots": "an underfilled wake listed startable work and no launch, drafter run or pool-disposition followed: the chief launches, drafts or dispositions the listed keys, operational triage",
-        "size": "a SIZE-ESCALATE row for a refused or bulk brief: the chief splits it, signs a size override or escalates to the operator, operational triage",
-        "pr-watch": "a watched outside PR whose head, comments, reviews or state moved: the chief reads it and relaunches the closed worker or acts, operational triage",
-        "owed-actions": "chief notification rows of the owed ledger (a step past its due date, a step whose due date is missing or invalid, a readiness 24-hour reminder): after receipt the chief acknowledges them with owe.sh close (stream mode: chief-wait.sh --ack with --receipt), and proof and source step debt stays open for the chief, operational triage",
-        "waiter-error": "a fault of the waiter itself (an acknowledgement stuck, a supervisor failure, a hung child, an unread worker document, a pending-events timeout or manifest/cursor failure): the chief inspects the named diagnostic without arming a second waiter while its supervisor is live, repairs the named document or state, and never closes proof or source debt to silence it, operational triage",
-        "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage",
-        "t3-relay": "a T3 thread binding event (an ask thread with a linked PR, a bind given up or refused, a relay owner takeover, a failed thread list) or a READY or resolve bullet on a T3 ask row that nothing acts on: the chief reads it and answers the thread, operational triage",
-        "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
-        "t3-failed": "a T3 thread run failed once inside a quiet failure window: the chief reads the named thread and resumes it, waits for the printed reset or reports the outage, operational triage",
-        "t3-failed-batch": "two or more T3 thread runs failed inside one failure window and arrive as one wake with a repeat-suppression count: the chief reads the named threads once and acts on the outage as a whole, operational triage",
-        "t3-ctx": "an active fleet thread reached its third compaction or the bounded read failed: the chief hands the named thread over or investigates the failed read, operational triage",
-        "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
-        "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"
       }
     },
     "docs/handover/worker-preface.md": {

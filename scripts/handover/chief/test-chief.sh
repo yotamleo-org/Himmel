@@ -43,13 +43,7 @@ check "1 Telegram metadata records the chief bucket" "$(grep -c '"bucket":"demor
 check "2 doc has no surviving placeholder" "$(grep -c '{{' "$docA" 2>/dev/null)" "0"
 check "2b doc has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$docA" 2>/dev/null)" "0"
 # shellcheck disable=SC2016  # literal, unexpanded on purpose
-check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 'chief-wait.sh|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
-check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "2"
-docInboxDefault="$root/tester/inboxdefault/DEMO-nextleg-${today}A-chief.md"
-outInbox="$( unset BRIDGE_ROOT; HOME="$tmp/inboxhome" chief new --bucket inboxdefault 2>&1 )"
-tokenInbox="$(token_of "$outInbox")"
-HANDOVER_DIR="$root" bash "$QL" release "$docInboxDefault" "$tokenInbox" >/dev/null 2>&1
-check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "2"
+check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 't3-register|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
 
 check "3 new prints release-token" "$(printf '%s\n' "$out1" | grep -c '^release-token: ')" "1"
 token1="$(token_of "$out1")"
@@ -199,14 +193,13 @@ out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
 check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
     "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
-check "6 next still arms the relay and the handover mode (control)" \
-    "$(printf '%s\n' "$out6next" | grep -c '^\(relay-on-live\|handover-mode\): ')" "2"
+check "6 next still writes the handover marker (control)" \
+    "$(printf '%s\n' "$out6next" | grep -c '^handover-mode: ')" "1"
 check "6 Telegram metadata records the successor bucket" "$(grep -c '"bucket":' "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md.meta.json" 2>/dev/null || true)" "1"
 check "6 next writes predecessor HANDOFF" "$([ -f "$handoff6A" ] && echo yes)" "yes"
 check "6 successor stub names the predecessor" "$(grep -c "DEMO-nextleg-${today}A-chief.md" "$doc6B")" "1"
 check "6 successor has no surviving placeholder" "$(grep -c '{{' "$doc6B" 2>/dev/null)" "0"
 check "6 successor has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$doc6B" 2>/dev/null)" "0"
-check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "2"
 check "6 handoff has no surviving placeholder" "$(grep -c '{{' "$handoff6A" 2>/dev/null)" "0"
 check "6 handoff pre-fills the usage line" "$(grep -c '^\*\*Usage at write:\*\* 5-hour 9.0 %, 7-day 91.0 %' "$handoff6A")" "1"
 check "6 handoff pre-fills the open PRs" "$(grep -c '^#5 \[DEMO-1\] stub pr' "$handoff6A")" "1"
@@ -215,7 +208,7 @@ check "6 handoff carries a WRAPPED worker whose PR is still open" "$(grep -c '^-
 check "6 handoff omits a WRAPPED worker whose PR is closed" "$(grep -c '^- PR #77' "$handoff6A")" "0"
 check "6 handoff section tells the successor to disposition before dispatch" "$(grep -c '^## Wrapped with open PR' "$handoff6A")" "1"
 check "6 handoff leaves one judgement-notes block" "$(grep -c '^## Rulings and judgement notes' "$handoff6A")" "1"
-check "6 next puts the predecessor waiter in handover mode" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
+check "6 next marks the predecessor inbox as handed over" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
 
 stale6c='mint a fresh|rotate nonces to|hands you a fresh token per worker'
 check "6c control: the stale-rotation pattern matches the pre-#967 wording" \
@@ -229,41 +222,6 @@ check "6c successor stub says rotation is not a precondition of succession" \
 check "6c HANDOFF says a relay MAY keep the worker's token" \
     "$(tr '\n' ' ' < "$handoff6A" | tr -s ' ' | grep -c 'MAY keep')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6A" "$token6a" >/dev/null 2>&1
-
-out6da="$(chief new --bucket reldemo)"
-token6da="$(token_of "$out6da")"
-doc6dA="$root/tester/reldemo/DEMO-nextleg-${today}A-chief.md"
-doc6dB="$root/tester/reldemo/DEMO-nextleg-${today}B-chief.md"
-mark6d="$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.relay-on-live"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-chief next --bucket reldemo --doc "$doc6dA" >/dev/null
-chief next --bucket reldemo --doc "$doc6dA" --no-relay-on-live >/dev/null 2>&1
-check "6d next --no-relay-on-live disarms an earlier marker even when it stops at the existing successor doc" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
-check "6d that opt-out retry leaves the successor doc alone" "$([ -f "$doc6dB" ] && echo yes || echo no)" "yes"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover"
-printf 'STALE\n' > "$mark6d"
-mkdir "$mark6d.tmp"
-chief next --bucket reldemo --doc "$doc6dA" >/dev/null 2>&1
-check "6d a failed marker write removes an earlier attempt's marker" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
-rmdir "$mark6d.tmp"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover"
-chief next --bucket reldemo >/dev/null
-check "6d plain next writes the successor session on line 1" "$(sed -n 1p "$mark6d" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
-check "6d plain next writes the successor doc on line 2" "$(sed -n 2p "$mark6d" 2>/dev/null)" "$doc6dB"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-chief next --bucket reldemo --relay-on-live >/dev/null
-check "6d next --relay-on-live is still accepted and writes the marker" "$(sed -n 1p "$mark6d" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
-check "6d --relay-on-live is next-only" "$(chief new --bucket reldemo2 --relay-on-live >/dev/null 2>&1; echo $?)" "1"
-check "6d --no-relay-on-live is next-only" "$(chief new --bucket reldemo2 --no-relay-on-live >/dev/null 2>&1; echo $?)" "1"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-rc6e=0
-HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo >/dev/null || rc6e=$?
-check "6e bus-identified next succeeds" "$rc6e" "0"
-check "6e next from a bus-identified chief writes the relay-on-live marker unasked" "$(sed -n 1p "$mark6d" 2>/dev/null)" "DEMO-nextleg-${today}B-chief"
-rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
-HIMMEL_BUS_NAME="DEMO-nextleg-${today}A-chief" chief next --bucket reldemo --no-relay-on-live >/dev/null
-check "6e --no-relay-on-live wins over a bus identity" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
-HANDOVER_DIR="$root" bash "$QL" release "$doc6dA" "$token6da" >/dev/null 2>&1
 
 out6ba="$(chief new --bucket outsidesrc)"
 token6ba="$(token_of "$out6ba")"

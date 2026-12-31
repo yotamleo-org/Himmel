@@ -838,11 +838,7 @@ if want_row TK4; then
 fi
 
 if want_row TK5; then
-    echo "# TK5 nothing wakes on the DB, and only the allowed files name himmel-state"
-    same 'TK5 wake-rules.tsv names no state-db' "$(grep -c 'state-db' "$SUITE_HERE/wake-rules.tsv")" 0
-    rules_out="$(bash "$SUITE_HERE/chief-wait.sh" --rules 2>/dev/null)"; rules_rc=$?
-    ok 'TK5 chief-wait.sh --rules runs and prints rules' "$([ "$rules_rc" -eq 0 ] && [ -n "$rules_out" ] && echo 1 || echo 0)"
-    same 'TK5 chief-wait.sh --rules lists none' "$(printf '%s\n' "$rules_out" | grep -c 'state-db')" 0
+    echo "# TK5 only the allowed files name himmel-state"
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"

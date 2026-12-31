@@ -24,9 +24,7 @@
 # gated on lock freshness/age: `IDLE-HELD?` is heartbeat age, not death, and
 # a worker parked on an external event (a CR slot, an operator ack) makes no
 # tool calls while it waits, which is exactly the state this hook must
-# still count as "alive." One more signal that IS observable: the
-# chief-wait.sh waiter's heartbeat file. With no live waiter the stop
-# blocks whatever the worker count (see the waiter block below).
+# still count as "alive."
 # This hook does not inspect the held Jira/dispatch
 # queue itself (out of scope per the ticket — "not in scope: changing what a
 # chief does with its queue").
@@ -184,57 +182,9 @@ SWEEP
 
 chief_doc_name="${chief_doc##*/}"
 
-WAITER_MAX_AGE_SECS=300
-waiter_live=1
-waiter_note=""
-bridge_root="${BRIDGE_ROOT:-}"
-[ -n "$bridge_root" ] || [ -z "${HOME:-}" ] || bridge_root="$HOME/.claude/handover/bridge"
-if [ -n "$bridge_root" ]; then
-    waiter_live=0
-    hb_file="$bridge_root/consoles/$chief_doc_name.wait"
-    hb_epoch=""; hb_pid=""; hb_state=""
-    if [ -r "$hb_file" ]; then
-        read -r -a hb_words < "$hb_file"
-        for kv in ${hb_words[@]+"${hb_words[@]}"}; do
-            case "$kv" in
-                hb=*) hb_epoch="${kv#hb=}" ;;
-                pid=*) hb_pid="${kv#pid=}" ;;
-                state=*) hb_state="${kv#state=}" ;;
-            esac
-        done
-    fi
-    hb_ok=1
-    case "$hb_epoch" in ''|*[!0-9]*) hb_ok=0 ;; esac
-    if [ "$hb_ok" -eq 1 ] && { [ "${#hb_epoch}" -gt 12 ] || [ "$((10#$hb_epoch))" -eq 0 ]; }; then hb_ok=0; fi
-    case "$hb_pid" in ''|*[!0-9]*) hb_ok=0 ;; esac
-    case "$hb_ok" in
-        0) waiter_note="no valid waiter heartbeat at $hb_file" ;;
-        *)
-            hb_age=$(( $(date +%s) - 10#$hb_epoch ))
-            case "$hb_state" in
-                waiting|sampling)
-                    if [ "$hb_age" -lt -60 ]; then
-                        waiter_note="waiter heartbeat is $(( -hb_age ))s in the future"
-                    elif [ "$hb_age" -gt "$WAITER_MAX_AGE_SECS" ]; then
-                        waiter_note="waiter heartbeat is ${hb_age}s old (state=$hb_state)"
-                    elif ! kill -0 "$hb_pid" 2>/dev/null; then
-                        waiter_note="waiter pid $hb_pid is not alive"
-                    else
-                        waiter_live=1
-                    fi
-                    ;;
-                *) waiter_note="waiter state=${hb_state:-unknown}, not waiting" ;;
-            esac
-            ;;
-    esac
-fi
+[ "$worker_count" -eq 0 ] || exit 0
 
-[ "$worker_count" -eq 0 ] || [ "$waiter_live" -eq 0 ] || exit 0
-
-waiter_clause=""
-[ "$waiter_live" -eq 1 ] || waiter_clause=" No live chief-wait.sh waiter is armed ($waiter_note): re-arm it with the Monitor --stream arm if your approved waiter mode is stream (chief doc ACTION ZERO step 10), otherwise with Bash run_in_background, before ending the turn, or Telegram lines and tick changes will not wake you. Do not re-arm blindly: after STOPPED, a refusal or a waiter-error, read docs/handover/chief-sections/waiter.md first."
-
-reason="Chief stop guard: this session still holds the queue-lock on $chief_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one).$waiter_clause Before stopping: dispatch the next queued item, verify a READY PR, or run \`/chief next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; worker locks held ($worker_count): $worker_names."
+reason="Chief stop guard: this session still holds the queue-lock on $chief_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/chief next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; worker locks held ($worker_count): $worker_names."
 
 _hp_json_escape "$reason"
 printf '{"decision":"block","reason":"%s"}\n' "$_HP_ESC"

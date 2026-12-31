@@ -356,7 +356,7 @@ printf '%s\n' "$reached" | grep -v '^scripts/cr/' | sed 's/^/  /'
 
 for known in scripts/check-ci.sh scripts/handover/resolve-active-item.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh scripts/guardrails/lib.sh \
     scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh \
-    scripts/telegram/chief-route.ts scripts/telegram/bus.ts scripts/telegram/chief-heartbeat-watch.ts scripts/telegram/poller.ts \
+    scripts/telegram/chief-route.ts scripts/telegram/bus.ts scripts/telegram/poller.ts \
     scripts/jira/src/release/pinned.ts; do
   check "$(printf '%s\n' "$reached" | grep -cxF "$known")" "1" "closure reaches $known"
 done

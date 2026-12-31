@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/chief-owed.sh — what a worker's chief owes it, read from the worker
-# doc's `## Results` bullets. One rule, used by chief-duty-sweep.sh and by
-# chief-wait.sh's 30-minute re-nudge.
+# doc's `## Results` bullets. One rule, used by chief-duty-sweep.sh.
 #
 #   chief_owed_state <doc> [--gen]
 #       prints at most `ready <id> <sha>[ <gen>]` and `ask <BLOCKED|FINDING>[ <gen>]`,

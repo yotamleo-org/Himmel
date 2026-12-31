@@ -8,7 +8,7 @@ TABLE="$REPO/scripts/telegram/message-classes.json"
 T="$(mktemp -d "${TMPDIR:-/tmp}/message-classes.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 cd "$REPO" || exit 1
-CONTROL_SENDERS="scripts/lib/merge-block-alert.sh scripts/hooks/detect-token-in-output.sh scripts/lib/config-audit.sh scripts/handover/chief-kit/chief-wait.sh scripts/telegram/poller.ts scripts/station-ops/recover.sh scripts/security/security-audit-cadence.sh scripts/security/snyk-scan-cadence.sh docs/handover/running-a-chief.md"
+CONTROL_SENDERS="scripts/lib/merge-block-alert.sh scripts/hooks/detect-token-in-output.sh scripts/lib/config-audit.sh scripts/handover/chief-kit/holds.py scripts/telegram/poller.ts scripts/station-ops/recover.sh scripts/security/security-audit-cadence.sh scripts/security/snyk-scan-cadence.sh docs/handover/running-a-chief.md"
 PASS=0; FAILN=0
 
 pass() { PASS=$((PASS + 1)); echo "ok - $1"; }
@@ -17,7 +17,7 @@ fail() { FAILN=$((FAILN + 1)); echo "not ok - $1"; [ -n "${2:-}" ] && printf '%s
 cat > "$T/lint.py" <<'PY'
 import json, os, re, subprocess, sys, tempfile
 
-CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "hold-ask-stuck", "denial-stuck", "config-audit",
+CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "config-audit",
            "monitor-chat-down", "chief-reply", "recover-failed", "cadence:security-audit", "cadence:snyk-scan"]
 PIN_PENDING = []
 NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
@@ -25,7 +25,6 @@ NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
          "bypass-failed": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
          "bypass-result": ("silent", "scripts/station-ops/bypass-launchd.sh"),
          "bypass-refusal": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
-         "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
          "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
          "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
          "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
@@ -224,7 +223,6 @@ if want("groups"):
             err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
 
 VARIABLE_SITES = {
-    "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],
     "scripts/lib/afk-sudo-request": ["afk-grant-expired", "afk-grant-approved", "afk-grant-denied"],
     "scripts/lib/merge-block-alert.sh": [],
     "scripts/luna/vault-stall-alert.sh": ["cadence:vault-stall", "cadence:vault-stall-repair", "failure-review", "cache-health"],
@@ -481,25 +479,19 @@ printf '#!/usr/bin/env bash\n# fail snyk-scan is only a comment here\necho snyk-
 lint_dirty "a sender whose only snyk-scan is a comment fails the lint" "cadence:snyk-scan: pin" --table "$TABLE" --only pins --overlay "$T/ov2"
 
 lint_clean "every control row but chief-reply is pinned, bar the four senders still to pass a kind (R4.8)" --table "$TABLE" --only pins
-mut "$T/stuck-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-ask-stuck"]'
-lint_dirty "a table copy with the hold-ask-stuck pin removed fails the lint" "hold-ask-stuck: control row has no pin" --table "$T/stuck-nopin.json" --only pins
 mut "$T/snyk-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="cadence:snyk-scan"]'
 lint_dirty "a control row outside the pending list with no pin fails the lint" "cadence:snyk-scan: control row has no pin" --table "$T/snyk-nopin.json" --only pins
 mut "$T/op-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-ask-operator"]'
 lint_dirty "a table copy with the hold-ask-operator pin removed fails the lint" "hold-ask-operator: control row has no pin" --table "$T/op-nopin.json" --only pins
 
 lint_clean "the bypass, version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
-for k in bypass-ask bypass-failed bypass-result bypass-refusal denial-page version-approval 'cadence:graph-key-*'; do
+for k in bypass-ask bypass-failed bypass-result bypass-refusal version-approval 'cadence:graph-key-*'; do
   mut "$T/named-drop.json" "t['kinds']=[r for r in t['kinds'] if r['kind']!='$k']"
   lint_dirty "a table copy with the $k row dropped fails the lint" "$k has no row" --table "$T/named-drop.json" --only named
 done
 for k in bypass-ask bypass-failed version-approval 'cadence:graph-key-*'; do
   mut "$T/named-down.json" "[r.update({'class':'monitor'}) for r in t['kinds'] if r['kind']=='$k']"
   lint_dirty "the operator-owned $k set to monitor fails the lint" "$k must be escalate" --table "$T/named-down.json" --only named
-done
-for c in monitor escalate; do
-  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='denial-page']"
-  lint_dirty "the quiet kind denial-page set to $c fails the lint (nobody acts on it, so it stays silent)" "denial-page must be silent" --table "$T/named-up.json" --only named
 done
 for k in afk-grant-approved critic-floor-only claude-only-clear failure-review; do
   for c in monitor escalate; do
@@ -515,7 +507,7 @@ for c in silent escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-refusal']"
   lint_dirty "bypass-refusal set to $c fails the lint (it carries real refusals, so it stays monitor)" "bypass-refusal must be monitor" --table "$T/named-up.json" --only named
 done
-mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/chief-wait.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
+mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/ask-mirror.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
 lint_dirty "version-approval with another sender fails the lint" "version-approval: sender must be" --table "$T/named-sender.json" --only named
 mut "$T/key-nopin.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='cadence:graph-key-*']"
 lint_dirty "a table copy with the graph-key pin removed fails the lint" "cadence:graph-key-*: row has no pin" --table "$T/key-nopin.json" --only named
@@ -590,7 +582,7 @@ missing=""
 for f in $CONTROL_SENDERS; do [ -f "$REPO/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then pass "every control kind's sender file exists"; else fail "every control kind's sender file exists" "$missing"; fi
 lint_clean "every row's sender exists" --table "$TABLE" --only senders
-mut "$T/bad-sender.json" '[r.update({"sender":"scripts/no/such-sender.sh"}) for r in t["kinds"] if r["kind"]=="worker-silent"]'
+mut "$T/bad-sender.json" '[r.update({"sender":"scripts/no/such-sender.sh"}) for r in t["kinds"] if r["kind"]=="api-lane-call-failed"]'
 lint_dirty "a row whose sender is missing fails the lint" "does not exist" --table "$T/bad-sender.json" --only senders
 
 DOC="$REPO/docs/internals/telegram-bridge.md"

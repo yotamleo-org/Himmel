@@ -80,7 +80,6 @@
 ^scripts/handover/chief/test-chief\.sh$	fixture60l|"legs":|60l|legs: Live|whole legs block|pre-rename|workers..legs|legs..workers	K5 a predecessor that still says legs: seeds its whole block, and the assertions accept either spelling; leaves with the rename forwarders and read-both paths
 ^scripts/eval/test-autocompact-ab\.sh$	pre-rename|"legs"|legs-array	K5 test pins that an old legs-array manifest still reads and is refused with the switch off; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/board\.mjs$	pre-rename .?legs:|\^legs:|older tick\.sh|field\.legs	K5 reads the pre-rename Live state line and the older tick field; leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/chief-wait\.sh$	legs=|legset=|pre-rename .?legs|\.legs\)|field legs	K5 reads the pre-rename manifest array and the older tick fields; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/fleet-manifest\.sh$	pre-rename .?legs|take .?legs|\.legs\)|has\("legs"\)	K5 reads and rewrites the pre-rename manifest array; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/fleet\.mjs$	pre-rename .?legs:|\^legs:	K5 reads the pre-rename Live state line; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/handoff-facts\.sh$	pre-rename .?legs|\.legs\)|workers\|legs\)	K5 reads the pre-rename manifest array and field name; leaves with the rename forwarders and read-both paths
@@ -92,7 +91,6 @@
 ^scripts/handover/chief/chief\.sh$	pre-rename .?legs|\.legs\)|wkey=legs|workers\|legs\|queue	K5 reads the pre-rename manifest array and Live state line; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief/chief\.sh$	= legs \]|name == "legs"	K5 a predecessor that still says legs: seeds its whole block under workers:; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/test-auto-go\.sh$	"legs":\[|pre-rename|old .?legs	K5 old-format manifest fixtures pin that an old legs array still reads; leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/test-chief-wait-b\.sh$	legs=|legset=|"legs":\[|old .?legs	K5 old-format manifest and older tick-field fixtures pin that they still read; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/test-board\.sh$	legs=|legset=	K5 older tick-field stub, and tests pin that the old word is absent from the page; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/board\.mjs$	leg: [lm]\.|n\.leg\)|\]\.leg|r\.leg\)|legsOut	K5 board --json wire keys leg and legs, read by config-ui shift.ts and the agui board; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/test-board\.sh$	M\.legs|l\.leg |n\.leg |archive_legs|under the leg: key|leg: key stays|\(leg:, legs:\)|legs: fixture	K5 board --json wire keys leg and legs, read by config-ui shift.ts and the agui board; leaves with the rename forwarders and read-both paths

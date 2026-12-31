@@ -14,8 +14,7 @@ quotes, so the classifier never sees it. A relative or worktree CLI path, or a
 reason outside the three forms, is denied with the corrected command for one
 retry; any other variation (chained, redirected, another repo, an extra flag)
 gets no allow. When the call is denied anyway the worker sends
-`BLOCKED resolve <pr> <thread ids>`, and the waiter wakes you with
-`WAKE resolve <worker> pr=<n> threads=<ids>`. **The operator is never asked to
+`BLOCKED resolve <pr> <thread ids>`, which the tick shows you. **The operator is never asked to
 resolve a thread:** it is yours, never an operator item. For each thread, check the fix, ticket or
 rejection against the PR head, then run the same CLI with the matching reason,
 one literal call per thread. A thread you cannot verify goes back to the worker as

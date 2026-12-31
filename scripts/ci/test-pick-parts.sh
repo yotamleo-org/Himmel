@@ -30,7 +30,7 @@ is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
 is "a suite that never runs on GitHub, alone: nothing to run, and green" 'picked=[] parts=[] go= '
 if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
-parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait.sh scripts/ci/test-pick-tests.sh
+parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-tick-fields.sh scripts/ci/test-pick-tests.sh
 is "beside another test it is left out, like a daily one" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
 is "a suite the runner does not know goes to a runner, which turns red" 'picked=["scripts/ci/test-that-is-nowhere.sh"] parts=["1/1"] go= '

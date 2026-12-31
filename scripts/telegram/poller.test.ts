@@ -4113,7 +4113,7 @@ test("a short direct reply still goes out as one unmarked message", async () => 
   expect(bodies).toEqual(["hello"]);
 });
 
-import { makeHeartbeatAlert, makeRepeatedFailureAlert, sendSpecDay } from "./poller";
+import { makeRepeatedFailureAlert, sendSpecDay } from "./poller";
 import { appendOutboxLine } from "./bus";
 import { chiefDeliveriesIdle, kindChat, routeToConsole } from "./chief-route";
 
@@ -4260,7 +4260,7 @@ test("re-routed group line: a no-id send names that as the cause, and a row with
   expect(n).toBe(1);
 });
 
-test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices go to the alerts group when set, else the DM", async () => {
+test("kind groups K12: the dispatch-failure and monitor-down notices go to the alerts group when set, else the DM", async () => {
   for (const set of [true, false]) {
     const dir = mk("kg-poller-");
     if (set) writeFileSync(join(dir, "himmel.conf"), `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\n`);
@@ -4270,7 +4270,6 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
     Object.assign(process.env, vars);
     try {
       const r = root();
-      await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
       await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
       const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
       expect(existsSync(join(r, "monitor", "outbox.jsonl")), String(set)).toBe(false);
@@ -4279,8 +4278,8 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
       await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });
       expect(spooled(), "the monitor-down notice is never copied to the chat that is down").toEqual([undefined]);
       const rows = kgRows(r, set ? `group_${KG_ALERTS}` : "__chat__");
-      expect(rows, String(set)).toHaveLength(3);
-      expect(rows.map((x) => x.fallback_chat)).toEqual(set ? [7, 7, 7] : [undefined, undefined, undefined]);
+      expect(rows, String(set)).toHaveLength(2);
+      expect(rows.map((x) => x.fallback_chat)).toEqual(set ? [7, 7] : [undefined, undefined]);
       expect(kgRows(r, set ? "__chat__" : `group_${KG_ALERTS}`)).toEqual([]);
     } finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
   }

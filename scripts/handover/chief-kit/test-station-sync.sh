@@ -464,7 +464,7 @@ check "b second inside ten minutes: held" "$(restarts)" 1
 check "b the held restart is in the state" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
 age_stamp
 SS_T_SEEN="$W/seen" sync_again
-check "b while a sync runs the state is exactly BEHIND:pending, as chief-wait.sh and worker-event.sh read it" "$(cat "$W/seen")" "BEHIND:pending"
+check "b while a sync runs the state is exactly BEHIND:pending, as tick.sh reads it" "$(cat "$W/seen")" "BEHIND:pending"
 check "b after the window, without a third merge: restarts" "$(restarts)" 2
 check "b the marker is gone" "$(cat "$SS_STATE")" "ok"
 

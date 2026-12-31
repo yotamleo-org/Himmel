@@ -485,7 +485,7 @@ No count of what a version holds refuses, labels, redirects or displaces a filin
 room for it.
 `next-dispatchable.sh` counts the open versionless operator-directed, High+ Bug, `scope-<version>`, `proposed-<earliest version>`
 and worker-held tickets (a key in Backlog, or in To Do with the legacy label, is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
-`# intake <m> for <version>: <keys>` line; the waiter's WAKE text names them and the INTAKE command.
+`# intake <m> for <version>: <keys>` line; the line names them for the INTAKE step.
 `create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed) and the release gate is the `v1-blocker` label and priority.
 
 **Override and admissions ledger.** `create --fix-version <v>

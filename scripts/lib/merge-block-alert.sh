@@ -7,8 +7,8 @@
 # rule, then reaches exactly one recipient:
 #   1. nobody, for a transient exit-5 read check-ci marked for this head (below);
 #   2. the live T3 chief for the project, when there is one;
-#   3. the live legacy chief's inbox, using the worker's console name or the PR's
-#      fleet owner, then the newest live chief when the worker is unnamed;
+#   3. the registered T3 chief (chief-route.ts t3-register), using the worker's console name or the PR's
+#      fleet owner, then the newest registered chief when the worker is unnamed;
 #   4. otherwise, or after an unconfirmed T3 send, the operator, ONE Telegram DM
 #      (scripts/telegram/chief-route.ts reply -> replyViaOutbox).
 #
@@ -21,15 +21,16 @@
 #   MERGE_BLOCK_ALERT_DIR   sentinel directory (default <git common dir>/himmel-merge-block-alert)
 #   MERGE_BLOCK_ALERT_CMD   replaces the sender; called as `$CMD <chat_id> <text>`
 #   TELEGRAM_ACCESS_PATH    access.json to read the operator id from (gate.ts's own override)
-#   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender, the bun send or the census (default 30)
+#   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender and each T3 send (default 30)
+#   MERGE_BLOCK_ALERT_T3_SEND  replaces t3-send.sh for the send to a registered chief
 #   MERGE_BLOCK_ALERT_PR_BRANCH_CMD  replaces the PR head-branch read; called as `$CMD <owner/repo> <pr>`
 #                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
 #   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
 #                           worker's doc; a doc's resume_cwd names the worktree of the branch, else a lane-t3 doc with none
 #                           matches by the ticket key in its file name (newest 30 manifests, at most two directory
 #                           levels below the root; an exact match wins over a key match, then the newest manifest)
-#   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
-#                           the bridge root and census seams _mba_live_chief reads
+#   MERGE_WATCH_ALERT_BRIDGE_ROOT
+#                           the bridge root _mba_live_chief reads
 #
 # Under HIMMEL_TEST_FIXTURE=1 the DEFAULT sender refuses unless BRIDGE_ROOT names
 # a sandbox — a suite that reaches this by accident must not DM the operator
@@ -118,13 +119,17 @@ _mba_transient_bound() {
     return "$bound_rc"
 }
 
+_mba_t3_thread() {
+    local file="$1/consoles/$2.t3.json" thread
+    [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
+    thread=$(jq -r '.thread // empty' "$file" 2>/dev/null) || return 1
+    [ -n "$thread" ] || return 1
+    printf '%s\n' "$thread"
+}
+
 _mba_live_chief() {
-    local name="${1:-}" root guard_rc=0 inbox next nextin L hops=0 seen=" " raw age out census_rc=0
-    local hbre='^hb=([0-9]{1,16}) pid=[0-9]+ key=[^[:space:]]+ tick=(ok|fail|-) state=(waiting|sampling|exited)( exit=([^[:space:]]+))?$'
-    if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}" ] && [ -z "${BRIDGE_ROOT:-}" ]; then
-        return 1
-    fi
-    root="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
+    local name="${1:-}" root guard_rc=0 inbox next nextin L hops=0 seen=" "
+    root=$(_mba_bridge_root) || return 1
     bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
     [ "$guard_rc" != 77 ] || return 1
     L="$name"
@@ -136,27 +141,34 @@ _mba_live_chief() {
         [ -n "$next" ] || break
         nextin=$(_mba_chief_inbox_path "$root" "$next") || break
         case "$seen$L " in *" $next "*) break ;; esac
-        [ -f "$nextin" ] || break
+        [ -f "$nextin" ] || [ -f "$root/consoles/$next.t3.json" ] || break
         seen="$seen$L "; L="$next"; inbox="$nextin"; hops=$((hops + 1))
     done
-    [ -f "$inbox" ] || return 1
-    raw=$(cat "$inbox.wait" 2>/dev/null) || return 1
-    raw="${raw#"${raw%%[![:space:]]*}"}"; raw="${raw%"${raw##*[![:space:]]}"}"
-    [[ $raw =~ $hbre ]] || return 1
-    age=$(( $(date +%s) - 10#${BASH_REMATCH[1]} ))
-    [ "$age" -ge 0 ] || return 1
-    case "${BASH_REMATCH[3]}" in
-        waiting|sampling) [ "$age" -lt 300 ] || return 1 ;;
-        exited)
-            case "${BASH_REMATCH[5]}" in wake-*) ;; *) return 1 ;; esac
-            [ "$age" -lt 1800 ] || return 1 ;;
-    esac
-    command -v timeout >/dev/null 2>&1 || return 1
-    [ -d "${CLAUDE_SESSIONS_PROC:-/proc}" ] || return 1
-    out=$(timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" bash "$_MBA_LIB_DIR/../telegram/chief-census.sh" 2>/dev/null) || census_rc=$?
-    [ "$census_rc" = 0 ] || return 1
-    printf '%s\n' "$out" | awk -F'\t' -v n="$L" '$2 == n { f = 1 } END { exit !f }' || return 1
+    _mba_t3_thread "$root" "$L" >/dev/null || return 1
     printf '%s\n' "$L"
+}
+
+# name text -> one T3 message to that chief's registered thread; 0 only when t3-send confirms it.
+_mba_send_thread() {
+    local root="$1" name="$2" text="$3" thread common guard_rc=0
+    bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
+    [ "$guard_rc" != 77 ] || return 1
+    thread=$(_mba_t3_thread "$root" "$name") || return 1
+    common=$(git -C "$_MBA_LIB_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+    printf '%s' "$text" | T3_SEND_PROJECT="${T3_SEND_PROJECT:-${common%/.git}}" T3_SEND_TIMEOUT=8 \
+        _mba_bounded bash "${MERGE_BLOCK_ALERT_T3_SEND:-$_MBA_LIB_DIR/../t3/t3-send.sh}" \
+        --refuse-settled --refuse-retired "$thread" - >/dev/null 2>&1
+}
+
+chief_alert_registered() {
+    local root L
+    if [ -n "${MERGE_BLOCK_ALERT_CMD:-}${HIMMEL_API_ALERT_CMD:-}" ] \
+        && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}${BRIDGE_ROOT:-}" ]; then
+        return 1
+    fi
+    root=$(_mba_bridge_root) || return 1
+    L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=$(_mba_newest_live_chief) || return 1
+    _mba_send_thread "$root" "$L" "$1"
 }
 
 _mba_bridge_root() {
@@ -279,12 +291,12 @@ _mba_branch_owner() {
 _mba_newest_live_chief() {
     local root f name L
     root=$(_mba_bridge_root) || return 1
-    # shellcheck disable=SC2012  # inbox names are chief console names (alnum, - and _), never odd bytes
+    # shellcheck disable=SC2012  # record names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        name="${f##*/}"; name="${name%.md}"
+        name="${f##*/}"; name="${name%.t3.json}"
         if L=$(_mba_live_chief "$name") && [ -n "$L" ]; then printf '%s\n' "$L"; return 0; fi
-    done < <(ls -t "$root"/consoles/*.md 2>/dev/null | head -20)
+    done < <(ls -t "$root"/consoles/*.t3.json 2>/dev/null | head -20)
     return 1
 }
 
@@ -444,21 +456,12 @@ _mba_append_if_exists() {
 }
 
 _mba_route_chief() {
-    local repo="$1" pr="$2" name="$3" text="$4"
-    local root file
+    local repo="$1" pr="$2" name="$3" text="$4" root
     if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}" ] && [ -z "${BRIDGE_ROOT:-}" ]; then
         return 0
     fi
     root="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
-    local guard_rc=0
-    bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
-    [ "$guard_rc" != 77 ] || return 1
-    file=$(_mba_chief_inbox_path "$root" "$name") || return 1
-    local folded
-    folded=$(printf '%s' "$text" | tr '\n' ' ')
-    local line
-    line=$(printf -- '- %s [merge-watch %s#%s] %s' "$(date +%H:%M)" "$repo" "$pr" "$folded")
-    _mba_append_if_exists "$file" "$line"
+    _mba_send_thread "$root" "$name" "[merge-watch $repo#$pr] ${text//$'\n'/ }"
 }
 
 merge_watch_alert() {

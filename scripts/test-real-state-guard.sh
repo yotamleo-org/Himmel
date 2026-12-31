@@ -658,13 +658,10 @@ BR="$FAKE_REAL/bridge"
 mkdir -p "$BR/consoles"
 CHIEF_INBOX="$BR/consoles/chiefx.md"
 NODEPATH="${PATH#"$BIN":}"
-printf 'hb=%s pid=1 key=- tick=ok state=waiting\n' "$(date +%s)" >"$BR/consoles/chiefx.md.wait"
-mkdir -p "$TMP/cproc/41001"
-printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
-chmod +x "$TMP/cpgrep"
-watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+printf '{"thread":"t-chiefx"}\n' >"$BR/consoles/chiefx.t3.json"
+# shellcheck disable=SC2016  # the stub expands these when it runs
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/consoles/chiefx.md"' >"$TMP/t3-send"
+watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send" PATH="$NODEPATH" "$@"; }
 cat >"$TMP/route-run.sh" <<'EOF'
 #!/usr/bin/env bash
 # read-sink-ok: $1 is the lib under test, named by this suite and never outside input
@@ -672,10 +669,8 @@ cat >"$TMP/route-run.sh" <<'EOF'
 _mba_route_chief o/r 2 chiefx "x"
 EOF
 : >"$CHIEF_INBOX"
-: >"$TMP/census.calls"
 watch_env bash "$TMP/watch-run.sh" "$MBA"
 eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
-eq "M6 the test guard runs before the census" "$(wc -l <"$TMP/census.calls" | tr -d ' ')" 0
 watch_env bash "$TMP/route-run.sh" "$MBA"
 eq "M6b a test's direct route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
 watch_env "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"

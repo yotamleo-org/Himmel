@@ -151,7 +151,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `uninstall` do what they say (uninstall also deletes the token file). The service's own
   output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
-  `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
+  `<chief doc>.board.json`, which `verdict-go.sh` and `wrap-merged.sh` have `board.mjs` rewrite beside the doc, and
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are

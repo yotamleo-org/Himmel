@@ -750,8 +750,8 @@ for kg in APP2 MY_APP; do
     contains "(10306) $kg: a carried STALE-DISPOSITION row is read back" "$kg_out" "# pool-unresolved stale $kg-106 its pool-disposition target is gone: $kg-902=Done;"
     contains "(10306) $kg: a carried CHANGED-DISPOSITION row is read back" "$kg_out" "# pool-unresolved changed $kg-107 $kg-903 merged abc1234 since the line was written"
 done
-same '(10306) no tick.sh or chief-wait.sh project-key pattern is the letters-only grammar' \
-    "$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/tick.sh")|$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/chief-wait.sh")" '0|0'
+same '(10306) no tick.sh project-key pattern is the letters-only grammar' \
+    "$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/tick.sh")" '0'
 
 dc_rel1='specs/decisions/chief-direction-2026-11-07-p1.md'
 dc_rel2='specs/decisions/chief-direction-2026-11-07-p2.md'

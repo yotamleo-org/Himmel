@@ -5724,7 +5724,7 @@ else
     fi
     [ -z "$stale_attempts_listing" ] || printf '%s\n' "$stale_attempts_listing"
     if [ -n "$holdout_summary" ]; then
-        printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n> and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)\n' \
+        printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n> and close-wrapped-worker.sh --fleet %q <doc>\n' \
             "$holdout_summary" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}" "${WORKERS_FROM:-<manifest>}"
     fi
     [ -z "$unsigned_lines" ] || printf '%s' "$unsigned_lines"

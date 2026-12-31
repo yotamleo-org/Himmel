@@ -224,8 +224,17 @@ function armInbox(r: string, name = NAME): string {
   mkdirSync(join(r, "consoles"), { recursive: true });
   const f = join(r, "consoles", `${name}.md`);
   writeFileSync(f, "");
+  writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000)} pid=123 key=- tick=- state=waiting\n`);
   return f;
 }
+
+test("a console file no waiter is armed on takes nothing: the operator is told", async () => {
+  const r = root(); const f = armInbox(r); rmSync(f + ".wait");
+  const replies: string[] = [];
+  await routeToConsole(r, say("halt"), { kind: "console", name: NAME, text: "halt" }, gate(replies).reply, async () => ({ ok: true, detail: "" }), {});
+  expect(readFileSync(f, "utf8")).toBe("");
+  expect(replies.join("\n")).toContain("nothing reads the inbox file");
+});
 
 function gate(replies: string[], authorize = (from: number) => from === 1): ConsoleRouteGate {
   return { authorize: (from) => authorize(from), reply: async (_chat, text) => { replies.push(text); } };
@@ -239,28 +248,6 @@ function heartbeat(r: string, name = NAME, state = "waiting", age = 0) {
   writeFileSync(f + ".meta.json", JSON.stringify({ bucket: "himmel", project: "/repos/himmel" }));
   return f;
 }
-
-const WAITER = join(import.meta.dir, "..", "handover", "chief-kit", "chief-wait.sh");
-function waiterLine(dir: string, state: string, predHangs: number): string {
-  const file = join(dir, "waiter.line");
-  const script = `eval "$(sed -n '/^heartbeat() {/,/^}/p' "$1")"; hb_file=$2 cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$3; heartbeat "$4"`;
-  const run = Bun.spawnSync([BASH_BIN, "-c", script, "_", WAITER, file, String(predHangs), state]);
-  if (run.exitCode !== 0) throw new Error(`the waiter's writer failed: ${run.stderr}`);
-  return readFileSync(file, "utf8");
-}
-
-test("a chief whose line counts a hung predecessor still gets the message, the newer of two included", async () => {
-  const newer = "HIMMEL-nextleg-2026-09-22V-chief";
-  for (const chiefs of [[newer], [NAME, newer]]) {
-    const r = root();
-    for (const name of chiefs) {
-      writeFileSync(heartbeat(r, name) + ".wait", waiterLine(r, "waiting", name === newer ? 1 : 0));
-    }
-    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
-    expect(readFileSync(join(r, "consoles", `${newer}.md`), "utf8")).toContain("stop the release");
-    if (chiefs.length > 1) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
-  }
-});
 
 test("a chief reply to a scope change with no Cost: and Split: lines is flagged by the pushback check", async () => {
   const flagged = async (ask: string, answer: string) => {
@@ -729,8 +716,8 @@ function plainWords(text: string): void {
   for (const key of new Set(text.match(/ACME-[0-9]+(?![0-9-])/g) ?? [])) expect(text.includes(`${key} (`) || text.includes(`${key}: `)).toBe(true);
 }
 
-test("R1.1 a worker-silent kind queues nothing for the operator, prints silent and exits 0", async () => {
-  const x = await route(["--kind", "worker-silent", "operator", "WORKER-SILENT N4992b signal=succession-partial"]);
+test("R1.1 a api-lane-call-failed kind queues nothing for the operator, prints silent and exits 0", async () => {
+  const x = await route(["--kind", "api-lane-call-failed", "operator", "WORKER-SILENT N4992b signal=succession-partial"]);
   expect(x.code).toBe(0);
   expect(x.out.trim()).toBe("silent");
   expect(operatorOutbox(x.r)).toEqual([]);
@@ -757,10 +744,11 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
   expect(real.kinds.find((k: { kind: string }) => k.kind === "hold-ask-chief").class).toBe("silent");
-  expect(real.kinds.find((k: { kind: string }) => k.kind === "denial-page").class).toBe("silent");
+  for (const kind of ["denial-page", "worker-silent"]) real.kinds.push({ kind, class: "silent", sender: "" });
+  const day = join(makeTmpDir("chief-route-table-"), "day.json"); writeFileSync(day, JSON.stringify(real));
   const r = root();
   for (const l of replay) {
-    const x = await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r });
+    const x = await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r, table: day });
     expect(x.code).toBe(0);
     expect(x.out.trim()).toBe(l.expect);
   }
@@ -935,7 +923,7 @@ test("(m) two crossing spans, a link inside a code span, move whole to the next 
 });
 
 test("a silent kind with --satellite speaks nothing, queues nothing and exits 0", async () => {
-  const x = await route(["--kind", "worker-silent", "--satellite", "assist_satellite.kitchen", "operator", "x"], { env: { HA_URL: "", HA_TOKEN: "" } });
+  const x = await route(["--kind", "api-lane-call-failed", "--satellite", "assist_satellite.kitchen", "operator", "x"], { env: { HA_URL: "", HA_TOKEN: "" } });
   expect(x.code).toBe(0);
   expect(x.out.trim()).toBe("silent");
   expect(x.err).not.toContain("could not speak");
@@ -944,7 +932,7 @@ test("a silent kind with --satellite speaks nothing, queues nothing and exits 0"
 
 test("R1.6 one route-log line per call for each class, written after the append, with no message text in it", async () => {
   const r = root();
-  for (const [kind, cls] of [["merge-blocked", "escalate"], ["cadence:vault-stall", "monitor"], ["worker-silent", "silent"]]) {
+  for (const [kind, cls] of [["merge-blocked", "escalate"], ["cadence:vault-stall", "monitor"], ["api-lane-call-failed", "silent"]]) {
     const before = routeLog(r).length;
     const x = await route(["--kind", kind, "operator", `ZEBRA-MARKER is the text. Blocks: nothing. Do: read it`], { r });
     expect(x.code).toBe(0);
@@ -962,7 +950,7 @@ test("R1.6 one route-log line per call for each class, written after the append,
 test("R1.7 monitor and silent kinds create nothing under sessions/", async () => {
   const r = root();
   await route(["--kind", "cadence:vault-stall", "operator", "stalled. Blocks: nothing. Do: read the log"], { r });
-  await route(["--kind", "worker-silent", "operator", "quiet"], { r });
+  await route(["--kind", "api-lane-call-failed", "operator", "quiet"], { r });
   expect(existsSync(join(r, "sessions"))).toBe(false);
   expect(spool(r)).toHaveLength(1);
 });

@@ -13,23 +13,18 @@ the relays below follow in the very next turn.
    doc. Then, before your first dispatch, read the HANDOFF's hand-filled sections
    (`## Rulings and judgement notes`, `## Wrapped this shift`, `## Open operator items`)
    and any HANDOFF section the digest marks `over the digest budget` or `+N more`.
-   The predecessor sends exactly one relay at hand-over (the relay-on-live wake, or
-   `relay-batch.sh` once); a worker it names as not relayed is the by-hand case below.
+   The predecessor sends exactly one relay at hand-over (`relay-batch.sh` once); a worker it names as not relayed is the by-hand case below.
 
-   **Wake-once succession (step 9).** A worker's quote-back is its own `SUCCESSION
+   **Succession (step 9).** A worker's quote-back is its own `SUCCESSION
    accepted` Results bullet (no token in it); it sends a `SendMessage` only on a
-   timeout or a decline. Add `--succession <your session> [--silent-min T]` (T
-   whole minutes, default 20) to the step-10 waiter line on its first start. The
-   predecessor wraps right after it sends `RELAYED <n> of <m>`; you send it no LIVE.
-   Until a worker's bullet lands the tick reads `nonces=UNCONFIRMED:<worker>`. The
-   tally is informational: on `WAKE succession complete <n/n>` write each worker's
-   nonce into `## Live state` (the fresh one if issued, else the unchanged one)
-   and run the printed bullet command; on `WAKE succession partial <k/n> silent
-   <T> min` name the workers still out. Then
-   `TaskStop` the waiter and restart it without `--succession`.
+   timeout or a decline. The predecessor wraps right after it sends `RELAYED <n> of <m>`;
+   you send it no LIVE. Until a worker's bullet lands the tick reads
+   `nonces=UNCONFIRMED:<worker>`. Nothing tallies the bullets for you: read them, write each
+   worker's nonce into `## Live state` (the fresh one if issued, else the unchanged one)
+   and name the workers still out.
    n counts only the batch's own deliveries, so n below m names nobody: the
    workers the predecessor's `RELAYED` message names as still unrelayed are yours to relay;
-   a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: a named thread wakes you only if it is still eligible once past the idle floor.
+   a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: nothing wakes you for a named thread, so look at it.
    A relay MAY carry a fresh token from `--fresh <label>`; rotation is not a precondition of succession,
    and the token chain always rotates. `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    The predecessor has already wrapped, so send each the token-chain form yourself.

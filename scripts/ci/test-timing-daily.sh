@@ -47,12 +47,12 @@ else
 fi
 
 cat > "$sb/ci.log" <<'LOGEOF'
-shell-unit-shard (ubuntu-latest, 6)	Run bash scripts/ci/home-canary.sh --shard 6/8 .	2026-11-25T03:11:56.7541447Z CAP-ALERT scripts/handover/chief-kit/test-chief-wait-pool.sh (ran 2500s, cap 1250s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run
-shell-unit-shard (ubuntu-latest, 3)	Run bash scripts/ci/home-canary.sh --shard 3/8 .	2026-11-25T03:12:56.7541447Z CAP-ALERT scripts/handover/chief-kit/test-chief-wait-pool.sh (ran 1400s, cap 700s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run
+shell-unit-shard (ubuntu-latest, 6)	Run bash scripts/ci/home-canary.sh --shard 6/8 .	2026-11-25T03:11:56.7541447Z CAP-ALERT scripts/handover/chief-kit/test-next-dispatchable.sh (ran 2400s, cap 1200s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run
+shell-unit-shard (ubuntu-latest, 3)	Run bash scripts/ci/home-canary.sh --shard 3/8 .	2026-11-25T03:12:56.7541447Z CAP-ALERT scripts/handover/chief-kit/test-next-dispatchable.sh (ran 1400s, cap 700s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run
 shell-unit-shard (ubuntu-latest, 3)	Run bash scripts/ci/home-canary.sh --shard 3/8 .	2026-11-25T03:12:57.0Z [PASS] scripts/x/test-fine.sh (3s)
 LOGEOF
 td clean --no-run --alerts "$sb/ci.log"
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'WOULD-CHANGE scripts/handover/chief-kit/test-chief-wait-pool.sh cap 1250s -> 2500s (2 alert line(s))' \
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'WOULD-CHANGE scripts/handover/chief-kit/test-next-dispatchable.sh cap 1200s -> 2400s (2 alert line(s))' \
     && grepq "$out" -F 'daily run: skipped' && ! grepq "$out" -F 'test-fine.sh'; then
   pass "TD4: --alerts reads CAP-ALERT lines from a CI log and keeps the largest cap per suite"
 else

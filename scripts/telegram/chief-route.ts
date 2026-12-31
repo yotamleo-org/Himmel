@@ -20,7 +20,6 @@ import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, read
 import { defaultAccessPath, isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
-import { parseHeartbeat } from "./chief-heartbeat-watch";
 import { lockdownEnabled } from "./lockdown";
 
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
@@ -37,6 +36,13 @@ export type ArmedConsole = LiveConsole & { busy: boolean };
 const LIVE_MAX_AGE_MS = 300_000;
 const BUSY_MAX_AGE_MS = 1_800_000;
 export const BUSY_NOTE = "chief is busy, will pick up on next wait";
+
+const HEARTBEAT_RE = /^hb=(\d+) pid=(\d+) key=(\S+) tick=(ok|fail|-) state=(waiting|sampling|exited)(?: pred_hangs=\d+)?(?: exit=(\S+))?$/;
+
+function parseHeartbeat(raw: string): { hb: number; state: string; reason?: string } | null {
+  const m = HEARTBEAT_RE.exec(raw.trim());
+  return m ? { hb: Number(m[1]), state: m[5], reason: m[6] } : null;
+}
 
 export async function liveConsoles(root: string, now = Date.now()): Promise<LiveConsole[]> {
   return (await armedConsoles(root, now)).filter(c => !c.busy).map(({ busy: _busy, ...c }) => c);
@@ -924,6 +930,11 @@ async function threadLabel(root: string, thread: string): Promise<string> {
   return pointer?.thread === thread ? pointer.name : thread.slice(0, 8);
 }
 
+async function isRead(root: string, name: string): Promise<boolean> {
+  const last = (await handoverPath(root, name)).at(-1)!;
+  return (await armedConsoles(root)).some(c => c.name === last);
+}
+
 export async function routeToConsole(
   root: string,
   msg: { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string },
@@ -950,10 +961,16 @@ export async function routeToConsole(
 
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
-  const { target, registered } = named ? NO_THREAD : await threadTarget(root, name);
+  const read = named && await isRead(root, name);
+  const { target, registered } = read ? NO_THREAD : await threadTarget(root, name);
   if (target) {
     const label = registered ? name : await threadLabel(root, target);
     return hold(courier, { msg: line, key, body: text, project: projectPath(), thread: target, label, alias: registered ? name : undefined }, null, true);
+  }
+  if (named && !read) {
+    if (cli) return toLive(route.thread ? text : `${name} ${text}`.trim());
+    await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
+    return;
   }
   if (!named) {
     if (route.thread && cli) return toLive(text);

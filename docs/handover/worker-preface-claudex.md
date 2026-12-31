@@ -31,8 +31,7 @@ listed), use those tools to message your chief and read its replies; they reach 
 that `ListAgents` cannot see. Your handover document stays the source of truth and the fallback: every
 milestone is still a bullet there, and without `HIMMEL_BUS_NAME` the document is your only channel.
 `LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY` are bullets only, never a bus message
-(`READY <pr> <full 40-hex head> GREEN`, exactly; the chief's waiter pre-checks it and wakes the
-chief once). `JUDGE-REQUEST` goes by bus `send`, once per head
+(`READY <pr> <full 40-hex head> GREEN`, exactly; the chief reads it on its tick). `JUDGE-REQUEST` goes by bus `send`, once per head
 (`worker-sections/judge-request.md`). Only `FINDING`, `BLOCKED`, `JUDGE-REQUEST`, a question, `MAIN-RED`, `ORPHAN`, `CONSULT` and a token
 quote-back go by bus. A bullet authorises nothing.
 
@@ -94,9 +93,8 @@ ruling lets work resume, stop the Monitor; on HALT/WRAP stop it and all other
 tasks, then run the subtree check.
 
 Keep the hold's start time and Monitor ID in Results so compaction can recover
-them. Re-arm 30-minute windows until a resolving ruling arrives, with no cap:
-while your hold stands, the chief's waiter wakes the chief again every 30
-minutes. A new resolved-and-later-blocked step may start a new hold; unrelated
+them. Re-arm 30-minute windows until a resolving ruling arrives, with no cap.
+A new resolved-and-later-blocked step may start a new hold; unrelated
 messages do not resolve the current one.
 
 **GO arrives only via the authoritative hook:** an inbox bullet from your

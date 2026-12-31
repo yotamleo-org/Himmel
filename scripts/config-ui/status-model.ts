@@ -19,7 +19,7 @@ export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
   blockedBy: string[]; type: string; priority: string; parent: string | null; created: string; proof?: Base["proof"];
 };
-export type Recorded = { before?: StepId; building?: StepId; proof?: StepId; blocked?: boolean };
+export type Recorded = { before?: StepId; proof?: StepId };
 export type StepFacts = { prs: Pr[]; sessions: Session[]; openBlockers: string[]; held: boolean; record?: Recorded };
 export type OwedRow = { kind: string; actor?: string; action?: string };
 /** null = the source never gave anything. slug is the repository the worker records and git belong to. */
@@ -57,7 +57,7 @@ const uiStep = (internal: string) => UI.steps.find((s) => s.internal === interna
 type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: boolean][]];
 const STAGES: Row[] = [
   ["todo", [["backlog", true], ["design", true], ["sign", true], ["signed", true], ["ready", true], ["waits", true], ["held", true], ["locked", true], ["part", true], ["last", true], ["proof", true], ["decide", true], ["brief", false]]],
-  ["agent", [["dispatch", false], ["building", true], ["blocked", true], ["testing", false], ["stuck", false], ["parked", false]]],
+  ["agent", [["dispatch", false], ["building", true], ["testing", false], ["stuck", false], ["parked", false]]],
   ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["prepush", false], ["rebase", false], ["held", false]]],
   ["review", [["open", true], ["threads", false], ["conflict", true]]],
   ["checks", [["running", true], ["failing", true], ["unknown", true], ["parked", true]]],
@@ -80,10 +80,9 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
   if (facts.prs.length) return furthest(facts.prs);
   if (building) return "agent/building";
   const said = JIRA_ACTIVE[bucket];
-  if (said && !(bucket === "prog" && (inDesign || runs("design")))) return (said === "agent/building" && facts.record?.building) || said;
+  if (said && !(bucket === "prog" && (inDesign || runs("design")))) return said;
   if (/^backlog$/i.test(issue.sn.trim())) return "todo/backlog";
   if (facts.record?.before) return facts.record.before;
-  if (facts.record?.blocked) return "agent/blocked";
   if (facts.openBlockers.length || facts.held) return "todo/waits";
   if (facts.record?.proof) return facts.record.proof;
   const phase = PHASES.find(([label]) => issue.labels.includes(label));
@@ -179,13 +178,11 @@ function shippedOf(f: Facts, now: number): StatusModel["shipped"] {
 function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
   const keys = (r: Read | undefined) => new Set((r?.rows ?? []).filter((x) => !x.branch || !gone.has(x.branch)).map((x) => x.key));
-  const blocked = keys(f.waits?.blocked), proofs = keys(f.waits?.proofs);
+  const proofs = keys(f.waits?.proofs);
   const unsigned = new Set((f.questions ?? []).filter((q) => q.source === "unsigned spec" && q.actor === "operator").map((q) => q.key));
   const recommended = new Set((f.owed ?? []).filter((r) => r.action === "validate-proof").map((r) => r.key));
   return (key, holds) => ({
     before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : unsigned.has(key) ? "todo/sign" : undefined,
-    building: blocked.has(key) ? "agent/blocked" : undefined,
-    blocked: blocked.has(key),
     proof: recommended.has(key) ? "todo/decide" : proofs.has(key) ? "todo/proof" : undefined,
   });
 }
@@ -197,8 +194,7 @@ function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: 
   if (prs.length) return furthest(prs);
   if (state === "wrapped" && !openSubtasks) return "done/merged";
   if (record.before || held) return record.before ?? "todo/waits";
-  if (["live", "idle", "parked", "IDLE-HELD"].includes(state)) return record.building ?? "agent/building";
-  if (record.blocked) return "agent/blocked";
+  if (["live", "idle", "parked", "IDLE-HELD"].includes(state)) return "agent/building";
   if (record.proof) return record.proof;
   return state === "wrapped" || partial ? "todo/part" : "todo/ready";
 }
@@ -363,7 +359,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
     "checks/failing": shownPrs.some((p) => p.ci === "unknown"), "review/conflict": shownPrs.some(unread), "todo/held": noDb, "todo/locked": noDb, "checks/parked": noDb, "go/signed": noDb,
-    "agent/blocked": missed(f.waits?.blocked), "todo/proof": missed(f.waits?.proofs),
+    "todo/proof": missed(f.waits?.proofs),
     "todo/sign": !f.questions || !f.specsRead || name !== f.jira?.current, "todo/decide": !f.owed || f.sources.owed.state === "error",
   };
   const gates = CHAIN.tips.gates as unknown as Record<string, [string, string]>;

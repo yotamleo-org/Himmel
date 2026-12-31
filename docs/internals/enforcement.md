@@ -2867,7 +2867,7 @@ refuses, naming its reason:
 - An unreadable `status`, or a process gone mid-walk.
 - An unreadable `environ`. One exception: the same-uid hop directly below pid 1
   with a single `NSpid:` field. `systemd --user` is non-dumpable, so a konsole
-  chief and the waiter's tick both descend from an ancestor whose environ
+  chief and its tick both descend from an ancestor whose environ
   cannot be read.
 - 64 hops, a `status` without `PPid:`, an ancestry that ends short of pid 1, or
   a pid 1 whose `NSpid:` has more than one field.
@@ -5055,8 +5055,7 @@ the `bash-ast.sh` header describes, which fail closed on rc 2 and rc 5.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
 `run_in_background: true`: the harness wakes the chief only when the command itself
-exits, so a detached run's output and wake reach no reader, and a detached
-`chief-wait.sh` holds the one-waiter lock. Its message starts
+exits, so a detached run's output and wake reach no reader. Its message starts
 `You are a CHIEF session running a long chief-kit script (<name>) DETACHED — DENIED.`;
 the foreground message keeps `in the foreground — DENIED`. Both begin with the prefix
 `worker-digest.ts` classifies. A workflow nudge: fails open on missing `jq` or an
@@ -5336,7 +5335,7 @@ to ask either.
 PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
 (the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
 two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
-or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
+or `CHECKPOINT` is a Results bullet: the chief reads it from
 the bullet, so the same text sent as a message costs the chief a second turn.
 The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
 bus tool; a text that is absent or not a string passes. It is refused when its
@@ -6499,73 +6498,19 @@ catches short secrets in `KEY=value` and flag forms (`DB_PASS=x`, `--password x`
 `HIMMEL_CLASSIFIER_DENIALS_MAX_BYTES` (default 1 MiB, one generation kept).
 `tick.sh` labels a non-worktree row `<dir>#<session_id[0:8]>` so a re-dispatched
 slug never inherits an old session's count, and reads `denials=none` when the
-log does not exist yet. `chief-wait.sh` wakes on `denials=` only when it gets
-worse (a new worker, a higher count or class), so one denial wakes the chief once
-and not again when it ages out of the 30-minute window.
+log does not exist yet.
 
 **Hard rule:** `input_head` and `reason_tag` never leave the host. They are
 redacted best-effort, not scrubbed; `tick.sh` classifies on them locally and
-prints only `worker:count:class`. The page (phase 2b, below) sends the worker label,
-count and class and nothing else. `test-log-classifier-denial.sh` pins the set of
+prints only `worker:count:class`. `test-log-classifier-denial.sh` pins the set of
 files allowed to name either field, so a new reader fails the suite until that
-list is edited on purpose. None of the phase 2b files reads the log: they see
-only the tick's `denials=` field.
+list is edited on purpose.
 
-**Phase 2b: page, ack, refuse re-dispatch** (`scripts/handover/chief-kit/`).
-- **Page.** When a `chief-wait.sh` wake's `denials=` change raises a worker to
-  `SHIP-STEP` or `PAUSE-RISK` (a new worker, or a higher class; a count rising inside
-  one class wakes but does not page), the waiter sends ONE Telegram message per
-  rise through the kit's existing bridge path (`scripts/lib/merge-block-alert.sh`:
-  first `allowFrom` of `access.json`, `chief-route.ts reply`; no new bot, token
-  or client):
-  `DENIAL-PAGE <worker> <class> x<count> - a classifier denial parked this worker. ...`.
-  It fails open and is bounded by `CHIEF_WAIT_PAGE_TIMEOUT`
-  (default 45 s, also the most a hung sender can delay the wake). It pages only
-  what a running waiter saw rise. The `denial-page` kind routes silent.
-- **Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
-  classifier failing under load, not a refusal) before it classes, in the window
-  and in the total. `denial-unavail=<worker>[,<worker>]@<epoch>` names each worker whose
-  every row in the read tail is one, with the ts of the first row the tail read.
-  The field carries labels only.
-- **Stuck page, chief first.** A page that is still un-acked 30 min on, with no doc
-  write and no commit on the worker's worktree since, wakes the chief once:
-  `WAKE denial-stuck <worker> <class> …`. `<key>.<ts>.chief` holds the wake time.
-  The operator's `denial-stuck` page goes 30 min after that wake. The marker is
-  written to a temp file and linked into place, so it never exists empty. If the
-  waiter cannot write it, the operator page goes at once (fail open). A marker an
-  earlier crash left empty counts from its mtime.
-- **Waiter ack.** For a page whose worker is on `denial-unavail=`, the waiter writes
-  `<key>.<ts>.wack` (`by=waiter-progress`) once the worker commits after the page.
-  It does so only while the page still carries that ts, and only when the tail
-  starts 5 min or more before the page's own window (`win=` on the page record).
-  It never writes `.ack`.
-- **No-session retire.** A page that is still un-acked 30 min on, whose label is a
-  worktree slug (`<type>+<name>`) that no process of this station holds (no process
-  has its cwd in `worktrees/<slug>`), gets the same `.wack` with `by=waiter-no-session`
-  before the chief wake and the operator page. Liveness fails open: a label that is
-  not a slug (`himmel#<hex>`, a worker label), a process table that cannot be read, and
-  a process of ours whose cwd or state cannot be read leave the page on the chief-first
-  path above.
-- **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
-  timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
-  files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to
-  `[A-Za-z0-9._#+-]`: the worktree slug, or `<dir>#<sid8>` for a non-worktree cwd.
-- **`ack-denial.sh <worker-label-or-handover-doc>`** writes `<key>.ack` (worker, the
-  paged count and class, timestamp). A doc resolves through its frontmatter
-  `resume_cwd` to the worktree slug. Idempotent; a worker never paged is a no-op.
-  Exit 0 acked / already acked / nothing to ack; 1 record dir not writable; 2
-  usage, unusable label, or a doc with no `resume_cwd`.
-- **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
-  session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
-  newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
-  one or a `REPEAT` launches; an existing page record that is unreadable or corrupt
-  refuses with exit 14 and names the file; the check runs
-  before `--dry-run`'s exit, so a dry run predicts the refusal.
-- **Known limits.** Timestamps are 1 s granularity (a page in the same second as
-  an ack reads as acked). A `<dir>#<sid8>` worker can be paged and acked but a
-  launch cannot be matched to it. The refusal covers only denials a running
-  `chief-wait.sh` paged. Tests: `test-ack-denial.sh`, `test-chief-wait.sh`
-  (`p*` cases), `test-headed-arm-worker-b.sh` (case 38).
+**Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
+classifier failing under load, not a refusal) before it classes, in the window
+and in the total. `denial-unavail=<worker>[,<worker>]@<epoch>` names each worker whose
+every row in the read tail is one, with the ts of the first row the tail read.
+The field carries labels only.
 
 **What the classifier is told to allow.** `docs/setup/settings-template.json`
 carries a `permissions.allow` block and an `autoMode` block for the steps our own

@@ -205,13 +205,6 @@ printf '{"ts":"2026-11-03T00:00:00Z","key":"K-9"}\n' >> "$W/journal.jsonl"
 out2="$(tick)"
 check 'journal head alone leaves held sig unchanged' "$(field held "$out1")" "$(field held "$out2")"
 
-fields_line="$(awk -F'\t' '$0 !~ /^#/ && $5 == "key" { print $1 }' "$HERE/wake-rules.tsv" | paste -sd' ' -)"
-case "$fields_line" in *workers*) ;; *) fields_line="" ;; esac
-res=absent
-case " $fields_line " in *" held "*|*" unfiled "*|*" repair "*) res=present ;; esac
-[ -n "$fields_line" ] || res=unread
-check 'held and repair fields stay out of the wake key' absent "$res"
-
 reset; reviewed
 out="$(tick)"
 check 'marker present launches apply' '1' "$(launched 1)"
@@ -539,16 +532,6 @@ else
     out="$(tick)"
     check 'the real tick reads the real CLI record: repair=off:unreviewed' 'off:unreviewed' "$(field repair "$out")"
     check 'the real tick launches nothing for an unreviewed repair' 0 "$(none_launched)"
-    rm -rf "$W/inbox-real"
-    wake="$(printf '%s\n' "$out" | python3 -I "$HERE/wake-rules.py" --inbox "$W/inbox-real" --doc "$W/handover/chief.md" --release-root "$W/releases")"
-    check 'the waiter rule wakes once with the exact remedy the CLI printed (never the unavailable fallback)' "WAKE repair off:unreviewed remedy=$want" "$wake"
-    check 'the same tick line wakes only once' '' "$(printf '%s\n' "$out" | python3 -I "$HERE/wake-rules.py" --inbox "$W/inbox-real" --doc "$W/handover/chief.md" --release-root "$W/releases")"
-    rm -f "$RDIR/repair-state.json"
-    rm -rf "$W/inbox-real2"
-    out="$(tick)"
-    wake="$(printf '%s\n' "$out" | python3 -I "$HERE/wake-rules.py" --inbox "$W/inbox-real2" --doc "$W/handover/chief.md" --release-root "$W/releases")"
-    case "$wake" in *"remedy=$want"*) wk=real ;; *'unavailable; reconcile CLI-owned repair-state record'*) wk=unavailable ;; *) wk="other:$wake" ;; esac
-    check 'control: with no record the wake never invents a command (the unavailable remedy)' 'unavailable' "$wk"
 fi
 
 kf="$W/kfix"; mkdir -p "$kf/scripts/handover/chief-kit" "$kf/scripts/lanes" "$kf/scripts/jira/dist" "$W/kmirror/tickets"

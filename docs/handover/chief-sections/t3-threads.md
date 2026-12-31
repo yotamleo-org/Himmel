@@ -73,8 +73,8 @@ size anywhere. A worker may write its state into its worker doc at any time.
 
 One wake follows the provider's own compactions:
 `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=handover reason=third-compaction ...`
-(`scripts/t3/compact-thread.sh`, run by the waiter every tick). It only wakes, never
-posts, and wakes once per generation: the thread has been compacted three times, so
+(`scripts/t3/compact-thread.sh`, which you run by hand). It only prints, never
+posts, and prints once per generation: the thread has been compacted three times, so
 hand it over. `bash scripts/t3/compact-thread.sh --doc <this chief's doc> --status --thread <id>`
 prints the same decision for one thread.
 
@@ -103,9 +103,7 @@ tree, a checkpoint for the current HEAD, and a stable worker generation.
 
 A worker in a T3 thread reaches the chief through the channel every non-native worker
 already uses: marker bullets written with `append-results.sh` into a handover doc listed
-in the chief's fleet manifest. The waiter wakes the chief on READY, BLOCKED, FINDING and
-request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
-`worker-request`). **No relay thread or relay session is needed**: the hand-briefed
+in the chief's fleet manifest, where the chief's tick reads them. **No relay thread or relay session is needed**: the hand-briefed
 "T3 relay (light)" threads are not part of this path.
 
 - **Turning it on is one field, off by default.** The operator lists base instance ids
@@ -127,16 +125,11 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
      block as its first message. Never use Bash `t3 thread start`.
   3. `bash scripts/t3/relay-bind.sh attach --manifest <m> --doc <doc> --thread <threadId>`
      records the threadId the launch returned.
-  The row then wakes like any worker's: `WAKE worker-ready <label> pr=<n> head=<head>`,
-  `worker-blocked`, `worker-finding`, `worker-request`.
-- **Path B, a thread the operator opens on a "+ chief relay" instance.** The waiter runs
-  `relay-bind.sh scan` once per `CHIEF_WAIT_T3_RELAY_SEC` (default 120) and binds an idle
+  The row then reads like any worker's.
+- **Path B, a thread the operator opens on a "+ chief relay" instance.** `relay-bind.sh scan`, run by hand, binds an idle
   thread: it writes a `T3ASK-<id>-<date>.md` doc, adds an `ask` row and sends the thread
   the doc path. A bound thread is for asks; ticket work goes through path A. `BOUND` and
-  `UNBOUND` join the housekeeping digest as kind `t3-relay`. These wake once as
-  `WAKE t3-relay <kind> <threadId|list|stem>`: `ask-thread-pr` (an ask thread now has a
-  linked PR), `bind-gave-up`, `bind-refused`, `owner-taken`, and `list-failed` (three
-  `t3 thread list` failures in a row).
+  `UNBOUND` are the lines it prints.
 - **A READY wake does not depend on the relay.** A T3 worker opens its PR with
   `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file> --notify-ready [--chief-thread <id>]`.
   A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent
@@ -151,15 +144,14 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   network or `gh` auth and re-run the same start command. A diverged base is a real refusal
   and prints no such line; a base GitHub does not have yet reads like an outage.
 - **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
-  on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
-  nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
-  question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
+  on an `ask` row runs nothing. Read its questions (`LIVE QUESTION`), BLOCKED and FINDING
+  bullets yourself.
 - **Reply with `t3-send.sh`.** Answer a thread with
   `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId; a thread that is still
   working gets `t3_thread_send` with `mode: "steer"`. It is information
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
-  `t3` READY is escalated by auto-go, never merged).
+  `t3` READY is escalated by `auto-go.sh`, never merged).
 - **When `t3_thread_send` fails, fall back through the policy.** When the MCP call was refused (401) or never
   reached the server, run `bash scripts/t3/t3-send.sh --mcp-fallback none --caller chief --harness <your harness id>
   <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7
@@ -169,7 +161,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   the chief whose queue lock is held; when it is released or gone, the next chief to run
   a scan takes over by itself and prints `OWNER-TAKEN`. A manifest that descends from the
   old owner inherits its bindings; a sibling chief takes binding rights only, with no
-  rows. A chief that is not the owner gets no bind (the waiter stays silent). Path A
+  rows. A chief that is not the owner gets no bind. Path A
   needs no ownership.
 - **Act only on the stem ticket's PR.** A path A thread may open a PR only for the ticket
   key in its doc stem. Merge or review only a PR whose title carries that key; any other

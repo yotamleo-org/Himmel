@@ -192,11 +192,10 @@ if [ -n "$detach" ]; then
 
 The harness reads a background command's output, and wakes you, only when the command itself exits.
 A run detached with \`&\` or \`coproc\` outlives the command, so its output and its wake reach no reader.
-A detached chief-wait.sh also holds the one-waiter lock, so your real arm is then refused with exit 3.
 \`nohup\`, \`setsid\` and \`systemd-run\` are refused too: under run_in_background a kit script never needs them.
 
 Re-issue the SAME command without the \`&\`, \`coproc\`, \`nohup\`, \`setsid\` or \`systemd-run\`, with the Bash tool's
-run_in_background set to true (and timeout: 7200000 for chief-wait.sh):
+run_in_background set to true:
   Bash(command: <the command you just tried, detach word removed>, run_in_background: true)
 
 Bypass for one session: relaunch with CHIEF_FG_OK=1 in the launching
@@ -207,7 +206,7 @@ fi
 [ "$bg" = "true" ] && exit 0
 
 case "$hit:$cmd" in
-    chief-wait.sh:*|run-suite.sh:*) ;;
+    run-suite.sh:*) ;;
     *[\;\&\|\`\$\(]*|*"
 "*) ;;
     *)
@@ -230,8 +229,8 @@ handling worker messages meanwhile and read the result when the notification lan
 
 A bounded run is allowed in the foreground: make \`timeout 90\` (1 to 90 s) the outermost command, e.g.
   timeout 90 bash scripts/handover/chief-kit/ready-check.sh <args>
-chief-wait.sh and suites stay background. Short scripts (append-results.sh, go.sh, write-verdict.sh,
-fleet-manifest.sh, worker-event.sh) are not on the list and stay foreground. The list is scripts/handover/chief-kit/long-running.txt.
+Suites stay background. Short scripts (append-results.sh, go.sh, write-verdict.sh,
+fleet-manifest.sh) are not on the list and stay foreground. The list is scripts/handover/chief-kit/long-running.txt.
 
 Bypass for one session: relaunch with CHIEF_FG_OK=1 in the launching
 shell (a per-call prefix does not reach this hook)."

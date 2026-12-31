@@ -3,9 +3,8 @@
 A chief is one long-running Claude session that keeps several tickets moving
 at once. You talk to the chief; the chief runs the workers.
 
-`WAKE mon` means the Telegram monitoring group is down (`mon-down=<since>`
-on the tick); inspect the bridge's `monitor/state` and monitoring bot/group
-wiring. It wakes once per down streak and clears only after recovery.
+`mon-down=<since>` on the tick means the Telegram monitoring group is down;
+inspect the bridge's `monitor/state` and monitoring bot/group wiring.
 
 ## What the chief does
 
@@ -53,8 +52,8 @@ past it is refused. A PR that conflicts with main and has no worker is flagged
 
 A worker never merges on its own say-so. When it reports ready, the chief
 re-checks the PR at that exact commit, and only then writes a GO file for that
-one PR at that one commit. With the `auto_go` flag on (the default), the chief's
-waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
+one PR at that one commit. With the `auto_go` flag on (the default), the chief
+runs `auto-go.sh` on a READY of a manifest worker, which runs those
 checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
@@ -222,13 +221,9 @@ it records the lock token `new` printed (confirming with `queue-lock.sh
 status` that the lock is held, and acquiring one only if it reports `free`)
 and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
-It also opens a **Telegram inbox**: it creates
-`<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
-`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` restart loop, so an idle chief takes no turns; a persisted read
-cursor means a line appended while no waiter ran is delivered on the next
-start; at-least-once, so a waiter killed mid-emit can repeat one line), so
+It also **registers as the live chief**, a T3 Code thread, so that
 the operator's `/chief <session> <text>` from
-Telegram reaches the running chief with the operator's authority (rulings,
+Telegram reaches it, in that thread, with the operator's authority (rulings,
 halts, new work) but never a permission or settings change and never a
 skipped GO verification. The chief replies with
 `bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`. A
@@ -245,8 +240,6 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 `[telegram from=...] yes`. That yes carries Telegram authority and no more, so
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
-
-The waiter pages a worker's `SHIP-STEP` or `PAUSE-RISK` classifier denials (the PAGE block in the header of `scripts/handover/chief-kit/chief-wait.sh` has the rules), and a paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`; `--ignore-denials` overrides. Detail: [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Sections, read on demand
 
