@@ -35,6 +35,8 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 TAG="HIMMEL-ReconcileCadence"
 CRONTAB_BIN="${RECONCILE_CADENCE_CRONTAB:-crontab}"
 LOG="${RECONCILE_CADENCE_LOG:-$HOME/.claude/handover/reconcile-cadence.log}"
@@ -143,7 +145,7 @@ cmd_disarm() {
 cmd_status() {
     cron_read
     local line
-    line=$(printf '%s\n' "$CRON_TAB" | grep -F "# $TAG" || true)
+    line=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TAG")
     if [ -n "$line" ]; then
         echo "reconcile-cadence: armed: $line"
     else

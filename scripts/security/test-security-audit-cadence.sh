@@ -530,6 +530,13 @@ esac
         entry = (self.root / 'cron').read_text()
         (self.root / 'cron').write_text(entry + entry)
         self.assertIn('[DUPLICATE: 2 cron entries]', self.run_audit('status'))
+        (self.root / 'cron').write_text(entry + '  # ' + entry)
+        status_paused_copy = self.run_audit('status')
+        self.assertIn('ARMED', status_paused_copy)
+        self.assertNotIn('DUPLICATE', status_paused_copy)
+        (self.root / 'cron').write_text('  # ' + entry)
+        self.assertIn('not armed', self.run_audit('status'))
+        (self.root / 'cron').write_text(entry)
 
     # Installer probes must judge the real status, not an invented healthy fixture.
     def test_installer_cadence_probe(self):

@@ -36,6 +36,8 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$SCRIPT_DIR/../../lib/git-clean.sh" && git_env_scrub
+# shellcheck source=../../cadence-cron.sh
+. "$SCRIPT_DIR/../../cadence-cron.sh" || exit 2
 # shellcheck source=../../lib/timeout-bin.sh
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
@@ -292,11 +294,12 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local entry n dup="" log mtime last
+    local entries entry n dup="" log mtime last
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
-        n="$(cron_entry | grep -c . || true)"  # swallow-ok: no match means zero entries
+        n="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n" -gt 1 ] && dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         log="$RUNNER_DIR/ledger-drift-cadence.log"
