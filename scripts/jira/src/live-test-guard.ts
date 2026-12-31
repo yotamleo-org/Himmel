@@ -115,7 +115,7 @@ function sessionMarks(ids: Iterable<string>, dir: string): string[] | null {
 
 /**
  * Is this process a live test? The marker is the union of the own env, the session's record
- * (scripts/hooks/mark-live-test.sh; session ids and config dirs from every ancestor) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
+ * (scripts/hooks/mark-live-test.sh; session ids from every ancestor, config dirs from claude ancestors and those with a session id) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
  * value adds the empty set). The config dir is the outermost marked ancestor's, else the own env's.
  * A malformed or unreadable status or an unreadable claude environ is marked with no keys and no config dir; a
  * vanished ancestor ends the walk. Under the vitest harness (underTest(env)) the walk is skipped.
@@ -145,9 +145,10 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
       const claude = isClaudeProc(procRoot, pid);
       const theirs = environOf(procRoot, pid);
       if (!theirs) { failed ||= claude; continue; }
-      for (const id of sessionIds(theirs)) ids.add(id);
+      const theirIds = sessionIds(theirs);
+      for (const id of theirIds) ids.add(id);
       const theirDir = dirOf(theirs);
-      if (theirDir) dirs.add(theirDir);
+      if (theirDir && (claude || theirIds.length > 0)) dirs.add(theirDir);
       if (!claude || !theirs.HIMMEL_JIRA_LIVE_TEST) continue;
       values.push(theirs.HIMMEL_JIRA_LIVE_TEST);
       configDir = theirDir;

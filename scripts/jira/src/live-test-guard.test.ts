@@ -238,6 +238,13 @@ describe('the session record a T3 start writes', () => {
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
   });
 
+  it('leaves a session unmarked when an ancestor with no session id names an unreadable folder', () => {
+    const other = station({});
+    mkdirSync(join(other, 'state', 'live-test', 's-1'), { recursive: true });
+    const root = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`]), self(30, 20)]);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { CLAUDE_CODE_SESSION_ID: 's-1' } }).set).toBe(false);
+  });
+
   it('a record that cannot be read is marked with no keys and no config dir', () => {
     const dir = station({});
     mkdirSync(join(dir, 'state', 'live-test', 's-1'), { recursive: true });
