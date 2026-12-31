@@ -295,10 +295,14 @@ printf '%s\n' "$*" >> "$JIRA_LOG"
 case "$1" in
     list) cat "$JIRA_LIST_OUT" 2>/dev/null ;;
     create)
+        if [ "${JIRA_CREATE_FAIL:-0}" = 1 ]; then
+            printf 'jira: project denied\nsecond detail line\n' >&2
+            exit 1
+        fi
         for heading in '## Impact' '## What' '## Why' '## Plan' '## DoD' '## Agent detail'; do
             case "$*" in *"$heading"*) ;; *) exit 1 ;; esac
         done
-        echo "ACME-9001" ;;
+        echo "Created ACME-9001" ;;
 esac
 exit 0
 SH
@@ -311,15 +315,27 @@ run_cad
 check "a first-seen WARN files no ticket" 0 "$(jira_n create)"
 run_cad
 check "the same WARN in a 2nd consecutive run files one ticket" 1 "$(jira_n create)"
+check "ticketed.tsv records the filed ticket key" "$(printf 'C77-stuck\tACME-9001')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 grep '^create.*C77-stuck' "$JIRA_LOG" >/dev/null && pass "the ticket names the check id" || fail "the ticket names the check id"
 grep -e '--sector Visibility --backlog --proposed-version backlog --why' "$JIRA_LOG" >/dev/null && pass "the ticket is placed in the backlog" || fail "the ticket is placed in the backlog"
 run_cad
 check "a 3rd run does not file a second ticket" 1 "$(jira_n create)"
+check "ticketed.tsv keeps the key across a 3rd run" "$(printf 'C77-stuck\tACME-9001')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-fail"
+run_cad
+fail_err="$(JIRA_CREATE_FAIL=1 run_cad 2>&1)"
+case "$fail_err" in
+    *"jira: project denied"*) pass "a failed create prints its first error line" ;;
+    *) fail "a failed create prints its first error line (got: $fail_err)" ;;
+esac
+check "a failed create does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; printf 'ACME-123\tTask\tTo Do\t[doctor] C78-old persists\n' > "$JIRA_LIST_OUT"
 doctor_out "" "C78-old"
 run_cad; run_cad
 check "an existing ticket is not re-filed" 0 "$(jira_n create)"
 grep -q '^comment ACME-123' "$JIRA_LOG" && pass "the existing ticket gets a comment" || fail "the existing ticket gets a comment"
+check "ticketed.tsv records the commented ticket key" "$(printf 'C78-old\tACME-123')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 export DOCTORCAD_MIRROR_DIR="$W/mirror"
 mkdir -p "$DOCTORCAD_MIRROR_DIR"
 printf '%s\n' '---' 'statusCategory: "In Progress"' '---' '# ACME-123: Existing tool health work' 'C78-old' > "$DOCTORCAD_MIRROR_DIR/ACME-123.md"

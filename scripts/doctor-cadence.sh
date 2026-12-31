@@ -33,19 +33,21 @@ resolve_primary() {
 
 file_persisting_warns() {
     local root="$1" keys="$2" log="$3" k id found desc proj="${JIRA_PROJECT_KEY:-HIMMEL}" tf="$STATE_DIR/ticketed.tsv"
-    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query
+    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query out key errline
     local -a J
     if [ -n "${DOCTORCAD_JIRA_CMD:-}" ]; then read -ra J <<< "$DOCTORCAD_JIRA_CMD"
     elif [ -f "$root/scripts/jira/dist/index.js" ]; then J=(node "$root/scripts/jira/dist/index.js")
     else return 0; fi
     touch "$tf"
-    printf '%s\n' "$keys" | sed -n 's/^WARN //p' | grep -xFf - "$tf" > "$tf.new" || true
+    awk -F'\t' -v warns="$(printf '%s\n' "$keys" | sed -n 's/^WARN //p' | tr '\n' ' ')" \
+        'BEGIN { n = split(warns, a, " "); for (i = 1; i <= n; i++) if (a[i] != "") keep[a[i]] = 1 } ($1 in keep)' \
+        "$tf" > "$tf.new" || true
     mv -f "$tf.new" "$tf"
     while IFS= read -r k; do
         case "$k" in WARN\ *) ;; *) continue ;; esac
         finding_seen "$k" "$log" || continue
         id="${k#WARN }"
-        grep -qxF "$id" "$tf" && continue
+        awk -F'\t' -v id="$id" '$1 == id { found=1; exit } END { exit !found }' "$tf" && continue
         query="project = $proj AND statusCategory != Done AND text ~ \"\\\"$id\\\"\""
         for f in "$mirror"/"$proj"-*.md; do
             [ -f "$f" ] || continue
@@ -77,12 +79,23 @@ ${h2} DoD
 ${h2} Agent detail
 Regression suite: scripts/test-himmel-doctor.sh.
 $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
+        key=""
         if [ -n "$found" ]; then
             JIRA_PROJECT_KEY="$proj" "${J[@]}" comment "$found" "$desc" >/dev/null 2>&1 || continue
+            key="$found"
         else
-            JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" >/dev/null 2>&1 || continue
+            if ! out="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" 2>&1)"; then
+                errline="$(printf '%s\n' "$out" | awk 'NF { print; exit }')"
+                echo "doctor-cadence: jira create failed for $id: ${errline:-exit non-zero}" >&2
+                continue
+            fi
+            key="$(printf '%s\n' "$out" | sed -n -E 's/^Created ([A-Z][A-Z0-9]*-[0-9]+)([[:space:]]|$).*/\1/p' | head -n 1)"
         fi
-        printf '%s\n' "$id" >> "$tf"
+        if [ -n "$key" ]; then
+            printf '%s\t%s\n' "$id" "$key" >> "$tf"
+        else
+            printf '%s\n' "$id" >> "$tf"
+        fi
     done <<< "$keys"
 }
 
