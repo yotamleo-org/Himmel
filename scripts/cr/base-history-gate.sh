@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # base-history-gate.sh: runs the base ref's history-comment gate over a branch before it is pushed.
 # Platform guard (posix-bash): POSIX bash 3.2+.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"

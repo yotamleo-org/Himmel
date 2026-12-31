@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Exit: 0 ok, 2 usage or missing input.
 # shellcheck disable=SC2016  # single quotes in node -e intentional (shell vars arrive via env)
 # standards-cadence.sh: weekly standards feedback: one structural target per recurring finding class.
 set -uo pipefail

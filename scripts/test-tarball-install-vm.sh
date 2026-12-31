@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-tarball-install-vm.sh: fresh-guest acceptance of the release tarball against a clone (--help).
+# Exit: 0 converged, 1 a build, copy or assertion failed, 2 invalid VM configuration, 3 VM unreachable or skipped.
 set -uo pipefail
 
 case "${1:-}" in

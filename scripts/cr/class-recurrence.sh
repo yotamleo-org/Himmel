@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # class-recurrence.sh: files one restructure ticket for a finding class that keeps coming back.
+# Exit: 0 ok, 2 usage, no merged list or no project key, 3 a Jira write failed, 4 a Jira lookup failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

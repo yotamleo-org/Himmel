@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # retrigger-ci.sh: closes and reopens a PR so ci.yml runs on a head that has no run.
+# Exit: 0 re-triggered or nothing to do, 1 close or reopen failed, 2 cannot evaluate, 64 usage.
 set -uo pipefail
 
 case "${1:-}" in

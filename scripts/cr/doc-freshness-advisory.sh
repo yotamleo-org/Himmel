@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # doc-freshness-advisory.sh: /pr-check's advisory on documentation drift.
+# Exit: 0 for an advisory or none, 2 the anchor handoff failed.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2

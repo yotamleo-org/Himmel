@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-luna-upgrade-vm.sh: host-driven Linux/Windows VM test of the luna upgrade roundtrip (--help).
+# Exit: 0 all passed, 1 an assertion or copy failed, 2 invalid VM configuration, 3 VM unreachable or skipped.
 set -uo pipefail
 
 case "${1:-}" in
