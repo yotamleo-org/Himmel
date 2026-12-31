@@ -159,6 +159,12 @@ printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' 
 mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
 printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
 printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
+himmel_wrote() (
+    unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$fake_home_2"
+    . "$(dirname "$SCRIPT")/lib/provenance.sh"
+    prov_record register plugin "$1" --unit graphify@himmel --scope user --class code --row plugins --field preexisted=false --writer test
+)
+himmel_wrote "$fake_home_2/.claude/settings.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
@@ -166,7 +172,8 @@ out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" H
 assert_eq "clean run: rc 0" "0" "$rc"
 settings_2=$(cat "$fake_home_2/.claude/settings.json")
 assert_not_contains "clean run: the graphify switch himmel wrote is gone" "graphify@himmel" "$settings_2"
-assert_not_contains "clean run: it is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+assert_contains "clean run: a graphify switch the install record does not know stays" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+himmel_wrote "$CHECKOUT_DIR/.claude/settings.local.json"
 assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
 assert_contains "clean run: the apply step total matches the steps run" "\\[28/28\\] harness profiles (" "$out"
@@ -182,6 +189,7 @@ out_r=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok"
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" RETIRE_STUB_RC=1 \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
+assert_not_contains "the switch himmel wrote is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
 assert_contains "and the steps after it still run" "\\[28/28\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"

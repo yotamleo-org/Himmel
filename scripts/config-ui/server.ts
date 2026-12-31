@@ -58,6 +58,8 @@ import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
+import * as secretStore from "../himmelctl/lib/secret-store.js";
+import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
 import { accountCreate, remoteSetup, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
@@ -447,12 +449,33 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     literalsMemo = [...seen];
   };
+  const LISTED = new Set(SECRET_NAMES);
+  const linkBase = (name: string, v: string): boolean => name === "JIRA_BASE_URL" && !v.includes("@");
+  const listed = (values: Record<string, string>): string[] => Object.entries(values).flatMap(([k, v]) => { const name = k.replace(/^export\s+/, ""); return v && LISTED.has(name) && !linkBase(name, v) ? [v] : []; });
   const readLiterals = async (): Promise<void> => {
     const epoch = literalsEpoch, turn = ++readsStarted;
-    let raw = "", failed = false, unread = false;
-    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch (e) { failed = (e as NodeJS.ErrnoException).code !== "ENOENT"; }
-    absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; })));
+    let failed = false, unread = false;
+    const held = <T>(read: () => T, none: T): T => {
+      try { return read(); } catch (e) { failed ||= !["ENOENT", "EISDIR", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); return none; }
+    };
+    const text = (file: string): string => held(() => readFileSync(file, "utf8"), "");
+    const entries = (folder: string): string[] => held(() => readdirSync(folder), []);
+    for (const file of new Set([join(root, ".env"), ...secretStore.storePaths({ ...setupOpts, projectRoot: root })])) {
+      const raw = text(file);
+      absorb(envValues(raw, parseDotEnv, {}));
+      absorb(listed(parseDotEnv(raw)));
+    }
+    absorb(envValues("", parseDotEnv, envForLiterals()));
+    const mcp = secretStore.mcpDir(setupOpts);
+    for (const server of entries(mcp)) for (const key of entries(join(mcp, server))) {
+      const value = text(join(mcp, server, key)).trim();
+      if (!linkBase(key, value)) absorb([value]);
+    }
+    for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
+    absorb(listed(readConfLayers(env)));
+    const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
+    absorb(envValues("", parseDotEnv, served));
+    absorb(listed(served));
     if (turn > readsApplied) {
       readsApplied = turn;
       literalsFailed = failed;
@@ -481,7 +504,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (late) { run.slow = true; return; }
     }
   };
-  const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
   const listCurrent = () => readsApplied === readsStarted && !literalsFailed && !literalsDirty && now() - literalsAt < LITERALS_TTL_MS;
   const awaitList = async (again = false): Promise<boolean> => {
     if (again) literalsRun = null;
@@ -490,6 +512,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return listCurrent();
   };
   const NOT_CURRENT = "the key list could not be read again; nothing is sent";
+  const NOT_SHOWN = "the request may have gone through, but its result is not shown: the key list could not be read again. Check the current state before you repeat it";
   const secretLiterals = (): string[] => {
     if (now() - literalsAt >= LITERALS_TTL_MS) void startLiteralsRead();
     return literalsMemo;
@@ -752,13 +775,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
-  const maskAgain = async (res: Response, epoch: number, live: boolean, seenThen: number): Promise<Response> => {
-    if ((epoch === literalsEpoch && storing === 0 && (!live || (listCurrent() && seen.size === seenThen))) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
+  const maskAgain = async (res: Response, epoch: number, seenThen: number, wrote: boolean): Promise<Response> => {
+    if ((epoch === literalsEpoch && storing === 0 && listCurrent() && seen.size === seenThen) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
     let text = await res.text();
     for (let round = 0; round < 3 && (round === 0 || epoch !== literalsEpoch); round++) {
       epoch = literalsEpoch;
-      if (!live) await (storing > 0 ? readLiteralsNow() : freshLiterals());
-      else if (!(await awaitList(storing > 0))) return json({ error: NOT_CURRENT }, 503);
+      if (!(await awaitList(storing > 0))) return json({ error: wrote ? NOT_SHOWN : NOT_CURRENT }, 503);
       text = maskLiterals(text);
     }
     if (epoch !== literalsEpoch) return json({ error: "internal error" }, 500);
@@ -974,6 +996,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
+  const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
     if (req.headers.get("host") === `localhost:${server.port}` && req.method === "GET" && !new URL(req.url).pathname.startsWith("/api/")) {
@@ -1002,12 +1025,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       signedIn.set(req, storeUnread());
       if (!literalsKnown) {
         const res = json({ error: literalsFailed
-          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
+          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), and that the files holding your secrets can be read, then reload this page."
           : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
         res.headers.set("retry-after", "2");
         return res;
       }
-      if (path.startsWith("/api/agui/") && !(await awaitList())) return json({ error: NOT_CURRENT }, 503);
+      if (!(await awaitList())) return json({ error: NOT_CURRENT }, 503);
+      if (path !== "/api/setup") gated.add(req);
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
         return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
@@ -1306,7 +1330,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       let res: Response;
       active++;
       const epoch = literalsEpoch, seenThen = seen.size;
-      try { res = await maskAgain(await route(req), epoch, new URL(req.url).pathname.startsWith("/api/agui/"), seenThen); } catch { res = json({ error: "internal error" }, 500); }
+      try {
+        const out = await route(req);
+        res = gated.has(req) ? await maskAgain(out, epoch, seenThen, req.method !== "GET" && new URL(req.url).pathname !== "/api/preview" && (out.ok || out.status >= 500)) : out;
+      } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
       if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", signedIn.get(req) || storeUnread() ? "unread" : "read");

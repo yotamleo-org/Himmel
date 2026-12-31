@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# Real-ffmpeg check of the x-media-fetch.py HLS path. The other
-# suites stub ffmpeg, so none of them shows that a playlist rewritten by
-# _resolve_hls actually stream-copies under `-protocol_whitelist file`. Here a
-# real ffmpeg builds TS and fMP4 HLS sets locally, a stub curl serves them as
-# video.twimg.com URLs (no network), and the tool's own _fetch_item runs the
-# real ffmpeg over the rewritten playlists. A playlist naming a non-file URI
-# must be refused by that same ffmpeg command line.
-# No ffmpeg: SKIP (exit 0) locally; FAIL when HIMMEL_REQUIRE_FFMPEG=1, which
-# the CI shell-unit job sets after installing its pinned ffmpeg.
+# Real-ffmpeg check of the x-media-fetch.py HLS path.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +25,6 @@ assert() {
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/x-hls-ffmpeg.XXXXXX")" || exit 1
 [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT
 
-# Served at https://video.twimg.com/<path> -> $tmp/www/<path>.
 www="$tmp/www"; ts="$www/ts"; fm="$www/fm"
 mkdir -p "$ts" "$fm/vid" "$fm/aud"
 gen() { ffmpeg -nostdin -hide_banner -loglevel error -y "$@"; }

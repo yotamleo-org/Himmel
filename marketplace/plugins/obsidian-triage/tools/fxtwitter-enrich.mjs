@@ -276,14 +276,12 @@ function canonicalXUrl(sourceVal) {
 }
 
 function fxtUrlFor(canonical) {
-  // canonical = https://x.com/<user>/status/<id>
   const m = canonical.match(/^https:\/\/x\.com(\/[^/]+\/status\/\d+)/);
   if (!m) return null;
   return `${FXT_BASE}${m[1]}`;
 }
 
 function fxtThreadUrlFor(canonical) {
-  // canonical = https://x.com/<user>/status/<id>
   const m = canonical.match(/^https:\/\/x\.com\/[^/]+\/status\/(\d+)/);
   if (!m) return null;
   return `${FXT_BASE}/2/thread/${m[1]}`;
