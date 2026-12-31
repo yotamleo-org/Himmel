@@ -133,7 +133,7 @@ installer; not exercised by the corpus.
 
 ## Limits of this measurement
 
-- 43 hand-curated single-call rows, not a fuzz of each guard's matcher; a MATCH
+- 42 hand-curated single-call rows, not a fuzz of each guard's matcher; a MATCH
   means "same verdict on this payload", not "same coverage".
 - Chain members run directly, not through `run-hook-with-bash.js`, so integrity
   pins, the whole-chain time budget and `auto-approve-safe-bash.sh`'s

@@ -98,6 +98,10 @@ loaded by any harness.
 | Grok Build | the four Claude files, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md` | `~/.claude/CLAUDE.md`, both `MEMORY.md` files under `~/.grok/memory-v2` |
 | Antigravity | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` | in the T3-shaped home: `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
+Text from a SessionStart hook reached the model in Claude Code and in Antigravity (there as an
+`injectSteps` reply, `hookSpecificOutput` was refused). In Grok the hooks ran but their
+`additionalContext` did not reach the model. For Codex it was not tested.
+
 ## T3 harness configuration paths
 
 A T3 profile decides what a thread loads. The [path registry](../../scripts/t3/harness-homes.json) lists each harness's home, skills paths and MCP config paths.

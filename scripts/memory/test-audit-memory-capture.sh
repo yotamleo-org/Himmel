@@ -12,16 +12,12 @@ MEM="$SB/memory"; mkdir -p "$MEM"; VAULT="$SB/vault"; mkdir -p "$VAULT"
 assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $1 (want $2, got $3)"; FAILED=1; fi; }
 run() { MEMDIR="$MEM" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>&1; }
 
-printf -- '- ok -> luna [[n]]\n' > "$MEM/MEMORY.md"
-
 printf -- '- [Routed fact](fact-1.md) — hook\n' > "$MEM/MEMORY.md"
 printf 'body\n' > "$MEM/fact-1.md"
 printf 'body\n' > "$MEM/fact-2.md"
 printf 'body\n' > "$MEM/fact-3.md"
 run; assert_rc "orphan topic file flagged" 1 "$?"
 rm -f "$MEM"/fact-*.md
-printf -- '- ok -> luna [[n]]\n' > "$MEM/MEMORY.md"
-
 rm -f "$MEM/MEMORY.md"
 printf 'body\n' > "$MEM/orphan-when-no-index.md"
 run; assert_rc "missing index + topic file = orphan flagged" 1 "$?"
