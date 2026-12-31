@@ -33,7 +33,7 @@ for it exists, suspect the rule's path glob before its wording.
    - `STALE` — delete the CodeRabbit learning in the CodeRabbit UI, keep it with
      a recorded reason, or assign a new class id (a new class id leaves the old
      learning in the export, where it keeps counting as `STALE` until deleted in
-     the UI or kept with a reason; step 4).
+     the UI; keeping it with a reason does not remove it from the count; step 4).
    - `DUPLICATE` — read the group (it matches on the first 12 words only); if
      the rows state the same rule keep one and delete the rest, else keep all.
    - `DEFERRED` — keep; confirm the row's ticket still matches its text.
@@ -56,7 +56,7 @@ for it exists, suspect the rule's path glob before its wording.
    row's decision (deleted / kept with reason / new class id) in the worker doc,
    not in the CSV or the JSON. Assigning a new class id leaves the old learning
    in the export, so it keeps counting as `STALE` until deleted in the
-   CodeRabbit UI (or remains counted when kept with a reason). Deleting in the
+   CodeRabbit UI; keeping it with a reason does not remove it from the count. Deleting in the
    CodeRabbit UI does not change the CSV you already have: after any UI
    deletions, download a fresh export, re-run step 1 with `--learnings`, and
    check that `stale_rows` has dropped to the rows kept in CodeRabbit.
