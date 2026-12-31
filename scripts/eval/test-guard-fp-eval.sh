@@ -171,6 +171,10 @@ check "cadence arm installs a weekly Monday entry and a runner (or refuses under
 if [ "$ARC" -eq 0 ]; then
   check "cadence runner keeps a custom CLAUDE_CONFIG_DIR" 'grep -q "CLAUDE_CONFIG_DIR=" "$TMP/runner/guard-fp-cadence.sh"'
   check "cadence status reports ARMED" 'bash "$CAD" status | grep -q "^ARMED .*HIMMEL-GuardFpEval"'
+  cp "$CR/tab" "$CR/tab.live"
+  printf '  # %s\n' "$(grep -F '# HIMMEL-GuardFpEval' "$CR/tab.live" | head -1)" >"$CR/tab"
+  check "cadence status reports not armed for commented-out row" 'bash "$CAD" status | grep -q "^not armed .*HIMMEL-GuardFpEval"'
+  cp "$CR/tab.live" "$CR/tab"
   check "cadence re-arm without --force refuses" '! bash "$CAD" arm >/dev/null 2>&1'
   bash "$CAD" disarm >/dev/null 2>&1
   check "cadence disarm removes the entry and the runner" '! grep -q "HIMMEL-GuardFpEval" "$CR/tab" && [ ! -e "$TMP/runner/guard-fp-cadence.sh" ]'
