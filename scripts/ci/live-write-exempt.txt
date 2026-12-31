@@ -22,7 +22,6 @@
 */scripts/handover/test-generate-morning-briefing.sh writes launch-profiles under HOME
 */scripts/handover/test-jira-dist-primary-4456.sh writes .claude.json and cadence-ledger.jsonl under HOME
 */scripts/handover/test-worker-lifecycle.sh writes cadence-ledger.jsonl, launch-profiles and launch-logs under HOME
-*/scripts/himmelctl/test/test-update-autostash.sh writes .local/state/himmel/bus under HOME
 */scripts/himmelctl/test/test-wizard-adopter-profile.sh writes the bank refresh marker under HOME
 */scripts/hooks/test-codex-sessionstart-hooks.sh writes .claude/himmel/himmel-update-check-last under HOME
 */scripts/hooks/test-fork-precommit-core.sh writes go telemetry under .config

@@ -5315,7 +5315,6 @@ UPD_TAIL=(
     "soft|tools|sync_probe_tools apply|station tools|station tools"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
-    "hard|-|ensure_bus_state_dirs|message bus state folders"
     "hard|-|restart_qmd_after_build|qmd server restart after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
@@ -5579,16 +5578,6 @@ report_codex_hook_trust() {
     echo "==> attention: codex hook approval"
     echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them. Where an older version was approved, Codex refuses every shell command until you approve the new one, in running threads too."
     echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
-}
-
-ensure_bus_state_dirs() {
-    local state="${XDG_STATE_HOME:-}" d
-    case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
-    [ -e "$state" ] || mkdir -p "$(dirname "$state")" 2>/dev/null || true
-    for d in "$state" "$state/himmel" "$state/himmel/bus"; do
-        [ -e "$d" ] || mkdir -m 700 "$d" 2>/dev/null || true
-    done
-    return 0
 }
 
 UPD_STEP=7

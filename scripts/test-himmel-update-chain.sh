@@ -387,32 +387,18 @@ assert_contains "hermes fail: the luna_template step still ran" "luna_template  
 assert_contains "hermes fail: the error names hermes" "update: the hermes step failed" "$out"
 assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 
-echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
+echo "Test 6: an apply run makes no message bus folder"
 make_mock_clone
 claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
 fake_home_6="$TMP/fake-home-test6"; mkdir -p "$fake_home_6"
 xdg_state_6="$TMP/xdg-parent-test6/state"
-mode_of() {
-    stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
-}
-update_6() {
-    USERPROFILE='' HOME="$fake_home_6" XDG_STATE_HOME="$xdg_state_6" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_6" \
+rc=0
+out=$(USERPROFILE='' HOME="$fake_home_6" XDG_STATE_HOME="$xdg_state_6" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_6" \
       HERMES_HOME="$TMP/no-hermes" CLAUDE_USER_SETTINGS="$fake_home_6/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
-}
-rc=0; out=$(update_6) || rc=$?
-assert_eq "state dirs: rc 0" "0" "$rc"
-assert_eq "state dirs: himmel is 0700" "700" "$(mode_of "$xdg_state_6/himmel" 700)"
-assert_eq "state dirs: himmel/bus is 0700" "700" "$(mode_of "$xdg_state_6/himmel/bus" 700)"
-assert_eq "state dirs: real HOME gained no .local/state" "no" "$([ -e "$fake_home_6/.local/state" ] && echo yes || echo no)"
-touch "$xdg_state_6/himmel/bus/marker"
-rc=0; out=$(update_6) || rc=$?
-assert_eq "state dirs: second run rc 0" "0" "$rc"
-assert_eq "state dirs: second run left himmel/bus content alone" "yes" "$([ -e "$xdg_state_6/himmel/bus/marker" ] && echo yes || echo no)"
-assert_eq "state dirs: second run kept himmel/bus at 0700" "700" "$(mode_of "$xdg_state_6/himmel/bus" 700)"
-chmod 750 "$xdg_state_6/himmel"
-rc=0; out=$(update_6) || rc=$?
-assert_eq "state dirs: pre-existing himmel keeps its own mode" "750" "$(mode_of "$xdg_state_6/himmel" 750)"
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+assert_eq "no bus folder: rc 0" "0" "$rc"
+assert_eq "no bus folder: none in the state folder" "no" "$([ -e "$xdg_state_6/himmel/bus" ] && echo yes || echo no)"
+assert_eq "no bus folder: real HOME gained no .local/state" "no" "$([ -e "$fake_home_6/.local/state" ] && echo yes || echo no)"
 
 echo "Test 7: pull changing a hook-pinned path inside Claude -> closing restart warning (#2591)"
 make_mock_clone

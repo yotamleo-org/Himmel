@@ -238,7 +238,7 @@ dispatched, and feeds its priority and availability.
 
 | Sector | Covers |
 |---|---|
-| Fleet orchestration | Chief and workers, lanes and model routing, delegation and briefs, the message bus. |
+| Fleet orchestration | Chief and workers, lanes and model routing, delegation and briefs, messages between sessions. |
 | Ship loop | From commit to merge: review, CI, GO, merge, and the attestation gates. |
 | Safety & enforcement | Guards, the structural permission layer, hook and settings wiring. |
 | Cost & efficiency | Usage banks, token cost, budget planning. |
