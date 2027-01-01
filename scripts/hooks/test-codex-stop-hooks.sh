@@ -47,12 +47,6 @@
 # stripped and HOME is pointed at a temp dir (so no HOME-rooted lookup -- vault
 # resolution, jira breadcrumb store -- ever touches real machine state). No network,
 # no real Telegram (relay stubbed). bash 3.2-safe.
-#
-# Coverage note: end-session-wiki.sh self-guards out on msys*/cygwin*/Windows_NT
-# (run-hook.sh is Unix-only), so on a Windows
-# Git-Bash runner its section-2 smoke is a trivial exit-0 -- its Stop routing is
-# exercised end-to-end only on POSIX. The adapter Stop branch itself is fully
-# covered cross-platform by sections 3 (nudge) + 4 (stub).
 set -uo pipefail
 
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"

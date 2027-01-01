@@ -25,7 +25,7 @@
 #     anything-not-provably-safe → silent `exit 0`, no decision emitted.
 #   * It only ever EMITS "allow" — with exactly ONE documented DENY
 #     carve-out: a root-anchored `find` with no `-maxdepth`
-#     anywhere in its segment (e.g. `find / -iname x`, `find C:\ -name x`,
+#     anywhere in its segment (e.g. `find / -iname x`,
 #     `find $HOME -name x`). WHY a deny and not silence: this hook exists
 #     because the fall-through prompt is unattended in headless/cadence
 #     sessions — but that only makes the walker WORSE, not safer, since an

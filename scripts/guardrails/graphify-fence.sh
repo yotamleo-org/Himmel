@@ -495,8 +495,6 @@ _normalize() {
     printf '%s' "${result:-/}"
 }
 
-
-
 _under_root() {
     local p r
     p="$(_lc "$(_normalize "$1")")"

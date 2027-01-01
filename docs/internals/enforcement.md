@@ -6692,15 +6692,13 @@ works), with no rtk flag to quiet it. Do not "resolve" it by re-running
 
 Not a Claude PreToolUse hook — runs from the pre-commit framework at
 `git push` time. Blocks pushes when the diff vs main touches any
-cross-platform-sensitive path (`*.sh`, `*.bash`, `*.zsh`, PowerShell files,
-`*.psm1`, `*.psd1`, `*.cmd`, `*.bat`, anything under `scripts/`, or
+cross-platform-sensitive path (`*.sh`, `*.bash`, `*.zsh`, anything under `scripts/`, or
 `**/bin/*`) and no `Platforms tested:` line is present in a commit
 body OR the open PR description.
 
 The line must name at least one recognised token (case-insensitive):
-`linux`, `windows`, `macos`, `mac`, `darwin`, `ubuntu`, `debian`,
-`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
-`pwsh`. Empty (`Platforms tested:`) and unrecognised
+`linux`, `macos`, `mac`, `darwin`, `ubuntu`, `debian`,
+`fedora`, `arch`, `posix`. Empty (`Platforms tested:`) and unrecognised
 (`Platforms tested: yes`) values do NOT satisfy the gate.
 
 Self-attestation only — the hook does not verify the claim, but the

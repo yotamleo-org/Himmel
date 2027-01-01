@@ -675,12 +675,12 @@ out=$( cd "$HIMMEL" && env -u HOME -u CLAUDE_GLM_CONFIG_DIR "$BASH_BIN" "$FENCE"
 if [ "$rc" -eq 2 ]; then pass "trap: HOME unset -> rc 2"; else fail "trap: HOME unset expected rc=2 got rc=$rc out=$out"; fi
 
 NONODE_BIN=/usr/bin
-if [ -x /usr/bin/node ] || [ -x /usr/bin/node.exe ]; then
+if [ -x /usr/bin/node ]; then
     NONODE_BIN="$WS/nonode-bin"
     mkdir -p "$NONODE_BIN"
     for _f in /usr/bin/*; do
         _b="${_f##*/}"
-        case "$_b" in node|node.exe|nodejs) continue ;; esac
+        case "$_b" in node|nodejs) continue ;; esac
         ln -s "$_f" "$NONODE_BIN/$_b" 2>/dev/null || true
     done
 fi
@@ -952,13 +952,7 @@ run_fence allow no "$HIMMEL" "redirect: standalone > target skipped -> allow" \
 run_fence deny no "$HIMMEL" "redirect: 2>/dev/null on salus target still denies" \
     "graphify update $SALUS/notes/patient.md --backend glm 2>/dev/null"
 
-echo "== POSIX and drive-rooted paths stay distinct =="
-
-run_fence deny no "$HIMMEL" "POSIX /c/... does not alias drive-rooted himmel -> deny" \
-    "graphify update /c/fake/himmel/doc.md --backend deepseek" GRAPHIFY_HIMMEL_ROOT="C:/fake/himmel"
-
-run_fence deny no "$HIMMEL" "POSIX /c/... does not alias drive-rooted luna -> deny" \
-    "graphify update /c/fake/luna/journal.md" LUNA_VAULT_PATH="C:/fake/luna" GRAPHIFY_DECLARED_BACKEND=claude-cli
+echo "== backslash paths =="
 
 run_fence allow no "$HIMMEL/scripts" "POSIX --version cwd-in-himmel -> allow" \
     "graphify --version" GRAPHIFY_HIMMEL_ROOT="$HIMMEL"
@@ -967,35 +961,6 @@ BACKSLASH_SALUS="$SALUS/notes/patient.md"
 BACKSLASH_SALUS="${BACKSLASH_SALUS//\//\\}"
 run_fence deny no "$HIMMEL" "backslash-form absolute salus path -> deny" \
     "graphify update $BACKSLASH_SALUS --backend deepseek"
-
-echo "== cross-drive drive-relative fail-open =="
-
-run_fence deny no "$HIMMEL" "845: cross-drive Z:doc.md (was fail-OPEN as himmel-code) -> deny" \
-    "graphify update Z:doc.md --backend deepseek"
-
-run_fence deny no "$HIMMEL" "845: drive-relative under an undeterminable-drive cwd -> deny" \
-    "graphify update C:scripts/thing.sh --backend deepseek"
-
-run_fence allow no "$HIMMEL" "845: drive-ROOTED C:/... is cwd-independent, not cross-drive -> allow" \
-    "graphify update C:/fake/himmel/doc.md --backend deepseek" GRAPHIFY_HIMMEL_ROOT="C:/fake/himmel"
-
-HIMMEL_WIN=""
-if HIMMEL_WIN_TRY=$( cd "$HIMMEL" && pwd -W 2>/dev/null ); then
-    HIMMEL_WIN="$HIMMEL_WIN_TRY"
-fi
-case "$HIMMEL_WIN" in
-    [A-Za-z]:/*)
-        CWD_DRIVE="${HIMMEL_WIN%%:*}"
-        run_fence allow no "$HIMMEL" "845: SAME-drive drive-relative still anchors to cwd -> allow" \
-            "graphify update ${CWD_DRIVE}:scripts/thing.sh --backend deepseek" \
-            GRAPHIFY_TOOL_CWD="$HIMMEL_WIN" GRAPHIFY_HIMMEL_ROOT="$HIMMEL_WIN"
-        run_fence deny no "$HIMMEL" "845: genuine cross-drive mismatch vs a drive-lettered cwd -> deny" \
-            "graphify update Z:scripts/thing.sh --backend deepseek" \
-            GRAPHIFY_TOOL_CWD="$HIMMEL_WIN" GRAPHIFY_HIMMEL_ROOT="$HIMMEL_WIN"
-        ;;
-    *)
-        printf '  SKIP  845: same-drive / mismatch pair (no drive-lettered cwd on this host)\n' ;;
-esac
 
 echo "== .graphify-corpus staged-copy declaration =="
 
@@ -1056,21 +1021,6 @@ run_fence deny no "$HIMMEL" "no luna root configured -> valid marker is inert (d
 
 run_fence deny no "$HIMMEL" "declared + plain allow + unwritable ledger -> deny (audit required)" \
     "graphify update $STAGED_HIM/copy.md --backend ollama" GRAPHIFY_LEDGER="$WS/ledblocker/led.jsonl"
-
-if command -v cygpath >/dev/null 2>&1; then
-    STAGED_MIXED="$(cygpath -m "$STAGED" 2>/dev/null || true)"
-    case "$STAGED_MIXED" in
-        [A-Za-z]:/*)
-            _drv="$(printf '%s' "${STAGED_MIXED%%:*}" | tr '[:upper:]' '[:lower:]')"
-            STAGED_MSYS="/${_drv}${STAGED_MIXED#?:}"
-            run_fence allow yes "$HIMMEL" "MSYS-form staged path still finds its marker (walk on original form)" \
-                "graphify update $STAGED_MSYS/copy.md --backend claude-cli"
-            ;;
-        *) printf '  SKIP  MSYS-form marker walk (no drive-lettered form here)\n' ;;
-    esac
-else
-    printf '  SKIP  MSYS-form marker walk (no cygpath on this platform)\n'
-fi
 
 echo "== CR: declared bit is INVOCATION-WIDE (ordering cannot suppress audit) =="
 

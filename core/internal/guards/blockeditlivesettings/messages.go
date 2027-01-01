@@ -89,7 +89,7 @@ const (
 	envEscapes    = "env -S text carrying a backslash escape or ${VAR} that is not fully understood (unknown escape, unterminated quote, ${...} beyond a plain name, nested env, a first word that is an env option or NAME=VALUE) is not judged, so it is refused fail-closed; run the command directly"
 	bodyOfText    = "the refusal above is for the body of a bash/sh/zsh/dash -c, eval, env -S or herestring in: "
 	homeReason    = "an interpreter (python/node/perl/ruby) both reads the home directory (expanduser, homedir(), Path.home(), $ENV{HOME}, os.environ['HOME']) and writes a file, so it can build ~/.claude/settings*.json at run time; write the file from a worktree path instead"
-	variantReason = "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+	variantReason = "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
 	mentionReason = "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or $HOME)"
 	folderReason  = "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
 )

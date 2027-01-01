@@ -255,7 +255,6 @@ is_secret_basename() {
     return 1
 }
 
-
 _guard_collapse_dotdot() {
     local base="$1" tail="$2" comp
     while [ -n "$tail" ]; do

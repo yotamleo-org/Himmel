@@ -233,7 +233,7 @@ for var in ATTEST_PLATFORMS_RE ATTEST_SECURITY_RE; do
 done
 
 cd "$REPO_ROOT" || exit 1
-vocab=$(git grep -l -F -e 'pr-review-toolkit|ad-hoc' -e 'pr-review-toolkit*|ad-hoc*' -e 'gitbash|git-bash' -- scripts ':!scripts/lint' ':!scripts/lib/test-attest-trailers.sh' | sort | tr '\n' ' ')
+vocab=$(git grep -l -F -e 'pr-review-toolkit|ad-hoc' -e 'pr-review-toolkit*|ad-hoc*' -e 'mac|darwin|posix' -- scripts ':!scripts/lint' ':!scripts/lib/test-attest-trailers.sh' | sort | tr '\n' ' ')
 check "I4 vocabulary: only the helper and W1's pinned copy hold the token and platform lists" "$vocab" \
     "scripts/hooks/check-commit-msg.sh scripts/lib/attest-trailers.sh "
 classes=$(git grep -l -F -e '^docs/|^handovers/' -e 'ps1|psm1|psd1|cmd|bat' -- scripts ':!scripts/lint' ':!scripts/lib/test-attest-trailers.sh' | sort | tr '\n' ' ')

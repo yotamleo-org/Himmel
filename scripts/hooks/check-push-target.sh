@@ -12,7 +12,7 @@
 # stdin in that shape, run zero iterations, and fall through to `exit 0` —
 # passing EVERY push, including a direct push to main, under the exact
 # invocation shape pre-commit actually uses (confirmed against the installed
-# pre-commit 4.6.0 source; not Windows-specific). No bypass env var or
+# pre-commit 4.6.0 source). No bypass env var or
 # .single-writer marker is involved — this script never read either.
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail

@@ -78,8 +78,6 @@ _normalize() {
     printf '%s' "${result:-/}"
 }
 
-
-
 # shellcheck disable=SC2329,SC2317 # currently unreferenced here; see comment above
 is_path_like() {
     local t="$1"

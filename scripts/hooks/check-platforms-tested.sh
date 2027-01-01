@@ -20,7 +20,7 @@
 # platform surface before push, which is what catches the bugs early.
 #
 # Sensitive paths (basename or glob):
-#   *.sh, *.bash, *.zsh, *.ps1, *.psm1, *.psd1, *.cmd, *.bat
+#   *.sh, *.bash, *.zsh
 #   scripts/**, **/bin/*
 #
 # Skip if changed-file set is empty after filtering.
@@ -142,8 +142,8 @@ $(printf '%s\n' "$sensitive" | sed 's/^/     /')
           Platforms tested: linux
    Never \`git commit --amend\`.
    The line must name at least one recognised platform token:
-        linux, windows, macos, ubuntu, debian, fedora, arch, mac,
-        darwin, wsl, posix, gitbash, git-bash, powershell, pwsh
+        linux, macos, ubuntu, debian, fedora, arch, mac,
+        darwin, posix
    An empty value (\`Platforms tested:\`) or an unrecognised value
    (\`Platforms tested: yes\`) does NOT count.
 

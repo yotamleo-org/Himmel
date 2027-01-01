@@ -52,7 +52,6 @@ assert_rc "single-quoted assign shutdown" 2 "$(run_case "$(j_bash "foo='a b' shu
 assert_rc "double-quoted assign shutdown" 2 "$(run_case "$(j_bash 'foo="a b" shutdown now')")"
 assert_rc "env -S split at a vertical tab" 2 "$(run_case "$(j_bash $'env -S "git\vreset\v--hard"')")"
 assert_rc "a comment after a vertical tab hides nothing" 2 "$(run_case "$(j_bash $'echo x\v# ; git reset --hard')")"
-assert_rc "cmd /d /c shutdown"          2 "$(run_case "$(j_bash 'cmd /d /c shutdown /s /t 0')")"
 assert_rc "/sbin/shutdown"              2 "$(run_case "$(j_bash '/sbin/shutdown -h now')")"
 assert_rc "./shutdown relative"         2 "$(run_case "$(j_bash './shutdown -h now')")"
 assert_rc "/usr/bin/env shutdown"       2 "$(run_case "$(j_bash '/usr/bin/env shutdown -h now')")"

@@ -115,7 +115,7 @@ warn_nonconforming_attestation_trailers() {
   fi
 
   local plat_skip_re='^[[:space:]]*\[skip platforms-check\]'
-  local plat_token_re='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
+  local plat_token_re='(linux|macos|ubuntu|debian|fedora|arch|mac|darwin|posix)'
   local plat_trailer_re='^[[:space:]]*Platforms tested:'
   local plat_attest_re="${plat_trailer_re}[[:space:]]*${plat_token_re}([^[:alnum:]]|$)"
   local plat_trailer_hit plat_skip_hit plat_attest_hit
