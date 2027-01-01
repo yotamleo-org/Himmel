@@ -1698,8 +1698,9 @@ _go_pr_hold() (
             out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" --json 2>/dev/null) \
                 || held "cannot read $key from Jira"
         fi
-        labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k then .fields.labels[] else error("key") end' 2>/dev/null) \
-            || held "Jira's answer for $key is not the ticket's data"
+        if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k then .fields.labels[] else error("key") end' 2>/dev/null); then
+            held "Jira's answer for $key is not the ticket's data"
+        fi
         for label in $labels; do
             case "$label" in
                 held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;
