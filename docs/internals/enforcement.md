@@ -2269,7 +2269,9 @@ note that fails only on a target is judged as a whole command, and if that
 refuses it the refusal says the target must be written out. The
 text itself must hold no expansion and no backslash. A commit message in a
 quoted heredoc is read the same way. Every other command is judged as a whole,
-its heredoc text included.
+its heredoc text included. A `>` target under `$HOME`, `~` or `$PWD` counts as
+written out only if the note does not name that variable itself; a `tee` target does
+either way.
 
 Word boundaries around the verbs and around `cd` are the **complement of a
 word character**, not a list of shell metacharacters. An enumerated class

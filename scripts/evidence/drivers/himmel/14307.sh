@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: block-edit-live-settings lets a note saved with cat or tee through when each target is written out in the command, whatever its text names, and judges every other command as a whole.
 # not-shown: the guard's other allow and deny decisions (test-block-edit-live-settings.sh covers them) and the Go twin's answers (its recorded cases cover them)
-# mutate: scripts/hooks/block-edit-live-settings.sh::and (.prog == "cat" or all(.argv[]; target))
+# mutate: scripts/hooks/block-edit-live-settings.sh::and (.prog == "cat" or all(.argv[]; tee_word))
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

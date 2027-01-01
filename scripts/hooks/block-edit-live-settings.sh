@@ -4038,6 +4038,8 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                         def body_ok: .text != null and (.text | contains("\\") | not);
                         def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
                         def written_out: .t == "lit" and (.g | not) and (.v | test("^/+(dev|proc)/") | not);
+                        def tee_target: written_out
+                            or (.t == "amb" and ((.why // "") | test("^(HOME|PWD) is reassigned")) and (.raw | test("^(~|\"?[$](HOME|PWD))(/[A-Za-z0-9 ._/-]+)?\"?$")));
                         def gitsub:
                             if .prog == "git" and .argv[0].raw == "git" and all(.argv[]; .t == "lit" and (.g | not))
                             then .argv[1].raw else null end;
@@ -4067,18 +4069,18 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                             | any($all[]; reads($f))
                                         else false end)
                                 and all(.[]; any(.redirs[]?; .hdoc == true) or beside);
-                        def saved_note(target):
+                        def saved_note(target; tee_word):
                             all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
-                                and (.prog == "cat" or all(.argv[]; target))
+                                and (.prog == "cat" or all(.argv[]; tee_word))
                                 and all(.redirs[]?;
                                     if .hdoc == true then body_ok
                                     else (.op == ">" or .op == ">>") and (.w | target) end))
                             and any(.[]; any(.redirs[]?; .hdoc == true));
-                        if length > 0 and (saved_note(written_out) or commit_message)
+                        if length > 0 and (saved_note(written_out; tee_target) or commit_message)
                         then [.[] | ([.argv[].raw]
                             + [.redirs[] | select(.hdoc != true) | ((.fd // "") | tostring) + .op + " " + (.w.raw // "")])
                             | join(" ")] | join(" ; ")
-                        elif saved_note(true) then "open target"
+                        elif saved_note(true; true) then "open target"
                         else empty end' 2>/dev/null) || hd_text="" # swallow-ok: an empty text keeps the whole command
                     if [ "$hd_text" = "open target" ]; then
                         OPEN_TARGET=1

@@ -3060,6 +3060,8 @@ tee /scratch/a.md /scratch/b.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee -a -- "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee ~/note.md $HOME/other.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee '/scratch/$F' <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee "$HOME/note.md" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee ~/note.md "$PWD/a.md" <<'EOT'\nsee $HOME and $PWD in @P@/.claude/settings.json\nEOT
 cat > "/scratch/my note.md" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat "$F" - > /scratch/a.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat <<'EOT' | tee /scratch/a.md\nsee @P@/.claude/settings.json\nEOT
@@ -3068,6 +3070,9 @@ ROWS
 rows_both 14320 2 "any other command is judged as a whole and denies" <<'ROWS'
 tee "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee -a /scratch/a.md "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
+tee "$HOME/$F" <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee $HOME/a* <<'EOT'\nsee $HOME/.claude/settings.json\nEOT
+tee "$HOME/.claude/settings.json" <<'EOT'\nsee $HOME\nEOT
 tee ${F:-/scratch/a.md} <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee "$(cat /scratch/where)" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee /scratch/a* <<'EOT'\nsee @P@/.claude/settings.json\nEOT

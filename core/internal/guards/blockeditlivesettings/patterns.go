@@ -31,6 +31,8 @@ var (
 	pyDotOpenRE        = shell.NewERE(`\.[[:space:]]*open`)
 	bareHeredocRE      = shell.NewERE(`<<([^-[:blank:]'"\\]|(-|-?[[:blank:]]+)[^[:blank:]'"\\])`)
 	devicePathRE       = shell.NewERE(`^/+(dev|proc)/`)
+	reassignedRE       = shell.NewERE(`^(HOME|PWD) is reassigned`)
+	homeTargetRE       = shell.NewERE(`^(~|"?[$](HOME|PWD))(/[A-Za-z0-9 ._/-]+)?"?$`)
 	fileOptionRE       = shell.NewERE(`^(-[A-Za-z]*F|--fi)`)
 	messageNameRE      = shell.NewERE(`\.(txt|md|msg)$`)
 	unsafeMessageRE    = shell.NewERE(`(^|/)\.git/|^/(dev|proc)/`)

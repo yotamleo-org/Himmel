@@ -143,6 +143,11 @@ func (g *guard) writtenOut(w shell.Word) bool {
 	return w.Type == "lit" && !slices.ContainsFunc(w.Values, func(v shell.Value) bool { return v.Glob || g.match(devicePathRE, v.Text) })
 }
 
+/** teeTarget: also a tee word that the parser doubts only because the note's own text names HOME or PWD; cat and tee set neither. */
+func (g *guard) teeTarget(w shell.Word) bool {
+	return g.writtenOut(w) || w.Type == "amb" && g.match(reassignedRE, w.Why) && g.match(homeTargetRE, w.Raw)
+}
+
 /** savedNote: every command is cat or tee, and one at least reads a heredoc. written: each target is written out. */
 func (g *guard) savedNote(calls []*shell.Statement) (note, written bool) {
 	written = true
@@ -150,7 +155,7 @@ func (g *guard) savedNote(calls []*shell.Statement) (note, written bool) {
 		if !oneOf(s.Cmd.Argv[0].Raw, "cat", "tee") {
 			return false, false
 		}
-		if s.Cmd.Argv[0].Raw == "tee" && slices.ContainsFunc(s.Cmd.Argv, func(w shell.Word) bool { return !g.writtenOut(w) }) {
+		if s.Cmd.Argv[0].Raw == "tee" && slices.ContainsFunc(s.Cmd.Argv, func(w shell.Word) bool { return !g.teeTarget(w) }) {
 			written = false
 		}
 		for _, r := range s.Redirs {
