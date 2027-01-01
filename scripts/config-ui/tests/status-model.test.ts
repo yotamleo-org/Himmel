@@ -412,19 +412,19 @@ test("14220: a merged ticket with an open rest says part on main, and a row that
     t3: [node("Design PROJ-7")],
   });
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([
-    ...open.map((k) => [k, "part on main", undefined]),
+    ...open.map((k) => [k, "part on main", k === "PROJ-5" ? "PROJ-9 to be on main" : k === "PROJ-6" ? "a hold on the ticket" : undefined]),
     ["closed in parts", "merged", "1 ticket to be closed"], ["typed", "part on main", undefined], ["closed", "merged", undefined],
   ]);
 });
 
 test("14220: a let-go row says why, from its work row or from how the ticket was closed", () => {
   const wont = { sn: "Won't Do", cat: "Done" };
-  const f = world([{ k: 1, ...wont }, { k: 2, ...wont }, { k: 3, ...wont, res: "Duplicate" }], { db: db({ rows: [
-    orderLine("with a reason", 1, "PROJ-1"), orderLine("status only", 2, "PROJ-2"), orderLine("both", 3, "PROJ-1,PROJ-3"),
+  const f = world([{ k: 1, ...wont }, { k: 2, ...wont }, { k: 3, ...wont, res: "Duplicate" }, { k: 4, ...wont }], { db: db({ rows: [
+    orderLine("with a reason", 1, "PROJ-1"), orderLine("status only", 2, "PROJ-2"), orderLine("both", 3, "PROJ-1,PROJ-3"), orderLine("by piece", 4, "PROJ-4"), workRow("w2", "done", { pieces: ["2026-01-02#PROJ-4"], end: "letgo", why: "built by others" }),
     workRow("w1", "done", { where: "PROJ-1", end: "letgo", why: "the school uses another calendar" }),
   ] }) });
   expect(build(f).model.order!.rows.map((r) => [r.state, r.why])).toEqual([
-    ["let go", "the school uses another calendar"], ["let go", "closed in Jira as Won't Do"], ["let go", "the school uses another calendar; closed in Jira as Duplicate"],
+    ["let go", "the school uses another calendar"], ["let go", "closed in Jira as Won't Do"], ["let go", "the school uses another calendar; closed in Jira as Duplicate"], ["let go", "built by others"],
   ]);
 });
 
@@ -432,7 +432,7 @@ test("14220: a row that is not known names the source that could not be read", (
   const rows = [orderLine("quiet", 1, "PROJ-1"), orderLine("no ticket", 2, ""), orderLine("not copied", 3, "PROJ-1,PROJ-99")];
   const got = (states: Partial<Record<SrcId, Src["state"]>>) => build(world([{ k: 1 }], { db: db({ rows }), sources: { ...SOURCES, ...Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state, stale: false }])) } })).model.order!.rows.map((r) => [r.state, r.why, r.unread]);
   const line = ["not known", "the line names no ticket and no state", undefined];
-  expect(got({})).toEqual([["not known", "no sign of work on it", undefined], line, ["not known", "1 of its 2 tickets is not in the Jira copy", undefined]]);
+  expect(got({})).toEqual([["not known", "no sign of work on it", undefined], line, ["not known", "1 of its 2 tickets was not found in the Jira copy", undefined]]);
   const broken = ["not known", "the live sessions and GitHub could not be read", true];
   expect(got({ t3: "error", github: "error" })).toEqual([broken, line, broken]);
   expect(got({ github: "reading" })[0]).toEqual(["not known", "still reading GitHub", true]);
@@ -443,6 +443,15 @@ test("14220: a row that is not known names the source that could not be read", (
 test("14220: a merged open ticket is not called on main while a source that could name its rest is unread", () => {
   const f = world([{ k: 1 }], { git: onMain("PROJ-1"), db: db({ rows: [orderLine("a", 1, "PROJ-1")] }), sources: { ...SOURCES, t3: { state: "error", stale: false } } });
   expect(build(f).model.order!.rows.map((r) => [r.state, r.wait])).toEqual([["part on main", undefined]]);
+  expect(build(f).model.order!.rows[0].why).toBe("the live sessions could not be read, so more of it may be open");
+});
+
+test("14220: a Jira status left behind does not keep a merged ticket in the building, and its own line is no open rest", () => {
+  const rows = [orderLine("left behind", 1, "PROJ-1"), orderLine("still built", 2, "PROJ-2"), orderLine("second change", 3, "PROJ-3"), orderLine("never merged", 4, "PROJ-4"), workRow("copy", "running", { where: "PROJ-1", src: "order:left behind" })];
+  const f = world([{ k: 1, ...PROG }, { k: 2, ...PROG }, { k: 3, ...PROG }, { k: 4, ...PROG }], { git: onMain("PROJ-1", "PROJ-2", "PROJ-3"), t3: [node("Build PROJ-2")], db: db({ rows, prs: [dbPr(9, "PROJ-3")] }) });
+  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([
+    ["left behind", "merged", "its ticket to be closed"], ["still built", "being built", undefined], ["second change", "in review", undefined], ["never merged", "being built", undefined],
+  ]);
 });
 
 test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {

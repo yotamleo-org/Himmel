@@ -253,7 +253,7 @@ function orderItems(rawOrder, ctx) {
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
-    if ((row.state === "merged" && !row.wait) || parsed.state === "merged") continue;
+    if ((row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait)) continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
     const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
@@ -261,7 +261,9 @@ function orderItems(rawOrder, ctx) {
     const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
     const section = bucket === "parked" ? "parked" : placeGroup;
-    const reason = !row.why ? "" : stateLabel === "not known" ? `Not known: ${row.why}` : row.state === "let go" && parsed.state !== "let go" ? `Let go: ${row.why}` : "";
+    const why = row.state === "let go" ? row.why : "no reason is written down";
+    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${why}`
+      : stateLabel === "part on main" && row.state === "part on main" && row.why ? `Part on main: ${row.why}` : "";
     if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
     if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);

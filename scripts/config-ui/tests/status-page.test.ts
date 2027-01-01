@@ -1330,6 +1330,9 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
   const m = { ...withWork({ running: [], waiting: [], dropped: [], faster: [] }), tickets: [], top: null, order: { title: "The order of work", rows: [
     { title: "On main", place: "front", state: "merged", wait: "its ticket to be closed", keys: ["PROJ-1"] },
     { title: "Closed", place: "front", state: "merged", keys: ["PROJ-2"] },
+    { title: "Chief wrote merged", place: "front", state: "merged", wait: "its ticket to be closed", note: "MERGED: today", keys: ["PROJ-8"] },
+    { title: "Rest not seen", place: "front", state: "part on main", why: "GitHub could not be read, so more of it may be open", keys: ["PROJ-9"] },
+    { title: "Bare let go", place: "front", state: "not known", note: "LET GO", keys: [] },
     { title: "Source broken", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, keys: ["PROJ-3"] },
     { title: "Source broken, chief wrote", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, note: "NEXT: Low, after the print.", keys: ["PROJ-4"] },
     { title: "Quiet", place: "front", state: "not known", why: "no sign of work on it", keys: ["PROJ-5"] },
@@ -1338,9 +1341,12 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
   ] } };
   expect(nowItems(m).map((x) => [x.title, x.stateLabel, x.note, x.onMain])).toEqual([
     ["On main", "waits for its ticket to be closed", "", "on main"],
+    ["Chief wrote merged", "waits for its ticket to be closed", "today", "on main"],
+    ["Rest not seen", "part on main", "Part on main: GitHub could not be read, so more of it may be open", ""],
     ["Source broken", "not known", "Not known: the live sessions could not be read", ""],
     ["Source broken, chief wrote", "next", "after the print.", ""],
     ["Quiet", "nobody has it", "", ""],
+    ["Bare let go", "let go", "Let go: no reason is written down", ""],
     ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
     ["Chief let it go", "let go", "superseded.", ""],
   ]);

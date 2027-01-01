@@ -427,7 +427,7 @@ test("13085: the order of work is the record's overlay, in its order, each row w
 });
 
 test("14220: a row says 'not known' when the page knows no reason for it to wait", async () => {
-  const quiet: [string, string[], string][] = [["No sign of anything", ["PROJ-7"], "no sign of work on it"], ["Not in the Jira copy", ["PROJ-999"], "its ticket is not in the Jira copy"],
+  const quiet: [string, string[], string][] = [["No sign of anything", ["PROJ-7"], "no sign of work on it"], ["Not in the Jira copy", ["PROJ-999"], "its ticket was not found in the Jira copy"],
     ["A design is being written", ["PROJ-9"], "a session is on it, but nothing is being built yet"], ["One blocked, one without a sign", ["PROJ-6", "PROJ-21"], "no sign of work on it"]];
   expect((await orderOf(quiet.map(([title, keys]) => [title, keys]))).rows).toStrictEqual(quiet.map(([title, keys, why]) => ({ title, keys, state: "not known", why })));
 });
