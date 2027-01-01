@@ -59,9 +59,10 @@ The pull request is merged. Switch this project back to its main branch and pull
 Do this before phase 4: a new change starts from the main branch and needs the
 install there.
 
-**With Codex,** open `codex` in a terminal in the project folder once, type
-`/hooks` and approve himmel's checks. Until then Codex runs without them. The
-checks that git runs need no approval.
+**With Codex,** the install ends by saying what is left for you to do in each
+project:
+`Open codex in this folder once, type /hooks and approve them; until then Codex runs without them.`
+The checks that git runs need no approval.
 
 <details>
 <summary>The install as commands</summary>

@@ -70,6 +70,7 @@ check("every script the page names is copied into a project",
 messages = {
     "block-edit-on-main: refusing to edit": "scripts/hooks/block-edit-on-main.sh",
     "Committing directly on 'main' is not allowed.": "scripts/hooks/check-worktree-isolation.sh",
+    "Open codex in this folder once, type /hooks and approve them; until then Codex runs without them.": "scripts/adopt.sh",
     "same model family": ".claude/commands/pr-check.md",
 }
 check("every quoted message is one the program gives",
