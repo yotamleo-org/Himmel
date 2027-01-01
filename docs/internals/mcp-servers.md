@@ -4,8 +4,8 @@ First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/
 plus `@modelcontextprotocol/client` in `himmel-bus`) rather than the v1 monolith.
 Where this page cites SDK 2.4.0, pins outside `scripts/jira` have moved to 2.6.0;
 what this page reports as read or measured reflects 2.4.0. Protocol revision and
-SDK major are independent; the revision each server negotiates today and the
-revision new work targets are in
+SDK major are independent; v1 can already negotiate 2025-11-25. The revision
+each server negotiates today and the revision new work targets are in
 [Negotiated revision per server](#negotiated-revision-per-server).
 
 The inventory covers tracked manifests, npm and Bun lockfiles, SDK imports,
@@ -151,7 +151,7 @@ whether this station's sessions run the v2 runtime was not checked.
 
 ## Tasks and elicitation (protocol 2026-07-28)
 
-Protocol revision **2026-07-28** adds tasks and elicitation. Tasks require a
+Protocol revision **2026-07-28** adds tasks and elicitation. An audit recorded that tasks require a
 2026-07-28 connection and a Claude Code client of **2.1.304** or later; neither
 is verified against the specification here. 2026-07-28 is the target for new
 work, see [Revision to target](#revision-to-target). Nothing here is a
@@ -171,8 +171,8 @@ input-required elicitation flow; external and hosted servers stay unverified.
 
 ### Blockers
 
-- Per the audit, a subagent's MCP calls do not become tasks; whether a server may still create one depends on the client advertising task support and the server's decision, which is unverified here.
-- Per the audit, `claude -p` without `--output-format stream-json` gets no tasks; this is unverified against the Claude CLI reference.
+- Per that audit, a subagent's MCP calls do not become tasks; whether a server may still create one depends on the client advertising task support and the server's decision, which is unverified here.
+- Per that audit, `claude -p` without `--output-format stream-json` gets no tasks; this is unverified against the Claude CLI reference.
 - `claude --bg` and third-party-provider sessions are pending the worker launch-mode probe.
 
 ## First-party v2 server conventions

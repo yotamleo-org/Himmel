@@ -276,7 +276,8 @@ enforces the `claude-md.himmel-bytes` ceiling in `limits/soft.tsv` against
 for the rule files; the skill/command listing rows reuse the skill/command description figures
 above (name + description chars, `scripts/lanes/skill-cost.mjs` arithmetic) so
 the two measurements add without double counting. Tokens in the table below are estimated at 4 B/token;
-`skill-cost.mjs` prints chars/3.54, the measured divisor.
+`skill-cost.mjs` prints chars/3.54, the measured divisor. "Before" is `main@6215f5e8`,
+the last commit before the description cap landed.
 
 | Harness | Always-loaded set (himmel's share) | Before (B) | After (B) | Delta | ≈ tokens |
 |---|---|---:|---:|---:|---|
