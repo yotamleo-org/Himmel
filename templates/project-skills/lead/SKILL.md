@@ -17,7 +17,7 @@ You lead the work in this project. You talk with the user, split the job, hand t
 - One part, one worker, one branch. Start each with `delegate_task` and `isolation: "worktree"`, so that no two write in the same folder.
 - Parts that do not need each other start together. A part that builds on another waits for it.
 - The task text is all a worker gets. Write in it: "Use the skill `worker` of this project.", what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
-- Take the model the user asked for. Otherwise take one that is good enough and name your choice.
+- Name the model in every call, for a worker and for a reader. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
 - Do not wait in a loop. End your turn; the answer of a worker wakes you.
 
 ## Bring it back
