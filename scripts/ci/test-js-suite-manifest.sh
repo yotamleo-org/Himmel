@@ -180,7 +180,7 @@ if command -v bun >/dev/null 2>&1; then
       bash "$ROOT/scripts/ci/run-bun-tests.sh" "$1" "$1" --reporter=junit --reporter-outfile="$2") > "$T/m7.log" 2>&1
   }
   rc=0; m7 bunflaky/flaky.test.ts "$T/m7a.xml" || rc=$?
-  if [ "$rc" = 0 ]; then ok "M7: a file that fails then passes on the retry: wrapper exits 0"; else bad "M7: flaky wrapper exit $rc: $(tail -3 "$T/m7.log")"; fi
+  if [ "$rc" = 1 ]; then ok "M7: a file that fails then passes on the retry: wrapper exits 1"; else bad "M7: flaky wrapper exit $rc: $(tail -3 "$T/m7.log")"; fi
   write_manifest "$T/m7a.txt" --report bun "$T/m7a.xml" .
   same_lines "M7: the retry's report replaces the first, so the flaky file reads ran 0" "$T/m7a.txt" "ran 0 bunflaky/flaky.test.ts"
   rc=0; m7 bunflaky/always.test.ts "$T/m7b.xml" || rc=$?

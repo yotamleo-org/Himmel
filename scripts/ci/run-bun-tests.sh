@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
-# Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
-# not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
+# Exit: 0 passed on the first try, 1 passed only on the single retry (FLAKE) or the
+# bucket JUnit reports could not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
 # 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
@@ -313,4 +313,4 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
   # shellcheck disable=SC2016 # Markdown backticks are literal.
   printf '\n### FLAKE: suite passed on single retry\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
 fi
-exit 0
+exit 1

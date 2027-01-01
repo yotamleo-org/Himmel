@@ -3277,6 +3277,8 @@ ${suite_key#"$manifest_root"/}
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
 "
+    failed_suites="${failed_suites}  ${suite} (FLAKE: first run rc=${first_rc}, passed on retry)
+"
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
     grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
     _flake_record "$relpath" "$first_rc" "$first_log"
@@ -3696,7 +3698,7 @@ fi
 printf ' PASS: %s\n SKIP: %s\n FAIL: %s\n' "$pass" "$skip" "$fail"
 printf ' skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$skipped_ran"
 if [ "$flake" -gt 0 ]; then
-  printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)\n' "$flake"
+  printf ' FLAKE: %s (failed once, passed on the single retry; the run is red)\n' "$flake"
   printf 'Flaked suites (ledger: %s):\n%s' "${SUITE_FLAKE_LEDGER:-none}" "$flaked_suites"
 fi
 if [ "$quarantined" -gt 0 ]; then
@@ -3738,7 +3740,7 @@ if [ -n "$report_pr" ]; then
   summary_block=$(printf '== Summary ==\n head: %s\n %s\n scope: %s\n PASS: %s\n SKIP: %s\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)' "$REPORT_HEAD" "$scanning_line" "$scan" "$pass" "$skip" "$fail" "$skipped_ran")
   if [ "$flake" -gt 0 ]; then
     summary_block="${summary_block}
-$(printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)' "$flake")"
+$(printf ' FLAKE: %s (failed once, passed on the single retry; the run is red)' "$flake")"
   fi
   if [ "$timed_out" -gt 0 ]; then
     summary_block="${summary_block}
@@ -3808,13 +3810,14 @@ if [ "$SUITE_ROTATE" != "0" ]; then
   fi
 fi
 
-if [ "$fail" -gt 0 ]; then
+if [ "$fail" -gt 0 ] || [ "$flake" -gt 0 ]; then
   _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'
   printf '                      (or raise its entry in _suite_timeout_for) before reading it as a bug.\n'
   printf '  2. fails on main too -> pre-existing; not your diff.\n'
   printf '  3. passes on main    -> re-run it ALONE before blaming your diff.\n'
+  printf '  4. FLAKE -> it passes only sometimes: repair the test or what it tests; starting the run again repairs nothing.\n'
   exit 1
 fi
 if [ "$budget_expired" -eq 1 ]; then
@@ -3841,9 +3844,5 @@ if [ "$ran" -eq 0 ]; then
   printf 'ERROR: no suites ran under scan root "%s" (all discovered suites were skipped) — refusing to report green.\n' "$scan" >&2
   exit 1
 fi
-if [ "$flake" -gt 0 ]; then
-  echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
-else
-  echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
-fi
+echo "OK: all $ran run suites passed ($skip skipped) skipped=$skipped_ran"
 exit 0

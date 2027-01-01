@@ -113,7 +113,7 @@ appendFileSync(path, "x\n");
 test("f3 flaky", () => expect(readFileSync(path, "utf8").split("\n").length - 1).toBeGreaterThan(1));
 TS
 run fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml"
-{ [ "$rc" -eq 0 ] && grep -q '^\[FLAKE\] fx — passed on single retry' "$tmp/output"; } || { printf 'FAIL: a first-attempt failure that passes on retry must be FLAKE (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+{ [ "$rc" -eq 1 ] && grep -q '^\[FLAKE\] fx — passed on single retry' "$tmp/output"; } || { printf 'FAIL: a first-attempt failure that passes on retry must be FLAKE and red (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 [ "$(runs_of f3)" -eq 2 ] && [ "$(runs_of f1)" -eq 1 ] || { printf 'FAIL: a flake must retry only its own bucket\n'; exit 1; }
 { [ -s "$tmp/ledger.jsonl" ] && grep -q 'failures="0"' "$tmp/out.xml"; } || { printf 'FAIL: flake must write the ledger row and a clean merged JUnit\n'; exit 1; }
 printf 'PASS: a flaky bucket retries once alone, records FLAKE and leaves a clean merged JUnit\n'
