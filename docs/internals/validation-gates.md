@@ -36,7 +36,7 @@ cheap-lane IFF it carries a POSITIVE marker, classified by
 - a `codex/*` head branch → `cheap-codex` (the Codex branch convention in
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
-  (`branch=<name> repo=<bucket>`, written by `headed-arm-worker.sh`) with
+  (`branch=<name> repo=<bucket>`, in the launch logs) with
   `lane=codex` → `cheap-codex`;
 - everything else → `claude`.
 

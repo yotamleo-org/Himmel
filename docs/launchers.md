@@ -48,8 +48,6 @@ Some prompts are written for one model version. `scripts/models/prompt-targets.j
 records that version for each of them, and these launchers compare it with the
 model they are about to run:
 
-- `scripts/handover/chief-kit/headed-arm-worker.sh`: the worker preface and the
-  lane preface
 - `scripts/cr/claude-floor-review.sh`: the floor reviewer's prompt
 - `scripts/eval/retrieval-eval/answer-ab.py`: the worker preface, in its session arms
 
@@ -75,14 +73,12 @@ prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and t
 
 | Launcher | Exit code of a refusal |
 |---|---|
-| `headed-arm-worker.sh` | 2 |
 | `claude-floor-review.sh` | 3, nothing spent |
 | `answer-ab.py` | 2, before the first call |
 
 **Off switch.** Set `PROMPT_TARGET_OK=1` in the shell that starts the session. The
-launch then goes ahead and prints what would have been refused. The three shell
-launchers refuse a value that a running session set for itself, and an interactive
-session they start does not inherit it. `answer-ab.py` has no such guard: for one run,
+launch then goes ahead and prints what would have been refused. `claude-floor-review.sh`
+refuses a value that a running session set for itself. `answer-ab.py` has no such guard: for one run,
 set it on that command line.
 
 To see a prompt's record, run `bash scripts/lib/prompt-target.sh read <file>`. It prints

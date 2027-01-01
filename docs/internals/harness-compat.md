@@ -938,8 +938,7 @@ prose. "The content isn't lacked, just rough around the edges."
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
 Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
-positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+positive cheap-lane provenance markers; the other is a `role=worker` line with `lane=codex` in the launch logs, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with

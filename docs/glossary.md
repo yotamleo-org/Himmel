@@ -22,7 +22,7 @@ one invariant is enforced at more than one layer. Per-hook behaviour lives in
 Each headword is the plain name people read in the docs and UI. The repo's own
 name, the one that ids, env vars, file names, flags and command names use, is
 the alias in brackets. Keep repo identifiers in code spans (`/chief`,
-`HIMMEL_CONSOLE_LEG`, `headed-arm-worker.sh`, `go.sh`). Repo identifiers are being
+`HIMMEL_CONSOLE_LEG`, `go.sh`). Repo identifiers are being
 renamed to the plain names. That migration is a known breaking
 change: the old names stop working when their rename PR lands, with no alias
 (the four slices that merged before the migration became a breaking change kept aliases, since removed).
@@ -40,7 +40,7 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Chief** [supervisor session, console] | The operator's chief of staff: a persistent, operator-facing session that owns the shift. It holds the queue lock on its own document, the GO authority and the token (nonce) mint. It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself. `/chief new` starts one. In prose say "the chief"; never "chief session" and never a bare "supervisor": `scripts/telegram/supervisor.ts` is a process keeper. |
 | **Judge session** / **judge subagent** [judge, judge call] | A clean session, headed or headless, spawned for one question, sometimes on a deliberately thin brief. **It rules, the chief acts, and the ruling is binding where a path requires one:** a trust-path merge (`go.sh --trust-reviewed`) needs a signed judge GO at the head. `auto-go.sh` requires one in four cases (a trust-path hit, a brief that asks for a judge, a docs PR, or a standing judge NO-GO) and waits while a judge dispatched for the head has no verdict (`judge-pending`); `go.sh` refuses a standing judge NO-GO at the head it signs. Elsewhere the verdict is advice. Several may run in parallel on one question with different scopes. A judge session is a worker of the judge kind; a judge subagent is an in-process child. See [Judge: call and session](#judge-call-and-session). A judge verdict stays "judge verdict". |
 | **Consolidator** | Combines several judges' outputs into one reconciled answer, so the chief does not absorb N judgments. A lexicon term only: nothing in the repo implements it yet. |
-| **Relay** [communicator] | Transport. Receives and moves messages and owns the machine wakes. Also called the *communicator* in the design spec; the code name is `relay`. It is launched as a worker of the chief (`headed-arm-worker.sh --relay`), never as a chief. |
+| **Relay** [communicator] | Transport. Receives and moves messages and owns the machine wakes. Also called the *communicator* in the design spec; the code name is `relay`. It is a worker of the chief, never a chief. |
 | **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. `HIMMEL_CONSOLE_LEG` marks every chief-spawned worker of any kind. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
 | **Dependency chain** [chain, ticket sequence] | A set of workers that must run in order, because each needs the one before it to merge (the Jira "is blocked by" link; GitHub Actions jobs joined by `needs:`). Fleet sense only; the hook chain and the token chain keep "chain". |
 | **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit that the shared-file listing, single-writer and `HIMMEL_FLEET_CAP` apply to. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
@@ -82,7 +82,7 @@ the plain name, and say the old name once, the first time, in brackets.
 | **soft block (speed bump)** | speed bump | Stops only the accidental form. |
 | **revision** | RETASK | The `RETASK` block keyword stays: code parses it. |
 | **token** | nonce | "Nonce" stays an alias here; ids keep it. |
-| **scheduled launch** | arming | `headed-arm.sh` and `ARMAUTOMERGE` keep their names. |
+| **scheduled launch** | arming | `ARMAUTOMERGE` keeps its name. |
 | **shift handoff** | succession | `succession-tracker.sh` and `succession.md` keep their names. |
 
 Not renamed on purpose: handover (the command, the directory and the doc keep
@@ -114,7 +114,7 @@ change.
 | F3 | `CADENCE_BANK_*`, `BANK_LIFT_*`, `CODEX_BANK_*`, `CLAUDEX_BANK_*`, `PARKED-BANK` | `CADENCE_USAGE_*`, `USAGE_LIFT_*`, `CODEX_USAGE_*`, `CLAUDEX_USAGE_*`, `PARKED-USAGE` (usage, not budget) | V1 |
 | F4 | `bank-preflight.sh`, `bank-lift.sh` (+ `bank-lift.json`), `bank-monitor.sh`, `bank-attribution.sh`, `bank-status` | `usage-preflight.sh`, `usage-lift.sh` (+ `usage-lift.json`), `usage-monitor.sh`, `usage-attribution.sh`, `usage-status` | V1 |
 | F5 | `clear-cr-marker.sh`, `cr-*.sh`, `CR_MARKER*` | `clear-review-marker.sh`, `review-*.sh` (the CodeRabbit scripts to `coderabbit-*`), `REVIEW_MARKER*`; the `<git-dir>/cr-pending/` dir keeps its name (OD-3) | V2 |
-| F6 | `headed-arm-leg.sh` | `headed-arm-worker.sh` | V4b |
+| F6 | `headed-arm-leg.sh` | `headed-arm-worker.sh`, since removed | V4b |
 | F7 | `leg-*.sh` helpers, `leg-digest*`, `close-wrapped-leg.sh`; profiles `leg-impl`, `leg-bus`, `leg-vm` | `worker-*`, `close-wrapped-worker.sh`; profiles `worker-impl`, `worker-bus`, `worker-vm` | V4b; V4a (profiles) |
 | F8 | `scripts/handover/console-kit/`, `leg-preface*.md`, `console-template.md`, `leg-brief-template.md` | the former `chief-kit/` directory, `worker-preface*.md`, `chief-template.md`, `worker-brief-template.md` | T; M (the directory) |
 | F9 | `/console`, `console.sh`; skill `himmel-ops:console` | `/chief` only, `chief.sh`, `chief-context.sh`; skill `himmel-ops:chief`; agents `judge`, `judge-ro` (never `chief-judge*`). The Claude command aliases were removed; Telegram bridge aliases are separate. | V5 |
@@ -147,7 +147,7 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | The initiative chain `workers.sh` / `resolve_workers` | The auto-ship step sense, not the fleet sense. |
 | The hook chain (`RUN_HOOK_CHAIN_*`, `--chain`) and `/himmel-ops:himmel-update`'s "dependency chain" | Other senses of chain. |
 | Lane-worker files (`stop-worker.sh`, `reconcile-workers.sh`) | Other sense of worker. |
-| The `arm-*` ids: `headed-arm.sh`, `headed-arm-worker.sh`, `auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`, `HEADED_ARM_*`, `ARMAUTOMERGE`, and every other `arm-*` script or file and `ARM`-named env id, for example `AUTO_ARM_*`, and `ARM_*` (decision 1969, ARM-PROSE) | The verb is correct English for what the scripts do, and the ids have a large blast radius: `arm-resume` alone touches about 190 files, `HEADED_ARM_*` about 117, with session names, systemd units and live allow rules on top. Only the prose changes: "arming" becomes "scheduled launch" and "auto-arm hooks" becomes "auto-relaunch hooks". Eval arms and `arm64` are other senses. |
+| The `arm-*` ids: `auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`, `HEADED_ARM_*`, `ARMAUTOMERGE`, and every other `arm-*` script or file and `ARM`-named env id, for example `AUTO_ARM_*`, and `ARM_*` (decision 1969, ARM-PROSE) | The verb is correct English for what the scripts do, and the ids have a large blast radius: `arm-resume` alone touches about 190 files, `HEADED_ARM_*` about 117, with session names, systemd units and live allow rules on top. Only the prose changes: "arming" becomes "scheduled launch" and "auto-arm hooks" becomes "auto-relaunch hooks". Eval arms and `arm64` are other senses. |
 
 ## Who holds what
 
@@ -170,12 +170,9 @@ under `HIMMEL_CONSOLE_RELAY`; `inbox-send.sh` refuses `--token` under
 
 ## Judge: call and session
 
-A judge is a **worker kind**: a *judge session*. A judge session is launched by
-the worker launcher (`chief-kit/headed-arm-worker.sh --judge`), runs under the
-worker guards, and carries the same `HIMMEL_CONSOLE_LEG` identity variable as any worker, plus a
-`HIMMEL_CONSOLE_JUDGE` identity variable that `scripts/hooks/guard-judge-writes.sh` reads
-to confine its writes to its own doc and qid; it cannot write its
-own GO. What differs from an implementing worker is the job: it reads, verifies, writes one verdict file and stops. It
+A judge is a **worker kind**: a *judge session*. The chief starts a judge session
+as a T3 thread, on one of the profiles that
+`scripts/lanes/routing-table.json` lists for a judge. What differs from an implementing worker is the job: it reads, verifies, writes one verdict file and stops. It
 does not implement, push or merge.
 
 | Shape | What it is | Brief |
@@ -348,7 +345,7 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 | **CI release** | Retired. It was an opt-in (the `CI_GO_GATE` repository variable set to `on`) under which the station added the `ci:go` label once the review gate passed at a head, and that label event started the heavy CI jobs. A pull request's CI now starts every job at once and ignores both. | CR-first trigger |
 | **Advisory** | A hook or check that prints and never blocks (exit 0): `scripts/cr/doc-freshness-advisory.sh`, `qmd-staleness-notice.sh`, `jira-nudge-on-end.sh`, the `api` backend tier. | soft gate |
 | **Nudge** | A hook that steers a habit rather than protecting a secret or a checkout (`require-quiet-run.sh`, `guard-worker-wakeup.sh`, `jira-nudge-on-end`, `inject-worktree-nudge`). Advisory-only versus may-deny is a separate axis, so both kinds count: some only print, some deny. A denying nudge fails open on its own errors (missing `jq`, unparsed input). Its opposite is a security fence, which fails closed. | — |
-| **Watchdog** | A hook that watches a resource and acts on its own, deliberately fail-open: `auto-arm-on-cap.sh` and `auto-arm-on-subagent-cap.sh` arm a resume as a usage cap nears and block once to force a handover (off with `AUTO_ARM_DISABLE=1`). | monitor |
+| **Watchdog** | A hook that watches a resource and acts on its own, deliberately fail-open: `auto-arm-on-cap.sh` and `auto-arm-on-subagent-cap.sh` block once as a usage cap nears, to force a handover; they schedule no resume (off with `AUTO_ARM_DISABLE=1`). | monitor |
 | **Chokepoint** | The one sanctioned script for a privileged action, registered with its seam variables in `scripts/chokepoints.json` (`merge-on-green.sh`, `clear-review-marker.sh`, the codex dispatchers). Agents run it by its literal path. | wrapper, helper |
 | **Seam variable** | An environment variable a chokepoint reads as a test seam or opt-in. Set only in the launching shell; a per-call `VAR=` prefix on a chokepoint is denied (`block-chokepoint-env-prefix.sh`). | override |
 | **Bypass flag** | An environment variable that switches one guard off for a whole session, set in the launching shell (`EDIT_ON_MAIN_OK=1 claude`); a per-call prefix never reaches a hook process. Registry: `scripts/himmelctl/lib/bypass-flags.json`. | escape hatch |
@@ -393,7 +390,7 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 |---|---|---|
 | **Bank** [usage] | The subscription usage budget (5-hour and 7-day). `scripts/lib/usage-preflight.sh` prints one verdict token (`PROCEED`, …) and always exits 0. | quota |
 | **Bank lift** [weekly limit override] | `~/.himmel/state/usage-lift.json`, which relaxes the 7-day bank check. Setting it is operator-only; `block-bank-lift-writes.sh` denies every agent write. | — |
-| **Plugin profile** | A plugin set a worker launches with (`headed-arm-worker.sh --profile <name>`, defined in `scripts/lanes/plugin-profiles.json`). | — |
+| **Plugin profile** | A plugin set a session launches with (defined in `scripts/lanes/plugin-profiles.json`). | — |
 | **Preface** | [`handover/worker-preface.md`](handover/worker-preface.md): the rules appended to every worker's system prompt at launch. Seven prefaces exist (worker core, worker native, worker claudex, worker openrouter, judge, consult, release manager); a worker launch gets the core plus exactly one channel block. Write "worker preface" or "judge preface", never a bare "preface". | system prompt |
 | **Brief** | In this glossary, the per-worker header of a handover document, not a task prompt (`brief.md` and `--brief-file` name whole task prompts). It holds: ticket, worktree, base sha, token, chief, contract. The brief wins over the preface where they disagree. | — |
 | **Nonce** [token] | The revision token minted per child; a revision must quote it ([`internals/retask-channel.md`](internals/retask-channel.md)). | password |
@@ -418,7 +415,7 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 | **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger, the claudex inbox ledger, and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
 | **board** | The chief's board, a generated HTML page of fleet state. | The Jira board, set by `JIRA_BOARD_ID`. The chief's board does not replace it. | A `JIRA_BOARD_ID` or a Jira URL means the Jira board. |
 | **tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none`. | The roadmap page `tracker.py`, until its rename ticket lands. The version-first roadmap view. Neither is the `TRACKER` backend. | The `TRACKER` variable means the backend. A page or a ticket means one of the others. The page is `scripts/handover/chief-kit/tracker.py`. |
-| **profile** | A plugin profile: the plugin set a worker launches with (`--profile <name>`). | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). | A `--profile` flag on a worker launcher means the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |
+| **profile** | A plugin profile: the plugin set a worker starts with. | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). | The first argument of `scripts/lanes/profile-settings.sh` is the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |
 
 ## Overlap map
 
