@@ -60,7 +60,6 @@ _af_lock() {
     until mkdir "$_lockdir" 2>/dev/null && claim_file "$_lockdir/owner"; do
         if [ "$?" -eq 2 ]; then
             rmdir "$_lockdir" 2>/dev/null || true
-            _af_die "record: cannot claim lock $_lockdir"
         fi
         _tries=$((_tries + 1))
         [ "$_tries" -lt 100 ] || _af_die "record: could not acquire lock $_lockdir after 10s -- a stale lock from a crashed run? remove it manually if so"

@@ -134,8 +134,6 @@ tries=0
 until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
     if [ "$?" -eq 2 ]; then
         rmdir "$LOCK" 2>/dev/null || true
-        echo "ERR register-state: cannot claim registry lock: $LOCK" >&2
-        exit 2
     fi
     tries=$((tries + 1))
     [ "$tries" -le 100 ] || { echo "ERR register-state: registry lock busy: $LOCK (remove it if no other registration is running)" >&2; exit 2; }
