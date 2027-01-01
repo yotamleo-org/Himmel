@@ -58,14 +58,12 @@ instabox_start() {
     instabox_room "$org" "$4" || return 1
     INSTA_CLI_SECS=420 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --ready-timeout 5m --json </dev/null >"$SCRATCH/created" || {
-        if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1; then
-            INSTA_CLI_SECS=60 instabox_cli rm "$machine" --yes </dev/null >/dev/null
-            if INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
-                jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
-                why=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null | instabox_used_up) || why="it takes no new start right now"
-                log "instabox refused: $why"
-                return 1
-            fi
+        if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&
+            INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
+            jq -es --arg n "$machine" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | type) == "string" and .name != $n))' >/dev/null 2>&1; then
+            why=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null | instabox_used_up) || why="it takes no new start right now"
+            log "instabox refused: $why"
+            return 1
         fi
         INSTA_ID="$machine" instabox_stop
         return 2
