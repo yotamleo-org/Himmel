@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Promise: of two callers that claim a qmd lock at the same moment, one gets in, also where mkdir says yes to both.
+# race LABEL LOCK SITE ALIVE PROGRAM...: SITE holder is the lock itself, SITE clear the guard for clearing a lock whose holder is dead.
+# CACHE in PROGRAM stands for the folder with the locks. The stub "inside" stays up to 3 seconds where only the holder may be and notes a second caller.
 # selector: names ensure-qmd-daemon.sh qmd-daemon-switch.sh qmd-embed-model.sh testlib-late-mkdir.sh
 set -uo pipefail
 
@@ -8,7 +10,7 @@ plugin="$repo_root/marketplace/plugins/qmd/scripts"
 # shellcheck source=scripts/lib/testlib-late-mkdir.sh
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/testlib-late-mkdir.sh"
-work="$(mktemp -d "${TMPDIR:-/tmp}/qmd-lock-claims.XXXXXX")" || exit 1
+work="$(mktemp -d -t qmd-lock-claims.XXXXXX)" || exit 1
 trap 'kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 sleep 600 &
 server=$!
@@ -18,7 +20,6 @@ fail() { printf '  FAIL  %s\n' "$1"; }
 stubs="$work/stubs"
 mkdir -p "$stubs"
 stub() { { printf '#!/usr/bin/env bash\n'; cat; } > "$stubs/$1"; chmod +x "$stubs/$1"; }
-# Stays for up to 3 seconds in the place that only the holder of a lock may reach, and notes a second caller there.
 stub inside <<'EOF_STUB'
 echo in >> "$S/$1.been"
 : > "$S/$1.in.$$"
@@ -75,8 +76,6 @@ call() {
     PATH="$d/bin:$stubs:$PATH" bash "$@"
 }
 
-# race LABEL LOCK SITE ALIVE PROGRAM...: two callers of one program claim LOCK at the same moment.
-# CACHE in PROGRAM stands for the folder with the locks. SITE holder: the lock itself. SITE clear: the guard for clearing a lock whose holder is dead.
 race() {
   local label="$1" name="$2" site="$3" alive="$4" mode d lock contested cache met i
   shift 4
@@ -101,7 +100,6 @@ race() {
       pids+=($!)
     done
     wait "${pids[@]}"
-    # The restart runs on in the background and gives its lock back there.
     for _ in $(seq 50); do [ -e "$lock" ] || break; sleep 0.1; done
     met=$(find "$d/bin" -name 'looked.*' | grep -c .)
     if [ "$met" -ge 2 ] && [ -s "$d/$site.been" ]; then
