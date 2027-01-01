@@ -174,6 +174,11 @@ echo "== T13(a): a check in the chain list counts like one in the table =="
 named="$(cat "$REPO/$codex")"
 list="$(cat "$REPO/.codex/hook-chains.conf")"
 run_case codex-names-instead-of-files PASS "$codex" "$named" "$(cat "$codex_full")" "$list"
+older="$(jq -c 'walk(if type == "object" and has("command") then .command |= sub("^sh -c .r="; "sh -c \u0027: older; r=") else . end)' "$codex_full")"
+[ "$older" != "$(jq -c . "$codex_full")" ] || fail "the Codex table with the older start was not written"
+run_case codex-other-start PASS "$codex" "$named" "$older" "$list"
+run_case codex-other-start-and-check FAIL "$codex" "$named" "$older" "$(sed 's/^before 60 Bash: .*/& block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
+run_case codex-check-in-the-start FAIL "$codex" "$(jq -c '.hooks.PreToolUse[0].hooks[0].command |= "sh other.sh; " + .' <<< "$named")" "$older" "$list"
 run_case codex-list-more FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Bash: .*/& block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
 run_case codex-list-swapped FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Read|Grep: .*/before 60 Read|Grep: block-t13a-probe.sh/' "$REPO/.codex/hook-chains.conf")" "$list"
 run_case codex-list-unreadable FAIL "$codex" "$named" "$named" "$(sed 's/^before 60 Read|Grep: /before 60 Read|Grep:/' "$REPO/.codex/hook-chains.conf")" "$list"
@@ -182,5 +187,5 @@ if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (40 cases)"
+echo "PASS: T13(a) control (43 cases)"
 exit 0

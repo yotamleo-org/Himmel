@@ -254,9 +254,13 @@ T13A
     t13a_table() {
         git show "$1:$2" > "$3" || return 1
         [ "$2" = .codex/hooks.json ] || return 0
-        git cat-file -e "$1:.codex/hook-chains.conf" 2>/dev/null || return 0
-        git show "$1:.codex/hook-chains.conf" > "$3.list" || return 1
-        node "$REPO/scripts/codex/hook-chains.mjs" "$3" "$3.list" > "$3.full" || return 1
+        if git cat-file -e "$1:.codex/hook-chains.conf" 2>/dev/null; then
+            git show "$1:.codex/hook-chains.conf" > "$3.list" || return 1
+            node "$REPO/scripts/codex/hook-chains.mjs" "$3" "$3.list" > "$3.full" || return 1
+            mv "$3.full" "$3"
+        fi
+        # How an entry finds run-hook.sh is no check; test-codex-hook-chains.sh pins that text.
+        jq 'walk(if type == "object" and (.command | type) == "string" then .command |= sub("^sh -c \u0027[^\u0027]*\u0027 (?=run-hook[.]sh --)"; "") else . end)' "$3" > "$3.full" || return 1
         mv "$3.full" "$3"
     }
     t13a_hit=0
