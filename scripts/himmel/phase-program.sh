@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# scripts/himmel/phase-program.sh - place or remove the himmel program that phase-entry.sh asks, count its calls.
+# scripts/himmel/phase-program.sh - fetch, place or remove the himmel program that phase-entry.sh asks, count its calls.
 # standalone-cli: operator — run by hand, the on and off switch of the program on this machine.
-# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | off | state | count. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
+# Usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count. Platform guard: POSIX bash 3.2+, no sourced files; sha256sum or shasum.
 set -uo pipefail
 
-usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | off | state | count" >&2; exit 2; }
+usage() { echo "usage: phase-program.sh on <built-file> <sha256> [<live-list>] | due | fetch | off | state | count" >&2; exit 2; }
 die() { echo "phase program: $*" >&2; exit 1; }
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
@@ -37,8 +37,21 @@ pinned_program() {
     ' "$1"
 }
 
+due_program() {
+    local pin want commit
+    pin=$here/../hooks/lib/phase-pin.sh
+    grep -q '^export PHASE_PIN_PROGRAM_' "$pin" 2>/dev/null || return 3
+    want=$(pinned_program "$pin") || return
+    if [ -f "$dir/himmel" ] && [ "$(sha256_of "$dir/himmel")" = "$want" ]; then return 3; fi
+    commit=$(git -C "$here" log -1 --format=%H -- ../hooks/lib/phase-pin.sh) && [ -n "$commit" ] &&
+        git -C "$here" diff --quiet HEAD -- ../hooks/lib/phase-pin.sh &&
+        git -C "$here" merge-base --is-ancestor "$commit" refs/remotes/origin/main || return 4
+    echo "$want"
+}
+
 [ -n "${HOME:-}" ] || die "no home directory"
 dir=$HOME/.himmel/phase
+here=$(dirname "$0")
 
 case "${1:-}" in
     on)
@@ -78,13 +91,28 @@ case "${1:-}" in
         fi
         [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
         echo "phase program: on, $3" ;;
+    due|fetch)
+        [ $# -eq 1 ] || usage
+        want=$(due_program)
+        case $? in
+            0) ;;
+            3) echo "phase program: nothing to fetch"; exit 3 ;;
+            4) die "the pin file of this checkout is not the one on main; nothing changed" ;;
+            *) die "the pin file of this checkout has another form; nothing changed" ;;
+        esac
+        [ "$1" = fetch ] || { echo "$want"; exit 0; }
+        mkdir -p "$dir" || die "cannot create $dir"
+        got=$(mktemp "$dir/.got.XXXXXX") || die "cannot write in $dir" # prim-ok: the program command runs with no shared lib loaded
+        trap 'rm -f "$got"' EXIT
+        curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 100000000 \
+            -o "$got" "https://github.com/yotamleo-org/Himmel/releases/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
+        bash -p "$0" on "$got" "$want" || exit 1 ;;
     off)
         [ $# -eq 1 ] || usage
         rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"
         echo "phase program: off" ;;
     state)
         [ $# -eq 1 ] || usage
-        here=$(dirname "$0")
         program=$(sed -n 's/^sha256=//p' "$dir/placed" 2>/dev/null)
         lines=0 good=0
         while IFS=' ' read -r event name sha index blob; do

@@ -1553,6 +1553,7 @@ STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
+STATUS_fast_checks="";                DETAIL_fast_checks=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -1954,6 +1955,24 @@ update_luna_mcp() {
     fi
     STATUS_luna_mcp="failed"; DETAIL_luna_mcp="rebuilt but systemctl --user try-restart $unit failed — restart it by hand"
     return 1
+}
+
+update_fast_checks() {
+    local said rc=0 program="$ROOT/scripts/himmel/phase-program.sh" gitdir common verb=fetch
+    gitdir=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+    common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    [ "$gitdir" = "$common" ] || return 0
+    [ "$1" != check ] || verb=due
+    said=$(bash -p "$program" "$verb" 2>&1) || rc=$?
+    [ "$rc" != 3 ] || return 0
+    echo ""; echo "==> fast program for the safety checks"
+    case "$verb$rc" in
+        due0)   STATUS_fast_checks="skipped"; DETAIL_fast_checks="check mode — would place the program this version names" ;;
+        fetch0) STATUS_fast_checks="updated"; DETAIL_fast_checks="placed the program this version names" ;;
+        *)      STATUS_fast_checks="failed"; DETAIL_fast_checks="${said##*$'\n'} — the checks go on, as scripts" ;;
+    esac
+    echo "    $DETAIL_fast_checks"
+    [ "$STATUS_fast_checks" != failed ]
 }
 
 update_cgroup_watch() {
@@ -2445,6 +2464,9 @@ EOF
     fi
     if [ -n "$STATUS_cgroup_watch" ]; then
         printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
+    fi
+    if [ -n "$STATUS_fast_checks" ]; then
+        printf '    %-14s %-14s %s\n' "fast_checks" "$STATUS_fast_checks" "$DETAIL_fast_checks"
     fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
@@ -4458,7 +4480,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch'
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart telegram afk_helper qmd_fork cgroup_watch fast_checks'
     cat <<'USAGE'
                       luna_template marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4848,7 +4870,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart cgroup_watch fast_checks telegram afk_helper qmd_fork luna_template marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap"
 UPD_SKIP_MORE="codex luna_mcp graphify"
 
 if [ -n "$upd_skip_given" ]; then
@@ -4969,6 +4991,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
+        fast_checks)   update_fast_checks apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -5071,6 +5094,7 @@ UPD_TAIL=(
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
     "soft|-|remove_bypass_service|removal of the old start service"
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
+    "soft|fast_checks|update_fast_checks apply|fast program for the safety checks|fast checks"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
     "hard|-|plugin_prune apply|prune of stale himmel plugin entries"
@@ -5164,6 +5188,8 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step statechart update_statechart_renderer check || true
     upd_step "cgroup watch"
     step cgroup_watch update_cgroup_watch check || true
+    upd_step "fast checks"
+    step fast_checks update_fast_checks check || true
     upd_step "telegram bridge"
     step telegram update_telegram_bridge check || true
     upd_step "qmd"

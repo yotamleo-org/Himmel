@@ -593,6 +593,11 @@ The update refreshes four services itself, so there is no manual follow-up:
   The updater checks a restarted unit again after three seconds
   (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
   from another checkout, is left alone. `--check` previews the restart.
+- **fast program for the safety checks** (`--only fast_checks`). The checks before a shell command run
+  as scripts, or much faster in one small program. The repository names the checksum of that program for
+  each system. If the program in `~/.himmel/phase` is another one or missing, the updater downloads the
+  named one from Himmel's releases on GitHub and places it only if its checksum fits. If that fails, or
+  there is none for your system, the scripts go on answering: slower, never less strict. `--check` previews it.
 - **telegram bridge** (`--only telegram`, Linux with systemd only; on a Mac run
   `himmelctl bridge disable` and then `himmelctl bridge enable` after the bridge
   changes). When the pull changed
@@ -939,6 +944,7 @@ unconditional rather than drift-driven:
 `config_ui`, `qmd_fork`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
+`fast_checks`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
