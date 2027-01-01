@@ -201,8 +201,8 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
   }
 
   // the unit inherits a BARE environment when systemd-logind
-  // starts it under linger (PATH=/usr/local/bin:/usr/bin, read live from
-  // /proc/<poller>/environ on 2026-09-05), so the poller could not find
+  // starts it under linger (PATH=/usr/local/bin:/usr/bin in the poller's
+  // live environment on 2026-09-05), so the poller could not find
   // `claude` (~/.local/bin) and its bounded run died. The fix puts the tool
   // dirs on PATH inside restart-bridge.sh rather than as an Environment=PATH=
   // line here, so that EVERY launcher gets it (the unit, a hand-run

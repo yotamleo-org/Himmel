@@ -314,8 +314,7 @@ scripts/himmel-update-cadence.sh	gnu-flag	1	pre-existing GNU-only shell usage ba
 scripts/himmel-update.sh	errexit	1
 scripts/himmel-update.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/himmelctl/bootstrap.sh	errexit	1
-scripts/himmelctl/test/test-bridge-persistence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/himmelctl/test/test-operator-gate.sh	gnu-flag	2	The live process ancestry cases require readable procfs at scripts/himmelctl/test/test-operator-gate.sh:174. The detached ancestry case also requires setsid at :202.
 scripts/himmelctl/test/test-standalone-bundle-closure.sh	errexit	1
 scripts/himmelctl/test/test-update-autostash.sh	errexit	1
 scripts/himmelctl/test/test-update-autostash.sh	mktemp	1
