@@ -52,9 +52,9 @@ if [ "$rc" = 0 ] && [ "$HOME/.himmel/himmel.conf" -ef "$TMP/rights-vault/.himmel
 got="$(rights "$HOME/.himmel") $(rights "$TMP/rights-vault/.himmel")"
 if [ "$got" = "700 775" ]; then pass "so is the one a link to a vault creates, and the vault's keeps the usual rights"; else fail "settings folder and vault folder have rights $got"; fi
 rm -rf "$HOME/.himmel" "$TMP/rights-vault"
-(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$HOME") >/dev/null 2>&1
-got=$(rights "$HOME/.himmel")
-if [ "$got" = 700 ]; then pass "a vault that is the home folder leaves the settings folder its owner's alone"; else fail "with the home folder as vault the settings folder has rights $got"; fi
+(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$HOME") >/dev/null 2>&1; rc=$?
+got="$rc $(rights "$HOME/.himmel")"
+if [ "$got" = "1 700" ]; then pass "the home folder is refused as vault, and the settings folder is still its owner's alone"; else fail "with the home folder as vault: exit code and rights $got"; fi
 rm -rf "$HOME/.himmel"
 
 out=$(bash "$SCRIPT" --env "$ENVF" --dry-run 2>&1)
@@ -93,8 +93,8 @@ if command -v jq >/dev/null 2>&1; then
     (umask 002; cd "$TMP" && bash -c "$cmd") >/dev/null 2>&1
     v=$(jq -r '.policy.CR_FLOOR_FALLBACK // empty' "$HOME/.himmel/config.json" 2>/dev/null)
     if [ "$v" = claude-only ]; then pass "printed command creates ~/.himmel"; else fail "printed command without ~/.himmel wrote '$v'"; fi
-    got=$(rights "$HOME/.himmel")
-    if [ "$got" = 700 ]; then pass "and for its owner alone"; else fail "printed command created ~/.himmel with rights $got"; fi
+    got="$(rights "$HOME/.himmel") $(rights "$HOME/.himmel/config.json")"
+    if [ "$got" = "700 600" ]; then pass "and the folder and the file for their owner alone"; else fail "printed command created ~/.himmel and config.json with rights $got"; fi
 else
     echo "SKIP printed policy command (no jq)"
 fi
