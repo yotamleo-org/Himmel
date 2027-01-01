@@ -103,11 +103,12 @@ cat > "$fx/wanted" << 'TEXT'
 --only-list "$RUNNER_TEMP/shell" --shard "$PART"
 --all-run-here "$RUNNER_TEMP/shell"
 fromJSON(needs.pick.outputs.parts)
-          KEEP_FLOOR_GROUP2: names
 TEXT
 absent=""
 while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
+run_step=$(awk '/^      - / { on = ($0 == "      - name: Run them") } on' <<< "$part")
+if grep -qxF '          KEEP_FLOOR_GROUP2: names' <<< "$run_step"; then pass "the step that runs the tests tells keep-floor that its suites run beside it"; else fail "the step that runs the tests lets keep-floor run its suites a second time"; fi
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} bash -e -c "$gate"; }
