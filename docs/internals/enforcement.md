@@ -6100,7 +6100,8 @@ error text is scanned too. The
 DETECTION half of the token pair; `block-read-secrets.sh` is the
 PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
-82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
+82), the long `ghs_` form of a GitHub App installation token (100 or more
+letters, digits, `_`, `-` and `.`; it has no checksum), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its

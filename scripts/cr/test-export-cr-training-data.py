@@ -800,6 +800,11 @@ class TestExportCrTrainingData(unittest.TestCase):
         with self.assertRaises(self.mod.ExportError):
             self.mod.run_gitleaks_check(staged)
 
+    def test_scrub_text_hides_a_long_app_token_whole(self):
+        token = "ghs" + "_" + "a_b.c-" * 20 + "eeee"
+        self.assertEqual(self.mod.scrub_text(f"sent {token} end"), "sent [REDACTED] end")
+        self.assertEqual(self.mod.scrub_text("the ghs_ prefix of an app"), "the ghs_ prefix of an app")
+
     def test_allowlist_rejects_doubly_prefixed_path(self):
         self.assertTrue(self.mod.is_allowed_himmel_code_path("scripts/foo.sh"))
         self.assertFalse(self.mod.is_allowed_himmel_code_path("a/scripts/foo.sh"))

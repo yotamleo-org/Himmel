@@ -15,9 +15,12 @@ fi
 export CLAUDE_PROJECT_DIR
 HIMMEL_CODEX_HOOK_LIFECYCLE=""
 export HIMMEL_CODEX_HOOK_LIFECYCLE
+HIMMEL_CODEX_HOOK_EVENT=""
+export HIMMEL_CODEX_HOOK_EVENT
 while :; do
   case "${1:-}" in
     --lifecycle) HIMMEL_CODEX_HOOK_LIFECYCLE=1; shift ;;
+    --permission-request) HIMMEL_CODEX_HOOK_EVENT=PermissionRequest; shift ;;
     --sandbox|--no-sandbox) shift ;;
     *) break ;;
   esac

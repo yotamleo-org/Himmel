@@ -108,6 +108,7 @@ rules() {
     fx $L key-sk-legacy provider-key 'sk-abcdeabcde' 'abcdeabcde' 'sk- abcdeabcdeabcdeabcde' # gitleaks:allow
     fx $L key-aiza provider-key "AIza$(rep b 17)" "$(rep b 18)" "AIza $(rep b 35)" # gitleaks:allow
     fx $L key-ghp provider-key "ghp_$(rep c 18)" "$(rep c 18)" "ghp_ $(rep c 36)" # gitleaks:allow
+    fx $L key-ghs-long provider-key "ghs_$(rep 9 7)_$(rep c 42)" "$(rep c 30).$(rep d 19)" "ghs_ $(rep 9 7)_$(rep c 292)"
     fx $L key-ghpat provider-key 'github_' "pat_$(rep d 22)" "github_ pat_$(rep d 22)" # gitleaks:allow
     fx $L key-atatt provider-key 'ATA' "TT$(rep e 20)" "ATATT $(rep e 20)" # gitleaks:allow
     fx $L key-akia provider-key 'AKIA' 'ABCDEABCDEABCDEA' 'AKIA ABCDEABCDEABCDEA' # gitleaks:allow
@@ -202,6 +203,11 @@ printf 'canary-operator-name\nyotamleo\n' > "$F/ident2"
 if node "$SCAN" --identity "$F/ident2" "$F/id-clean.txt" >/dev/null 2>&1; then pass "identity: repo names and main@<sha> are stripped before the check"; else bad "identity: repo-name strip"; fi
 printf 'a yotamleo line\n' > "$F/id-bare.txt"
 has identity --identity "$F/ident2" "$F/id-bare.txt" && pass "identity: a bare handle is a hit" || bad "identity: bare handle"
+
+printf 'x\nKEY_gh%s_%s\n' s "$(printf 'a_b.c-%.0s' $(seq 1 20))" > "$F/ghs-glued.txt"
+has provider-key "$F/ghs-glued.txt" && pass "a long ghs_ token glued to a word is a hit" || bad "glued long ghs_ token"
+printf 'x\nthe ghs_ prefix, alone in a sentence\n' > "$F/ghs-prefix.txt"
+if node "$SCAN" "$F/ghs-prefix.txt" >/dev/null 2>&1; then pass "the ghs_ prefix alone in a sentence is clean"; else bad "ghs_ prefix in a sentence"; fi
 
 TGK="12345678:$(rep t 35)"
 printf 'x\n%s\nhttps://api.telegram.org/bot%s/getMe\n' "$TGK" "$TGK" > "$F/tg.txt" # gitleaks:allow
