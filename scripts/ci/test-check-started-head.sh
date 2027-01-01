@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# scripts/ci/test-check-started-head.sh - started checks count only for a head that shows its whole change, and the robot starts them.
+# Promise: checks started by hand would turn a branch green although they read its last commit only, or the robot's proposal would wait for somebody to press.
+# Platform guard: Linux/macOS bash 3.2+, git. The project and GitHub's answer are made up.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: no scratch directory" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); fi; }
+
+mkdir -p "$tmp/bin" "$tmp/p"
+cat > "$tmp/bin/gh" <<'GH'
+#!/bin/sh
+base=${2#*compare/}
+base=${base%...main}
+[ -n "$ANSWERS" ] || exit 1
+if git merge-base --is-ancestor "$base" main; then echo ahead; else echo diverged; fi
+GH
+chmod +x "$tmp/bin/gh"
+g() { git -C "$tmp/p" -c user.name=t -c user.email=t@invalid "$@"; }
+add() { echo "$1" > "$tmp/p/$1" && g add -A && g commit -q -m "$1"; }
+ask() { (cd "$tmp/p" && PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r ANSWERS="${1-yes}" bash "$HERE/check-started-head.sh") > "$tmp/said" 2>&1; echo $?; }
+join() { g reset -q --hard "$(g commit-tree 'HEAD^{tree}' -p "$1" -p HEAD -m joined)"; }
+
+g init -q -b main
+add one
+g switch -q -c robot
+add pin
+join main
+check "one change joined onto main: the checks may run" "$(ask)" "0"
+check "GitHub does not answer: refused" "$(ask '')" "1"
+g switch -q main
+add two
+g switch -q robot
+check "main went on meanwhile: the checks may run" "$(ask)" "0"
+
+g switch -q -c plain main
+add hidden
+add harmless
+check "plain commits: refused, the last one could hide the others" "$(ask)" "1"
+join 'HEAD^'
+check "joined onto a commit that is not on main: refused" "$(ask)" "1"
+
+reads=$(awk '/^  [a-z-]+:$/ { job = $1 } /HEAD\^1|scan-scope\.sh/ { print job }' "$ROOT/.github/workflows/pr.yml" | sort -u)
+asks=$(awk '/^  [a-z-]+:$/ { job = $1 } /check-started-head\.sh/ { print job }' "$ROOT/.github/workflows/pr.yml" | sort -u)
+check "every job that reads the change asks first" "$asks" "$reads"
+for started in pr.yml lockfile-release-age.yml; do
+    check "$started can be started" "$(grep -c '^  workflow_dispatch:$' "$ROOT/.github/workflows/$started")" "1"
+    check "the robot starts $started" "$(grep -c "gh workflow run $started --ref \"[$]BRANCH\"" "$ROOT/.github/workflows/phase-program.yml")" "1"
+done
+check "the robot may start workflows" "$(grep -c '^      actions: write$' "$ROOT/.github/workflows/phase-program.yml")" "1"
+
+[ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
+echo "all passed"

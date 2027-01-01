@@ -21,6 +21,7 @@ jobs:
       run:
         shell: bash
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     env:
@@ -115,6 +116,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -q -C "$BRANCH"
           git commit -q -m "$title" -- scripts/hooks/lib/phase-pin.sh scripts/himmel/phase-program.commit
+          git reset -q --hard "$(git commit-tree 'HEAD^{tree}' -p HEAD^ -p HEAD -m "$title")"
           git push -q --force-with-lease="$BRANCH:$TIP" origin "$BRANCH"
           if [ -n "$OPEN" ]; then
             gh pr edit "$OPEN" --title "$title" --body-file "$RUNNER_TEMP/body.md"
@@ -124,6 +126,8 @@ jobs:
               exit 1
             }
           fi
+          gh workflow run pr.yml --ref "$BRANCH"
+          gh workflow run lockfile-release-age.yml --ref "$BRANCH"
 
       - name: Do the files that main names still lie in the release
         if: ${{ !cancelled() }}
