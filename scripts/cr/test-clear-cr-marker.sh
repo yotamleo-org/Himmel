@@ -404,7 +404,7 @@ _tip7="${sha:0:7}"
 _other=$(git -C "$tmp" rev-parse --verify "refs/heads/feat/x^")
 cp "$tmp/.git/objects/${_other:0:2}/${_other:2}" \
    "$tmp/.git/objects/${sha:0:2}/${sha:2:5}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-_amb_err=$(LC_ALL=C git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
+_amb_err=$(export LC_ALL=C; git -C "$tmp" rev-parse --verify "${_tip7}^{commit}" 2>&1 >/dev/null)
 _amb_rc=$?
 if [ "$_amb_rc" -eq 0 ]; then
     fail "2d setup: '${_tip7}' still resolves — the ambiguity was not created"
