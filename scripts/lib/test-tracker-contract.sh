@@ -292,12 +292,12 @@ cat > "$T/pair-bin/date" <<'SHIM_EOF'
 : > "$RACE_DIR/writing.$$"
 n=0
 while [ "$n" -lt 100 ]; do
-    set -- "$RACE_DIR"/writing.*
-    [ "$#" -lt 2 ] || break
+    both=("$RACE_DIR"/writing.*)
+    [ "${#both[@]}" -lt 2 ] || break
     n=$((n + 1))
     sleep 0.02
 done
-exec "$REAL_DATE" -u "${@:2}"
+exec "$REAL_DATE" "$@"
 SHIM_EOF
 chmod +x "$T/slow-bin/mkdir" "$T/watch-bin/rm" "$T/pair-bin/date"
 REAL_MKDIR=$(command -v mkdir)
@@ -370,6 +370,7 @@ race_until looked
 wait
 eq "mint: two items made at once past a slow mkdir get two numbers" "LOCAL-1 LOCAL-2 " "$(sort "$R/pair.1" "$R/pair.2" | tr '\n' ' ')"
 eq "mint: both items are kept" 2 "$(cat "$TRACKER_STORE"/LOCAL-*.md | grep -c '^title: "pair [12]"$')"
+eq "mint: both items carry their creation time" 2 "$(cat "$TRACKER_STORE"/LOCAL-*.md | grep -cE '^created: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$')"
 
 fresh_env local
 dead_lock

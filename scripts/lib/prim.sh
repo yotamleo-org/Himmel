@@ -24,10 +24,11 @@ atomic_write() (
 claim_file() (
     [ "$#" -eq 1 ] && [ -n "$1" ] || exit 2
     local prim_claim="$1" prim_probe
-    case "$prim_claim" in */) exit 2 ;; /*) ;; *) prim_claim="./$prim_claim" ;; esac
+    case "$prim_claim" in /*|[A-Za-z]:[/\\]*) ;; *) prim_claim="./$prim_claim" ;; esac
+    if [ -e "$prim_claim" ] || [ -L "$prim_claim" ]; then exit 1; fi
     if ( set -C; : > "$prim_claim" ) 2>/dev/null; then exit 0; fi
     if [ -e "$prim_claim" ] || [ -L "$prim_claim" ]; then exit 1; fi
-    prim_probe=$(mktemp "${prim_claim%/*}/.prim-claim.XXXXXX") || exit 2
+    prim_probe=$(mktemp "$prim_claim.XXXXXX") || exit 2
     rm -f -- "$prim_probe"
     exit 1
 )

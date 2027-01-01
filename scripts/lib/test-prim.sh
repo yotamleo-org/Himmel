@@ -215,9 +215,27 @@ claim_missing_parent() {
 
 claim_trailing_slash() {
     local rc
-    claim_file "$T/no-folder/"
+    claim_file "$T/no-folder/" 2>/dev/null
     rc=$?
     [ "$rc" -eq 2 ] && [ ! -e "$T/no-folder" ]
+}
+
+claim_overlong_name() {
+    local rc
+    claim_file "$T/$(printf 'x%.0s' {1..300})" 2>/dev/null
+    rc=$?
+    [ "$rc" -eq 2 ]
+}
+
+claim_special_file() {
+    local rc
+    mkfifo "$T/claim-fifo" || return 1
+    "$TIMEOUT" 5 "$BASH_BIN" -c ". '$LIB'; claim_file '$T/claim-fifo'"
+    rc=$?
+    [ "$rc" -eq 1 ] || return 1
+    claim_file /dev/null
+    rc=$?
+    [ "$rc" -eq 1 ]
 }
 
 lock_result() {
@@ -414,6 +432,8 @@ check 'claim_file reports an existing directory as a lost claim' claim_directory
 check 'claim_file takes a relative path' claim_relative_path
 check 'claim_file reports a missing parent as an error, not a lost claim' claim_missing_parent
 check 'claim_file reports a path that ends in a slash as an error' claim_trailing_slash
+check 'claim_file reports a name that is too long as an error' claim_overlong_name
+check 'claim_file never wins or waits on a pipe or a device' claim_special_file
 check 'with_lock preserves argv, stdout and command status' lock_result
 check 'with_lock releases after command failure' lock_release
 check 'with_lock serializes four counter increments' "$TIMEOUT" 15 "$BASH_BIN" "$0" --lock-workers "$T"
