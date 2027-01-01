@@ -438,6 +438,7 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
+          KEEP_FLOOR_GROUP2: names
           PART: ${{ matrix.part }}
         run: |
           picked="$RUNNER_TEMP/part" red=""
@@ -451,6 +452,8 @@ jobs:
               prepare_notes
             fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
+            export KEEP_FLOOR_MANIFEST="$RUNNER_TEMP/keep-floor-manifest"
+            { echo 'mode impacted'; sed 's/^/suite /' "$RUNNER_TEMP/shell"; } > "$KEEP_FLOOR_MANIFEST"
             bash scripts/ci/home-canary.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
