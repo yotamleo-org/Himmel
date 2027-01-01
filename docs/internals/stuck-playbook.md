@@ -35,7 +35,7 @@ at rc=0** — the session continues (`subtype:success`, `is_error:false`) with t
 action silently not performed. Live probes denied
 that way, across three shapes: `-p --permission-mode manual`, `-p
 --permission-mode auto`, and a bare `claude "<prompt>"` with no `-p` on a
-never-delivering stdin pipe (the arm-resume/schtasks shape). The silent no-op —
+never-delivering stdin pipe (the arm-resume shape). The silent no-op —
 not a hang — is the failure mode to design for: verify the ARTIFACT, never the
 return code (the artifact-check rule).
 
@@ -245,8 +245,10 @@ merge proceeds with an audit line `main-red=no-completed-run`.
 
 ## Symptom: `/worktree` refuses the branch, or a stale worktree lingers
 
-`scripts/worktree.sh` (behind `/worktree`, `/clean`, `/clean_garden`) is the
-one script behind all three. Two refusals surprise people:
+`scripts/worktree.sh` is the one script behind `/worktree`, `/clean` and
+`/clean_garden`. A project install copies the scripts but not these three
+commands: run `bash scripts/worktree.sh <branch>` and `bash scripts/clean.sh`
+there. Two refusals surprise people:
 
 - **"PR already MERGED"** — `/worktree` refuses to re-create a worktree on a
   branch whose PR is merged, because the usual cause is a stale resume that
@@ -289,7 +291,7 @@ fatal: in 'prepared' phase, update aborted by the reference-transaction hook
 **What to do:** make the commit on a `type/slug` branch and open a PR instead:
 
 ```bash
-/worktree fix/<slug>                # or feat|chore|docs|refactor|test
+bash scripts/worktree.sh fix/<slug>  # or feat|chore|docs|refactor|test
 cd .claude/worktrees/<branch-name>   # commit there
 ```
 

@@ -198,11 +198,7 @@ cell, so a mis-declared marker cannot also dodge the audit trail. The marker is
 consulted **only when a luna root is configured** (`LUNA_VAULT` /
 `LUNA_VAULT_PATH` non-empty): the real-root-beats-marker guarantee depends on
 the fence seeing the real roots, so with no luna root the marker is inert and
-staged copies stay unclassifiable → deny. `graphify-fence.sh` also normalizes
-MSYS-form paths (`/c/…` → `c:/…`) for its **lexical** root comparisons (the
-filesystem marker walks use the original path form) so Windows Git-Bash
-candidates and the Bash tool's always-MSYS `$PWD` match the drive-lettered
-corpus roots.
+staged copies stay unclassifiable → deny.
 
 ### `.graphify-backend` file-declared backend
 

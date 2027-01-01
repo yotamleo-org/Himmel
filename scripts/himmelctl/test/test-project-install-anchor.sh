@@ -26,7 +26,6 @@ work=$(canon_path_native "$work_raw") || die "canon $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || die "mkdir $HOME"
-export USERPROFILE="$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
 export HIMMEL_LUNA_CONFIG_PATH="$work/luna-config.json"
@@ -108,13 +107,13 @@ grep -qxF "HIMMEL_REPO=$primary" "$conf" 2>/dev/null && pass "linked: himmel.con
 
 # shellcheck disable=SC2016
 got=$("$node_bin" -e '
-const { confPathNormalize: n, confPathOk: ok } = require(process.argv[1]);
-const good = ["/srv/dev/himmel", "C:/src/dev/himmel", "C:\\src\\dev\\himmel"];
-const bad = ["himmel", "./himmel", "C:himmel", "C:/src/dev\nX=1", "/srv/a\nb", "C:\\a\\..\\b", "C:/a$b", "C:/a\"b", "/a\\b"];
-console.log(JSON.stringify({ rejected: good.filter((v) => !ok(n(v))), accepted: bad.filter((v) => ok(n(v))), win: n(good[2]) }));
+const { confPathOk: ok } = require(process.argv[1]);
+const good = ["/srv/dev/himmel", "/srv/my repo"];
+const bad = ["himmel", "./himmel", "C:/src/dev", "/srv/dev\nX=1", "/srv/a\nb", "/a/../b", "/a$b", "/a\"b", "/a\\b"];
+console.log(JSON.stringify({ rejected: good.filter((v) => !ok(v)), accepted: bad.filter((v) => ok(v)) }));
 ' "$W/scripts/himmelctl/lib/behaviour-config.js" 2>&1)
-[ "$got" = '{"rejected":[],"accepted":[],"win":"C:/src/dev/himmel"}' ] && pass "paths: POSIX and drive-letter roots pass, unsafe and relative ones do not" \
-  || fail "paths: POSIX and drive-letter roots pass, unsafe and relative ones do not" "$got"
+[ "$got" = '{"rejected":[],"accepted":[]}' ] && pass "paths: absolute roots pass, unsafe and relative ones do not" \
+  || fail "paths: absolute roots pass, unsafe and relative ones do not" "$got"
 
 [ "$fails" -eq 0 ] ||{ echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-project-install-anchor"

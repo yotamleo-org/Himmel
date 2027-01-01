@@ -50,7 +50,7 @@ rec() {
     f="$VD/$qid/judge.md"
     mkdir -p "${f%/*}"
     # shellcheck disable=SC2016
-    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\nwritten-at: 2026-12-24T01:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n%s\n%s\n\n## Evidence checked\n\ne\n' \
+    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\nwritten-at: 2026-12-24T01:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-6\neffort: high\n%s\n%s\n\n## Evidence checked\n\ne\n' \
         "$qid" "$word" "$head" "$bind" "${6:+$6
 }" "$line" > "$f"
     # shellcheck disable=SC2016,SC2094
