@@ -116,7 +116,7 @@ fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" unsaved=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
 pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) |^provider=/ { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
@@ -694,7 +694,7 @@ keep_raw() {
         [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
     fi
     printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
-    about="$about, ${line:+its last line: }${line:-no line of it says why}"
+    last="${line:+its last line: }${line:-no line of it says why}"
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
@@ -736,20 +736,20 @@ ask() {
         fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
-    address="" about=""
+    address="" about="" last=""
     read_machine
     ! take_answer || { unsaved=""; return 0; }
     unsaved=""
     [ -z "$machine" ] || keep_raw
     case "$place:$rc:$said" in
-        *:0:* | *:91:*) why="$why${about:+, $about}"; return 1 ;;
+        *:0:* | *:91:*) why="$why${about:+, $about, $last}"; return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
         google:125:* | boat:125:* | boat:2:*) ;;
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    [[ -z "$said" || "$about" != "its output could not be kept"* ]] || said="$said, its output could not be kept"
-    why="${said:-the run ended with exit $rc${about:+, $about}}"
+    why="${said:-the run ended with exit $rc}${about:+, $about}"
+    [ -n "$said" ] || why="$why${last:+, $last}"
     return 1
 }
 if [ "$mode" = all ]; then

@@ -1269,8 +1269,8 @@ case_late_loss() {
     check "late-loss: too little time for the second place" nothing 75 "no result from a test machine (google: the run ended with exit 255; too little time is left for boat)"
     check "late-loss: Boat is not asked" asked 1 0
 }
+kept_at() { sed -n 's/^OFFBOX the run on .* has no result, \(its output is kept in .*\)/\1/p' "$CASE/err" | tail -n 1; }
 kept_raw() { ls -A "$CASE/home/.himmel/state/offbox-lost" 2>/dev/null; }
-kept_at() { echo "its output is kept in ~/.himmel/state/offbox-lost/$(kept_raw)"; }
 again() { rm -rf "$CASE/home/.himmel/state/offbox-lost" && : >"$STUB/boat.calls" && ask "${1:-boat}"; }
 no_result() { nothing 75 "no result from a test machine (boat: $1, $(kept_at), $2)"; }
 case_raw_kept() {
@@ -1287,7 +1287,7 @@ case_raw_kept() {
     check "raw-kept: the output is whole" cmp "$STUB/boat.prints" "$lost/$at/stdout"
     check "raw-kept: the error output is whole" grep -qx "the line went dead" "$lost/$at/stderr"
     check "raw-kept: only the account can read it" test -n "$(find "$lost/$at" -maxdepth 0 -perm 700)"
-    check "raw-kept: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, $(kept_at)" "$CASE/err"
+    check "raw-kept: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, its output is kept in ~/.himmel/state/offbox-lost/$at" "$CASE/err"
     echo "0 1 $started" >"$STUB/boat.does"
     again
     check "raw-kept: a bare answer says nothing" no_result "the run ended with exit 1" "$none"
@@ -1308,7 +1308,7 @@ case_raw_kept() {
     check "raw-kept: exit 0 without a result" no_result "it printed 0 result lines, not one" "its last line: last"
     echo "0 1 $started" >"$STUB/boat.does"
     again
-    check "raw-kept: the keeper's own reason comes first" nothing 75 "no result from a test machine (boat: cannot look)"
+    check "raw-kept: the keeper's own reason comes first" nothing 75 "no result from a test machine (boat: cannot look, $(kept_at))"
     { head -c 6000000 /dev/zero | tr '\0' a; echo; head -c 6000000 /dev/zero | tr '\0' b; } >"$STUB/boat.prints"
     again
     at=$lost/$(kept_raw)/stdout
@@ -1327,7 +1327,7 @@ case_raw_kept() {
     check "raw-kept: a machine's name cannot lead out of the folder" grep -qxE '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+' <<<"$(kept_raw)"
     rm -rf "$lost" && echo hang >"$STUB/boat.does" && : >"$STUB/boat.calls"
     OUT="$CASE/out-hang"
-    (cd "$WT" && exec env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE/tmp" HIMMEL_REPO="$ANCHOR" "$CLIENT_BASH" "$CLIENT" run --mode all --order boat \
+    (cd "$WT" && exec env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE/tmp" HIMMEL_REPO="$ANCHOR" OFFBOX_TEST_HOME="$CASE/home" "$CLIENT_BASH" "$CLIENT" run --mode all --order boat \
         --base "$BASE" --head "$(git rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 1 --js-jobs 1 --out "$OUT") >"$CASE/stdout" 2>"$CASE/err" &
     pid=$!
     for n in $(seq 300); do [ ! -e "$STUB/hangs" ] || break; sleep 0.1; done
@@ -1839,7 +1839,7 @@ mkdir -p \"\$h/himmel-offbox/run/replay-out/m\" && echo forged >\"\$h/himmel-off
     swap "$CLIENT" "$(sum_of "$WORK/tools/java")" 0000000000000000000000000000000000000000000000000000000000000000
     publish "$CASE_NAME"
     ask boat
-    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned)"
+    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned, $(kept_at))"
 }
 case_replay_box() {
     replay_machine
@@ -2497,7 +2497,7 @@ until '"$(command -v ps)"' -o comm= -p "$!" | grep -q "sleep$"; do sleep 0.1; do
     check "plugin-packages: control: an install that still runs is seen" file_is look "lock held, ended no, left none"
 }
 plugin_no_verdict() {
-    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools)"
+    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools, $(kept_at))"
     check "$1: the machine is clean" clean_machine "$MB"
 }
 case_plugin_packages_fail() {
@@ -2764,11 +2764,11 @@ case_install_fails() {
     jobs_are ok
     : >"$MB/gone-fish"
     ask google
-    check "install-fails: a download is missing" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: cannot download fish 3.7.0-1)"
+    check "install-fails: a download is missing" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: cannot download fish 3.7.0-1, $(kept_at))"
     rm "$MB/gone-fish"
     : >"$MB/other-zsh"
     ask google
-    check "install-fails: a wrong SHA-256" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: zsh 5.9-6ubuntu2 is not the pinned package)"
+    check "install-fails: a wrong SHA-256" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: zsh 5.9-6ubuntu2 is not the pinned package, $(kept_at))"
     check "install-fails: no user was made" test ! -e "$MB/numbers"
     rm "$MB/other-zsh" && echo 17 >"$CASE/money" && : >"$M1/none" && grep -v '^fish ' "$M1/packages" >"$M1/new" && mv "$M1/new" "$M1/packages"
     ask google
