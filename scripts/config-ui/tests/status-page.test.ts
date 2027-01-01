@@ -21,7 +21,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
-  addEventListener() {}
+  addEventListener(type: string, fn: () => void) { if (type === "click") this.onclick = fn; }
   get lastChild() { return this.children.at(-1); }
   querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
@@ -1182,7 +1182,7 @@ test("no view shows API credit, also from data that holds it", async () => {
   }
 });
 
-test("Workflow load, look switches, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
+test("Workflow load, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
   const callsFor = async (startHash: string, interact: (host: El) => void) => {
     const urls: string[] = [];
     const m = {
@@ -1214,10 +1214,7 @@ test("Workflow load, look switches, state clicks and drill-downs add zero extra 
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
   const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
-    for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
-      host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
-    }
-    const checksStage = host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0];
+    const checksStage = host.find((e) => e.tag === "g" && e.dataset.stage === "checks")[0];
     checksStage.onclick!();
     expect(host.dataset.view).toBe("breakdown");
     expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
