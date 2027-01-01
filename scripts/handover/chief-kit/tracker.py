@@ -2173,7 +2173,6 @@ def main():
         MIRROR, OUT = os.path.abspath(a.mirror_dir), os.path.abspath(a.out)
         if not os.path.isdir(MIRROR):
             raise SystemExit('tracker: --mirror-dir %s is not a directory' % MIRROR)
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
         fp0 = ''
         if a.plan_dir:
             ROOT, LUNA = os.path.abspath(a.plan_dir), os.path.abspath(a.luna_root)

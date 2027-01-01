@@ -326,12 +326,10 @@ FR_SWEEP="$tmp/bin/sweep-kill" refresh
 check "a refresh that is killed before its own cleanup ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left then either" "$(stages_left)" 0
 reset
-mkdir "$tmp/doc/.focus-stage.late"; rm -f "$tmp/prs.fifo"; mkfifo "$tmp/prs.fifo"
-{ rm -rf "$tmp/doc/.focus-stage.late"; echo '[]'; } >"$tmp/prs.fifo" &
+echo '[]' > "$tmp/prs.json"
 late_rc=0
 python3 -I "$HERE/tracker.py" --version v1.1.3 --out "$tmp/doc/.focus-stage.late/page.html" --mirror-dir "$tmp/mir/HIMMEL" \
-    --prs-file "$tmp/prs.fifo" --repo example-org/example-repo >"$tmp/out" 2>"$tmp/err" || late_rc=$?
-wait
+    --prs-file "$tmp/prs.json" --repo example-org/example-repo >"$tmp/out" 2>"$tmp/err" || late_rc=$?
 check "a page render that outlives its stage folder fails" "$late_rc" 1
 contains "and names the missing page file" "$(cat "$tmp/err")" ".focus-stage.late/page.html"
 check "and does not bring the folder back" "$(stages_left)" 0
