@@ -8,7 +8,6 @@ import (
 
 	"himmel/core/internal/guards"
 	"himmel/core/internal/guards/hookjson"
-	"himmel/core/internal/shell"
 )
 
 func Check(input guards.Input) (guards.Decision, error) {
@@ -25,10 +24,11 @@ func Check(input guards.Input) (guards.Decision, error) {
 	if command.Kind != hookjson.String && command.Kind != hookjson.Null {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	if !asciiCase(input.Env) || strings.ContainsFunc(command.Text, func(r rune) bool { return r >= utf8.RuneSelf }) {
+	if strings.ContainsFunc(command.Text, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 
+	// Bash also maps CR and LF to spaces, which cannot create these words.
 	line := strings.ToLower(command.Text)
 	if strings.Contains(line, "claude") &&
 		(strings.Contains(line, "schtasks") || strings.Contains(line, "register-scheduled") ||
@@ -36,19 +36,4 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	return guards.Decision{}, nil
-}
-
-func asciiCase(env []string) bool {
-	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
-		value, _ := shell.Lookup(env, name)
-		switch value {
-		case "":
-			continue
-		case "C", "POSIX", "C.UTF-8", "C.utf8":
-			return true
-		default:
-			return false
-		}
-	}
-	return true
 }
