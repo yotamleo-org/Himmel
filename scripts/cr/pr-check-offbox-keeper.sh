@@ -518,7 +518,7 @@ if [ -n "$(names lint)" ]; then
     jobs=$((jobs + 1))
     job "$jobs" lint "$(names lint)" timeout -k 5 60 bash -c '
 main=$2 commit=$3
-work=$TMPDIR/lint && mkdir "$work" && git clone -q --shared --no-checkout . "$work/merged" && cd "$work/merged" &&
+work=$TMPDIR/lint && mkdir -p "$work" && git clone -q --shared --no-checkout . "$work/merged" && cd "$work/merged" &&
     printf "%s\n" "$1/.git/objects" >>.git/objects/info/alternates || exit 2
 git checkout -q --detach "$main" && git -c user.name=offbox -c user.email=offbox@localhost merge -q --no-ff -m offbox "$commit" ||
     { echo "the change cannot be merged with main at ${main:0:12}"; exit 2; }
