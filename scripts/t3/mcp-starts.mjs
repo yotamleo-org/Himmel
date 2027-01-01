@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Usage: mcp-starts.mjs [T3 settings file]
 // One line for each tool server that a Claude profile or a T3 entry names: "ok <server>" or "no <server> <reason> (<who names it>)".
+// Not started: qmd (doctor check C40 asks it) and servers run by npx (a start would download them).
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ const broken = [];
 
 function add(who, servers) {
   for (const [server, def] of Object.entries(servers)) {
-    if (server === 'qmd') continue; // doctor check C40 asks it, and knows when it is off on purpose
+    if (server === 'qmd') continue;
     const key = JSON.stringify([server, def]);
     if (!named.has(key)) named.set(key, { server, def, who: [] });
     named.get(key).who.push(who);
@@ -52,15 +53,15 @@ function installed(command) {
   return places.some((f) => { try { accessSync(f, constants.X_OK); return statSync(f).isFile(); } catch { return false; } });
 }
 
-function startProgram({ command, args = [] }) {
+function startProgram({ command, args = [], env = {} }) {
   if (!installed(command)) return `its program is not found: ${command}`;
-  if (command === 'npx') return ''; // a start would download the package
+  if (command === 'npx') return '';
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd: tmpdir(), detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(command, args, { cwd: tmpdir(), env: { ...process.env, ...env }, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
     let seen = '';
     const end = (why) => {
       clearTimeout(timer);
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* it ended by itself */ }
+      try { process.kill(-child.pid, 'SIGKILL'); } catch {}
       done(why);
     };
     const timer = setTimeout(() => end(`no answer within ${WAIT_MS / 1000} s`), WAIT_MS);

@@ -758,7 +758,7 @@ _Generated from `scripts/lanes/plugin-profiles.json` by `scripts/docs/gen-toolin
 | Profile | Members | Notes (the registry's own comment) |
 |---------|---------|------------------------------------|
 | `code` | `typescript-lsp@claude-plugins-official`, `pyright-lsp@claude-plugins-official`, `code-simplifier@claude-plugins-official` | opt-in code kit (resource-map): language servers (typescript-lsp, pyright-lsp: the server binary must exist on the machine) plus code-simplifier, ~0.2k listing in all. Stacks on base only. Compose per task with `--profile worker-impl,code`. The CLIs of this kit (ast-grep, shfmt, bats) are not plugins: scripts/machine-setup/install-code-kit-clis.sh. No other profile enables these. |
-| `code-ui` | `playwright@claude-plugins-official` | opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. Compose with `--profile lane-impl,code-ui` for browser-driven e2e. |
+| `code-ui` | `playwright@claude-plugins-official` | opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. For browser-driven e2e use `worker-e2e`: combined with a profile that has its own server list, this one loses its browser server. |
 <!-- END GENERATED kit-profiles -->
 
 CLI tools of the code kit (0 listing tokens, not plugins), installed by

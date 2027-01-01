@@ -85,7 +85,7 @@ out="$(run_e2e --lanes codxe)"; rc=$?
 expect_eq "--lanes with an unknown name is rc 2" "$rc" 2
 
 cat >"$T/server.mjs" <<'STUB'
-process.stdin.once('data', () => console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })));
+if (process.env.NEEDED_13861) process.stdin.once('data', () => console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })));
 STUB
 mkdir -p "$T/t3/userdata"
 entry() {
@@ -97,7 +97,7 @@ servers() {
         bash "$E2E" --lanes "" 2>&1
 }
 printf '{"profiles":{"lean":{"mcpServers":[]}}}' >"$T/claude-reg.json"
-entry "{\"mcpServers\":{\"good\":{\"command\":\"node\",\"args\":[\"$T/server.mjs\"]},\"qmd\":{\"url\":\"http://127.0.0.1:1/\"}}}"
+entry "{\"mcpServers\":{\"good\":{\"command\":\"node\",\"args\":[\"$T/server.mjs\"],\"env\":{\"NEEDED_13861\":\"1\"}},\"qmd\":{\"url\":\"http://127.0.0.1:1/\"}}}"
 out="$(servers)"; rc=$?
 expect_eq "a server of a T3 entry that answers passes, and the notes search is left to its own check" "$rc $out" "0 PASS claude_registry
 PASS claude_server_good

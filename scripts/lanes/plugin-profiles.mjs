@@ -587,7 +587,6 @@ const denyOf = (spec) => {
 };
 const disableOf = (spec) => ({
   ...(spec?.disableWorkflows === true ? { disableWorkflows: true } : {}),
-  // a profile with its own server list does not load the account's skills (Word, PDF, widgets) either
   ...(Array.isArray(spec?.mcpServers) ? { syncClaudeAiSkills: false } : {}),
 });
 
