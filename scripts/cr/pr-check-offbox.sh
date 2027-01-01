@@ -661,7 +661,7 @@ take_answer() {
 }
 last_line() {
     {
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{].*("(exitCode|stdout|stderr)":|"type": ?"(stdout|stderr|exit)")'
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{](.*("(stdout|stderr)":|"type": ?"(stdout|stderr|exit)")|"exitCode": ?-?[0-9]+[}]$)'
         decode stdout
         echo
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
@@ -671,7 +671,7 @@ last_line() {
 clip() {
     local size
     size=$(wc -c <"$1") || return 1
-    [ "$size" -gt 10000000 ] || { cat "$1"; return; }
+    [ "$size" -gt 10000000 ] || { head -c 10000000 "$1"; return; }
     head -c 5000000 "$1" && printf '\n[%s bytes are left out here]\n' "$((size - 10000000))" && tail -c 5000000 "$1"
 }
 read_machine() {
@@ -684,7 +684,7 @@ keep_raw() {
     id=${id:0:60}
     name="$(date -u +%Y%m%dT%H%M%SZ)-$id-$$"
     about="its output could not be kept"
-    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
+    if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && rm -rf "${lost:?}/$name" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
         if { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
             about="its output is kept in ~/.himmel/state/offbox-lost/$name"
         else
@@ -740,8 +740,8 @@ ask() {
     address="" about="" last=""
     read_machine
     ! take_answer || { unsaved=""; return 0; }
-    unsaved=""
     [ -z "$machine" ] || keep_raw
+    unsaved=""
     case "$place:$rc:$said" in
         *:0:* | *:91:*) why="$why${about:+, $about, $last}"; return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;

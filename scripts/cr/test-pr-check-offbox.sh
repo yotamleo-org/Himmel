@@ -1297,9 +1297,12 @@ case_raw_kept() {
     printf '{"error":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: an answer of another form is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
-    printf '{"type":"error","message":"made up"}\n' >"$STUB/boat.prints"
+    printf '{"type":"error","message":"made up","exitCode":1}\n' >"$STUB/boat.prints"
     again
-    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up"}'
+    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up","exitCode":1}'
+    printf '{"exitCode":1}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a bare exit code says nothing" no_result "the run ended with exit 1" "$none"
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -2226,7 +2229,7 @@ case_guest_limit() {
 refusal() {
     local label=$1 said=$2
     ask google
-    check "machine-refused: $label" nothing 75 "no result from a test machine (google: no machine of Google is left: g1 refuses the run: $said; $boat_says)"
+    check "machine-refused: $label" nothing 75 "no result from a test machine (google: no machine of Google is left: g1 refuses the run: $said, $(kept_at); $boat_says)"
 }
 case_machine_refused() {
     local mark
@@ -2649,7 +2652,7 @@ case_js_setup_fails() {
     program "$MB/tools/npm" 'exit 1'
     js_build_jobs
     ask boat
-    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts, $(kept_at))"
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
 }
 case_js_setup_limit() {
