@@ -9,7 +9,7 @@
 {"id":"h011","query":"how is the rule that proof must run in a VM first satisfied","lex":"vm.mode","collections":["himmel"],"expect":["himmel/docs/setup/vm-mode.md"]}
 {"id":"h012","query":"template for general working principles in my user-level CLAUDE.md","lex":"user-scope working principles","collections":["himmel"],"expect":["himmel/docs/setup/user-scope-claude-md-template.md"]}
 {"id":"h013","query":"walk me through the daily loop from a ticket to a merged PR","lex":"daily loop worktree commit","collections":["himmel"],"expect":["himmel/docs/daily-loop.md"]}
-{"id":"h014","query":"what happens the first time I edit a file on main","lex":"block-edit-on-main surprise","collections":["himmel"],"expect":["himmel/docs/daily-loop.md","himmel/docs/internals/enforcement.md"]}
+{"id":"h014","query":"what happens the first time I edit a file on main","lex":"block-edit-on-main refusing to edit","collections":["himmel"],"expect":["himmel/docs/daily-loop.md","himmel/docs/internals/enforcement.md"]}
 {"id":"h015","query":"when are Platforms tested and Security reviewed trailers required on a commit","lex":"attestation trailers Platforms tested","collections":["himmel"],"expect":["himmel/docs/daily-loop.md","himmel/docs/security-review.md"]}
 {"id":"h016","query":"first steps for a brand new user, installing and making a first change","lex":"getting started first loop","collections":["himmel"],"expect":["himmel/docs/getting-started.md"]}
 {"id":"h017","query":"what does HIMMEL_INITIATIVE do and how do I switch it off","lex":"HIMMEL_INITIATIVE initiative runbook","collections":["himmel"],"expect":["himmel/docs/configuration.md","himmel/scripts/hooks/initiative-runbook.md"]}

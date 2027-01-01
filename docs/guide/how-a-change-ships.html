@@ -207,13 +207,13 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Every merge</h4>
           <ol class="chain">
-            <li class="ck" data-k="reviewer" data-src="scripts/lib/review-merge-gate.sh:531"><span class="cq">Did you record reviews in this clone, and a required reviewer has not passed at this commit?</span><span class="cby">the reviewer gate</span><span class="oc o-refuse">Refuse</span><span class="cnext">Re-run the review, or fix its findings.</span></li>
+            <li class="ck" data-k="reviewer" data-src="scripts/lib/review-merge-gate.sh:869"><span class="cq">Do your own settings ask for a review, and no finished one is recorded for this commit?</span><span class="cby">the reviewer gate</span><span class="oc o-refuse">Refuse</span><span class="cnext">Run /pr-check on the branch, or merge it yourself at your Git host.</span></li>
             <li class="ck" data-k="threads" data-src="scripts/lib/review-merge-gate.sh:381"><span class="cq">Unresolved CodeRabbit review threads?</span><span class="cby">the reviewer gate</span><span class="oc o-refuse">Refuse</span><span class="cnext">Resolve them first.</span></li>
             <li class="ck" data-k="ci" data-src="scripts/lib/ci-green-gate.sh:109"><span class="cq">A check failed or still running on this commit?</span><span class="cby">the green-CI gate</span><span class="oc o-refuse">Refuse</span><span class="cnext">Back to Tests &amp; CI.</span></li>
             <li class="ck" data-k="trust" data-src="scripts/hooks/block-unresolved-cr-merge.sh:565"><span class="cq">Does the change touch a file that guards your project, such as a check or the merge gate itself?</span><span class="cby">the guarded-files check</span><span class="oc o-refuse">Refuse</span><span class="cnext">Read the change, then merge it yourself at your Git host or in your own terminal. The install guide describes the one exception, for a project that a chief is allowed to merge in.</span></li>
             <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">On to approval.</span></li>
           </ol>
-          <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="reviewer">a required reviewer has not passed</button><button type="button" data-hit="threads">a review thread is still open</button><button type="button" data-hit="trust">the change edits a guard</button><button type="button" data-hit="ok">reviewers passed, threads resolved and CI green</button></p>
+          <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="reviewer">your settings ask for a review and none is recorded</button><button type="button" data-hit="threads">a review thread is still open</button><button type="button" data-hit="trust">the change edits a guard</button><button type="button" data-hit="ok">reviewers passed, threads resolved and CI green</button></p>
         </div>
       </details>
       <details class="gnd" id="gn-approve" data-t="approve">
