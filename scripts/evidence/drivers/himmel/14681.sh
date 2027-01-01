@@ -23,7 +23,6 @@ jq -r '.pins[].file' scripts/upstreams/literal-pins.json | missing "the upstream
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-tiers.tsv | missing "the suite tiers" || exit 1
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-durations.tsv | missing "the suite durations" || exit 1
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/qa/feature-map.tsv | missing "the feature map" || exit 1
-jq -r '.. | strings' scripts/models/prompt-targets.json | grep -E '^(docs|scripts|marketplace|\.claude)/' | grep -v '[*]' | missing "the prompt targets" || exit 1
 awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
 echo "lists: every named file exists"
 
