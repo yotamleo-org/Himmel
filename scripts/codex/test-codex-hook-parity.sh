@@ -288,12 +288,12 @@ const list = (text.match(/^Checks before a tool call:([\s\S]*?)\n\n/m) || ["", "
 const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/^\x60|[\x60.]+$/g, "")).filter((w) => w && w !== "and"));
 for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
 for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
-for (const s of new Set(text.match(/\bblock-[\w-]*\w/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
+for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4 )[\w-]+/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
 ' || echo "UNNAMED the comparison did not run")"
 page_field() { printf '%s\n' "$page" | sed -n "s/^$1 //p" | tr '\n' '|'; }
 assert_empty "docs/setup/codex.md names every check before a tool call" "$(page_field UNNAMED)"
 assert_empty "docs/setup/codex.md names no check Codex does not start" "$(page_field UNWIRED)"
-assert_empty "docs/setup/codex.md names no block- check anywhere that Codex does not start" "$(page_field NEVER-SEEN)"
+assert_empty "docs/setup/codex.md names no block- check and expects no refusal that Codex does not start" "$(page_field NEVER-SEEN)"
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 unset GIT_STASH_OK
