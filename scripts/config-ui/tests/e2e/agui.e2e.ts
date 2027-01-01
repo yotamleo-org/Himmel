@@ -337,14 +337,14 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Judges", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await expect(rail.filter({ hasText: "Fleet" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
   await openPage(page, "fleet");
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Judges", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Fleet");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
@@ -352,7 +352,7 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Run", "Health", "Judges", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Fleet", "Run", "Health", "Checks", "Judges", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 

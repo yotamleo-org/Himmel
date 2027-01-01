@@ -469,6 +469,14 @@ test("14220: a Jira status left behind does not keep a merged ticket in the buil
   ]);
 });
 
+test("14792: a pull request has its title and age, and counts as handed in only with the version that GitHub shows", () => {
+  const gh = (title: string) => ({ ci: "green" as const, conflict: false, branch: "b", title, bot: false, draft: false, head: HEAD, createdAt: "2026-01-14T11:00:00Z" });
+  const github = new Map([[1, gh("feat: one")], [2, gh("feat: two")], [3, gh("feat: three")]]);
+  const m = build(world([{ k: 1 }], { github, handedIn: new Map([[1, HEAD], [2, OLD]]) })).model;
+  expect(m.openPullRequests!.map((p) => [p.number, p.title, p.opened, p.handedIn])).toEqual([[1, "feat: one", "2026-01-14T11:00:00Z", true], [2, "feat: two", "2026-01-14T11:00:00Z", undefined], [3, "feat: three", "2026-01-14T11:00:00Z", undefined]]);
+  expect([m.handIn, build(world([{ k: 1 }], { github })).model.handIn]).toEqual([true, undefined]);
+});
+
 test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {
   const pullRow = (number: number, head: string, step: string, extra = {}) => ({
     id: `pull-${number}`, type: "pull", state: "open", owner: null, changed: "2026-01-15T11:00:00Z",
