@@ -551,7 +551,7 @@ token; if it is gone, relaunch it.
 from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 (an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
-Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
+Pass `--fleet <manifest>` to `scripts/handover/close-wrapped-worker.sh` and it removes the doc
 only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
 unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.

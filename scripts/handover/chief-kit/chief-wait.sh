@@ -2975,7 +2975,7 @@ focus_rebuild() {
 
 pred_file="$inbox.wait.predecessor"
 sweep_turn_file="$inbox.wait.sweep-turn"
-close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/close-wrapped-worker.sh}"
+close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/../close-wrapped-worker.sh}"
 pred_hangs=0
 pred_hang_list=""; pred_hang_old=""; pred_tried=""
 pred_hang_max="${CHIEF_WAIT_CLOSE_HANGS:-3}"

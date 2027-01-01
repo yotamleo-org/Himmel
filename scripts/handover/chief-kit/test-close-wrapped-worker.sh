@@ -35,7 +35,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/close-wrapped-worker.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"; SCRIPT="$REPO/scripts/handover/close-wrapped-worker.sh"
 QL="$HERE/../queue-lock.sh"
 # shellcheck source=../../lib/flock.sh
 . "$HERE/../../lib/flock.sh"

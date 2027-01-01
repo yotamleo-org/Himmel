@@ -375,7 +375,7 @@ try {
         { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
     censusNames = new Set(out.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[1]).filter(Boolean));
 } catch { censusNames = null; }
-const CLOSE_CHECK = process.env.BOARD_CLOSE_CHECK || join(HERE, 'close-wrapped-worker.sh');
+const CLOSE_CHECK = process.env.BOARD_CLOSE_CHECK || join(HERE, '../close-wrapped-worker.sh');
 const CLOSE_BUDGET_MS = 60000;
 let closeBudgetLeft = CLOSE_BUDGET_MS;
 const closeNote = (doc) => {
