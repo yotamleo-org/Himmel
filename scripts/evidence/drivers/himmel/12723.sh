@@ -90,7 +90,7 @@ TS
 
 echo "== one warden pass over a stand-in Chrome slice"
 HOME="$w" bun "$w/probe.ts" "$repo" "$w" 2>&1 || bad="$bad probe-failed"
-[ "$(cat "$w/result" 2>/dev/null)" = "0 app-com.google.Chrome.slice MemoryLow=4294967296" ] || bad="$bad chrome-protection"
+[ "$(cat "$w/result")" = "0 app-com.google.Chrome.slice MemoryLow=4294967296" ] || bad="$bad chrome-protection"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
