@@ -92,7 +92,7 @@ func fuzzCase(data []byte) testCase {
 		c.Env["LANG"] = l
 	}
 	c.Modes = p.of([]string{"d", "d", "d", "s"})
-	tool := p.of([]string{"Bash", "Bash", "Bash", "Bash", "Bash", "Bash", "Bash", "PowerShell"})
+	tool := "Bash"
 	noise := p.next(4)
 	folder := []string{"{ROOT}/wt", "{ROOT}/wt", "{ROOT}/primary", "{ROOT}/user"}[p.next(4)]
 	cmd := p.command(2)

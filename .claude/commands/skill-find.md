@@ -27,8 +27,9 @@ session-start skill listings cause (e.g. `chief` vs
      retry the query. Never fall back to guessing skill/command names
      from `ls`/`grep` — that silent reversion to pre-index
      behavior is the failure mode this check exists to prevent.
-     Re-run the two rebuild commands after any plugin
-     install/uninstall too, since nothing auto-rebuilds yet.
+     The daily search refresh rebuilds the list, so a plugin installed or
+     removed today shows after the next run, or at once after the two
+     rebuild commands.
    - **Exit 127**: qmd is not resolvable on this machine at all — report
      that, don't guess either.
    - **Exit 0**: the query ran; its stdout is the raw qmd hits to
@@ -93,7 +94,6 @@ session-start skill listings cause (e.g. `chief` vs
 - [x] Index rebuild via `bash scripts/skill-index/build-skill-index.sh`
       is idempotent (output files overwrite by qualified name)
 - [x] qmd collection `skills` visible in `qmd status` after ingest
-- [ ] Auto-rebuild on plugin manifest change — deferred to a follow-up;
-      MVP requires explicit `/skill-reindex` (or running the build script)
+- [x] The daily search refresh rebuilds the list
 
 Source: user feedback /insights 2026-05-19. Related: the overnight autonomous shipping epic (wrong-skill-namespace was top friction).

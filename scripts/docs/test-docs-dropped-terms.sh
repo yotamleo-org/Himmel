@@ -484,9 +484,7 @@ for page in $PENDING; do
 done
 
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-PWSH_ALLOW='scripts/docs/test-docs-dropped-terms.sh
-scripts/hooks/test-block-destructive-commands-a.sh
-scripts/hooks/test-block-edit-live-settings.sh'
+PWSH_ALLOW='scripts/docs/test-docs-dropped-terms.sh'
 
 pwsh_calls() {
   while IFS= read -r f; do

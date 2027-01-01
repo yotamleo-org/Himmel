@@ -93,6 +93,8 @@ After the frontmatter, every session note has exactly these six h2 sections, in 
 
 An optional seventh section, `## Lessons` (§3.6a), may appear between `## Follow-ups` and `## Raw Conversation`. It is **crystallizer-only**: the mechanical render never emits it, and it is present only when the LLM synthesis pass identified a genuine reusable lesson.
 
+Before a note is saved it goes through the secret scan of the vault (gitleaks with the vault's `.gitleaks.toml`). What the scan would refuse is replaced by `(removed by the secret scan)`, so a note never stops the backup of the vault. Where the scan cannot run, the note is saved as it is, and no model is asked for a summary.
+
 ### 3.1 For-future-Claude preamble (above first h2)
 
 A 2-3 sentence summary written immediately after the frontmatter, before the first `## Summary` heading. Required by Luna AI-First Vault Rule §0 ("Every note begins with a 2-3 sentence summary so Claude can decide relevance in 10 seconds"). It is distinct from `## Summary` below: this is the elevator pitch; `## Summary` is the detail.

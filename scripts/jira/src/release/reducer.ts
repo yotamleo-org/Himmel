@@ -33,7 +33,6 @@ export interface Burndown {
 export interface ReleaseState {
   status: 'OK' | 'UNKNOWN';
   release: string;
-  mode: Declaration['mode'] | null;
   versions: string[];
   inputs: { mirror: InputState; ledger: InputState; operator: InputState; events: InputState; admissions: InputState };
   records: KeyRecord[];
@@ -87,7 +86,7 @@ export function terminalOf(i: IssueSnap | undefined): KeyRecord['terminal'] {
 const core = (r: RulingRow) => canonical({ key: r.key, verb: r.verb, outcome: r.outcome, op: r.op, supersedes: r.supersedes, authority: r.authority });
 
 export const unknownState = (release: string, why: string): ReleaseState => ({
-  status: 'UNKNOWN', release, mode: null, versions: [],
+  status: 'UNKNOWN', release, versions: [],
   inputs: { mirror: 'UNKNOWN', ledger: 'UNKNOWN', operator: 'UNKNOWN', events: 'UNKNOWN', admissions: 'UNKNOWN' },
   records: [], leaks: { unauthorized: [], ruled_in_non_member: [] }, integrity: [why], burndown: {}, trend: {}, version_lines: {},
 });
@@ -305,7 +304,7 @@ export function reduce(raw: ReduceInput): ReleaseState {
   });
   const fresh = (bad: string[]): InputState => (bad.length ? 'UNKNOWN' : 'FRESH');
   return {
-    status: 'OK', release: decl.release, mode: decl.mode, versions: decl.versions,
+    status: 'OK', release: decl.release, versions: decl.versions,
     inputs: { mirror, ledger: fresh(inp.rulings.bad), operator: fresh(inp.operator.bad), events: fresh(inp.events.bad), admissions: inp.admissions === null ? 'UNKNOWN' : 'FRESH' },
     records, leaks, integrity, burndown, trend: trendOf(decl, inp.events.verified), version_lines,
   };
