@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the default Sonnet is claude-sonnet-5-6 in the model list and the router alias, Sonnet 5.5 stays selectable and ranked standard, the price table prices Sonnet 5.6 at $2 in and $10 out, and the router table lint passes.
 # verify: feature
-# mutate: scripts/lanes/routing-table.json::"sonnet": "claude-sonnet-5-6"
+# mutate: scripts/lib/supported-models.cjs::.line.startsWith('claude:')
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-sonnet-5-6 (https://platform.claude.com/docs/en/models/sonnet-5-6/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
 set -u
 work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
@@ -12,7 +12,6 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/supported-models.cjs ] || fail "no model reader at this ref"
-[ -f scripts/lanes/routing-table.json ] || fail "no routing table at this ref"
 [ -f scripts/lanes/lanes.json ] || fail "no lane list at this ref"
 
 echo "1. the model list names claude-sonnet-5-6 the default Sonnet, and keeps Sonnet 5.5 selectable"
@@ -27,7 +26,7 @@ echo "claude-sonnet-5-5 check rc=$rc out=${chk55:-ok}"
 [ "$rc" = 0 ] && [ -z "$chk55" ] || fail "claude-sonnet-5-5 is not selectable: $chk55"
 
 echo "2. the router alias follows"
-alias="$(jq -r '.alias.sonnet // "none"' scripts/lanes/routing-table.json)"
+alias="$(node --input-type=module -e 'import { loadTable } from "./scripts/lanes/route.mjs"; console.log(loadTable().alias.sonnet)')"
 printf 'Router alias for Sonnet is "%s".\n' "$alias"
 [ "$alias" = "claude-sonnet-5-6" ] || fail "alias.sonnet is $alias, not claude-sonnet-5-6"
 

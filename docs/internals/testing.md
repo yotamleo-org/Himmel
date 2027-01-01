@@ -278,7 +278,9 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. The shell tests are split over as many runners as
+`scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. A scan of the whole tree names no
+changed file, so no such rule finds it: the scans of `scripts/ci/final-check-scans.txt` run on every pull request,
+up to the seconds that `PICK_SCANS_UP_TO` in `pr.yml` gives. A longer one runs there only when a rule picks it. The shell tests are split over as many runners as
 `plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
 beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.

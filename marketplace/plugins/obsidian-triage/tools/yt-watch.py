@@ -71,7 +71,7 @@ def helper_result(video_id, vault):
     py = scrapling_python()
     if py is None:
         return {"status": "error", "detail": "scrapling venv missing"}, 3
-    cmd = [py, str(HELPER), "--video-id", video_id]
+    cmd = [py, str(HELPER), f"--video-id={video_id}"]
     if vault:
         cmd += ["--vault", vault]
     try:
