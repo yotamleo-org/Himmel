@@ -1063,7 +1063,7 @@ case "${2:-}" in
     fi
     [ -z "${QMD_MOCK_EXITS:-}" ] || rm -r "${QMD_PROC:?}/$QMD_MOCK_EXITS"
     exit "${QMD_MOCK_RESTART_RC:-0}" ;;
-  show-environment) exit "${QMD_MOCK_MANAGER_RC:-0}" ;;
+  show-environment) echo "API_KEY=${QMD_MOCK_SECRET:-}"; exit "${QMD_MOCK_MANAGER_RC:-0}" ;;
   daemon-reload) exit "${QMD_MOCK_RELOAD_RC:-0}" ;;
 esac
 exit 0
@@ -1210,7 +1210,7 @@ run_idx() {
   set +e
   out="$(env QMD_CURL="$mock_curl" QMD_MOCK_CURL_MODE=alive QMD_MOCK_STATE="$state" QMD_PS="$ps3/ps" \
     XDG_CACHE_HOME="$xdg3" QMD_RSS_CEILING_MB=4096 QMD_MCP_URL="$test_url" HOME="$home" PATH="$bin:$safe" ${envs[@]+"${envs[@]}"} \
-    bash "$script" ${margs[@]+"${margs[@]}"} 2>&1)"
+    bash ${trace:+-x} "$script" ${margs[@]+"${margs[@]}"} 2>&1)"
   rc=$?
   set -e
 }
@@ -1678,6 +1678,22 @@ done
 set_show Environment qmd-daemon-gmail.service 'PATH=/usr/bin QMD_INDEX_NAME=gmail QMD_MCP_URL=http://127.0.0.3:8183/mcp QMD_WAIT_TRIES=9'
 upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://127.0.0.3:8183"
 case "$calls$out" in *qmd-daemon-gmail.service*) fail "(z26) a healthy server at the address of a drop-in was restarted or reported ($calls, $out)" ;; esac
+for decoy in '"NOTE=see QMD_MCP_URL=http://127.0.0.9:9/mcp here"' "\$'NOTE=it\\'s QMD_MCP_URL=http://127.0.0.9:9/mcp'" \
+  '"NOTE=a\" QMD_MCP_URL=http://127.0.0.9:9/mcp"' 'OLD_QMD_MCP_URL=http://127.0.0.9:9/mcp'; do
+  set_show Environment qmd-daemon-gmail.service "PATH=/usr/bin $decoy \"QMD_MCP_URL=http://127.0.0.3:8183/mcp\" QMD_WAIT_TRIES=9"
+  upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://127.0.0.3:8183"
+  case "$calls$out" in *qmd-daemon-gmail.service*) fail "(z26) the address was taken from inside another setting: $decoy ($calls, $out)" ;; esac
+done
+marker="marker-not-for-any-log"
+set_argv 1 some-tool --key "$marker-argument"
+set_show Environment qmd-daemon-gmail.service "API_KEY=$marker-unit QMD_MCP_URL=http://127.0.0.3:8183/mcp"
+trace=1
+upgrade QMD_MOCK_MAIN="$gm_pid" QMD_MOCK_HEALTH_AT="http://127.0.0.3:8183" QMD_MOCK_SECRET="$marker-manager"
+trace=""
+drop_proc 1
+case "$out" in *'+ upgrade_boot_units'*127.0.0.3*) ;; *) fail "(z26) the traced run shows no trace of the upgrade" ;; esac
+leaked="$(grep -o "$marker-[a-z]*" <<< "$out" | sort -u)" || true
+[ -z "$leaked" ] || fail "(z26) a trace shows values that are not the script's own: $leaked"
 rm -f "$state/show-Environment-qmd-daemon-gmail.service"
 old_shared
 ln -s "$units" "$work/alt-units"

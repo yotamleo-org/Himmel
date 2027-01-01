@@ -178,6 +178,7 @@ server_port() {
 }
 
 server_pid() {
+  { set +x; } 2>/dev/null  # other processes' arguments stay out of a trace; every caller runs this in a subshell
   local dir word
   local -a argv
   for dir in "${QMD_PROC:-/proc}"/[0-9]*; do
@@ -209,14 +210,33 @@ wait_serving() {
   done
 }
 
+# The values stay in the pipe: no shell variable and no trace holds another setting of the unit.
+unit_url() {
+  boot_show Environment "$1" | LC_ALL=C awk '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(s)
+      for (i = 1; i <= n + 1; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") { i++; w = w substr(s, i, 1) }
+        else if (q != "") { if (c == q) q = ""; else w = w c }
+        else if (c == "" || c == " ") {
+          if (index(w, "QMD_MCP_URL=") == 1) { print substr(w, 13); exit }
+          w = ""
+        }
+        else if (c == "\"" || c == "\047") { if (c == "\047") sub(/[$]$/, "", w); q = c }
+        else w = w c
+      }
+    }'
+}
+
 hand_over() {
-  local unit="$1" stem="${1%.service}" port="$shared_port" url="" pid main tasks QMD_INDEX_NAME=index
-  local url_re="[ \"']QMD_MCP_URL=([^ \"']+)"
+  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks QMD_INDEX_NAME=index
   if ! unit_loaded "$unit"; then
     echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
     return 1
   fi
-  [[ " $(boot_show Environment "$unit")" =~ $url_re ]] && url="${BASH_REMATCH[1]}"
+  url="$(unit_url "$unit")"
   if [ "$stem" != qmd-daemon ]; then
     QMD_INDEX_NAME="${stem#qmd-daemon-}"
     port="$(url_port "$url")" || { echo "ensure-qmd-daemon: $unit names no usable QMD_MCP_URL; no server was moved" >&2; return 1; }  # t13b-ok: message text only, starts nothing
@@ -283,7 +303,7 @@ upgrade_boot_units() {
   local unit rc=0 self manager_env backup i
   local -a units=() upgraded=() backups=()
   self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ensure-qmd-daemon.sh" || return 1  # t13b-ok: this script's own path, starts nothing
-  manager_env="$(e="$("$QMD_SYSTEMCTL" --user show-environment 2>/dev/null)" && printf '%s\n' "$e" | sed -n '/^QMD_DAEMON_OFF_FLAG=/p')" || { echo "ensure-qmd-daemon: the systemd user manager does not answer; no unit was changed" >&2; return 1; }  # t13b-ok: message text only, starts nothing
+  manager_env="$("$QMD_SYSTEMCTL" --user show-environment 2>/dev/null | sed -n '/^QMD_DAEMON_OFF_FLAG=/p'; exit "${PIPESTATUS[0]}")" || { echo "ensure-qmd-daemon: the systemd user manager does not answer; no unit was changed" >&2; return 1; }  # t13b-ok: message text only, starts nothing
   for unit in "$QMD_UNIT_DIR"/qmd-daemon.service "$QMD_UNIT_DIR"/qmd-daemon-*.service; do
     if grep -qsx 'RemainAfterExit=yes' "$unit"; then
       unit_loaded "${unit##*/}" || { echo "ensure-qmd-daemon: systemd does not use $unit; left alone" >&2; rc=1; continue; }  # t13b-ok: message text only, starts nothing
