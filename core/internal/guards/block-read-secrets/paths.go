@@ -88,6 +88,9 @@ func (p proof) plain(s string) bool {
 		return false
 	}
 	lower := strings.ToLower(real)
+	if real != filepath.Clean(s) && names(lower) {
+		return false
+	}
 	return !slices.ContainsFunc(places, func(m string) bool { return strings.Contains(lower+"/", m) }) && !p.token(real)
 }
 
