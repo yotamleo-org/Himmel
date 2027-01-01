@@ -1725,7 +1725,7 @@ for (const form of ['alone', 'in the chain of a session']) {
 test('a check that runs alone: a long output reaches a slow reader whole, and the exit code stays', () => {
   for (const code of [0, 3]) {
     withStarted({ [STARTER]: `head -c 1048576 /dev/zero | tr "\\0" x\nexit ${code}\n` }, [], ({ dir, at }) => {
-      const run = spawnSync('bash', ['-c', '"$@" | { sleep 1; wc -c; }; echo "${PIPESTATUS[0]}"', '-', process.execPath, LAUNCHER, at(STARTER)], {
+      const run = spawnSync(resolveBash(), ['-c', '"$@" | { sleep 1; wc -c; }; echo "${PIPESTATUS[0]}"', '-', process.execPath, LAUNCHER, at(STARTER)], {
         cwd: dir,
         encoding: 'utf8',
         input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
