@@ -2,7 +2,7 @@
 import { test, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ENDS, REQUIRED, STEPS, WORKFLOWS, WRONG, entry } from "../public/status-flow-list.js";
+import { ENDS, GATES, REQUIRED, STEPS, WORKFLOWS, WRONG, entry } from "../public/status-flow-list.js";
 import { STATES } from "../public/status-workflow.js";
 
 const REPO = join(import.meta.dir, "../../.."), FLOWS = ".github/workflows";
@@ -65,6 +65,16 @@ test("each step can be reached and left, and each way back and each end starts a
   for (const s of STEPS) expect([s.id, s.ins.length > 0, !!s.out, s === STEPS.at(-1) || !!s.go, s.read.length > 0 || s.fix === 1]).toEqual([s.id, true, true, true, true]);
   for (const w of WRONG) expect([w.id, !!byId[w.at]?.ins[w.row], !!byId[w.to]?.ins[w.toRow ?? 0], !!w.ret]).toEqual([w.id, true, true, true]);
   for (const e of ENDS) expect([e.id, e.from.filter((id) => !byId[id])]).toEqual([e.id, []]);
+});
+
+test("each gate stands in the steps, opens a box of the chart and comes in the order of the steps", () => {
+  const boxes = STATES.map((s) => s.id);
+  for (const g of GATES) {
+    expect([g.id, g.rows.filter((r) => !entry(r))]).toEqual([g.id, []]);
+    expect([g.id, [g.state, ...(Array.isArray(g.waits) ? [g.waits[0]] : [])].filter((id) => !boxes.includes(id))]).toEqual([g.id, []]);
+  }
+  const order = GATES.map((g) => STEPS.findIndex((s) => s.id === g.rows[0].split(".")[0]));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
 test("the chart draws only what the list holds, in the order of the list", () => {
