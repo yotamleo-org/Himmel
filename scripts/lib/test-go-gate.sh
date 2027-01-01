@@ -491,6 +491,18 @@ got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = '2:list core-missing ^[.]claude/settings[.]json$' ] || fail "9k R2: a list missing a core line was not refused core-missing: $got"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr README.md)" "$CA")
 [ "$got" = "0:none" ] || fail "9k R5: an undeclared README.md is not none: $got"
+CRITICS_ROW='^scripts/handover/critics[.]json$'
+CORE_ALL=$(grep -Ev '^(#|$)' "$CA/scripts/ci/ci-trust-paths-core.txt")
+aw_main "$ADOPTED" "$(grep -vxF "$CRITICS_ROW" <<< "$CORE_ALL")"
+got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
+[ "$got" = "2:list core-missing $CRITICS_ROW" ] || fail "9k: an older list let the reviewer list at its new place through: $got"
+aw_main "$ADOPTED" "$CORE_ALL"
+CA_URL="url.$CA.insteadOf"
+lg -C "$CA" commit -q --allow-empty -m tip
+lg -C "$CA" config "$CA_URL" https://github.com/yotamleo-org/Himmel.git
+got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
+[ "$got" = "0:hit scripts/handover/critics.json" ] || fail "9k: a list with every core line does not hit the reviewer list at its new place: $got"
+lg -C "$CA" config --unset "$CA_URL"
 aw_main '' '^deploy/'
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:none" ] || fail "9k: a non-adopted repo's list was judged against the core: $got"
