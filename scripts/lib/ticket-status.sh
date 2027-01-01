@@ -402,7 +402,7 @@ ts_await_due() {
     ttl=$TS_AWAIT_SECS
     if [ -n "$day" ]; then
         _ts_date_ok "$day" || return 1
-        due=$(export LC_ALL=C; TZ=UTC _ts_epoch_of_iso "${day}T23:59:59Z") || return 1
+        due=$(TZ=UTC _ts_epoch_of_iso "${day}T23:59:59Z") || return 1
     else
         due=$((se + ttl))
     fi
