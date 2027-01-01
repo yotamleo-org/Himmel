@@ -1224,7 +1224,7 @@ before23="$(cat "$R23")"
 LOCK23="$R23.lock"
 mkdir -p "$LOCK23"
 printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$LOCK23/owner"
-touch -t 202001010000 "$LOCK23"
+touch -t 202001010000 "$LOCK23" || bad "row 23: the lock could not be dated 2020"
 launch "$FX_PROJ" "$FX_OUT" s23 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 23: a LIVE lock owner is never reclaimed, however old the lock" "could not take the record lock at $LOCK23"
 if [ "$before23" = "$(cat "$R23")" ]; then
