@@ -1304,6 +1304,17 @@
         "bash",
         "scripts/state/model/check.sh"
       ]
+    },
+    {
+      "id": "merge-service",
+      "sources": [
+        "scripts/station-ops/merge-green.sh",
+        "scripts/station-ops/model/"
+      ],
+      "cmd": [
+        "node",
+        "scripts/station-ops/model/check.mjs"
+      ]
     }
   ],
   "not_registered": [
