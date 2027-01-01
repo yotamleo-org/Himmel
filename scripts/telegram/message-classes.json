@@ -819,14 +819,6 @@
       "cap": "none"
     },
     {
-      "kind": "spec-cc",
-      "class": "escalate",
-      "group": "spec-copy",
-      "sender": "scripts/telegram/poller.ts",
-      "pin": "kindChat(\"spec-cc\"",
-      "sample": "Signed under your standing approval, no action needed (1): a spec. Ask the chief for any page."
-    },
-    {
       "kind": "bridge-dispatch-failed",
       "class": "escalate",
       "group": "errors",

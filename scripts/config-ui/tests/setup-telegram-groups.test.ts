@@ -51,7 +51,7 @@ const CFG = { telegram: { default_chief: "chief:himmel", chats: { "needs-you": {
 
 test("the Setup state lists each routing group with its saved id, an unset one empty", async () => {
   const t = (await boot(CFG).setup()).telegram;
-  expect(t.groups.map((g: any) => [g.group, g.id])).toEqual([["needs-you", "-1001234567001"], ["errors", "-1001234567002"], ["go-grants", ""], ["sign-in", ""], ["spec-copy", ""]]);
+  expect(t.groups.map((g: any) => [g.group, g.id])).toEqual([["needs-you", "-1001234567001"], ["errors", "-1001234567002"], ["go-grants", ""], ["sign-in", ""]]);
 });
 
 test("saving a group id writes it back as a number and leaves the rest of config.json alone", async () => {
@@ -67,10 +67,10 @@ test("saving a group id writes it back as a number and leaves the rest of config
 
 test("a save with no config.json creates it; an empty id clears just the id", async () => {
   const h = boot();
-  expect((await h.post({ group: "spec-copy", id: "-100123" })).status).toBe(200);
-  expect(h.config$().telegram.chats["spec-copy"]).toEqual({ id: -100123, state: "out" });
-  expect((await h.post({ group: "spec-copy", id: "" })).status).toBe(200);
-  expect(h.config$().telegram.chats["spec-copy"]).toEqual({ state: "out" });
+  expect((await h.post({ group: "sign-in", id: "-100123" })).status).toBe(200);
+  expect(h.config$().telegram.chats["sign-in"]).toEqual({ id: -100123, state: "reply" });
+  expect((await h.post({ group: "sign-in", id: "" })).status).toBe(200);
+  expect(h.config$().telegram.chats["sign-in"]).toEqual({ state: "reply" });
 });
 
 test.each(["1001234567890", "-0", "-", "-12ab", "-100 123", "--100", "-1.5", "-99999999999999999", '-1","x":"', "<script>", ""].filter((v) => v !== ""))(

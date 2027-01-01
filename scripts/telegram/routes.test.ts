@@ -38,7 +38,6 @@ test("matchKey names each group from its chat title, and leaves other titles unm
   expect(matchKey("himmel errors")).toBe("errors");
   expect(matchKey("himmel go grants")).toBe("go-grants");
   expect(matchKey("himmel sign in requests")).toBe("sign-in");
-  expect(matchKey("himmel spec copy")).toBe("spec-copy");
   expect(matchKey("himmel front desk")).toBe("front-desk");
   expect(matchKey("himmel direct chief")).toBe("direct-chief");
   expect(matchKey("Luna clippings")).toBe("clippings");
@@ -68,7 +67,7 @@ test("getChat reads a title, a migrated group's new id, and a refusal, and never
 test("discover prints the config section, the access lines, the monitor line and the sudo placeholder, and notes what it could not place", () => {
   const infos: ChatInfo[] = [
     { id: -11, ok: true, title: "himmel needs you", type: "group" },
-    { id: -12, ok: true, title: "himmel spec copy", type: "group" },
+    { id: -12, ok: true, title: "himmel clippings", type: "group" },
     { id: -13, ok: true, title: "himmel front desk", type: "supergroup" },
     { id: -14, ok: true, title: "himmel alerts", type: "group" },
     { id: -15, ok: true, title: "himmel sudo asks", type: "group" },
@@ -79,10 +78,10 @@ test("discover prints the config section, the access lines, the monitor line and
   ];
   const out = discoverText(infos, DM, null);
   const json = out.slice(out.indexOf("{"), out.indexOf("\n}\n") + 2);
-  expect(JSON.parse(json)).toEqual({ telegram: { default_chief: "<the chief name>", chats: { "needs-you": { id: -11, state: "reply" }, "spec-copy": { id: -12, state: "out" }, "front-desk": { id: -13, profile: "front-desk" } } } });
+  expect(JSON.parse(json)).toEqual({ telegram: { default_chief: "<the chief name>", chats: { "needs-you": { id: -11, state: "reply" }, "front-desk": { id: -13, profile: "front-desk" }, clippings: { id: -12, profile: "clip" } } } });
   expect(out).toContain(`"-11": {"mode":"reply","allowFrom":["7"]},`);
   expect(out).toContain(`"-13": {"allowFrom":["7"]},`);
-  expect(out).not.toContain(`"-12": `);
+  expect(out).toContain(`"-12": {"allowFrom":["7"]},`);
   expect(out).toContain("TELEGRAM_MONITOR_CHAT_ID=-14");
   expect(out).toContain(`"notice_chat_id": -15 in /etc/himmel/afk-sudo.json`);
   expect(out).toContain(`# not matched: -16 "small tent"`);

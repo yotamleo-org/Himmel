@@ -209,7 +209,7 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
-GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
+GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in"]
 if want("groups"):
     for r in rows:
         if r["class"] == "escalate":
@@ -456,8 +456,8 @@ mut "$T/s.json" '[r.update({"sample": "Merge refused: PR 4882 in octo/demo. Bloc
 samples_dirty "a needs-you sample with no Do: step fails the lint" "merge-blocked: the sample of a needs-you kind has no Do: step"
 mut "$T/s.json" '[r.update({"sample": "Reboot recovery failed: the bridge did not come back. Blocks: every Telegram message."}) for r in t["kinds"] if r["kind"]=="recover-failed"]'
 samples_dirty "an errors sample with no Do: step fails the lint" "recover-failed: the sample of a errors kind has no Do: step"
-mut "$T/s.json" '[r.update({"sample": "Copy, no action needed: the chief signed a spec."}) for r in t["kinds"] if r["kind"]=="spec-cc"]'
-if out="$(bun run "$T/samples.ts" "$T/s.json" "$REPO/scripts/telegram/fixtures/jira-mirror" 2>&1)"; then pass "a spec-copy sample needs no Do: step"; else fail "a spec-copy sample needs no Do: step" "$out"; fi
+mut "$T/s.json" '[r.update({"sample": "The Claude login on the station expired. Blocks: every worker launch."}) for r in t["kinds"] if r["kind"]=="auth-expired"]'
+if out="$(bun run "$T/samples.ts" "$T/s.json" "$REPO/scripts/telegram/fixtures/jira-mirror" 2>&1)"; then pass "a sign-in sample needs no Do: step"; else fail "a sign-in sample needs no Do: step" "$out"; fi
 mut "$T/s.json" '[r.pop("sample") for r in t["kinds"] if r["kind"]=="critic-no-review"]'
 samples_dirty "an escalate row with no sample fails the lint" "critic-no-review is an escalate row with no sample"
 
@@ -549,11 +549,11 @@ lint_dirty "K1: a table copy with the token-in-output group removed fails the li
 mut "$T/grp-mon.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="cadence:rollup"]'
 lint_dirty "K1: a monitor row given a group fails the lint" "cadence:rollup is monitor and must carry no group" --table "$T/grp-mon.json" --only groups
 mut "$T/grp-bad.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
-lint_dirty "K1: a group outside the six fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
+lint_dirty "K1: a group outside the five fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
 
 lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
-mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'
-lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/telegram/poller.ts has no row" --table "$T/no-spec-cc.json" --only kinds
+mut "$T/no-dispatch.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="bridge-dispatch-failed"]'
+lint_dirty "K2: a table copy without bridge-dispatch-failed fails the lint naming the kind and file" "bridge-dispatch-failed in scripts/telegram/poller.ts has no row" --table "$T/no-dispatch.json" --only kinds
 mkdir -p "$T/ovk1/scripts/x" "$T/ovk2/scripts/x" "$T/ovk3/scripts/x"
 printf '#!/usr/bin/env bash\n_mba_send "$chat" "$msg" "$kind" || exit 1\n' > "$T/ovk1/scripts/x/new-sender.sh"
 lint_dirty "K2: a non-literal kind at a route call outside the named list fails the lint" "scripts/x/new-sender.sh: non-literal kind" --table "$TABLE" --only kinds --overlay "$T/ovk1"

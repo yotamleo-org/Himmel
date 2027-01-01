@@ -3476,11 +3476,7 @@ export async function readbackGate(): Promise<void> {
   if (await p.exited !== 0) throw new Error(`the read-back gate refused signing${err ? `: ${err}` : ""}`);
 }
 
-export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<string> {
-  return (await queueFileRouted(root, chat, path, caption, byRequest, sign, kind)).path;
-}
-
-export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<{ path: string; group: RouteGroup | null }> {
+export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
   if (chat < 0) throw new Error("send-file does not send to a group chat");
   const abs = resolve(path);
   const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
@@ -3506,11 +3502,9 @@ export async function queueFileRouted(root: string, chat: number, path: string, 
   else await copyFile(abs, send);
   const size = (await stat(send)).size;
   if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
-  const toGroup = sign && kind === "spec-cc";
-  const to = toGroup ? kindChat("spec-cc", chat, `${path}\n${abs}\n${await realpath(abs).catch(() => abs)}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
   const { sendFileViaOutbox } = await import("./poller");
-  await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, to?.group ? "spec-cc" : undefined);
-  return { path: send, group: to?.group ?? null };
+  await sendFileViaOutbox(root, chat, send, caption);
+  return send;
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
@@ -3983,7 +3977,6 @@ if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const sign = verb === "send-file" && args[0] === "--sign" ? (args.shift(), true) : false;
   const byRequest = verb === "send-file" && args[0] === "--by-request" && args.length >= 4 ? args.splice(0, 2)[1] : undefined;
-  const sendKind = verb === "send-file" && sign && args[0] === "--kind" && args.length >= 4 && KIND_RE.test(args[1]) ? args.splice(0, 2)[1] : undefined;
   if (verb === "capped-fold" && args.includes("--keys")) {
     try {
       if (args.includes("--key")) throw new Error("capped-fold: use exactly one of --key and --keys");
@@ -4036,9 +4029,7 @@ if (import.meta.main) {
   } else if (verb === "send-file" && args.length >= 2 && Number.isSafeInteger(Number(args[0])) && Number(args[0]) !== 0) {
     try {
       if (sign) await readbackGate();
-      const queued = await queueFileRouted(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign, sendKind);
-      console.log(`queued ${queued.path}`);
-      if (queued.group) console.log(`sent to the ${queued.group} group`);
+      console.log(`queued ${await queueFile(defaultRoot(), Number(args[0]), args[1], args.slice(2).join(" ") || undefined, byRequest, sign)}`);
     }
     catch (e) { console.error(`[chief-route] send-file refused: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "marker-parse" && args.length === 1) {

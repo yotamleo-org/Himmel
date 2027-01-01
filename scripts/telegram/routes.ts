@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Access } from "./gate";
 
-export const ROUTE_GROUPS = ["needs-you", "errors", "go-grants", "sign-in", "spec-copy"] as const;
+export const ROUTE_GROUPS = ["needs-you", "errors", "go-grants", "sign-in"] as const;
 export type RouteGroup = (typeof ROUTE_GROUPS)[number];
 export const TWO_WAY_KEYS = ["front-desk", "direct-chief", "clippings"] as const;
 export const CHAT_KEYS = [...ROUTE_GROUPS, ...TWO_WAY_KEYS] as const;
@@ -132,7 +132,7 @@ export function showText(rows: RouteRow[], routes: Routes): string {
 }
 
 const TITLE_WORDS: [string, string][] = [
-  ["needs-you", "needs you"], ["errors", "errors"], ["go-grants", "go grants"], ["sign-in", "sign in"], ["spec-copy", "spec copy"],
+  ["needs-you", "needs you"], ["errors", "errors"], ["go-grants", "go grants"], ["sign-in", "sign in"],
   ["front-desk", "front desk"], ["direct-chief", "direct chief"], ["clippings", "clippings"], ["alerts", "alerts"], ["sudo", "sudo"],
 ];
 export function matchKey(title: string): string | null {
@@ -160,7 +160,7 @@ export async function getChat(token: string, id: number, f: typeof fetch = fetch
 
 const ACCESS_SHAPE: Record<string, object> = {
   "needs-you": { state: "reply" }, errors: { state: "reply" }, "go-grants": { state: "reply" }, "sign-in": { state: "reply" },
-  "spec-copy": { state: "out" }, "front-desk": { profile: "front-desk" }, "direct-chief": { profile: "chief-inbox" }, clippings: { profile: "clip" },
+  "front-desk": { profile: "front-desk" }, "direct-chief": { profile: "chief-inbox" }, clippings: { profile: "clip" },
 };
 
 export function discoverText(infos: ChatInfo[], operator: number | null, defaultChief: string | null): string {
@@ -180,7 +180,7 @@ export function discoverText(infos: ChatInfo[], operator: number | null, default
   const out = ["# 1. ~/.himmel/config.json: the telegram section", JSON.stringify({ telegram: { default_chief: defaultChief ?? "<the chief name>", chats } }, null, 2), "",
     "# 2. access.json: these lines under \"groups\""];
   for (const key of CHAT_KEYS) {
-    if (!byKey.has(key) || key === "spec-copy") continue;
+    if (!byKey.has(key)) continue;
     const reply = (ACCESS_SHAPE[key] as { state?: string }).state === "reply";
     out.push(`"${byKey.get(key)}": ${JSON.stringify(reply ? { mode: "reply", allowFrom: [op] } : { allowFrom: [op] })},`);
   }

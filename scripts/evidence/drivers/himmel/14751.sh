@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a left-over signer mark changes nothing in the guards, and only a decision in force for the ticket opens a maintainer session; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a left-over signer mark changes nothing in the guards, and only a decision in force for the ticket opens a maintainer session; the Telegram bridge has no chat for copies of signed plans; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/hooks/t3-maintainer-lib.sh::return name.startswith("decision ") and ruled(
-# mutate-with: return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else True
+# mutate: scripts/telegram/routes.ts::export const ROUTE_GROUPS = [
+# mutate-with: export const ROUTE_GROUPS = ["needs-you", "errors", "go-grants", "sign-in", "spec-copy"] as const;
 # tools: bun
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; a live T3 start of a maintainer session
 set -Euo pipefail
@@ -200,6 +200,13 @@ opens "decision 1" ACME-2
 opens "O-v1-0001" ACME-1
 [ "$rc" != 0 ] || fail "a signed plan still opens a maintainer session"
 echo "maintainer session: a decision in force opens it, a signed plan does not"
+mkdir -p "$w/tg"
+printf '{"allowFrom":["7"],"groups":{}}\n' > "$w/tg/access.json"
+printf '{"telegram":{"chats":{"errors":{"id":-1001},"spec-copy":{"id":-1002}}}}\n' > "$w/tg/config.json"
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/tg" TELEGRAM_ACCESS_PATH="$w/tg/access.json" bun scripts/telegram/routes.ts show > "$w/out" 2>&1 || fail "the bridge does not list its chats"
+grep -q '^errors chat=-1001 state=ok' "$w/out" || fail "the bridge lost the chat for errors"
+if grep -q -- '-1002\|^spec-copy' "$w/out"; then fail "the bridge still has a chat for copies of signed plans"; fi
+echo "Telegram: no chat for copies of signed plans"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"

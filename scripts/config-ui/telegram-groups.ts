@@ -7,15 +7,14 @@ import { update } from "../himmelctl/lib/luna-config.js";
 import { ROUTE_GROUPS, readRoutes, type RouteGroup } from "../telegram/routes";
 
 export const GROUP_LABEL: Record<RouteGroup, string> = {
-  "needs-you": "Needs you", errors: "Errors", "go-grants": "Go grants", "sign-in": "Sign-in requests", "spec-copy": "Spec copy",
+  "needs-you": "Needs you", errors: "Errors", "go-grants": "Go grants", "sign-in": "Sign-in requests",
 };
 const GROUP_WHY: Record<RouteGroup, string> = {
   "needs-you": "Lines that wait for your answer.", errors: "Failures and alerts.", "go-grants": "Not in use: no message goes here.",
-  "sign-in": "Sign-in links to open.", "spec-copy": "A copy of each spec page, for reading.",
+  "sign-in": "Sign-in links to open.",
 };
 const GROUP_ID = /^-[1-9][0-9]{0,15}$/;
 const BAD_ID = "a Telegram group id is a minus sign and digits, like -1001234567890";
-const DEFAULT_STATE: Record<RouteGroup, string> = { "needs-you": "reply", errors: "reply", "go-grants": "reply", "sign-in": "reply", "spec-copy": "out" };
 
 export type TelegramGroupsOpts = { env: Record<string, string | undefined>; home: string };
 const dirOf = (o: TelegramGroupsOpts) => o.env.HIMMEL_CONFIG_DIR || join(o.home, ".himmel");
@@ -52,7 +51,7 @@ export function telegramGroupWrite(b: Record<string, unknown>, o: TelegramGroups
     if (id === "") {
       if (isObj(chats[group])) { delete chats[group].id; if (!Object.keys(chats[group]).length) delete chats[group]; } else delete chats[group];
     } else {
-      if (!isObj(chats[group])) chats[group] = { state: DEFAULT_STATE[group] };
+      if (!isObj(chats[group])) chats[group] = { state: "reply" };
       chats[group].id = Number(id);
     }
   };

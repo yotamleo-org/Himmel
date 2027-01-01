@@ -1017,7 +1017,7 @@ test("mayReceive: the access list and the notice groups set today, read anew eac
   process.env.TELEGRAM_ACCESS_PATH = file;
   try {
     writeFileSync(file, JSON.stringify({ allowFrom: ["11", "22"], groups: { "-50": {} } }));
-    writeFileSync(join(confDir, "config.json"), JSON.stringify({ telegram: { chats: { "spec-copy": { id: "-60" } } } }));
+    writeFileSync(join(confDir, "config.json"), JSON.stringify({ telegram: { chats: { errors: { id: "-60" } } } }));
     const ask = () => Promise.all([11, 22, 33, -50, -60, -70].map((c) => mayReceive(c)));
     expect(await ask()).toEqual([true, true, false, true, true, false]);
     writeFileSync(file, JSON.stringify({ allowFrom: ["11"], groups: {} }));
@@ -3365,44 +3365,15 @@ test("a page line with only one of the two send-file fields is refused", async (
   expect(texts.length).toBe(2);
 });
 
-const SPEC_GROUP = -77;
-const groupDocRoot = async (id: number) => {
-  const r = root(); await ensureSession(r, `group_${id}`);
-  await writeMeta(r, `group_${id}`, { chat_id: id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
-  mkdirSync(join(r, "outgoing"));
-  return r;
-};
-const groupFlush = async (r: string, specGroup: number | null = SPEC_GROUP) => {
-  const { makeSendDoc } = await import("./poller");
-  const texts: string[] = []; const uploads: { chat: number; body: string }[] = [];
-  const sender = makeSendDoc("123:FAKE", r, 5, (async (_t: string, c: number, src: any) => { uploads.push({ chat: c, body: Buffer.from(src.bytes).toString("utf8") }); return true; }) as any, undefined, () => specGroup);
-  await flushOutboxes(r, async (_c, t) => { texts.push(t); }, sender);
-  return { texts, uploads };
-};
-
-test("a sign-copy file queued to the spec-copy group is uploaded to that group", async () => {
-  const r = await groupDocRoot(SPEC_GROUP); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>sign copy</html>");
-  await sendFileViaOutbox(r, SPEC_GROUP, page, "cap", "spec-cc");
-  const { texts, uploads } = await groupFlush(r);
-  expect(uploads).toEqual([{ chat: SPEC_GROUP, body: "<html>sign copy</html>" }]);
-  expect(texts).toEqual([]);
-});
-
-test("any other file to a group is still refused, each case on a fresh outbox", async () => {
-  const cases: [string, number, number | null, (r: string, page: string, outbox: string) => Promise<void>][] = [
-    ["a send-file line with no spec-cc kind", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, "cap"); }],
-    ["a hand-built spec-cc line with no send-file tag", SPEC_GROUP, SPEC_GROUP, async (_r, page, outbox) => { await appendLine(outbox, JSON.stringify({ document_path: page, kind: "spec-cc" })); }],
-    ["a tagged spec-cc line whose file changed after it was queued", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); writeFileSync(page, "changed"); }],
-    ["a tagged spec-cc line in a group that is not the spec-copy group", -88, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, -88, page, undefined, "spec-cc"); }],
-    ["a tagged spec-cc line when no spec-copy group is set", SPEC_GROUP, null, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); }],
-  ];
-  for (const [name, group, specGroup, queue] of cases) {
-    const r = await groupDocRoot(group); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>x</html>");
-    await queue(r, page, join(sessionDir(r, `group_${group}`), "outbox.jsonl"));
-    const { uploads, texts } = await groupFlush(r, specGroup);
-    expect(uploads, name).toEqual([]);
-    expect(texts.length, name).toBe(1);
-  }
+test.each([["as send-file queues it", true], ["built by hand", false]])("a file queued to a group is never uploaded: %s", async (_name, tagged) => {
+  const group = -77, r = root(), session = `group_${group}`; await ensureSession(r, session);
+  await writeMeta(r, session, { chat_id: group, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  mkdirSync(join(r, "outgoing")); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>x</html>");
+  if (tagged) await sendFileViaOutbox(r, group, page, "cap");
+  else await appendLine(join(sessionDir(r, session), "outbox.jsonl"), JSON.stringify({ document_path: page, kind: "spec-cc" }));
+  const { texts, uploads } = await flushWithRealSender(r);
+  expect(uploads).toEqual([]);
+  expect(texts.length).toBe(1);
 });
 
 
@@ -3922,7 +3893,7 @@ test("a short direct reply still goes out as one unmarked message", async () => 
   expect(bodies).toEqual(["hello"]);
 });
 
-import { makeHeartbeatAlert, makeRepeatedFailureAlert, sendSpecDay } from "./poller";
+import { makeHeartbeatAlert, makeRepeatedFailureAlert } from "./poller";
 import { appendOutboxLine } from "./bus";
 import { chiefDeliveriesIdle, kindChat, routeToConsole } from "./chief-route";
 
@@ -4467,47 +4438,4 @@ test.each(GATE_ROWS)("who gets a run: %s", async (_name, from, chat_id, text, se
   expect(ran).toEqual(session === null ? [] : [session]);
   expect(await sessionsList(r)).toEqual(session === null ? [] : [session]);
   expect(said).toEqual([]);
-});
-
-const specDay = async (rows: [Date, string, string][], at: Date[], group?: number) => {
-  const dir = mk("spec-day-");
-  if (group) writeFileSync(join(dir, "config.json"), JSON.stringify({ vm: { mode: "none" }, telegram: { chats: { "spec-copy": { id: group, state: "out" } } } }));
-  const access = join(dir, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
-  const saved = process.env.TELEGRAM_ACCESS_PATH, savedConf = process.env.HIMMEL_CONFIG_DIR;
-  process.env.TELEGRAM_ACCESS_PATH = access; process.env.HIMMEL_CONFIG_DIR = dir;
-  try {
-    const r = root();
-    mkdirSync(join(r, "consoles"), { recursive: true });
-    writeFileSync(join(r, "consoles", "spec-day.tsv"), rows.map(([t, title, keys]) => `${Math.floor(t.getTime() / 1000)}\t${title}\t${keys}\n`).join(""));
-    for (const now of at) await sendSpecDay(r, 7, now);
-    return { dm: kgRows(r, "__chat__").map((x) => x.text), group: group ? kgRows(r, `group_${group}`).map((x) => x.text) : [] };
-  } finally {
-    if (saved === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = saved;
-    if (savedConf === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = savedConf;
-  }
-};
-const day = (d: number, h: number) => new Date(2026, 0, d, h, 0, 0);
-
-test("spec day: ten specs signed in a day give one message, once", async () => {
-  const rows = Array.from({ length: 10 }, (_, i): [Date, string, string] => [day(5, 9), `Spec number ${i}`, `K-${i}`]);
-  const { dm } = await specDay(rows, [day(5, 18), day(5, 19), day(6, 19)]);
-  expect(dm).toHaveLength(1);
-  expect(dm[0]).toContain("no action needed (10):");
-  for (let i = 0; i < 10; i++) expect(dm[0]).toContain(`- Spec number ${i} (K-${i})`);
-});
-
-test("spec day: nothing goes before the evening, and a spec signed after it waits for the next one", async () => {
-  const rows: [Date, string, string][] = [[day(5, 9), "Morning", "K-1"], [day(5, 20), "Night", "K-2"]];
-  expect((await specDay(rows, [day(5, 17)])).dm).toEqual([]);
-  const { dm } = await specDay(rows, [day(5, 21), day(6, 18)]);
-  expect(dm).toHaveLength(2);
-  expect(dm[0]).toContain("Morning"); expect(dm[0]).not.toContain("Night");
-  expect(dm[1]).toContain("Night"); expect(dm[1]).not.toContain("Morning");
-});
-
-test("spec day: a spec signed twice is listed once, and the list goes to the spec copy group when set", async () => {
-  const got = await specDay([[day(5, 9), "Same", "K-1"], [day(5, 10), "Same", "K-1"]], [day(5, 18)], -1004005);
-  expect(got.dm).toEqual([]);
-  expect(got.group).toHaveLength(1);
-  expect(got.group[0]).toContain("(1):");
 });
