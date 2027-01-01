@@ -97,6 +97,8 @@ history_check_retention() {
     done
     [ "$own" -eq 1 ] || project_days=""
     [ -z "$project_days" ] || low="$low${low:+, }$project ($project_days, it stands over your own number in this project)"
+    # A launcher's home takes the number from the main settings file, also when managed settings decide for the main home.
+    if [ "$lane_low" -eq 1 ] && [ -n "$(_hist_low "$(_hist_retention_days "$main")")" ]; then main_low=1; fi
     [ "$main_low" -eq 0 ] || fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
     [ -z "$project_days" ] || fix="$fix${fix:+; }raise cleanupPeriodDays to 180 in $project, or remove it there"
     [ "$main_low" -eq 1 ] || [ "$lane_low" -eq 0 ] || fix="$fix${fix:+; }seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"

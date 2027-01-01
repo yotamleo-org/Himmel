@@ -448,6 +448,10 @@ days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 3650
 for extra in .claude-deepseek .claude-openrouter; do
     mkdir -p "$HOME/$extra"; days_in "$HOME/$extra/settings.json" 30; days_in "$HOME/$extra/remote-settings.json" 3650
     has "a server policy does not count in a launcher's home: $extra" "$(period)" "before 180 days in: $HOME/$extra (30 days)"
+    has "its repair is to seed it again: $extra" "$(period)" "seed that home again"
+    retention 30
+    has "with 30 in the main settings file, that number is raised first: $extra" "$(period)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again"
+    retention 180
     days_in "$HOME/$extra/settings.json" 180; days_in "$HOME/$extra/remote-settings.json" 30
     has "and does not blame it either: $extra" "$(period)" "OK   C154-history-retention: managed settings keep session history for 3650 days"
     rm -rf "${HOME:?}/$extra"
