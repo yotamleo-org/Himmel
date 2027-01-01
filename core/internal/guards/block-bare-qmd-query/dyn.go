@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	candidates = []string{"tmux", "screen", "pwsh", "powershell"}
-	globbed    = []string{"tmux", "screen", "pwsh", "powershell", "tmux.exe", "screen.exe", "pwsh.exe", "powershell.exe"}
+	candidates = []string{"tmux", "screen"}
+	globbed    = []string{"tmux", "screen"}
 	wrappers   = strings.Fields("sudo doas nice ionice chrt taskset stdbuf setsid nohup command builtin exec time timeout env xargs if then else elif do while until ! eval watch unbuffer")
 
-	body     = regexp.MustCompile(`(^|[^[:alnum:]_.-])(tmux|screen|pwsh|powershell)(\.exe)?([^[:alnum:]_.-]|$)`)
+	body     = regexp.MustCompile(`(^|[^[:alnum:]_.-])(tmux|screen)([^[:alnum:]_.-]|$)`)
 	duration = regexp.MustCompile(`^[0-9.]+[smhd]?$`)
 	assigned = regexp.MustCompile(`^[a-z_][a-z0-9_]*=`)
 )

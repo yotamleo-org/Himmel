@@ -592,8 +592,8 @@ no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet)|missing-counter
-an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 200|remote-window-day
@@ -1550,8 +1550,9 @@ SH
     mkdir "$CASE/gitbin"
     cat >"$CASE/gitbin/git" <<SH
 #!/usr/bin/env bash
-case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
-exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins"
+    exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}" ;; esac
+exec "$(command -v git)" "\$@"
 SH
     chmod +x "$CASE/gitbin/git"
     wrap_boat <<SH
@@ -1567,6 +1568,10 @@ SH
     check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
+    run -- git remote get-url origin
+    check "the copy names the public repository as its origin" printed https://github.com/acme/widgets.git
+    run -- git push origin HEAD:refs/heads/made-up
+    check "a push from the copy goes nowhere" said "'no-push' does not appear to be a git repository"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     rm "$CASE/public"
     : >"$F/pushed.log"
@@ -1581,6 +1586,8 @@ SH
     run -- cat a.txt
     check "an address with more than owner and name: the run passes" printed changed
     check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
+    run -- sh -c 'test -z "$(git remote)"'
+    check "an address with more than owner and name: the copy has no origin" rc_is 0
 
     two_trees "unlike-$1"
     run -- true
@@ -2527,8 +2534,8 @@ SH
     done <<'ROWS'
 the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
-an empty wallet|.wallet.balanceDollars = 0|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet|.wallet.balanceDollars = 0|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet.balanceDollars)|missing-counter
 no price|del(.nextStartDollars)|next-start-paid
@@ -3250,6 +3257,16 @@ POLICY
     check "second service: exact commit" said "commit=$head exit=0"
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
+    copy_origin() {
+        check "second service, $1: the copy names the public repository as its origin" \
+            test "$(git -C "$2" config remote.origin.url)" = https://github.com/example/project
+        git -C "$2" push origin HEAD:refs/heads/made-up >"$CASE/push.out" 2>&1
+        check "second service, $1: a push from the copy goes nowhere" grep -q "'no-push' does not appear to be a git repository" "$CASE/push.out"
+    }
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+        sh "$F/copy" "$CASE/copy" https://github.com/example/project "$head" >/dev/null 2>&1
+    check "second service, public commit: the copy holds it" test "$(git -C "$CASE/copy" rev-parse HEAD)" = "$head"
+    copy_origin "public commit" "$CASE/copy"
     check "second service: Boat has no start" calls_are new 0
     cp "$F/limits.json" "$CASE/limits.kept"
     cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
@@ -3259,10 +3276,10 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
-    fake '.nextStartDollars = 6'
+    fake '.nextStartDollars = 6 | .startWindowFull = {window: "day", limit: 924, freesAt: "2027-01-02T04:04:32.830Z"}'
     run -- true
     check "the wallet is empty: the second service runs it" said "provider=instabox"
-    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start"
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
@@ -3443,21 +3460,45 @@ POLICY
     run -- true
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
-    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/unclear"
     cp "$F/second" "$CASE/second.kept"
     : >"$F/second"
     touch "$F/starting"
     run -- true
     check "a machine that is not running: no run" rc_is 125
-    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
+    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes --json' "$F/second"
     rm "$F/starting"
     : >"$F/second"
     touch "$F/failed"
     run -- true
     check "a create that fails: no run" rc_is 125
-    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm "$F/failed"
+    : >"$F/second"
+    cp "$CASE/clock" "$CASE/clock.kept"
+    touch "$F/refused"
+    echo 2 >"$F/busy"
+    run -- true
+    check "a wait that is refused for long: no run" rc_is 125
+    check "a wait that is refused for long: given up after some time" test "$(grep -c '^wait ' "$F/second")" = 31
+    check "a delete while the start still runs: asked again until it works" test "$(grep -c '^rm i_demo ' "$F/second")" = 3
+    check "a delete that works in the end: no complaint" not_said "cannot delete"
+    : >"$F/second"
+    echo 1000 >"$F/busy"
+    run -- true
+    check "a delete that never works: said" said "cannot delete i_demo; server expiry still applies"
+    rm "$F/refused" "$F/busy"
+    : >"$F/second"
+    echo 2 >"$F/crowd"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    check "two starts at once: the first runs" rc_is 0
+    wait $!
+    check "two starts at once: the second runs" test "$?" = 0
+    check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    rm -f "$F/crowd" "$F/alone"
+    mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
@@ -3653,7 +3694,7 @@ POLICY
         rc=$?
         check "a refused start, the list is $why: no retry" said "no retry"
         check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
-        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     done
     echo gone >"$F/limited"
     for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
@@ -3906,6 +3947,9 @@ SH
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
     check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
+    tar -C "$WT" --exclude=./.git -cf - . | sh "$CASE/copy.sh" >/dev/null 2>&1
+    copy_origin "sent commit" "$CASE/sent"
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
@@ -4020,7 +4064,7 @@ SH
     touch "$F/signal"
     run --pool alone -- true
     check "stopped during the start: the signal's code" rc_is 143
-    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/signal"
     echo 124 >"$F/exit"
 

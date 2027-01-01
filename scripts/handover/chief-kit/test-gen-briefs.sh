@@ -821,7 +821,7 @@ has "a relative --repo still names an absolute worktree path" "$(cat "$WORK"/hr/
 
 cat > "$WORK/rm.json" <<EOF
 [
- {"kind":"rm","label":"N910","keys":["$KP-9010"],"slug":"rm","release":"R1","versions":"v1 + v2, current v1","epoch":3,"state_dir":"$WORK/hr/tester/himmel/release/R1","mode":"observe"}
+ {"kind":"rm","label":"N910","keys":["$KP-9010"],"slug":"rm","release":"R1","versions":"v1 + v2, current v1","epoch":3,"state_dir":"$WORK/hr/tester/himmel/release/R1"}
 ]
 EOF
 : > "$WT_LOG"
@@ -838,6 +838,7 @@ RMD="$WORK/rmb/$KP-9010-N910-rm-R1-2026-10-08.md"
 [ ! -s "$WT_LOG" ] && pass "an rm worker creates no worktree" || fail "worktree stub called: $(cat "$WT_LOG")"
 RMB="$(sed 's/^> *//' "$RMD" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
 has "the rm brief carries the release and its versions" "$RMB" 'Release manager for R1 (v1 + v2, current v1)'
+lacks "the rm brief names no release mode" "$RMB" 'Mode:'
 has "the rm brief names the lease epoch to acquire" "$RMB" '--expect-epoch 3'
 has "the rm brief names the state directory" "$RMB" "State directory \`$WORK/hr/tester/himmel/release/R1\`"
 has "the rm brief carries a minted token in the RM shape" "$RMB" 'BZ-RM-R1-'
@@ -855,7 +856,6 @@ rmbad() {
 rmbad "an rm worker with a release holding a slash is refused" 'd["release"]="a/b"' "release"
 rmbad "an rm worker with a non-integer epoch is refused" 'd["epoch"]="three"' "epoch"
 rmbad "an rm worker with a negative epoch is refused" 'd["epoch"]=-1' "epoch"
-rmbad "an rm worker with a mode other than observe or live is refused" 'd["mode"]="dry"' "mode"
 rmbad "an rm worker missing its state_dir is refused" 'del d["state_dir"]' "state_dir"
 rmbad "an rm worker on a non-native lane is refused" 'd["lane"]="openrouter"' "lane"
 rmbad "an rm worker whose state_dir names another release is refused" 'd["state_dir"]="/h/tester/himmel/release/R2"' "must end in release/R1"
@@ -2100,6 +2100,8 @@ pfmk p1 'pass'
 o="$(cgrun p1)"; rc=$?
 PB="$(cg_brief p1)"
 [ "$rc" = 0 ] && [ -f "$PB" ] && pass "P1 a kind proof entry with bucket-only Writes generates (rc 0)" || fail "P1 proof entry rc=$rc: $o"
+has "14774: a proof brief runs no foreign command" "$(cat "$PB" 2>/dev/null)" "never which foreign command to run"
+lacks "14774: and does not run the ticket as written" "$(cat "$PB" 2>/dev/null)" "DoD row as written"
 PBT="$(cat "$PB" 2>/dev/null)"
 if printf '%s\n' "$PBT" | grep -qE '^requirements-sha256 '"$KP"'-1=[0-9a-f]{64}$'; then pass "P1 generated proof freezes original requirement identity"; else fail "P1 generated proof has no original requirement binding"; fi
 has "P1 the brief carries the Proof leg line" "$PBT" "> **Proof leg:** $KP-1"
@@ -2501,7 +2503,8 @@ case "$G13" in
     *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
 esac
 has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
-has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Show only the woken rows named above, read-only"
+has "14774: a brief for woken rows runs no foreign command" "$G13" "never which foreign command to run"
 has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
 case "$G13" in
     *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;
@@ -3864,7 +3867,7 @@ has "12249 L7a: the missing-manifest refusal names the init remedy" "$(cat "$L9/
 l9run l7f '' "$(l9w N950 9500 scripts/z/c.sh)"
 has "12249 L7f: with no --manifest the line says the fleet was not read" "$(l9others)" "live fleet not read (no --manifest)"
 
-l9run l8 "$(l9man "$L9/l8/b" "$M1ROWS")" '{"kind":"rm","label":"N952","keys":["'"${KP}"'-9520"],"slug":"rm","release":"R9","versions":"v1, current v1","epoch":3,"state_dir":"'"$WORK"'/hr/tester/himmel/release/R9","mode":"observe","writes":"scripts/y/b.sh"}' "$(l9w N950 9500 scripts/z/c.sh)"
+l9run l8 "$(l9man "$L9/l8/b" "$M1ROWS")" '{"kind":"rm","label":"N952","keys":["'"${KP}"'-9520"],"slug":"rm","release":"R9","versions":"v1, current v1","epoch":3,"state_dir":"'"$WORK"'/hr/tester/himmel/release/R9","writes":"scripts/y/b.sh"}' "$(l9w N950 9500 scripts/z/c.sh)"
 [ "$rc" = 0 ] && has "12249 L8: an rm worker writing a live worker's file is never refused, and its wave lists N800" "$(l9others)" "N800 (scripts/y/b.sh)" || fail "12249 L8: rc=$rc $L9E"
 
 : > "$L9/fault"
