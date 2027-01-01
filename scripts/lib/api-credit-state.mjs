@@ -1046,6 +1046,14 @@ function pickArgs(args) {
   return letters.every((l) => ACCOUNTS.includes(l)) ? out : null;
 }
 
+function staleNote(r) {
+  const what = r.snapshot_unknown ? 'no-snapshot (no credit reading'
+    : `stale-snapshot (older than ${r.source === 'automatic-snapshot' ? `${MAX_AGE / 60} min` : `${ROUTE_MAX_AGE / 3600} h`}`;
+  const stop = configuredAccount().enforce_budget
+    ? `${r.snapshot_unknown ? 'our own record under the account cap' : 'the smaller of the reading and our own record'} is the hard stop: a call past it is refused before it reaches the API`
+    : 'our own estimate blocks no call and the credit answer from the API is the hard stop';
+  return ` ${what}: ${stop})`;
+}
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'pick') {
@@ -1079,7 +1087,7 @@ function main() {
   if (command === 'clear-exhausted' && result.exhausted) { console.log(result.exhausted); return; }
   if (process.env.HIMMEL_API_CREDIT_FORMAT === 'bank') {
     if (result.account && result.grant_usd) {
-      console.error(`api:${result.account} grant-cycle=${result.cycle_id} grant=${result.grant_usd} spent-est=${result.spent_est_usd} reserved=${result.reserved_usd} available-est=${result.available_est_usd} expires=${new Date(result.expires_at * 1000).toISOString()} age=${result.age_seconds} source=${result.source}${result.snapshot_stale ? ' stale-snapshot (older than 24 h: auto routing goes on our own estimate and the credit answer from the API is the hard stop)' : ''}`);
+      console.error(`api:${result.account} grant-cycle=${result.cycle_id} grant=${result.grant_usd} spent-est=${result.spent_est_usd} reserved=${result.reserved_usd} available-est=${result.available_est_usd} expires=${new Date(result.expires_at * 1000).toISOString()} age=${result.age_seconds} source=${result.source}${result.snapshot_stale ? staleNote(result) : ''}`);
     } else console.error(`api credit-state: ${result.reason}${result.detail ? ` (${result.detail})` : ''}`);
     console.log(result.verdict);
   } else console.log(JSON.stringify(result));

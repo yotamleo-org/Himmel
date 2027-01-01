@@ -801,6 +801,33 @@ test('the bank line shows the snapshot age and flags one past 24 h', () => {
   assert.equal(r.stdout.trim(), 'PROCEED');
 });
 
+test('the bank line of an auto call names the real age limit of the reading and the stop that applies', () => {
+  const f = fixture();
+  let n = 0;
+  const note = () => {
+    const r = bankApi(f, { HIMMEL_API_LANE: 'on', HIMMEL_API_SNAPSHOT_OPTIONAL: '1', CADENCE_USAGE_WORKER: `HIMMEL-test-api-${n += 1}` });
+    return r.stderr.match(/ source=\S+(.*)/)?.[1] ?? r.stderr;
+  };
+  const local = 'the smaller of the reading and our own record is the hard stop: a call past it is refused before it reaches the API';
+  const api = 'our own estimate blocks no call and the credit answer from the API is the hard stop';
+  const cases = [
+    [{ source: 'automatic-snapshot', observed_at: f.now - 700 }, 'stale-snapshot (older than 10 min', local],
+    [{ source: 'operator-console-snapshot', observed_at: f.now - 90000 }, 'stale-snapshot (older than 24 h', local],
+    [null, 'no-snapshot (no credit reading', 'our own record under the account cap is the hard stop: a call past it is refused before it reaches the API'],
+  ];
+  f.snapshot.accounts.A.starts_at = f.now - 400000;
+  const row = f.snapshot.accounts.A;
+  for (const [fields, what, stop] of cases) {
+    if (fields) f.snapshot.accounts.A = { ...row, ...fields }; else delete f.snapshot.accounts.A;
+    for (const [enforce, says] of [[true, stop], [false, api]]) {
+      f.config.enforce_budget = enforce; f.save();
+      assert.equal(note(), ` ${what}: ${says})`);
+    }
+  }
+  f.snapshot.accounts.A = { ...row, source: 'automatic-snapshot', observed_at: f.now }; f.save();
+  assert.equal(note(), '');
+});
+
 function withC(f) {
   f.config.accounts.C = { organization_id: 'org-c', cycle_id: 'cycle-c', cap_usd: '200.00', reset_at: FAR_RESET };
   f.snapshot.accounts.C = { ...f.snapshot.accounts.A, organization_id: 'org-c', cycle_id: 'cycle-c', grant_usd: '200.00', remaining_usd: '200.00', expires_at: f.now + 60 };
