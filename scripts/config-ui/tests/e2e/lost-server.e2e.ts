@@ -41,6 +41,7 @@ test("the Status page follows the server, counts since its last answer, and reco
   const ticket = join(dir, "jira-copy", "PROJ-5.md");
   await expect(page.locator("#w21-status")).toContainText("Import events from a file");
   writeFileSync(ticket, readFileSync(ticket, "utf8").replaceAll("Import events from a file", "Import events from a folder"));
+  writeFileSync(join(dir, "jira-copy", ".cursor.json"), JSON.stringify({ lastSync: new Date().toISOString() }));
   await expect(async () => {
     await page.clock.runFor(10_000);
     await expect(page.locator("#w21-status")).toContainText("Import events from a folder", { timeout: 1_000 });
