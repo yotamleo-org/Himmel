@@ -356,19 +356,19 @@ JSON
 }
 
 wire_merge_gate() {
-  local settings="$TARGET/.claude/settings.json" base merged specs rows container_created="$1"
+  local settings="$TARGET/.claude/settings.json" base before merged specs rows container_created="$1"
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: merge unresolved-review PreToolUse hook into $settings"
     return 0
   fi
+  before="$(file_hash .claude/settings.json)"
   # read-sink-ok: fixed adopter settings path under the operator-selected target, merged in place.
   base="$(cat "$settings")"
   find_others_edits .claude/settings.json
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
   merged="$(printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ")" || return 1
-  printf '%s' "$merged" | atomic_settings_write "$settings" || return 1
-  will_hold .claude/settings.json <<< "$merged"
+  replace_settings "$before" <<< "$merged" || return 1
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -807,29 +807,56 @@ will_hold() {
   done
   STEP_HASHED=1
 }
-rewrites_settings() {
+replace_settings() {
+  local content staged
+  content="$(cat)" || return 1
+  STEP_HASHED=1
+  staged="$(atomic_settings_stage "$TARGET/.claude/settings.json" <<< "$content")" || return 1
+  if [[ "$(file_hash .claude/settings.json)" != "$1" ]]; then
+    rm -f "$staged"
+    note_others_edit .claude/settings.json
+    echo "  WARNING: $TARGET/.claude/settings.json changed while the installer was about to rewrite it, so your version stays; run the install again" >&2
+    return 1
+  fi
+  atomic_settings_commit "$staged" "$TARGET/.claude/settings.json" || return 1
+  will_hold .claude/settings.json <<< "$content"
+}
+on_settings_copy() {
   local shared="$TARGET/.claude/settings.json" try arg rc=0
   local -a on_copy=()
   # shellcheck source=scripts/lib/prim.sh
   # shellcheck disable=SC1091
   try="$(. "$SCRIPT_DIR/lib/prim.sh" && tmpdir)" || return 1
   [[ ! -e "$shared" ]] || cp -p "$shared" "$try/settings.json" || { rm -rf "$try"; return 1; }
-  find_others_edits .claude/settings.json
   for arg in "$@"; do
     [[ "$arg" != "$shared" ]] || arg="$try/settings.json"
     on_copy+=("$arg")
   done
-  ( HIMMEL_PROVENANCE_DIR="$try/ledger" "${on_copy[@]}" ) >/dev/null 2>&1 || true
-  "$@" || rc=$?
-  STEP_HASHED=1
-  if [[ $rc -eq 0 && -f "$try/settings.json" ]]; then will_hold .claude/settings.json < "$try/settings.json"; fi
+  ( HIMMEL_PROVENANCE_DIR="$try/ledger" "${on_copy[@]}" ) >/dev/null || rc=1
+  if [[ $rc -eq 0 && -f "$try/settings.json" ]]; then cat "$try/settings.json" || rc=1; fi
   rm -rf "$try"
   return "$rc"
 }
+rewrites_settings() {
+  local before new
+  before="$(file_hash .claude/settings.json)"
+  new="$(on_settings_copy "$@")" || return 1
+  find_others_edits .claude/settings.json
+  replace_settings "$before" <<< "$new"
+}
+wires_settings() {
+  local new
+  new="$(on_settings_copy "$@" 2>/dev/null)" || new=""
+  find_others_edits .claude/settings.json
+  "$@"
+  STEP_HASHED=1
+  [[ -z "$new" ]] || will_hold .claude/settings.json <<< "$new"
+}
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
+  [[ $STEP_HASHED -eq 1 ]] || remember_written "$STEP_FILE"
   if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
-  if [[ $STEP_HASHED -eq 1 ]]; then find_others_edits "$STEP_FILE"; else remember_written "$STEP_FILE"; fi
+  find_others_edits "$STEP_FILE"
   STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0
 }
 writes() {
@@ -1794,7 +1821,7 @@ move_sessionend_to_local() {
 }
 
 strip_shared_station_items() {
-  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" tmp
+  local shared="$TARGET/.claude/settings.json" local_f="$TARGET/.claude/settings.local.json" before new
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: strip the statusLine, HUD key, clone-path hooks and himmel marketplace entry from $shared"
@@ -1809,10 +1836,9 @@ strip_shared_station_items() {
   rewrites_settings bash "$HIMMEL_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --sessionstart "$shared" 0 || return 1
   local moved=0
   move_sessionend_to_local || moved=1
-  tmp="$(mktemp "$shared.stripstation.XXXXXX")" || return 1
-  cp -p "$shared" "$tmp" || { rm -f "$tmp"; return 1; }
+  before="$(file_hash .claude/settings.json)"
   # shellcheck disable=SC2016  # $loc is a jq variable
-  if jq --slurpfile loc <(cat "$local_f" 2>/dev/null || echo '{}') '
+  if ! new="$(jq --slurpfile loc <(cat "$local_f" 2>/dev/null || echo '{}') '
       (if (.env | type) == "object" then del(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD) | if (.env | length) == 0 then del(.env) else . end else . end)
       | if (($loc[0].extraKnownMarketplaces.himmel // null) != null)
            and ((.extraKnownMarketplaces | type) == "object")
@@ -1820,22 +1846,12 @@ strip_shared_station_items() {
         then del(.extraKnownMarketplaces.himmel)
              | if (.extraKnownMarketplaces | length) == 0 then del(.extraKnownMarketplaces) else . end
         else . end
-    ' "$shared" > "$tmp" && [[ -s "$tmp" ]]; then
-    find_others_edits .claude/settings.json
-    will_hold .claude/settings.json < "$tmp"
-    if cmp -s "$tmp" "$shared"; then
-      rm -f "$tmp"
-    # prim-ok: the temp is a cp -p copy of the target in the same directory, so the rename is atomic and keeps its mode
-    elif ! mv "$tmp" "$shared"; then
-      rm -f "$tmp"
-      echo "  WARNING: could not replace $shared" >&2
-      return 1
-    fi
-  else
-    rm -f "$tmp"
+    ' "$shared")" || [[ -z "$new" ]]; then
     echo "  WARNING: could not strip the HUD key / marketplace entry from $shared" >&2
     return 1
   fi
+  find_others_edits .claude/settings.json
+  replace_settings "$before" <<< "$new" || return 1
   [[ $moved -eq 0 ]] || return 1
   echo "  shared settings: station items stripped (replacements are in $local_f)"
 }
@@ -1959,7 +1975,7 @@ do_core() {
       GIVEN_ITEMS+=(wiring-pretooluse)
     else
       # shellcheck disable=SC2016
-      writes .claude/settings.json rewrites_settings wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
+      writes .claude/settings.json wires_settings wire_pretooluse_hooks "$TARGET/.claude/settings.json" '$CLAUDE_PROJECT_DIR' "$DRY_RUN"
       GIVEN_ITEMS+=(wiring-pretooluse)
       writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi

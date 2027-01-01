@@ -474,6 +474,28 @@ grepq "$out_ty" "another Git program is working in" || fail "the output does not
 rm -f "$ty/.git/index.lock"
 out_ty=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ty" --commit-install 2>&1) || fail "the repeat failed (locked): $out_ty"
 git -C "$ty" cat-file -e HEAD:.claude/settings.json 2>/dev/null || fail "the repeat after the other Git program ended does not commit the install: $out_ty"
+tm2="$work/trial-gate"; new_trial "$tm2" gate
+cat > "$work/late-gate/jq" <<STUB
+#!/usr/bin/env bash
+"$real_jq" "\$@"; rc=\$?
+case "\$*" in
+  *"--argjson specs"*block-unresolved-cr-merge*)
+    if [ ! -e "$work/edited-gate" ]; then
+      : > "$work/edited-gate"
+      "$real_jq" '.env.MINE = "1"' "$tm2/.claude/settings.json" > "$work/gate.json" && cp "$work/gate.json" "$tm2/.claude/settings.json"
+    fi ;;
+esac
+exit "\$rc"
+STUB
+chmod +x "$work/late-gate/jq"
+rc_tm2=0
+out_tm2=$(PATH="$work/late-gate:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm2" --commit-install 2>&1) || rc_tm2=$?
+[ -e "$work/edited-gate" ] || fail "fixture: the edit before the merge gate is wired did not happen: $out_tm2"
+[ "$(jq -r .env.MINE "$tm2/.claude/settings.json")" = 1 ] || fail "the user's edit to the settings is gone (gate): $out_tm2"
+[ "$rc_tm2" -ne 0 ] || fail "an install that could not wire the merge gate says it is done: $out_tm2"
+grepq "$out_tm2" "your version stays; run the install again" || fail "the output does not say what to do (gate): $out_tm2"
+echo "ok: settings saved while the installer is about to rewrite them stay, and the installer says so"
+
 te="$work/trial-empty-message"; new_trial "$te" empty-message
 mkdir -p "$te/.git/hooks"; cat > "$te/.git/hooks/prepare-commit-msg" <<'HOOK'
 #!/bin/sh
@@ -643,12 +665,31 @@ esac
 STUB
   chmod +x "$work/late-$late/mv"
 done
-for late in replaced:"$tp3" wired:"$tp4" hooks:"$ts" key:"$tk" url:"$tu" off:"$tz" own:"$to" strip:"$tp2"; do
+tp5="$work/trial-read"; new_trial "$tp5" read
+tp6="$work/trial-stripped"; new_trial "$tp6" stripped
+for late in "read:$tp5:arg re " "stripped:$tp6:slurpfile loc "; do
+  dir=${late#*:}; asked=${dir#*:}; dir=${dir%%:*}; late=${late%%:*}
+  cat > "$work/late-$late/jq" <<STUB
+#!/usr/bin/env bash
+"$real_jq" "\$@"; rc=\$?
+case "\$*" in
+  *"--$asked"*)
+    if [ ! -e "$work/edited-$late" ] && [ -s "$dir/.claude/settings.json" ]; then
+      : > "$work/edited-$late"
+      "$real_jq" '.env.MINE = "1"' "$dir/.claude/settings.json" > "$work/$late.json" && cp "$work/$late.json" "$dir/.claude/settings.json"
+    fi ;;
+esac
+exit "\$rc"
+STUB
+  chmod +x "$work/late-$late/jq"
+done
+for late in read:"$tp5" stripped:"$tp6" replaced:"$tp3" wired:"$tp4" hooks:"$ts" key:"$tk" url:"$tu" off:"$tz" own:"$to" strip:"$tp2"; do
   dir=${late#*:}; late=${late%%:*}
   out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
   [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"
   if git -C "$dir" cat-file -e HEAD:.claude/settings.json 2>/dev/null; then fail "the install commit swept in an edit to the settings ($late)"; fi
   grepq "$out_ts" "left out of the install commit.* .claude/settings.json" || fail "the output does not name the settings ($late): $out_ts"
+  case "$late" in read|stripped|replaced|wired|hooks|strip) [ "$(jq -r .env.MINE "$dir/.claude/settings.json")" = 1 ] || fail "the user's edit to the settings is gone ($late): $out_ts" ;; esac
 done
 jq -e '.enabledPlugins["mine@elsewhere"]' "$tk/.claude/settings.json" >/dev/null || fail "the user's own plugin is gone from the settings"
 echo "ok: an edit to the settings while the hooks are recorded or cleaned up, or to a plugin key of the user's or of Himmel's or a marketplace address, stays out of the install commit"
