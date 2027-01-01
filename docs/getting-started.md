@@ -175,11 +175,11 @@ of the uninstaller in `~/.himmel/`.
 [What changes on your machine](setup/footprint.md) lists every path and what
 uninstall does with it.
 
-The starter install also sets up qmd, the local search tool, with small
-models that run on your machine. It asks nothing; add `--without-search` to
-the install command (or set `"qmd": false` in an answers file) to leave it
-out. It is
-the longest part of this step and downloads about 3 GB: a ~1 GB clone of the
+Local search for your notes is a separate choice, and the install does not set
+it up by itself. Add `--with-search` to the install command (or set
+`"qmd": true` in an answers file) to get qmd, the local search tool, with small
+models that run on your machine. You can do that later too: run the same
+command again with the flag. It downloads about 3 GB: a ~1 GB clone of the
 qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of search models in
 `~/.cache/qmd`. If you do not have `bun`, the install first puts the pinned
 release in `~/.bun` (no sudo) and links it as `~/.local/bin/bun`. The search is
