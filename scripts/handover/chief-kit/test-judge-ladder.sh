@@ -54,6 +54,28 @@ out="$(JUDGE_LADDER_STATE="$WORK/state" run convene seatE sonnet --delta finding
 rmdir "$WORK/state.lock"
 [ "$rc" = 3 ] && pass "a held state lock refuses the convening (rc 3)" || fail "held lock did not refuse (rc=$rc)"
 
+# shellcheck source=../../lib/testlib-late-mkdir.sh
+. "$HERE/../../lib/testlib-late-mkdir.sh"
+for mode in once late; do
+  race="$WORK/race-$mode"
+  late_mkdir "$race/bin" state.lock "$mode" && : > "$race/state" || fail "$mode: no fixture"
+  cat > "$race/bin/awk" <<STAND_IN
+#!/usr/bin/env bash
+'$(type -P awk)' "\$@"; rc=\$?
+: > '$race/read.'"\$\$"
+for _ in \$(seq 20); do set -- '$race'/read.*; [ "\$#" -lt 2 ] || break; sleep 0.1; done
+exit "\$rc"
+STAND_IN
+  chmod +x "$race/bin/awk"
+  for n in 1 2; do
+    ( PATH="$race/bin:$PATH" JUDGE_LADDER_STATE="$race/state" run convene seatR fable > "$race/out$n"; echo "$?" > "$race/rc$n" ) &
+  done
+  wait
+  [ "$(sort "$race/rc1" "$race/rc2" | tr '\n' ' ')" = "0 3 " ] && pass "$mode: of two convenings at once, one is allowed and one is over budget" || fail "$mode: two convenings at once ended with $(cat "$race/rc1" "$race/rc2" | tr '\n' ' ')"
+  [ "$(grep -c . "$race/state")" = 1 ] && pass "$mode: one convening is recorded" || fail "$mode: $(grep -c . "$race/state") convenings recorded"
+  [ ! -e "$race/state.lock" ] && pass "$mode: no lock is left" || fail "$mode: the lock is still there"
+done
+
 out="$(run convene seatS sonnet)"; rc=$?
 [ "$rc" = 2 ] && pass "a Sonnet seat with no delta context is refused (rc 2)" || fail "bare sonnet convening rc=$rc"
 has "the refusal names the opus start" "$out" "opus"
