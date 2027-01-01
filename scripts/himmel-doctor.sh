@@ -1033,7 +1033,7 @@ check_c23() {
 
 _systemd_user_unit_state() {
     local bin="$1" unit="$2" out
-    out="$(env LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
+    out="$(export LC_ALL=C; "$bin" --user is-enabled "$unit" 2>&1)"
     case "$out" in
         *"Failed to connect to"*"bus"*)
             printf 'unknown'
