@@ -76,8 +76,8 @@ def lenders(repos):
         except (FileNotFoundError, NotADirectoryError):
             pass
         except PermissionError:
-            # Two links: no folder lies in it, so no .git that borrows.
-            if os.lstat(c).st_nlink != 2:
+            no_folder_in_it = os.lstat(c).st_nlink == 2
+            if not no_folder_in_it:
                 raise
     return lent
 
