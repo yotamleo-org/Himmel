@@ -14,6 +14,7 @@ build() {
   echo "$rc" > "$seen.rc"
   echo "$(git -C "$riso" rev-list --count HEAD 2>/dev/null):$(git -C "$riso" ls-files -- scripts/eval/review-panel | wc -l | tr -d ' '):$(find "$riso/.git" -name 'cr-*' | wc -l | tr -d ' '):$(git -C "$riso" grep -c "$canary_all" | wc -l | tr -d ' ')" > "$seen.state"
   git -C "$riso" diff --name-only HEAD~1 HEAD | wc -l | tr -d ' ' > "$seen.files"
+  rm -rf "$riso"  # 10,000 files each: gone before they have to reach the disk
 }
 n=0
 for rp in "$FIX_ALL"/real-*.patch; do
