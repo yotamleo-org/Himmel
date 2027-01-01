@@ -2,7 +2,7 @@
   "format": 1,
   "groups": [
     {
-      "id": "claude:PreToolUse:3",
+      "id": "claude:PreToolUse:2",
       "event": "PreToolUse",
       "matcher": "mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*",
       "harnesses": [

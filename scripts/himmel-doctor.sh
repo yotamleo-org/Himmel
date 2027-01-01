@@ -497,7 +497,7 @@ check_c8() {
         fi
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|bash scripts/luna/pipeline-cadence.sh arm --force
-qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force
+qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qmd-cadence.sh arm --force [--time <HH:MM>] [--hourly or --every-hours <N>]
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
 drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
@@ -2678,11 +2678,11 @@ check_c39_gtimeout_darwin() {
         fi
     done
     if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — Himmel's own stand-in takes over where it can, other checks and jobs run without a time limit or are skipped" \
             "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
         return
     fi
-    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
+    emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — Himmel's own stand-in takes over where it can, other checks and jobs run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
 

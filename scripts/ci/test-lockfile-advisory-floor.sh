@@ -14,6 +14,7 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 lock_versions() {
   case "$1" in
+    *.mod) awk -v m="$2" '{ sub(/\/\/.*/, ""); gsub(/["`]/, ""); sub(/^[[:space:]]*(require|replace)[[:space:]]+/, "") } $1 == m && /=>/ { exit 1 } $1 == m { sub(/^v/, "", $2); print $2 }' "$1"; return ;;
     *.lock) grep -oE "\[\"$2@[^\"]+\"" "$1" | sed -E 's/^.*@//; s/"$//' ; return ;;
   esac
   node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const n = "node_modules/" + process.argv[2]; for (const [k, v] of Object.entries(l.packages)) if (k === n || k.endsWith("/" + n)) { if (!v.version) process.exit(1); console.log(v.version) }' "$1" "$2"
@@ -97,6 +98,16 @@ floor_rows jira-package-lock.pre-fix.json scripts/jira/package-lock.json zod 4.6
 floor_rows luna-correlate-bun.pre-fix.lock marketplace/plugins/luna-correlate/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows telegram-himmel-bun.pre-fix.lock marketplace/plugins/telegram-himmel/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows agui-web-bun.pre-fix.lock scripts/config-ui/agui-web/bun.lock zod 4.6.6 "$zod_adv"
+floor_rows core-go.pre-fix.mod core/go.mod golang.org/x/text 0.41.0 "GHSA-jpjm-c3r5-q96r, GO-2026-6629"
+meets_floor "$FIX/go-single-line.mod" golang.org/x/text 0.41.0
+case $? in
+  0) pass "a require on one line of go.mod is read" ;;
+  *) fail "a require on one line of go.mod is not read" ;;
+esac
+for replaced in go-replaced.mod go-replaced-quoted.mod; do
+  if [ -r "$FIX/$replaced" ] && ! lock_versions "$FIX/$replaced" golang.org/x/text >/dev/null; then pass "$replaced replaces the package and is refused"
+  else fail "$replaced replaces the package and is read as if it did not"; fi
+done
 meets_floor "$REPO_ROOT/marketplace/plugins/himmel-bus/package-lock.json" zod 4.6.6
 case $? in
   0) pass "marketplace/plugins/himmel-bus/package-lock.json resolves zod >= 4.6.6 ($zod_adv)" ;;

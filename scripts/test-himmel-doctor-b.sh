@@ -860,7 +860,7 @@ if [ "$(PATH="$c3839_t/darwin:$PATH" uname -s)" != Darwin ]; then
     fail "C39 darwin no-timeout: precondition — the uname stub did not report Darwin"
 elif PATH="$c3839_t/darwin:$PATH" bash -c 'for c in $1; do command -v "$c" >/dev/null 2>&1 && exit 1; done; exit 0' _ "$c3839_absent_t"; then
     out="$(PATH="$c3839_t/darwin:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39 --no-color 2>&1)"
-    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'brew install coreutils' && grepq "$out" -F 'unbounded'; then
+    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'brew install coreutils' && grepq "$out" -F 'unbounded' && grepq "$out" -F 'own stand-in'; then
         pass "C39 darwin no timeout -> WARN naming coreutils / unbounded"
     else
         fail "C39 darwin no timeout -> $(printf '%s' "$out" | grep -A1 C39)"
@@ -905,7 +905,7 @@ if [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C39 linux: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39,C78 --no-color 2>&1)"
-    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'without a time limit' \
+    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'without a time limit' && grepq "$out" -F 'own stand-in' \
        && grepq "$out" -F 'apt-get install -y coreutils' && ! grepq "$out" -F 'brew install'; then
         pass "C39 linux no timeout -> WARN with the apt-get remedy"
     else
