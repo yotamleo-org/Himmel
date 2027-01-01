@@ -2,7 +2,7 @@
 # Promise: a command check gives one answer, whichever blank of PowerShell stands in the command and whatever language is set.
 set -uo pipefail
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
-T="$(mktemp -d "${TMPDIR:-/tmp}/guard-unwrap-blanks.XXXXXX")" || exit 1
+T="$(mktemp -d -t guard-unwrap-blanks.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/home"
 pass=0 fail=0
