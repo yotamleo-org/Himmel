@@ -1342,20 +1342,15 @@ function runbookCodeLines(text) {
 }
 
 const REF_DIR = join(REPO_ROOT, 'scripts', 'cr', 'pr-check-ref');
-const readRunbook = (relPath) => {
-  const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-  if (relPath !== '.claude/commands/pr-check.md') return text;
-  const refs = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort();
-  return text + refs.map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('');
-};
+const panelReferences = readdirSync(REF_DIR).filter((f) => f.endsWith('.md')).sort()
+  .map((f) => readFileSync(join(REF_DIR, f), 'utf8')).join('\n');
 
-const criticCalls = (relPath) => runbookCodeLines(readRunbook(relPath))
-  .map((l) => l.trim())
-  .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
 const HIMMEL_LANE = (line) => line.replace(/^bash "<himmel_dir>\/(scripts\/[^"\s]+)"/, 'bash $1');
 
-test('/pr-check (Claude twin): every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
-  const calls = criticCalls('.claude/commands/pr-check.md');
+test('retained panel references: every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
+  const calls = runbookCodeLines(panelReferences)
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
   const seen = new Set(calls.map((l) => EXTERNAL_CRITICS.find((n) => l.includes(`/${n}.sh`))));
   assert.deepEqual([...seen].sort(), [...EXTERNAL_CRITICS].sort(), 'anti-vacuity: every external critic must have a call line');
   for (const line of calls) {
@@ -1365,21 +1360,18 @@ test('/pr-check (Claude twin): every external-critic call matches a worker-impl 
   }
 });
 
-test('/pr-check (Codex twin): its external-critic calls name only scripts that have a worker-impl rule', () => {
-  const calls = criticCalls('.agents/skills/pr-check/SKILL.md');
-  assert.ok(calls.length > 0, 'anti-vacuity: expected at least the panel-first-pass call');
-  for (const line of calls) {
-    const name = EXTERNAL_CRITICS.find((n) => line.includes(`/${n}.sh`));
-    assert.ok(REG.gateAllow.some((r) => r.includes(`scripts/cr/${name}.sh`)), `no worker-impl rule names ${name}`);
-  }
+test('retained panel references document the himmel-lane spelling and the operator ruling', () => {
+  assert.match(panelReferences, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
+  assert.match(panelReferences, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
+  assert.match(panelReferences, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
 });
 
 for (const file of ['.claude/commands/pr-check.md', '.agents/skills/pr-check/SKILL.md']) {
-  test(`${file} documents the himmel-lane relative spelling and the operator ruling`, () => {
-    const text = readRunbook(file);
-    assert.match(text, /`himmel_dir=` equals `repo=`/, 'missing the himmel-lane substitution condition');
-    assert.match(text, /bash scripts\/cr\/<script>\.sh/, 'missing the relative spelling');
-    assert.match(text, /authoris(?:es|ed)\s+sending\s+review\s+diffs\s+to\s+Codex/, 'missing the operator ruling note');
+  test(`${file} sends the diff to a reader without invoking panel scripts`, () => {
+    const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+    assert.match(text, /one read-only reader from another model family.*HEAD SHA and diff/);
+    assert.doesNotMatch(text, CRITIC_LINE_RE);
+    assert.doesNotMatch(text, /pr-check-ref/);
   });
 }
 

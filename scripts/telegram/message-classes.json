@@ -587,6 +587,14 @@
       ]
     },
     {
+      "kind": "cadence:for-you",
+      "class": "escalate",
+      "group": "errors",
+      "sender": "scripts/luna/cadence-alert.sh",
+      "pin": "kind=cadence:for-you",
+      "sample": "backup-failed: a backup job failed. Cause: there is no new copy since then. Blocks: nothing yet. Do: read its status with systemctl --user status, then start it again"
+    },
+    {
       "kind": "cadence:security-audit",
       "class": "escalate",
       "group": "errors",

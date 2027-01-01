@@ -1,45 +1,4 @@
 #!/usr/bin/env python3
-"""scripts/handover/hop-brief.py - write and check the brief a worker carries into a fresh session.
-
-  hop-brief.py write  --transcript <jsonl> --doc <predecessor doc> --worktree <dir> --out <RESUME doc>
-                      [--budget <tokens>] [--deadline <seconds>]
-  hop-brief.py verify --brief <RESUME doc> --transcript <jsonl> [--deadline <seconds>] [--fresh --worktree <dir>]
-  hop-brief.py read   --transcript <jsonl> --id <item id>
-  hop-brief.py pack   --transcript <jsonl> --doc <worker doc> --worktree <dir> --upto <row> --chiefs <a,b,...> --out <file>
-                      [--deadline <seconds>]
-  hop-brief.py verify --pack <file> --transcript <jsonl> --upto <row> --chiefs <a,b,...> [--deadline <seconds>]
-
-The pack is the restore after a compaction's record of rulings: every chief and operator delivery up to
-row --upto, whole and oldest first, with no budget and no selection; the chief set is --chiefs with the doc's
-own chain (chief_names) added. It goes through fold_and_cap and is written mode 600; a delivery is never trimmed.
-The facts are cut at PACK_FACTS_LINES lines or PACK_FACTS_BYTES bytes.
-
-A row that nothing places (an unreadable sender) is listed under "Sender unknown" in the brief and in the pack,
-quoted as data: it is neither dropped nor taken for a delivery. Where the budget or the cap leaves no room for
-one, the file says how many were left out and names the newest ids.
-
-No model writes the brief. It carries whole items of the transcript's main chain within a budget (a token
-counted as four bytes): first the must-carry items (the newest delivery, and the newest delivery whose
-sender is known when the newest is a fetched bus body), then the worker's last message, then, when a row
-has no readable sender, the deliveries and every cross-session message and after them those rows, then newest
-to oldest. Every carried text has each of its line breaks written as one newline and goes through scrub of
-scripts/lib/handover_tokens.py, and every line the writer did not author starts with `> | `, so no carried
-line reads as a marker bullet or a header field. It launches nothing.
-
-The transcript is a Claude Code transcript, a Codex rollout or the T3 thread items of a Gemini thread
-(scripts/lib/transcript_adapters.py finds which). A message an agent relayed through T3 is never the operator's.
-
-Exit (write): 0 path on stdout; 2 a must-carry item does not fit whole; 3 a missing input, a transcript with no
-readable item or a cut-off thread item, a doc with no chief or no Prior art, or a failed git-facts call; 4 the
-deadline.
-Exit (verify): 0 `hop-brief: ok`; 1 the first failed check and its item id (an empty brief and a transcript with
-no delivery fail, as does a brief or pack that lacks a sender-unknown row it had room for, shows one under
-another label or lacks the right left-out line, and with --fresh a brief older than a delivery or a
-sender-unknown row); 3 a missing input; 4 the deadline.
-Exit (pack): 0 path on stdout; 2 over the cap (FOLD_LINES lines or FOLD_BYTES bytes, not counting the Sender
-unknown section's own lines), no file written; 3 a missing input; 4 the deadline. A failed git-facts call is one
-line in the pack, not a refusal.
-"""
 
 import argparse
 import os
@@ -472,9 +431,6 @@ def capped_facts(text):
 
 
 def fold_and_cap(text):
-    """Fold every line over FOLD_WIDTH characters at a space (else at the width), each continuation starting
-    FOLD_MARK; refuse (Stop 2) a result over FOLD_LINES lines or FOLD_BYTES bytes. A pack's Sender unknown heading,
-    note, left-out line and their blank lines are not counted. unfold() is its inverse."""
     out = fold(text)
     folded = "\n".join(out)
     lines = len(out) - (1 if out[-1] == "" else 0)
@@ -516,8 +472,6 @@ def chief_set(chiefs, doc_text):
 
 
 def pack_rows(path, upto, chiefs):
-    """-> (deliveries, sender-unknown rows, scrubbed text by id, ids of the unknown rows the pack lists: newest
-    first, while each fits beside the deliveries). It reads no doc and no worktree, so verify gets the same list."""
     classified = td.classify(rows_of(path, upto), chiefs)
     items = [it for it, _, dl in classified if dl]
     unknown = [it for it, _, _ in classified if it.kind == "unreadable-sender"]

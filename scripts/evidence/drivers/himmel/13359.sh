@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the load row writer lists a T3 chief and sub-chief with real thread titles, writes each a row once it is archived, and gives a builder none
 # verify: fix
-# mutate: scripts/handover/chief-kit/chief-load-row.sh::or (tid in delegators and T3_CHIEF_WORD.search(title))
+# mutate: scripts/handover/chief-load-row.sh::or (tid in delegators and T3_CHIEF_WORD.search(title))
 # not-shown: the live T3 database (https://github.com/pingdotgg/t3code); this one is made up with the columns the writer reads
 set -u
 

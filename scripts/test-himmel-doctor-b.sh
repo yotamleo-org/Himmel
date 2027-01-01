@@ -37,8 +37,8 @@ t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c30.XXXXXX")" || { fai
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 fake_systemctl "$t/probe" enabled 0 3
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
-if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh'; then
-    pass "C30 WARN hint names bash scripts/handover/chief-kit/restart-telegram-bridge.sh"
+if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh'; then
+    pass "C30 WARN hint names bash scripts/handover/restart-telegram-bridge.sh"
 else
     fail "C30 wrapper hint -> $(printf '%s' "$out" | grep -A3 C30)"
 fi
@@ -1408,13 +1408,30 @@ c40_precond() {
 echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
 c40_setup
 mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
+mkdir -p "$c40_t/home/.himmel/state/cadence-alert-sent"; : > "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told"
 out="$(c40_run down)"
-if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ]; then
-    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ] && [ ! -e "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told" ]; then
+    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called, an open outage alert is over"
 else
     fail "C40 opt-out flag -> $(printf '%s' "$out" | grep C40) log=$(tr '\n' ' ' < "$c40_t/log")"
 fi
 rm -rf "$c40_t"
+
+echo "== C49 C56 C69 C83: while the notes search is switched off, its index and its key are not judged (RED) =="
+qoff_t="$(mktemp -d -t himmel-doctor-qoff.XXXXXX)" || { fail "notes search off: mktemp -d failed"; exit 1; }
+mkdir -p "$qoff_t/home/.himmel/state" "$qoff_t/home/.config/qmd"
+printf 'models:\n  embed: openai:https://openrouter.ai/api/v1\n' > "$qoff_t/home/.config/qmd/index.yml"
+printf 'rc=5\nremaining=370\nts=2026-01-01T00:00:00Z\n' > "$qoff_t/reindex-state"
+qoff_run() { env -u XDG_CONFIG_HOME -u QMD_CONFIG_DIR -u QMD_OPENAI_API_KEY HOME="$qoff_t/home" HIMMEL_DOCTOR_QMD_REINDEX_STATE="$qoff_t/reindex-state" HIMMEL_DOCTOR_QMD_CURL=false bash "$DOC" --only "$1" --no-color 2>&1; }
+qoff_on="$(qoff_run C69; qoff_run C83)"
+: > "$qoff_t/home/.himmel/state/qmd-daemon.off"
+qoff_out="$(for c in C49 C56 C69 C83; do qoff_run "$c"; done)"
+if grepq "$qoff_on" 'FAIL C69-qmd-cli-key' && [ "$(grep -c '^INFO C[0-9]*-qmd-.*switched off on purpose' <<< "$qoff_out")" = 4 ] && ! grepq "$qoff_out" '^(FAIL|WARN)'; then
+    pass "a switched-off notes search is not judged"
+else
+    fail "a switched-off notes search is not judged (on: $qoff_on / off: $qoff_out)"
+fi
+rm -rf "$qoff_t"
 
 echo "== C40: qmd sharing its PATH folder with bash and tr keeps bash and tr when qmd is scrubbed =="
 c40_coloc="$FAKEROOT/c40-coloc"; mkdir -p "$c40_coloc" || { fail "C40 coloc: mkdir failed"; exit 1; }
@@ -1510,7 +1527,7 @@ else
 fi
 : > "$c40_t/hdr"
 out="$(HIMMEL_DOCTOR_QMD_URL='http://{a@localhost:8181/,evil.example:8181/}' C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
-if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep 'auth=yes' "$c40_t/hdr" | grep -qv 'glob=yes'; then
+if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep -qv 'glob=yes' < <(grep 'auth=yes' "$c40_t/hdr"); then
     pass "C40 brace url that passes the loopback host check -> every bearer call has -g, curl cannot expand the braces"
 else
     fail "C40 brace url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
@@ -1871,7 +1888,7 @@ c40_run reset >/dev/null
 c40_run spawnerr >/dev/null
 c40_run down >/dev/null
 c40_n6="$(grep -c . "$c40_t/sent")"
-if [ "$c40_n1" = 1 ] && printf '%s' "$c40_msg" | grep -Fq 'cadence:qmd-outage qmd-outage: ' && printf '%s' "$c40_msg" | grep -Fq 'not answering' \
+if [ "$c40_n1" = 1 ] && grepq "$c40_msg" -F 'cadence:qmd-outage qmd-outage: ' && grepq "$c40_msg" -F 'not answering' \
     && grep -Fq 'qmd-outage' "$c40_t/home/.himmel/state/cadence-alerts.log" && [ "$c40_n2" = 2 ] && [ "$c40_n3" = 3 ] && [ "$c40_n4" = 4 ] && [ "$c40_n5" = 4 ] && [ "$c40_n6" = 4 ]; then
     pass "C40 refused, qmd set up -> exactly one alert across two runs, a second after the daemon answered in between"
 else

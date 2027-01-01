@@ -1939,7 +1939,7 @@ mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude
 : > "$t/runner/r.sh"; chmod +x "$t/runner/r.sh"
 fake_cron_lines "$t/probe" "15 06 * * * \"$t/runner/r.sh\" --output $t/out/generated.js # HIMMEL-FailureReview"
 out="$(c24_run "$t")"
-if PATH="$t/probe:$PATH" crontab -l 2>/dev/null | grep -qF '# HIMMEL-FailureReview' && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
+if grep -qF '# HIMMEL-FailureReview' < <(PATH="$t/probe:$PATH" crontab -l 2>/dev/null) && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
     pass "C24 -> no FAIL (the operand of an option flag is data, not a script)"
 else
     fail "C24 option operand -> $(printf '%s' "$out" | grep C24)"
@@ -2137,8 +2137,8 @@ if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F 'last resta
 else
     fail "C77 fix line (no stamp) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
-if grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
-    pass "C77 fix line points at restart-telegram-bridge.sh, not a raw systemctl restart"
+if grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
+    pass "C77 fix line points at scripts/handover/restart-telegram-bridge.sh, not a raw systemctl restart"
 else
     fail "C77 fix line (restart helper) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
@@ -2177,7 +2177,7 @@ c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" 
 echo 555 > "$t/mono"
 printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
 out="$(c77_run)"
-if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change' && grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh'; then
     pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
 else
     fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
@@ -3240,7 +3240,7 @@ out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'; then pass "C128 no fault file -> OK"; else fail "C128 no file -> $(printf '%s' "$out" | head -4)"; fi
 { c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
 out="$(c128_run)"
-if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/report-fault.sh' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
 { c128_row "$c128_now" hook-crash; c128_row "$c128_now" hook-timeout; c128_row "$c128_now" env; c128_row $((c128_now - 90000)) hook-timeout; } > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'hook-crash=1, hook-timeout=1'; then pass "C128 two recent hook failures are counted without warning"; else fail "C128 below threshold -> $out"; fi
@@ -3255,7 +3255,7 @@ if [ -r "$t/faults.jsonl" ]; then
     echo "  SKIP  C128 an unreadable fault file: mode 000 still reads here (e.g. as root)"
 else
     out="$(c128_run)"
-    if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
+    if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'could not be read' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/report-fault.sh'; then pass "C128 an unreadable fault file -> INFO, never an all-clear"; else fail "C128 unreadable -> $(printf '%s' "$out" | head -4)"; fi
 fi
 chmod 600 "$t/faults.jsonl"
 rm -rf "$t"
@@ -3285,7 +3285,7 @@ fi
 out="$(c129_run "$t/absent.tsv")"
 if grepq "$out" -F 'INFO C129-state-health' && ! grepq "$out" -F 'FAIL C129'; then pass "C129 a registry that does not exist -> INFO"; else fail "C129 absent registry -> $(printf '%s' "$out" | head -4)"; fi
 out="$(c129_run "$t/both.tsv")"
-if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'FAIL C129-state-health' && grepq "$out" -F 'old stale 120m over the limit of 60m' && grepq "$out" -F 'bash scripts/handover/station-sync.sh' && ! grepq "$out" -F 'chief-kit/station-sync.sh' && ! grepq "$out" -F 'WARN C129'; then pass "C129 a store two hours old past a one hour limit -> FAIL (critical), never WARN"; else fail "C129 stale -> $(printf '%s' "$out" | head -4)"; fi
 HIMMEL_STATE_HEALTH_REGISTRY="$t/both.tsv" HIMMEL_STATE_HEALTH_DIR="$t/health" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C129 --no-color >/dev/null 2>&1; c129_rc=$?
 if [ "$c129_rc" -eq 1 ]; then pass "C129 a stale store makes the doctor exit 1"; else fail "C129 stale exit -> $c129_rc"; fi
 printf '{"id":"fresh","last_rc":124,"last_ts":1,"last_ok_ts":1,"consecutive_skips":0,"note":""}\n' > "$t/health/fresh.json"
@@ -3466,7 +3466,7 @@ if grepq "$out" 'WARN C130-himmelctl: the .*himmelctl' && grepq "$out" 'older th
 rm -f "$t/ctl/himmelctl.js"
 echo ok > "$t/home/ss.state"; touch -d '10 days ago' "$t/home/ss.state"
 out="$(c130_run)"
-if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a station-sync.state untouched for days -> WARN"; else fail "C130 station-sync -> $(printf '%s' "$out" | grep C130)"; fi
+if grepq "$out" 'WARN C130-station-sync: station-sync.state' && grepq "$out" -F 'bash scripts/handover/station-sync.sh, then check its timer' && ! grepq "$out" -F 'chief-kit/station-sync.sh'; then pass "C130 a station-sync.state untouched for days -> WARN"; else fail "C130 station-sync -> $(printf '%s' "$out" | grep C130)"; fi
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
@@ -3629,6 +3629,46 @@ c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% fu
 c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
 c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
 c48_row "BSD stat at 85% warns" 85 "" "WARN C48-tmp-usage" bsd-stat
+rm -rf "$t"
+
+echo "== Stage 3: moved scripts/handover helpers run with chief-kit/ and scripts/cr/ absent =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "Stage 3: tmpdir failed"; exit 1; }
+mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror" "$t/conf"
+cp "$DOC" "$t/root/scripts/himmel-doctor.sh"
+ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs sign-launch.sh; do
+    cp "$REPO_ROOT/scripts/handover/$_hf" "$t/root/scripts/handover/$_hf"
+done
+if [ -e "$t/root/scripts/handover/chief-kit" ] || [ -e "$t/root/scripts/cr" ]; then
+    fail "Stage 3 fixture unexpectedly contains chief-kit or scripts/cr"
+else
+    _s3_now=1800000000
+    printf '{"ts":%s,"v":1,"kind":"env","surface":"s","summary":"x"}\n' "$((_s3_now - 60))" > "$t/faults.jsonl"
+    out="$(HIMMEL_AGENT_FAULTS_FILE="$t/faults.jsonl" HIMMEL_FAULT_NOW="$_s3_now" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C128 --no-color 2>&1)"
+    if grepq "$out" -F 'INFO C128-agent-faults: 1 agent fault(s) in the last 24 hours (env=1)' && grepq "$out" -F 'bash scripts/handover/report-fault.sh --count' && ! grepq "$out" -F 'chief-kit/'; then
+        pass "Stage 3 C128 runs scripts/handover/report-fault.sh with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C128 -> $(printf '%s' "$out" | head -6)"
+    fi
+
+    printf 'VERSION-DRIFT FIXT-6691 says x | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n' > "$t/focus-drift.txt"
+    out="$(HIMMEL_DOCTOR_FOCUS_DRIFT="$t/focus-drift.txt" HIMMEL_CONFIG_DIR="$t/conf" DRIFT_SUMMARY_KNOWN="$t/known.tsv" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C80 --no-color 2>&1)"
+    if grepq "$out" -F 'WARN C80-status-drift: 1 real row, single-user' && ! grepq "$out" -F 'could not read'; then
+        pass "Stage 3 C80 runs scripts/handover/drift-summary.mjs with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C80 -> $(printf '%s' "$out" | head -6)"
+    fi
+
+    printf '#!/usr/bin/env bash\necho "NO-SPEC FIXT-1001"\nexit 1\n' > "$t/spec-probe"
+    chmod +x "$t/spec-probe"
+    printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-1001\n' > "$t/bucket/FIXT-1001-N1-design-2026-11-28.md"
+    out="$(HIMMEL_BUCKET_DIR="$t/bucket" HIMMEL_JIRA_MIRROR="$t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$t/spec-probe" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C119 --no-color 2>&1)"
+    if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/'; then
+        pass "Stage 3 C119 runs scripts/handover/sign-launch.sh with chief-kit/ and scripts/cr/ absent"
+    else
+        fail "Stage 3 C119 -> $(printf '%s' "$out" | head -6)"
+    fi
+fi
 rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

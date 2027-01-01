@@ -1817,7 +1817,7 @@ check_c30() {
     esac
     if [ "$mainpid" -eq 0 ] || ! kill -0 "$mainpid" 2>/dev/null; then
         emit WARN C30-bridge-liveness "$unit MainPID=$mainpid — armed but not running" \
-            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/chief-kit/restart-telegram-bridge.sh (this check never restarts it)"
+            "systemctl --user status $unit   # inspect; to restart: bash scripts/handover/restart-telegram-bridge.sh (this check never restarts it)"
         return
     fi
     nrestarts="$("$systemctl_bin" --user show "$unit" -p NRestarts --value 2>/dev/null)"
@@ -2352,7 +2352,7 @@ PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
-        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -2689,6 +2689,7 @@ check_c40_qmd_vec() {
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
+        _c40_outage_clear
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
@@ -2927,6 +2928,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
@@ -2953,7 +2955,13 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-e
     _c45_refresh
 }
 
+_qmd_switched_off() {
+    [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ] || return 1  # t13b-ok: reads the operator off flag, starts nothing
+    emit INFO "$1" "the notes search is switched off on purpose, so its $2 is not judged"
+}
+
 check_c49_qmd_embed_model() {
+    _qmd_switched_off C49-qmd-embed-model "embedding model" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
     tool="$(dirname "${BASH_SOURCE[0]}")/luna/qmd-embed-model.sh"
@@ -2971,6 +2979,7 @@ check_c49_qmd_embed_model() {
 }
 
 check_c56_qmd_orphans() {
+    _qmd_switched_off C56-qmd-orphans "orphan count" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct rc=0
     local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
@@ -3010,6 +3019,7 @@ check_c56_qmd_orphans() {
 }
 
 check_c83_qmd_embed_backlog() {
+    _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
     local rc remaining err ts
@@ -3193,7 +3203,7 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
+    local rf="$REPO_ROOT/scripts/handover/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
@@ -3204,11 +3214,11 @@ check_c128_agent_faults() {
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
-        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/report-fault.sh --count"
     elif [ "$hooks" -gt 2 ]; then
         emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
-        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
+        emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/report-fault.sh --count"
     else
         emit OK C128-agent-faults "no agent faults reported in the last 24 hours"
     fi
@@ -3276,7 +3286,7 @@ check_c129_state_health() {
     done <<< "$out"
     if [ -n "$crit" ]; then
         emit FAIL C129-state-health "a periodic state store is stale or its writer failed: $crit" \
-            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/chief-kit/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
+            "run the writer the registry $reg names for each id above; for usage that is bash scripts/handover/station-sync.sh, which runs the build and records its result (a direct bash scripts/usage/usage-compute.sh --budget-seconds 90 refreshes the data but does not clear a failed-writer finding); for another id, its scheduled cadence is what failed"
     elif [ -n "$warn" ]; then
         emit WARN C129-state-health "a periodic state writer is skipping: $warn" "read its ~/.himmel/state/health record"
     else
@@ -4460,6 +4470,7 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
 }
 
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
+    _qmd_switched_off C69-qmd-cli-key "key" && return 0
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local url="${HIMMEL_DOCTOR_QMD_KEY_URL:-https://openrouter.ai/api/v1/auth/key}"
@@ -4606,7 +4617,7 @@ c65_native_hook() {
     esac
     grep -qxF '# native invariant gate; lint hooks require pre-commit.' "$file" 2>/dev/null || return 1
     grep -qxF "gate=\"\$root/scripts/hooks/$gate\"" "$file" || return 1
-    ! sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?' | grep -qvE 'exit 1$' || return 1
+    ! grep -qvE 'exit 1$' < <(sed -e '/^[[:space:]]*#/d' -e "/^[^\"'\\\\]*[[:space:]]#/s/[[:space:]]#.*\$//" "$file" | grep -oE '(^|[;&|(){]|[[:space:]](then|else|do))[[:space:]]*exit([[:space:]]+[^[:space:];&|]+)?') || return 1
     grep -q "^bash \"\\\$gate\" \"\\\$@\"" "$file" || return 1
     grep -qxF "[ \"\$gate_rc\" -eq 0 ] && [ \"\$backup_rc\" -eq 0 ]" "$file" || return 1
     if [ "$hook" = pre-push ]; then
@@ -4749,7 +4760,7 @@ check_c77_bridge_stale() {
                 return 0 ;;
             1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
                 emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
-                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
                 return 0 ;;
         esac
     fi
@@ -4773,7 +4784,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
@@ -4964,7 +4975,7 @@ check_c130_component_freshness() {
         if [ -n "$mt" ] && [ $((now - mt)) -gt "$max" ]; then
             age=$(((now - mt) / 3600))
             emit WARN C130-station-sync "station-sync.state has not been written for ${age}h (bound $((max / 3600))h) — the sync tick is stuck or its timer is off" \
-                "bash scripts/handover/chief-kit/station-sync.sh, then check its timer"
+                "bash scripts/handover/station-sync.sh, then check its timer"
         fi
     fi
 
@@ -5011,7 +5022,7 @@ check_c80_status_drift() {
         emit INFO C80-status-drift "no focus-drift.txt yet"
         return 0
     fi
-    s="$("$node_bin" "$SELF_DIR/handover/chief-kit/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
+    s="$("$node_bin" "$SELF_DIR/handover/drift-summary.mjs" --json --drift "$file" 2>/dev/null)" || s=""
     [ -n "$s" ] || { emit WARN C80-status-drift "drift-summary.mjs could not read $file"; return 0; }
     hm="$(jq -r '.file.writtenHm' <<< "$s")"; sd="$(jq -r '.sdrift // ""' <<< "$s")"; sd="${sd%%:*}"
     real="$(jq -r '.counts.real' <<< "$s")"; known="$(jq -r '.counts.known' <<< "$s")"; trans="$(jq -r '.counts.transient' <<< "$s")"
@@ -5892,7 +5903,7 @@ _c119_report() {
 }
 
 check_c119_unsigned_ready() {
-    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/chief-kit/sign-launch.sh"
+    local root buckets="" b rows="" out rc pairs="" nokey=0 unread=0 line stem k any=0 f sl="$SELF_DIR/handover/sign-launch.sh"
     if [ -n "${HIMMEL_BUCKET_DIR:-}" ]; then
         buckets="$HIMMEL_BUCKET_DIR"
     else
@@ -5950,7 +5961,7 @@ check_c119_unsigned_ready() {
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/chief-kit/sign-launch.sh list names their documents"
+        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/sign-launch.sh list names their documents"
 }
 
 check_c120_build_unsigned() {

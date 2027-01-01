@@ -2,7 +2,7 @@
 // scripts, started only when their input is found: named in the settings (environment, himmel.conf, the checkout's .env)
 // or the newest file of that name under the handover root. Everything here lives in a scratch directory, the checkout root included.
 import { test, expect, afterEach, mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -864,4 +864,42 @@ test("a chief doc with no Live state section is named unread even when it holds 
   if (o.state !== "ok") throw new Error(o.reason);
   expect(o.unread).toContain("chief doc lines");
   expect(o.items.filter((i) => i.source === "unclosed worker").map((i) => i.label)).toEqual(["N5810"]);
+});
+
+test("Stage 3: readBoardExtras reads drift-summary.mjs and repoSlug resolves git remote with chief-kit/ and scripts/cr/ absent", async () => {
+  const s = scratch();
+  const root = join(s.d, "stripped-root");
+  const uiDst = join(root, "scripts", "config-ui");
+  const handoverDst = join(root, "scripts", "handover");
+  mkdirSync(uiDst, { recursive: true });
+  mkdirSync(handoverDst, { recursive: true });
+
+  const uiSrc = join(import.meta.dir, "..");
+  const repoScripts = join(uiSrc, "..");
+  copyFileSync(join(uiSrc, "board.ts"), join(uiDst, "board.ts"));
+  for (const name of readdirSync(uiSrc)) {
+    if (name === "board.ts" || name === "tests") continue;
+    symlinkSync(join(uiSrc, name), join(uiDst, name));
+  }
+  copyFileSync(join(repoScripts, "handover", "drift-summary.mjs"), join(handoverDst, "drift-summary.mjs"));
+  symlinkSync(join(repoScripts, "lib"), join(root, "scripts", "lib"));
+
+  expect(existsSync(join(handoverDst, "chief-kit"))).toBe(false);
+  expect(existsSync(join(root, "scripts", "cr"))).toBe(false);
+
+  childProcess.execFileSync("git", ["init", "-q"], { cwd: root });
+  childProcess.execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/demo.git"], { cwd: root });
+
+  const mod = await import(join(uiDst, "board.ts"));
+  expect(mod.repoSlug({ PATH: process.env.PATH })).toBe("acme/demo");
+
+  const res = await mod.readBoardExtras({
+    PATH: process.env.PATH,
+    HOME: s.home,
+    HIMMEL_FOCUS_DRIFT: s.drift,
+    HIMMEL_JIRA_MIRROR: s.mirror,
+  });
+  expect("state" in res.drift).toBe(false);
+  expect((res.drift as { counts: Record<string, number> }).counts).toEqual({ real: 1, known: 0, transient: 0, waiting: 0, exempt: 0 });
+  expect((res.drift as { real: Array<{ class: string; key: string }> }).real[0]).toMatchObject({ class: "VERSION-DRIFT", key: `${KP}-6691` });
 });

@@ -406,6 +406,7 @@ for nf_lib in fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"
 cp "$HERE/proof_staging.py" "$NF/scripts/handover/chief-kit/proof_staging.py"
+cp "$HERE/../proof_staging.py" "$NF/scripts/handover/proof_staging.py"
 env -u HIMMEL_QUOTA_DIR NEXT_DISPATCH_MIRROR="$M6" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$NF/scripts/handover/chief-kit/next-dispatchable.sh" --no-classify >/dev/null 2>&1; nf_rc=$?
 [ "$nf_rc" = 2 ] && pass "a missing pattern file exits 2" || fail "missing pattern file rc=$nf_rc"
 
@@ -813,7 +814,7 @@ if [ "\$2" = list ]; then
 else awk -F'\t' -v n="\$3" '\$1 == n {print \$2}' "$RP/pr-files.tsv"; fi
 EOF
 chmod +x "$WORK/replay-gh"
-cp -r "$RP/mirror" "$WORK/replay-mirror"
+cp -R "$RP/mirror" "$WORK/replay-mirror"
 for f in "$WORK"/replay-mirror/HIMMEL/*.md; do printf '\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' >> "$f"; done
 rp="$(NEXT_DISPATCH_MIRROR="$WORK/replay-mirror/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/replay-gh" bash "$SUT" --no-classify --top 80 --doc "$RP/chief.md" --workers-from "$WORK/replay-fleet.json" 2>/dev/null)"
 has "replay: a ticket the 'Do not touch' fence of a live worker hid is offered" "$rp" "HIMMEL-6034	"

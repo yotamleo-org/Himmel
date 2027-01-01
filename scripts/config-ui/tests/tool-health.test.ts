@@ -247,6 +247,13 @@ test("the trend heading names the since window, not the days switch", async () =
   expect(html).not.toContain("7-day trend");
 });
 
+test("daily charts draw no AFK shift band even if a caller passes a shift object", async () => {
+  const { renderToolHealth } = await import("../public/tool-health.js");
+  const html = renderToolHealth({ data: read(seed()), shift: { shift: { opened: "2026-10-07T00:00:00Z", closed: "2026-10-07T12:00:00Z" } } }, "t");
+  expect(html).not.toContain("shiftband");
+  expect(html).not.toContain("AFK shift");
+});
+
 test("v2 text-only subagent failures do not poison complete tool denominators", () => {
   const env = seed();
   const textFailure = { session: "48160000-0000-4000-8000-000000000000", agent: { ...agent, id: "child" }, class: "blocked/report", failure: "blocked", count: 1, recovered: null };

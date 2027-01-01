@@ -1,6 +1,7 @@
 // The Live view: one track for each piece of open work, in three bands. Waves and Workflow share the small helpers and the header here.
-import { READY, brief, byPlace, inView, says, weigh, whose, withItems } from "./status-items.js";
+import { READY, brief, byPlace, inView, otherWorkEntry, partitionWork, says, weigh, whose, withItems } from "./status-items.js";
 import { filters, match } from "./status-breakdown.js";
+import { inPlace } from "./status-now.js";
 import { STOP, stageSum, stepCount, unreadMark } from "./status.js";
 import { droppedRows } from "./status-dropped.js";
 
@@ -175,6 +176,11 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
   if (silent) cell.append(make("small", "w21-warn", `Marked as running, last word ${since(Date.parse(silent.since))}`));
   const red = t.prs.filter((pr) => pr.ci === "red");
   if (red.length) cell.append(make("small", "w21-stop", `Failing in CI: ${red.map((pr) => `#${pr.number}`).join(", ")}`));
+  for (const pr of t.prs) {
+    if (!pr.who && !pr.since) continue;
+    const bits = [t.prs.length > 1 && `#${pr.number}`, pr.pullStep, pr.who && `waits for ${pr.who}`, Number.isFinite(Date.parse(pr.since ?? "")) && `since ${since(Date.parse(pr.since))}`].filter(Boolean);
+    if (bits.length) cell.append(make("small", "w21-pr-meta", bits.join(" · ")));
+  }
   r.append(cell);
   let past = true;
   const unread = model.stages.filter((s) => s.unread).map((s) => s.id), span = unread.includes(colOf(t)) ? cols.filter((id) => unread.includes(id)) : [];
@@ -265,13 +271,38 @@ export function deskMessages(model, now = Date.parse(model.generatedAt)) {
   return [make("b", "", "Waiting messages"), list];
 }
 
-export function live(given, ui, go) {
-  const model = withItems(given), { work } = given;
-  const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
-  root.append(...deskMessages(given), filters(given, ui, go, work), wrap);
-  wrap.append(grid);
-  const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done");
+export const LIVE_PAGE = 30;
+
+export function liveData(given, ui) {
+  const model = withItems(given), { here, other } = partitionWork(given);
+  const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done") ?? null;
   const all = kept(model, ui).filter((t) => !stage || stageOf(t) === stage.id), mine = all.filter((t) => match(t, ui));
+  const b = stage ? null : bands({ ...model, tickets: mine });
+  const list = stage ? mine : [...b.now, ...b.queue, ...b.next];
+  const shown = Math.max(ui.lshown ?? 0, LIVE_PAGE);
+  const visible = stage
+    ? Math.min(mine.length, shown)
+    : Math.min(b.now.length, shown) + Math.min(b.queue.length, shown) + Math.min(b.next.length, shown);
+  const place = inPlace(ui), otherSeen = { ...ui, epics: null, promise: "" };
+  const otherByKey = new Map((given.otherLive ?? []).map((t) => [t.key, t]));
+  const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
+  const mergedNums = new Set((given.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
+  const openByNum = new Map((given.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
+  const allOpenPrs = here?.offRows && new Set([...here.offRows, ...[...here.dropped, ...here.unstarted, ...here.running, ...here.waiting, ...(here.faster ?? []), ...other].flatMap((r) => r.prs)]);
+  const doneKeys = new Set([...(given.tickets ?? []).filter((t) => !isOpen(t)).map((t) => t.key), ...(given.closed ?? []).map((t) => t.key)]);
+  const otherRows = other.filter((r) => {
+    if (!place(r) || (ui.who && (ui.who === "none" ? r.who : r.who !== ui.who))) return false;
+    const entry = otherWorkEntry(given, r, otherByKey, openByNum, mergedNums, allOpenPrs, doneKeys);
+    return (!stage || stageOf(entry) === stage.id) && match(entry, otherSeen);
+  });
+  return { model, here, stage, all, mine, bands: b, list, count: weigh(list), tracks: list.length, visible, otherRows };
+}
+
+export function live(given, ui, go) {
+  const { model, here, stage, all, mine, bands: b } = liveData(given, ui), { work } = given;
+  const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
+  root.append(...deskMessages(given), filters(given, ui, go, here), wrap);
+  wrap.append(grid);
   const labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label]))), label = (t) => labels.get(t.step) ?? t.step;
   let cols, colOf;
   if (stage) {
@@ -299,7 +330,7 @@ export function live(given, ui, go) {
     box.append(make("span", "w21-lbl", "Sort"), pick("Sort the tracks", [["step", "Step in the workflow"], ["changed", "Last changed"], ["jira", "Jira priority"], ["name", "Name"], ["blocks", "Most waiting on it"]], ui.lsort ?? "step", (v) => go({ lsort: v })), turn);
     return box;
   };
-  const shown = Math.max(ui.lshown ?? 0, 30);
+  const shown = Math.max(ui.lshown ?? 0, LIVE_PAGE);
   let first = true;
   const band = (id, name, count, note, tickets) => {
     const b = make("div", "w21-band");
@@ -317,7 +348,6 @@ export function live(given, ui, go) {
     return root;
   }
 
-  const b = bands({ ...model, tickets: mine });
   band("now", "Being worked on now", ...nowLine(model, weigh(b.now)), b.now.sort(by));
   band("queue", "Waiting in a queue", fmt(weigh(b.queue)), `Started${work ? ", opened or waiting for something" : " or opened"}, and no session is on it now.`, b.queue.sort(by));
   band("next", "Next in line", fmt(weigh(b.next)), `Ready to start, ${work ? "in the order of work, then " : ""}by Jira priority, then the oldest first.`, b.next);

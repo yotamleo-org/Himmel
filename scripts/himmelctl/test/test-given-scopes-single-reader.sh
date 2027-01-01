@@ -18,7 +18,6 @@ scripts/himmelctl/lib/install-engine.js
 scripts/himmelctl/lib/migrate-scopes.js'
 
 OTHER_STATE_JSON='scripts/codex/companion-liveness.sh
-scripts/config-ui/shift.ts
 scripts/handover/chief-kit/focus-refresh.sh
 scripts/handover/chief-kit/tick.sh
 scripts/himmel-doctor.sh
@@ -30,8 +29,8 @@ scripts/eval/prose-ablation/marks/P2-handover-plugin.tsv
 scripts/handover/artifact-sync.sh
 scripts/handover/auto-commit.sh
 scripts/handover/chief-kit/close-facts.sh
-scripts/handover/chief-kit/fleet-manifest.sh
 scripts/handover/chief/chief.sh
+scripts/handover/fleet-manifest.sh
 scripts/handover/queue-lock.sh
 scripts/handover/register-state.sh
 scripts/handover/resolve-active-item.sh

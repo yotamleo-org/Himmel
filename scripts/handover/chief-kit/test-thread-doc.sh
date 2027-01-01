@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Tests for scripts/handover/chief-kit/thread-doc.sh: what it writes, what it refuses, and two writers at once.
+# Tests for scripts/handover/thread-doc.sh and its chief-kit forwarder: what it writes, what it refuses, and two writers at once.
 #
 # Usage: bash scripts/handover/chief-kit/test-thread-doc.sh
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/thread-doc.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$HERE/../thread-doc.sh"
 TMP="$(mktemp -d "${TMPDIR:-$HOME}/thread-doc-test.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 PASS=0
@@ -66,6 +67,25 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
 done
 eq "two writers at once, 50 times: one whole line each time" 0 "$torn"
 eq "no file is left over" 4 "$(find "$RECORDS" -type f | wc -l | tr -d ' ')"
+
+OLD_SCRIPT="$HERE/thread-doc.sh"
+bash "$OLD_SCRIPT" set --thread thread:via-old --doc "$A" >/dev/null 2>"$TMP/err"
+eq "old chief-kit path sets a record" 0 "$?"
+eq "old chief-kit path writes the path" "$A" "$(cat "$RECORDS/thread:via-old")"
+bash "$OLD_SCRIPT" clear --thread thread:via-old --doc "$A" >/dev/null 2>&1
+eq "old chief-kit path preserves refusal exit code" 2 "$?"
+
+mkdir -p "$TMP/fw/chief-kit"
+cp "$OLD_SCRIPT" "$TMP/fw/chief-kit/thread-doc.sh"
+cat > "$TMP/fw/thread-doc.sh" <<'STUB'
+#!/usr/bin/env bash
+printf 'moved got:'; printf ' [%s]' "$@"; echo
+exit 42
+STUB
+chmod +x "$TMP/fw/thread-doc.sh"
+fw_out="$(bash "$TMP/fw/chief-kit/thread-doc.sh" set --thread fw-1 --doc "$A" 2>&1)"; fw_rc=$?
+eq "old chief-kit path forwards exit code from ../thread-doc.sh" 42 "$fw_rc"
+eq "old chief-kit path forwards exact arguments to ../thread-doc.sh" "moved got: [set] [--thread] [fw-1] [--doc] [$A]" "$fw_out"
 
 echo
 echo "test summary: $PASS passed, $FAIL failed"

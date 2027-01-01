@@ -5,7 +5,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/restart-telegram-bridge.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+SCRIPT="$REPO/scripts/handover/restart-telegram-bridge.sh"
+OLD_SCRIPT="$REPO/scripts/handover/chief-kit/restart-telegram-bridge.sh"
 mkdir -p "$HOME/himmel_tmp"
 W="$(mktemp -d "$HOME/himmel_tmp/rtb-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
@@ -90,6 +92,24 @@ contains "5 message" "$OUT" "systemctl not found"
 run "active" --help
 check "6 rc" "$RC" 0
 check "6 stub untouched" "$CALLS" ""
+
+: > "$W/calls"
+OUT=$(T_STATES="activating active" bash "$OLD_SCRIPT" 2>&1); RC=$?
+check "7 old chief-kit path rc" "$RC" 0
+contains "7 old chief-kit path OK line" "$OUT" "OK telegram-bridge.service active (elapsed="
+mkdir -p "$W/fwd/chief-kit"
+cp "$OLD_SCRIPT" "$W/fwd/chief-kit/restart-telegram-bridge.sh"
+cat > "$W/fwd/restart-telegram-bridge.sh" <<'EOS'
+#!/usr/bin/env bash
+printf 'SENTINEL:%s\n' "$*"
+exit 42
+EOS
+chmod +x "$W/fwd/restart-telegram-bridge.sh"
+ln -s "$W/fwd/chief-kit" "$W/fwd-link"
+FWD_OUT=$(bash "$W/fwd/chief-kit/restart-telegram-bridge.sh" --help 2>&1); FWD_RC=$?
+check "7b old chief-kit path delegates to ../restart-telegram-bridge.sh" "42|SENTINEL:--help" "$FWD_RC|$FWD_OUT"
+SYM_OUT=$(bash "$W/fwd-link/restart-telegram-bridge.sh" -h 2>&1); SYM_RC=$?
+check "7c old chief-kit path delegates safely through a symlinked directory" "42|SENTINEL:-h" "$SYM_RC|$SYM_OUT"
 
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
 echo "FAILED: $fails"; exit 1

@@ -20,7 +20,7 @@ git config user.email example@example.invalid
 git remote add origin https://github.com/example/project.git
 mkdir -p scripts/audits scripts/lib scripts/luna scripts/handover/chief-kit
 cp "$here"/nightly.py "$here"/dropped-work.py "$here"/chief-alert.sh scripts/audits/
-cp "$here/../handover/chief-kit/branch-owners.py" scripts/handover/chief-kit/
+cp "$here/../handover/branch-owners.py" scripts/handover/
 cp "$here/../lib/git-clean.sh" scripts/lib/
 cp "$here/../luna/cadence-alert.sh" scripts/luna/
 git add scripts

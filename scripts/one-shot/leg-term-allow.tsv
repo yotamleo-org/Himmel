@@ -77,7 +77,7 @@
 ^scripts/eval/test-autocompact-ab\.sh$	pre-rename|"legs"|legs-array	K5 test pins that an old legs-array manifest still reads and is refused with the switch off; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/board\.mjs$	pre-rename .?legs:|\^legs:|older tick\.sh|field\.legs	K5 reads the pre-rename Live state line and the older tick field; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/chief-wait\.sh$	legs=|legset=|pre-rename .?legs|\.legs\)|field legs	K5 reads the pre-rename manifest array and the older tick fields; leaves with the rename forwarders and read-both paths
-^scripts/handover/chief-kit/fleet-manifest\.sh$	pre-rename .?legs|take .?legs|\.legs\)|has\("legs"\)	K5 reads and rewrites the pre-rename manifest array; leaves with the rename forwarders and read-both paths
+^scripts/handover/fleet-manifest\.sh$	pre-rename .?legs|take .?legs|\.legs\)|has\("legs"\)	K5 reads and rewrites the pre-rename manifest array; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/fleet\.mjs$	pre-rename .?legs:|\^legs:	K5 reads the pre-rename Live state line; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/handoff-facts\.sh$	pre-rename .?legs|\.legs\)|workers\|legs\)	K5 reads the pre-rename manifest array and field name; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/live-state\.sh$	pre-rename .?legs|\.legs\)|echo legs	K5 reads the pre-rename manifest array and Live state block; leaves with the rename forwarders and read-both paths
