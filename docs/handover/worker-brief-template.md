@@ -27,11 +27,11 @@ moved**, and the preface says so to the worker in its own words. What stays here
 is the part that is different for every worker: who this worker is, what it is doing,
 and what it must not touch.
 
-**Composed profiles.** The brief's `profile:` line
-takes a comma list (`design,design-motion`, no spaces): the worker gets the union of
-the members' plugin sets. `operator`, `bare` and the chief/relay/judge role
-profiles cannot be members. A worker that needs a skill outside its fixed profile
-asks its chief for a read-only consult instead (`CONSULT <list> :: <question>
+**One profile.** The brief's `profile:` line names one profile: the chief starts the
+worker on the T3 provider instance of that profile
+([provider instances](../internals/t3-provider-instances.md)), and a list of profiles
+has no instance. A worker that needs a skill outside its fixed profile
+asks its chief for a read-only consult instead (`CONSULT <profile> :: <question>
 :: read: <paths>`, see `worker-preface.md`); the chief starts it as a T3 thread and relays the
 answer back with `chief-kit/consult-relay.sh <consult-doc> <asker>`.
 A deepseek worker also reads [`worker-preface-claudex.md`](worker-preface-claudex.md).

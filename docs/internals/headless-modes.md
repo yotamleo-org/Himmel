@@ -16,7 +16,8 @@ and are not restated here.
 | Job shape | Mode | Why |
 |---|---|---|
 | One-shot scripted call, output parsed as JSON, a cron/pipeline step, a CI-adjacent check | `claude -p` | Exits when the turn budget or the prompt is exhausted; nothing is left running to confirm, track or clean up later. |
-| A long-lived worker that needs cross-session `SendMessage`, survives operator idle time, or must show up in `claude agents --json` / the fleet UI | `claude --bg` | `-p` has no inbox and no idle-survival story — it is a single invocation, not a session. |
+| A long-lived worker | none of these: a T3 thread, started by the chief | `-p` has no inbox and does not survive idle time; a `--bg` session cannot pass seams to the sanctioned scripts (below). |
+| A measurement that needs a background session itself | `claude --bg` | Only `scripts/eval/mcp-tasks-probe/probe.sh` does this. |
 | Anything that genuinely needs a live TTY (an interactive prompt, a chief an operator is watching) | headed (terminal) | A session launched without a TTY exits at the first idle cross-session message; headed is the only shape where that isn't a problem because a human is attached. |
 
 ## `claude -p`

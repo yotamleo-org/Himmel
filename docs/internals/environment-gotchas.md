@@ -1058,10 +1058,7 @@ start or return from the detached parent. The lost work is classified:
 | `telegram-session-end.sh` | best-effort | one Telegram end message |
 | `session-lifecycle-hook.mjs` (openai-codex plugin, not ours) | best-effort | the Codex broker and job state are not torn down; nothing himmel reads (no ledger, no HUD, no `HimmelSessionDead` input). `bump-codex-sessionend-timeout.sh` cannot raise it, because plugin timeouts do not raise the budget |
 
-Guaranteed regardless of a cancel: the resume launcher's own end path
-(flow-run ledger `--classify` / `--append-end`, `scripts/handover/arm-resume.sh`)
-runs from the launcher, not a hook, so the flow ledger is intact. Not guaranteed:
-the session-runs end row (`session-run-hook.ts`, enqueued through
+Not guaranteed after a cancel: the session-runs end row (`session-run-hook.ts`, enqueued through
 `stop-queue.mjs` from `.claude/settings.json`). A cancel there leaves a ghost
 session that `session_dead_total` / `HimmelSessionDead` (severity `warn`) counts
 as dead; `stop-queue.mjs` writes its `attempt` row first, so the cancel is

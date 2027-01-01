@@ -80,7 +80,7 @@ ROLES = [
                 s(GLOSSARY, "an implementing worker (implements and ships)")],
         "never": [s("AGENTS.md", "Nobody pushes to main"),
                   s("docs/handover/worker-preface.md", "Never call `AskUserQuestion`")],
-        "runs": [r("docs/handover/running-a-chief.md", r"\| Children \| [^|]* \| (headed sessions with their own worktrees and PRs) \|")],
+        "runs": [r("docs/handover/running-a-chief.md", r"\| Children \| [^|]* \| (T3 threads with their own worktrees and PRs) \|")],
     },
     {
         "title": "The reviewers",
