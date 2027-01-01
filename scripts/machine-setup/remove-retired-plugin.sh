@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# remove-retired-plugin.sh — offer to remove the retired response-compression plugin (`caveman@caveman`) and its marketplace.
-# Usage: bash remove-retired-plugin.sh [--advisory-only]
+# remove-retired-plugin.sh — offer to remove the plugins himmel once installed and no longer ships.
+# Usage: bash remove-retired-plugin.sh [--advisory-only | --obsidian-only]
 set -uo pipefail
-
-SPEC='caveman@caveman'
-MARKETPLACE='caveman'
 
 ADVISORY_ONLY=0
 [ "${1:-}" = "--advisory-only" ] && ADVISORY_ONLY=1
@@ -17,12 +14,16 @@ bounded_match() {
     grep -Eq "(^|$ID_BOUND)$1($ID_BOUND|\$)" <<< "$2"
 }
 
-SPEC_PRESENT=0
-MARKET_PRESENT=0
-SPEC_UNKNOWN=0
-
 detect() {
     local out list_rc=0
+    SPEC_PRESENT=0
+    MARKET_PRESENT=0
+    SPEC_UNKNOWN=0
+    if [ -z "$MARKETPLACE" ]; then
+        "$CLAUDE_BIN" plugin list --json 2>/dev/null \
+            | jq -e --arg s "$SPEC" 'any(.[]; .id == $s and .scope == "user")' >/dev/null 2>&1
+        return
+    fi
     if command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
         out="$("$CLAUDE_BIN" plugin list 2>/dev/null)" || list_rc=$?
         if [ "$list_rc" -ne 0 ]; then
@@ -42,13 +43,6 @@ detect() {
     [ "$SPEC_PRESENT" = 1 ] || [ "$MARKET_PRESENT" = 1 ]
 }
 
-detect || exit 0
-
-echo ""
-echo "==> retired plugin still installed"
-echo "    $SPEC is installed but is no longer part of himmel;"
-echo "    himmel recommends removing it."
-
 interactive=0
 if [ "${HIMMEL_RETIRED_PLUGIN_ASSUME_TTY:-}" = 1 ]; then
     interactive=1
@@ -56,51 +50,81 @@ elif [ -t 0 ] && [ -t 1 ]; then
     interactive=1
 fi
 
-if [ "$ADVISORY_ONLY" -eq 1 ] || [ "$interactive" -eq 0 ]; then
-    echo "    non-interactive: nothing was removed. To remove it yourself:"
-    echo "      claude plugin uninstall $SPEC"
-    echo "      claude plugin marketplace remove $MARKETPLACE"
-    exit 0
-fi
+offer() {
+    SPEC="$1" MARKETPLACE="$2"
+    detect || return 0
 
-printf '    Remove now? [Y/n] '
-ans=''
-if ! IFS= read -r ans; then
     echo ""
-    echo "    kept — no answer was read (EOF); nothing was removed."
-    exit 0
-fi
-case "$ans" in
-    '' | [Yy] | [Yy][Ee][Ss]) ;;
-    *)
-        echo "    kept — $SPEC left installed (answer was not y/yes)."
-        exit 0
-        ;;
-esac
+    echo "==> retired plugin still installed"
+    echo "    $SPEC is installed but is no longer part of himmel;"
+    if [ -n "$MARKETPLACE" ]; then
+        echo "    himmel recommends removing it."
+    else
+        echo "    it gets no updates. You can keep it. Your Obsidian app and your vaults stay as they are."
+    fi
 
-if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
-    echo "    warn: claude CLI not on PATH — nothing removed." >&2
-    exit 0
-fi
+    if [ "$ADVISORY_ONLY" -eq 1 ] || [ "$interactive" -eq 0 ]; then
+        echo "    non-interactive: nothing was removed. To remove it yourself:"
+        if [ -n "$MARKETPLACE" ]; then
+            echo "      claude plugin uninstall $SPEC"
+            echo "      claude plugin marketplace remove $MARKETPLACE"
+        else
+            echo "      claude plugin uninstall --scope user --keep-data $SPEC"
+        fi
+        return 0
+    fi
 
-if [ "$SPEC_UNKNOWN" = 1 ]; then
-    echo "    'claude plugin list' failed, so whether $SPEC is installed is UNKNOWN." >&2
-    echo "    Refusing to remove the marketplace on a guess — that would orphan the" >&2
-    echo "    plugin if it is in fact installed. Fix the CLI, then re-run." >&2
-    exit 0
-fi
-uninstall_ok=1
-if [ "$SPEC_PRESENT" = 1 ]; then
-    "$CLAUDE_BIN" plugin uninstall "$SPEC" \
-        || { uninstall_ok=0; echo "    warn: 'claude plugin uninstall $SPEC' failed (non-fatal)." >&2; }
-fi
-if [ "$uninstall_ok" = 0 ]; then
-    echo "    skipping the marketplace removal: $SPEC is still installed, and removing" >&2
-    echo "    its marketplace now would orphan it. Fix the uninstall, then re-run." >&2
-    exit 0
-fi
-if [ "$MARKET_PRESENT" = 1 ]; then
-    "$CLAUDE_BIN" plugin marketplace remove "$MARKETPLACE" \
-        || echo "    warn: 'claude plugin marketplace remove $MARKETPLACE' failed (non-fatal)." >&2
-fi
+    local ans='' choice='[Y/n]'
+    [ -n "$MARKETPLACE" ] || choice='[y/N]'
+    printf '    Remove now? %s ' "$choice"
+    if ! IFS= read -r ans; then
+        echo ""
+        echo "    kept — no answer was read (EOF); nothing was removed."
+        return 0
+    fi
+    [ -n "$ans" ] || [ -z "$MARKETPLACE" ] || ans=y
+    case "$ans" in
+        [Yy] | [Yy][Ee][Ss]) ;;
+        *)
+            echo "    kept — $SPEC left installed (answer was not y/yes)."
+            return 0
+            ;;
+    esac
+
+    if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
+        echo "    warn: claude CLI not on PATH — nothing removed." >&2
+        return 0
+    fi
+
+    if [ "$SPEC_UNKNOWN" = 1 ]; then
+        echo "    'claude plugin list' failed, so whether $SPEC is installed is UNKNOWN." >&2
+        echo "    Refusing to remove the marketplace on a guess — that would orphan the" >&2
+        echo "    plugin if it is in fact installed. Fix the CLI, then re-run." >&2
+        return 0
+    fi
+    if [ -z "$MARKETPLACE" ]; then
+        "$CLAUDE_BIN" plugin uninstall --scope user --keep-data "$SPEC" </dev/null \
+            || echo "    warn: 'claude plugin uninstall $SPEC' failed (non-fatal)." >&2
+        return 0
+    fi
+    local uninstall_ok=1
+    if [ "$SPEC_PRESENT" = 1 ]; then
+        "$CLAUDE_BIN" plugin uninstall "$SPEC" \
+            || { uninstall_ok=0; echo "    warn: 'claude plugin uninstall $SPEC' failed (non-fatal)." >&2; }
+    fi
+    if [ "$uninstall_ok" = 0 ]; then
+        echo "    skipping the marketplace removal: $SPEC is still installed, and removing" >&2
+        echo "    its marketplace now would orphan it. Fix the uninstall, then re-run." >&2
+        return 0
+    fi
+    if [ "$MARKET_PRESENT" = 1 ]; then
+        "$CLAUDE_BIN" plugin marketplace remove "$MARKETPLACE" \
+            || echo "    warn: 'claude plugin marketplace remove $MARKETPLACE' failed (non-fatal)." >&2
+    fi
+    return 0
+}
+
+[ "${1:-}" = "--obsidian-only" ] || offer caveman@caveman caveman
+offer claude-obsidian@himmel ''
+offer obsidian-second-brain@himmel ''
 exit 0
