@@ -371,6 +371,18 @@ check_has "and names the command" "--only t3_providers" "$OUT"
 check_eq  "the settings file is byte for byte the same" "$before" "$(cksum < "$T3S")"
 step sync_harness_links
 check_has "the skill folders of other agents are left out too" "installed in projects only" "$OUT"
+for f in t3/harness-setup.sh t3/harness-homes.json t3/test-antigravity-design-manifest.sh lib/approved-user-scope.json; do
+    cp "$src_scripts/$f" "$CLONE/scripts/$f" || exit 1
+done
+real_home="$(cd -P "$HOME" && pwd -P)"
+mkdir -p "$HOME/.gemini/config" "$HOME/.agents/skills/mine" && echo mine > "$HOME/.agents/skills/mine/SKILL.md" || exit 1
+step sync_harness_links
+check_has "a skill folder that Himmel never linked is left out" "installed in projects only" "$OUT"
+check_eq  "and no link is made" no "$([ -L "$HOME/.gemini/config/skills" ] && echo yes || echo no)"
+ln -s "$real_home/.agents/skills" "$HOME/.gemini/config/skills" || exit 1
+step sync_harness_links
+check_has "linked on request before: the next update looks after the links" "UNCHANGED antigravity" "$OUT"
+rm "$HOME/.gemini/config/skills" && rm -r "$HOME/.agents" "$HOME/.gemini" || exit 1
 HIMMEL_USER_SCOPE_INSTALL=1 step sync_t3_providers
 check_has "a user-wide install: the entries are added" "row updated" "$OUT"
 seed "$T3S"
