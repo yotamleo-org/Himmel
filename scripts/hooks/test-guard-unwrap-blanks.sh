@@ -29,7 +29,7 @@ row() {
   [ $((n % 8)) -ne 0 ] || wait
 }
 
-while IFS='|' read -r hook tool text; do
+while IFS=$'\t' read -r hook tool text; do
   row "$hook, $tool, ordinary spaces" 2 "$hook" "$tool" "${text//@/ }" LANG=en_US.UTF-8
   for lang in '' LC_ALL=C LANG=en_US.UTF-8; do
     for hex in "${blanks[@]}"; do
@@ -40,14 +40,8 @@ while IFS='|' read -r hook tool text; do
     row "$hook, $tool, a harmless command with blank $hex" 0 "$hook" "$tool" "Write-Output$(blank "$hex")made-up" LANG=en_US.UTF-8
   done
   row "$hook, $tool, letters and a dash outside ASCII" 0 "$hook" "$tool" 'echo "Größe — fertig"' LANG=en_US.UTF-8
-done <<'CASES'
-block-destructive-commands|PowerShell|Get-Date;@Stop-Process@-Name@made-up
-block-destructive-commands|Bash|pwsh -c "git@reset@--hard"
-block-read-secrets|PowerShell|Get-Content@.env
-block-git-stash|PowerShell|git@stash@drop
-block-docker-privesc|PowerShell|docker@run@--privileged@made-up
-block-infra-destroy|PowerShell|terraform@destroy
-CASES
+done < "$HOOKS/fixtures/guard-unwrap-blanks.tsv"
+[ "$n" -gt 0 ] || bad "no sample calls were read"
 wait
 second='    (denied with its special blanks read as ordinary spaces)'
 for ((i = 1; i <= n; i++)); do
