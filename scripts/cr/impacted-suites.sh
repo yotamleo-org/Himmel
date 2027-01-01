@@ -2527,8 +2527,8 @@ fl_claim_dir() {
     ( trap '' HUP INT TERM; mkdir "$1" ) 2>/dev/null || return 1
     ( trap '' HUP INT TERM; set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
     case "$rc" in
-        0) ;;
-        2) rm -rf -- "$1" ;;
+        0) fl_owns "$1" || rc=1 ;;
+        2) { IFS= read -r _ < "$1/pid"; } 2>/dev/null || rm -rf -- "$1" ;;
         *) rmdir "$1" 2>/dev/null; rc=1 ;;
     esac
     return "$rc"
@@ -2565,7 +2565,7 @@ fl_head_lock_acquire() {
                     if [ "$?" -le 128 ] || ! fl_owns "$dir.reclaim"; then break; fi
                 done
                 [ -e "$dir" ] || continue
-            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
+            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ] && fl_head_lock_stale "$dir.reclaim"; then
                 find "$dir.reclaim/pid" -mmin +1 -delete
                 rmdir "$dir.reclaim"
             fi
@@ -2587,7 +2587,7 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    trap 'fl_head_lock_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
+    trap 'fl_mutex_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
     fl_stop=''
     trap 'fl_stop=129' HUP
     trap 'fl_stop=130' INT

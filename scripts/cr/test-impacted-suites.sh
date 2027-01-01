@@ -4027,7 +4027,9 @@ cat > "$FLH/head-lock-late.sh" <<'EOS'
 #!/usr/bin/env bash
 set -uo pipefail
 . /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_release\(\) \{/p' "$1" | sed '$d')"
+. /dev/stdin <<< "$(sed -n '/^fl_mutex_release() {/,/^}/p' "$1")"
 own_tree_done() { :; }
+suite_sem_release() { :; }
 fl_fast_local_slots() { echo 1; }
 stop() { kill -TERM "$$"; sh -c 'kill -TERM "$PPID"'; }
 fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; fl_from_run=1; work="$2/work"; what="$3" contested="${4:-}"
@@ -4039,6 +4041,12 @@ mkdir() {
 }
 printf() {
     [ "$what" != stop-number ] || stop
+    case "$what" in taken-*)
+        command rm -rf -- "$fl_lock_dir/head-deadbeef.lock"
+        command mkdir "$fl_lock_dir/head-deadbeef.lock"
+        echo "$OTHER" > "$fl_lock_dir/head-deadbeef.lock/pid" ;;
+    esac
+    case "$what" in *-full) return 1 ;; esac
     builtin printf "$@"
 }
 trap() {
@@ -4066,10 +4074,21 @@ rm() {
     fi
     command rm "$@"
 }
+if [ "$what" = stop-slot ]; then
+    is_dir="$LIB" base_sha=base fl_rank=9 fl_from_run=''
+    . "$LIB/suite-semaphore.sh"
+    eval "given_$(declare -f suite_sem_acquire_ranked)"
+    suite_sem_acquire_ranked() {
+        given_suite_sem_acquire_ranked "$@" || return
+        [ -z "$SUITE_SEM_SLOT" ] || echo "$SUITE_SEM_SLOT" > "$fl_lock_dir/given"
+        stop
+    }
+fi
 case "$what" in stop-*) fl_mutex_acquire; echo "the stop was lost: $?"; exit 1 ;; esac
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
+case "$what" in taken-*) echo 'got the lock' ;; esac
 if [ "$what" = lock ]; then
     hold
     [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
@@ -4121,6 +4140,39 @@ if [ "$fls_left" = yes ] && ! compgen -G "$fls_rd/head-*" >/dev/null; then
     pass 'FLS10 a clean-up guard left by a killed run is cleared once it is old'
 else
     fail "FLS10 left guard: made=$fls_left left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
+
+fls_rd="$FLH/late-paused"
+mkdir -p "$fls_rd/head-deadbeef.lock.reclaim" "$fls_rd/head-deadbeef.lock"
+printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
+printf '%s\n' "$$" > "$fls_rd/head-deadbeef.lock.reclaim/pid"
+find "$fls_rd/head-deadbeef.lock.reclaim" -exec touch -t 202001010000 {} +
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none > "$fls_rd.out" 2>&1; rc=$?
+if [ "$rc" = 0 ] && [ "$(cat "$fls_rd/head-deadbeef.lock.reclaim/pid" 2>/dev/null)" = "$$" ] && [ -d "$fls_rd/head-deadbeef.lock" ]; then
+    pass 'FLS10 an old clean-up guard whose run is still alive stays'
+else
+    fail "FLS10 paused guard: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
+for fls_what in taken-full taken-late own-full; do
+    fls_rd="$FLH/$fls_what"
+    mkdir -p "$fls_rd"
+    OTHER=$$ bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" > "$fls_rd.out" 2>&1; rc=$?
+    case "$fls_what" in
+        taken-full) fls_want="2 $$"; fls_label='a number that cannot be written does not remove the lock another run has taken meanwhile' ;;
+        taken-late) fls_want="0 $$"; fls_label='a number written into a lock that is gone is no lock, and the next one stays' ;;
+        own-full) fls_want='2 '; fls_label='a number that cannot be written leaves no lock of its own' ;;
+    esac
+    fls_got="$rc $(cat "$fls_rd/head-deadbeef.lock/pid" 2>/dev/null)"
+    if [ "$fls_got" = "$fls_want" ] && ! grep -q 'got the lock' "$fls_rd.out"; then pass "FLS10 $fls_label"; else fail "FLS10 $fls_what: $fls_got, want $fls_want; left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"; fi
+done
+fls_rd="$FLH/stop-slot"
+mkdir -p "$fls_rd"
+env -u HIMMEL_SUITE_SLOT_HELD LIB="$REPO_ROOT/scripts/lib" bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-slot > "$fls_rd.out" 2>&1; rc=$?
+fls_slot=$(cat "$fls_rd/given" 2>/dev/null)
+if [ "$rc" = 143 ] && [ -n "$fls_slot" ] && [ ! -e "$fls_slot" ] && ! compgen -G "$fls_rd/head-*" >/dev/null; then
+    pass 'FLS10 TERM right after the slot is given leaves neither the slot nor the lock'
+else
+    fail "FLS10 stop-slot: rc=$rc slot=$fls_slot left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
 fi
 
 for fls_name in head-deadbeef.lock head-deadbeef.lock.reclaim; do
