@@ -461,7 +461,7 @@ def preflight(scrapling: bool):
     if missing or not scrapling:
         print(
             "ig-media-fetch: " +
-            ("missing required binaries: ffmpeg\n  install: apt or brew install ffmpeg" if missing else
+            ("missing required binaries: ffmpeg\n  install: ffmpeg, with your package manager (apt, dnf, pacman or brew)" if missing else
              "no cookieless Scrapling backend") +
             ("" if scrapling else SCRAPLING_HINT),
             file=sys.stderr,

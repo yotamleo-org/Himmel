@@ -135,8 +135,10 @@ ONCE per machine before the first `/ig-media-enrich` run.
 1. **Install `ffmpeg`** (the preflight says so when it is missing):
 
    ```
-   sudo apt install ffmpeg   # Linux
-   brew install ffmpeg       # macOS
+   sudo apt install ffmpeg      # Debian, Ubuntu
+   sudo dnf install ffmpeg      # Fedora
+   sudo pacman -S ffmpeg        # Arch
+   brew install ffmpeg          # macOS
    ```
 
 2. **Pre-download the whisper model** so reel transcription runs fully offline
