@@ -6445,6 +6445,15 @@ check_c147_statechart_renderer() { statechart_check_renderer; }
 check_c148_codex_hook_trust() {
     local id=C148-codex-hook-trust node_bin out rc=0 kind a b c d e rows=0
     local fix="open codex in ${STATION_ROOT:-$REPO_ROOT} (the primary checkout), run /hooks, review and approve; then: bash scripts/himmel-doctor.sh --only C148"
+    if b="$(git -C "$REPO_ROOT" diff --name-only origin/main -- .codex 2>&1)" && [ -z "$b" ]; then :
+    elif a="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>&1)" && b="$(git -C "$REPO_ROOT" diff --name-only "$a" -- .codex 2>&1)"; then
+        [ -z "$b" ] || emit WARN "$id" "the Codex checks of this checkout are not the ones of main, these files were changed here: ${b//$'\n'/ }" \
+            "look at it: git -C $(printf '%q' "$REPO_ROOT") diff $a -- .codex; if nobody meant it, take the files of main back"
+        b="$(git -C "$REPO_ROOT" diff --name-only "$a" origin/main -- .codex 2>&1)" && [ -z "$b" ] \
+            || emit INFO "$id" "main has newer Codex checks than this checkout: ${b//$'\n'/ }" "bash scripts/himmel-update.sh"
+    else
+        emit INFO "$id" "not checked: git could not compare the Codex checks of this checkout with main" "git -C $(printf '%q' "$REPO_ROOT") fetch origin main, then: bash scripts/himmel-doctor.sh --only C148"
+    fi
     node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "not checked: node not found" "install node, then re-run himmel-doctor"; return; }
     out="$(HIMMEL_CODEX_BIN="${DOCTOR_CODEX_BIN:-codex}" "$node_bin" "$REPO_ROOT/scripts/codex/hook-trust-probe.mjs" "$REPO_ROOT" 2>/dev/null)" || rc=$?
     case "$rc" in 0|3|10) ;; *) out="" ;; esac
