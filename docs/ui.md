@@ -256,9 +256,9 @@ needed: version, status and resolution names may be your own. The state database
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
 asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
-Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading gives the age of each source,
+names the ones that are missing or old, and says when the server last answered. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
+Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
 needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that

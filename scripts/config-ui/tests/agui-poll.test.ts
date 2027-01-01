@@ -119,6 +119,19 @@ test("13711: a poll that gets no answer ends after half a minute as an error, an
   } finally { AbortSignal.timeout = timeout; }
 });
 
+test("13711: the page says that the server is silent 30 seconds after its last answer, while the read still waits", async () => {
+  const p = page();
+  const { seen, stop } = watch(p);
+  await p.settle();
+  p.env.fetch = () => new Promise(() => {});
+  await p.advance(29_000);
+  expect(seen.errors).toEqual([]);
+  await p.advance(1_000);
+  expect(seen.errors).toEqual(["the server does not answer"]);
+  stop();
+  expect(p.timers.size).toBe(0);
+});
+
 test("a 200 and a 304 both date the data by the page's own clock and the age the server says", async () => {
   const p = page();
   let age = 1_000;
