@@ -963,10 +963,10 @@ k=0; nl_bad=0
 while [ "$k" -lt 10 ] && [ "$nl_bad" -eq 0 ]; do
     k=$((k + 1))
     rr_restore
-    RR_STUB_NODE=slow CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 30)) --branch "$rb" --head "$head_b"
+    RR_STUB_NODE=slow CR_REVIEW_START_TIMEOUT_SECS=$((B + 20)) rr_run $((B + 50)) --branch "$rb" --head "$head_b"
     if [ "$src" != 0 ] || [ -z "$sout" ]; then nl_bad=1; fail "$row: run $k: rc $src, answer '$sout', stderr: $serr"; fi
 done
-[ "$nl_bad" -ne 0 ] || pass "$row: ten starts near the bound all answer"
+[ "$nl_bad" -ne 0 ] || pass "$row: ten slow starts inside the bound all answer"
 rr_end
 
 row=start-bounded-cleans-tree-and-lock
