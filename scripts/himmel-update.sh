@@ -52,7 +52,7 @@ is_dirty_tracked() {
 JIRA_LOCK=scripts/jira/package-lock.json
 restore_own_lock_change() {
     local now was same='del(.packages[]?.libc, .packages[]?.peer)'
-    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" = " M $JIRA_LOCK" ] || return 0
+    [ "$(git -C "$ROOT" status --porcelain --untracked-files=no)" = " M $JIRA_LOCK" ] || return 0
     was=$(git -C "$ROOT" show "HEAD:$JIRA_LOCK" | jq -cS "$same") || return 0
     now=$(jq -cS "$same" "$ROOT/$JIRA_LOCK") || return 0
     [ -n "$was" ] && [ "$now" = "$was" ] || return 0
