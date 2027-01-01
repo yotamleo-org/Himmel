@@ -283,9 +283,12 @@ const projectLine = /The project this console is FOR is \*\*`([^`]*)`\*\*/.exec(
 const prRepo = projectLine && projectLine[1].startsWith('/') ? projectLine[1] : repo;
 const readHelper = fileURLToPath(new URL('../../lib/gh-read.sh', import.meta.url));
 const GH = process.env.BOARD_GH || (existsSync(readHelper) ? readHelper : 'gh');
+const ghUntil = timedOut ? Date.now() + 30000 : Infinity;
 const ghJson = (ghArgs) => {
+    const left = Math.min(45000, ghUntil - Date.now());
+    if (left <= 0) return null;
     try {
-        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: timedOut ? 15000 : 45000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
+        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: left, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
     } catch { return null; }
 };
 const gh = (ghArgs) => {

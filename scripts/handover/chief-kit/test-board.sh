@@ -367,7 +367,7 @@ PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=15
     node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/slowgh.json" >/dev/null 2>&1
 same 'a cut-off tick and a GitHub that hangs still give a board' "$?:$([ -s "$W/slowgh.json" ] && echo written)" 0:written
 slow_secs=$((SECONDS - slow_t0))
-if [ "$slow_secs" -lt 70 ]; then pass 'and leave the state job time to write it'; else fail "the board took ${slow_secs}s after a cut-off tick"; fi
+if [ "$slow_secs" -lt 50 ]; then pass 'and leave the state job time to write it'; else fail "the board took ${slow_secs}s after a cut-off tick"; fi
 
 cat > "$W/bin/tick-stub-slow-full" <<'STUB'
 #!/usr/bin/env bash

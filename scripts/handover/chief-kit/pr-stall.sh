@@ -46,7 +46,7 @@ origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/
 [ -n "$repo" ] || repo=$(env_value HIMMEL_REPO origin_slug) || { echo "pr-stall: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
 
 # swallow-ok: stderr only; an unreadable manifest is named on the next line
-if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array" and all(.[]; type == "object" and (.doc | type) == "string")' "$manifest" >/dev/null 2>&1; then
+if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array" and all(.[]; type == "object" and (.doc | type) == "string" and (.label | type | IN("string", "null")))' "$manifest" >/dev/null 2>&1; then
     printf 'pr-stall: cannot read the manifest %s, so no owner is known and the chief is told nothing\n' "$manifest" >&2
     chief=""
 fi

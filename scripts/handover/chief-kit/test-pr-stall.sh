@@ -211,7 +211,8 @@ printf '{' > "$WORK/broken.json"
 printf '{"workers":true}' > "$WORK/no-list.json"
 printf '{"workers":["x"]}' > "$WORK/bad-entry.json"
 printf '{"workers":[{"label":"x"}]}' > "$WORK/no-doc.json"
-for m in none broken no-list bad-entry no-doc; do
+printf '{"workers":[{"doc":"x.md","label":{}}]}' > "$WORK/bad-label.json"
+for m in none broken no-list bad-entry no-doc bad-label; do
     err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x)"
     check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
     has "and says so ($m)" 'cannot read the manifest' "$err"

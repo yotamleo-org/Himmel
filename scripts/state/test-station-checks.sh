@@ -170,6 +170,8 @@ check "checks GitHub did not hand out are no finding, a second class still is" '
 reset; printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
 printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none\n' >"$TMP/stalls"; run; rc=$?
 check "checks GitHub did not hand out do not end a finding" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
+printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none also=idle\n' >"$TMP/stalls"; run
+check "and do not change it when a second class comes along" '[ "$(sent)" = 1 ]'
 printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
 check "and the same failure is not sent again after them" '[ "$(sent)" = 1 ]'
 : >"$TMP/stalls"; run
