@@ -1112,8 +1112,84 @@ prov_read_outcome kept "$umb" user-modified
 rep_gone=$(prov_read_reconcile_report 2>&1)
 check "S3: a missing backup gets no diff/cp command" "$(printf '%s\n' "$rep_gone" | grep -c -E 'compare:|take back what you had')" "0"
 check "S3: ... and the report says the backup is unavailable" "$(printf '%s\n' "$rep_gone" | grep -c -F 'recorded backup is unavailable')" "1"
+mb_ours=$(field "$umb" '.eff_snap')
+check "3877h: a missing backup still names himmel's own version" "$([ -f "$mb_ours" ] && printf '%s\n' "$rep_gone" | grep -c -F "himmel's version:            $mb_ours")" "1"
+check "3877: the heading of a dry run names no session that was never recorded" "$(printf '%s\n' "$rep_gone" | grep -c -E '^DRY: Reconcile report - 1 units$')" "1"
+check "3877i: the held line counts himmel's own version too" "$(printf '%s\n' "$rep_ok" | grep -c -F "backups held: 1, and 1 of himmel's own versions (")" "1"
+check "3877f: the take-back command also stops at a dangling .mine link" \
+    "$(printf '%s\n' "$rep_ok" | grep -c -F "test ! -e $w/mb.txt.mine && test ! -L $w/mb.txt.mine && cp -p")" "1"
+for why in preexisted class-keep; do
+    prov_read_session_begin dry
+    prov_read_outcome kept "$umb" "$why"
+    check "3877 5b: a unit kept as $why does not count as held" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held')" "0"
+done
+mv "$w/mb.txt" "$w/mb.away"
+prov_read_session_begin dry
+mb_verdict=$(prov_read_verdict "$umb")
+check "3877 5b: fixture: the file is gone" "$mb_verdict" "keep already-absent"
+prov_read_outcome kept "$umb" "${mb_verdict#* }"
+check "3877 5b: an already absent unit counts as held, as --purge-state sees it" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held: 1')" "1"
+mv "$w/mb.away" "$w/mb.txt"
+prov_read_session_begin dry
+for long in y z w; do prov_read_outcome kept "$umb" user-modified "" "$(head -c 60000 /dev/zero | tr '\0' "$long")"; done
+rep_long=$(prov_read_reconcile_report 2>&1)
+check "3877: a long report shows all its entries" "$(printf '%s\n' "$rep_long" | grep -c -E 'y{60}|z{60}|w{60}')" "3"
+check "3877: a long report still counts what is held" "$(printf '%s\n' "$rep_long" | grep -c 'backups held: 1')" "1"
+printf 'not json\n' > "$w/fold-torn"
+for odd_fold in torn missing; do
+    rep_torn=$(PROV_READ_FOLD="$w/fold-$odd_fold" prov_read_reconcile_report 2>&1)
+    check "3877: a $odd_fold install record does not look like no held backups" "$(printf '%s\n' "$rep_torn" | grep -c 'backups held: unknown')" "1"
+    check "3877: a $odd_fold install record is a failed read, so --purge-state refuses" "$(PROV_READ_FOLD="$w/fold-$odd_fold" prov_read_units >/dev/null 2>&1 || echo refused)" "refused"
+done
+for path in $'/x/ends in a line break\n' "/x/it's" '/x/back\slash' ''; do
+    back=""; eval "back=$(_provread_shq "$path"; printf x)"
+    check "3877 2: $(printf '%q' "$path") comes back from its quoting" "$back" "${path}x"
+done
+prov_read_session_begin dry
+prov_read_outcome failed "$umb" step-failed "" $'first line\nsecond line'
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/two\nlines" | .unit = "/hooks" | .kind = "json-key"')" user-modified
+rep_nl=$(prov_read_reconcile_report 2>&1)
+check "3877e: a reason of two lines stays one entry" "$(printf '%s\n' "$rep_nl" | grep -A1 'why: first line' | grep -c -E '^           second line$')" "1"
+check "3877e: a path with a line break stays one entry, and the unit is named" "$(printf '%s\n' "$rep_nl" | grep -c -F '/x/two\nlines  json-key  /hooks  changed since install')" "1"
+prov_read_session_begin dry
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.unit = "/a\u0000b" | .kind = "json-key"')" user-modified
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c '.path = "/x/after-the-nul" | .unit = "/hooks" | .kind = "json-key"')" user-modified
+check "3877e: a NUL in the ledger does not hide the entry after it" "$(prov_read_reconcile_report 2>&1 | grep -c -F '/x/after-the-nul  json-key  /hooks  changed since install')" "1"
+prov_read_session_begin dry
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c --arg readable "$w/mb.txt" '.path = "/x/a\u0000b" | .eff_pre.backup = $readable')" user-modified
+check "3877e: a path with a NUL gets no command, as it would name another file" "$(prov_read_reconcile_report 2>&1 | grep -c -E 'compare:|take back what you had')" "0"
+prov_read_session_begin dry
+prov_read_outcome kept "$(printf '%s' "$umb" | jq -c --arg readable "$w/mb.txt" '.path = "/x/two\nlines" | .eff_pre.backup = $readable')" user-modified
+rep_nl=$(prov_read_reconcile_report 2>&1)
+check "3877e: a file whose name has a line break gets no command that spans lines" "$(printf '%s\n' "$rep_nl" | grep -c -E "^lines|compare:|take back what you had")" "0"
+check "3877e: ... and is named for a look by hand" "$(printf '%s\n' "$rep_nl" | grep -c -F 'review it by hand: /x/two\nlines')" "1"
 prov_read_cleanup
 rm -f "$mb_snap"
+
+reset
+odd="$w/it's ü \\ a"$'\t'"tab.txt"
+prov_begin --iid ODD --writer t
+printf 'o-old\n' > "$odd"; odd_snap=$(mktemp "$td/odd.XXXXXX") || exit 1; cp "$odd" "$odd_snap"; printf 'o-new\n' > "$odd"
+prov_record replace file "$odd" --pre-file "$odd_snap" --backup --post-file "$odd" --scope user --class code
+prov_end ok
+printf 'o-mine\n' > "$odd"
+prov_read_load
+prov_read_session_begin dry
+prov_read_outcome kept "$(u_for --path "$odd")" user-modified
+take_back=$(LC_ALL=C prov_read_reconcile_report 2>&1 | sed -n 's/^ *save yours, then take back what you had:  //p')
+check "3877 2: no printed command uses quoting that fish cannot read" "$(printf '%s\n' "$take_back" | grep -c -F "\$'")" "0"
+odd_dir="$(prov_dir)"; mkdir -p "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"
+rep_kept=$(LC_ALL=C prov_read_reconcile_report 2>&1)
+check "3877 2: a folder from an earlier purge keeps its delete command" "$(printf '%s\n' "$rep_kept" | grep -c -F "(rm -rf $odd_dir/retained-plain when done)")" "1"
+check "3877 2: a folder whose name fish could not read quoted is named without a command" "$(printf '%s\n' "$rep_kept" | grep -c -F "$odd_dir/retained-a"$'\t'"tab  (delete it by hand when done)")" "1"
+rmdir "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"
+for sh in bash zsh fish; do
+    command -v "$sh" >/dev/null 2>&1 || { [ "$sh" != bash ] && echo "SKIP - $sh is not here" && continue; }
+    printf 'o-mine\n' > "$odd"; rm -f "$odd.mine"
+    "$sh" -c "$take_back"; check "3877 2: the take-back command runs in $sh" "$(cat "$odd" "$odd.mine")" $'o-old\no-mine'
+done
+prov_read_cleanup
+rm -f "$odd_snap"
 
 tpl="$here/../../docs/setup/user-scope-claude-md-template.md"
 blk_setup() {
@@ -1170,6 +1246,38 @@ prov_read_cleanup
 blk_setup "$bf" $'# mine\n'
 rm -f "$bf"
 check "block: file gone -> keep already-absent" "$(prov_read_verdict "$ub")" "keep already-absent"
+prov_read_cleanup
+
+for original in '' $'\n' a $'a\n' $'a\n\n' $'a\n\n\n' $'a\n\nb' $'a\r' $'a\r\n'; do
+    printf '%s' "$original" > "$w/original"
+    blk_setup "$bf" "$original"
+    prov_read_apply "$ub" remove >/dev/null 2>&1
+    check "3877d: $(printf '%q' "$original") is byte-identical after insert and strip" "$(cmp -s "$w/original" "$bf" && echo same || echo differs)" "same"
+    prov_read_cleanup
+done
+printf 'a\000' > "$w/original"; printf 'a\000' > "$bf"; blk_setup "$bf"
+prov_read_apply "$ub" remove >/dev/null 2>&1
+check "3877d: a file that ends in a NUL byte is byte-identical after insert and strip" "$(cmp -s "$w/original" "$bf" && echo same || echo differs)" "same"
+prov_read_cleanup
+rm -f "$bf"; blk_setup "$bf"
+{ printf 'mine\n\n'; cat "$bf"; } > "$bf.new" && mv "$bf.new" "$bf"
+prov_read_apply "$ub" remove >/dev/null 2>&1
+check "3877d: a blank line the user put above a block in a file install created stays" "$(cat "$bf"; printf x)" $'mine\n\nx'
+prov_read_cleanup
+
+real_jq=$(command -v jq); mkdir -p "$td/latebin"
+blk_setup "$bf" $'# mine\n'
+cat > "$td/latebin/jq" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *'.fields.file_created == null'*) awk '{print} /^<!-- BEGIN HIMMEL:working-principles -->\$/{print "typed inside meanwhile"}' "$bf" > "$bf.new" && mv "$bf.new" "$bf" ;;
+esac
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$td/latebin/jq"
+( PATH="$td/latebin:$PATH"; prov_read_apply "$ub" remove ) >/dev/null 2>&1; rc_late=$?
+check "3877c: an edit inside the block between the check and the strip stays" "$(grep -c 'typed inside meanwhile' "$bf")" "1"
+check "3877c: and the strip says no (rc 1)" "$rc_late" "1"
 prov_read_cleanup
 
 echo "$passes passed, $fails failed"

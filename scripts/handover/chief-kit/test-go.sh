@@ -171,7 +171,7 @@ M_T3="$GO_TMP/m-t3"; mkdir -p "$M_T3"
 # shellcheck disable=SC2016  # the stub body must expand at run time, not here
 printf '#!/usr/bin/env bash\ncat "%s/$3.json"\n' "$M_T3" > "$M_T3/t3"; chmod +x "$M_T3/t3"
 export T3_SEND_BIN="$M_T3/t3"
-bash "$HERE/../../cr/set-impl-family.sh" --model gpt-6.3-astra --source t3:m13877 --actor launcher --worktree "$N_CO" >/dev/null || exit 1
+bash "$HERE/../../handover/set-impl-family.sh" --model gpt-6.3-astra --source t3:m13877 --actor launcher --worktree "$N_CO" >/dev/null || exit 1
 m_opus() {
   local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md" rid
   rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$N_J" --no-lanes --record | jq -er .route_id) || return 1

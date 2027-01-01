@@ -1689,7 +1689,7 @@ lg -C "$CHK" checkout -q -b da-chain "$J"
 K=(); prev=$J; for i in 1 2 3 4 5 6 7 8 9; do prev=$(dcommit notes.txt "k$i"); K[i]=$prev; done
 lg -C "$CHK" checkout -q feat/da
 export HIMMEL_REPO="$CHK" CR_LEDGER="$CHK/.git/cr-critic-scores.jsonl"
-bash "$REAL/scripts/cr/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
+bash "$REAL/scripts/handover/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
 
 PRN=201 BR=feat/da
 ask_row() {
