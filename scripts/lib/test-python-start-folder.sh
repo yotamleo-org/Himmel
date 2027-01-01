@@ -12,13 +12,13 @@ bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; bad=1; fi; }
 is() { local label=$1; shift; test "$@"; say $? "$label"; }
 
-# PRECOMMIT_PY_CMD leaves the current folder out by itself: scripts/lib/precommit-python.sh, test-precommit-python.sh
 cat > "$t/scan.py" << 'PY'
 import re
 import sys
 
-start = re.compile(r"""(?:\bpython[\d.]*["']?|\bpy_armor\w*|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)(?: +-[A-Za-z]+)*? +(?:-[A-Za-z]*c\b|-(?= )|<<)""")
-probe = re.compile(r"""\$\{?(?!PRECOMMIT_PY_CMD\b)\w+(?:\[@\])?\}?"?(?: +-[A-Za-z]+)*? +-[A-Za-z]*c +["'](?:import|from|print\()""")
+leaves_the_folder_out_itself = "PRECOMMIT_PY_CMD"
+start = re.compile(r"""(?:\bpython[\d.]*["']?|\bpy_armor\w*|"?\$\{?(?!NAME\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)(?: +-[A-Za-z]+)*? +(?:-[A-Za-z]*c\b|-(?= )|<<)""".replace("NAME", leaves_the_folder_out_itself))
+probe = re.compile(r"""\$\{?(?!NAME\b)\w+(?:\[@\])?\}?"?(?: +-[A-Za-z]+)*? +-[A-Za-z]*c +["'](?:import|from|print\()""".replace("NAME", leaves_the_folder_out_itself))
 read = 0
 for name in sys.stdin.read().split("\0"):
     if not name or re.search(r"(^|/)(test[-_]|testlib)|/(tests|fixtures)/|^scripts/evidence/drivers/|^scripts/lib/adopt-test-fixture", name):
