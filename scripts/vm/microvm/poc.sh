@@ -677,7 +677,9 @@ print_env() {
         cd "$1" || exit 1
         OPENROUTER_API_KEY="$(sudo cat "$KEYFILE")" || exit 1
         export OPENROUTER_API_KEY OPENROUTER_NO_SEED=1 PATH="$SCRATCH/node/bin:$PATH"
-        export OPENROUTER_MODEL="${POC_MODEL:-anthropic/claude-haiku-5.5}"
+        OPENROUTER_MODEL="${POC_MODEL:-$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku --provider openrouter)}"
+        [ -n "$OPENROUTER_MODEL" ] || exit 1
+        export OPENROUTER_MODEL
         export OPENROUTER_OPUS="$OPENROUTER_MODEL" OPENROUTER_SONNET="$OPENROUTER_MODEL" OPENROUTER_HAIKU="$OPENROUTER_MODEL"
         bash "$REPO/scripts/claude-openrouter" --print-env
     )

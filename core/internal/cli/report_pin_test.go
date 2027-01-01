@@ -114,6 +114,10 @@ func TestReportPinFile(t *testing.T) {
 	p.want("an entry after the call has no pin", p.run("PostToolUse", p.trial.index("PostToolUse", check("one"))), 0, "ran one.sh", "allow")
 
 	row := strings.SplitAfter(whole, "\n")
+	system := func(name string) string { return fmt.Sprintf("export PHASE_PIN_PROGRAM_%s=%064d\n", name, 0) }
+	p.write(p.pin, row[0]+row[1]+system("darwin_arm64")+system("linux_amd64")+row[2]+row[3])
+	p.record()
+	allowed("a pin file with a digest per system")
 	for label, body := range map[string]string{
 		"empty":               "",
 		"a comment":           "# pin\n" + whole,
@@ -138,6 +142,11 @@ func TestReportPinFile(t *testing.T) {
 		"one line too many":    whole + "PHASE_PIN_MORE=1\n",
 		"no newline at end":    strings.TrimSuffix(whole, "\n"),
 		"carriage returns":     strings.ReplaceAll(whole, "\n", "\r\n"),
+		"a system twice":       row[0] + row[1] + system("linux_amd64") + system("linux_amd64") + row[2] + row[3],
+		"systems out of order": row[0] + row[1] + system("linux_amd64") + system("darwin_arm64") + row[2] + row[3],
+		"an unknown system":    row[0] + row[1] + system("solaris_sparc") + row[2] + row[3],
+		"a late system":        row[0] + row[1] + row[2] + system("linux_amd64") + row[3],
+		"systems and no more":  row[0] + row[1] + system("linux_amd64"),
 		"a line written twice": row[0] + row[1] + strings.Join(row[1:], ""),
 	} {
 		p.write(p.pin, body)

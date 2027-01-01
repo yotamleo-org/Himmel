@@ -983,6 +983,17 @@ expect_ok "worker apply uses inherited operational plugins" worker_env bash "$GE
 expect_eq "worker resolves only allowed operational skills" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
 expect_eq "worker materializes an explicit empty external MCP config" "$(jq -c . "$worker_home/config/mcp_config.json")" '{"mcpServers":{}}'
 expect_ok "worker home passes check" worker_env bash "$GEN" --check --profile worker
+jq '.profiles.worker.skillAllow = ["a1"] | .profiles.worker.allowPluginSkills = ["b@mp"]' "$T/worker-registry.json" > "$T/worker-registry-along.json"
+for n in $(seq 22); do mkskill "$T/plug/b/skills/many-$n"; done
+fresh
+worker_home="$T3CODE_HOME/userdata/providers/antigravity/$worker_hex"
+expect_ok "worker apply takes along the skills of an allowed plugin" worker_env T3_AP_REGISTRY="$T/worker-registry-along.json" bash "$GEN" --apply --profile worker
+expect_eq "a fresh worker home has its listed skill and all 23 of the allowed plugin" "$(jq -c '[.entries[].include_only[]] | [contains(["a1","b1","many-22"]), length]' "$worker_home/config/skills.json")" '[true,24]'
+expect_ok "worker home with an allowed plugin passes check" worker_env T3_AP_REGISTRY="$T/worker-registry-along.json" bash "$GEN" --check --profile worker
+jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry-along.json" > "$T/worker-registry-along-missing.json"
+worker_env T3_AP_REGISTRY="$T/worker-registry-along-missing.json" bash "$GEN" --check --profile worker >/dev/null 2>&1; rc=$?
+expect_eq "worker with an allowed plugin and a missing listed skill does not qualify" "$rc" 1
+rm -rf "$T/plug/b/skills/many-"*
 if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
     mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
     out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?

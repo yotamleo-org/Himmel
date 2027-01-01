@@ -518,7 +518,7 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums ruff_v ruff_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
     node_v=$(pin "$pins" NODE_VERSION)
     node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
     go_v=$(pin "$pins" GO_VERSION)
@@ -530,17 +530,20 @@ pin_rows() {
     shfmt_sum=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_sha)
     check_v=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt")
     check_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" | paste -sd, -)
+    ruff_v=$(sed -n 's/^ruff==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt")
+    ruff_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt" | paste -sd, -)
     printf '%s\t%s\t%s\t%s\n' \
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
         shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        ruff "$ruff_v" "https://files.pythonhosted.org/packages/py3/r/ruff/ruff-$ruff_v-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" "$ruff_sums" \
         go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
         uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
         'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 8 ] || refuse "cannot read the tool pins"
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
@@ -613,7 +616,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=19
+    local kind name pins=20
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -635,7 +638,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=21
+            pins=22
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
