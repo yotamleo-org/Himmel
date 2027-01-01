@@ -63,3 +63,22 @@ printf '\002%s|%s|%s\003%s\003' "$PWD" "$2" "$sum" "$3"`, "-", w.work, glob, man
 		})
 	}
 }
+
+func TestNoAnswerInsideASecretFolder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	w.work = w.home + "/.ssh"
+	if err := os.WriteFile(w.work+"/plain", []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"cat plain", "cat ./plain", "head -n 3 plain"} {
+		if code, _, _ := w.script(t, bash(c)); code != 2 {
+			t.Errorf("%q: the script says %d, want 2", c, code)
+		}
+		if _, err := Check(w.input(bash(c))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("%q: Go allows what the script refuses", c)
+		}
+	}
+}

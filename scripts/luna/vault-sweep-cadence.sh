@@ -11,6 +11,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/observability-registry.sh"
 # shellcheck source=../lib/flock.sh
 . "$SCRIPT_DIR/../lib/flock.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
 CRONTAB_BIN="${VAULT_SWEEP_CRONTAB:-crontab}"
@@ -117,11 +119,12 @@ cmd_run() {
 }
 
 cmd_status() {
-    local entry n log="$RUNNER_DIR/vault-sweep-cadence.log"
+    local entries entry n log="$RUNNER_DIR/vault-sweep-cadence.log"
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -z "$entry" ]; then echo "not armed  $TASK_NAME"; return 0; fi
-    n="$(cron_entry | grep -c . || true)"
+    n="$(printf '%s\n' "$entries" | grep -c .)"
     echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$([ "$n" -gt 1 ] && echo " [DUPLICATE: $n cron entries]")"
     if [ -f "$log" ]; then
         echo "  run log    $log (last write: $(date -r "$log" '+%Y-%m-%d %H:%M' 2>/dev/null || echo '?'))"

@@ -5,7 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
 command -v python3 >/dev/null 2>&1 || exit 2
-exec python3 - "$HERE/../lanes/plugin-profiles.json" "$project" "$@" <<'PY'
+exec python3 -I - "$HERE/../lanes/plugin-profiles.json" "$project" "$@" <<'PY'
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone

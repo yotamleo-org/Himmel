@@ -3,7 +3,7 @@
 # observation. No implicit HOME access, network, installs or enablement changes.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-python3 - "$ROOT/docs/tooling-catalog.md" "$@" <<'PY'
+python3 -I - "$ROOT/docs/tooling-catalog.md" "$@" <<'PY'
 import argparse
 import json
 import re

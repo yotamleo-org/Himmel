@@ -1097,6 +1097,32 @@ _c24_extract_script_paths() {
         case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_retired_task() {
+    case "$1" in
+        HIMMEL-GraphMap-Luna|HIMMEL-GraphMap-Himmel|HIMMEL-GraphMapAst-Luna|HIMMEL-GraphMapAst-Himmel|HIMMEL-GraphPublish-Himmel|HIMMEL-GraphSemantic-Luna|HIMMEL-GraphChoices)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+_c24_retired_cron_runner() {
+    local map_dir="${GRAPHMAP_BAT_DIR:-$HOME/.claude/graphmap-cadence}"
+    local choices_dir="${GRAPH_CHOICES_BAT_DIR:-$HOME/.claude/graph-choices-cadence}"
+    case "$1:$2" in
+        "HIMMEL-GraphMap-Luna:$map_dir/graphmap-luna.sh"|\
+        "HIMMEL-GraphMap-Himmel:$map_dir/graphmap-himmel.sh"|\
+        "HIMMEL-GraphMapAst-Luna:$map_dir/graphmap-ast-luna.sh"|\
+        "HIMMEL-GraphMapAst-Himmel:$map_dir/graphmap-ast-himmel.sh"|\
+        "HIMMEL-GraphPublish-Himmel:$map_dir/graphmap-publish-himmel.sh"|\
+        "HIMMEL-GraphSemantic-Luna:$map_dir/graphmap-semantic-luna.sh"|\
+        "HIMMEL-GraphChoices:$choices_dir/graph-choices.sh")
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
 _c24_unclosed_quote() {
     local s="$1" i=0 n=${#1} q="" ch=""
     while [ "$i" -lt "$n" ]; do
@@ -1306,18 +1332,27 @@ _c24_line_paths() {
     _c24_last_gates="$if_gates"
 }
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
+    local cron line task cmd words w p runner retired via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         case "$line" in '#'*) continue ;; *'# HIMMEL-'*) ;; *) continue ;; esac
         task="${line##*# }"
+        task="${task%"${task##*[![:space:]]}"}"
         read -r _ _ _ _ _ cmd <<< "$line"
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        retired=""
         via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
+            w="${w%"${w##*[!;&|]}"}"
+            case "$w" in
+                \"*\"[\;\&\|]*) w="${w#\"}"; w="${w%%\"*}" ;;
+                \'*\'[\;\&\|]*) w="${w#\'}"; w="${w%%\'*}" ;;
+                *[\"\'\\]*) ;;
+                *) w="${w%%[;&|]*}" ;;
+            esac
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
             if [ "$via_shell" -eq 1 ]; then
@@ -1327,7 +1362,7 @@ _c24_dead_cron_paths() {
                     sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                         case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                         continue ;;
-                    /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                     *) break ;;
                 esac
             fi
@@ -1335,14 +1370,14 @@ _c24_dead_cron_paths() {
                 env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                     case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                     via_shell=1; continue ;;
-                /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                 *) break ;;
             esac
         done
         _c24_block_gates=""
         _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
-            [ -n "$p" ] || continue
+            [ -n "$p" ] && [ "$p" != "$retired" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
         done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
@@ -1394,11 +1429,17 @@ check_c24() {
         emit INFO C24-cadence-registry "jq not on PATH — expected-cadence check skipped"
         return
     fi
-    local expected
-    if ! expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
+    local expected raw_expected task
+    if ! raw_expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
         emit INFO C24-cadence-registry "registry ($registry) could not be parsed — expected-cadence check skipped" "inspect/repair $registry (invalid JSON?)"
         return
     fi
+    expected=""
+    while IFS= read -r task; do
+        [ -n "$task" ] || continue
+        _c24_retired_task "$task" && continue
+        expected="${expected:+$expected$'\n'}$task"
+    done <<< "$raw_expected"
     if [ -z "$expected" ]; then
         emit OK C24-cadence-registry "registry present but no cadence tasks expected"
         return
@@ -1950,52 +1991,6 @@ check_c97_codex_mcp_literal_key() {
     done <<< "$pairs"
     emit WARN C97-codex-mcp-literal-key "codex config at $cfg keeps a plain-text secret in an MCP env table: $list — anything that reads the home directory reads it, and a config backup carries it" \
         "write each value to a 0600 file ~/.config/himmel/mcp-secrets/<server>/<VAR> (e.g. .../$first_srv/$first_var), set the server's command to node with args [$REPO_ROOT/scripts/mcp/secret-launch.mjs, <server>, <the real command>, <its args>], keep only non-secret variables in the env table of $cfg_q, restart Codex, then rotate the key — the doctor does not edit codex config"
-}
-
-check_c99_gemini_local() {
-    local rule="$REPO_ROOT/.agents/rules/graphify.md" cfg="$REPO_ROOT/.gemini/settings.json" stale=0 node_bin rc
-    if [ -f "$rule" ] && grep -Eq "(^|[[:space:]\`])graphify[[:space:]]+(query|explain|path|build|update|scan)([[:space:]\`]|$)" "$rule"; then
-        emit WARN C99-gemini-local "stale .agents/rules/graphify.md recommends bare graphify" \
-            "review the local rule manually"
-        stale=1
-    fi
-    if [ -f "$cfg" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch -- .gemini/settings.json >/dev/null 2>&1; then
-        if ! node_bin="$(resolve_node 2>/dev/null)"; then
-            emit INFO C99-gemini-local "node unavailable -- untracked .gemini/settings.json paths not checked"
-            return 0
-        fi
-        "$node_bin" - "$cfg" <<'JS'
-const { readFileSync, existsSync } = require('node:fs');
-let config;
-try { config = JSON.parse(readFileSync(process.argv[2], 'utf8')); }
-catch { process.exit(2); }
-let broken = false;
-function inspect(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-        if (key === 'command' && typeof item === 'string') {
-            const match = item.trim().match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/);
-            const executable = match?.slice(1).find(Boolean) || '';
-            if (/(^|[/\\])graphify\.exe$/i.test(executable) ||
-                (/^(\/|[A-Za-z]:[/\\])/.test(executable) && !existsSync(executable))) broken = true;
-        }
-        inspect(item);
-    }
-}
-inspect(config);
-process.exit(broken ? 1 : 0);
-JS
-        rc=$?
-        if [ "$rc" = 1 ]; then
-            emit WARN C99-gemini-local "untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths" \
-                "review the local hook paths manually; use the guarded Antigravity T3 lane"
-            stale=1
-        elif [ "$rc" != 0 ]; then
-            emit INFO C99-gemini-local "cannot parse untracked .gemini/settings.json -- paths not checked"
-            return 0
-        fi
-    fi
-    [ "$stale" = 1 ] || emit OK C99-gemini-local "no stale local Gemini rules or hook paths"
 }
 
 check_c98_wrapped_window() {
@@ -4411,20 +4406,6 @@ check_c59_codex_quota_cache() {
     fi
 }
 
-check_c68_konsole_dbus() {
-    local rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/konsolerc"
-    if ! command -v "${DOCTOR_KONSOLE:-konsole}" >/dev/null 2>&1; then
-        emit INFO C68-konsole-dbus "konsole not installed — bus-idle-waker's sendText wake is not used here"
-        return
-    fi
-    if [ -f "$rc" ] && awk '/^\[/ { in_win = ($0 == "[KonsoleWindow]") } in_win && /^EnableSecuritySensitiveDBusAPI[ \t]*=/ { on = ($0 ~ /=[ \t]*true[ \t]*$/) } END { exit !on }' "$rc" 2>/dev/null; then
-        emit OK C68-konsole-dbus "konsolerc sets EnableSecuritySensitiveDBusAPI=true ($rc)"
-        return
-    fi
-    emit WARN C68-konsole-dbus "$rc lacks EnableSecuritySensitiveDBusAPI=true under [KonsoleWindow] — konsole refuses sendText, so bus-idle-waker cannot wake an idle chief (rc 3)" \
-        "add 'EnableSecuritySensitiveDBusAPI=true' under [KonsoleWindow] in $rc, then restart konsole"
-}
-
 check_c71_verdict_scratch() {
     local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
     local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
@@ -6516,7 +6497,6 @@ run_check C62 check_c62_oxlint_runner
 run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
-run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
@@ -6540,7 +6520,6 @@ run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
 run_check C98 check_c98_wrapped_window
-run_check C99 check_c99_gemini_local
 run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants

@@ -93,6 +93,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/vault-sync.sh"
 # shellcheck source=../lib/load-dotenv.sh
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 STATE_DIR="${VAULT_STALL_STATE_DIR:-${HOME:-}/.himmel/state/vault-stall}"
 CRONTAB_BIN="${VAULT_STALL_CRONTAB:-crontab}"
 RUNNER_DIR="${VAULT_STALL_RUNNER_DIR:-${HOME:-}/.claude/vault-stall-cadence}"
@@ -830,11 +832,12 @@ status_log() {
 }
 
 cmd_status() {
-    local entry n_entries dup=""
+    local entries entry n_entries dup=""
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
-        n_entries="$(cron_entry | grep -c . || true)"
+        n_entries="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         status_log "$RUNNER_DIR/vault-stall-cadence.log"
