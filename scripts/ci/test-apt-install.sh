@@ -156,6 +156,28 @@ run_case c10 PATH="$TMP/bsdre:$PATH"
 [ "$rc" -eq 0 ] && grep -q alt.example <<<"$src" && ! grep -q 'http://primary' <<<"$out" \
   && ok "host parse works without GNU-only sed regex (BSD literal \\?)" || bad "BSD sed regex (rc=$rc src=$src out=$out)"
 
+mkdir -p "$TMP/c11/node_modules/.bin" "$TMP/c11/archives"
+awk '/- name: Provision Chromium/ {f=1; next} f && /^      - / {exit}
+  f && sub(/^        run: /, "") {if ($0 == "|") {r=1; next} print; exit}
+  r {sub(/^          /, ""); print}' "$ROOT/.github/workflows/config-ui-e2e.yml" > "$TMP/c11/step.sh"
+cat > "$TMP/c11/node_modules/.bin/playwright" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'install chromium') ;;
+  'install --with-deps chromium') "$APT_GET" install -y --no-install-recommends libnss3 fonts-unifont ;;
+  'install-deps --dry-run chromium') echo 'sudo -- sh -c "apt-get update&& apt-get install -y --no-install-recommends libnss3 fonts-unifont"' ;;
+  *) exit 64 ;;
+esac
+STUB
+chmod +x "$TMP/c11/node_modules/.bin/playwright"
+echo "deb http://primary.example/ubuntu noble main" > "$TMP/c11/ubuntu.sources"; : > "$TMP/c11/log"
+out="$(cd "$TMP/c11" && env GITHUB_WORKSPACE="$ROOT" APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c11/archives" \
+  APT_SOURCES_FILES="$TMP/c11/ubuntu.sources" APT_ALT_MIRROR=alt.example APT_T_PLAIN=1 APT_T_ALT=5 \
+  STUB_LOG="$TMP/c11/log" STUB_SOURCES="$TMP/c11/ubuntu.sources" STUB_HANG=1 STUB_HANG_SECS=4 \
+  bash -e step.sh 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$TMP/c11/log.survived" ] && [ "$(grep -c '^install .* libnss3 fonts-unifont$' "$TMP/c11/log")" -eq 2 ] \
+  && ok "config-ui e2e: a slow mirror is cut and the browser packages come from the other one" || bad "config-ui e2e provision (rc=$rc out=$out log=$(cat "$TMP/c11/log"))"
+
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
 exit 1

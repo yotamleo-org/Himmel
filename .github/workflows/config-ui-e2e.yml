@@ -48,7 +48,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ hashFiles('scripts/config-ui/tests/e2e/bun.lock') }}
       - name: Provision Chromium and system dependencies
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        timeout-minutes: 5
+        env:
+          APT_T_PLAIN: 75
+          APT_T_ALT: 75
+        run: |
+          ./node_modules/.bin/playwright install chromium
+          deps="$(./node_modules/.bin/playwright install-deps --dry-run chromium | sed -n 's/^.*--no-install-recommends \([^"]*\)".*$/\1/p')"
+          read -ra pkgs <<< "$deps"
+          bash "$GITHUB_WORKSPACE/.github/scripts/apt-install.sh" "${pkgs[@]}"
       - name: Pinned gitleaks for the browser tests that write rows
         timeout-minutes: 3
         run: |
