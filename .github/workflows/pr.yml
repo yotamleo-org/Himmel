@@ -16,7 +16,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ''
+      image: ${{ '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -114,7 +114,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ''
+      image: ${{ '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -211,7 +211,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ''
+      image: ${{ '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -376,7 +376,7 @@ jobs:
         part: ${{ fromJSON(needs.pick.outputs.parts) }}
     runs-on: ubuntu-24.04
     container:
-      image: ''
+      image: ${{ '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
