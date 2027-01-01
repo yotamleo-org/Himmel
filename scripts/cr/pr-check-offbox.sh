@@ -119,10 +119,10 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox (refused:|start unclear|copy failed)/ { second = $0; next } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } /^provider=instabox .*exit=125$/ { if (last !~ /^instabox /) last = "instabox " $0; next } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
 instabox_said() {
     local said
-    said=$(sed -n -e 's/^boat-pool: instabox refused: //p' -e 's/^boat-pool: instabox \(start unclear\)/\1/p' -e 's/^boat-pool: instabox \(copy failed\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)
+    said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | awk '/^instabox refused: / { sub(/^instabox refused: /, ""); said = $0 } /^instabox (start unclear|copy failed)/ { sub(/^instabox /, ""); said = $0; over = 1 } /^provider=instabox .*exit=125$/ && !over { said = "the run ended with exit 125" } END { print said }' | plain)
     case "$said" in
         "unpublished change to guard or trust files" | "vm.places keeps unpublished commits off InstaBox") said="$said; use the Mac, or ask again after the push" ;;
         "barred ticket" | "unknown ticket or internal change" | "shared guard policy or barred list denied the change"*) said="$said; use the Mac" ;;
@@ -719,7 +719,7 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    case "$said" in "instabox refused: "* | "instabox start unclear"* | "instabox copy failed"*) why=$closed; return 1 ;; esac
+    case "$said" in "instabox "*) why=${closed:-$(sed -n 's/^boat-pool: \(admission refused: .*\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)}; return 1 ;; esac
     why="${said:-the run ended with exit $rc}"
     return 1
 }

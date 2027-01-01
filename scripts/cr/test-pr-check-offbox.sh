@@ -1325,6 +1325,17 @@ case_all_busy() {
     check "all-busy: a second try keeps InstaBox's reason" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared; instabox: barred ticket; use the Mac)"
     local limit
     while IFS='|' read -r reason limit; do
+        printf '%s\n' "0 125 admission refused: active-cap\\nboat-pool: $reason" answer >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: InstaBox's $limit ends it" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: active-cap; instabox: $limit)"
+        check "all-busy: InstaBox's $limit: no second try" asked 1 1
+    done <<'ROWS'
+instabox start unclear for pool-1; no retry|start unclear for pool-1; no retry
+instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125|copy failed
+provider=instabox machine=pool-1 commit=abc exit=125|the run ended with exit 125
+ROWS
+    while IFS='|' read -r reason limit; do
         for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
         ask google
@@ -1533,7 +1544,7 @@ ROWS
     printf '%s\n' '0 125 starting instabox\nboat-pool: instabox start unclear for pool-1; no retry' >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: an unclear start is InstaBox's" nothing 75 "no result from a test machine (instabox: start unclear for pool-1; no retry)"
-    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: a failed copy is InstaBox's" nothing 75 "no result from a test machine (instabox: copy failed)"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
@@ -1548,6 +1559,9 @@ ROWS
     printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: 60 hours left and InstaBox refuses: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: barred ticket; use the Mac)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox's copy fails: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: copy failed)"
     rm "$STUB/boat.does"
     cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
