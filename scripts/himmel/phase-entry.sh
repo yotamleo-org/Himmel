@@ -90,10 +90,10 @@ repair="Run it again. If it is refused again, the lines above say what failed; r
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
-    local code=$1
+    local code=$1 said=${2:-yes}
     if single; then job=''; else [ -z "$job" ] || finish; fi
     pinned || leave "$code"
-    case "$code" in 0|2) printf '%s' "$out"; leave "$code" ;; esac
+    case "$said$code" in yes0|yes2) printf '%s' "$out"; leave "$code" ;; esac
     printf '%s' "$out" >&2
     if [ "$code" -gt 128 ]; then
         local signal
@@ -111,21 +111,25 @@ record_end() {
 }
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: stdout is read as an answer on exit 0, so it is held until the code is known
+uses_runner() { case "$today" in *scripts/hooks/run-hook-with-bash.js*) return 0 ;; esac; return 1; }
 runner_whole() {
     local root=${CLAUDE_PROJECT_DIR:-}
-    case "$today" in *scripts/hooks/run-hook-with-bash.js*) ;; *) return 0 ;; esac
+    uses_runner || return 0
     [ -s "$root/scripts/hooks/run-hook-with-bash.js" ] || return 1
     [ ! -e "$root/scripts/lib/run-node.sh" ] || [ -s "$root/scripts/lib/run-node.sh" ]
 }
 
 today_runs() {
-    local code
+    local code said=yes
     ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; in your own terminal, $restore"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
-    out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
+    local ask=$today
+    ! uses_runner || ask="RUN_NODE_VERDICT=1 RUN_NODE_ASKED_BY=\$\$; export RUN_NODE_VERDICT RUN_NODE_ASKED_BY; $today"
+    out=$(command -p sh -c "$ask"; c=$?; printf x; exit "$c")
     code=$?
     out=${out%x}
-    today_ends "$code"
+    ! uses_runner || case "$code" in 90) code=0 ;; 91) code=1 ;; 92) code=2 ;; 0|2) said=no ;; esac
+    today_ends "$code" "$said"
 }
 
 trap 'rm -rf "$work" "$work.late" < /dev/null > /dev/null 2>&1 &' EXIT
