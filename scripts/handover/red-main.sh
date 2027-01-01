@@ -43,6 +43,20 @@ tell() {
     upd --arg e "$e" '.episodes |= map(if .id == $e then .tell = [] | .told = true else . end)'
 }
 
+tell_issues() {
+    local chief key rc=0
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        chief="$(chief_thread)"
+        [ -n "$chief" ] || { no 1 "no active chief; the new issues wait for the next pass"; return; }
+        get --arg k "$key" '.waiting[] | select(.key == $k) | .line' | bash "$SEND" --refuse-settled --idempotency-key "$key" "$chief" - ||
+            { no 1 "not sent; $key waits for the next pass"; rc=1; continue; }
+        upd --arg k "$key" '.waiting |= map(select(.key != $k))'
+        save
+    done <<< "$(get '.waiting // [] | .[].key')"
+    return "$rc"
+}
+
 failed_checks() {
     local run="$1" attempt="$2" d concl name id os log suites suite rc
     d="$(tmpdir)" || return 1
@@ -197,6 +211,25 @@ do_look() {
     return "$rc"
 }
 
+look_issues() {
+    local rows open new n at by ours title
+    if ! { rows="$("$GH_READ_BIN" api "repos/$REPO/issues?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request == null) | [.number, .updated_at, .user.login // "unknown",
+                ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]"), .title] | @json')" &&
+        open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
+        new="$(jq -rs --argjson was "$(get .issues)" 'if $was == null then empty else unique_by(.[0])[] end
+            | select(.[0] | IN($was[]) | not) | map(tostring | gsub("[\t\r\n]"; " ") | gsub("[^\\p{L}\\p{M}\\p{N} ._/():,&|\u0027=+-]"; "") | .[0:120]) | @tsv' <<< "$rows")"; }; then
+        no 1 "cannot read the open issues"
+        return
+    fi
+    while IFS=$'\t' read -r n at by ours title; do
+        [ -n "$n" ] || continue
+        if [ "$ours" = true ]; then title=": \"$title\""; else title=" (title not shown, from outside)"; fi
+        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $by$title" '.waiting += [{key: $k, line: $l}]'
+    done <<< "$new"
+    upd --argjson open "$open" '.issues = $open'
+}
+
 do_close() {
     local e="$1" field rc key n note=""
     [ "$(get --arg e "$e" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $e"
@@ -241,9 +274,11 @@ run_locked() {
     upd --arg r "$REPO" '.repo = $r'
     if [ "$cmd" = close ]; then do_close "$@"; return; fi
     "do_$cmd" "$@" || rc=$?
+    [ "$cmd" != look ] || look_issues || rc=1
     save
     tell || rc=1
     save
+    [ "$cmd" != look ] || tell_issues || rc=1
     return "$rc"
 }
 

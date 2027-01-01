@@ -93,7 +93,7 @@ paper="$w/handover/u/anchor/verdicts/J1/judge.md"
 ruled_at() {
     local mac
     # shellcheck disable=SC2016
-    printf '# VERDICT J1 - judge\n\nwriter-session: native-fixture\nwritten-at: 2026-12-24T01:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: feat/p\nmodel: claude-opus-5-5\neffort: high\n\npb-9@%s pushback-upheld\n\n## Evidence checked\n\ne\n' "$1" "$ha" > "$paper"
+    printf '# VERDICT J1 - judge\n\nwriter-session: native-fixture\nwritten-at: 2026-12-24T01:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: feat/p\nmodel: claude-opus-5-6\neffort: high\n\npb-9@%s pushback-upheld\n\n## Evidence checked\n\ne\n' "$1" "$ha" > "$paper"
     # shellcheck disable=SC2016,SC2094
     mac=$(bash -c '. "$1"; go_verdict_mac u/anchor J1 judge' _ "$w/anchor/scripts/lib/go-gate.sh" < "$paper") || fail "fixture signature" # read-sink-ok: this script's own verdict fixture
     printf 'mac: %s\n' "$mac" >> "$paper"

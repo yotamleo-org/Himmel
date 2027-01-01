@@ -24,10 +24,11 @@ export HIMMEL_SECRETS_KEYRING=off
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib"
 for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh ledger-amend-auth.js \
-         known-findings.sh known-findings.json critic-pre-existing-tag.py real-use.py \
+         critic-pre-existing-tag.py real-use.py \
          panel-first-pass.sh pr-check-step0-head.sh critic-context-pack.sh; do
     [ ! -f "$HERE/$f" ] || cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$fx/scripts/handover/"
 for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
          forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh himmel-tmp.sh \
          config-seam-gate.sh prim.sh session-lane.sh timeout-bin.sh; do
