@@ -13,7 +13,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/compact-restore-test.XXXXXX")" || { echo "test-c
 T="$(cd "$T" && pwd)"
 trap 'chmod -R u+rw "$T" 2>/dev/null; rm -rf "$T"' EXIT
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_NAME HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 \
-    HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE COMPACT_RESTORE_DEADLINE HIMMEL_BUS_NAME CLAUDE_CONFIG_DIR
+    HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE COMPACT_RESTORE_DEADLINECLAUDE_CONFIG_DIR
 export HOME="$T/home" HANDOVER_DIR="$T/handover-root" WORKER_SESSION_JIRA_STATUS=0 HB_LIB="$LIB" CR_T="$T" CR_FIX="$FIX"
 mkdir -p "$HOME" "$HANDOVER_DIR"
 PASS=0; FAIL=0
@@ -28,7 +28,7 @@ N=DEMO-nextleg-2026-11-27B-chief
 P=DEMO-third-session
 export CR_O="$O" CR_N="$N" CR_P="$P"
 
-echo "fixtures from real output (relay-batch.sh, worker-token.sh, deliver.mjs)"
+echo "fixtures from real output (relay-batch.sh, worker-token.sh)"
 RDIR="$HANDOVER_DIR/u/rb"; mkdir -p "$RDIR"
 WSTEM=DEMO-60-N1-restore; LEG="$RDIR/$WSTEM.md"; RDOC="$RDIR/$O.md"
 printf '# chief\n\n## Live state\n\nworkers: `N1:tok-span:lock1:11`\nqueue: none\n\n## Results\n' >"$RDOC"
@@ -36,47 +36,24 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$
 printf '#!/usr/bin/env bash\ncat "%s/census.txt"\n' "$T" >"$T/census.sh"
 printf '100\t%s\topus\t200000\n' "$WSTEM" >"$T/census.txt"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$T" >"$T/send.sh"
-printf '#!/usr/bin/env bash\ncat "$3" >> "%s/bus.body"\n' "$T" >"$T/bus.sh"
-chmod +x "$T/census.sh" "$T/send.sh" "$T/bus.sh"
-export RELAY_BATCH_CENSUS="$T/census.sh" RELAY_BATCH_BUS="$T/bus.sh" INBOX_SEND="$T/send.sh"
+chmod +x "$T/census.sh" "$T/send.sh"
+export RELAY_BATCH_CENSUS="$T/census.sh" INBOX_SEND="$T/send.sh"
 : >"$LEG"
 bash "$KIT/worker-token.sh" mint "$LEG" A-N1 >"$T/t1" 2>/dev/null
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n' >"$LEG"
-: >"$T/bus.body"
-HIMMEL_BUS_NAME="$O" bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" >"$T/rb-bus.out" 2>&1
-cp "$T/bus.body" "$T/relay-bus.txt"
 bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" >"$T/rb-sm.out" 2>&1
 sed -n 's/^SENDMESSAGE to=[^ ]* :: //p' "$T/rb-sm.out" >"$T/relay-sm.txt"
-HIMMEL_BUS_NAME="$O" bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" --fresh N1 >"$T/rb-fresh.out" 2>&1
+bash "$KIT/relay-batch.sh" "$RDOC" --successor "$N" --fresh N1 >"$T/rb-fresh.out" 2>&1
 sed -n 's/^SENDMESSAGE to=[^ ]* :: //p' "$T/rb-fresh.out" >"$T/relay-fresh.txt"
 grep -o 'Your fresh token `[^`]*`' "$T/relay-fresh.txt" | sed 's/^Your fresh token `//; s/`$//' >"$T/t2"
 check "the minted generation 1 token is non-empty" '[ -s "$T/t1" ]'
-check "relay-batch.sh wrote a bus relay naming the successor" 'grep -qF "SUCCESSION relay from $O: your chief is now $N." "$T/relay-bus.txt"'
 check "relay-batch.sh printed a SendMessage relay quoting the current token" '[ -s "$T/relay-sm.txt" ] && grep -qF "Your current token \`$(cat "$T/t1")\`" "$T/relay-sm.txt"'
 check "relay-batch.sh --fresh printed a fresh generation 2 token" '[ -s "$T/t2" ] && ! cmp -s "$T/t1" "$T/t2"'
-node --input-type=module -e '
-const fs = await import("node:fs");
-const { formatRecord, envelope } = await import(process.argv[1]);
-const [o, p, t] = process.argv.slice(2);
-const bus = fs.readFileSync(t + "/relay-bus.txt", "utf8").replace(/\n$/, "");
-const chiefRec = formatRecord({ n: 7, f: o, c: 1, b: bus }, { console: o });
-const peerRec = formatRecord({ n: 8, f: p, c: 1, b: bus.replace(/now [^.]+\./, "now " + p + ".") }, { console: o });
-const ruling = formatRecord({ n: 6, f: o, c: 1, b: "RULING-BUS keep the scope" }, { console: o });
-const chiefData = formatRecord({ n: 9, f: o, c: 0, b: bus }, { console: o });
-fs.writeFileSync(t + "/bus.json", JSON.stringify({
-  relay: envelope("PostToolUse", chiefRec),
-  data_chief: envelope("PostToolUse", chiefData),
-  batch: envelope("SessionStart", [ruling, peerRec].join("\n")),
-  ruling: envelope("SessionStart", ruling),
-}));' "file://$ROOT/marketplace/plugins/himmel-bus/lib/deliver.mjs" "$O" "$P" "$T" \
-    || { echo "test-compact-restore: deliver.mjs rendering failed" >&2; exit 1; }
-check "deliver.mjs rendered the bus records" '[ -s "$T/bus.json" ]'
 
 cat >"$T/build.py" <<'PYEOF'
 import copy, json, os, sys
 T, FIX = os.environ["CR_T"], os.environ["CR_FIX"]
 O, N, P = os.environ["CR_O"], os.environ["CR_N"], os.environ["CR_P"]
-bus = json.load(open(T + "/bus.json"))
 def txt(name):
     return open(os.path.join(T, name)).read().rstrip("\n")
 def fixture(name):
@@ -121,13 +98,9 @@ def tool_result(text):
 t1 = txt("t1")
 ROWS = {
     "operator": lambda: dict(user("RULING-OP from the operator"), origin={"kind": "human"}),
-    "relay-bus": lambda: hook(bus["relay"]),
-    "relay-batch-peer": lambda: hook(bus["batch"]),
-    "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
     "relay-fresh-unverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=False),
     "relay-fresh-noverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=None),
     "relay-fresh-otherkind": lambda: cs(O, txt("relay-fresh.txt"), origin="agent", vlocal="keep"),
-    "bus-ruling": lambda: hook(bus["ruling"]),
     "relay-sm": lambda: cs(O, txt("relay-sm.txt")),
     "relay-sm-queued": lambda: qcs(O, txt("relay-sm.txt")),
     "relay-fresh": lambda: cs(O, txt("relay-fresh.txt")),
@@ -196,9 +169,6 @@ elif cmd == "deadline":
     spec = importlib.util.spec_from_file_location("cr", os.environ["CR_RESTORE"])
     cr = importlib.util.module_from_spec(spec); spec.loader.exec_module(cr)
     print(cr.deadline())
-elif cmd == "split":
-    for trusted, sender, body in td.split_bus_records(json.load(open(sys.argv[2]))[sys.argv[3]]):
-        print("%s %s lines=%d" % ("trusted" if trusted else "data", sender, len(body)))
 PYEOF
 
 mkbrief() {
@@ -247,18 +217,14 @@ check "a brief with no token gives could-not-be-read, not a refusal" '[ "$sprc" 
 probe start "$T/contract-two.md" >"$T/sp7"
 check "two different token values give could-not-be-read" 'grep -qx "clause=$O token=none" "$T/sp7"'
 
-echo "split_bus_records"
-probe split "$T/bus.json" batch >"$T/split"
-check "a batch splits into its records, each with its own head" '[ "$(sed -n 1p "$T/split" | cut -d" " -f1-2)" = "trusted $O" ] && [ "$(sed -n 2p "$T/split" | cut -d" " -f1-2)" = "data $P" ]'
-
 echo "succession_walk"
 walk() { probe walk "$1" "$2" "${3:-$T/contract.md}"; }
 build "$T/w0.jsonl" operator chief-ruling
 walk "$T/w0.jsonl" "$O" >"$T/w0"
 check "no relay: the launching chief and generation 1" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/w0"'
-build "$T/w1.jsonl" operator relay-bus succ-ruling
+build "$T/w1.jsonl" operator relay-sm succ-ruling
 walk "$T/w1.jsonl" "$O" >"$T/w1"
-check "C5b: the default bus relay gives the successor and generation 1" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=0" "$T/w1"'
+check "C5b: the default relay gives the successor and generation 1" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=0" "$T/w1"'
 build "$T/w2.jsonl" operator relay-fresh
 walk "$T/w2.jsonl" "$O" >"$T/w2"
 check "C5: the --fresh relay gives the successor and generation 2, the minted token" 'grep -qx "chief=$N gen=2 token=t2 chain=$O,$N unresolved=0" "$T/w2"'
@@ -274,15 +240,11 @@ walk "$T/w4.jsonl" "$O" "$T/contract-old.md" >"$T/w4"
 check "C5c: the walk starts at the launching chief, not the brief's clause" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/w4"'
 walk "$T/w4.jsonl" "" >"$T/w4b"
 check "with no launching chief the walk starts at the brief's clause" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/w4b"'
-for row in relay-batch-peer relay-human relay-own relay-operator relay-tool; do
+for row in relay-human relay-own relay-operator relay-tool; do
     build "$T/n-$row.jsonl" operator "$row"
     walk "$T/n-$row.jsonl" "$O" >"$T/n-$row"
     check "$row changes nothing" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/n-$row"'
 done
-check "the current chief's untrusted bus record is a data record" 'grep -qF "bus #9 data from $O:" "$T/bus.json"'
-build "$T/n-datachief.jsonl" operator relay-bus-data-chief
-walk "$T/n-datachief.jsonl" "$O" >"$T/n-datachief"
-check "an untrusted bus record from the current chief carrying the relay moves nothing" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/n-datachief"'
 for row in relay-fresh-unverified relay-fresh-noverified relay-fresh-otherkind; do
     build "$T/n-$row.jsonl" operator "$row"
     walk "$T/n-$row.jsonl" "$O" >"$T/n-$row"
@@ -297,19 +259,19 @@ check "a relay sentence from a third session moves nothing; quoting the token it
 build "$T/n-misnamed.jsonl" operator relay-misnamed
 walk "$T/n-misnamed.jsonl" "$O" >"$T/n-misnamed"
 check "a row whose origin name differs from its tag is not followed" 'grep -q "^chief=$O gen=1 token=t1 chain=$O " "$T/n-misnamed"'
-build "$T/w5.jsonl" relay-bus relay-sm
+build "$T/w5.jsonl" relay-sm relay-sm
 walk "$T/w5.jsonl" "$O" >"$T/w5"
 check "C7d: a repeat of a followed relay changes nothing and is not unresolved" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=0" "$T/w5"'
 build "$T/w6.jsonl" third-token
 walk "$T/w6.jsonl" "$O" >"$T/w6"
 check "a token-quoting message from another sender is counted unresolved" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=1" "$T/w6"'
-build "$T/w7.jsonl" succ-token relay-bus
+build "$T/w7.jsonl" succ-token relay-sm
 walk "$T/w7.jsonl" "$O" >"$T/w7"
 check "Y6: a later proven relay clears an earlier unresolved row from the chief it names" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=0" "$T/w7"'
-build "$T/w8.jsonl" relay-bus o-token
+build "$T/w8.jsonl" relay-sm o-token
 walk "$T/w8.jsonl" "$O" >"$T/w8"
 check "Y6: a token-quoting message from a predecessor in the chain is not unresolved" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=0" "$T/w8"'
-build "$T/w9.jsonl" relay-bus o-redirect
+build "$T/w9.jsonl" relay-sm o-redirect
 walk "$T/w9.jsonl" "$O" >"$T/w9"
 check "a predecessor's relay naming a chief outside the chain moves nothing and is unresolved" 'grep -qx "chief=$N gen=1 token=t1 chain=$O,$N unresolved=1" "$T/w9"'
 
@@ -419,7 +381,7 @@ check "C8: a hand-worded succession the worker recorded marks the chief unresolv
 check "C8: with the stranded-worker instruction, and no chief named as yours" 'grep -qF "FINDING succession-unverified: restore 1" "$HDR" && grep -qF "decline every expansion and redirect" "$HDR" && ! grep -qF "your chief is **" "$HDR" && sed -n 1p "$T/rd-$rn/contract-1.md" | grep -qF "the chief is unresolved"'
 check "C8: the hand-worded successor's ruling is in the pack" 'grep -q "^item L2 (cross-session)" "$T/rd-$rn/pack-1.md"'
 DOC8B="$WDIR/PROJ-1-N1-c8b-2026-11-28.md"; mkworker "$DOC8B" "$T/c12.md"
-build "$T/r8b.jsonl" operator relay-bus boundary summary
+build "$T/r8b.jsonl" operator relay-sm boundary summary
 restore "$DOC8B" "$T/r8b.jsonl" "$O"
 check "C8b: a relay compacted before its quote-back bullet is not marked" '[ "$(line1)" = "HIMMEL-RESTORE v1 n=1" ] && grep -qF "your chief is **\`$N\`** (generation 1)" "$HDR"'
 DOC8C="$WDIR/PROJ-1-N1-c8c-2026-11-28.md"; mkworker "$DOC8C" "$T/c12.md"

@@ -530,8 +530,7 @@ node scripts/eval/routing/listing.mjs --json >/tmp/listing.json && python3 scrip
 `routing/cases/open.jsonl` and `sealed.jsonl` hold 47 cases mined from real
 misroutes and session picks: request, context, the expected pick (or `none`),
 near picks and a source line. `listing.mjs` renders the listing a model sees:
-the repo's and the `inventory.json` plugins' skills, commands and agents, the
-himmel-bus MCP tools, and the frozen entries of `external.json` that himmel
+the repo's and the `inventory.json` plugins' skills, commands and agents, and the frozen entries of `external.json` that himmel
 does not own. `run.sh` gives each case to `claude -p` with that listing as the
 system prompt, no tools and an empty cwd, and keeps the JSON envelope.
 `score.py` scores the first pick as exact, near, miss or false, and writes

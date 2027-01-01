@@ -192,7 +192,7 @@ script_arm() {
             : >"$w/$to.md"
             printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/$to.md" >"$w/$sender.fleet.json"
             printf '#!/usr/bin/env bash\nprintf "1\\t%s\\topus\\t200000\\n"\n' "$to" >"$w/census.sh"
-            ( HIMMEL_BUS_NAME='' BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$bus" \
+            ( BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" \
                 bash "$rb_path" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
             python3 -I -c 'import json,os,sys
 delivery = None

@@ -335,7 +335,6 @@ const PLUGIN_WHY = {
   "himmel-ops": "The operator commands for running himmel: updates, health and fleet work.",
   qmd: "Searches your local notes and docs.",
   "himmel-guard": "Blocks risky actions such as editing the main branch or reading secret files.",
-  "himmel-bus": "Lets Claude sessions send each other messages.",
   "lean-skills": "Everyday engineering skills: planning, debugging and review.",
 };
 function plainFed(r, g) {
