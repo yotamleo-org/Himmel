@@ -77,7 +77,7 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
   RTK_UPGRADE_ARCH       force x86_64|aarch64 instead of deriving from
                         `uname -m`, for the tarball asset name (only
                         consulted on the "other" RTK_BIN_OWNER branch).
-  RTK_UPGRADE_LOCK_TTL   seconds after which a held concurrency lock is
+  RTK_UPGRADE_LOCK_TTL   seconds after which a lock taken on another host is
                         presumed abandoned and reclaimed (default: 1800).
 
 Exit codes:
@@ -261,12 +261,16 @@ rtk_lock_acquire() {
   esac
   if [ -n "$o_pid" ] && [ "$o_host" = "$this_host" ]; then
     kill -0 "$o_pid" 2>/dev/null || stale=1
+  elif [ "$age" -ge "$ttl" ]; then
+    stale=1
   fi
-  [ "$age" -ge "$ttl" ] && stale=1
 
-  if [ "$stale" -eq 1 ]; then
-    rm -f "$dir/owner" 2>/dev/null
-    rmdir "$dir" 2>/dev/null
+  if [ "$stale" -eq 1 ] && mkdir "$dir.reclaim" 2>/dev/null; then
+    if [ "$(_rtk_lock_field "$dir/owner" pid) $(_rtk_lock_field "$dir/owner" host) $(_rtk_lock_field "$dir/owner" started)" = "$o_pid $o_host $o_started" ]; then
+      rm -f "$dir/owner" 2>/dev/null
+      rmdir "$dir" 2>/dev/null
+    fi
+    rmdir "$dir.reclaim" 2>/dev/null
     if mkdir "$dir" 2>/dev/null \
        && ( set -C; printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "$this_host" "$(date +%s)" > "$dir/owner" ) 2>/dev/null; then
       echo "upgrade-rtk: cleared an abandoned lock (pid=${o_pid:-?} host=${o_host:-?} age=${age}s) at $dir" >&2
