@@ -481,7 +481,7 @@ _fleet_steal_stale_admit_gated() {
   _fleet_admit_hook post-rename "$admit"
   stolen_at="$(cat "$victim/acquired" 2>/dev/null)" || stolen_at=""
   if [ "$stolen_at" != "$expected_at" ]; then
-    if _fleet_claim_dir "$admit" "$(cat "$victim/pid" 2>/dev/null)"; then
+    if _fleet_claim_dir "$admit" "$(cat "$victim/pid")"; then
       cp -p "$victim/acquired" "$admit/acquired" 2>/dev/null
     fi
     return 1
