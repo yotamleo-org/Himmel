@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 fixture_enter_git_init_dir "$tmp" || exit 1
 git init -q -b main . && git config user.name t && git config user.email t@t && git commit -q --allow-empty -m one || exit 1
 mkdir -p scripts/cr scripts/lib scripts/handover home/.himmel && cp "$root/scripts/handover/code-review.sh" "$root/scripts/handover/record-review.sh" "$root/scripts/handover/reader-models.tsv" scripts/handover/ || exit 1
-cp "$root"/scripts/lib/*.sh scripts/lib/ && cp "$root/scripts/handover/critics.json" scripts/handover/ || exit 1
+cp "$root"/scripts/lib/*.sh "$root"/scripts/lib/*.cjs scripts/lib/ && cp "$root/scripts/cr/ledger-append.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-amend-auth.js" scripts/cr/ && cp "$root/scripts/handover/critics.json" scripts/handover/ || exit 1
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 unset CR_PROFILE CR_REQUIRE_CROSS_MODEL CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR
 

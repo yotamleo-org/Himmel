@@ -618,10 +618,6 @@ func storedBody(a []*operand) []astRecord {
 	return nil
 }
 
-func body(o *operand, st astState) []astRecord {
-	return append(bodyRecord(o.shown(), o.lit, st), storedBody([]*operand{o})...)
-}
-
 func bodyOf(a []*operand, st astState) []astRecord {
 	return append(bodyRecord(join(a, (*operand).shown), known(a), st), storedBody(a)...)
 }
