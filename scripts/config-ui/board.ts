@@ -11,6 +11,9 @@ export type Absent = { state: "absent"; reason: string };
 export type PrRead = { state: "ok"; repo?: string; prs: Record<string, { pr: number; head: string; ci: string }[]>; seen: Record<string, string>; unread: string[] };
 
 const HANDOVER = resolve(import.meta.dir, "../handover");
+const TIMEOUT_MS = 10_000;
+const KEEP = ["PATH", "HOME", "HIMMEL_CONFIG_DIR", "HIMMEL_TRACKER_TEAM_MODE", "JIRA_PROJECT_KEY", "TICKET_STATUS_STATE_DIR"];
+const childEnv = (env: Env) => Object.fromEntries(KEEP.map((k) => [k, env[k] ?? (k === "PATH" ? process.env.PATH : undefined)]).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv;
 const absent = (reason: string): Absent => ({ state: "absent", reason });
 
 export function inHandoverRoot(env: Env, name: string): string | undefined {
