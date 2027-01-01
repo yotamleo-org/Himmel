@@ -2510,9 +2510,33 @@ race_row "decision lock" .decide.lock '_SQ_QUEUE="$D/sem" _SQ_ID=$(proc_tree_pro
 _suite_sem_decide_lock || exit 0
 hold
 _suite_sem_decide_unlock'
+race_row "decision reclaim guard" .decide.lock.reclaim '_SQ_QUEUE="$D/sem" _SQ_ID=$(proc_tree_process_identity "$$")
+mkdir -p "$D/sem/.decide.lock"
+: >"$D/sem/.decide.lock/old"
+_suite_sem_decide_stale() { [ -e "$1/old" ]; }
+mv() { hold; command mv "$@"; }
+_suite_sem_decide_lock && _suite_sem_decide_unlock'
 race_row "long-held log guard" long-held.lock 'SO_PID=1 SO_LABEL=race SO_STARTED=1 SO_DETAIL=""
 grep() { hold; command grep "$@"; }
 _suite_sem_log_long_held "$D" 1 2 3 "$D/sem"'
+
+d="$SCRATCH/race-left-guard"
+mkdir -p "$d/slot-1"
+cat >"$d/body.sh" <<'RACER'
+. "$1" || exit 9
+D=$2 MODE=$3
+_suite_sem_stale() { echo in >>"$D/in"; [ "$MODE" = stay ] || exit 0; return 1; }
+_suite_sem_reclaim "$2/slot-1"
+RACER
+left_guard() { HIMMEL_SUITE_SEMAPHORE_DIR="$d" bash "$d/body.sh" "$REPO_ROOT/scripts/lib/suite-semaphore.sh" "$d" "$1" >/dev/null 2>&1; }
+left_guard killed
+left_guard stay
+got=$(wc -l <"$d/in" | tr -d ' ')
+if [ -d "$d/slot-1.reclaim" ] && [ "$got" = 1 ]; then pass "left guard: a fresh one keeps others out"; else fail "left guard: a fresh one keeps others out (got in: $got)"; fi
+touch -t 202001010000 "$d/slot-1.reclaim"
+left_guard stay
+got=$(wc -l <"$d/in" | tr -d ' ')
+if [ ! -e "$d/slot-1.reclaim" ] && [ "$got" = 2 ]; then pass "left guard: an old one is cleared"; else fail "left guard: an old one is cleared (got in: $got)"; fi
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
