@@ -81,6 +81,42 @@ check "fc-symlink-yes: target emptied" "$(wc -c < "$td/fc-dots/CLAUDE.md" | tr -
 run --file-created bogus "$td/fc-invalid-target.md"
 check "fc-invalid: rc 2" "$rc" 2
 
+roundtrip(){ local n="$1" created="$2" line_end="$3" f="$td/$1.md"
+  printf -- "$4" "$BLOCK" > "$f"; printf -- "$5" > "$td/$n.expect"
+  run --file-created "$created" --line-end-added "$line_end" "$f"
+  check "$n: rc 0" "$rc" 0; same "$n: exactly the user's bytes" "$f" "$td/$n.expect"; }
+roundtrip line-end          no  yes 'top\n%s\n'           'top'
+roundtrip line-end-blank    no  yes 'top\n\n%s\n'         'top\n'
+roundtrip line-end-after    no  yes 'top\n%s\nbottom\n'   'top\nbottom\n'
+roundtrip created-above     yes no  'top\n\n%s\n'         'top\n\n'
+roundtrip created-below     yes no  '\n%s\nbottom\n'      '\nbottom\n'
+run --line-end-added maybe "$td/line-end.md"; check "line-end-added: a value that is not yes or no: rc 2" "$rc" 2
+
+f="$td/only.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/only.before"
+run --only-block "$B
+another text
+$E" "$f"
+check "only-block: another block than the one checked: rc 1" "$rc" 1
+same "only-block: file left byte-identical" "$f" "$td/only.before"
+has "only-block: says why" "changed since it was checked" "$out"
+run --only-block "$BLOCK" "$f"
+check "only-block: the block that was checked goes: rc 0" "$rc" 0; check "only-block: stripped" "$(cat "$f")" top
+
+mkdir -p "$td/latebin"
+for late in appended created; do
+  f="$td/late-$late.md"; created=no; before='top\n\n'
+  if [ "$late" = created ]; then created=yes; before=''; fi
+  printf "$before"'%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-$late.expect"; echo "typed meanwhile" >> "$td/late-$late.expect"
+  printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "echo 'typed meanwhile' >> \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
+  out="$(PATH="$td/latebin:$PATH" bash "$uw" --file-created "$created" "$f" 2>&1)"; rc=$?
+  same "late-$late: a line written while the block is removed stays" "$f" "$td/late-$late.expect"
+  check "late-$late: rc 1" "$rc" 1
+  has "late-$late: says what happened" "was changed while" "$out"
+  rm -f "$td/latebin/tail"; run --file-created "$created" "$f"
+  check "late-$late: the next run removes the block: rc 0" "$rc" 0
+  check "late-$late: and keeps the line" "$(tail -n 1 "$f")" "typed meanwhile"
+done
+
 strip before        'top\n\n%s\n'          'top\n'
 strip before-noblank 'top\n%s\n'           'top\n'
 strip after         '%s\nbottom\n'         'bottom\n'

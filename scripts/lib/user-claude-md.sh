@@ -8,12 +8,12 @@ _UCM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
 
 _ucm_record_block() {
-  local target="$1" payload="$2" created="$3" row=user-claude-md fallback="uninstall falls back to the template check"
+  local target="$1" payload="$2" created="$3" line_end_added="$4" row=user-claude-md fallback="uninstall falls back to the template check"
   command -v prov_record >/dev/null 2>&1 || return 0
   case "${target##*/}" in AGENTS.md) row=user-agents-md ;; GEMINI.md) row=user-gemini-md; fallback="uninstall will keep it" ;; esac
   prov_record insert block "$target" --unit himmel-working-principles --scope user --class code \
     --row "$row" --writer adopt.sh --field "marker=\"${_HIMMEL_USER_CLAUDE_MD_MARKER}\"" \
-    --field "file_created=$created" --post-text "$payload" \
+    --field "file_created=$created" --field "line_end_added=$line_end_added" --post-text "$payload" \
     || echo "  warning: provenance record failed for $target ($fallback)" >&2
   return 0
 }
@@ -103,8 +103,10 @@ wire_user_claude_md() {
       echo "DRY: append working-principles block → $target"
       return 0
     fi
+    local line_end_added=false
+    if [ -n "$(tail -c 1 "$target")" ]; then line_end_added=true; fi
     _ucm_publish_block "$target" "$payload" "$original_sum" || return 1
-    _ucm_record_block "$target" "$payload" false
+    _ucm_record_block "$target" "$payload" false "$line_end_added"
     echo "  user CLAUDE.md: appended working-principles block → $target"
     return 0
   fi
@@ -115,7 +117,7 @@ wire_user_claude_md() {
   fi
   mkdir -p "$(dirname "$target")" || return 1
   _ucm_publish_block "$target" "$payload" "" || return 1
-  _ucm_record_block "$target" "$payload" true
+  _ucm_record_block "$target" "$payload" true false
   echo "  user CLAUDE.md: created $target with working-principles block"
 }
 

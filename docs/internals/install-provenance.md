@@ -215,8 +215,9 @@ reach the prompt, so they never delete.
 `HIMMEL:working-principles` block it writes into `~/.claude/CLAUDE.md` and
 `~/.codex/AGENTS.md` as a `block` unit: op `insert`, `--unit
 himmel-working-principles`, manifest row `user-claude-md` / `user-agents-md`,
-`marker` and `file_created` (did install create the file, or append to the
-operator's) as top-level fields, `post.sha` of the BEGIN..END text and an `.ours`
+`marker`, `file_created` (did install create the file, or append to the
+operator's) and `line_end_added` (the operator's last line had no line end, so
+the separator became that line end and not a blank line) as top-level fields, `post.sha` of the BEGIN..END text and an `.ours`
 snapshot of exactly that text. Only a write that happened is recorded: a dry run
 or an idempotent re-run adds no row, and a snapshot skip never fails the install.
 
@@ -226,16 +227,16 @@ and decides by comparing its sha with `eff_post`:
 
 | live file | verdict | outcome |
 |---|---|---|
-| block sha equals `eff_post` | `remove ours` | the block is stripped; a file install created that ends up empty is deleted, otherwise only the block is removed and the operator's surrounding lines are left in place (separator whitespace the installer added around the block is not tracked, so it may remain) |
+| block sha equals `eff_post` | `remove ours` | the block is stripped; a file install created that ends up empty is deleted, otherwise only the block and the separator install put before it are removed: one blank line, or the line end when `line_end_added` is set, and nothing when install created the file |
 | block text differs (an edit inside) | `keep user-modified` | file untouched, exit 0, a hand-removal hint is printed, no `[r]`/`[d]` prompt |
 | markers torn, duplicated, or not parseable | `keep block-malformed` | same |
 | file or markers gone | `keep already-absent` | nothing to do |
 
-The strip re-verifies the block at apply time, so an edit made between the
-verdict and the strip is refused, not overwritten. The re-check and the strip
-are two steps, not one atomic operation: an edit landing in the few
-milliseconds between the re-check and the rewrite can still be lost; a flock on
-the file around both steps would close it. The helper's own refusals and
+The strip gets the block text that was checked and refuses when its own read of
+the file holds another block. It works on that one read and compares it with the
+live file right before it writes, so an edit made meanwhile stops the strip and
+stays. An editor takes no lock, so what is left is the moment between that
+comparison and the write. The helper's own refusals and
 `<path>.himmel-uninstall-backup` sidecar are reused; `restore` is not supported
 for a block (there is no pre-state to restore).
 
@@ -248,7 +249,8 @@ therefore ships that template. Gemini user rules were introduced with provenance
 ### The reconcile report
 
 Every uninstall, wet or `--dry-run` (headed `DRY: Reconcile report`), prints one
-report from this run's outcome records (`prov_read_reconcile_report`). It comes
+report from this run's outcome records (`prov_read_reconcile_report`). Without an
+install record it is one line that points to the `kept` lines above it. It comes
 after every unit has been handled and before a purge deletes the ledger, so a
 run that later refuses or halts still shows it.
 
@@ -256,17 +258,18 @@ run that later refuses or halts still shows it.
   `skipped` (kept for a benign reason, by reason), `NEEDS YOU`.
 - One entry per unit that needs the operator (`user-modified`,
   `block-malformed`, `block-unrecorded-modified`, `identity-unreadable`,
-  `no-backup`, or a failed step): path, kind, the reason in plain words, the
+  `no-backup`, or a failed step): path, kind, unit, the reason in plain words, the
   backup and `.ours` snapshot paths when present, and hand commands. A kept
   file gets a `diff -u` and a take-back command that saves the live file to
-  `<path>.mine` first (and refuses when a `.mine` already exists). **No printed command deletes the live file.**
+  `<path>.mine` first (and refuses when a `.mine` already exists, also as a dangling link). Paths are quoted so that bash, zsh and fish read them alike. **No printed command deletes the live file.**
 - `backups held: N` when kept backups block `--purge-state` (add
-  `--keep-backups` to retain them), and one `retained from an earlier purge:
+  `--keep-backups` to retain them), with the number of `.ours` snapshots of the
+  same units, and one `retained from an earlier purge:
   <dir>  (rm -rf <dir> when done)` line per `retained-*` directory.
 
 Exit code is unchanged: 0 when every unit is resolved or kept-and-reported, the
-`fail_step` path for refusals and failures. The held count covers units this run
-visited (the purge scan is the complete check).
+`fail_step` path for refusals and failures. The held count follows the rule
+`--purge-state` refuses by (`PROV_READ_HANDLED_JQ`, `prov_read_unit_resolved`).
 
 ## Known limits
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unwire-user-claude-md.sh -- strip himmel's "working principles" block from a
 # user-scope rule file (the inverse of wire_user_claude_md in user-claude-md.sh).
-# Usage: unwire-user-claude-md.sh [--file-created yes|no] <rule-file> [dry_run]
+# Usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no] [--only-block <text>] <rule-file> [dry_run]
 set -euo pipefail
 
 _UNWIRE_UCM_MARKER="HIMMEL:working-principles"
@@ -47,8 +47,14 @@ unwire_ucm_extract() {
   sed -n "${lb},${le}p" "$target"
 }
 
-unwire_user_claude_md() {
-  local target="$1" dry="${2:-0}" file_created="${3:-}"
+_ucm_still_as_read() {
+  cmp -s "$as_read" "$target" && return 0
+  echo "unwire-user-claude-md: $target was changed while its himmel block was being removed -- left untouched, run the uninstall again" >&2
+  return 1
+}
+
+unwire_user_claude_md() (
+  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total
   local scan nb ne lb le crlf openfence fm start tmp backup _ucm_links _ucm_delete_empty
   case "$file_created" in
     ""|yes|no) ;;
@@ -62,7 +68,10 @@ unwire_user_claude_md() {
     return 0
   fi
   backup="$target.himmel-uninstall-backup"
-  if ! scan=$(_ucm_scan "$target" 2>/dev/null); then
+  work=$(mktemp -d "${TMPDIR:-/tmp}/unwire-ucm.XXXXXX") || return 1
+  trap 'rm -rf "$work"' EXIT
+  as_read="$work/as-read"; tmp="$work/stripped"
+  if ! { cat < "$target" > "$as_read" && scan=$(_ucm_scan "$as_read"); } 2>/dev/null; then
     echo "unwire-user-claude-md: cannot read $target -- left untouched" >&2
     return 1
   fi
@@ -83,14 +92,22 @@ unwire_user_claude_md() {
     echo "unwire-user-claude-md: $target has $nb BEGIN and $ne END markers$( [ "$nb" -eq 1 ] && [ "$ne" -eq 1 ] && printf ' with END above BEGIN' ) (want exactly one BEGIN then one END) -- refusing to guess; remove the block by hand" >&2
     return 1
   fi
+  if [ -n "$only_block" ] && [ "$(sed -n "${lb},${le}p" "$as_read")" != "$only_block" ]; then
+    echo "unwire-user-claude-md: the himmel block in $target changed since it was checked -- left untouched" >&2
+    return 1
+  fi
   if [ "$dry" = "1" ]; then
     echo "DRY: would strip himmel working-principles block from $target (a copy of the file as found goes to $backup first, unless the file held nothing else)"
     return 0
   fi
   start="$lb"
-  if [ "$lb" -gt 1 ] && [ -z "$(sed -n "$((lb - 1))p" "$target")" ]; then start=$((lb - 1)); fi
-  tmp=$(mktemp "${TMPDIR:-/tmp}/unwire-ucm.XXXXXX") || return 1
-  { { [ "$start" -le 1 ] || head -n $((start - 1)) "$target"; } && tail -n +$((le + 1)) "$target"; } > "$tmp" || { rm -f "$tmp"; return 1; }
+  if [ "$lb" -gt 1 ] && [ -z "$(sed -n "$((lb - 1))p" "$as_read")" ]; then start=$((lb - 1)); fi
+  total=$(awk 'END { print NR }' "$as_read")
+  if { [ "$file_created" = yes ] || [ "$line_end_added" = yes ]; } && { [ "$start" -gt 1 ] || [ "$le" -lt "$total" ]; }; then start="$lb"; fi
+  { { [ "$start" -le 1 ] || head -n $((start - 1)) "$as_read"; } && tail -n +$((le + 1)) "$as_read"; } > "$tmp" || return 1
+  if [ "$line_end_added" = yes ] && [ "$le" -eq "$total" ] && [ -s "$tmp" ]; then
+    head -c "$(($(wc -c < "$tmp") - 1))" "$tmp" > "$work/no-line-end" && mv -f "$work/no-line-end" "$tmp" || return 1 # prim-ok: both in this run's own folder
+  fi
   _ucm_delete_empty=0
   if [ ! -s "$tmp" ] && [ ! -L "$target" ]; then
     case "$file_created" in
@@ -100,46 +117,42 @@ unwire_user_claude_md() {
     esac
   fi
   if [ "$_ucm_delete_empty" -eq 1 ]; then
-    rm -f "$tmp"
+    _ucm_still_as_read || return 1
     rm -f -- "$target" || return 1
     echo "  stripped working-principles block; removed $target (install created it and it held nothing else)"
     return 0
   fi
   if [ -L "$backup" ] || { [ -e "$backup" ] && [ ! -f "$backup" ]; }; then
-    rm -f "$tmp"
     echo "unwire-user-claude-md: $backup already exists and is not a regular file (a symlink or a directory), so the backup cannot be written there without touching something else -- refusing; move it aside and re-run, or remove the block by hand. $target left untouched" >&2
     return 1
   fi
   if [ -f "$backup" ]; then
     if ! _ucm_links=$(find "$backup" -prune -links +1 2>/dev/null); then
-      rm -f "$tmp"
       echo "unwire-user-claude-md: could not check whether $backup is a hard link (find failed), so the backup cannot be written there safely -- refusing; move it aside and re-run, or remove the block by hand. $target left untouched" >&2
       return 1
     fi
     if [ -n "$_ucm_links" ]; then
-      rm -f "$tmp"
       echo "unwire-user-claude-md: $backup already exists and is a hard link to another file, so writing the backup there would overwrite that file as well -- refusing; move it aside and re-run, or remove the block by hand. $target left untouched" >&2
       return 1
     fi
   fi
   if ! cp -p -- "$target" "$backup"; then
-    rm -f "$tmp"
     echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2
     return 1
   fi
+  _ucm_still_as_read || return 1
   if [ ! -s "$tmp" ]; then
-    rm -f "$tmp"
     : > "$target" || { echo "unwire-user-claude-md: could not write $target -- the file as found is preserved at $backup" >&2; return 1; }
     echo "  stripped working-principles block; $target is empty again, as it was before install appended the block (backup: $backup)"
     return 0
   fi
   if ! cat "$tmp" > "$target"; then
+    trap - EXIT
     echo "unwire-user-claude-md: could not write $target -- the stripped content is preserved at $tmp and the file as found at $backup; copy one over $target by hand" >&2
     return 1
   fi
-  rm -f "$tmp"
   echo "  stripped working-principles block from $target (backup: $backup)"
-}
+)
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--probe" ]; then
@@ -158,20 +171,21 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     unwire_ucm_extract "$2"
     exit $?
   fi
-  _ucm_cli_file_created=""
-  if [ "${1:-}" = "--file-created" ]; then
-    case "${2:-}" in
-      yes|no) _ucm_cli_file_created="$2" ;;
-      *)
-        echo "usage: unwire-user-claude-md.sh [--file-created yes|no] <rule-file-path> [dry_run]" >&2
-        exit 2
-        ;;
+  _ucm_usage="usage: unwire-user-claude-md.sh [--file-created yes|no] [--line-end-added yes|no] [--only-block <text>] <rule-file-path> [dry_run]"
+  _ucm_cli_file_created=""; _ucm_cli_line_end=no; _ucm_cli_only=""
+  while [ "$#" -ge 2 ]; do
+    case "$1" in
+      --file-created) _ucm_cli_file_created="$2" ;;
+      --line-end-added) _ucm_cli_line_end="$2" ;;
+      --only-block) _ucm_cli_only="$2"; shift 2; continue ;;
+      *) break ;;
     esac
+    case "$2" in yes|no) ;; *) echo "$_ucm_usage" >&2; exit 2 ;; esac
     shift 2
-  fi
+  done
   if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "usage: unwire-user-claude-md.sh [--file-created yes|no] <rule-file-path> [dry_run]" >&2
+    echo "$_ucm_usage" >&2
     exit 2
   fi
-  unwire_user_claude_md "$1" "${2:-0}" "$_ucm_cli_file_created"
+  unwire_user_claude_md "$1" "${2:-0}" "$_ucm_cli_file_created" "$_ucm_cli_line_end" "$_ucm_cli_only"
 fi

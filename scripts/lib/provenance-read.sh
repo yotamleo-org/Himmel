@@ -519,17 +519,18 @@ prov_read_apply() {
 
     case "$kind" in
         block)
-            local cur post_sha fc fc_args
-            cur=$(prov_read_current "$u")
+            local block post_sha fc fc_args
+            block=$(bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" --extract "$path" 2>/dev/null) || block=""
             post_sha=$(printf '%s' "$u" | jq -r '.eff_post.sha // ""')
-            if [ -z "$post_sha" ] || [ "$cur" != "$post_sha" ]; then
+            if [ -z "$post_sha" ] || [ -z "$block" ] || [ "$(prov_sha_text "$block")" != "$post_sha" ]; then
                 _provread_err "$path: block changed since it was recorded -- refusing to strip it"
                 return 1
             fi
-            fc_args=()
+            fc_args=(--only-block "$block")
+            [ "$(printf '%s' "$u" | jq -r '.fields.line_end_added == true')" != true ] || fc_args+=(--line-end-added yes)
             fc=$(printf '%s' "$u" | jq -r 'if .fields.file_created == null then empty else (.fields.file_created | tostring) end')
-            case "$fc" in true) fc_args=(--file-created yes) ;; false) fc_args=(--file-created no) ;; esac
-            bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" ${fc_args[@]+"${fc_args[@]}"} "$path" 0 || return 1
+            case "$fc" in true) fc_args+=(--file-created yes) ;; false) fc_args+=(--file-created no) ;; esac
+            bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" "${fc_args[@]}" "$path" 0 || return 1
             return 0
             ;;
         file)
@@ -827,17 +828,41 @@ $units
 EOF
 }
 
+# shellcheck disable=SC2016  # a jq program: $op and $reason are jq bindings
+PROV_READ_HANDLED_JQ='def handled($op; $reason): $op == "restored" or $op == "removed"
+    or ($op == "kept" and ($reason | IN("user-modified", "already-absent", "no-systemctl", "unrecorded-plugin") | not));'
+
+_provread_held_units() {
+    local u
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        prov_read_unit_resolved "$u" "" || printf '%s\n' "$u"
+    done <<EOF
+$(prov_read_units 2>/dev/null | jq -c --argjson recs "$1" "$PROV_READ_HANDLED_JQ"'
+    ([$recs[] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
+    | select((.path // "") != "" and (.eff_pre.backup? // "") != "")
+    | select([.path, (.unit // "")] as $key | $done | index([$key]) == null)')
+EOF
+}
+
+_provread_shq() {
+    case "$1" in
+        ''|*[!A-Za-z0-9_./:@+=,-]*) printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/[\\']/'\\\\&'/g")" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 prov_read_reconcile_report() {
     local iid="${_PROV_READ_IID:-${PROV_READ_LAST_IID:-}}"
     [ -n "$iid" ] || return 0
-    local dry="" nunits recs sep=$'\x1f' st reason kind path unit backup snap detail why shown dir d
+    local dry="" ledger="ledger $iid, " nunits recs nl=$'\n' reason kind path unit backup snap detail why shown dir d held q_path q_mine q_backup
     local needs='(.st == "failed" or (.st == "kept" and (.reason | IN("user-modified","block-malformed","block-unrecorded-modified","identity-unreadable","no-backup"))))'
     local resolved='(.st == "kept" and (.reason | IN("already-base","container-children")))'
-    [ "${_PROV_READ_MODE:-}" = "dry" ] && dry="DRY: "
+    [ "${_PROV_READ_MODE:-}" = "dry" ] && { dry="DRY: "; ledger=""; }
     nunits=$(prov_read_units 2>/dev/null | grep -c . || true)
     recs=$(printf '%s' "$_PROV_READ_OUTCOMES" | jq -cs '.' 2>/dev/null) || recs=""
     [ -n "$recs" ] || recs='[]'
-    printf '%sReconcile report - ledger %s, %s units\n' "$dry" "$iid" "${nunits:-0}"
+    printf '%sReconcile report - %s%s units\n' "$dry" "$ledger" "${nunits:-0}"
     local c_rm c_rs c_ab c_sg c_nd c_skn c_sk
     c_rm=$(printf '%s' "$recs" | jq '[.[] | select(.st == "removed")] | length')
     c_rs=$(printf '%s' "$recs" | jq '[.[] | select(.st == "restored")] | length')
@@ -850,8 +875,8 @@ prov_read_reconcile_report() {
         "$((c_rm + c_rs + c_ab + c_sg))" "$c_rm" "$c_rs" "$c_ab" "$c_sg"
     printf '  skipped   %3d  (%s)\n' "$c_skn" "${c_sk:-none}"
     printf '  NEEDS YOU %3d\n' "$c_nd"
-    while IFS="$sep" read -r st reason kind path unit backup snap detail; do
-        [ -n "$st" ] || continue
+    while IFS= read -r -d '' reason && IFS= read -r -d '' kind && IFS= read -r -d '' path \
+        && IFS= read -r -d '' unit && IFS= read -r -d '' backup && IFS= read -r -d '' snap && IFS= read -r -d '' detail; do
         case "$reason" in
             user-modified) why="changed since install" ;;
             block-malformed) why="himmel's block markers are torn, duplicated or unreadable" ;;
@@ -862,15 +887,19 @@ prov_read_reconcile_report() {
             *) why="$reason" ;;
         esac
         shown="${path:-$unit}"
+        [ "$unit" = "$shown" ] || [ -z "$unit" ] || kind="$kind  ${unit//$nl/\\n}"
+        shown="${shown//$nl/\\n}"
         printf '    %s  %s  %s\n' "$shown" "${kind:-unit}" "$why"
-        [ -n "$detail" ] && printf '      why: %s\n' "$detail"
+        kind="${kind%%  *}"
+        [ -n "$detail" ] && printf '      why: %s\n' "${detail//$nl/$nl           }"
         if [ "$kind" = "block" ]; then
             printf '      remove it by hand between the BEGIN/END markers (<!-- BEGIN HIMMEL:working-principles --> ... <!-- END HIMMEL:working-principles -->), then re-run uninstall.sh\n'
         elif [ "$kind" = "file" ] && [ -n "$backup" ] && [ -n "$path" ] && [ -r "$backup" ]; then
-            printf '      what you had before himmel:  %s\n' "$backup"
-            [ -n "$snap" ] && printf "      himmel's version:            %s\n" "$snap"
-            printf '      compare:  diff -u %q %q\n' "$backup" "$path"
-            printf '      save yours, then take back what you had:  test ! -e %q && cp -p %q %q && cp %q %q\n' "$path.mine" "$path" "$path.mine" "$backup" "$path"
+            q_path=$(_provread_shq "$path"); q_mine=$(_provread_shq "$path.mine"); q_backup=$(_provread_shq "$backup")
+            printf '      what you had before himmel:  %s\n' "${backup//$nl/\\n}"
+            [ -n "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
+            printf '      compare:  diff -u %s %s\n' "$q_backup" "$q_path"
+            printf '      save yours, then take back what you had:  test ! -e %s && test ! -L %s && cp -p %s %s && cp %s %s\n' "$q_mine" "$q_mine" "$q_path" "$q_mine" "$q_backup" "$q_path"
         else
             printf '      review it by hand: %s\n' "$shown"
             if [ -n "$backup" ] && [ -r "$backup" ]; then
@@ -878,17 +907,20 @@ prov_read_reconcile_report() {
             elif [ -n "$backup" ]; then
                 printf '      recorded backup is unavailable (missing or unreadable): %s\n' "$backup"
             fi
+            [ -n "$snap" ] && [ -r "$snap" ] && printf "      himmel's version:            %s\n" "$snap"
         fi
-    done <<EOF
-$(printf '%s' "$recs" | jq -r --arg s "$sep" ".[] | select($needs) | [.st, .reason, .kind, .path, .unit, .backup, .snap, .detail] | join(\$s)" 2>/dev/null)
-EOF
-    d=$(printf '%s' "$recs" | jq -r "[.[] | select((.st == \"failed\" or .st == \"kept\") and ($resolved | not)) | .backup | select(. != \"\")] | unique | length")
-    [ "${d:-0}" -gt 0 ] && printf '  backups held: %s (not deleted; --purge-state will refuse until resolved, or add --keep-backups to retain them)\n' "$d"
+    done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | (.reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring + \"\\u0000\"" 2>/dev/null)
+    held=$(_provread_held_units "$recs" | jq -rs '
+        ([.[].eff_pre.backup] | unique | length) as $backups
+        | ([.[].eff_snap // empty | select(. != "")] | unique | length) as $snaps
+        | select($backups > 0)
+        | "\($backups)" + (if $snaps > 0 then ", and \($snaps) of himmel'"'"'s own versions" else "" end)')
+    [ -n "$held" ] && printf '  backups held: %s (not deleted; --purge-state will refuse until resolved, or add --keep-backups to retain them)\n' "$held"
     dir=$(prov_dir 2>/dev/null) || dir=""
     if [ -n "$dir" ]; then
         for d in "$dir"/retained-*; do
             [ -d "$d" ] || continue
-            printf '  retained from an earlier purge: %s  (rm -rf %q when done)\n' "$d" "$d"
+            printf '  retained from an earlier purge: %s  (rm -rf %s when done)\n' "$d" "$(_provread_shq "$d")"
         done
     fi
     return 0
