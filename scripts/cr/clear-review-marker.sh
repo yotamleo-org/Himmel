@@ -118,7 +118,7 @@ finding blocks, else 14), writing no ledger row; the floors refuse at once (--pr
      row at a commit this branch added. The docs-audit lane and a branch whose
      first such row predates the gate are exempt (reason=missing-preflight).
   4f. A lane=full marker whose diff changes a non-test guard or gate file
-     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh, scripts/cr/critics.json,
+     (scripts/hooks/, scripts/ci/check-*, clear-review-marker.sh, scripts/handover/critics.json,
      scripts/testing/check-*, chief-kit
      ready-check.sh) needs a `blast` row stamped with this branch at any
      head: the blast-radius pass ran, or an `off` row with a reason (audited
@@ -593,7 +593,7 @@ elif [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] && [ ! -e "$_rr_head_
         audit "JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:$_jg_hit"
     fi
 fi
-panel_empty=$(CRITICS="$SCRIPT_DIR/critics.json" node -e '
+panel_empty=$(CRITICS="$SCRIPT_DIR/../handover/critics.json" node -e '
   try { const p = JSON.parse(require("fs").readFileSync(process.env.CRITICS, "utf8")).panel;
         console.log(String(Array.isArray(p) && p.length === 0 ? 1 : 0)); } catch (_) { console.log("0"); }' 2>/dev/null)
 impl_family=""
@@ -1766,7 +1766,7 @@ if [ "$marker_lane" = "full" ]; then
         ok) ;;
         missing)
             echo "clear-cr-marker: $branch has critic score rows but no pre-round lessons pass — /pr-check step 2.8 (the known-findings preflight) was skipped, so known finding classes reached the panel. Refusing." >&2
-            echo "  Run: bash scripts/cr/known-findings.sh --diff --area   (close every hit: fixed, waived or checked)" >&2
+            echo "  Run: bash scripts/handover/known-findings.sh --diff --area   (close every hit: fixed, waived or checked)" >&2
             echo "  Then record it: bash scripts/cr/ledger-append.sh preflight --head $tip --duration-secs <s> --hit <class>=fixed|checked|waived:<reason>   (a clean pass is the same call with no --hit)" >&2
             echo "  The row must be stamped BEFORE the branch's first score row. If a panel round already ran without it, a row recorded now does not satisfy this gate: ask the chief." >&2
             audit "REFUSED reason=missing-preflight branch=$branch sha=$tip"

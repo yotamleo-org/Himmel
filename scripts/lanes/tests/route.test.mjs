@@ -408,7 +408,7 @@ function grantFixture() {
   const grants = join(dir, 'route-grants.log');
   const ledger = join(dir, 'route-ledger.jsonl');
   const env = {
-    ...process.env, HOME: dir, USERPROFILE: dir, HIMMEL_TEST_FIXTURE: '1',
+    ...process.env, HOME: dir, HIMMEL_TEST_FIXTURE: '1',
     HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
     PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
   };
@@ -457,7 +457,7 @@ test('a grant file read error has no effect on a step preview', () => {
 test('a brief can key the route before its parent directory exists', () => {
   const { dir, grants, ask, run } = grantFixture();
   const alias = join(dir, 'alias');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const parent = join(dir, 'new');
   const path = join(parent, 'brief.md');
   assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
@@ -478,7 +478,7 @@ test('operator grant steps W5 one rung and binds both spellings of a brief to on
   assert.equal(asked.status, 0, asked.stdout);
   assert.deepEqual(out(asked).step, { from: 'deep:medium', to: 'deep:high', authority: 'operator', pointer: 'worker' });
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(checked.status, 0, checked.stdout);
   const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -1668,7 +1668,10 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(t.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
   assert.equal(t.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'spent', 'an empty Claude pool refuses Claude models while the Gemini pool stays open');
   const nativeSpent = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN.replace('opus funded', 'opus spent') : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-ADMIT\n' : 'GEMINI-ADMIT\n'));
-  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: nativeSpent }) });
+  const shared = structuredClone(REGISTRY);
+  const native = shared.lanes.find((l) => l.id === 'opus').models;
+  native.push({ ...native.find((m) => m.id === 'claude-opus-5-6'), id: 'claude-opus-5-5' });
+  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ registry: shared, ctx: WITH_AGY, bankExec: nativeSpent }) });
   assert.equal(u.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the third-party pool serves Opus while native Opus is spent');
   assert.equal(u.lanes.opus.models['claude-opus-5-5'].bank, 'spent', 'the third-party pool verdict never relabels the native Opus lane open (same model id, separate banks)');
 });
@@ -2457,14 +2460,23 @@ test('the enrichment script default Claude model is the one the pending row keep
   assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
 });
 
-test('an older Claude model is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
-  for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
-    for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
-      assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind, effort: 'medium', named: true }).refusal, `${id} for ${kind}`);
-    }
-    for (const chain of ['helper', 'api', 'one-shot']) {
-      assert.ok(!resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind: chain, effort: 'medium', named: true }).refusal, `${id} stays on ${chain}`);
-    }
-    for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, id, 'high', REGISTRY), modelClass);
+test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
+  const ask = { lane: 'sonnet', model: 'claude-sonnet-5-5', modelClass: 'standard', effort: 'medium', named: true };
+  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
+    assert.ok(resolveModel(REGISTRY, { ...ask, chain, kind }).refusal, kind);
+  }
+  for (const chain of ['helper', 'api', 'one-shot']) assert.ok(!resolveModel(REGISTRY, { ...ask, chain, kind: chain }).refusal, chain);
+  for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, ask.model, 'high', REGISTRY), 'standard');
+});
+
+test('the Claude lane serves no Opus 5.5, on any chain or as a judge, and serves Opus 5.6', () => {
+  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief'], ['helper', 'helper'], ['api', 'api'], ['one-shot', 'one-shot']]) {
+    const ask = { lane: 'opus', modelClass: 'deep', chain, kind, effort: 'medium', named: true };
+    assert.ok(resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-5' }).refusal, `Opus 5.5 on ${chain}`);
+    assert.ok(!resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-6' }).refusal, `Opus 5.6 on ${chain}`);
+  }
+  for (const provider of ['anthropic', 'claude']) {
+    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-5', 'high', REGISTRY), null);
+    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-6', 'high', REGISTRY), 'deep');
   }
 });

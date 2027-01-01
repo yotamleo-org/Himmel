@@ -9,7 +9,7 @@ server (cheaper per call, dogfoods shipped code).
 
 ```bash
 cd scripts/jira
-npm install
+npm ci
 npm run build   # tsc → dist/ (gitignored)
 npm test        # vitest
 ```

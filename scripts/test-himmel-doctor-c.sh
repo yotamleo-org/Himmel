@@ -558,8 +558,8 @@ c19g() {
         GRAFANA_TELEGRAM_BOT_TOKEN="" GRAFANA_TELEGRAM_CHAT_ID="" PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" bash "$DOC" --only C19 --no-color 2>&1
 }
 out="$(c19g "$n_t/xdg-none")"
-if grepq "$out" 'WARN C19-observability.*install-grafana.sh' && ! grepq "$out" 'install-stack.ps1' && ! grepq "$out" 'Telegram delivery'; then
-    pass "C19 grafana, not installed -> WARN names install-grafana.sh, no Telegram/ps1 text"
+if grepq "$out" 'WARN C19-observability.*install-grafana.sh' && ! grepq "$out" 'Telegram delivery'; then
+    pass "C19 grafana, not installed -> WARN names install-grafana.sh, no Telegram text"
 else
     fail "C19 grafana not installed -> $(printf '%s' "$out" | grep C19)"
 fi

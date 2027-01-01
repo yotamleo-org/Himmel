@@ -31,6 +31,7 @@ jobs:
           - { name: test-footprint-page.sh, path: scripts/docs/test-footprint-page.sh, page: 2 pages }
           - { name: test-how-a-change-ships.sh, path: scripts/docs/test-how-a-change-ships.sh, page: 2 pages }
           - { name: test-install-profiles-page.sh, path: scripts/docs/test-install-profiles-page.sh, page: docs/setup/profiles/README.md }
+          - { name: test-install-prompt.sh, path: scripts/docs/test-install-prompt.sh, page: docs/setup/install.md }
           - { name: test-luna-page.sh, path: scripts/docs/test-luna-page.sh, page: docs/luna/README.md }
           - { name: test-readme-hygiene.sh, path: scripts/docs/test-readme-hygiene.sh, page: docs/assets/flows.svg }
           - { name: test-second-model-review-page.sh, path: scripts/docs/test-second-model-review-page.sh, page: docs/guide/second-model-review.md }

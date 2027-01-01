@@ -2340,11 +2340,11 @@ rm -rf "$t"
 
 C25DIR="$FAKEROOT/c25"; mkdir -p "$C25DIR"
 cat > "$C25DIR/fixture-orphans" <<'EOF'
-100|99|bash /c/Users/x/.claude/projects/sess-1/watch-branches.sh
+100|99|bash /home/x/.claude/projects/sess-1/watch-branches.sh
 99|98|bash --live-session
-4242|9999|bash /c/Users/x/.claude-glm/projects/sess-2/poll.sh
+4242|9999|bash /home/x/.claude-glm/projects/sess-2/poll.sh
 5150|4242|sleep 5
-6200|6100|bash run.sh | tee C:\Users\x\.claude\projects\sess-3\watch.log
+6200|6100|bash run.sh | tee /home/x/.claude/projects/sess-3/watch.log
 EOF
 printf '#!/bin/sh\ncat "%s"\n' "$C25DIR/fixture-orphans" > "$C25DIR/shim-orphans"
 chmod +x "$C25DIR/shim-orphans"

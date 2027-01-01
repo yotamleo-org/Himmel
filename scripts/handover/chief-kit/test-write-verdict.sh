@@ -27,7 +27,7 @@ tmp="$(cd "$tmp" && pwd -P)"
 root="$tmp/root"
 mkdir -p "$root" || exit 1
 export USER_SLUG=tuser
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID
@@ -758,7 +758,7 @@ mkdir -p "$scope_dir/q21legacy"
 {
     printf '# VERDICT q21legacy - judge\n\nwriter-session: s\nwritten-at: 2026-10-08T00:00:00Z\n\n## Verdict\n\n'
     # shellcheck disable=SC2016
-    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-5\neffort: high\n\nold evidence\n' "$SHA_A"
+    printf '**GO** for head `%s`\n\npr: 501\nmodel: claude-opus-5-6\neffort: high\n\nold evidence\n' "$SHA_A"
 } > "$tmp/legacy.body"
 legacy_mac=$(
     # shellcheck source=scripts/lib/go-gate.sh
@@ -785,10 +785,10 @@ rc=0; out=$(WV_ARGS=(q24c GO "$SHA_A" --evidence-file "$ev" --effort high); wv_b
 check "24: an effort without a model is refused" "$rc" 2
 rc=0; out=$(WV_ARGS=(q24d GO "$SHA_A" --evidence-file "$ev" --model 'bad model' --effort high); wv_bare 2>&1) || rc=$?
 check "24: a model that is not one token is refused" "$rc" 2
-rc=0; out=$(WV_ARGS=(q24e GO "$SHA_A" --evidence-file "$ev" --model claude-opus-5-5 --effort xhigh); wv_bare 2>&1) || rc=$?
+rc=0; out=$(WV_ARGS=(q24e GO "$SHA_A" --evidence-file "$ev" --model claude-opus-5-6 --effort xhigh); wv_bare 2>&1) || rc=$?
 check "24: flags accepted" "$rc" 0
 f24="$scope_dir/q24e/judge.md"
-contains "24: model line recorded" "$(cat "$f24")" "model: claude-opus-5-5"
+contains "24: model line recorded" "$(cat "$f24")" "model: claude-opus-5-6"
 contains "24: effort line recorded" "$(cat "$f24")" "effort: xhigh"
 rc=0; verdict_rc q24e "$SHA_A" || rc=$?
 check "24: go_trust_verdict still accepts a record carrying model and effort" "$rc" 0
@@ -1069,7 +1069,7 @@ src30() {
         # shellcheck disable=SC2016
         printf '**GO** for head `%s`.\n\nbranch: fix/x\n' "$SHA_A"
         [ -z "${3:-}" ] || printf '%s\n' "$3"
-        printf 'model: claude-opus-5-5\neffort: high\n\nbody\n'
+        printf 'model: claude-opus-5-6\neffort: high\n\nbody\n'
     } > "$tmp/src30.body"
     cp "$tmp/src30.body" "$scope_dir/$1/judge.md"
     [ "$2" -eq 1 ] || return 0
@@ -1106,7 +1106,7 @@ paper30() {
         printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
         [ -z "$3" ] || printf 'written-at: %s\n' "$3"
         # shellcheck disable=SC2016
-        printf '\n## Verdict\n\n**%s** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody of %s\n' "$4" "$SHA_A" "$2"
+        printf '\n## Verdict\n\n**%s** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-6\neffort: high\n\nbody of %s\n' "$4" "$SHA_A" "$2"
     } > "$tmp/paper30.body"
     cp "$tmp/paper30.body" "$f"
     sig=$(. "$REPO/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$1" "$2" < "$tmp/paper30.body")

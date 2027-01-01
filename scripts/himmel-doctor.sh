@@ -1575,7 +1575,7 @@ check_c25() {
         emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
         return
     fi
-    local c25_pattern='\.claude([A-Za-z0-9_-]*)[/\\](projects[/\\]|handover[/\\]bridge[/\\])'
+    local c25_pattern='\.claude([A-Za-z0-9_-]*)/(projects/|handover/bridge/)'
     local scan="" rc=0
     if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
         scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?
@@ -2483,7 +2483,7 @@ check_c32() {
         local hooks_dir_raw
         hooks_dir_raw=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || hooks_dir_raw=""
         case "$hooks_dir_raw" in
-            /*|[A-Za-z]:[/\\]*) hooks_dir="$hooks_dir_raw" ;;
+            /*) hooks_dir="$hooks_dir_raw" ;;
             *) hooks_dir="" ;;
         esac
     fi
@@ -6086,7 +6086,7 @@ check_c121_reviewer_effort() {
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an empty list is reported as "not checked" below
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
@@ -6132,7 +6132,7 @@ $rows
 EOF
     if [ -n "$bad" ]; then
         emit WARN C121-reviewer-effort "$bad" \
-            "name the model and the effort in the row (scripts/cr/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
+            "name the model and the effort in the row (scripts/handover/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
         return 0
     fi
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"

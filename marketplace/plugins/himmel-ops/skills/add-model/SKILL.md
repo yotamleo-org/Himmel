@@ -105,7 +105,7 @@ These hard-code ids. Change each one the new model serves:
 - per-model effort rules in `scripts/api-lane/openai-api.mjs`, and the probe model in
   `scripts/api-lane/claude-api.sh`.
 
-`scripts/cr/critics.json` pins the review critics. Leave it unless the ticket names it:
+`scripts/handover/critics.json` pins the review critics. Leave it unless the ticket names it:
 published review metrics were measured on those pins.
 
 When a launcher's default body changes, update the test row that prints it (for example

@@ -5,7 +5,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
-_kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
+_la_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 kind="${1:-}"; shift || true
 la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair loop-stop suggestion-check station-import"
 reason_codes=("scope-creep:disproved,deferred,pushback" "by-design:disproved,pushback" "pre-existing:deferred,disproved" "wrong:disproved,pushback" "duplicate:disproved,deferred,pushback" "polish:deferred" "post-cap:deferred" "dismissed-unverified:disproved")
@@ -101,13 +101,13 @@ if [ "$kind" = station-import ]; then
     common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
     ledger="$common/cr-critic-scores.jsonl"
   fi
-  exec node "${_kf_default%/*}/claude-floor.mjs" station-import "$bundle_file" "$ledger"
+  exec node "$_la_dir/claude-floor.mjs" station-import "$bundle_file" "$ledger"
 fi
 
 STATION=""
 case "$kind" in
   suggestion-check|station-import|batch) ;;
-  *) STATION="$(node "${_kf_default%/*}/../lib/station-id.cjs" id)" || {
+  *) STATION="$(node "$_la_dir/../lib/station-id.cjs" id)" || {
        echo "ledger-append.sh: cannot resolve this station's id - NOTHING was written" >&2; exit 2; } ;;
 esac
 export STATION
@@ -127,7 +127,7 @@ if [ "$kind" = lineage ]; then
     common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
   fi
   LEDGER="${CR_LEDGER:-$common/cr-critic-scores.jsonl}" \
-    FAMILY_MODULE="${_kf_default%/*}/../lib/model-family.cjs" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" \
+    FAMILY_MODULE="$_la_dir/../lib/model-family.cjs" AMEND_AUTH="$_la_dir/ledger-amend-auth.js" \
     BRANCH="$branch" KIND_OF="$lineage_kind" FAMILY="$family" MODEL="$model" SOURCE="$source" ACTOR="$actor" node -e '
     const fs = require("node:fs"), e = process.env;
     const { signLineage } = require(e.AMEND_AUTH);
@@ -335,7 +335,7 @@ if [ -n "$reason_code" ] && { [ "$kind" != finding ] || [ -n "$batch_file" ]; };
   exit 2
 fi
 
-valid_ticket() { printf '%s' "$1" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; }
+valid_ticket() { grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' <<<"$1"; }
 if [ -n "$deferred_to" ] && ! valid_ticket "$deferred_to"; then
   echo "ledger-append.sh: --deferred-to must be a ticket key like PROJ-123 (got '$deferred_to')" >&2
   exit 2
@@ -489,7 +489,7 @@ if [ "$kind" = "amend" ]; then
           *) echo "ledger-append.sh: --set verdict= must be agreed|disproved|pushback|conflict|unaddressed|deferred|fixed (got '${_pair#verdict=}')" >&2; exit 2;;
         esac ;;
       head=*)
-        if ! printf '%s' "${_pair#head=}" | grep -qE '^[0-9a-fA-F]{7,64}$'; then
+        if ! grep -qE '^[0-9a-fA-F]{7,64}$' <<<"${_pair#head=}"; then
           echo "ledger-append.sh: --set head= must be a 7-64 char hex sha (got '${_pair#head=}') — anything else is not recognised as a head by the gate, so the finding would silently vanish from it" >&2
           exit 2
         fi ;;
@@ -773,7 +773,7 @@ FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" LINES="${_kf_default%/*}/ledger-lines.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_la_dir/../handover/known-findings.json}" AMEND_AUTH="$_la_dir/ledger-amend-auth.js" LINES="$_la_dir/ledger-lines.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan,concrete}=new Function(e.DISPROVAL_JS+"; return {measured,scan,concrete};")();
