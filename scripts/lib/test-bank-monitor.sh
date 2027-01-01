@@ -83,9 +83,9 @@ check 'missing cache is non-fatal' 0 "$rc"
 check 'missing cache does not corrupt the sample ring' "$before_samples" "$after_samples"
 
 sample 6 4
-printf '%s\n' 'claudex spent measured 5h used=40% free=60%; weekly used=90% free=10%' > "$W/codex-row"
+printf '%s\n' 'claudex spent measured 5h used=40% free=60%; weekly used=100% free=0%' > "$W/codex-row"
 out="$(run_at 4000 12:50)"; rc=$?
-case "$out" in *'state=WEEKLY-CEILING'*'codex=5h40/wk90'*) pass 'claudex weekly ceiling participates in state' ;; *) fail "claudex weekly ceiling participates in state (out='$out')" ;; esac
+case "$out" in *'state=WEEKLY-CEILING'*'codex=5h40/wk100'*) pass 'claudex weekly ceiling participates in state' ;; *) fail "claudex weekly ceiling participates in state (out='$out')" ;; esac
 
 printf '%s\n' 'claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z' > "$W/codex-row"
 export USAGE_MONITOR_STATE_FILE="$W/weekly-only-state"
@@ -225,22 +225,30 @@ out="$(BANK_NOW_EPOCH=2800 BANK_NOW_HM=12:30 bash "$SUT" --spare)"
 check '--spare with no ring reads ?' 'seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$out"
 check '--spare with no ring creates no ring' 'no' "$([ -e "$USAGE_MONITOR_STATE_FILE.samples" ] && echo yes || echo no)"
 
+export USAGE_MONITOR_STATE_FILE="$W/week-99"
+sample_reset 10 99 'null'
+cp "$W/codex-row" "$W/codex-row.kept"
+printf '%s\n' 'claudex funded measured 5h used=10% free=90%; weekly used=99% free=1%' > "$W/codex-row"
+out="$(run_at 1000 12:00)"
+case "$out" in *'state=headroom'*) pass 'a week at 99 on both plans is still headroom' ;; *) fail "a week at 99 on both plans is still headroom (out='$out')" ;; esac
+mv "$W/codex-row.kept" "$W/codex-row"
+
 export USAGE_MONITOR_STATE_FILE="$W/spare-alt"
 sample_reset 10 20 'null'
 run_at 1000 12:00 >/dev/null
 sample_reset 10 21 'null'
 BANK_NOW_EPOCH=1300 BANK_NOW_HM=12:05 bash "$SUT" --spare >/dev/null
 run_at 1300 12:05 >/dev/null
-sample_reset 10 90 'null'
+sample_reset 10 100 'null'
 ring_before="$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
 BANK_NOW_EPOCH=1600 BANK_NOW_HM=12:10 bash "$SUT" --spare >/dev/null
-check 'alternating series: ring byte-identical after --spare at 90' "$ring_before" "$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
+check 'alternating series: ring byte-identical after --spare at 100' "$ring_before" "$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
 out="$(run_at 1600 12:10)"
-case "$out" in *'state=WEEKLY-CEILING'*) pass 'alternating series: normal run after --spare still emits WEEKLY-CEILING at 90' ;; *) fail "alternating series: normal run after --spare still emits WEEKLY-CEILING at 90 (out='$out')" ;; esac
-sample_reset 10 91 'null'
+case "$out" in *'state=WEEKLY-CEILING'*) pass 'alternating series: normal run after --spare still emits WEEKLY-CEILING at 100' ;; *) fail "alternating series: normal run after --spare still emits WEEKLY-CEILING at 100 (out='$out')" ;; esac
+sample_reset 11 100 'null'
 BANK_NOW_EPOCH=1900 BANK_NOW_HM=12:15 bash "$SUT" --spare >/dev/null
 out="$(run_at 1900 12:15)"
-check 'alternating series: WEEKLY-CEILING at 91 is unchanged and silent' '' "$out"
+check 'alternating series: WEEKLY-CEILING at 100 is unchanged and silent' '' "$out"
 
 sample_five() {
     sample_revision=$((sample_revision + 1))
