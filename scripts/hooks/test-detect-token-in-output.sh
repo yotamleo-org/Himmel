@@ -462,6 +462,11 @@ if command -v timeout >/dev/null 2>&1; then
         MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
     rc=$?
     if [ "$rc" = 0 ] && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a long token of 40,000 characters pages in time"; else fail "a long token of 40,000 characters (rc=$rc, count=$(sent_count), before=$before)"; fi
+    before=$(sent_count)
+    j_post Bash s60 "T=$(printf 'ghs_%.0s' $(seq 1 10000))" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && grep -q 'PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then pass "10,000 prefixes in a row are judged in time"; else fail "10,000 prefixes in a row (rc=$rc, count=$(sent_count), before=$before)"; fi
     one_char=$(printf '%040000d' 0 | tr 0 a)
     for tail in "" bcdefgh1; do
         before=$(sent_count); more=0; [ -z "$tail" ] || more=1
