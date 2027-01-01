@@ -72,6 +72,18 @@ func texts(re *syntax.Regexp) []string {
 	}
 }
 
+// parts lists the links of a concatenation, nested ones included.
+func parts(re *syntax.Regexp) []*syntax.Regexp {
+	if re.Op != syntax.OpConcat {
+		return []*syntax.Regexp{re}
+	}
+	var out []*syntax.Regexp
+	for _, sub := range re.Sub {
+		out = append(out, parts(sub)...)
+	}
+	return out
+}
+
 // holds proves that every match of re has one of the words in it.
 func holds(re *syntax.Regexp, words []string) bool {
 	each := func(all []string) bool {
@@ -90,12 +102,20 @@ func holds(re *syntax.Regexp, words []string) bool {
 	case syntax.OpAlternate:
 		return !slices.ContainsFunc(re.Sub, func(sub *syntax.Regexp) bool { return !holds(sub, words) })
 	case syntax.OpConcat:
-		for from, sub := range re.Sub {
+		links := parts(re)
+		for from, sub := range links {
 			if holds(sub, words) {
 				return true
 			}
+			// The parser turns "repo|release" into "re(po|lease)", so a word can lie across the join.
+			if from+1 < len(links) && links[from+1].Op == syntax.OpAlternate &&
+				!slices.ContainsFunc(links[from+1].Sub, func(branch *syntax.Regexp) bool {
+					return !holds(&syntax.Regexp{Op: syntax.OpConcat, Sub: append([]*syntax.Regexp{sub}, parts(branch)...)}, words)
+				}) {
+				return true
+			}
 			run := []string{""}
-			for _, next := range re.Sub[from:] {
+			for _, next := range links[from:] {
 				part := texts(next)
 				if part == nil || len(run)*len(part) > maxTexts {
 					break
@@ -153,6 +173,8 @@ func TestHoldsSeesAMissingWord(t *testing.T) {
 		{`r[m]x|term`, []string{"rm"}, true},
 		{`(rm|)x`, []string{"rm"}, false},
 		{`(?i)rm`, []string{"rm"}, false},
+		{`x(repo[0-9]*y|release.*y)`, []string{"repo", "release"}, true},
+		{`x(repo[0-9]*y|release.*y|rest.*y)`, []string{"repo", "release"}, false},
 	} {
 		re, err := syntax.Parse(c.src, syntax.Perl)
 		if err != nil {
