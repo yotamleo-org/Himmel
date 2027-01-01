@@ -18,6 +18,7 @@ export HOME="$d/home"
 mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || broken setup
 cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || broken copy
 cp "$tree/scripts/evidence/instabox-usage.jq" "$r/scripts/evidence/" 2>/dev/null
+{ mkdir -p "$r/scripts/lib" && cp "$tree/scripts/lib/prim.sh" "$r/scripts/lib/"; } || broken copy
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 printf '#!/bin/sh\nexit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 sum="$(printf 'a%.0s' $(seq 64))"
