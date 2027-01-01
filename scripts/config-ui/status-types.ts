@@ -67,6 +67,8 @@ export type Top = { heading: string | null; front: { title: string; note?: strin
 export type OtherLive = { key: string; title: string; version: string; step: StepId; prs: Pr[]; sessions: Session[]; changed: string; type?: string; priority?: string; area?: string; labels?: string[]; parent?: string | null; jira?: string; promise?: number; owed?: number; dropped?: true };
 /** One cause of an alert, from the first time to its end. since = the start of this spell, over = its end, "" while it is open. */
 export type Alert = { id: string; worker: string; text: string; why: string; todo: string; log: string; who: "you" | "chief"; count: number; first: string; since: string; over: string };
+/** One unmerged branch as the branch rows have it. who is empty when nobody has it; by = who does the next step, when that is not the owner. */
+export type BranchWait = { name: string; ticket: string | null; title: string | null; who: string; next: string; by: string; since: string; host: string; repo: string | null; number: number | null };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
@@ -93,6 +95,8 @@ export type StatusModel = {
   shipped: { minutes: number; changes: number } | null;
   /** null = the state database gave nothing. */
   way: Way | null;
+  /** Every branch that waits, those without an owner first, then the longest wait. null = the state database holds no branch rows. */
+  branches: BranchWait[] | "unread" | null;
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
   /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */
   owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true; reading?: ("github" | "questions")[] };
