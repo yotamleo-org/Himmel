@@ -13,6 +13,8 @@ TRIAGE="${SNYK_SCAN_TRIAGE:-$SCRIPT_DIR/snyk-code-triage.tsv}"
 EXCLUDES="node_modules,fixtures,worktrees,graphify-out,.venv"
 BUILD_RE='(^|/)(gradlew|mvnw|build\.gradle[^/]*|pom\.xml|build\.sbt|Package\.swift|mix\.exs)$'
 
+SCAN=(bash "$SCRIPT_DIR/../lib/turns.sh" scan --)
+
 err() { printf 'ERR snyk-scan: %s\n' "$*" >&2; }
 
 repo="" out_dir="${SNYK_SCAN_OUT_DIR:-}" date_arg="" check=0 forks=0 no_up=0
@@ -198,7 +200,7 @@ if [ "$forks" -eq 1 ]; then
             SCAN_MSG="monthly quota: $(used open_source) Open Source tests used in $month plus about $est for $d would pass the cap of $OS_CAP (SNYK_SCAN_OS_CAP; free plan allows 400)"
             return 3
         fi
-        ( cd "$d" && "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/ft.raw" 2> "$tmp/ft.err" < /dev/null
+        ( cd "$d" && "${SCAN[@]}" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/ft.raw" 2> "$tmp/ft.err" < /dev/null
         rc=$?
         case "$rc" in
             0|1) ;;
@@ -325,7 +327,7 @@ if [ "$forks" -eq 1 ]; then
     exit 0
 fi
 
-( cd "$repo" && "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw" 2> "$tmp/os.err"
+( cd "$repo" && "${SCAN[@]}" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw" 2> "$tmp/os.err"
 os_rc=$?
 case "$os_rc" in
     0|1) ;;
@@ -343,7 +345,7 @@ if [ $((used_code + 1)) -gt "$CODE_CAP" ]; then
     code_status="quota"
     printf 'null\n' > "$tmp/code.json"
 else
-    ( cd "$repo" && "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw" 2> "$tmp/code.err"
+    ( cd "$repo" && "${SCAN[@]}" "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw" 2> "$tmp/code.err"
     code_rc=$?
     case "$code_rc" in
         0|1) if jq -e '.runs' "$tmp/code.raw" >/dev/null 2>&1; then

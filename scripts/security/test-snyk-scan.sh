@@ -34,6 +34,7 @@ BIN="$W/bin"; mkdir -p "$BIN"
 cat > "$BIN/snyk" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_DIR/calls.log"
+[ "$1" = whoami ] || nice >> "$STUB_DIR/nice.log"
 case "$1" in
     whoami)
         [ "${STUB_AUTH:-1}" = 1 ] || { echo "Authentication failed" >&2; exit 2; }
@@ -102,6 +103,7 @@ has "excluded dirs keep fixtures out of the quota" "--exclude=" "$W/calls.log"
 export STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE=off
 run clean
 check "clean fixture exits 0" 0 "$RC"
+check "every scan runs in the scan place, at the lowest priority" 19 "$(sort -u "$W/nice.log")"
 has "clean summary says no High or Critical" "high: 0" "$OUTDIR/2026-10-23.summary.md"
 
 has "Code not enabled reads SKIPPED not-enabled" "SKIPPED not-enabled" "$OUTDIR/2026-10-23.summary.md"

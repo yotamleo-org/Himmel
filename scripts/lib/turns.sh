@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Heavy work of one kind takes turns on a computer: api 5 at a time, scan 1 at a time.
-# Run: turns.sh api|scan -- <command...> (a scan also runs at the lowest priority) | Source: turn_take <kind>, held on fd 7 until the process ends.
+# Large scans take turns on a computer: one at a time.
+# Run: turns.sh scan -- <command...>, at the lowest priority and on at most a quarter of the processors (Linux) | Source: turn_take scan, held on fd 7 until the process ends.
 # The place is a kernel lock, so it is free again when its holder ends, also by a kill. Exit 2: usage or no place can be made; the command did not run.
 
 # shellcheck source=flock.sh
@@ -11,9 +11,8 @@ TURN_NOTE_S=300
 turn_take() {
     local kind="$1" places i dir waited=0
     case "$kind" in
-        api) places=5 ;;
         scan) places=1 ;;
-        *) echo "turns: no such kind of work: $kind (api, scan)" >&2; return 2 ;;
+        *) echo "turns: no such kind of work: $kind (scan)" >&2; return 2 ;;
     esac
     case " ${HIMMEL_TURN_HELD:-} " in *" $kind "*) return 0 ;; esac
     dir="${HIMMEL_TURNS_DIR:-${HOME:-}/.himmel/state/turns}"
@@ -35,13 +34,15 @@ turn_take() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    [ "$#" -ge 3 ] && [ "$2" = -- ] || { echo "usage: turns.sh api|scan -- <command...>" >&2; exit 2; }
+    [ "$#" -ge 3 ] && [ "$2" = -- ] || { echo "usage: turns.sh scan -- <command...>" >&2; exit 2; }
     kind="$1"
     shift 2
     turn_take "$kind" || exit 2
-    if [ "$kind" = scan ]; then
-        renice -n 19 -p "$$" >/dev/null
-        ! command -v ionice >/dev/null || ionice -c 3 -p "$$"
+    renice -n 19 -p "$$" >/dev/null
+    ! command -v ionice >/dev/null || ionice -c 3 -p "$$"
+    if command -v taskset >/dev/null; then
+        n="$(nproc)"
+        [ "$n" -lt 4 ] || taskset -cp "$((n - n / 4))-$((n - 1))" "$$" >/dev/null || echo "turns: the scan is not held to a quarter of the processors" >&2
     fi
     exec "$@"
 fi

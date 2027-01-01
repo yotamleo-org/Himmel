@@ -644,12 +644,6 @@ fi
 CACHE_TTL="${HIMMEL_API_CACHE_TTL:-5m}"
 case "$CACHE_TTL" in 5m|1h) ;; *) refuse "HIMMEL_API_CACHE_TTL must be 5m or 1h" ;; esac
 
-if [ "$PROBE" = 0 ]; then
-  # shellcheck source=scripts/lib/turns.sh
-  . "$REPO/scripts/lib/turns.sh" || refuse "scripts/lib/turns.sh did not load"
-  turn_take api || refuse "no place for an API run on this computer"
-fi
-
 AUTO_ROUTED=0 ROTATED="" PICK=""
 if [ "$STATION_CHAIN" = 0 ] && [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
   ROTATED="$HIMMEL_API_ROTATE_TRIED"
@@ -991,7 +985,7 @@ fi
   ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
-  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${SID_ARGS[@]+"${SID_ARGS[@]}"} ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- 7>&- &
+  "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${SID_ARGS[@]+"${SID_ARGS[@]}"} ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
 ( end=$((SECONDS + WATCHDOG_S + 1))
   while [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done

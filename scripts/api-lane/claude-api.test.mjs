@@ -19,24 +19,6 @@ import {
 
 const SELECTOR_INPUTS = ['supported-models.json'];
 
-test('with five API runs going, a sixth waits, says so and makes no call until one ends', async () => {
-  const f = fixture();
-  const dir = join(f.dir, '.himmel/state/turns');
-  mkdirSync(dir, { recursive: true });
-  const holder = spawn('bash', ['-c', '. "$1/../lib/flock.sh"; for n in 1 2 3 4 5; do eval "exec 2$n>>\\"$2/api-$n\\""; himmel_flock -n "2$n" || exit 1; done; echo up; read -r _', '_', HERE, dir], { stdio: ['pipe', 'pipe', 'inherit'] });
-  await new Promise((r) => holder.stdout.once('data', r));
-  const child = spawn('bash', [LAUNCH, ...f.good], { env: f.env, cwd: HIMMEL_REPO, stdio: ['ignore', 'ignore', 'pipe'] });
-  const done = new Promise((r) => child.on('close', r));
-  let said = '';
-  child.stderr.on('data', (d) => { said += d; });
-  await readyOrExit(child, () => said.includes('waiting'));
-  assert.equal(f.called(), false, said);
-  assert.match(said, /all 5 places for api work on this computer are taken; waiting/);
-  holder.stdin.end();
-  assert.equal(await closeWithin(child, done), 0, said);
-  assert.equal(f.called(), true);
-});
-
 test('managed API pause precedes credit, fallback and cap overrides', PROC, () => {
   const f = fixture();
   const managed = managedFixture(f);
