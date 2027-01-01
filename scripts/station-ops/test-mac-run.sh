@@ -15,7 +15,7 @@ mkdir -p "$W/state" "$W/sys"
 cat > "$W/sys/top" <<'SH'
 #!/bin/sh
 echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
-look() { echo "CPU usage: 44.0% user, $(cat "$ROOM/system")% sys, $(cat "$ROOM/idle")% idle"; }
+look() { echo "CPU usage: 44.0% user, $(cat "$ROOM/system")% sys, $(cat "$ROOM/idle")% idle" && echo >> "$ROOM/looks.$$"; }
 look
 [ "$2" = 0 ] || exit 0
 while look; do sleep 0.1; done
@@ -78,7 +78,9 @@ idle 90
 sleep 2
 check "processors alone are not enough while memory is short" "$(mr --list | grep -c '^runs')" 1
 echo 50.0 > "$W/system"
-sleep 1.5
+rm "$W"/looks.*
+seen_by_all() { for f in "$W"/looks.*; do [ "$(cat "$f" 2>/dev/null | wc -l)" -ge 14 ] || return 1; done; }
+check "the new numbers have been read by every waiting run" "$(until_true seen_by_all)" yes
 echo 1 > "$W/memory"
 sleep 2
 check "nor while the system itself takes more than a third of the processors" "$(mr --list | grep -c '^runs')" 1
