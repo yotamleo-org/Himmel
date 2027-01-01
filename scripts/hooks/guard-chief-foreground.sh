@@ -145,7 +145,7 @@ regex_read() {
         esc=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
         via_interp="(^|[;&|(])[[:space:]]*${wrap}(bash|sh|node|bun|python3?)[[:space:]]+${q}([^[:space:]]*/)?${esc}${q}${tail}"
         via_path="(^|[;&|(])[[:space:]]*${wrap}${q}[^[:space:]]*/${esc}${q}${tail}"
-        if printf '%s' "$cmd" | grep -Eq -e "$via_interp" -e "$via_path"; then
+        if grep -Eq -e "$via_interp" -e "$via_path" < <(printf '%s' "$cmd"); then
             rhit="$name"
             break
         fi
@@ -153,7 +153,7 @@ regex_read() {
 $names
 EOF
     [ -n "$rhit" ] || return 0
-    if printf '%s' "$cmd" | grep -Eq -e '(^|[^&<>|])&([^&>]|$)' -e '(^|[^[:alnum:]_-])(nohup|setsid|systemd-run)($|[^[:alnum:]_-])'; then
+    if grep -Eq -e '(^|[^&<>|])&([^&>]|$)' -e '(^|[^[:alnum:]_-])(nohup|setsid|systemd-run)($|[^[:alnum:]_-])' < <(printf '%s' "$cmd"); then
         rdet=1
     fi
 }
