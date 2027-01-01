@@ -125,12 +125,41 @@ f="$td/late-nul.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"
 printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "printf '\\000' >> \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
 PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul: a NUL byte written meanwhile is noticed: rc 1" "$?" 1
 rm -f "$td/latebin/tail"
-f="$td/late-rm.md"; printf '%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-rm.expect"; echo "typed at the last moment" >> "$td/late-rm.expect"
-printf '%s\n' '#!/bin/sh' "[ -e \"$td/late-rm.done\" ] || { : > \"$td/late-rm.done\"; echo 'typed at the last moment' >> \"$f\"; }" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; chmod +x "$td/latebin/mv"
-PATH="$td/latebin:$PATH" bash "$uw" --file-created yes "$f" >/dev/null 2>&1; check "late-rm: a line written right before the file goes: rc 1" "$?" 1
-same "late-rm: the file is back with the line" "$f" "$td/late-rm.expect"
-check "late-rm: nothing is left beside it" "$(find "$td" -name 'late-rm.md.himmel-removing*' | wc -l | tr -d " ")" 0
+f="$td/late-nul-to-one.md"; printf 'a\000b\n\n%s\n' "$BLOCK" > "$f"; tr '\000' '\001' < "$f" > "$td/nul-to-one.expect"
+printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "cat \"$td/nul-to-one.expect\" > \"$f\"" 'exit $rc' > "$td/latebin/tail"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul-to-one: a NUL byte replaced by a 0x01 byte is noticed: rc 1" "$?" 1
+same "late-nul-to-one: the edit stays" "$f" "$td/nul-to-one.expect"
+rm -f "$td/latebin/tail"
+f="$td/block-nul.md"; printf 'top\n\n%s\n## Working principles\n- think\000 first\n%s\n' "$B" "$E" > "$f"; cp "$f" "$td/block-nul.before"
+run --only-block "$BLOCK" "$f"
+check "block-nul: a NUL byte inside the block makes it another block: rc 1" "$rc" 1
+same "block-nul: file left byte-identical" "$f" "$td/block-nul.before"
+for created in yes no; do
+  f="$td/late-mv-$created.md"; before='top\n\n'; [ "$created" = no ] || before=''
+  printf "$before"'%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-mv.expect"; echo "typed at the last moment" >> "$td/late-mv.expect"
+  printf 'older backup\n' > "$f.himmel-uninstall-backup"
+  printf '%s\n' '#!/bin/sh' "[ -e \"$f.done\" ] || { : > \"$f.done\"; echo 'typed at the last moment' >> \"$f\"; }" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; chmod +x "$td/latebin/mv"
+  PATH="$td/latebin:$PATH" bash "$uw" --file-created "$created" "$f" >/dev/null 2>&1; check "late-mv-$created: a line written right before the file moves: rc 1" "$?" 1
+  same "late-mv-$created: the file is back with the line" "$f" "$td/late-mv.expect"
+  check "late-mv-$created: an older backup is not replaced" "$(cat "$f.himmel-uninstall-backup")" "older backup"
+  check "late-mv-$created: nothing is left beside it" "$(find "$td" -name "late-mv-$created.md.himmel-removing*" -o -name "late-mv-$created.md.himmel-new*" | wc -l | tr -d " ")" 0
+done
+f="$td/late-new.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-new.before"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) echo 'saved anew' > \"$f\" ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-new: a file saved anew while the old one is set aside: rc 1" "$?" 1
+check "late-new: the new save stays" "$(cat "$f")" "saved anew"
+same "late-new: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-new.before"
 rm -f "$td/latebin/mv"
+f="$td/open-writer.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; chmod 640 "$f"
+exec 7>> "$f"; run "$f"; echo "typed into the open file" >&7; exec 7>&-
+check "open-writer: rc 0" "$rc" 0
+check "open-writer: a line from a program that still holds the old file is kept" "$(cat "$f" "$f.himmel-uninstall-backup" | grep -c 'typed into the open file')" 1
+check "open-writer: the file keeps its mode" "$(find "$f" -perm 640 | wc -l | tr -d " ")" 1
+f="$td/twin.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; ln "$f" "$td/twin-2.md"; run "$f"
+check "twin: a file with a second name is stripped under both" "$(cat "$f" "$td/twin-2.md")" $'top\ntop'
+f="$td/stale-aside.md"; printf '%s\n' "$BLOCK" > "$f"
+bash -c 'echo "from a broken-off run" > "$2.himmel-removing.$$"; exec bash "$1" --file-created yes "$2"' _ "$uw" "$f" >/dev/null 2>&1
+check "stale-aside: a file set aside by an earlier run is not overwritten" "$(cat "$f".himmel-removing.* 2>/dev/null)" "from a broken-off run"
 
 strip before        'top\n\n%s\n'          'top\n'
 strip before-noblank 'top\n%s\n'           'top\n'

@@ -47,15 +47,37 @@ unwire_ucm_extract() {
   sed -n "${lb},${le}p" "$target"
 }
 
+_ucm_same_bytes() {
+  local nul one two
+  for nul in '\001' '\002'; do
+    one=$(env LC_ALL=C tr '\000' "$nul" < "$1" && echo x) && two=$(env LC_ALL=C tr '\000' "$nul" < "$2" && echo x) && [ "$one" = "$two" ] || return 1
+  done
+}
+
 _ucm_still_as_read() {
-  local was now
-  if was=$(env LC_ALL=C tr '\000' '\001' < "$as_read" && echo x) && now=$(env LC_ALL=C tr '\000' '\001' < "$1" && echo x) && [ "$was" = "$now" ]; then return 0; fi
+  if _ucm_same_bytes "$as_read" "$1"; then return 0; fi
   echo "unwire-user-claude-md: $target was changed while its himmel block was being removed -- left untouched, run the uninstall again" >&2
   return 1
 }
 
+_ucm_take_aside() {
+  trap '' HUP INT TERM
+  aside=$(mktemp "$target.himmel-removing.XXXXXX") || return 1
+  mv -f -- "$target" "$aside" || { rm -f -- "$aside"; return 1; } # prim-ok: a rename in the same folder onto this run's own empty file, so an edit that comes late moves along
+  if _ucm_still_as_read "$aside"; then return 0; fi
+  mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
+  [ ! -e "$aside" ] || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
+  return 1
+}
+
+_ucm_can_swap() {
+  local links
+  [ ! -L "$target" ] && [ -w "$target" ] && [ -O "$target" ] || return 1
+  links=$(find "$target" -prune -links +1 2>/dev/null) && [ -z "$links" ]
+}
+
 unwire_user_claude_md() (
-  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total aside
+  local target="$1" dry="${2:-0}" file_created="${3:-}" line_end_added="${4:-no}" only_block="${5:-}" work as_read total aside="" staged=""
   local scan nb ne lb le crlf openfence fm start tmp backup _ucm_links _ucm_delete_empty
   case "$file_created" in
     ""|yes|no) ;;
@@ -93,7 +115,7 @@ unwire_user_claude_md() (
     echo "unwire-user-claude-md: $target has $nb BEGIN and $ne END markers$( [ "$nb" -eq 1 ] && [ "$ne" -eq 1 ] && printf ' with END above BEGIN' ) (want exactly one BEGIN then one END) -- refusing to guess; remove the block by hand" >&2
     return 1
   fi
-  if [ -n "$only_block" ] && [ "$(sed -n "${lb},${le}p" "$as_read")" != "$only_block" ]; then
+  if [ -n "$only_block" ] && [ "$(sed -n "${lb},${le}p" "$as_read" | env LC_ALL=C tr '\000' '\001')" != "$only_block" ]; then
     echo "unwire-user-claude-md: the himmel block in $target changed since it was checked -- left untouched" >&2
     return 1
   fi
@@ -118,13 +140,7 @@ unwire_user_claude_md() (
     esac
   fi
   if [ "$_ucm_delete_empty" -eq 1 ]; then
-    aside="$target.himmel-removing.$$"
-    mv -- "$target" "$aside" || return 1 # prim-ok: a rename in the same folder, so an edit that comes late moves along
-    if ! _ucm_still_as_read "$aside"; then
-      mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
-      [ ! -e "$aside" ] || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
-      return 1
-    fi
+    _ucm_take_aside || return 1
     rm -f -- "$aside" || return 1
     echo "  stripped working-principles block; removed $target (install created it and it held nothing else)"
     return 0
@@ -142,6 +158,29 @@ unwire_user_claude_md() (
       echo "unwire-user-claude-md: $backup already exists and is a hard link to another file, so writing the backup there would overwrite that file as well -- refusing; move it aside and re-run, or remove the block by hand. $target left untouched" >&2
       return 1
     fi
+  fi
+  if _ucm_can_swap; then
+    if ! { staged=$(mktemp "$target.himmel-new.XXXXXX") && cp -p -- "$target" "$staged" && cat "$tmp" > "$staged"; }; then
+      [ -z "$staged" ] || rm -f -- "$staged"
+      echo "unwire-user-claude-md: could not write the new version beside $target -- left untouched" >&2
+      return 1
+    fi
+    _ucm_take_aside || { rm -f -- "$staged"; return 1; }
+    if ! mv -f -- "$aside" "$backup"; then # prim-ok: the file as found becomes the backup, so a write that still reaches it is kept there
+      mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
+      rm -f -- "$staged"
+      echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2
+      return 1
+    fi
+    mv -n -- "$staged" "$target" || true # prim-ok: same folder, never over a file saved there meanwhile
+    if [ -e "$staged" ]; then
+      rm -f -- "$staged"
+      echo "unwire-user-claude-md: $target was written anew meanwhile and stays; the version before it is at $backup" >&2
+      return 1
+    fi
+    if [ -s "$tmp" ]; then echo "  stripped working-principles block from $target (backup: $backup)"
+    else echo "  stripped working-principles block; $target is empty again, as it was before install appended the block (backup: $backup)"; fi
+    return 0
   fi
   if ! cp -p -- "$target" "$backup"; then
     echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2

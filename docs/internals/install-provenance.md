@@ -233,10 +233,13 @@ and decides by comparing its sha with `eff_post`:
 | file or markers gone | `keep already-absent` | nothing to do |
 
 The strip gets the block text that was checked and refuses when its own read of
-the file holds another block. It works on that one read and compares it with the
-live file right before it writes, so an edit made meanwhile stops the strip and
-stays. An editor takes no lock, so what is left is the moment between that
-comparison and the write. The helper's own refusals and
+the file holds another block. It works on that one read, moves the live file
+aside, compares the two, and only then puts the new version in its place, never
+over a file saved there meanwhile. An edit made meanwhile stops the strip and
+stays; the file moved aside becomes the backup, so a program that still writes
+into it writes into the backup. A file that is a symlink, has a second hard link,
+is read-only or has another owner is written in place instead, and an edit between
+that comparison and the write can be lost. The helper's own refusals and
 `<path>.himmel-uninstall-backup` sidecar are reused; `restore` is not supported
 for a block (there is no pre-state to restore).
 
@@ -265,7 +268,8 @@ run that later refuses or halts still shows it.
 - `backups held: N` when kept backups block `--purge-state` (add
   `--keep-backups` to retain them), with the number of `.ours` snapshots of the
   same units, and one `retained from an earlier purge:
-  <dir>  (rm -rf <dir> when done)` line per `retained-*` directory.
+  <dir>  (rm -rf <dir> when done)` line per `retained-*` directory. A directory
+  whose name only bash could read quoted is named without the command.
 
 Exit code is unchanged: 0 when every unit is resolved or kept-and-reported, the
 `fail_step` path for refusals and failures. The held count follows the rule

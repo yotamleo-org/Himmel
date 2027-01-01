@@ -1131,8 +1131,10 @@ prov_read_outcome kept "$umb" "${mb_verdict#* }"
 check "3877 5b: an already absent unit counts as held, as --purge-state sees it" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held: 1')" "1"
 mv "$w/mb.away" "$w/mb.txt"
 prov_read_session_begin dry
-prov_read_outcome kept "$umb" user-modified "" "$(head -c 200000 /dev/zero | tr '\0' y)"
-check "3877: a long report still counts what is held" "$(prov_read_reconcile_report 2>&1 | grep -c 'backups held: 1')" "1"
+for long in y z w; do prov_read_outcome kept "$umb" user-modified "" "$(head -c 60000 /dev/zero | tr '\0' "$long")"; done
+rep_long=$(prov_read_reconcile_report 2>&1)
+check "3877: a long report shows all its entries" "$(printf '%s\n' "$rep_long" | grep -c -E 'y{60}|z{60}|w{60}')" "3"
+check "3877: a long report still counts what is held" "$(printf '%s\n' "$rep_long" | grep -c 'backups held: 1')" "1"
 for path in $'/x/ends in a line break\n' "/x/it's" '/x/back\slash' ''; do
     back=""; eval "back=$(_provread_shq "$path"; printf x)"
     check "3877 2: $(printf '%q' "$path") comes back from its quoting" "$back" "${path}x"
@@ -1158,6 +1160,11 @@ prov_read_session_begin dry
 prov_read_outcome kept "$(u_for --path "$odd")" user-modified
 take_back=$(LC_ALL=C prov_read_reconcile_report 2>&1 | sed -n 's/^ *save yours, then take back what you had:  //p')
 check "3877 2: no printed command uses quoting that fish cannot read" "$(printf '%s\n' "$take_back" | grep -c -F "\$'")" "0"
+odd_dir="$(prov_dir)"; mkdir -p "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"
+rep_kept=$(LC_ALL=C prov_read_reconcile_report 2>&1)
+check "3877 2: a folder from an earlier purge keeps its delete command" "$(printf '%s\n' "$rep_kept" | grep -c -F "(rm -rf $odd_dir/retained-plain when done)")" "1"
+check "3877 2: a folder whose name fish could not read quoted is named without a command" "$(printf '%s\n' "$rep_kept" | grep -c -F "$odd_dir/retained-a"$'\t'"tab  (delete it by hand when done)")" "1"
+rmdir "$odd_dir/retained-plain" "$odd_dir/retained-a"$'\t'"tab"
 for sh in bash zsh fish; do
     command -v "$sh" >/dev/null 2>&1 || { [ "$sh" != bash ] && echo "SKIP - $sh is not here" && continue; }
     printf 'o-mine\n' > "$odd"; rm -f "$odd.mine"
@@ -1230,6 +1237,10 @@ for original in '' $'\n' a $'a\n' $'a\n\n' $'a\n\n\n' $'a\n\nb'; do
     check "3877d: $(printf '%q' "$original") is byte-identical after insert and strip" "$(cmp -s "$w/original" "$bf" && echo same || echo differs)" "same"
     prov_read_cleanup
 done
+printf 'a\000' > "$w/original"; printf 'a\000' > "$bf"; blk_setup "$bf"
+prov_read_apply "$ub" remove >/dev/null 2>&1
+check "3877d: a file that ends in a NUL byte is byte-identical after insert and strip" "$(cmp -s "$w/original" "$bf" && echo same || echo differs)" "same"
+prov_read_cleanup
 rm -f "$bf"; blk_setup "$bf"
 { printf 'mine\n\n'; cat "$bf"; } > "$bf.new" && mv "$bf.new" "$bf"
 prov_read_apply "$ub" remove >/dev/null 2>&1

@@ -921,6 +921,9 @@ prov_read_reconcile_report() {
     if [ -n "$dir" ]; then
         for d in "$dir"/retained-*; do
             [ -d "$d" ] || continue
+            case "$(printf '%q' "$d")" in
+                "\$'"*) printf '  retained from an earlier purge: %s  (delete it by hand when done)\n' "$d"; continue ;;
+            esac
             printf '  retained from an earlier purge: %s  (rm -rf %q when done)\n' "$d" "$d"
         done
     fi
