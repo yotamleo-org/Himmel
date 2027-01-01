@@ -224,5 +224,26 @@ for t26_v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRE
 done
 check "$t26_bad|$([ "$t26_sites" -ge 5 ] && echo sites-found)" "0|sites-found" "T26 every anchor-handoff env -u site scrubs the full 14-var set"
 
+t27() { # t27 <moved program>
+    local m=$1 t27
+    t27="$tmp/t27-$m"
+    mkdir -p "$t27/scripts/cr" "$t27/scripts/handover"
+    git init -q "$t27"
+    cp "$DIR/anchor-handoff.sh" "$DIR/$m.sh" "$t27/scripts/cr/"
+    # shellcheck disable=SC2016  # the stub's own arguments, not an expansion
+    printf '#!/usr/bin/env bash\nprintf "%%s|" MAIN "$#" "$@"\n' > "$t27/scripts/handover/$m.sh"
+    git -C "$t27" add -A
+    git -c user.email=t@t -c user.name=t -c commit.gpgsign=false -C "$t27" commit -q -m base
+    git -C "$t27" worktree add -q "$t27-wt" -b t27 >/dev/null 2>&1
+    printf '#!/usr/bin/env bash\necho BRANCH\n' > "$t27-wt/scripts/handover/$m.sh"
+    t27_run() { (cd "$t27-wt" && env -u CR_ANCHOR_HANDED_OFF -u HIMMEL_REPO "$@" 2>/dev/null; echo "rc=$?") | tr '\n' ' '; }
+    check "$(t27_run HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" --x 'a b')" "MAIN|2|--x|a b|rc=0 " "T27 $m: the relative old path runs the main checkout's moved program with the same arguments"
+    check "$(t27_run bash "scripts/cr/$m.sh")" "rc=2 " "T27 $m: no HIMMEL_REPO exits 2"
+    check "$(t27_run bash "$t27-wt/scripts/cr/$m.sh")" "BRANCH rc=0 " "T27 $m: the full path runs the worktree's own program"
+    { sed '/anchor-handoff/q' "$DIR/$m.sh"; echo 'echo BRANCH'; } > "$t27-wt/scripts/cr/$m.sh"
+    check "$(t27_run HIMMEL_REPO="$t27" bash "scripts/cr/$m.sh" --x 'a b')" "MAIN|2|--x|a b|rc=0 " "T27 $m: a changed old file never answers, the main checkout does"
+}
+t27 cr-scores
+
 echo "anchor-handoff: $pass passed, $([ "$fail" = 0 ] && echo 0 || echo some) failed"
 exit "$fail"

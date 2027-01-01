@@ -583,4 +583,9 @@ print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_sym")" "[('arch-mode
   check "ARCH5 corrupt .jsonl.zst archive fails closed with exit 2" "$arch_bad_rc" "2"
 fi
 
+place() { CR_LEDGER="$L" bash "$@" 2>&1; echo "rc=$?"; }
+check "the old place prints the same scorecard" "$(place "$HERE/cr-scores.sh")" "$(place "$CS")"
+contains "the old place prints a scorecard" "$(place "$HERE/cr-scores.sh")" "alpha"
+check "the old place refuses an unknown option" "$(place "$HERE/cr-scores.sh" --bogus)" $'cr-scores.sh: unknown option --bogus\nrc=2'
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

@@ -146,4 +146,9 @@ if command -v zstd >/dev/null 2>&1; then
   check "archive: corrupt .jsonl.zst fails closed with exit 2" "$?" "2"
 fi
 
+place() { CR_LEDGER="$tmp/ledger.jsonl" bash "$@" 2>&1; echo "rc=$?"; }
+check "the old place prints the same report" "$(place "$HERE/cr-tune.sh")" "$(place "$SCRIPT")"
+contains "the old place prints a report" "$(place "$HERE/cr-tune.sh")" "modelA: n=4"
+check "the old place refuses an unknown option" "$(place "$HERE/cr-tune.sh" --bogus)" $'cr-tune.sh: unknown option --bogus\nrc=2'
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
