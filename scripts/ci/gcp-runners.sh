@@ -219,7 +219,7 @@ cmd_watch() {
 
 epoch_of() {
     date -d "$1" +%s 2> /dev/null && return 0 # gnu-ok: BSD/macOS falls through to python3 below
-    python3 -c 'import sys,datetime; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' "$1" 2> /dev/null
+    python3 -I -c 'import sys,datetime; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' "$1" 2> /dev/null
 }
 
 cmd_reap() {

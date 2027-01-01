@@ -55,7 +55,7 @@ canon_path() {
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        out=$(python3 -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && { # swallow-ok: canon_path returns 1 on failure and callers fail closed
+        out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && { # swallow-ok: canon_path returns 1 on failure and callers fail closed
             printf '%s' "${out%/}"
             return 0
         }
@@ -711,7 +711,7 @@ project_agent_refs_only() {
     top_lc="$(lower_str "$top")"
     home_lc="$(lower_str "$HOME_REAL")"
     ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
-    words="$(python3 -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
+    words="$(python3 -I -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
     while IFS= read -r tk; do
         [ -n "$tk" ] || continue
         case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac

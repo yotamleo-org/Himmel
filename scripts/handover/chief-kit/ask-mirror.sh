@@ -106,7 +106,7 @@ if [ -n "$own" ]; then
 fi
 
 # shellcheck disable=SC2016
-blocks="$(printf '%s' "$reply" | python3 -c '
+blocks="$(printf '%s' "$reply" | python3 -I -c '
 import hashlib, json, re, sys
 chief = sys.argv[1]
 lines = sys.stdin.read().split("\n")

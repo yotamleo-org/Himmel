@@ -107,7 +107,7 @@ else
     if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
         GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
     else
-        GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
+        GUEST_USER=$("$HIMMEL_VM_PYTHON" -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
 u = (d.get(sys.argv[2]) or d.get("ubuntu_new", {})).get("user")

@@ -44,7 +44,7 @@ done
 
 mkdir -p "$OUT_DIR" || exit 1
 for s in $LIST; do
-  python3 - "$SKILLS_DIR" "$s" "$OUT_DIR/$s.zip" <<'PY' || exit 1
+  python3 -I - "$SKILLS_DIR" "$s" "$OUT_DIR/$s.zip" <<'PY' || exit 1
 import os, sys, zipfile
 base, skill, dest = sys.argv[1:4]
 with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:

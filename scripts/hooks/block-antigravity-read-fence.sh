@@ -25,7 +25,7 @@ canon_path() {
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        if out=$(python3 -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: callers fail closed on rc 1
+        if out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: callers fail closed on rc 1
             printf '%s' "${out%/}"
             return 0
         fi

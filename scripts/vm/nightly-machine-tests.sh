@@ -130,7 +130,7 @@ if [ -n "$need" ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q $need </dev/null || miss "could not install$need"
 fi
 
-scratch=$(python3 -c 'import tempfile; print(tempfile.gettempdir())') || miss "no temp directory"
+scratch=$(python3 -I -c 'import tempfile; print(tempfile.gettempdir())') || miss "no temp directory"
 scrub || miss "the test account of an earlier run is in the way"
 ! id "$user" >/dev/null 2>&1 || miss "the old test account could not be removed"
 for left in "$scratch/himmel-symmetry-vm" "$scratch/himmel-luna-upgrade-vm"; do
