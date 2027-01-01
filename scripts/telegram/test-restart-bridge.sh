@@ -538,7 +538,7 @@ elif portable_touch_ago 5 "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null; then
   fi
 else
   skip "recycled pid: a ledger entry whose process started AFTER the pidfile survives" \
-    "neither 'touch -d @<epoch>' (GNU) nor 'date -r <epoch>' + 'touch -t' (BSD) works on this host, so the pidfile cannot be aged; faking the PROCESS start time instead would test nothing"
+    "the portable timestamp helper could not age the fixture pidfile on this host"
   stop_bridge >"$WORK/log-stop-recycled.log" 2>&1
 fi
 rm -f "$BRIDGE_ROOT/supervisor.pid"
