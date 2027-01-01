@@ -2371,7 +2371,7 @@ leg_forked() {
         [ -n "$tick_title_hit" ] || continue
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
-    [ -n "$newest" ] || return 1
+    [ -n "$newest" ] && [ -r "$newest" ] || return 1
     last="$(grep -av '"type":"cost-state"' "$newest" | tail -n 1)" || return 1
     [[ $last == *'"type":"continued-in"'* ]]
 }
