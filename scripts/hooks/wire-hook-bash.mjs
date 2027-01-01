@@ -27,8 +27,6 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
   'block-whole-disk-search.sh',
-  'block-destructive-commands.sh',
-  'block-read-secrets.sh',
   'block-read-secrets.sh',
   'mcp-policy.sh',
   'detect-token-in-output.sh',

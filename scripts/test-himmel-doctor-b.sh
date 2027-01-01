@@ -488,7 +488,7 @@ c32_fixture_base "$t"
 cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
 cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
 cp "$REPO_ROOT/scripts/context-fill.sh" "$t/scripts/context-fill.sh"
-printf '{"hooks":{"PreToolUse":[{"matcher":"Bash|PowerShell","hooks":[{"command":"guard-subagent-model.sh"}]}]}}' > "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"guard-subagent-model.sh"}]}]}}' > "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards' | grep -F 'guard-subagent-model')"
 if grepq "$c32_line" 'WARN C34-cost-guards' && ! grepq "$c32_line" 'OK   C34-cost-guards'; then

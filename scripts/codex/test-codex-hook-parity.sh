@@ -197,7 +197,7 @@ for (const d of dupes) lines.push("DUPE " + d);
 // invisible in a diff. `.*` is exempt by design — it carries auto-arm-on-cap,
 // which must fire for every tool AND regardless of an earlier deny, so it is the
 // one deliberate second invocation.
-const TOOLS = new Set(["Bash", "PowerShell", "Read", "Grep", "Edit", "Write", "MultiEdit",
+const TOOLS = new Set(["Bash", "Read", "Grep", "Edit", "Write", "MultiEdit",
                        "NotebookEdit", "Agent", "WebFetch", "mcp__plugin_atlassian_atlassian__x",
                        "mcp__t3-code__unwatch_pull_request"]);
 const matchers = [];
@@ -210,7 +210,7 @@ for (const b of codexJson.hooks.PreToolUse || []) {
   // tool is one nobody listed. General regex intersection is the wrong size of
   // hammer here, so also probe every LITERAL alternative the matchers themselves
   // name: that is where realistic drift shows up (a matcher widened back to
-  // `Bash|PowerShell`, or a new tool named in two blocks).
+  // `Bash|Read`, or a new tool named in two blocks).
   for (const alt of mt.split("|")) if (/^[\w.]+$/.test(alt)) TOOLS.add(alt);
 }
 for (const t of TOOLS) {

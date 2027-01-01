@@ -66,10 +66,10 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json '        "matcher": "PowerShell",'
+mkdiff scripts/cleanup/steering-cull-cadence.sh '    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR steering-cull: cron only; Windows is parked" >&2; return 2 ;; esac'
 run
 expect 0 'audited detector passes'
-mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
+mkdiff scripts/cleanup/steering-cull-cadence.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
 run
 expect 1 'default in an allowlisted file is still refused'
 
