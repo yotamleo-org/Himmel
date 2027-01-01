@@ -30,7 +30,6 @@
       "hallmark@himmel",
       "handover@himmel",
       "hermes-artifact-design@himmel",
-      "himmel-bus@himmel",
       "himmel-guard@himmel",
       "himmel-ops@himmel",
       "hookify@claude-plugins-official",
@@ -370,6 +369,7 @@
   ],
   "retiredCopies": [
     "mcp:himmel-bus",
-    "plugins:graphify@himmel"
+    "plugins:graphify@himmel",
+    "plugins:himmel-bus@himmel"
   ]
 }

@@ -1,8 +1,6 @@
 .github/scripts/apt-install.sh	mktemp	1
 marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh	mktemp	4
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	mktemp	2
-marketplace/plugins/himmel-bus/tests/test-cli.sh	copied-program	2	pre-existing lint finding on main baselined after main merge regeneration
-marketplace/plugins/himmel-bus/tests/test-cli.sh	gnu-flag	5	The Linux peer fixtures read process start ticks. The capability check at marketplace/plugins/himmel-bus/tests/test-cli.sh:60 selects the procfs cases, including :79, :159, :279 and :350.
 marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh	errexit	1
 marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	mktemp	1
@@ -166,7 +164,6 @@ scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/b.sh	er
 scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/c.sh	errexit	1
 scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
-scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	The test registers peers with real Linux process start ticks. It skips on other platforms at scripts/eval/relay-cost/test-real-bus-delivery.sh:4.
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	The scrape benchmark reads Linux MemAvailable to estimate provider memory. It stops before launching the provider when the initial sample is unavailable at scripts/eval/scrape-bench/vm-run-local.sh:15.
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
@@ -237,7 +234,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read
 scripts/handover/chief-kit/tick.sh	gnu-flag	2	Linux uptime and boot time support state observation and run freshness. Unavailable uptime is cleared at scripts/handover/chief-kit/tick.sh:26 and rejected for observation at scripts/state/observe.sh:368. The run freshness check uses boot time only when numeric at scripts/handover/chief-kit/tick.sh:3749.
 scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
-scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh:852.
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh:861.
@@ -453,7 +449,6 @@ scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1
 scripts/hooks/test-codex-run-hook.sh	mktemp	1
 scripts/hooks/test-end-session-wiki.sh	mktemp	2
 scripts/hooks/test-fork-precommit-core.sh	mktemp	1
-scripts/hooks/test-guard-bus-store.sh	mktemp	1
 scripts/hooks/test-hook-rewrite-integrity.sh	gnu-flag	1	The lock fixture records the Linux start time of its own process. It reads procfs only where it is readable, at scripts/hooks/test-hook-rewrite-integrity.sh:1208; other hosts record no start time.
 scripts/hooks/test-inject-initiative.sh	errexit	1
 scripts/hooks/test-inject-initiative.sh	mktemp	1

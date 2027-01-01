@@ -166,7 +166,7 @@ any other shape, or a stale label, is refused). A ruled clash is briefed: its Ov
 
 context_1m (a non-blank one-line reason; native lane only): the brief gets `> **Context:** 1m — operator-ruling: <reason>`, the line
 headed-arm-worker.sh asks of a 1m worker. Without the key it is not written.
-The worker's session name (the doc stem) must fit the bus limit of 128 characters with room left for its -RESUME form: a slug that is too long is
+The worker's session name (the doc stem) must fit the name limit of 128 characters with room left for its -RESUME form: a slug that is too long is
 trimmed at a word boundary (the key, label and date stay) and the trim is printed. A name that still exceeds the limit is refused before anything is written.
 A ticket whose mirror row lacks a DoD or Proof is read again after one incremental `jira mirror` (it may be edited since the last sync).
 Every worker brief is run through brief-lint.sh (with HANDOVER_DIR set to --handover-root) right after it is written; a brief it refuses is
@@ -216,12 +216,12 @@ repo =os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '
 
 REQUIRED = ['label', 'keys', 'slug', 'branch', 'title', 'desc', 'why', 'prior', 'scope', 'scope_short', 'commit']
 RM_REQUIRED = ['label', 'keys', 'slug', 'release', 'versions', 'state_dir', 'mode']
-BUS_NAME_MAX = 128
+SESSION_NAME_MAX = 128
 RELAUNCH_NAME_GROWTH = len('b-RESUME')
 
 
 def fit_slug(key, label, slug, date):
-    room = BUS_NAME_MAX - RELAUNCH_NAME_GROWTH - len('%s-%s--%s' % (key, label, date))
+    room = SESSION_NAME_MAX - RELAUNCH_NAME_GROWTH - len('%s-%s--%s' % (key, label, date))
     if len(slug) <= room or room < 1:
         return slug
     cut = slug[:room] if slug[room] == '-' else slug[:room].rpartition('-')[0] or slug[:room]
@@ -2937,12 +2937,12 @@ def main():
         else:
             fitted = fit_slug(l['keys'][0], l['label'], l['slug'], a.date)
             if fitted != l['slug']:
-                print('%s slug trimmed to fit the bus limit of %d (room kept for -RESUME): %s -> %s' % (l['label'], BUS_NAME_MAX, l['slug'], fitted))
+                print('%s slug trimmed to fit the name limit of %d (room kept for -RESUME): %s -> %s' % (l['label'], SESSION_NAME_MAX, l['slug'], fitted))
             l['stem'] = '%s-%s-%s-%s' % (l['keys'][0], l['label'], fitted, a.date)
             l['wt'] = '%s/.claude/worktrees/%s' % (a.repo, l['branch'].replace('/', '+'))
-        if len(l['stem']) > BUS_NAME_MAX:
-            die('worker %s: session name %s is %d characters, over the bus limit of %d (marketplace/plugins/himmel-bus/lib/store.mjs SESSION_NAME); shorten the slug by %d' % (
-                l['label'], l['stem'], len(l['stem']), BUS_NAME_MAX, len(l['stem']) - BUS_NAME_MAX))
+        if len(l['stem']) > SESSION_NAME_MAX:
+            die('worker %s: session name %s is %d characters, over the name limit of %d; shorten the slug by %d' % (
+                l['label'], l['stem'], len(l['stem']), SESSION_NAME_MAX, len(l['stem']) - SESSION_NAME_MAX))
         if not rm:
             core_worker_gate(l, ctx)
             if l.get('kind') == 'proof':

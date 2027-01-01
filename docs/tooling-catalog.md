@@ -148,7 +148,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by that script. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
-| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/` | ON-DEMAND | none |
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
@@ -866,14 +865,6 @@ launchers: [launchers.md](launchers.md).
 genuine blocks. No network calls.
 `bash scripts/insights/session-analyzer.sh [--projects-dir <dir>] [--out <path>] [--since <YYYY-MM-DD>]`;
 default projects root `~/.claude/projects`.
-
----
-
-## himmel-bus (`marketplace/plugins/himmel-bus/`)
-
-**What:** private chained local message store for session-to-session messages
-(CLI verbs, `send`/`read` MCP tools, `worker-bus` plugin profile). Early status;
-not a `himmelctl` install item. Operator view: [himmel-bus.md](himmel-bus.md).
 
 ---
 

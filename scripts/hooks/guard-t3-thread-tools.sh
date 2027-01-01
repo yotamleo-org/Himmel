@@ -250,7 +250,7 @@ if [ -n "$driver_only" ]; then
 fi
 
 MAINT_ID=claudeAgent_maintainer-hooks
-RETASK_MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+RETASK_MARKER='> RETASK (maintainer): every new instruction, a halt or a wider scope included, arrives as a message in this T3 thread'
 chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
 
@@ -360,7 +360,7 @@ if [ "$needs_lib" = 1 ]; then
                 *) inherit_refused=1 ;;
             esac
             if [ "$inherit_refused" = 1 ]; then
-                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or report over himmel-bus." "maintainer-inherit ($maint_route)"
+                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or end your turn with the report in this thread." "maintainer-inherit ($maint_route)"
             fi
         fi
     fi

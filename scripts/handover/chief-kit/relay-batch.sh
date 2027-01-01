@@ -21,34 +21,22 @@
 # has its line end `, quoting `<token>`` when the record (or a usable span) gives one.
 #   claudex workers (--claudex): delivered now through inbox-send.sh --token, the
 #     chief's existing authorised channel (it refuses outside a chief).
-#   native workers, when the chief has a bus identity (HIMMEL_BUS_NAME): the relay IS
-#     a token-free himmel-bus record. The bus proves the sender, so a trusted record
-#     from the worker's named chief is an S1 relay with no token; the worker quotes back
-#     in a Results bullet, so the chief sends nothing per worker (`BUS-RELAY <label> ok`).
-#     A record that fails (`BUS-RELAY-FAIL <label> (<reason>)`, never an error) falls
-#     back to the printed SendMessage below, after every bus send. A manifest worker the
-#     Live state does not list needs no token this way, so it is bus-relayed too.
-#   native workers with no bus identity, or a failed record: the SendMessage payload is
+#   native workers: the SendMessage payload is
 #     PRINTED, one `SENDMESSAGE to=<worker> :: <text>` line per worker, for the
 #     chief to send. A SendMessage cannot be issued from a script; the chief's
 #     `from` is what authenticates it.
-#   claudex workers also get a token-free bus record naming the successor, sent right after
-#     their inbox relay lands: their `bus adopt` needs it while the outgoing chief is still
-#     live (a fast worker adopts on its first tool round); a hand relay leaves none.
 # --fresh <label> (repeatable): the successor issues that worker a fresh token. At the send,
 #   and only for a resolved worker, `worker-token.sh rotate <doc> --to <successor>` makes
 #   it; a refused rotation prints `FRESH-REFUSED <label> (<reason>)` and the worker is
 #   relayed as with no --fresh. It is quoted next to the current one in the native
-#   SENDMESSAGE line and the claudex inbox relay; a bus record is token-free, so a native
-#   worker owed one is sent the SENDMESSAGE instead of a bus record. A label no relayed
-#   worker carries prints `FRESH-UNUSED <label>`. Without --fresh a relay keeps the
+#   SENDMESSAGE line and the claudex inbox relay. A label no relayed worker carries prints `FRESH-UNUSED <label>`. Without --fresh a relay keeps the
 #   worker's token (valid and complete). Handing over a fresh token writes `worker-token.sh sent` (else `SENT-UNMARKED <label>`).
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
 # A worker whose brief's RETASK token is none of the record's minted tokens, with the record
 #   still at generation 1, holds a token the record cannot produce (a relaunch rewrote its brief).
-#   The relay then quotes that held token as current, offers a fresh one as with --fresh, and is
-#   sent by SendMessage or inbox, never as a token-free bus record: the quote-back confirms the
+#   The relay then quotes that held token as current, and offers a fresh one as with
+#   --fresh: the quote-back confirms the
 #   fresh generation, so the record names what the worker holds. A hand relay still quotes the record's.
 # What it never does: mint a token by hand, adopt one, write a worker's Live state entry,
 # or send LIVE.
@@ -67,8 +55,7 @@
 # n and m never count threads. A failed or timed-out read prints `T3-WAITING-UNREAD rc=<n>` before the last line.
 #
 # Seams (tests): INBOX_SEND replaces inbox-send.sh; RELAY_BATCH_CENSUS is a script
-# printing claude_sessions-format census lines; RELAY_BATCH_BUS replaces the bus CLI;
-# RELAY_BATCH_BUS_TIMEOUT is the one deadline for all bus sends (seconds, default 15).
+# printing claude_sessions-format census lines.
 # The waiting-threads read: RELAY_BATCH_T3_WAITING replaces the helper, RELAY_BATCH_T3_TIMEOUT bounds it (default 15 s)
 # and RELAY_BATCH_T3_BUDGET (default 55) minus the seconds already spent caps that bound; under 2 s it is skipped as rc 124.
 # Exit: 0 ok (skips are not errors); 1 a claudex delivery failed; 2 usage.
@@ -125,7 +112,6 @@ if [ -f "$moved" ]; then
         echo "relay-batch: cannot merge $moved into $own, nothing sent" >&2; exit 1
     fi
 fi
-bus="${RELAY_BATCH_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
 fresh_wanted() {
     case $'\n'"$fresh" in *$'\n'"$1"$'\n'*) fresh_used="${fresh_used}$1,"; return 0 ;; esac
     return 1
@@ -194,7 +180,6 @@ quoted_send() {
         if bash "$send" "$3" "$(relay_text "$qtok" "$ftok")" --token "$qtok" --doc "$4" >/dev/null; then
             echo "SENT-INBOX $1 ($3)"; sent=$((sent + 1))
             mark_sent "$1" "$4"
-            send_notice "$1" "$3"
         else
             echo "FAILED-INBOX $1 ($3)"; rc=1
         fi
@@ -204,80 +189,15 @@ quoted_send() {
     fi
 }
 relay_text() {
-    local tok=" This himmel-bus record reaches you as hook context beside a tool result, not inside one: that is the bus channel, so S6 does not apply."
-    [ -z "${1:-}" ] || tok=" Your current token \`$1\`."
+    local tok=" Your current token \`$1\`."
     [ -z "${2:-}" ] || tok="$tok Your fresh token \`$2\`: adopt it as your token."
     printf 'SUCCESSION relay from %s: your chief is now %s.%s This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: %s replaces %s\n' "$sender" "$successor" "$tok" "$successor" "$sender"
 }
 not_in_live() { echo "NOT-IN-LIVE-STATE $1 ($2) — in the fleet manifest, not in ## Live state workers:; relay by hand if it is live$(hand_quote "$2" -)"; }
-notice_text() { printf 'SUCCESSION bus record from %s: your chief is now %s (no token here; the S1 relay quoting your token is the instruction).%s\n' "$sender" "$successor" "${1:-}"; }
-notice_dir=""; notice_t0=0
-send_notice() {
-    local label="$1" session="$2" limit="${RELAY_BATCH_BUS_TIMEOUT:-15}" rem err rc wait_for="" body=notice
-    [ -n "${HIMMEL_BUS_NAME:-}" ] || return 0
-    if [ -z "$notice_dir" ]; then
-        notice_dir="$(tmpdir)" || { notice_dir=""; echo "BUS-RELAY-FAIL $label (mktemp failed)"; return 0; }
-        notice_text > "$notice_dir/notice"; notice_t0=$SECONDS
-        notice_text " Your inbox relay also carries a fresh token: read it before you write your quote-back." > "$notice_dir/notice-fresh"
-    fi
-    [ -z "${ftok:-}" ] || body=notice-fresh
-    rem=$((10#$limit - (SECONDS - notice_t0)))
-    [ "$rem" -ge 1 ] || { echo "BUS-RELAY-FAIL $label (bus deadline spent)"; return 0; }
-    command -v timeout >/dev/null 2>&1 && wait_for="timeout $rem"
-    if err="$($wait_for "$bus" send "$session" "$notice_dir/$body" 2>&1 >/dev/null)"; then
-        echo "BUS-RELAY $label ok"
-    else
-        rc=$?
-        [ "$rc" -eq 124 ] && [ -n "$wait_for" ] && err="timed out after ${rem}s"
-        echo "BUS-RELAY-FAIL $label (${err%%$'\n'*})"
-    fi
-}
-relay_bus() {
-    local dir="" kind label session nonce ldoc res i=0 n=0 wait_for="" limit="${RELAY_BATCH_BUS_TIMEOUT:-15}"
-    [ -n "$bus_queue" ] || return 0
-    command -v timeout >/dev/null 2>&1 && wait_for="timeout $limit"
-    if dir="$(tmpdir)"; then
-        relay_text "" > "$dir/relay"; cp "$dir/relay" "$dir/offlive"
-        while read -r kind label session nonce ldoc; do
-            [ -n "$label" ] || continue
-            i=$((i + 1))
-            (
-                if err="$($wait_for "$bus" send "$session" "$dir/$kind" 2>&1 >/dev/null)"; then
-                    echo "BUS-RELAY $label ok"
-                else
-                    [ "$?" -eq 124 ] && [ -n "$wait_for" ] && err="timed out after ${limit}s"
-                    echo "BUS-RELAY-FAIL $label (${err%%$'\n'*})"
-                fi
-            ) > "$dir/$i" &
-        done <<EOB
-$bus_queue
-EOB
-        wait
-    else
-        dir=""; echo "BUS-RELAY-FAIL all (mktemp failed)"
-    fi
-    while read -r kind label session nonce ldoc; do
-        [ -n "$label" ] || continue
-        n=$((n + 1)); res=""
-        [ -z "$dir" ] || res="$(cat "$dir/$n")"
-        [ -z "$res" ] || echo "$res"
-        case "$res:$kind" in
-            "BUS-RELAY $label ok:relay" | "BUS-RELAY $label ok:offlive") sent=$((sent + 1)) ;;
-            *:relay)
-                if [ "$nonce" = - ]; then no_token "$label"
-                else printf 'SENDMESSAGE to=%s :: %s\n' "$session" "$(relay_text "$nonce")"; sent=$((sent + 1)); fi ;;
-            *:offlive) not_in_live "$label" "$ldoc" ;;
-        esac
-    done <<EOB
-$bus_queue
-EOB
-    [ -z "$dir" ] || rm -rf "$dir"
-}
 resolve_session() {
     gd_session "$1" "$census_lines"
     lsession="$GD_SESSION"; hits="$GD_HITS"; cands="$GD_CANDS"
 }
-bus_queue=""
 if [ -n "${RELAY_BATCH_CENSUS:-}" ]; then
     census_lines="$(bash "$RELAY_BATCH_CENSUS")" || { echo "relay-batch: census failed" >&2; exit 1; }
 else
@@ -364,9 +284,7 @@ EOR
         if ! record_token "$ldoc" "$nonce"; then unreadable "$label"; continue; fi
     fi
     if [ "$unk" -eq 1 ]; then qtok="$held"; fi
-    if [ "$lane" = native ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -z "$ftok" ] && [ "$unk" -eq 0 ]; then
-        bus_queue="${bus_queue}relay $label $lsession ${qtok:--} $ldoc"$'\n'
-    elif [ -z "$qtok" ]; then
+    if [ -z "$qtok" ]; then
         no_token "$label"
     else
         quoted_send "$label" "$lane" "$lsession" "$ldoc"
@@ -404,22 +322,12 @@ if [ -f "$manifest" ]; then
                     continue
                 fi
             fi
-            if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ "$mlane" = native ] && resolve_session "$mdoc" && [ "$hits" -eq 1 ]; then
-                if [ "$pending" -eq 2 ]; then unreadable "$mlabel"
-                elif held_unknown "$mdoc"; then
-                    offer_fresh "$mlabel" "$mdoc"
-                    if record_token "$mdoc" -; then qtok="$held"; quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; else unreadable "$mlabel"; fi
-                else bus_queue="${bus_queue}offlive $mlabel $lsession - $mdoc"$'\n'; fi
-            else
-                not_in_live "$mlabel" "$mdoc"
-            fi
+            not_in_live "$mlabel" "$mdoc"
         fi
     done <<EOF3
 $mrows
 EOF3
 fi
-relay_bus
-[ -z "$notice_dir" ] || rm -rf "$notice_dir"
 while read -r flabel; do
     [ -n "$flabel" ] || continue
     case "$fresh_used" in *",$flabel,"*) ;; *) echo "FRESH-UNUSED $flabel (no relayed worker carries this --fresh label; relay it by hand)" ;; esac

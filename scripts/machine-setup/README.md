@@ -90,9 +90,14 @@ and `obsidian-second-brain@himmel`). New installs never get them; machines
 provisioned before the removal still carry them.
 It is called from `scripts/himmel-update.sh` (so both `/himmel-ops:himmel-update` and
 `himmelctl update` carry it), from `himmelctl update` on a release tarball
-install (`--obsidian-only`: just the two Obsidian plugins), and from the `himmelctl install` pluginSet=full path.
+install (`--obsidian-only`: all but caveman), and from the `himmelctl install` pluginSet=full path.
 
-Contract: silent when the plugin is absent; on a TTY it prompts
+`himmel-bus@himmel` is removed without a question, with or without a terminal:
+the user-scope install and its `enabledPlugins` row in the user's
+`settings.json`. A project-scope install and the message log in
+`~/.local/state/himmel/bus` stay. `--advisory-only` only names it.
+
+For `caveman@caveman`: silent when the plugin is absent; on a TTY it prompts
 `Remove now? [Y/n]` with the default being **remove**; `n` keeps it with a
 one-line notice; a non-TTY / `--advisory-only` run prints the advisory and the
 two manual commands and removes **nothing**. Never hangs, never removes

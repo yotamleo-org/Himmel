@@ -231,7 +231,6 @@ scripts/hooks/detect-token-in-output.sh	cmdsub-devnull	7
 scripts/hooks/detect-token-in-output.sh	true-after-read	1
 scripts/hooks/end-session-wiki.sh	cmdsub-devnull	3
 scripts/hooks/guard-agent-model.sh	cmdsub-devnull	2
-scripts/hooks/guard-bus-store.sh	cmdsub-devnull	7
 scripts/hooks/guard-chief-dispatch.sh	cmdsub-devnull	11
 scripts/hooks/guard-chief-dispatch.sh	true-after-read	9
 scripts/hooks/guard-chief-foreground.sh	cmdsub-devnull	6

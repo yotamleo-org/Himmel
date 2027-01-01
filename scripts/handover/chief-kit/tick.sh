@@ -4836,24 +4836,6 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
-busedge_tail=""
-bus_peers_dir="${TICK_BUS_PEERS_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus/peers}"
-if [ -d "$bus_peers_dir" ]; then
-    busedge_val=""
-    be_console=""
-    [ -z "$console_doc" ] || be_console="\"console\":\"$(basename "$console_doc" .md)\""
-    while IFS=$'\t' read -r be_label be_lock be_cands; do
-        [ -n "$be_label" ] || continue
-        case "$be_lock" in FRESH|STALE) ;; *) continue ;; esac
-        be_found=""
-        for be_cand in ${be_cands//,/ }; do
-            [ -f "$bus_peers_dir/$be_cand.json" ] || continue
-            if [ -z "$be_console" ] || grep -qF -- "$be_console" "$bus_peers_dir/$be_cand.json"; then be_found=1; break; fi
-        done
-        [ -n "$be_found" ] || busedge_val="$(csv_add "$busedge_val" "$be_label")"
-    done <<< "$leg_candmap"
-    [ -z "$busedge_val" ] || busedge_tail=" busedge=MISSING:$busedge_val"
-fi
 wakerstate_tail=""
 bus_waker_dir="${TICK_BUS_WAKER_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
 if [ -d "$bus_waker_dir" ]; then
@@ -5569,7 +5551,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
-    [ -z "$busedge_tail" ] || printf 'bus edges: %s\n' "${busedge_tail# busedge=}"
     [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
     printf 'cloud: %s\n' "$cloud_summary"
@@ -5729,7 +5710,7 @@ else
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"

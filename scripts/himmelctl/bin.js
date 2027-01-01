@@ -3605,7 +3605,7 @@ function ensureBusStateDirs() {
   const xdg = process.env.XDG_STATE_HOME;
   const stateHome = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'state');
   try { fs.mkdirSync(path.dirname(stateHome), { recursive: true }); } catch (_e) { return; }
-  for (const dir of [stateHome, path.join(stateHome, 'himmel'), path.join(stateHome, 'himmel', 'bus')]) {
+  for (const dir of [stateHome, path.join(stateHome, 'himmel')]) {
     if (fs.existsSync(dir)) continue;
     try {
       fs.mkdirSync(dir, { mode: 0o700 });

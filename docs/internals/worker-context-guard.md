@@ -31,8 +31,7 @@ While the gate is shut, these calls still pass:
 
 - A Write, Edit or MultiEdit of a `*-RESUME.md`.
 - `SendMessage`, `ListAgents`, `ToolSearch` and `TaskStop`.
-- The four mail reads: `mcp__himmel-bus__read` (and its plugin-prefixed form),
-  `ReadNotifications` and `FetchInboxMessage`.
+- The two mail reads: `ReadNotifications` and `FetchInboxMessage`.
 - A bare `bash …/append-results.sh`, `queue-lock.sh release`,
   `wrap-subtree-check.sh` or `context-fill.sh`.
 - A bare `git [-C <dir>] add|commit|push|status|rev-parse`.

@@ -34,12 +34,12 @@ benign          ^\.gitattributes$
 benign          ^\.github/(CODEOWNERS|ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE)
 
 # node-suites matrix (jira, bitbucket, himmel-run, himmel-gh,
-# himmel-jira, himmel-bus, luna-mcp): each package's own dir plus what it imports.
+# himmel-jira, luna-mcp): each package's own dir plus what it imports.
 node_suites     ^scripts/(jira|bitbucket|himmel-run|telegram|guardrails|lanes)/
 node_suites     ^scripts/handover/
 node_suites     ^scripts/himmelctl/lib/secret-store\.js$
 node_suites     ^plugins/(himmel-gh|himmel-jira)/
-node_suites     ^marketplace/plugins/(himmel-bus|luna-mcp)/
+node_suites     ^marketplace/plugins/luna-mcp/
 node_suites     ^templates/luna-second-brain/scripts/(upgrade\.sh|hooks/check-pr-lane-staged\.sh)$
 node_suites     ^templates/luna-second-brain/.*\.md$
 node_suites     ^scripts/qmd/qmd-collection-corpus\.json$

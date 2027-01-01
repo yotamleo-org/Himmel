@@ -739,7 +739,7 @@ _ql_halted_marker() {
     # shellcheck source=../lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$_QL_SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null || true  # swallow-ok: no timeout binary leaves _TIMEOUT_BIN empty and the append runs unbounded, as the ponytail below says
-    if ! env -u HIMMEL_BUS_NAME ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$tmo"} bash "$_QL_SCRIPT_DIR/chief-kit/append-results.sh" "$doc" \
+    if ! ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$tmo"} bash "$_QL_SCRIPT_DIR/chief-kit/append-results.sh" "$doc" \
         "HALTED — its queue lock (session=${session:-unknown}) was freed by $how with the holder provably dead and no wrap marker written" >/dev/null 2>&1; then
         echo "WARN queue-lock: could not append the HALTED bullet to '$doc' (timed out after ${tmo}s or refused; the lock is freed anyway)" >&2
     fi

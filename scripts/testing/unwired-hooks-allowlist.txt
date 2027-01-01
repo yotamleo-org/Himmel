@@ -103,7 +103,6 @@ check-write-hold.sh|taken out of the hook lists on purpose, the program stays
 chief-precompact-snapshot.sh|taken out of the hook lists on purpose, the program stays
 detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
 guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
-guard-bus-store.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-ctl-role.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-foreground.sh|taken out of the hook lists on purpose, the program stays

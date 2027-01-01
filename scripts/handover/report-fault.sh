@@ -29,7 +29,7 @@ count_24h() {
 }
 
 kind=""; surface=""; summary=""; ticket="${HIMMEL_TICKET:-}"
-lane="${HIMMEL_LANE:-unknown}"; model="${HIMMEL_MODEL:-unknown}"; session="${HIMMEL_BUS_NAME:-unknown}"
+lane="${HIMMEL_LANE:-unknown}"; model="${HIMMEL_MODEL:-unknown}"; session="unknown"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --count) { [ "$#" -eq 1 ] && [ -z "$kind$surface$summary" ]; } || die "--count takes no other argument"; count_24h; exit 0 ;;

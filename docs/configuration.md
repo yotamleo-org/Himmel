@@ -416,7 +416,6 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `block-write-into-main-checkout` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-fork-sync-pr` | a `gh pr create` that syncs a registered fork with its upstream | auth-gated (fail-open on its own errors) | `FORK_SYNC_PR_OK=1` |
 | `read-clamp` | in a chief-spawned worker (`HIMMEL_CONSOLE_LEG=1`): a whole-file read over `HIMMEL_READ_CLAMP_LINES` lines, or a repeat of an identical Read of an unchanged file | auth-gated (fail-open) | `HIMMEL_READ_CLAMP_OK=1` |
-| `guard-bus-store` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-subagent-release-operator` | a subagent Bash command that carries both `--decision` and `--words`, or that names both `release` and `operator` and is neither a plain read nor a quoted-heredoc write | auth-gated (fail-closed) | `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` |
 | `guard-judge-write-scope` | a `judge-ro` subagent call other than one Write of its evidence file | auth-gated (fail-closed) | `JUDGE_WRITE_SCOPE_OK=1` |
 | `check-write-hold` | an Edit/Write onto a file another live worker holds in the same working tree (the single-writer barrier; separate worktrees may overlap, except on a claim row that names no tree) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |

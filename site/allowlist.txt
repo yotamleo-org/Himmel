@@ -29,7 +29,6 @@ luna/end-session-wiki-schema.md
 luna/google-health-connector-setup.md
 luna/pr-lane-guard.md
 jarvis-subsystems.md
-himmel-bus.md
 handover/afk-mode.md
 handover/running-a-chief.md
 team.md

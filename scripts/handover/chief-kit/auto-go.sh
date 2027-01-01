@@ -73,46 +73,43 @@
 #   a. a GO that carries from an earlier head: write-verdict.sh --delta-noop <judged> records the
 #      new head under the carried qid
 #   b. go.sh --no-deliver [--trust-reviewed <qid>] <pr> <head> --model auto-go --effort script
-#      (this script sends the GO itself, in c). go.sh re-runs
+#      (this script words the GO message itself, in c). go.sh re-runs
 #      ready-check and every gate of its own; its signed record names model auto-go and effort
 #      script, so a scripted GO is told apart from a chief's. Any refusal is `ESCALATE auto-go 9`
-#   c. the bus GO to the worker's live session, through go-deliver.sh (its token, session, wording,
-#      send and fallback rules), exactly as verdict-go.sh words it
+#   c. the GO message for the worker's live session, through go-deliver.sh (its token, session and
+#      wording), exactly as verdict-go.sh words it, printed for the chief to send
 #      (`GO <pr> <head> - merge with: bash <merge-on-green.sh> [--jira-transition] --go <GO file>`,
 #      the flag only for a contract-yes merge), a `contract no: <why>; merge without --jira-transition`
 #      line when the contract was downgraded, then `Your token `<nonce>`` (the token of check 9).
-#      The bus proves the sender is the chief
 #
-# Output, one line on stdout (the bus-failed form is two):
-#   WOULD-GO <pr> <head>                              exit 0  (--dry-run, every check passed)
-#   GO-SENT <pr> <head> to <label> bus=<#n> qid=<q>   exit 0  (the GO file is written and sent)
-#   GO-WRITTEN <pr> <head> qid=<q> bus-failed: <why>  exit 11 (the GO file stands; the bus send
-#   SENDMESSAGE to=<session> :: <message>                      failed or had no live session or
-#                                                              token: the chief sends the message)
+# Output on stdout, one line (two when a GO is written):
+#   WOULD-GO <pr> <head>                                exit 0  (--dry-run, every check passed)
+#   GO-WRITTEN <pr> <head> qid=<q>[ no-session: <why>]  exit 0  (the GO file is written)
+#   SENDMESSAGE to=<session or worker doc stem> :: <message>    (the chief sends it)
 #   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused, a withdrawn GO file that cannot be deleted, or a carried GO's no-op evidence cannot be staged on a disk scratch root)
 # <q> is the judge qid the GO rests on, `none` for an ordinary GO.
-# Exit: 0 would-go or sent; 1 a shared library cannot be loaded (git-clean.sh, go-gate.sh,
+# Exit: 0 would-go or GO written; 1 a shared library cannot be loaded (git-clean.sh, go-gate.sh,
 # handover-path.sh, go-deliver.sh) or the git environment cannot be scrubbed, the audit trail
 # cannot be resolved at the start or is not a regular file, or the WOULD-GO row cannot be written
 # (no answer is given, nothing is acted on); 2 usage; 3 a chief-spawned worker
 # (HIMMEL_CONSOLE_LEG) or a relay (HIMMEL_CONSOLE_RELAY) - checked first, before anything is read;
-# 10 escalate; 11 GO written, bus not delivered; 96 the seam guard cannot be loaded, or a chokepoint
+# 10 escalate; 96 the seam guard cannot be loaded, or a chokepoint
 # seam differs from the session's launch environment. anchor-handoff.sh failing to load exits 2,
 # before anything else (shared with the usage exit). An ESCALATE whose audit row cannot be written is still answered (a refusal
 # is safe): exit 10, with a warning on stderr.
 #
 # Audit trail: <handover root>/<user>/<bucket>/auto-go.jsonl, append-only, one row per run:
-#   {ts, pr, head, worker, checks:[{n, result[, reason]}], qid, delta, go_file, bus,
+#   {ts, pr, head, worker, checks:[{n, result[, reason]}], qid, delta, go_file,
 #    outcome:"would-go"|"escalate"|"go"}
 # qid: the judge qid the GO rests on (null for an ordinary GO); delta: "none" when an earlier
-# head's GO carried; go_file: the GO file written; bus: "#7" (null when the send failed); result:
+# head's GO carried; go_file: the GO file written; result:
 # pass | fail | no-graph | not-in-plan (check 7). A GO's check-9 reason records the third read.
 # The target must be absent or a regular file: a symlink or a directory refuses at the start.
 #
 # This file reads no flag (check-flags.sh enforces it: it is on ci-trust-paths.txt).
 # Seams (tests): AUTO_GO_ANCHOR replaces the harness anchor the libraries and allowlists are read
-# from; GH_CMD and JIRA_CMD replace the CLIs, as in ready-go.sh; AUTO_GO_BUS replaces the himmel-bus
-# CLI and AUTO_GO_CENSUS the process census (a script printing claude_sessions rows). All are
+# from; GH_CMD and JIRA_CMD replace the CLIs, as in ready-go.sh; AUTO_GO_CENSUS
+# replaces the process census (a script printing claude_sessions rows). All are
 # registered chokepoint seams (scripts/chokepoints.json): a relative-entry copy hands off to the
 # anchor's own copy and the seam guard refuses a seam that differs from the session's launch env.
 #
@@ -176,7 +173,7 @@ esac
 # shellcheck source=scripts/handover/chief-kit/go-deliver.sh
 # shellcheck disable=SC1091
 . "$HERE/go-deliver.sh" 2>/dev/null || { echo "auto-go: cannot load go-deliver.sh - refusing" >&2; exit 1; }
-for f in gd_worker_token gd_brief_merge_chief gd_census gd_session gd_message gd_send gd_fallback_due gd_sendmessage_line; do
+for f in gd_worker_token gd_brief_merge_chief gd_census gd_session gd_message gd_sendmessage_line; do
     declare -F "$f" >/dev/null 2>&1 || { echo "auto-go: go-deliver.sh defines no $f - refusing" >&2; exit 1; }
 done
 
@@ -224,7 +221,7 @@ if ! audit_target_ok; then
 fi
 
 CHECKS='[]'
-A_QID=""; A_DELTA=""; A_GOFILE=""; A_BUS=""
+A_QID=""; A_DELTA=""; A_GOFILE=""
 add_check() {
     CHECKS=$(jq -c --argjson n "$1" --arg r "$2" --arg why "${3:-}" \
         '. + [{n: $n, result: $r} + (if $why == "" then {} else {reason: $why} end)]' <<< "$CHECKS") || return 1
@@ -232,9 +229,9 @@ add_check() {
 write_audit() {
     local row
     row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson pr "$PR" --arg head "$SHA" --arg worker "$WORKER" \
-        --argjson checks "$CHECKS" --arg outcome "$1" --arg qid "$A_QID" --arg delta "$A_DELTA" --arg gofile "$A_GOFILE" --arg bus "$A_BUS" \
+        --argjson checks "$CHECKS" --arg outcome "$1" --arg qid "$A_QID" --arg delta "$A_DELTA" --arg gofile "$A_GOFILE" \
         'def nn: if . == "" then null else . end;
-         {ts: $ts, pr: $pr, head: $head, worker: $worker, checks: $checks, qid: ($qid | nn), delta: ($delta | nn), go_file: ($gofile | nn), bus: ($bus | nn), outcome: $outcome}') || return 1
+         {ts: $ts, pr: $pr, head: $head, worker: $worker, checks: $checks, qid: ($qid | nn), delta: ($delta | nn), go_file: ($gofile | nn), outcome: $outcome}') || return 1
     audit_target_ok || return 1
     mkdir -p "$(dirname "$AUDIT")" || return 1
     printf '%s\n' "$row" >> "$AUDIT"
@@ -635,14 +632,7 @@ exec 8>>"$ROOT/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock
 { [ -n "${HIMMEL_FLOCK_BIN:-}" ] && declare -F himmel_flock >/dev/null 2>&1; } || fail 9 'cannot take exact-head GO lock'
 himmel_flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
 if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
-    prior=$(jq -cs --argjson pr "$PR" --arg head "$SHA" --arg worker "$WORKER" --arg file "$ROOT/.locks/go/$PR.$SHA" \
-        '[.[] | select(.outcome == "go" and .pr == $pr and .head == $head and .worker == $worker and .go_file == $file)] | last // {}' "$AUDIT") || fail 9 'cannot reconcile existing GO audit'
-    prior_bus=$(printf '%s' "$prior" | jq -r '.bus // empty')
-    if [ -n "$prior_bus" ]; then
-        printf 'GO-SENT %s %s to %s bus=%s qid=%s\n' "$PR" "$SHA" "$WORKER" "$prior_bus" "$(printf '%s' "$prior" | jq -r '.qid // "none"')"
-        exit 0
-    fi
-    fail 9 "GO already exists at $ROOT/.locks/go/$PR.$SHA; reconcile its worker delivery receipt before any resend"
+    fail 9 "GO already exists at $ROOT/.locks/go/$PR.$SHA; check that its worker got the GO message before you send it again"
 fi
 pending_check second
 first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }'; }
@@ -689,30 +679,14 @@ esac
 A_GOFILE="$GO_FILE"
 
 MSG=$(gd_message "$PR" "$SHA" "$GO_FILE" "$ANCHOR" "$CONTRACT" "${CONTRACT_WHY:--}" "$TOKEN")
-SESSION=""; BUS_ERR=""; BUS_REF=""; BUS_CLASS=""
 gd_session "$WORKER_DOC" "$(gd_census "${AUTO_GO_CENSUS:-}")"
 pending_check third
-REREAD="judge-pending re-read after the GO write: none open"
+NO_SESSION=""
 if [ "$GD_HITS" -ne 1 ]; then
-    BUS_ERR="$GD_HITS live session(s) match the worker (candidates ${GD_CANDS#,})"; BUS_CLASS=no-session
-else
-    SESSION="$GD_SESSION"
-    if gd_send "$SESSION" "$MSG" "${AUTO_GO_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" "$TOKEN"; then
-        BUS_REF="$GD_REF"
-    else
-        # shellcheck disable=SC2153  # GD_ERR is set by go-deliver.sh's gd_send
-        BUS_ERR="$GD_ERR"; BUS_CLASS=bus-failed
-    fi
+    NO_SESSION=" no-session: $GD_HITS live session(s) match the worker (candidates ${GD_CANDS#,})"; GD_SESSION=""
 fi
-if [ -z "$BUS_ERR" ]; then
-    A_BUS="$BUS_REF"
-    add_check 9 pass "$REREAD"
-    write_audit go || echo "auto-go: warning - the GO is written and sent but the audit row could not be written to $AUDIT" >&2
-    printf 'GO-SENT %s %s to %s bus=%s qid=%s\n' "$PR" "$SHA" "$WORKER" "$BUS_REF" "${A_QID:-none}"
-    exit 0
-fi
-add_check 9 pass "$REREAD; GO written; bus: $(printf '%s' "$BUS_ERR" | tr '\r\n\t' '   ' | cut -c1-200)"
+add_check 9 pass "judge-pending re-read after the GO write: none open; GO written$NO_SESSION"
 write_audit go || echo "auto-go: warning - the GO is written but the audit row could not be written to $AUDIT" >&2
-printf 'GO-WRITTEN %s %s qid=%s bus-failed: %s\n' "$PR" "$SHA" "${A_QID:-none}" "$(printf '%s' "$BUS_ERR" | tr '\r\n\t' '   ')"
-if gd_fallback_due "$BUS_CLASS"; then gd_sendmessage_line "${SESSION:-$(basename "$WORKER_DOC" .md)}" "$MSG"; fi
-exit 11
+printf 'GO-WRITTEN %s %s qid=%s%s\n' "$PR" "$SHA" "${A_QID:-none}" "$NO_SESSION"
+gd_sendmessage_line "${GD_SESSION:-$(basename "$WORKER_DOC" .md)}" "$MSG"
+exit 0

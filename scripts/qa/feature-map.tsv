@@ -5,7 +5,6 @@ docs/	docs
 marketplace/	docs
 marketplace/plugins/claude-hud/	config-ui
 marketplace/plugins/handover/	handover
-marketplace/plugins/himmel-bus/	bus
 marketplace/plugins/himmel-guard/	guards
 marketplace/plugins/himmel-ops/	docs
 marketplace/plugins/lean-skills/	docs

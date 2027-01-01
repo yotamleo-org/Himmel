@@ -5,5 +5,4 @@ bun:scripts/config-ui	197
 package:scripts/jira	189
 bun:scripts/telegram	150
 scripts/hooks/run-hook-with-bash.test.mjs	98
-package:marketplace/plugins/himmel-bus	25
 scripts/handover/chief-kit/test-owed-events.py	24

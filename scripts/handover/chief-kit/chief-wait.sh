@@ -30,13 +30,11 @@
 #     usage=<verdict>           held for two consecutive samples; usage= is the
 #   TICK ...                    usage-preflight verdict word the key carries.
 #   WAKE budget-recovered from=<word> usage=PROCEED  a good sample reads PROCEED and
-#   <budget-nudge.sh out>       <inbox>.wait.usage (the last decisive verdict word: PROCEED,
-#   TICK ...                    SKIPPED-BANK or SKIPPED-FLEET; a BANK-STALE or BANK-UNKNOWN read
+#   TICK ...                    <inbox>.wait.usage (the last decisive verdict word: PROCEED,
+#                               SKIPPED-BANK or SKIPPED-FLEET; a BANK-STALE or BANK-UNKNOWN read
 #                               leaves it) holds SKIPPED-BANK or SKIPPED-FLEET; no debounce, once
-#                               per flip. The waiter runs budget-nudge.sh on the --workers-from
-#                               manifest (one bus nudge attempt per live manifest worker) and
-#                               folds usage=PROCEED into the saved key,
-#                               so no WAKE tick changed=usage follows. Seam: CHIEF_WAIT_NUDGE.
+#                               per flip. The waiter folds usage=PROCEED into the saved key,
+#                               so no WAKE tick changed=usage follows.
 #   WAKE underfilled capacity=UNDERFILLED:<n> the tick's capacity
 #   <tick line>                 field says live < cap with no launch for
 #   <next-dispatchable.sh out>  TICK_UNDERFILL_MIN; on the streak's first sample, and
@@ -4586,7 +4584,6 @@ while :; do
             station_heal_step "$(field station "$tick_line")"
             if record_usage_word_and_detect_recovery; then
                 printf 'WAKE budget-recovered from=%s usage=PROCEED\n' "$recovered_from"
-                [ -z "$legs_from" ] || timeout -k 5 60 bash "${CHIEF_WAIT_NUDGE:-$HERE/budget-nudge.sh}" "$legs_from" 2>&1 9>&- || true  # gnu-ok: Linux-only kit (timeout); swallow-ok: a failed or hung nudge never suppresses the wake
                 printf '%s\n' "$(tick_emit)"
                 [ -z "$saved" ] || { saved="${saved%usage=*}usage=PROCEED"; save_key "$saved"; }
                 exit_reason='wake-budget-recovered'; exit 0

@@ -379,9 +379,6 @@ _hop_resolve_model() {
     else
         if [ "$verified_lr" -eq 0 ]; then
             [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ] && fb_files+=("$HEADED_ARM_LAUNCH_RECORD")
-            if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
-                case "$HIMMEL_BUS_NAME" in */*|*..*) ;; *) fb_files+=("$launch_dir/$HIMMEL_BUS_NAME.log") ;; esac
-            fi
             doc_ref="${WORKER_SESSION_DOC:-$HOP_DOC}"
             if [ -n "$doc_ref" ] && [ -n "$launch_dir" ]; then
                 stem="$(basename -- "$doc_ref")"

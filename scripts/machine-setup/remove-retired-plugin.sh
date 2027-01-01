@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# remove-retired-plugin.sh — offer to remove the plugins himmel once installed and no longer ships.
+# remove-retired-plugin.sh — remove himmel-bus@himmel, and offer to remove the other plugins himmel once installed and no longer ships.
 # Usage: bash remove-retired-plugin.sh [--advisory-only | --obsidian-only]
 set -uo pipefail
 
@@ -124,6 +124,51 @@ offer() {
     return 0
 }
 
+drop_settings_key() {
+    local file="$SETTINGS" tmp
+    if [ -L "$file" ]; then file="$(readlink -f "$file")" || return 1; fi
+    tmp="$(mktemp "$file.XXXXXX")" || return 1
+    if cp -p "$file" "$tmp" && jq --arg s "$1" 'del(.enabledPlugins[$s])' "$file" > "$tmp" && mv -f "$tmp" "$file"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+remove_own() {
+    local spec="$1" list installed=0 state="${XDG_STATE_HOME:-}"
+    has_key() { jq -e --arg s "$spec" '(.enabledPlugins // {}) | has($s)' "$SETTINGS" >/dev/null 2>&1; }
+
+    if list="$("$CLAUDE_BIN" plugin list --json 2>/dev/null)"; then
+        ! jq -e --arg s "$spec" 'any(.[]; .id == $s and .scope == "user")' <<< "$list" >/dev/null 2>&1 || installed=1
+    elif has_key; then
+        installed=1
+    fi
+    [ "$installed" = 1 ] || has_key || return 0
+
+    echo ""
+    echo "==> retired plugin: $spec is no longer part of himmel, and nothing starts it"
+    if [ "$ADVISORY_ONLY" -eq 1 ]; then
+        echo "    the next 'himmel update' removes it. To remove it yourself: claude plugin uninstall --scope user $spec"
+        return 0
+    fi
+    if [ "$installed" = 1 ] && ! "$CLAUDE_BIN" plugin uninstall --scope user "$spec" </dev/null >/dev/null 2>&1; then
+        echo "    warn: 'claude plugin uninstall --scope user $spec' failed (non-fatal); the next update tries again." >&2
+        return 0
+    fi
+    if [ -f "$SETTINGS" ] && ! jq -e . "$SETTINGS" >/dev/null 2>&1; then
+        echo "    warn: $SETTINGS cannot be read as JSON; it is left as it is." >&2
+    elif has_key && ! drop_settings_key "$spec"; then
+        echo "    warn: the $spec row in $SETTINGS could not be taken out (non-fatal)." >&2
+        return 0
+    fi
+    echo "    removed."
+    case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
+    [ ! -d "$state/himmel/bus" ] || echo "    its message log stays in $state/himmel/bus"
+    return 0
+}
+
+remove_own himmel-bus@himmel
 [ "${1:-}" = "--obsidian-only" ] || offer caveman@caveman caveman
 offer claude-obsidian@himmel ''
 offer obsidian-second-brain@himmel ''

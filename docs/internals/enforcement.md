@@ -3864,7 +3864,7 @@ that hook, for a file it sources, for its guard data or for the runner's input
 translation (`harness-tool-translate.js`, `harness-tool-map.json`), the runner
 denies instead of honouring the bypass, with a `never-bypass:` reason. After the
 first edit to those files every T3 MCP call in that session is denied, so such a
-worker uses `gh` and himmel-bus until the PR merges. Other hooks, the Bash chain
+worker uses `gh` and its Results bullets until the PR merges. Other hooks, the Bash chain
 included, keep the bypass. The set acts only on a failed check: a session that
 forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
@@ -5003,7 +5003,7 @@ that names a listed script and whenever the model cannot answer (no `shfmt`, a p
 failure, a timeout): a workflow nudge falls back to the regex there. Each guard that calls
 `bash-ast.sh` picks its own answer to rc 2 (`shfmt` or `jq` missing) and rc 5 (the model ran
 past its time bound): it denies, or it reads the command with an older scan of its own, as
-`guard-bus-store.sh` and `guard-pr-check-literal.sh` do. That bound must stay inside the hook runner's
+`guard-pr-check-literal.sh` does. That bound must stay inside the hook runner's
 member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
@@ -5286,13 +5286,11 @@ to ask either.
 
 ### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
 
-PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
-(the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
+PreToolUse, matcher `SendMessage`, keyed on `HIMMEL_CONSOLE_LEG=1` like the
 two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
 or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
 the bullet, so the same text sent as a message costs the chief a second turn.
-The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
-bus tool; a text that is absent or not a string passes. It is refused when its
+The text read is `tool_input.message`; a text that is absent or not a string passes. It is refused when its
 first word, after leading whitespace, is exactly one of the six markers (case
 sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
 The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
@@ -5308,25 +5306,14 @@ not a security fence: fails open on missing `jq`, malformed or empty stdin.
 Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell (a per-call prefix
 does not reach the hook process).
 
-**The Bash path.** `bus send <to> <body-file>` is refused by
-`marketplace/plugins/himmel-bus/bin/bus` itself, which reads the body file's bytes
-after the shell is done with them, so no quoting or expansion shape reaches it
-unparsed. It uses the same six markers, exemptions, off switch and refusal text, and
-a refused send appends no record and no ack. No Bash-matcher entry runs the hook.
-
 **Limits.**
-- The bus half is accident prevention: both halves read the caller's environment,
-  so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
-  write of the bus record passes. A ceilings-ledger row records it.
-- A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
 - A marker that is not the first word passes.
 - Older refusal texts still tell a worker to "send READY to your chief"
   (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
   `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
   refusal text corrects it.
 
-Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
-tools. Suite: `marketplace/plugins/himmel-bus/tests/test-cli.sh`.
+Claude lane only: `SendMessage` is a Claude-session tool.
 
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
@@ -7298,39 +7285,6 @@ signal; **second** drift is a structural escalation due — don't wait for the
 third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
-
-### himmel-bus store guard: no hook list starts it
-
-`guard-bus-store.sh` stays in the repository, and no hook list starts it any
-more. A session's own shell can reach the message store; the hash chain shows a
-direct write to a message log afterwards, within the limits the revision channel
-names, and a bus message is never an authority by itself
-([revision channel §4](retask-channel.md#4-what-this-does-not-do-residual-risk-priced)).
-Preventing a direct write needs a second system user (phase 2). When it is
-started, the program refuses:
-
-| Denied | Matched as |
-|---|---|
-| any Bash command that names the bus root (read or write) | `himmel/bus` followed by `/`, end of word or any char outside `[A-Za-z0-9_.-]` (so `himmel/bus.json` is not the root), and not preceded by `[A-Za-z0-9_-]`, in any spelling of the state home |
-| any Bash command whose `.cwd` is under the bus root, or is the himmel state dir (`$XDG_STATE_HOME/himmel` normalised after appending `/himmel`) while the command has a bounded `bus` token with or without a slash (`grep -r . bus`, `tar cf - bus`) | the payload `cwd` (text and `readlink -m`); `bus status` run from the state dir is over-denied on purpose |
-| a command that names the state dir (`state/himmel`, `$XDG_STATE_HOME/himmel`, `${XDG_STATE_HOME}/himmel`) and a bounded `bus` token anywhere | closes the in-command `cd ~/.local/state/himmel && cat bus/log/x` form |
-| a `bus` call split over lines with backslash-newline (`b\<nl>us`, `reg\<nl>ister`) | continuations are joined (the pair removed, as bash does) before the segment split |
-| a verb that can spell `register`/`bind`/`rebind` without writing it (`$'reg\x69ster'`, `$'\162egister'`, `reg$x`, `r?gister`, `reg[i]ster`, `re${x}ister`, `reg$(printf i)ster`) after a `bus`-able word in the segment | same normaliser as the `bus` side: ANSI-C escapes and expansions become `*`, the whole word is glob-matched against the three verbs, and a bare `$x` (no literal character) is not a verb, so `bus send c $BODY` stays allowed; a bare variable-held verb is a residual |
-| a word that can spell `bus` without writing it: `b''us`, `b?s`, `b[u]s`, `b*s`, `b{u,x}s`, `b${x}us`, `$'\x62'us`, `b$(true)us`, ``b`true`us``, `b""us`; a glob or expansion right under `himmel/` | per path component, quotes and parens dropped, each expansion or command substitution replaced by `*`, then glob-matched against `bus`; the early exit lets any payload with a quote (a JSON-escaped `\"` included), backtick, `$`, glob character, backslash or brace through to these rules |
-| a substitution body (`$(bus register x)`, `echo "$(bus rebind z)"`, `cat <(bus bind y)`, backticks) | an opener left open by the word split (`$(`, `<(`, `>(`, backtick, `${`) ends its word and the text after it starts a segment of its own; an opener alone is never a `bus` or verb candidate, so `diff <(sort a) <(sort b)`, `gh pr create --title "$(git log -1) ..." --body "$(cat f)"` and `echo $((a + b)) $((c + d))` stay allowed; an opener glued to a word (`b$(printf u)s`) keeps the segment; a body is nested: the outer state is saved when it opens and OR-ed back at its `)` or closing backtick (a close never lowers it), so `bus $(true) register x`, `bus <(:) rebind x`, `( bus --summary ')' register x )` and ``echo `bus --summary \) bind x 1` `` still pair `bus` with the verb; a body inherits the outer state, a close never found keeps the rest of the segment outer (fail closed), and parens are counted without modelling quotes (store access by permission or ownership is the structural answer) |
-| a path spelled with `//` or `/./` (`himmel//bus`, `himmel/./bus`) | repeated slashes and `/./` are collapsed before matching |
-| `bus register`, `bus bind`, `bus rebind` | a bounded `bus` word, then a bounded verb later in the same segment (split on `;` `&` `|` newline), so `bin/bus register`, `bus --role judge register x`, `bus 'register' x` and `"bus" register x` count; `bus send c /tmp/register.txt` does not |
-| assigning `HIMMEL_BUS_*` (`X=1 cmd`, `export`, `env`) | `HIMMEL_BUS_<name>=` (`+=` too) in the raw text and in the quote- and backslash-stripped text (`HIMMEL_BUS_"NAME"=x`, `HIMMEL_BUS_NA\ME=x`); a non-plain word holding `=` is run through the same normaliser, and its name part (before the first `=`) is denied when it glob-matches a `HIMMEL_BUS_*` variable the repo uses or the pattern `HIMMEL_BUS_*` (`HIMMEL_BUS_${x}=1`, `HIM${y}EL_BUS_NAME=x`, `$'HIMMEL_BUS_NAME=x'`); a name with no literal character (`env "$K=$V" cmd`) is a residual; reading one is not an assignment |
-| Write/Edit/MultiEdit/NotebookEdit on a path under the bus root | the path text, or its `readlink -m` resolution |
-
-`bus status|peers|wait|send|adopt` and everything else stay allowed, silently.
-**Fails closed only for its subject:** a payload it cannot parse (missing `jq`,
-bad JSON, a non-string command) is scanned as raw text and denied when it names
-the bus root; otherwise it is allowed, so a hook bug never locks a session out.
-Bypass when it is started: `BUS_STORE_GUARD_OK=1` in the launching shell.
-It reads text, not a parsed shell command, so it can miss a write and it can
-refuse a command that only quotes the store's path. Suite:
-`scripts/hooks/test-guard-bus-store.sh`.
 
 ### Hook-integrity pin: monotonic re-pin + anchor-tamper fence
 

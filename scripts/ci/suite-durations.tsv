@@ -21,8 +21,7 @@ scripts/security/test-security-audit-cadence.sh	8
 #   Every suite that ran >= 10 s in green main run 41928036090 (head
 #   11b19d623ec945b58496257457804e390f5cecaa, 2026-11-04, the first full run after the
 #   run-shell-tests and uninstall-provenance split, shell-unit-shard 1..8) carries that run's seconds, a single run
-#   and not a mean, except marketplace/plugins/himmel-bus/tests/test-cli.sh, which printed FLAKE in that run and
-#   keeps its earlier 24; the split run-shell-tests and uninstall-provenance rows and
+#   and not a mean; the split run-shell-tests and uninstall-provenance rows and
 #   scripts/eval/review-panel/test-review-panel.sh (1295) are measured, not shared.
 #   Refresh of 2026-11-10: the mean of the green main runs 42847655167 (head
 #   f25525653e7add1b1376c984371092c4da733265), 42785168900 (head
@@ -114,8 +113,6 @@ scripts/security/test-security-audit-cadence.sh	8
 # have their rows in that folder's removed-rows.tsv.
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
-marketplace/plugins/himmel-bus/tests/test-cli.sh	40
-marketplace/plugins/himmel-bus/tests/test-lint.sh	0
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	0
 marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh	18
 marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh	0
@@ -708,7 +705,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-guard-rm-writes.sh	4
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	3
@@ -1157,7 +1153,7 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-handover-token-grammar.sh	25
 scripts/handover/chief-kit/test-ice-followups.sh	0
 scripts/handover/chief-kit/test-stuck-scan.sh	1
-scripts/handover/chief-kit/test-tick-busedge.sh	12
+scripts/handover/chief-kit/test-tick-wakerstate.sh	12
 scripts/handover/chief-kit/test-version-status-audit.sh	2
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	11
 scripts/handover/test-merge-on-green-jira-end-state.sh	14
@@ -1269,7 +1265,6 @@ scripts/cr/test-base-history-gate.sh	0
 scripts/cr/test-clear-review-marker-tip-rows.sh	56
 scripts/docs/test-check-version-timing-words.sh	1
 scripts/handover/chief-kit/test-ask-mirror.sh	1
-scripts/handover/chief-kit/test-budget-nudge.sh	1
 scripts/handover/chief-kit/test-chief-wait-budget.sh	40
 scripts/handover/chief-kit/test-chief-wait-intake.sh	31
 scripts/handover/chief-kit/test-chief-wait-owed-stale.sh	73

@@ -7,7 +7,8 @@
 #
 # Output, one line, rc 0:
 #   SILENT-ACT <label> none|fresh|done
-#   SILENT-ACT <label> [nudged|nudge=no-window|nudge=failed] [restart=owed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
+#   SILENT-ACT <label> [nudge=no-window|nudge=failed] [restart=owed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
+# nudge=failed: the worker has a live window, and no script can message it; the owed row asks the chief to.
 # last= follows live-silent: the last assistant text of the newest session transcript written
 # since the worker's doc whose start names the worker (one line, at most 300 characters).
 # Exit 1: the worker's lock could not be opened or taken; stderr names why. Exit 2: usage.
@@ -45,9 +46,6 @@ bound2=$((bound1 * 2))
 . "$HERE/../../lib/worker-identity.sh"
 # shellcheck source=../../lib/flock.sh
 . "$HERE/../../lib/flock.sh" || exit 2
-bus="${SILENT_ACT_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-grace="${SILENT_ACT_NUDGE_GRACE_SECS:-300}"
-case "$grace" in ''|*[!0-9]*|???????*) grace=300 ;; *) grace=$((10#$grace)) ;; esac
 state="$bucket/silent-act.state"
 
 wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
@@ -86,12 +84,7 @@ $files
 EOF
 }
 
-nudge_epoch() {
-    [ -f "$state" ] || { echo 0; return; }
-    awk -v k="$label nudge-at $mtime" '$1 " " $2 " " $3 == k { e = $4 } END { print e + 0 }' "$state" || date +%s
-}
-grace_left() { [ $(( $(date +%s) - $(nudge_epoch) )) -lt "$grace" ]; }
-nothing_due() { done_stage nudge && { [ "$silent" -lt "$bound2" ] || done_stage relaunch || grace_left; }; }
+nothing_due() { done_stage nudge && { [ "$silent" -lt "$bound2" ] || done_stage relaunch; }; }
 if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
 if command -v himmel_flock >/dev/null 2>&1; then
     exec 8>>"$bucket/silent-act.$label.lock" || { echo "silent-worker-act: cannot open the lock of $label" >&2; exit 1; }
@@ -137,42 +130,21 @@ owe_row() {
     owed="${owed:+$owed,}$id"
 }
 
-relaunch_due=0; nudged_now=0
+relaunch_due=0
 [ "$silent" -ge "$bound2" ] && relaunch_due=1
 
 if ! done_stage nudge; then
     mark_stage nudge
-    nudge_err=""
     if [ -z "$stale_session" ] || [ "$stale_hits" -ne 1 ]; then
         say="${say:+$say }nudge=no-window"; log="${log:+$log }nudge=no-window"
         [ "$relaunch_due" -eq 1 ] || owe_row nudge "no single live window for the worker ($stale_hits matches)"
-    elif [ -z "${HIMMEL_BUS_NAME:-}" ]; then
-        nudge_err="no bus identity"
     else
-        body="$(mktemp "${TMPDIR:-/tmp}/silent-act-body.XXXXXX")" || body=""  # prim-ok: holds one message and is removed right after the send
-        if [ -z "$body" ]; then
-            nudge_err="mktemp failed"
-        else
-            printf 'SILENT nudge from your chief %s: your handover doc has had no write for %s minutes. Append your newest status bullet to your doc'"'"'s Results now and continue the next step; if you cannot, answer on the bus. Without an answer the chief is told you are blocked. Your scope, token and chief are unchanged; this record carries no ruling and widens nothing.\n' "$HIMMEL_BUS_NAME" "$silent" > "$body"
-            wait_for=""; command -v timeout >/dev/null 2>&1 && wait_for="timeout ${SILENT_ACT_BUS_TIMEOUT:-15}"
-            # shellcheck disable=SC2086  # wait_for is empty or the words `timeout <n>`
-            if bus_out="$($wait_for "$bus" send "$stale_session" "$body" 2>&1)"; then
-                ref="$(printf '%s\n' "$bus_out" | sed -nE 's/^sent (#[0-9]+) to .*/\1/p' | head -n 1)"
-                say="${say:+$say }nudged"; log="${log:+$log }nudged bus=${ref:-ok}"; nudged_now=1
-                printf '%s nudge-at %s %s\n' "$label" "$mtime" "$(date +%s)" >> "$state" 2>/dev/null || owe_row nudge "the nudge time could not be recorded in $state, so the grace before a relaunch cannot be kept"
-            else
-                nudge_err="bus send: ${bus_out%%$'\n'*}"
-            fi
-            rm -f "$body"
-        fi
-    fi
-    if [ -n "$nudge_err" ]; then
-        say="${say:+$say }nudge=failed"; log="${log:+$log }nudge=failed ($(oneline "$nudge_err"))"
-        owe_row nudge "$nudge_err"
+        say="${say:+$say }nudge=failed"; log="${log:+$log }nudge=failed"
+        owe_row nudge "no script can message a live session; message $stale_session yourself"
     fi
 fi
 
-if [ "$relaunch_due" -eq 1 ] && [ "$nudged_now" -eq 0 ] && ! done_stage relaunch && ! grace_left; then
+if [ "$relaunch_due" -eq 1 ] && ! done_stage relaunch; then
     mark_stage relaunch
     if [ "$resume_live" -eq 1 ]; then
         say="${say:+$say }live-window"; log="${log:+$log }live-window ($stem-RESUME runs)"

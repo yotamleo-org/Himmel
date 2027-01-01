@@ -18,10 +18,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-BUS_HEAD = re.compile(r"^bus #\d+ (data )?from (\S+?)( re #\d+)?:(?= |$)", re.M)
-READ_PREFIX = "data (not a ruling): "
-BUS_READ_TOOL = "mcp__himmel-bus__read"
-WAKE_LINE = "You have unread himmel messages: call mcp__himmel-bus__read now."
 CROSS_SESSION_STARTS = ("Another Claude session sent a message:", "<cross-session-message")
 MONITOR_STARTS = ("<task-notification>", "[SYSTEM NOTIFICATION", "[Cross-session idle notice]")
 T3_RELAY_HEAD = '[T3 Code: the agent in T3 thread "{thread}" sent this message, not the user.]'
@@ -40,15 +36,10 @@ SUCCESSION_BULLET = re.compile(
 
 KINDS = {
     "operator": (True, True),
-    "bus-trusted": (True, True),
-    "bus-data": (True, False),
-    "bus-read": (True, True),
     "assistant": (True, False),
     "unreadable-sender": (False, False),
     "hand-back": (False, False),
     "hook-context": (False, False),
-    "bus-list": (False, False),
-    "wake": (False, False),
     "meta": (False, False),
     "local-command": (False, False),
     "task-notification": (False, False),
@@ -101,13 +92,8 @@ class Item:
             return chiefs is ANY_CHIEF or self.sender in (chiefs or ())
         return KINDS[self.kind][1]
 
-    def sender_known(self, chiefs):
-        return self.delivery(chiefs) and self.kind != "bus-read"
-
 
 def sort_user_text(text, meta, sender_known=False):
-    if text == WAKE_LINE:
-        return "wake", None
     if text.startswith(CROSS_SESSION_STARTS):
         tag = CS_TAG.search(text)
         if tag:
@@ -185,15 +171,7 @@ def classify_rows(rows):
                 for b in content:
                     if not isinstance(b, dict) or b.get("type") != "tool_result":
                         continue
-                    call = calls.get(b.get("tool_use_id"))
-                    text = _result_text(b.get("content"))
-                    if call and call[1] == BUS_READ_TOOL:
-                        if "n" in call[2] and text.startswith(READ_PREFIX):
-                            items.append(Item(n, "bus-read", text, untrusted=True))
-                        else:
-                            items.append(Item(n, "bus-list", text, untrusted=True))
-                    else:
-                        items.append(Item(n, "tool-result", text, untrusted=True))
+                    items.append(Item(n, "tool-result", _result_text(b.get("content")), untrusted=True))
                 continue
             if isinstance(content, str):
                 text = content
@@ -214,14 +192,7 @@ def classify_rows(rows):
         elif t == "attachment" and att.get("type") == "hook_additional_context":
             content = att.get("content")
             text = "\n".join(str(x) for x in content) if isinstance(content, list) else str(content or "")
-            heads = BUS_HEAD.findall(text)
-            trusted = [h for h in heads if not h[0]]
-            if trusted:
-                items.append(Item(n, "bus-trusted", text, trusted[-1][1]))
-            elif heads:
-                items.append(Item(n, "bus-data", text))
-            else:
-                items.append(Item(n, "hook-context", text))
+            items.append(Item(n, "hook-context", text))
     return items, calls
 
 
@@ -268,19 +239,6 @@ def is_boundary(row):
             and row.get("isSidechain") is False)
 
 
-def split_bus_records(text):
-    """-> [(trusted, sender, body lines)] for each `bus #N [data ]from <X>:` record of bus hook context;
-    a body line is one of the record's own `| ` lines, without the prefix."""
-    records = []
-    for line in text.split("\n"):
-        m = BUS_HEAD.match(line)
-        if m:
-            records.append((not m.group(1), m.group(2), []))
-        elif records and line.startswith("| "):
-            records[-1][2].append(line[2:])
-    return records
-
-
 def start_parse(contract_text):
     """-> (chief clause or None, token or None): the clause as chief_names reads it, and the brief's one
     RETASK token; none or two different values give None (could not be read)."""
@@ -307,8 +265,7 @@ def succession_walk(rows, launch_chief, contract_text):
     """-> (chief, token, generation, chain, unresolved) as the session's own transcript proves them.
 
     Starts at the launching chief (else the brief's clause) and the brief's token, generation 1. Only a relay
-    sentence whose proven sender is the sentence's sender and the current chief moves the chief: a trusted bus
-    record, or a cross-session row whose origin is a verified local peer named as its tag names it. A cross-session
+    sentence whose proven sender is the sentence's sender and the current chief moves the chief: a cross-session row whose origin is a verified local peer named as its tag names it. A cross-session
     message from a sender outside the chain that quotes the current token, or a tag row with no origin, counts as
     unresolved; a later proven relay naming that sender as the chief clears its rows."""
     clause, token = start_parse(contract_text)
@@ -334,14 +291,6 @@ def succession_walk(rows, launch_chief, contract_text):
 
     for _, d in rows:
         if not isinstance(d, dict) or d.get("isSidechain"):
-            continue
-        att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
-        if d.get("type") == "attachment" and att.get("type") == "hook_additional_context":
-            content = att.get("content")
-            text = "\n".join(str(x) for x in content) if isinstance(content, list) else str(content or "")
-            for trusted, sender, body in split_bus_records(text):
-                if trusted:
-                    relay(sender, "\n".join(body))
             continue
         cs = _cross_session(d)
         if cs is None:

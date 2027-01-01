@@ -188,7 +188,6 @@ export default defineConfig({
                   label: 'Optional subsystems',
                   items: [
                     { label: 'Jarvis subsystems', slug: 'jarvis-subsystems' },
-                    { label: 'himmel-bus (early)', slug: 'himmel-bus' },
                   ],
                 },
                 { label: 'Orchestration patterns', slug: 'orchestration-patterns' },

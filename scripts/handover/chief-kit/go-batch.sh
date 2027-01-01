@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-batch.sh - the chief's one-step GO for every green judged PR.
 # It decides per open PR whether a GO can be written now, fast-forwards the primary checkout once,
-# runs go.sh --no-deliver for every GO-able PR in parallel and sends each worker its GO with that
+# runs go.sh --no-deliver for every GO-able PR in parallel and prints each worker's GO message,
+# with that worker's token, for the chief to send.
 # git-env-ok: every git call goes through git_clean or cf_git (scripts/lib/git-clean.sh, loaded by close-facts.sh), which scrub GIT_* first
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -51,8 +52,8 @@ esac
 # shellcheck source=scripts/handover/chief-kit/go-deliver.sh
 # shellcheck disable=SC1091
 . "$HERE/go-deliver.sh" || { echo "go-batch: cannot load go-deliver.sh - refusing" >&2; exit 1; }
-for f in gd_worker_token gd_worker_map gd_brief_merge_chief gd_census gd_session gd_message gd_send \
-        gd_fallback_due gd_sendmessage_line doc_ready_head cf_git; do
+for f in gd_worker_token gd_worker_map gd_brief_merge_chief gd_census gd_session gd_message \
+        gd_sendmessage_line doc_ready_head cf_git; do
     declare -F "$f" >/dev/null 2>&1 || { echo "go-batch: go-deliver.sh defines no $f - refusing" >&2; exit 1; }
 done
 for f in "$DOC" "$FLEET"; do
@@ -128,7 +129,7 @@ nogo_recorded() {
     done
 }
 
-HELD=0; WRITTEN=0; UNDELIVERED=0
+HELD=0; WRITTEN=0
 : > "$WORK/golist"
 HOLDS=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
              s && /^[[:space:]]*([-*+][[:space:]]+)?merge-hold:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$DOC") \
@@ -231,17 +232,6 @@ while IFS=$'\t' read -r pr head _label _doc contract _tok _cwhy qid; do
 done < "$WORK/golist"
 wait
 
-send_bus() {
-    SESSION=""; BUS_REF=""; BUS_ERR=""; BUS_CLASS=""
-    gd_session "$1" "$(gd_census "${GO_BATCH_CENSUS:-}")"
-    if [ "$GD_HITS" -ne 1 ]; then BUS_ERR="$GD_HITS live session(s) match the worker"; BUS_CLASS=no-session; return 0; fi
-    SESSION="$GD_SESSION"
-    if gd_send "$SESSION" "$2" "${GO_BATCH_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" "$3"; then
-        BUS_REF="$GD_REF"
-    else
-        BUS_ERR="$GD_ERR"; BUS_CLASS=bus-failed
-    fi
-}
 while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
     { read -r rc; read -r qid; GOOUT=$(cat); } < "$WORK/res.$pr"
     h8="${head:0:8}"
@@ -262,15 +252,11 @@ while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
     WRITTEN=$((WRITTEN + 1))
     why="-"; [ "$cwhy" = - ] || why="${cwhy//-/ }"
     MSG=$(gd_message "$pr" "$head" "$GOFILE" "$ANCHOR" "$contract" "$why" "$tok")
-    send_bus "$wdoc" "$MSG" "$tok"
-    if [ -z "$BUS_ERR" ]; then
-        printf 'GO-SENT %s %s to %s bus=%s contract=%s%s qid=%s\n' "$pr" "$h8" "$label" "$BUS_REF" "$contract" "$(cwhy_field "$cwhy")" "$qid"
-    else
-        UNDELIVERED=$((UNDELIVERED + 1))
-        printf 'GO-WRITTEN %s %s contract=%s qid=%s%s bus-failed: %s\n' "$pr" "$h8" "$contract" "$qid" "$(cwhy_field "$cwhy")" "$BUS_ERR"
-        if gd_fallback_due "$BUS_CLASS"; then gd_sendmessage_line "${SESSION:-$(basename "$wdoc" .md)}" "$MSG"; fi
-    fi
+    NO_SESSION=""
+    gd_session "$wdoc" "$(gd_census "${GO_BATCH_CENSUS:-}")"
+    if [ "$GD_HITS" -ne 1 ]; then NO_SESSION=" no-session: $GD_HITS live session(s) match the worker"; GD_SESSION=""; fi
+    printf 'GO-WRITTEN %s %s to %s contract=%s%s qid=%s%s\n' "$pr" "$h8" "$label" "$contract" "$(cwhy_field "$cwhy")" "$qid" "$NO_SESSION"
+    gd_sendmessage_line "${GD_SESSION:-$(basename "$wdoc" .md)}" "$MSG"
 done < "$WORK/golist"
 printf 'go-batch: %s GO, %s held\n' "$WRITTEN" "$HELD"
-[ "$UNDELIVERED" -eq 0 ] || exit 11
 exit 0

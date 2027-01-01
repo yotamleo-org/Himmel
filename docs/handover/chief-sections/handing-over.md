@@ -55,4 +55,4 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "<your doc>" <release-token> '<one line>'`.
    Exit 4 means a subagent of yours runs: persist its verdict with
-   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
+   `write-verdict.sh` once it returns, then re-run.

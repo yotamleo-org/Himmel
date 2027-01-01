@@ -2155,7 +2155,7 @@ report_qmd_daemon_restart() {
     echo "      bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" # t13b-ok: printed restart hint naming the existing script
 }
 
-HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib"
+HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks"
 report_session_restart_required() {
     [ -n "${CLAUDECODE:-}" ] || return 0
     [ -n "${PULL_HEAD_BEFORE:-}" ] || return 0
@@ -2169,7 +2169,7 @@ report_session_restart_required() {
     [ -z "$anchor" ] || [ "$after" != "$anchor" ] || return 0
     # shellcheck disable=SC2086  # fixed literal path list, split intentionally
     changed=$(git diff --name-only "$PULL_HEAD_BEFORE" "$after" -- $HOOK_PIN_PATHS 2>/dev/null) || return 0
-    changed=$(printf '%s\n' "$changed" | grep -E '\.sh$|^marketplace/plugins/himmel-bus/lib/[^/]+\.mjs$') || changed=''
+    changed=$(printf '%s\n' "$changed" | grep '\.sh$') || changed=''
     [ -n "$changed" ] || return 0
     echo ""
     echo "==> RESTART CLAUDE NOW — this session can no longer run Bash or Edit (#2591)"
@@ -5079,7 +5079,7 @@ UPD_TAIL=(
     "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh|plugin caches"
     "hard|plugins|report_plugin_gap|plugin install state (report only)|plugin set"
     "hard|-|reconcile_plugins apply|lean plugin set reconcile (writes only with HIMMEL_RECONCILE_PLUGINS)"
-    "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
+    "hard|-|offer_retired_plugin_removal apply|retired plugin removal"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
     "hard|-|report_required_tools|required tools (report only)"
@@ -5088,7 +5088,7 @@ UPD_TAIL=(
     "soft|tools|sync_probe_tools apply|station tools|station tools"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
-    "hard|-|ensure_bus_state_dirs|message bus state folders"
+    "hard|-|ensure_state_dirs|state folder"
     "hard|-|restart_qmd_after_build|qmd server restart after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
@@ -5353,11 +5353,11 @@ report_codex_hook_trust() {
     echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
-ensure_bus_state_dirs() {
+ensure_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
     [ -e "$state" ] || mkdir -p "$(dirname "$state")" 2>/dev/null || true
-    for d in "$state" "$state/himmel" "$state/himmel/bus"; do
+    for d in "$state" "$state/himmel"; do
         [ -e "$d" ] || mkdir -m 700 "$d" 2>/dev/null || true
     done
     return 0
