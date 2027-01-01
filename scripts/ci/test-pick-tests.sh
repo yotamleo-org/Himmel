@@ -423,6 +423,7 @@ cat > "$fx/stubs/bash" << 'STUB'
 #!/bin/sh
 case "${0##*/} $*" in
     *"$BREAK"*) echo broken; exit 1 ;;
+    "node --test"*) echo "nobody asks for the end of this test file"; exit 1 ;;
     *test-tick-state-db.sh*) [ "${TK_ROWS:-}" = TK5 ] ;;
     *version-write-lists*) echo '[]' ;;
 esac
