@@ -53,11 +53,11 @@ list() { bash "$T/scripts/lib/supported-models.sh" "$@"; }
 
 OPUS="$(list resolve --model opus)"
 HAIKU="$(list resolve --model haiku)"
-SOL="$(list list --current --family gpt | grep -- '-sol$')"
+GPT="$(list list --current --family gpt | grep -- '-astra$')"
 before="$(picks)" || bad "the router gave no picks before the change"
 has "picks before the change" "$before" "$OPUS"
 has "picks before the change" "$before" "$HAIKU"
-has "picks before the change" "$before" "$SOL"
+has "picks before the change" "$before" "$GPT"
 
 LIST="$T/scripts/models/supported-models.json"
 LANES="$T/scripts/lanes/lanes.json"
@@ -80,18 +80,18 @@ price() { printf '%s\t1\t2\t0.1\t1.25\t2\n' "$1" >> "$PRICES"; }
 
 NEW_OPUS=claude-opus-9-9
 NEW_HAIKU=claude-haiku-9-9
-NEW_SOL=gpt-9.9-sol
+NEW_GPT=gpt-9.9-astra
 cp "$LANES" "$tmp/old-lanes.json"
 add_model "$OPUS" "$NEW_OPUS" anthropic/claude-opus-9.9
 add_model "$HAIKU" "$NEW_HAIKU" anthropic/claude-haiku-9.9
-add_model "$SOL" "$NEW_SOL" openai/gpt-9.9-sol
+add_model "$GPT" "$NEW_GPT" openai/gpt-9.9-astra
 
 CHECK="$ROOT/scripts/models/test-supported-models.sh"
 if out="$(bash "$CHECK" "$T" 2>&1)"; then bad "a new default without a price passes"; fi
 has "a new default without a price" "$out" "$NEW_OPUS is unpriced"
 price "$NEW_OPUS"
 price "$NEW_HAIKU"
-price "$NEW_SOL"
+price "$NEW_GPT"
 if out="$(bash "$CHECK" "$T" 2>&1)"; then ok; else bad "the list with the new models is refused: $out"; fi
 
 cp "$LANES" "$tmp/new-lanes.json"
@@ -106,7 +106,7 @@ is "the short name haiku" "$(list resolve --model haiku)" "$NEW_HAIKU"
 is "the OpenRouter name of opus" "$(list resolve --model opus --provider openrouter)" anthropic/claude-opus-9.9
 is "the older Opus can still be named" "$(list resolve --model "$OPUS")" "$OPUS"
 
-printf '%s\n' "$before" | sed -e "s/: $OPUS\$/: $NEW_OPUS/" -e "s/: $HAIKU\$/: $NEW_HAIKU/" -e "s/: $SOL\$/: $NEW_SOL/" > "$tmp/want"
+printf '%s\n' "$before" | sed -e "s/: $OPUS\$/: $NEW_OPUS/" -e "s/: $HAIKU\$/: $NEW_HAIKU/" -e "s/: $GPT\$/: $NEW_GPT/" > "$tmp/want"
 picks > "$tmp/after" || bad "the router gave no picks after the change"
 if out="$(diff "$tmp/want" "$tmp/after")"; then ok; else bad "the router does not take the new models everywhere it took the old ones: $out"; fi
 
