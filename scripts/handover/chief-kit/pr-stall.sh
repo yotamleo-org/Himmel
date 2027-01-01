@@ -46,7 +46,7 @@ origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/
 [ -n "$repo" ] || repo=$(env_value HIMMEL_REPO origin_slug) || { echo "pr-stall: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
 
 # swallow-ok: stderr only; an unreadable manifest is named on the next line
-if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array"' "$manifest" >/dev/null 2>&1; then
+if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array" and all(.[]; type == "object" and (.doc | type) == "string")' "$manifest" >/dev/null 2>&1; then
     printf 'pr-stall: cannot read the manifest %s, so no owner is known and the chief is told nothing\n' "$manifest" >&2
     chief=""
 fi
@@ -95,6 +95,7 @@ JQ_CHECKS='
 def failed: .conclusion | IN("FAILURE", "TIMED_OUT", "STARTUP_FAILURE");
 def newest: max_by(.startedAt // "");
 def run_id: [(.detailsUrl // "") | match("/actions/runs/([0-9]+)").captures[0].string][0];
+def host: [(.detailsUrl // "") | match("^https?://([^/]+)").captures[0].string][0];
 def check_runs: .statusCheckRollup // [] | map(select(.__typename == "CheckRun"));
 def finished: any(.[]; .status != "COMPLETED") | not;
 '
@@ -112,7 +113,7 @@ check_runs as $runs
 | [ $runs[] | select(.status == "IN_PROGRESS" or .status == "QUEUED")
     | (($now - (secs(.startedAt) // $upd)) / 60 | floor) ] as $busy
 | ($runs | if finished | not then []
-    else group_by([.workflowName, .name, (run_id as $r | if $workflows == null or $r == null then null else $workflows[$r] end)]) | map(newest)
+    else group_by([.workflowName, .name, (run_id as $r | if $r == null then host elif $workflows == null then null else $workflows[$r] end)]) | map(newest)
       | map(select(failed) | .name | tostring | gsub("[[:cntrl:]=]"; " "))
     end) as $failed
 | [

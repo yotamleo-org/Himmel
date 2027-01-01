@@ -167,6 +167,13 @@ reset; printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=r
 check "a pull request with a failed check is named as such" 'grep -q "Pull request 8 is stuck: a check failed on its last push" "$TMP/sent"'
 reset; printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none\nSTALL 9 unknown - GitHub did not hand out all its checks head=abc123456 action=none also=idle\n' >"$TMP/stalls"; run
 check "checks GitHub did not hand out are no finding, a second class still is" '! grep -q "Pull request 8 " "$TMP/sent" && grep -q "Pull request 9 is stuck: nothing has happened" "$TMP/sent"'
+reset; printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
+printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none\n' >"$TMP/stalls"; run; rc=$?
+check "checks GitHub did not hand out do not end a finding" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
+printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
+check "and the same failure is not sent again after them" '[ "$(sent)" = 1 ]'
+: >"$TMP/stalls"; run
+check "and the finding ends once GitHub shows it is gone" '[ "$(sent)" = 2 ] && last | grep -q "^This is over.*Pull request 8 "'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
 run
 check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'

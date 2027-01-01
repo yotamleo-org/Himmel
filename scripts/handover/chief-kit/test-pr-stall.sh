@@ -171,6 +171,14 @@ check "the run with readable workflow ids exits 0" "0" "$rc"
 has "a failure is not hidden by another workflow of the same name" '^STALL 9106 failing - 1 check\(s\) failed: lint ' "$out"
 hasnt "a later passing run of the same workflow still clears the failure" '^STALL 9107' "$out"
 
+F="$WORK/providers"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+ext() { chk "$1" COMPLETED "$2" "$3" | jq --arg u "$4" '.workflowName="" | .detailsUrl=$u'; }
+mkpr 9111 MERGEABLE UNSTABLE "$(ext scan FAILURE 10 https://one.example/a)" "$(ext scan SUCCESS 40 https://two.example/b)"
+mkpr 9112 MERGEABLE CLEAN "$(ext scan FAILURE 10 https://one.example/a)" "$(ext scan SUCCESS 40 https://one.example/c)"
+out="$(frun)"
+has "a failure is not hidden by another provider's check of the same name" '^STALL 9111 failing - 1 check\(s\) failed: scan ' "$out"
+hasnt "a later passing check of the same provider clears the failure" '^STALL 9112' "$out"
+
 F="$WORK/over-100"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
 fill() { jq -n --argjson n "$1" 'range($n) | {__typename:"CheckRun",workflowName:"CI",name:"job \(.)",status:"COMPLETED",conclusion:"SUCCESS",startedAt:"2026-10-17T00:10:00Z"}'; }
 mkpr 9201 MERGEABLE CLEAN "$(chk lint COMPLETED FAILURE 10)" "$(fill 99)" "$(chk lint COMPLETED SUCCESS 40)"
@@ -201,7 +209,9 @@ rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
 : > "$WORK/sent.log"
 printf '{' > "$WORK/broken.json"
 printf '{"workers":true}' > "$WORK/no-list.json"
-for m in none broken no-list; do
+printf '{"workers":["x"]}' > "$WORK/bad-entry.json"
+printf '{"workers":[{"label":"x"}]}' > "$WORK/no-doc.json"
+for m in none broken no-list bad-entry no-doc; do
     err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x)"
     check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
     has "and says so ($m)" 'cannot read the manifest' "$err"

@@ -752,12 +752,12 @@ bank_cache="${TICK_BANK_CACHE_FILE:-
 ==
 bank_cache="${TICK_BANK_CACHE_FILE:-
 %%
-tick_part fleet "usage=$bank"
+tick_part fleet "$([ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ] || printf 'usage=%s' "$bank")"
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 ==
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 %%
-tick_part rest "fleet=$fleet"
+tick_part rest "usage=$bank fleet=$fleet"
 api_credit_lines=''
 ==
 api_credit_lines=''
@@ -777,6 +777,11 @@ tick_part observe
 if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
 ==
 if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
+%%
+tick_part end
+(exit "$tick_rc")
+==
+(exit "$tick_rc")
 %%
 PART
     python3 -I -c '

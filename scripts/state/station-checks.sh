@@ -203,7 +203,10 @@ read_stall() {
         case "$num" in '' | *[!0-9]*) return 1 ;; esac
         case "$detail" in *" also="*) classes="$classes,${detail##* also=}" ;; esac
         classes=",$classes,"; classes="${classes/,unknown,/,}"; classes="${classes#,}"; classes="${classes%,}"
-        [ -n "$classes" ] || continue
+        if [ -z "$classes" ]; then
+            awk -F'\t' -v id="pr-$num" '$1 == id' "$OLD" >>"$NEW" || BAD=1
+            continue
+        fi
         [[ "$classes" =~ ^(conflict|failing|no-ci|ci-slow|idle)(,(conflict|failing|no-ci|ci-slow|idle))*$ ]] || classes=other
         head=""; case "$detail" in *head=*) head="${detail#*head=}"; head="${head%% *}" ;; esac
         [[ "$head" =~ ^[0-9a-f]{1,40}$ ]] || head=""

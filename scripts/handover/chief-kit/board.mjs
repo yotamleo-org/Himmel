@@ -285,7 +285,7 @@ const readHelper = fileURLToPath(new URL('../../lib/gh-read.sh', import.meta.url
 const GH = process.env.BOARD_GH || (existsSync(readHelper) ? readHelper : 'gh');
 const ghJson = (ghArgs) => {
     try {
-        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: 45000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
+        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: timedOut ? 15000 : 45000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
     } catch { return null; }
 };
 const gh = (ghArgs) => {

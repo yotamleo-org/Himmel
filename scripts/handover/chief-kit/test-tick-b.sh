@@ -88,7 +88,7 @@ if command -v node >/dev/null 2>&1; then
     else
         fail "board.mjs did not write the board ($bpath3361 $(cat "$W/board3361.err"))"
     fi
-    contains 'board.mjs reports only the time of each part beside the path' "<$(sed -E 's/=[0-9]+ms/=/g' "$W/board3361.err")>" '<board: tick parts setup= workers= prs= pool= checks= usage= fleet= rest= output=>'
+    contains 'board.mjs reports only the time of each part beside the path' "<$(sed -E 's/=[0-9]+ms/=/g' "$W/board3361.err")>" '<board: tick parts setup= workers= prs= pool= checks= usage= fleet= rest= output= observe=>'
     contains 'a board rendered from the current state reads board=ok' "$(t3361)" ' board=ok'
     if compgen -G "$W/handover/*.html" >/dev/null; then fail 'board.mjs left an html page in the bucket'; fi
     contains 'a board with no static page on disk still reads board=ok' "$(t3361)" ' board=ok'

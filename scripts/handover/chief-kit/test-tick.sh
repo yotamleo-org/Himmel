@@ -1133,10 +1133,16 @@ contains 'a date-suffixed worker doc still resolves its --burn transcript' "$dat
 parts_out="$(TICK_PROGRESS=1 bash "$SUT" --emit-fp --workers "$KP-111-legN61")"
 parts_names="$(printf '%s\n' "$parts_out" | awk '$1 == "#" && $2 == "tick-part" { printf "%s ", $4 }')"
 case "$parts_names" in
-    'workers prs pool checks usage fleet rest output observe ') pass 'a tick asked for progress names each part in order' ;;
+    'workers prs pool checks usage fleet rest output observe end ') pass 'a tick asked for progress names each part in order' ;;
     *) fail "tick parts not named in order (got '$parts_names')" ;;
 esac
 contains 'a tick asked for progress still prints its line' "$parts_out" 'TICK '
+or_parts="$(TICK_PROGRESS=1 CADENCE_USAGE_LANE=openrouter bash "$SUT" --emit-fp --workers "$KP-111-legN61" | grep '^# tick-part')"
+case "$(printf '%s\n' "$or_parts" | sed -nE 's/^# tick-part [0-9]* (fleet|rest)/\1/p' | tr '\n' '|')" in
+    fleet*usage=*'|rest'*) fail "the OpenRouter lane got the subscription's usage before its own ($or_parts)" ;;
+    'fleet'*'|rest usage=openrouter:'*) pass 'on the OpenRouter lane the parts carry only its own usage' ;;
+    *) fail "the OpenRouter lane's usage is missing in the parts ($or_parts)" ;;
+esac
 parts_heads="$(printf '%s\n' "$parts_out" | grep -c '^# queue-head')"
 case "$parts_heads" in
     1) pass 'a tick asked for progress prints the queue head once' ;;

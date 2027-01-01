@@ -5001,7 +5001,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
-tick_part fleet "usage=$bank"
+tick_part fleet "$([ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ] || printf 'usage=%s' "$bank")"
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
 [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" != openrouter ] || fleet_cttl=0
@@ -5135,7 +5135,7 @@ case "$or_live" in
         ;;
 esac
 
-tick_part rest "fleet=$fleet"
+tick_part rest "usage=$bank fleet=$fleet"
 api_credit_lines=''
 if [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
     api_credit_lines="$(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --text 2>/dev/null)" || api_credit_lines='api-credit: unknown (summary-failed)'  # gnu-ok: Linux-only kit (timeout); swallow-ok: the failure is printed as unknown
@@ -5847,4 +5847,5 @@ if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
         --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$leg_owner_keys" \
         --cloud-tsv "$cloud_tsv"; } >/dev/null 2>&1
 fi
+tick_part end
 (exit "$tick_rc")

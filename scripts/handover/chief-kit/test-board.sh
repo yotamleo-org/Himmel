@@ -315,8 +315,9 @@ contains 'and stores no fingerprint that would read ok' "$(cat "$W/fail-board.js
 cat > "$W/bin/tick-stub-stall" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "${TICK_DEADLINE_SEC:-unset}" > "$TICK_ARGV_LOG"
+if [ "${STALL_IN_WORKERS:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then printf '%s\n' '# tick-part 40 workers'; fi
 if [ "${STALL_AFTER_POOL:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then
-    printf '%s\n' '# tick-part 40 prs workers=N1:FRESH tails=N1:LIVE' '# tick-part 50 pool prs=none' '# tick-part 90 checks pool=8/3/2/6'
+    printf '%s\n' '# tick-part 40 workers' '# tick-part 45 prs workers=N1:FRESH tails=N1:LIVE' '# tick-part 50 pool prs=none' '# tick-part 90 checks pool=8/3/2/6'
     printf '# queue-head\tunavailable\tpaused\n'
     printf '%s\n' '# tick-part 95 usage'
 fi
@@ -339,6 +340,12 @@ same 'a stalled tick prints no CHANGED/UNCHANGED line' "$(cat "$W/stall.out")" '
 if [ ! -e "$W/stall-board.json" ]; then pass 'a stalled tick leaves the previous board alone (it reads STALE)'; else fail 'a stalled tick wrote a board'; fi
 same 'the tick is told its own deadline, inside the board bound' "$(cat "$W/argv-stall.log")" '30'
 
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_IN_WORKERS=1 TICK_ARGV_LOG="$W/argv-workers.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/workers-board.json" >/dev/null 2>"$W/workers.err"
+same 'a tick cut off in the list of workers writes no board' "$?:$([ -e "$W/workers-board.json" ] && echo written)" 3:
+contains 'and the log names that part' "$(cat "$W/workers.err")" 'stalled=workers'
+
 PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-partial.log" \
     BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/partial.json" >"$W/partial.out" 2>"$W/partial.err"
@@ -351,6 +358,16 @@ contains 'a partial board has no fresh fingerprint' "$partial" '"board_fp": null
 contains 'the log times the completed pool read' "$(cat "$W/partial.err")" 'pool=40ms'
 contains 'the log names the stalled part' "$(cat "$W/partial.err")" 'stalled=usage'
 contains 'the log times the set-up before the first part' "$(cat "$W/partial.err")" 'setup=40ms'
+
+printf '#!/usr/bin/env bash\nexec sleep 60\n' > "$W/bin/gh-slow"
+chmod +x "$W/bin/gh-slow"
+slow_t0=$SECONDS
+PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-slowgh.log" \
+    BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_GH="$W/bin/gh-slow" \
+    node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/slowgh.json" >/dev/null 2>&1
+same 'a cut-off tick and a GitHub that hangs still give a board' "$?:$([ -s "$W/slowgh.json" ] && echo written)" 0:written
+slow_secs=$((SECONDS - slow_t0))
+if [ "$slow_secs" -lt 70 ]; then pass 'and leave the state job time to write it'; else fail "the board took ${slow_secs}s after a cut-off tick"; fi
 
 cat > "$W/bin/tick-stub-slow-full" <<'STUB'
 #!/usr/bin/env bash
