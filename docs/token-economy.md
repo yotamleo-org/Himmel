@@ -277,7 +277,7 @@ for the rule files; the skill/command listing rows reuse the skill/command descr
 above (name + description chars, `scripts/lanes/skill-cost.mjs` arithmetic) so
 the two measurements add without double counting. Tokens in the table below are estimated at 4 B/token;
 `skill-cost.mjs` prints chars/3.54, the measured divisor. "Before" is `main@6215f5e8`,
-the last commit before the description cap landed; "after" is the commit that added this section.
+the last commit before the description cap landed; the "after" figures were measured on a branch that is not in public history.
 
 | Harness | Always-loaded set (himmel's share) | Before (B) | After (B) | Delta | ≈ tokens |
 |---|---|---:|---:|---:|---|
