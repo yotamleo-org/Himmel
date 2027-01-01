@@ -191,6 +191,8 @@ scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-score.sh
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
 scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/.claude-plugin/plugin.json scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-bus/server/index.mjs scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
