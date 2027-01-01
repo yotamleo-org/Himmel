@@ -1565,7 +1565,7 @@ if [ "${m10k_canon:-0}" -gt 0 ]; then
 else
     echo "FAIL 8990 control: the shim counted no canonicalisation, so the 8990 bound cannot fail"; FAILED=$((FAILED + 1))
 fi
-m10k_look_per_name=(2 3 1)
+m10k_look_per_name=(1 1 1)
 m10k_cmds=(
     "grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h sector"
     "date; grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h status"
@@ -1627,6 +1627,58 @@ for m10k_cmd in "cat $m10k_dir/HIMMEL/*" "grep -h sector $m10k_dir/HIMMEL/*"; do
         *) echo "FAIL 8990 deny text missing: $m10k_err"; FAILED=$((FAILED + 1)) ;;
     esac
 done
+
+mkdir -p "$m10k_dir/many" || exit 1
+m10k_i=0
+while [ "$m10k_i" -lt 2000 ]; do
+    m10k_w=run
+    if [ $((m10k_i % 10)) = 0 ]; then m10k_w=config-token; fi
+    mkdir "$m10k_dir/many/$m10k_w-$m10k_i" || exit 1
+    : > "$m10k_dir/many/$m10k_w-$m10k_i/note.md" || exit 1
+    m10k_i=$((m10k_i + 1))
+done
+for m10k_cmd in "grep -rl version $m10k_dir/many/*/ 2>/dev/null | head -3" \
+    "for m10k_f in a b; do grep -l \"\$m10k_f\" $m10k_dir/many/*/note.md; done" \
+    "bash -c 'grep -rl version $m10k_dir/many/*/'; echo \"\$HOME\""; do
+    read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "$m10k_cmd")"
+    assert_rc "9580 a glob over 2000 folders allows ($m10k_cmd)" 0 "$m10k_rc"
+    if [ "${m10k_look:-0}" -ge 2000 ] && [ "$m10k_look" -le 2500 ] && [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_path:-99999}" -le 500 ]; then
+        echo "PASS 9580 2000 folders are each judged once for the whole command (look=$m10k_look path=$m10k_path canonicalise=$m10k_canon)"
+    else
+        echo "FAIL 9580 2000 folders are judged again and again (look=${m10k_look:-unread} bound 2000 to 2500, path=${m10k_path:-unread} bound 500, canonicalise=${m10k_canon:-unread} bound 10)"; FAILED=$((FAILED + 1))
+    fi
+done
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "ls -d $m10k_dir/many/*/*; cat /etc/hostname")"
+assert_rc "9580 a folder list beside a reader allows" 0 "$m10k_rc"
+if [ "${m10k_look:-99999}" -le 20 ]; then
+    echo "PASS 9580 a glob that no reader gets is not opened (look=$m10k_look)"
+else
+    echo "FAIL 9580 a glob that no reader gets is opened (look=${m10k_look:-unread} bound 20)"; FAILED=$((FAILED + 1))
+fi
+ln -s "$m10k_home/secrets" "$m10k_dir/many/run-link" || exit 1
+for m10k_cmd in "grep -r x $m10k_dir/many/*/" "cat $m10k_dir/many/*/note.txt" "cat $m10k_dir/many/*/*" \
+    "for f in a b; do grep \"\$f\" $m10k_dir/many/*/; done" "bash -c 'grep -r x $m10k_dir/many/*/'"; do
+    assert_rc "9580 a link to the secrets folder among 2000 folders still denies ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
+done
+assert_rc "9580 a remembered glob from outside is not believed" 2 \
+    "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$(printf '\002%s|%s\003%s' "$PWD" "$m10k_dir/many/*/" "$m10k_dir/many/run-1/")")"
+rm "$m10k_dir/many/run-link" || exit 1
+mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
+assert_rc "9580 a folder with a secret name among 2000 folders still denies" 2 "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*")")"
+
+m10k_steps() {
+    local n=$1 i=0 c='cd /; '
+    while [ "$i" -lt "$n" ]; do c="${c}v=\$(grep -c x$i list.txt | cut -f3); "; i=$((i + 1)); done
+    printf '%s' "$(j_bash "$c")" | PS4='+${FUNCNAME[0]-} ' GUARD_UNWRAP_DEPTH=1 GUARD_EXPANSION_DEPTH=1 RS_UNROLL_DEPTH=1 bash -x "$HOOK" 2>&1 >/dev/null |
+        grep -cE '^\++(rs_shift_glob_secret|g4_segments) '
+}
+m10k_s20=$(m10k_steps 20)
+m10k_s80=$(m10k_steps 80)
+if [ "${m10k_s20:-0}" -gt 0 ] && [ "$m10k_s80" -le $((m10k_s20 * 6)) ]; then
+    echo "PASS 9580 four times the command costs about four times the steps ($m10k_s20, $m10k_s80)"
+else
+    echo "FAIL 9580 the steps grow with the square of the command ($m10k_s20 for 20 parts, $m10k_s80 for 80; bound 6 times)"; FAILED=$((FAILED + 1))
+fi
 rm -rf "$m10k_dir"
 
 thin_patterns() {
@@ -1656,7 +1708,7 @@ thin_table() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         [ -n "$def" ] || { echo "GAP no function $f"; exit 1; }
         eval "$def"
@@ -1667,6 +1719,7 @@ thin_table() (
     for f in "${HOOK%/*}/../harnesses"/*.json; do harness_args+=(--rawfile "${f##*/}" "$f"); done
     while IFS= read -r f; do HARNESS_TOKEN_GLOBS+=("$f"); done < <(jq -nr "${harness_args[@]}" --arg out tokens -f "${HOOK%/*}/../harnesses/registry.jq")
     [ "${#HARNESS_TOKEN_GLOBS[@]}" -gt 0 ] || { echo "GAP no harness globs"; exit 1; }
+    _fp_token_globs
     folders=(plain) bases=() base_acts=() seen="|plain|" bseen='|'
     while IFS=$'\t' read -r fn act pat; do
         [ "$act" != unread ] || { echo "GAP $fn has an arm this table cannot read ($pat)"; continue; }
@@ -1742,18 +1795,21 @@ thin_again() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         eval "$def"
     done
     unset CR_FLOOR_KEY_DIR
     HARNESS_TOKEN_GLOBS=()
+    # shellcheck disable=SC2034 # rs_glob_thin_once reads it
+    RS_GLOB_MEMO=''
+    _fp_token_globs
     mkdir again || exit 1
     for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "again/n$n.md"; done
     rs_tokens "cat again/*"
-    : > again/n07.token.json
+    : > again/n07.pem
     rs_tokens "cat again/*"
-    for t in "${RS_TOKS[@]}"; do if [ "$t" = again/n07.token.json ]; then echo kept; fi; done
+    for t in "${RS_TOKS[@]}"; do if [ "$t" = again/n07.pem ]; then echo kept; fi; done
 )
 assert_rc "13321 a name that appears between two expansions is scanned" 0 "$(if [ "$(thin_again "$thin_dir")" = kept ]; then echo 0; else echo 1; fi)"
 mkdir "$thin_dir/place" || exit 1

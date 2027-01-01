@@ -229,6 +229,7 @@ _canon_parent() {
     case "$d" in
         */|*//*|*/./*|*/../*|*/.|*/..|*$'\n'*) _CP_OUT=$(guard_canon_path "$d") || return 1; return 0 ;;
     esac
+    if [ -n "${_CP_REAL-}" ] && [ "${d%/*}" = "$_CP_REAL" ] && [ ! -L "$d" ]; then _CP_OUT="$d"; return 0; fi
     rest="${d#/}"
     while [ -n "$rest" ]; do
         comp="${rest%%/*}"
@@ -239,25 +240,21 @@ _canon_parent() {
             return 0
         fi
     done
+    _CP_REAL="${d%/*}"
     _CP_OUT="$d"
 }
 
-_fp_dir_globs() {
+_fp_token_globs() {
     local g
-    _FP_GLOBS=()
+    _FP_TAILS='|' _FP_ANY=()
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
-        case "$g" in
-            /*/*|\*/*|\~/*)
-                case "$1:${g##*/}" in
-                    /:*|*[][*?\\]*) ;;
-                    *)
-                        # shellcheck disable=SC2254 # a descriptor token path is a glob
-                        case "$1" in ${g%/*}) ;; *) case "$_FP_CANON" in ${g%/*}) ;; *) continue ;; esac ;; esac ;;
-                esac ;;
+        case "$g:${g##*/}" in
+            */*:*[][*?\\]* | [!/]*:"$g") _FP_ANY[${#_FP_ANY[@]}]=$g ;;
+            *) _FP_TAILS="$_FP_TAILS${g##*/}|" ;;
         esac
-        _FP_GLOBS[${#_FP_GLOBS[@]}]=$g
     done
 }
+_fp_token_globs
 
 _fp_plain_file() {
     local t="$1" b d nc=0 hit=0
@@ -265,10 +262,11 @@ _fp_plain_file() {
         /*) ;;
         *) return 1 ;;
     esac
+    case "$t" in */) t="${t%/}"; [ -d "$t" ] || return 1 ;; esac
     case "$t" in
-        *[\'\"\\]*|*/) return 1 ;;
+        *[\'\"\\]*|*/|*/.|*/..|'') return 1 ;;
     esac
-    [ -f "$t" ] && [ ! -L "$t" ] || return 1
+    { [ -f "$t" ] || [ -d "$t" ]; } && [ ! -L "$t" ] || return 1
     b="${t##*/}"; d="${t%/*}"; [ -n "$d" ] || d=/
     if [ "${_FP_DIR-}" != "$PWD|$d" ]; then
         _FP_DIR="$PWD|$d"; _FP_OK=0
@@ -279,7 +277,6 @@ _fp_plain_file() {
         shopt -s nocasematch
         case "$d/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         case "$c/" in *config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
-        _fp_dir_globs "$d"
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -295,7 +292,10 @@ _fp_plain_file() {
         *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
     esac
     local g
-    for g in ${_FP_GLOBS[@]+"${_FP_GLOBS[@]}"}; do
+    local -a globs
+    globs=(${_FP_ANY[@]+"${_FP_ANY[@]}"})
+    case "$_FP_TAILS" in *"|$b|"*) globs=("${HARNESS_TOKEN_GLOBS[@]}") ;; esac
+    for g in ${globs[@]+"${globs[@]}"}; do
         # shellcheck disable=SC2254 # a descriptor token path is a glob
         case "$t" in $g) hit=1 ;; esac
         # shellcheck disable=SC2254
@@ -391,6 +391,7 @@ g4_secret_path() {
     floor_key_dir_path "$p" && return 0
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
+    if [[ $raw == */*[!/]/ ]]; then raw="${raw%/}"; fi
     if [ -e "$raw" ] || [ -L "$raw" ]; then
         if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
@@ -691,33 +692,28 @@ rs_shift_glob_secret() {
     fi
     nc=$(shopt -p nocasematch)
     shopt -s nocasematch
-    s=0
-    while [ "$s" -lt "$ST_NSEG" ]; do
-        read -r -a idx <<<"${GU_SW[s]:-}"
-        reader=0 from=-1
-        core=${GU_CORE[s]:-0}
-        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$core" -lt "${#idx[@]}" ]; then
-            c=${ST_W[idx[core]]##*/}
-            if is_reader_cmd "$c" || [ "$c" = xargs ]; then reader=1; fi
-            if [ "$c" = find ]; then
-                i=$((core + 1))
-                while [ "$i" -lt "${#idx[@]}" ]; do
-                    case "${ST_W[idx[i]]//[\'\"\\]/}" in -exec|-execdir|-ok|-okdir) reader=1 from=${idx[i]}; break ;; esac
-                    i=$((i + 1))
-                done
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_G[k]}" = 1 ] && [ "${ST_S[k]}" -lt "$ST_NSEG" ] && rs_glob_could_be_secret "${ST_W[k]}"; then
+            if [ "${ST_RO[k]}" = '<' ]; then eval "$nc"; return 0; fi
+            s=${ST_S[k]}
+            read -r -a idx <<<"${GU_SW[s]:-}"
+            reader=0 from=-1
+            core=${GU_CORE[s]:-0}
+            if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$core" -lt "${#idx[@]}" ]; then
+                c=${ST_W[idx[core]]##*/}
+                if is_reader_cmd "$c" || [ "$c" = xargs ]; then reader=1; fi
+                if [ "$c" = find ]; then
+                    i=$((core + 1))
+                    while [ "$i" -lt "${#idx[@]}" ]; do
+                        case "${ST_W[idx[i]]//[\'\"\\]/}" in -exec|-execdir|-ok|-okdir) reader=1 from=${idx[i]}; break ;; esac
+                        i=$((i + 1))
+                    done
+                fi
             fi
+            if [ "$reader" = 1 ] && [ "$k" -gt "$from" ]; then eval "$nc"; return 0; fi
         fi
-        k=0
-        while [ "$k" -lt "$ST_N" ]; do
-            if [ "${ST_S[k]}" = "$s" ] && [ "${ST_G[k]}" = 1 ] \
-                && { { [ "$reader" = 1 ] && [ "$k" -gt "$from" ]; } || [ "${ST_RO[k]}" = '<' ]; } \
-                && rs_glob_could_be_secret "${ST_W[k]}"; then
-                eval "$nc"
-                return 0
-            fi
-            k=$((k + 1))
-        done
-        s=$((s + 1))
+        k=$((k + 1))
     done
     eval "$nc"
     return 1
@@ -904,12 +900,82 @@ rs_glob_thin() {
         case "$n" in
             [-+]*|*[!A-Za-z0-9_./:@%+,-]*|sudo|doas|env|xargs|time|nice|command|nohup|timeout|if|while|until|then|else|elif|inplace) run=0 ;;
             *[Gg][Cc][Ll][Oo][Uu][Dd]*|*[Pp][Ee][Ee][Rr]-[Bb][Rr][Ii][Dd][Gg][Ee]*) run=0 ;;
-            /*) if _fp_plain_file "$n"; then run=$((run + 1)); else run=0; fi ;;
-            *) if _fp_plain_file "$PWD/$n"; then run=$((run + 1)); else run=0; fi ;;
+            /*) if _fp_plain_file "$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
+            *) if _fp_plain_file "$PWD/$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
         esac
         if [ "$run" -le 4 ] || [ "$i" = "$last" ]; then RS_THIN[${#RS_THIN[@]}]=$n; fi
         i=$((i + 1))
     done
+}
+
+if [ "${GUARD_UNWRAP_DEPTH:-0}${GUARD_EXPANSION_DEPTH:-0}${RS_UNROLL_DEPTH:-0}" = 000 ]; then RS_GLOB_MEMO=''; fi
+export RS_GLOB_MEMO=${RS_GLOB_MEMO-}
+rs_glob_thin_once() {
+    local key e n IFS=' '
+    key=$(printf '%s' "${g[*]}" | cksum) || { rs_glob_thin; return 0; }
+    key=$'\002'"$PWD|$1|$key"$'\003'
+    IFS=$'\003'
+    case "${RS_GLOB_MEMO-}" in
+        *"$key"*)
+            e=${RS_GLOB_MEMO#*"$key"}
+            # shellcheck disable=SC2206 # split at the separator, globbing is off here
+            RS_THIN=(${e%%$'\002'*})
+            return 0 ;;
+    esac
+    IFS=' '
+    rs_glob_thin
+    case "$1${RS_THIN[*]}" in *[$'\002\003']*) return 0 ;; esac
+    e=$key
+    for n in "${RS_THIN[@]}"; do
+        e=$e$n$'\003'
+        [ "$((${#RS_GLOB_MEMO} + ${#e}))" -le 30000 ] || return 0
+    done
+    RS_GLOB_MEMO=$RS_GLOB_MEMO$e
+}
+
+rs_expand() {
+    case "$1" in *'['*) ;; *) local LC_COLLATE=C ;; esac
+    set +f
+    # shellcheck disable=SC2206 # the glob is the point
+    g=($1)
+    set -f
+}
+
+rs_memo_fill() {
+    local raw line t clause='' q=''
+    local -a g
+    [ -z "${CR_FLOOR_KEY_DIR:-}" ] || return 0
+    case "$1" in *'<<'*) return 0 ;; *[*?[]*) ;; *) return 0 ;; esac
+    rs_plain_split "$1"
+    while IFS= read -r line; do
+        clause="$clause $line" t=$line
+        while :; do
+            if [ -n "$q" ]; then
+                case "$t" in *"$q"*) t=${t#*"$q"} q='' ;; *) break ;; esac
+            else
+                case "$t" in *[\'\"]*) ;; *) break ;; esac
+                q=${t%%[\'\"]*}
+                q=${t:${#q}:1}
+                t=${t#*[\'\"]}
+            fi
+        done
+        [ -z "$q" ] || continue
+        case "$clause" in
+            *[*?[]*) if rs_needs_glob "$clause"; then
+                set -f
+                # shellcheck disable=SC2086 # intentional word split
+                for raw in $clause; do
+                    raw=${raw#[\'\"]}
+                    raw=${raw%[\'\"]}
+                    case "$raw" in *[\'\"\\\$]*) continue ;; *[*?[]*) ;; *) continue ;; esac
+                    rs_expand "$raw"
+                    [ "${#g[@]}" -le 8 ] || rs_glob_thin_once "$raw"
+                done
+                set +f
+            fi ;;
+        esac
+        clause=''
+    done <<<"$REPLY"
 }
 
 rs_tokens() {
@@ -951,12 +1017,9 @@ rs_tokens() {
                 && [ "${raw: -1}" = "$q" ]; then
                 raw=${raw%?}
             fi
-            set +f
-            # shellcheck disable=SC2206 # the glob is the point
-            g=($raw)
-            set -f
+            rs_expand "$raw"
             if [ "${#g[@]}" -gt 8 ] && [ -z "${CR_FLOOR_KEY_DIR:-}" ]; then
-                if [ "${RS_THIN_KEY-}" != "$PWD|$raw|${g[*]}" ]; then rs_glob_thin; RS_THIN_KEY="$PWD|$raw|${g[*]}"; fi
+                rs_glob_thin_once "$raw"
                 RS_TOKS+=("${RS_THIN[@]}")
             else
                 RS_TOKS+=("${g[@]}")
@@ -1187,31 +1250,32 @@ g4_segments() {
         s=$((s + 1))
     done
     local o
-    o=0
-    while [ "$o" -lt "$ST_NSEG" ]; do
+    local -a parts
+    parts=()
+    s=0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        o=${RS_LS[s]}
+        if [ "$o" -lt "$s" ]; then parts[o]="${parts[o]:-} $s"; fi
+        s=$((s + 1))
+    done
+    for o in ${parts[@]+"${!parts[@]}"}; do
         if [ "${RS_LS[o]}" = "$o" ] && [ "${GU_LOOKUP[o]:-0}" = 0 ]; then
             g4w=(); g4g=(); g4k=(); g4hs=()
-            n=0 s=$o
-            while [ "$s" -lt "$ST_NSEG" ]; do
-                if [ "${RS_LS[s]}" = "$o" ]; then
-                    [ "$s" = "$o" ] || n=1
-                    for k in ${GU_SW[s]:-}; do
-                        [ "$k" != "${RS_DROP[s]:-}" ] || continue
-                        g4w[${#g4w[@]}]="${ST_W[k]}"
-                        g4g[${#g4g[@]}]="${ST_G[k]:-0}"
-                        g4k[${#g4k[@]}]=$k
-                    done
-                    k=0
-                    while [ "$k" -lt "${#hs[@]}" ]; do
-                        if [ "${ST_S[hs[k]]}" = "$s" ]; then g4hs[${#g4hs[@]}]="${ST_W[hs[k]]}"; fi
-                        k=$((k + 1))
-                    done
-                fi
-                s=$((s + 1))
+            for s in $o ${parts[o]}; do
+                for k in ${GU_SW[s]:-}; do
+                    [ "$k" != "${RS_DROP[s]:-}" ] || continue
+                    g4w[${#g4w[@]}]="${ST_W[k]}"
+                    g4g[${#g4g[@]}]="${ST_G[k]:-0}"
+                    g4k[${#g4k[@]}]=$k
+                done
+                k=0
+                while [ "$k" -lt "${#hs[@]}" ]; do
+                    if [ "${ST_S[hs[k]]}" = "$s" ]; then g4hs[${#g4hs[@]}]="${ST_W[hs[k]]}"; fi
+                    k=$((k + 1))
+                done
             done
-            [ "$n" = 0 ] || g4_scan
+            g4_scan
         fi
-        o=$((o + 1))
     done
 }
 
@@ -2322,6 +2386,7 @@ case "$tool" in
             fi
             export RS_AST_TOP_CMD="$cmd"
         fi
+        rs_memo_fill "$cmd"
         if [ "$tool" = Bash ] && [ "${READ_SECRETS_OK:-0}" != 1 ]; then
             if rs_unroll deny "$cmd"; then
                 _rs_child=$(jq -cn --arg c "$RS_UNROLLED" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 2
