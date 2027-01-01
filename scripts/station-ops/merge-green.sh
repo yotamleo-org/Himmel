@@ -28,8 +28,15 @@ repo_name() {
     [[ $url =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s' "$url"
 }
 
+away() {
+    [ "$(cat "$Q/$1")" = "$text" ] || { say "$1 was handed in again during this round, next round"; return 1; }
+    mv "$Q/$1" "$Q/$2/$1"
+}
+
+held() { grep -qx "$1" "$Q/holds" || [ -e "$CP/off.pr-$1" ]; }
+
 back() {
-    mv "$Q/$1" "$Q/back/$1" || return 0
+    away "$1" back || return 0
     tell "#$1" "$2" "$3"
     say "$1 back: $3"
 }
@@ -43,13 +50,14 @@ protected() {
 }
 
 one() {
-    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files out rc=0
-    head="$(head -n 1 "$note" | tr -d '[:space:]')"
+    local pr="$1" note="$Q/$1" head who line state now merge base review counts red open good lint list files out text rc=0
+    text="$(cat "$note")" || return 0
+    head="$(head -n 1 <<< "$text" | tr -d '[:space:]')"
     [[ $head =~ ^[0-9a-f]{40}$ ]] || { back "$pr" - "the note does not start with a full version"; return; }
     for who in reader judge; do
-        grep -qE "^$who [^:]+: none$" "$note" || { back "$pr" "$head" "the line '$who <model>: none' for exactly this version is missing"; return; }
+        grep -qE "^$who [^:]+: none$" <<< "$text" || { back "$pr" "$head" "the line '$who <model>: none' for exactly this version is missing"; return; }
     done
-    if grep -qx "$pr" "$Q/holds" || [ -e "$CP/off.pr-$pr" ]; then back "$pr" "$head" "stands on the hold list"; return; fi
+    if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if [ -s "$Q/only" ] && ! grep -qx "$pr" "$Q/only"; then return; fi
 
     line="$(gh pr view "$pr" --repo "$R" --json state,headRefOid,mergeable,baseRefName,reviewDecision \
@@ -57,7 +65,7 @@ one() {
     read -r state now merge base review <<< "$line"
     case "$state" in
         OPEN) ;;
-        MERGED) mv "$note" "$Q/done/$pr"; say "$pr MERGED"; return ;;
+        MERGED) away "$pr" "done" && say "$pr MERGED"; return ;;
         CLOSED) back "$pr" "$head" "is closed"; return ;;
         *) unread=1; return ;;
     esac
@@ -78,7 +86,7 @@ one() {
     [ "$good" -ge 1 ] || return 0
     [ "$lint" -ge 1 ] || { back "$pr" "$head" "its checks are older than the lint job, join main and hand the new version in"; return; }
 
-    if ! grep -qE '^guard reader [A-Za-z0-9][^:]*: none$' "$note"; then
+    if ! grep -qE '^guard reader [A-Za-z0-9][^:]*: none$' <<< "$text"; then
         list="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$R/contents/$TRUST?ref=main")" \
             && files="$(gh api --paginate "repos/$R/pulls/$pr/files" --jq '.[]|.filename,(.previous_filename//empty)')" \
             && [ -n "$files" ] || { unread=1; say "$pr waits: the protected paths or its files could not be read"; return; }
@@ -90,6 +98,7 @@ one() {
         esac
     fi
 
+    if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
     if out="$(gh pr merge "$pr" --repo "$R" --squash --match-head-commit "$head" 2>&1)"; then
         say "$pr merged by this program"
     elif grep -q 'not mergeable' <<< "$out"; then

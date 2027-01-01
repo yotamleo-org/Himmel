@@ -25,6 +25,7 @@ cat > "$T/bin/gh" <<'GH'
 # Answers from $GH_DIR with the real jq expression of the caller; a missing file is a GitHub that does not answer.
 all="$*" jq=. n="$3"
 while [ $# -gt 0 ]; do [ "$1" != --jq ] || jq="$2"; shift; done
+[ ! -f "$GH_DIR/during" ] || [[ $all != "$(cat "$GH_DIR/during-what") "* ]] || bash "$GH_DIR/during"
 give() { [ -f "$GH_DIR/$1" ] && jq -r "$jq" "$GH_DIR/$1"; }
 case "$all" in
     "pr view "*) give "view.$n" ;;
@@ -64,7 +65,7 @@ LINES=$'reader m1: none\njudge m2: none'
 GREEN='[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"docs","bucket":"skipping"}]'
 view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${5:-}" > "$T/gh/view.7"; }
 fresh() {
-    rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$HOME/.himmel/state/cp/off.pr-7"
+    rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$HOME/.himmel/state/cp/off.pr-7"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
     printf '%s\n%s\n' "$H" "$LINES" > "$Q/7"
     view; echo "$GREEN" > "$T/gh/checks.7"; echo '[{"filename":"app.txt"}]' > "$T/gh/files.7"
@@ -109,6 +110,13 @@ fresh; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; comes_back 
 fresh; echo '[{"filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file" "protected file hooks/a.sh"
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file moved away" "protected file hooks/a.sh"
 fresh; echo 'GraphQL: no rights' > "$T/gh/no.7"; round; has "refused by GitHub: told" "$(cat "$INBOX")" "GitHub refused: GraphQL: no rights"
+
+during() { echo "$1" > "$T/gh/during-what"; cat > "$T/gh/during"; }
+fresh; view OPEN "$N"; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round
+stays "handed in again during the round"; is "handed in again during the round: the new version lies there" "$(head -n 1 "$Q/7")" "$N"
+rm "$T/gh/during"; round; has "and the next round merges it" "$(cat "$T/gh/merged")" "--match-head-commit $N"
+fresh; view MERGED; during "pr view" <<< "printf '%s\n%s\n' $N '$LINES' > '$Q/7'"; round; stays "handed in again, the old version is merged"
+fresh; during "pr checks" <<< "echo 7 > '$Q/holds'"; comes_back "a hold set during the round" "hold list"
 
 fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pending"},{"name":"x","bucket":"fail"}]' > "$T/gh/checks.7"; waits "a check still runs"
 fresh; echo '[{"name":"lint","bucket":"pass"}]' > "$T/gh/checks.7"; waits "no test result yet"
