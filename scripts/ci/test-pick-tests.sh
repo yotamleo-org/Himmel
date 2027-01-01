@@ -185,6 +185,12 @@ scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.s
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
 .agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+.claude/commands/morning-report.md scripts/eval/routing/test-score.sh
+.claude/skills/zz-gone/SKILL.md scripts/eval/routing/test-score.sh
+.claude/agents/judge.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-score.sh
+marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
+scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
