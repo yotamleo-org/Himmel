@@ -21,7 +21,7 @@ for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
     echo "plugin $n: homepage is the current address"
 done
 
-urls="$(cd .github/ISSUE_TEMPLATE && awk '$1 == "url:" { v = $0; sub(/^[ \t]*url:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); print v }' config.yml)" || fail "the issue form cannot be read"
+urls="$(cd .github/ISSUE_TEMPLATE && awk 'u { if ($1 != "about:") print "continued"; u = 0 } $1 == "url:" { v = $0; sub(/^[ \t]*url:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); print v; u = 1 }' config.yml)" || fail "the issue form cannot be read"
 want="$new/blob/main/README.md"
 if [ "$urls" != "$want" ]; then
     echo "issue form: README link is not the current address"
