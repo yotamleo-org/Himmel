@@ -9,6 +9,7 @@ import { ghStatus } from "../roadmap";
 import { startServer } from "../server";
 import { startView } from "../public/status-start.js";
 import { sourceLine } from "../public/status.js";
+import { createStatusReader } from "../status-reader";
 import { whyWords } from "../status-start";
 import { githubTickets } from "../status-tracker";
 import { issuesOf } from "../tracker-sources";
@@ -149,6 +150,19 @@ test("an answer of GitHub with a malformed issue keeps the sound ones, and a lab
   expect(issuesOf("not json")).toBeNull();
 });
 
+test("a checkout that moves to another repository shows nothing of the one before", async () => {
+  const m = machine(), env = { PATH: process.env.PATH, HOME: m.home, ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: gh(m) };
+  let clock = Date.parse("2027-01-01T10:00:00Z");
+  const { read } = createStatusReader({ env, senv: () => env, repo: m.shop, project: m.shop, redact: (s) => s, now: () => clock });
+  const settled = async () => { let got = await read(); while (got.sources.github.state === "reading") got = await read(); return got; };
+  const shop = await settled();
+  expect([shop.prBase, Object.keys(steps(shop)).length, shop.openPullRequests!.length]).toEqual(["https://github.com/example/shop", 3, 1]);
+  m.git("remote", "set-url", "origin", "https://github.com/example/office.git");
+  clock += 10_000;
+  const office = await settled();
+  expect([office.prBase, steps(office), office.openPullRequests]).toEqual(["https://github.com/example/office", {}, []]);
+});
+
 test("a pull request that closes issues of two versions counts in each of them as its own", async () => {
   const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
   put(join(m.home, "issues.json"), JSON.stringify(ISSUES.map((i) => (i.number === 2 ? { ...i, milestone: { number: 2, title: "Second shop" } } : i))));
@@ -225,6 +239,16 @@ test("one title and one time name two changes when their lines differ, and a com
   const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => c.readers.length);
   expect(rows(/the hours/).sort()).toEqual([0, 1]);
   expect(rows(/the address/)).toEqual([1]);
+});
+
+test("the same words put in at two places of one file are two changes", async () => {
+  const { m, commit } = withTill(), list = (...right: number[]) => Array.from({ length: 20 }, (_, i) => (i !== 3 && i !== 15 ? `line ${i}` : right.includes(i) ? "the sum" : "teh sum")).join("\n");
+  commit("docs: the list", 4, list());
+  const read = commit("docs: a typo", 5, list(3));
+  commit("docs: a typo", 5, list(3, 15));
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), JSON.stringify({ kind: "avail", head: read, model: "codex", status: "ok" }) + "\n");
+  const { changes } = await boot(m).start();
+  expect(changes.filter((c) => c.title === "docs: a typo").map((c) => c.readers.length).sort()).toEqual([0, 1]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {
