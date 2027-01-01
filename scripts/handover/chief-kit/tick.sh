@@ -4112,7 +4112,7 @@ if [ -n "$console_doc" ] && [ -f "${console_doc%/*}/focus-chains.json" ] && [ -d
     chains_summary="$(chains_stale "${console_doc%/*}/focus-chains.json" "$nd_mirror")" || chains_summary=skip
 fi
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
-    chains_unwired_n="$(chains_unwired "$console_doc" "$nd_mirror" "$(dirname "$(mktemp -u)")/himmel-chain-links-$UID")" || chains_unwired_n=0
+    chains_unwired_n="$(chains_unwired "$console_doc" "$nd_mirror" "$(dirname "$(mktemp -u -t himmel.XXXXXX)")/himmel-chain-links-$UID")" || chains_unwired_n=0
     case "$chains_unwired_n" in
         0 | '' | *[!0-9]*) ;;
         *) case "$chains_summary" in STALE:*) chains_summary="$chains_summary,UNWIRED:$chains_unwired_n" ;; *) chains_summary="UNWIRED:$chains_unwired_n" ;; esac ;;

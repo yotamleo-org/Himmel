@@ -66,6 +66,15 @@ if [ "$HAVE_BASE" = 1 ]; then
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
+    awk 'NR == FNR { now[$0] = 1; next }
+        $0 in now || !/swallow-ok:/ { print; next }
+        {
+            old = $0
+            sub(/[ \t]*[#;][ \t]*swallow-ok:.*$/, "")
+            sub(/[$][{]TMPDIR:-[^}]*[}]\/himmel-chain-links/, "$(dirname \"$(mktemp -u -t himmel.XXXXXX)\")/himmel-chain-links")
+            if ($0 == "") next
+            print ($0 in now) ? $0 : old
+        }' "$SUT" "$BASE_SUT" > "$BASE_SUT.unmarked" && cat "$BASE_SUT.unmarked" > "$BASE_SUT"
 fi
 
 GHLOG="$W/gh.calls"
@@ -339,7 +348,7 @@ BLK4
     sed -n '/^    \[ -z "\$dev_summary" \]/,+1p' "$SUT" > "$SCR/tk8-dev-verbose"
     sed -n '/^    compact_field dev /,+1p' "$SUT" > "$SCR/tk8-dev-compact"
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
-        3cb678281311169d4f2c81094d51440d93c6255b589a54a2f64b541977d5411c
+        990060b3a9c994e0c9c575c14a329d76e70ff9f3187634e77886055b35567560
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
     sed -n '/^hold-released=<released>/,/^$/p' "$SUT" > "$SCR/tk8-hr-help"
     sed -n '/^holdrel_tail=""$/,/^$/p' "$SUT" > "$SCR/tk8-hr-scan"
