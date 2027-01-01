@@ -278,6 +278,14 @@ starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
 if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
+reviewers=scripts/handover/critics.json around=scripts/handover/test-pr-merge.sh
+blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$before" && in_copy git update-index --force-remove "$reviewers" &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null | cut -f1)
+if grep -qxF "$around" <<< "$got"; then pass "a moved file starts the test that builds a project around a program that loads its reader"; else fail "a moved $reviewers does not start $around"; fi
+if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
+got=$(in_copy env PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null | cut -f1)
+if [ -n "$got" ] && ! grep -qxF "$around" <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place starts $around too"; fi
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"

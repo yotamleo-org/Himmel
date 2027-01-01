@@ -37,6 +37,10 @@ fi
 no_tests="" listed=scripts/ci/non-test-files.txt
 case $'\n'"$tree"$'\n' in *$'\n'"$listed"$'\n'*) no_tests=$(git show "${PICK_TREE:-}:$listed") || exit 2 ;; esac
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
+if [ -n "$moved" ]; then
+    readers=$(python3 -I "$here/moved-file-readers.py" "$PICK_BASE" "${PICK_TREE:-HEAD}") || { echo "pick-tests: cannot list the readers of the moved files" >&2; exit 2; }
+    changed=$changed$'\n'$readers
+fi
 matches=$(printf '%s\n' "$changed" | awk -F/ 'NF && !seen[$NF]++ { print $NF }' |
     { git -c core.quotePath=false grep --full-name --no-color -F -f - ${PICK_TREE:+"$PICK_TREE"} -- \
         ':/*test[-_]*' ':/*.test.*' ':/*.spec.*' || [ "$?" -eq 1 ]; }) || exit 2
