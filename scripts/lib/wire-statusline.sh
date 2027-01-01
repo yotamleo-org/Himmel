@@ -153,7 +153,7 @@ wire_statusline() {
   local hud_old_cfg="$hud_dir/config.json"
   local hud_cfg_path; hud_cfg_path="$(claude_config_dir)/claude-hud.json"
   local prev_hud_cfg=""
-  if [ -f "$hud_cfg_path" ]; then prev_hud_cfg="$(cat "$hud_cfg_path" 2>/dev/null)" || prev_hud_cfg=""
+  if [ -f "$hud_cfg_path" ] && [ -r "$hud_cfg_path" ]; then prev_hud_cfg="$(cat "$hud_cfg_path")"
   elif [ -f "$hud_old_cfg" ]; then prev_hud_cfg="$(cat "$hud_old_cfg")"
   fi
 
