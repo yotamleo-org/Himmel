@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Linux-only kit (touch -d, /proc).
+# Linux-only kit (the sweep stub records argv and file descriptors through procfs).
 #
 # CHIEF_WAIT overrides the script under test; DUTY_ROWS="D1 D9" runs only those rows.
 # Run: bash scripts/handover/chief-kit/test-chief-wait-duty.sh
 # shellcheck disable=SC2016  # single-quoted stub bodies expand at run time
 set -u
+if [ "$(uname -s)" != Linux ]; then
+    echo "SKIP - the chief duty sweep stub needs Linux procfs"
+    exit 0
+fi
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 SWEEP="$HERE/chief-duty-sweep.sh"
 RULES="$HERE/wake-rules.tsv"
@@ -337,7 +343,9 @@ fi
 if want D16; then
     reset D16
     printf '%s\n' "$C" > "$inbox.wait.duty"
-    touch -d "@$(( $(date +%s) - 1000 ))" "$inbox.wait.duty"
+    duty_epoch=$(( $(date +%s) - 1000 ))
+    duty_stamp=$(date -u -d "@$duty_epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$duty_epoch" +%Y%m%d%H%M.%S) || exit 1
+    TZ=UTC0 touch -t "$duty_stamp" "$inbox.wait.duty" || exit 1
     printf '1\n' > "$WORK/rc"
     if after_sweep 1 'an old list'; then
         if printf '%s\n' "$OUT" | grep -qE "^$HDR_RE stale:\$"; then pass 'D16 the header reads stale'; else fail "D16 no stale header: $OUT"; fi
@@ -651,7 +659,7 @@ hb_reset() {
 hb_verdict() {
     mkdir -p "$WORK/verdicts/$1"
     printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$1" "$2" "$3" "${5:-6367}" > "$WORK/verdicts/$1/judge.md"
-    touch -d "$4 minutes ago" "$WORK/verdicts/$1/judge.md"
+    portable_touch_ago "$4" "$WORK/verdicts/$1/judge.md"
 }
 HB_Q1='#6336 '"$KP"'-11773 HELD waits on 11826 wake=done:'"$KP"'-11826 resume=/h/N1-RESUME.md'
 
@@ -695,7 +703,7 @@ if want HB5; then
     hb_verdict FTj6367a NO-GO "$HB_OLD" 120
     mkdir -p "$WORK/verdicts/FTj6368a"
     printf '## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 6368\n' "$HB_NEW" > "$WORK/verdicts/FTj6368a/judge.md"
-    touch -d '120 minutes ago' "$WORK/verdicts/FTj6368a/judge.md"
+    portable_touch_ago 120 "$WORK/verdicts/FTj6368a/judge.md"
     printf '## Results\n- 05:00 LIVE — building\n' > "$WORK/N9001-${KP}-9001-x-2026-11-29.md"
     printf '{"workers":[{"label":"N11826","doc":"%s","lane":"native"},{"label":"N9001","doc":"%s","lane":"native"}]}\n' "$WORK/N11826-${KP}-11826-fix-2026-11-29.md" "$WORK/N9001-${KP}-9001-x-2026-11-29.md" > "$manifest"
     lists ""
