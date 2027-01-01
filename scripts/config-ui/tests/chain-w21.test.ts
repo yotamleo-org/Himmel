@@ -1,4 +1,4 @@
-// Promise: the committed chain file holds only the words other views read, and no committed file of the Status page says where a rule is weak.
+// Promise: the committed chain file holds only the words other views read, every name of a step, stage or role comes from the one list, and no committed file of the Status page says where a rule is weak.
 import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +18,31 @@ test("the chain file holds the step and gate words and nothing of the old drawin
   expect(Object.keys(chain.tips)).toEqual(["steps", "gates"]);
   expect(Object.keys(chain.tips.steps)).not.toContain("built/limit");
   expect(Object.keys(UI.stepLabels)).not.toContain("built/limit");
+});
+
+const ROOT = join(HERE, "..");
+/** The drawing of the workflow names its own steps and has its own test. "On hold" is also the state of a pull request. */
+const OWN_NAMES = new Set(["status-flow-list.js"]), ALSO_ELSEWHERE = new Set(["On hold"]);
+const typedNames = (source: string) => {
+  const names = [...Object.values(UI.stageLabels), ...Object.values(UI.stepLabels), ...UI.words.map((w) => w.ui)].filter((n) => n.includes(" ") && !ALSO_ELSEWHERE.has(n));
+  return [...new Set(names)].filter((n) => ['"', "'", "`"].some((q) => source.includes(q + n + q) || source.includes(`${q}the ${n}${q}`)));
+};
+
+test("the list of names and the meanings have the same steps", () => {
+  expect(Object.keys(chain.tips.steps).sort()).toEqual(Object.keys(UI.stepLabels).sort());
+  for (const meaning of Object.values(chain.tips.steps)) expect(typeof meaning).toBe("string");
+});
+
+test("no page and no report types a name of the list itself", () => {
+  const files = [
+    ...readdirSync(PUBLIC).filter((f) => /^(status.*\.js|chain-w21\.json)$/.test(f) && !OWN_NAMES.has(f)).map((f) => join(PUBLIC, f)),
+    ...readdirSync(HERE).filter((f) => /^status.*\.ts$/.test(f)).map((f) => join(HERE, f)),
+    ...readdirSync(join(ROOT, "state")).filter((f) => f.endsWith(".mjs")).map((f) => join(ROOT, "state", f)),
+    join(ROOT, "handover/worker-timeline.sh"),
+  ];
+  expect(files.length).toBeGreaterThan(20);
+  expect(files.flatMap((f) => typedNames(readFileSync(f, "utf8")).map((n) => `${f.slice(ROOT.length + 1)}: ${n}`))).toEqual([]);
+  expect(typedNames("said: 'Go signed', who: 'the assigned agent'")).toEqual(["Go signed", "assigned agent"]);
 });
 
 test("no committed Status file says that a rule can be missed", () => {

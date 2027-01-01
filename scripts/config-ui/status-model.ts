@@ -649,7 +649,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
     ...(f.tracker && f.tracker !== "jira" ? { tracker: f.tracker } : {}),
     sources: f.sources,
-    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: gates[id][0], gateWhy: gates[id][1],
+    owedLabel: LABELS["done/owed"],
+    stages: STAGES.map(([id, steps]) => ({ id, label: UI.stageLabels[id], gate: LABELS[gates[id][0]] ?? gates[id][0], gateWhy: gates[id][1],
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
       steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {

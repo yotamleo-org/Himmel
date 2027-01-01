@@ -91,6 +91,7 @@ export type StatusModel = {
   /** Absent = Jira. */
   tracker?: TrackerKind;
   sources: Record<SrcId, Src>;
+  owedLabel: string;
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
