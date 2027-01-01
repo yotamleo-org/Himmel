@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
 import type { BranchRow } from "./status-db";
@@ -44,11 +44,14 @@ export type Facts = {
   branches?: BranchRow[] | "unread" | null;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
+  /** What is handed in to be merged: the version of each pull request. Absent = nothing is handed in on this machine. */
+  handedIn?: Map<number, string> | null;
   /** The overlay of the fill-order record, as its own export gave it. */
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
   mainCi?: MainCi | null;
+  prChecks?: PrChecks | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -239,6 +242,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
       ...(pullStep ? { pullStep } : {}),
       ...(live?.awaitingApproval ? { awaitingApproval: true as const } : {}),
       ...(live?.autoMerge ? { autoMerge: true as const } : {}),
+      ...(mine && rawLive?.head && f.handedIn?.get(p.number) === rawLive.head ? { handedIn: true as const } : {}),
       ticket,
     };
   });
@@ -597,6 +601,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const isHere = (p: Pr) => [...ticketsOf(p)].some((t) => shown.has(t));
   const openPullRequests: StatusModel["openPullRequests"] = f.github && f.slug ? prs.filter((p) => !unread(p)).map((p) => ({
     ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : isHere(p) ? "here" : "elsewhere",
+    ...(f.github!.get(p.number)?.title ? { title: plain(f.github!.get(p.number)!.title) } : {}), ...(f.github!.get(p.number)?.createdAt ? { opened: f.github!.get(p.number)!.createdAt } : {}),
   })) : null;
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
@@ -655,9 +660,10 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       openPrs: prs.filter(isHere).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !isHere(p)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
-    openPullRequests,
+    openPullRequests, ...(f.handedIn ? { handIn: true as const } : {}),
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
+    prChecks: f.prChecks ?? null,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
