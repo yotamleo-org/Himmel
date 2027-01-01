@@ -33,7 +33,7 @@ const head = /^(?:\[ -f [^;]*phase-entry\.sh" \] \|\| \{ [\s\S]*?exit 2; \}; )?(
 process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, t) => {
   const m = JSON.parse(s).match(head);
   if (!m) return all;
-  return JSON.stringify(m[3].split("\x27\\\x27\x27").join("\x27")) + (key ? key + (m[1].includes(".") ? m[2] : t) : "");
+  return JSON.stringify(m[3].split("\x27\\\x27\x27").join("\x27")) + (key ? key + (m[1].includes(".") || ["shell-chain", "read-checks"].includes(m[1]) ? m[2] : t) : "");
 }));' "$1"
 }
 

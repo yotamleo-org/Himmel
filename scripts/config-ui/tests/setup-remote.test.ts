@@ -31,7 +31,7 @@ const part = (n: number, name: string, state: string, detail: string, command: s
 const THREE = {
   parts: [
     part(1, "Main bot", "not set", "not set up yet", "bash scripts/remote-setup/remote-setup.sh bot"),
-    part(3, "Sudo bot", "off", "do part 1 first", null, "docs/internals/afk-sudo.md"),
+    part(3, "Sudo bot", "off", "do part 1 first", null),
   ],
   ok: false,
 };
