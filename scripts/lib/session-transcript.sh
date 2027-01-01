@@ -31,7 +31,7 @@ parse_session_transcript() {
             codex)
                 lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
                 if ! LAST_ASSISTANT="$(set -o pipefail
-                    python3 -B -c '
+                    python3 -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from transcript_adapters import codex_rows
@@ -41,7 +41,7 @@ for _, record in codex_rows(sys.argv[2]):
                     ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"; then
                     printf '%s\n' 'session-transcript: Codex assistant extraction failed' >&2
                 fi
-                FINAL_TURN="$(python3 -B -c '
+                FINAL_TURN="$(python3 -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from transcript_adapters import codex_rows
