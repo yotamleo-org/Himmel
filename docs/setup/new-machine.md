@@ -49,6 +49,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `mktemp` | BSD or GNU (both fine) | Safe temp files |
 | `pre-commit` | 3.5+ | Pre-commit framework |
 | `claude` (CLI) | 2.1.280 (launch floor) | Native installer: `curl -fsSL https://claude.ai/install.sh \| bash` |
+| `codex` (CLI) | any | A new install stops without it. See [Codex](https://developers.openai.com/codex/cli). |
 
 ### Per-platform additions
 

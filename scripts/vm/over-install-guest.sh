@@ -201,6 +201,7 @@ PROJ2="$WORK/proj-fresh"
 mkdir -p "$PROJ2"
 git -C "$PROJ2" init -q -b main
 git -C "$PROJ2" -c user.email=ovr@example.invalid -c user.name=ovr commit -q --allow-empty -m init
+command -v codex >/dev/null 2>&1 || { mkdir -p "$HOME/.local/bin" && printf '#!/bin/sh\nexit 0\n' > "$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"; }
 ( cd "$PROJ2" && env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     HIMMELCTL_CACHE_DIR="$CACHE" node "$TREE/scripts/himmelctl/bin.js" install --scope project --without-search ) > "$WORK/install-fresh.log" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then pass "fresh candidate install exits 0"; else fail "fresh candidate install exits 0 (rc=$rc)"; tail -20 "$WORK/install-fresh.log"; fi

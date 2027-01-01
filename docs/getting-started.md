@@ -28,9 +28,10 @@ the download.
 
 ### 1. Install the tools
 
-You need git, node with npm, jq, python3 and Claude Code. The installer
+You need git, node with npm, jq, python3, Claude Code and Codex. The installer
 checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
-and installs nothing, if Claude Code is missing and Codex is not there. A `--dry-run` does not make that last check.
+and changes nothing, if Claude Code or Codex is missing: Himmel installs neither. A `--dry-run` names the missing one and still shows its plan.
+Get [Codex](https://developers.openai.com/codex/cli) from its own page; the commands below cover the rest.
 You also need gitleaks before your first commit: the commit hook refuses without it.
 
 You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The

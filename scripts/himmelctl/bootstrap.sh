@@ -66,7 +66,13 @@ fi
 plan="$(install_plan)"
 echo "bootstrap: node not found -- install plan: $plan"
 echo "bootstrap: hand-off after install: $handoff_cmd"
+
+absent=""
+command -v claude >/dev/null 2>&1 || absent="Claude Code (https://claude.com/claude-code)"
+command -v codex >/dev/null 2>&1 || absent="${absent:+$absent and }Codex (https://developers.openai.com/codex/cli)"
+[ -z "$absent" ] || echo "bootstrap: Himmel needs Claude Code and Codex: install $absent, open a new terminal and run the same command again. Nothing was installed." >&2
 [ "$dry_run" -eq 1 ] && exit 0
+[ -z "$absent" ] || exit 1
 
 if ! run_install; then
   echo "bootstrap: node install failed" >&2

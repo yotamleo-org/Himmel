@@ -101,18 +101,29 @@ echo "ok: the himmel clone is not a project target on a new computer"
 no_agents=$(scrub_path "$PATH" claude codex)
 mkdir -p "$work/tools" "$work/codex" "$work/noclaude"
 for t in node npm git jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
-printf '#!/bin/sh\nexit 0\n' >"$work/codex/codex"; chmod +x "$work/codex/codex"
+mkdir -p "$work/claude"
+for t in claude codex; do printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
 
-rc=0; out=$(PATH="$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
-[ "$rc" -eq 1 ] || fail "claude missing: want 1, got $rc: $out"
-grep -q 'Nothing was installed' <<<"$out" || fail "claude missing: no clear sentence: $out"
-[ ! -e "$work/noclaude/.claude/settings.json" ] && [ ! -e "$work/adopter/.claude" ] || fail "claude missing: something was written"
-echo "ok: claude missing stops before writing"
+stops_without() {
+  local label="$1" path="$2" want="$3"
+  rc=0; out=$(PATH="$path$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install --scope project) || rc=$?
+  [ "$rc" -eq 1 ] || fail "$label: want 1, got $rc: $out"
+  grep -qF "install $want, open a new terminal and run the same command again. Nothing was installed." <<<"$out" || fail "$label: no clear sentence: $out"
+  ! grep -q 'preflight OK' <<<"$out" || fail "$label: the stop comes after other steps: $out"
+  [ -z "$(find "$work/noclaude" -type f)" ] && [ -z "$(git -C "$work/adopter" status --porcelain)" ] || fail "$label: something was written"
+  rc=0; out=$(PATH="$path$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install --scope project --dry-run) || rc=$?
+  [ "$rc" -eq 0 ] || fail "$label, preview: want 0, got $rc: $out"
+  grep -qF "install $want, open a new terminal" <<<"$out" || fail "$label, preview: no clear sentence: $out"
+  echo "ok: $label stops before writing, and the preview says it"
+}
+stops_without "claude missing" "$work/codex:" "Claude Code (https://claude.com/claude-code)"
+stops_without "codex missing" "$work/claude:" "Codex (https://developers.openai.com/codex/cli)"
+stops_without "both missing" "" "Claude Code (https://claude.com/claude-code) and Codex (https://developers.openai.com/codex/cli)"
 
-rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
-grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
-grep -q 'requires --from-profile' <<<"$out" || fail "claude missing with codex: the run must get past the check, got rc=$rc: $out"
-echo "ok: claude missing with codex goes on"
+rc=0; out=$(PATH="$work/claude:$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
+grep -q 'requires --from-profile' <<<"$out" || fail "both there: the run must get past the check, got rc=$rc: $out"
+! grep -q 'Himmel needs' <<<"$out" || fail "both there: the sentence must not come: $out"
+echo "ok: with both there the install goes on"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"

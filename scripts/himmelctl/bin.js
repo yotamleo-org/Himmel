@@ -3321,6 +3321,14 @@ async function cmdInstall(args) {
       return 2;
     }
     args.defaultScope = null;
+    const absent = [
+      ['claude', 'Claude Code (https://claude.com/claude-code)'],
+      ['codex', 'Codex (https://developers.openai.com/codex/cli)'],
+    ].filter(([bin]) => !which(bin)).map(([, name]) => name);
+    if (absent.length > 0) {
+      console.error(`himmelctl: Himmel needs Claude Code and Codex: install ${absent.join(' and ')}, open a new terminal and run the same command again. Nothing was installed.`);
+      if (!args.dryRun) return 1;
+    }
   }
 
   let missing = hardGateCheck();
@@ -3331,14 +3339,6 @@ async function cmdInstall(args) {
     missing = [];
   }
   console.log('preflight OK');
-
-  if (!existing && !args.dryRun && !which('claude')) {
-    if (!which('codex')) {
-      console.error('himmelctl: Claude Code (`claude`) is not on your PATH: install it, open a new terminal and run the same command again. Nothing was installed.');
-      return 1;
-    }
-    console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
-  }
 
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex };
   let answers;
