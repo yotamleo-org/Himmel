@@ -810,6 +810,11 @@ EOF
 done
 PATH="$td/oncehash:$PATH" prov_read_verdict "$u" >/dev/null 2>&1; rcno=$?
 check "6110: hook entry: a checksum that fails only for this entry is not taken for absent" "$rcno" "1"
+for action in remove restore; do
+    said=$(PATH="$td/oncehash:$PATH" prov_read_apply "$u" "$action" 2>&1); rcno=$?
+    check "6110: hook entry: $action: a checksum that fails only for this entry is an error and is named" \
+        "$rcno|$(printf '%s\n' "$said" | grep -c 'could not compute the checksum of an entry')|$(cat "$S9")" "1|1|$BEFORE_JE"
+done
 said=$(PATH="$td/nohash:$PATH" prov_read_apply "$u" restore 2>&1); rcno=$?
 check "6110: hook entry: without a checksum tool the restore is refused" "$rcno" "1"
 check "6110: hook entry: and the message names the missing checksum, not a mismatch" "$(printf '%s\n' "$said" | grep -c 'could not compute the checksum'):$(printf '%s\n' "$said" | grep -c 'does not match')" "1:0"

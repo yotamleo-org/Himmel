@@ -283,6 +283,12 @@ _provread_json_elem_locate() {
     return 1
 }
 
+_provread_json_elem_find() {
+    local rc=0
+    _provread_json_elem_locate "$2" "$3" || rc=$?
+    [ "$rc" -ne 2 ] || { _provread_err "could not compute the checksum of an entry in $1, so nothing is changed there"; return 1; }
+}
+
 prov_read_current() {
     local u="$1" kind path ptr elemsha
     kind=$(printf '%s' "$u" | jq -r '.kind')
@@ -607,7 +613,7 @@ prov_read_apply() {
             if [ "$action" = "remove" ]; then
                 local container relpath depth
                 container=$(jq -c --argjson p "$patharr" 'getpath($p)' "$path")
-                relpath=$(_provread_json_elem_locate "$container" "$elemsha") || relpath=""
+                relpath=$(_provread_json_elem_find "$ptr of $path" "$container" "$elemsha") || return 1
                 if [ -n "$relpath" ]; then
                     depth=$(printf '%s' "$relpath" | jq 'length')
                     if [ "$depth" -eq 1 ]; then
@@ -640,7 +646,7 @@ prov_read_apply() {
                 canon=$(_prov_json_canon "$val") || { _provread_err "backup for $ptr in $path is not valid JSON"; return 1; }
                 if [ -n "$eff_sha" ]; then _provread_backup_is_as_recorded "$ptr in $path" "$eff_sha" prov_sha_text "$canon" || return 1; fi
                 container=$(jq -c --argjson p "$patharr" 'getpath($p)' "$path")
-                relpath=$(_provread_json_elem_locate "$container" "$elemsha") || relpath=""
+                relpath=$(_provread_json_elem_find "$ptr of $path" "$container" "$elemsha") || return 1
                 [ -n "$relpath" ] || { _provread_err "current element not found in $ptr of $path"; return 1; }
                 jq --argjson p "$patharr" --argjson r "$relpath" --argjson v "$val" \
                     'setpath($p + $r; $v)' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
