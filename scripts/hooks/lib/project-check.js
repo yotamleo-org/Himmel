@@ -26,7 +26,6 @@ function parse(text) {
   }
 }
 
-// The checks read relative paths from the folder they run in, so a command with a folder of its own is checked there.
 function takeFolder(text) {
   const call = parse(text);
   const folder = call && call.tool_name === 'Shell' ? call.tool_input.cwd : '';

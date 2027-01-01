@@ -74,7 +74,6 @@ claude_call() {
      permission_mode: "default", hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i, tool_use_id: "toolu_adopted1"}' > "$X/call.json"
 }
 
-# Runs every placed entry whose matcher takes one of the names, by its own command text.
 ask() {
   local names="$1" cmd rc
   asked=0
@@ -124,7 +123,6 @@ ask_grok() {
   ask Read; passes "$l: Grok Build, an ordinary file is read"
 }
 
-# The placed entry answers a Claude Code call exactly as the check itself does.
 same_as_check() {
   local l="$1" name cmd rc drc n=0
   for name in $CHECKS; do
