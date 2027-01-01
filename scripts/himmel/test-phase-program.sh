@@ -83,8 +83,8 @@ for fault in "" "$(entry_of "shell-chain $zeros")" "$(entry_of "shell-chain $zer
     check "an entry line the starter does not take (${fault:-none}): on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
 done
 pin_of "$digest" "$wrapper"
-printf '\0' >> "$PIN"
-check "a zero byte at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+printf '%s\0\n' "$(cat "$PIN")" > "$PIN.zero" && mv "$PIN.zero" "$PIN"
+check "a zero byte at the end of a line: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
 check "a pin file of another form: nothing placed" "$(place_state)" "absent"
 write_pin "$zeros"
 
