@@ -916,6 +916,10 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		v.OK, v.Reason = false, "unwalkable: "+changed+" changed while the guard ran"
 		return r.memberIntegrityFailure(m, v, res)
 	}
+	warns := m.tier == config.TierWorkflow && m.mode == config.ModeWarn
+	if out.EndKind != "" && (r.opts.Lifecycle || warns) {
+		out.Kind, out.Reason = out.EndKind, out.EndReason
+	}
 	if r.opts.Lifecycle {
 		if out.Stderr != "" {
 			res.stderr = append(res.stderr, out.Stderr)
@@ -934,7 +938,7 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		if reason == "" {
 			reason = "himmel: " + m.base + " denied"
 		}
-		if m.tier == config.TierWorkflow && m.mode == config.ModeWarn {
+		if warns {
 			res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s would deny (warn mode): %s", m.guard, firstLine(reason)))
 			return false
 		}
