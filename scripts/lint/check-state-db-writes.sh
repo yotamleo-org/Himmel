@@ -37,7 +37,7 @@ scope() {
     case "${rel##*/}" in
         *.sh|*.bash|*.mjs|*.js|*.cjs|*.ts|*.tsx|*.mts|*.py) ;;
         *.*) return ;;
-        *) [ "$(head -c 2 -- "$root/$rel" 2>/dev/null | tr -d '\0')" = '#!' ] || [ ! -r "$root/$rel" ] || return 0 ;;
+        *) [ ! -r "$root/$rel" ] || [ "$(head -c 2 -- "$root/$rel" | tr -d '\0')" = '#!' ] || return 0 ;;
     esac
     printf '%s\n' "$rel"
 }
