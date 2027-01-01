@@ -157,14 +157,25 @@ if command -v jq >/dev/null 2>&1; then
     echo '{"projects":{}}' >"$TMP/adopter/.claude.json"
     check "seeding keeps an existing Claude config" adopter 'seed_adopter && grep -q projects "$HOME/.claude.json"'
     echo '{"projects":{},"tipsHistory":{}}' >"$TMP/adopter/.claude.json"
+    jq '.cleanupPeriodDays = 180' "$TMP/adopter/.claude/settings.json" >"$TMP/adopter/installed.json"
+    mv "$TMP/adopter/installed.json" "$TMP/adopter/.claude/settings.json"
     check "the uninstall verdict allows Claude to update its config" adopter 'o="$(verdict unused)" && [ -z "$o" ]'
     rm "$TMP/adopter/.claude.json"
     check "the uninstall verdict reports a deleted Claude config" adopter 'o="$(verdict unused)" && grep -qF ".claude.json" <<<"$o"'
-    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
+    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness" "$TMP/oldhead/scripts/install" "$TMP/nowriter/scripts/install"
+    echo '{"items":[]}' >"$TMP/oldhead/scripts/install/manifest.json"
+    jq -c . "$HERE/../install/manifest.json" >"$TMP/nowriter/scripts/install/manifest.json"
     echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
-    echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
+    echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
-    echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
+    echo '{"env":{"A":"1"}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare flags a session history period that the uninstall removed" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    check "settings compare expects no number from a head whose install list does not name it" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; KEPT="$(kept_after "$2")"; seed_settings_kept' _ "$LIFE" "$TMP/oldhead"
+    check "an install list that cannot be read is a setup failure" inlib '
+        VERIFY_HOME="$1"; HOME="$1/home"; mkdir -p "$HOME/himmel_tmp"; BE=macos-tart; seed_adopter() { :; }; stage_tree() { echo staged >"$VERIFY_HOME/staged"; false; }
+        o="$(run_path fresh abc abc "$1/no-tree" y 2>&1)"; [ $? -eq 4 ] && grep -q "cannot read the install list" <<<"$o" && [ ! -e "$VERIFY_HOME/staged" ]' "$TMP/setup"
+    check "a head that lists the number and lost its writer is still expected to leave it" test "$(inlib 'kept_after "$1"' "$TMP/nowriter")" = '{cleanupPeriodDays: 180}'
+    echo '{"cleanupPeriodDays":180,"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
     check "settings compare fails when neither settings file is readable" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"

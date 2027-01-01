@@ -807,7 +807,7 @@ report_cadence_stale() {
         ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
-qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force
+qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cadence.sh|--force [--time <HH:MM>] [--hourly or --every-hours <N>]
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
 clip-relevance-cadence|${CLIP_RELEVANCE_RUNNER_DIR:-$uh/.claude/clip-relevance-cadence}|scripts/luna/clip-relevance-cadence.sh|--force [--day <0-6>] [--time <HH:MM>] [--note-dir <dir>]
@@ -1035,6 +1035,18 @@ rewire_statusline() {
 $(_listed_projects)
 EOF
     return 0
+}
+
+keep_session_history() {
+    local dry=0
+    [ "$1" != check ] || dry=1
+    echo ""
+    echo "==> session history period"
+    if [ ! -f "$ROOT/scripts/lib/settings-write.sh" ]; then
+        echo "    skip: settings-write.sh not found in $ROOT/scripts/lib."
+        return 0
+    fi
+    ( . "$ROOT/scripts/lib/settings-write.sh" && . "$ROOT/scripts/lib/claude-config-dir.sh" && settings_keep_history "${CLAUDE_USER_SETTINGS:-$(claude_config_dir)/settings.json}" "$dry" )
 }
 
 retire_map_program() {
@@ -5052,6 +5064,7 @@ UPD_TAIL=(
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
+    "soft|-|keep_session_history apply|session history period in Claude settings"
     "soft|graphify|retire_map_program|graphify entries himmel wrote (the program stays)"
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
     "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
@@ -5190,6 +5203,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     run_cron_runner_migration check || true
     retire_map_jobs --check || true
     skipped graphify || retire_map_program --check || true
+    keep_session_history check || true
     upd_print_parts
     print_status_table
     exit 0

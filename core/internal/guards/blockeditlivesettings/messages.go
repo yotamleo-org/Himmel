@@ -77,7 +77,7 @@ out: name each file ` + "`cat` or `tee`" + ` writes in full (no variable but $HO
 $PWD, no wildcard, nothing under /dev/ or /proc/) and retry.
 `
 
-const noParserText = "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first)."
+const noParserText = "shfmt is not on PATH, so the heredoc could not be read as data. Install shfmt: brew install shfmt (macOS), sudo apt-get install -y shfmt (Ubuntu), sudo pacman -S shfmt (Arch). A station install goes to a test VM first."
 
 const commentOutText = "\nOr temporarily comment out the hook stanza in .claude/settings.json.\n"
 

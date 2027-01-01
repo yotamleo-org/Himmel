@@ -474,7 +474,7 @@ if [ "$tool" != PowerShell ]; then
             ;;
         2)
             [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
-            echo "block-docker-privesc: shfmt not on PATH, so this command that names docker or podman cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with DOCKER_PRIVESC_OK=1." >&2
+            echo "block-docker-privesc: shfmt not on PATH, so this command that names docker or podman cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with DOCKER_PRIVESC_OK=1." >&2
             exit 2
             ;;
         5)

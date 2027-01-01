@@ -154,7 +154,7 @@ unit_loaded() {
 server_port() {
   local index=index port="$shared_port" http=0 command="" program
   program="${1##*/}"
-  case "${program%.exe}" in
+  case "$program" in
     qmd) shift ;;
     bun|node) case "${2##*/}" in qmd|qmd.js) shift 2 ;; *) return 1 ;; esac ;;
     *) return 1 ;;
@@ -447,10 +447,6 @@ resolve_qmd() {
   QMD_BIN_ARG1=""
   if [ -x "$bun_root/bin/qmd" ]; then
     QMD_BIN="$bun_root/bin/qmd"
-    return 0
-  fi
-  if [ -f "$bun_root/bin/qmd.exe" ]; then
-    QMD_BIN="$bun_root/bin/qmd.exe"
     return 0
   fi
   if command -v qmd >/dev/null 2>&1; then

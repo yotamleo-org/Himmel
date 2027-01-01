@@ -555,6 +555,34 @@ else
 fi
 rm -rf "$LOCK20"
 
+mkdir "$LOCK20"
+(
+  # shellcheck disable=SC2317,SC2329
+  mkdir() { [ -e "$1/owner" ] || command mkdir "$1/owner"; }
+  hil_lock_acquire "$REC20"
+) 2>/dev/null
+rc20b=$?
+if [ "$rc20b" -ne 0 ] && [ -e "$LOCK20/owner" ]; then
+  ok "row20b: a caller that cannot open the owner file leaves the lock to the one who signed it"
+else
+  bad "row20b: rc=$rc20b (want non-zero) owner=$([ -e "$LOCK20/owner" ] && echo present || echo REMOVED)"
+fi
+rm -rf "$LOCK20"
+(
+  # shellcheck disable=SC2317,SC2329
+  mkdir() { command mkdir "$1" && chmod 500 "$1"; }
+  hil_lock_acquire "$REC20"
+) 2>/dev/null
+rc20c=$?
+if [ "$rc20c" -eq 0 ]; then
+  printf '  note row20c: the owner file could be made in a read-only folder (root?); not probed\n'
+elif [ ! -e "$LOCK20" ]; then
+  ok "row20c: an empty lock folder whose owner file cannot be made is taken away again"
+else
+  bad "row20c: rc=$rc20c, the empty lock folder is left behind"
+fi
+rm -rf "$LOCK20"
+
 P21="$(new_fixture row21 main)"
 OUT21="$T/row21/out"
 MARKER21="$T/row21/TAMPER-EXECUTED"
@@ -1001,6 +1029,59 @@ if /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]' 2>/dev/null; then
 else
   printf 'SKIP %s\n' "row26b: /bin/bash is not bash 3 on this host (row26a still guards the source)"
 fi
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
+cat > "$T/late-lock.sh" <<'EOF_LATE'
+#!/usr/bin/env bash
+set -uo pipefail
+HIL_LOCK_WAIT_MS=1000
+# shellcheck source=/dev/null
+. "$1"
+rec="$2"
+trap ': > "$rec.done"' EXIT
+mkdir() { command mkdir "$@" && echo yes >> "$rec.made"; }
+hil_lock_acquire "$rec" || exit 0
+echo in >> "$rec.in"
+met=0
+for _ in $(seq 600); do
+  if [ -e "$rec.done" ] || [ "$(wc -l < "$rec.in")" -ge 2 ]; then met=1; break; fi
+  sleep 0.1
+done
+[ "$met" = 1 ] || echo 'the other caller never came' >> "$rec.in"
+grep -qx "pid=$$" "$rec.lock/owner" || echo 'lost the lock' >> "$rec.in"
+hil_lock_release "$rec"
+EOF_LATE
+for mode27 in once late; do
+  D27="$T/row27-$mode27"
+  REC27="$D27/sess-27.json"
+  mkdir -p "$D27"
+  late_mkdir "$D27/bin" 'sess-27.json.lock' "$mode27" || bad "row27 $mode27: stand-in mkdir"
+  pids27=()
+  for i27 in 1 2; do
+    PATH="$D27/bin:$PATH" bash "$T/late-lock.sh" "$LOCK_LIB" "$REC27" 2> "$D27/err.$i27" &
+    pids27+=($!)
+  done
+  for pid27 in "${pids27[@]}"; do wait "$pid27" || bad "row27 $mode27: a caller broke: $(cat "$D27"/err.?)"; done
+  met27=$(find "$D27/bin" -name 'looked.*' | grep -c .)
+  made27=$(grep -c yes "$REC27.made")
+  if [ "$met27" -eq 2 ] && { [ "$mode27" = once ] || [ "$made27" -ge 2 ]; }; then
+    ok "row27 $mode27 mkdir: two callers claim the lock at the same moment"
+  else
+    bad "row27 $mode27 mkdir: no race: $met27 met, mkdir said yes $made27 times"
+  fi
+  if [ "$(cat "$REC27.in" 2>/dev/null)" = in ]; then
+    ok "row27 $mode27 mkdir: one of two gets the lock"
+  else
+    bad "row27 $mode27 mkdir: want one holder, got: $(tr '\n' ';' < "$REC27.in")"
+  fi
+  if [ ! -e "$REC27.lock" ]; then
+    ok "row27 $mode27 mkdir: no lock is left behind"
+  else
+    bad "row27 $mode27 mkdir: a lock is left behind"
+  fi
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
