@@ -19,12 +19,13 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] !=
 
 anchor_copy() {
   local dst="$1" f
-  mkdir -p "$dst/scripts/lib" "$dst/scripts/cr" "$dst/scripts/ci"
+  mkdir -p "$dst/scripts/lib" "$dst/scripts/cr" "$dst/scripts/ci" "$dst/scripts/handover"
   for f in "$SCRIPTS"/lib/*.sh "$SCRIPTS"/lib/*.cjs "$SCRIPTS"/lib/*.mjs; do
     case "$f" in */test-*) continue ;; esac
     [ -f "$f" ] && cp "$f" "$dst/scripts/lib/"
   done
-  for f in blast-scope.cjs critic-pair.cjs critics.json known-findings.json ledger-amend-auth.js finding-fingerprint.js; do
+  cp "$SCRIPTS"/handover/known-findings.json "$dst/scripts/handover/"
+  for f in blast-scope.cjs critic-pair.cjs critics.json ledger-amend-auth.js finding-fingerprint.js; do
     [ -f "$SCRIPTS/cr/$f" ] && cp "$SCRIPTS/cr/$f" "$dst/scripts/cr/"
   done
   cp "$SCRIPTS"/ci/ci-trust-paths.txt "$SCRIPTS"/ci/ci-trust-paths-core.txt "$dst/scripts/ci/"

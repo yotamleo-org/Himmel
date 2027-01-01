@@ -446,7 +446,7 @@ row("QP9 agree: 5 lines apart agrees, 6 does not; same member, different file, d
   assert.equal(P.agree(f({ file: "./a.sh:3" }), g()), true);
 });
 
-const catalogFile = path.join(HERE, "known-findings.json");
+const catalogFile = path.join(HERE, "..", "handover", "known-findings.json");
 const catalog = JSON.parse(fs.readFileSync(catalogFile, "utf8"));
 const finding = (o) => Object.assign({ id: "x-1", slug: "codex", severity: "imp", file: "a.sh", line: 10, text: "some claim about the guard" }, o);
 const splitOf = (findings, ledgerRows, accepted) => P.split(findings, accepted || ["codex", "gemini-api"], P.escapeClasses(ledgerRows || [], catalog), catalog);

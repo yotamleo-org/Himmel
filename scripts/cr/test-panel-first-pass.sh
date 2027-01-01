@@ -54,7 +54,8 @@ cp "$HERE/anchor-handoff.sh" "$fx/scripts/cr/anchor-handoff.sh"
 cp "$HERE/base-resolver.sh" "$fx/scripts/cr/base-resolver.sh"
 cp "$HERE/review-round.sh" "$fx/scripts/cr/review-round.sh"
 cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
-cp "$HERE/known-findings.sh" "$HERE/known-findings.json" "$HERE/ledger-append.sh" "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$fx/scripts/handover/"
+cp "$HERE/ledger-append.sh" "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../lib/load-dotenv.sh" "$fx/scripts/lib/load-dotenv.sh"
 cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$HERE/../lib/config-seam-gate.sh" "$HERE/../lib/chokepoint-seam-guard.sh" "$fx/scripts/lib/"
@@ -541,7 +542,7 @@ if compgen -G "$repo/.git/cr-review-rounds/*" >/dev/null; then bad "T18 a review
 git -C "$repo" worktree remove --force "$tmp/wt-hit" 2>/dev/null
 rm -rf "$repo/.git/cr-review-rounds"
 
-kf_json="$fx/scripts/cr/known-findings.json"
+kf_json="$fx/scripts/handover/known-findings.json"
 cp "$kf_json" "$tmp/known-findings.json.orig"
 printf '{ not json' > "$kf_json"
 rm -f "$CALL_LOG" "$tmp/err"
@@ -593,7 +594,7 @@ assert_has "$err" "ledger-append.sh" "T20 message names ledger-append.sh"
 rm -rf "$repo/.git/cr-review-rounds"
 
 amb="$tmp/ambient-ledger.jsonl"
-kf_sh="$fx/scripts/cr/known-findings.sh"
+kf_sh="$fx/scripts/handover/known-findings.sh"
 cp "$kf_sh" "$tmp/known-findings.sh.orig"
 # shellcheck disable=SC2016 # the stub body expands in the stub, not here
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${CR_LEDGER:-unset}" > "%s"\nexit 0\n' "$tmp/kf-ledger-seen" > "$kf_sh"
@@ -1475,7 +1476,7 @@ pr_after="$(git -C "$prrepo" status --porcelain; git -C "$prrepo" rev-parse HEAD
 if [ "$pr_before" = "$pr_after" ]; then ok "T2.3 status, HEAD and config of the primary fixture are unchanged"; else bad "T2.3 the primary fixture changed"; fi
 if [ ! -e "$pr_canary" ]; then ok "T2.3 the PR's canary never ran"; else bad "T2.3 a PR file ran"; fi
 if [ "$(git -C "$prrepo" worktree list | wc -l | tr -d ' ')" = 1 ]; then ok "T2.3 no new worktree"; else bad "T2.3 a worktree was added"; fi
-kf_pr="$fx/scripts/cr/known-findings.sh"; cp "$kf_pr" "$tmp/kf-pr.orig"
+kf_pr="$fx/scripts/handover/known-findings.sh"; cp "$kf_pr" "$tmp/kf-pr.orig"
 # shellcheck disable=SC2016 # the stub body expands in the stub, not here
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > "%s"\nexit 0\n' "$tmp/kf-pr-args" > "$kf_pr"
 mv "$prrepo/.git/cr-critic-scores.jsonl" "$tmp/pr-ledger.keep" 2>/dev/null

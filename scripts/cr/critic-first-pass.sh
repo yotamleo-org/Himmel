@@ -477,9 +477,9 @@ if [ -n "$verify_file" ]; then
 else
     diff_in="$(cat)"
 fi
-_kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/cr/known-findings\.(json|sh)$')"
-if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
-    _known_text="$(bash "$SCRIPT_DIR/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""
+_kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/(cr|handover)/known-findings\.(json|sh)$')"
+if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/../handover/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
+    _known_text="$(bash "$SCRIPT_DIR/../handover/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""
     [ -n "$_known_text" ] && known_block="
 $_known_text"
 fi

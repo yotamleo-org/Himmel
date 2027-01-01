@@ -28,18 +28,6 @@
       "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR steering-cull: cron only; Windows is parked\" >&2; return 2 ;; esac"
     ]
   },
-  "scripts/cr/known-findings.json": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "      \"coverage\": \"No structural check; shellcheck does not model locale-dependent bracket expressions. Tree sweep 2026-09-02 (LC_ALL=C, positive-controlled): 0 real occurrences — the 26 apparent file hits are all prose comments and JSON string literals, not matcher bracket expressions, which is why the detector is scoped to a grep/sed/awk/=~ context rather than to any `[...]`. Same family as the pwsh_unicode awk %c locale case. Detector-flavour note: `added-line-regex` patterns are compiled by `ere()` in known-findings.sh — POSIX class names ([:space:], [:alnum:], [:alpha:], [:digit:]) are substituted, then the result is handed to JavaScript's `new RegExp`. That is the ONLY consumer of `detector.pattern`; nothing feeds it to `grep -E`. So `\\\\x00`/`\\\\x7F` here are ECMAScript escapes, fully specified rather than implementation-dependent, and the negated class `[^\\\\x00-\\\\x7F]` means exactly 'any non-ASCII code unit'.\","
-    ]
-  },
-  "scripts/cr/known-findings.sh": {
-    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
-    "lines": [
-      "    if (/\\bwindows\\b|\\.ps1\\b|powershell|\\bpwsh\\b|git.?bash|\\bmsys2?\\b|cygwin/i.test(r.text)) reason = \"windows\";"
-    ]
-  },
   "scripts/cr/ledger-append.sh": {
     "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
     "lines": [
@@ -134,6 +122,12 @@
     "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
     "lines": [
       "#      tested:` when the diff touches scripts/**, *.sh/.bash/.zsh/.ps1/.psm1/"
+    ]
+  },
+  "scripts/handover/known-findings.json": {
+    "reason": "comment that is still true (history or detector scope)",
+    "lines": [
+      "      \"coverage\": \"No structural check; shellcheck does not model locale-dependent bracket expressions. Tree sweep 2026-09-02 (LC_ALL=C, positive-controlled): 0 real occurrences — the 26 apparent file hits are all prose comments and JSON string literals, not matcher bracket expressions, which is why the detector is scoped to a grep/sed/awk/=~ context rather than to any `[...]`. Same family as the pwsh_unicode awk %c locale case. Detector-flavour note: `added-line-regex` patterns are compiled by `ere()` in known-findings.sh — POSIX class names ([:space:], [:alnum:], [:alpha:], [:digit:]) are substituted, then the result is handed to JavaScript's `new RegExp`. That is the ONLY consumer of `detector.pattern`; nothing feeds it to `grep -E`. So `\\\\x00`/`\\\\x7F` here are ECMAScript escapes, fully specified rather than implementation-dependent, and the negated class `[^\\\\x00-\\\\x7F]` means exactly 'any non-ASCII code unit'.\","
     ]
   },
   "scripts/handover/known-findings.sh": {

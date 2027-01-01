@@ -35,7 +35,6 @@ scripts/cr/file-deferred-issues.sh	true-after-read	2
 scripts/cr/handover-bridge.sh	cmdsub-devnull	1
 scripts/cr/hermes-critic.sh	cmdsub-devnull	3
 scripts/cr/impacted-suites.sh	cmdsub-devnull	1
-scripts/cr/known-findings.sh	cmdsub-devnull	3
 scripts/cr/ledger-append.sh	cmdsub-devnull	5
 scripts/cr/ledger-append.sh	true-after-read	2
 scripts/cr/live-gate-e2e.sh	cmdsub-devnull	4
@@ -103,6 +102,7 @@ scripts/handover/hop.sh	cmdsub-devnull	2
 scripts/handover/inbox-send.sh	cmdsub-devnull	3
 scripts/handover/install-cr-gate.sh	cmdsub-devnull	10
 scripts/handover/install-cr-gate.sh	true-after-read	3
+scripts/handover/known-findings.sh	cmdsub-devnull	3
 scripts/handover/merge-fork-pr.sh	cmdsub-devnull	4
 scripts/handover/merge-on-green.sh	cmdsub-devnull	38
 scripts/handover/merge-on-green.sh	true-after-read	6
