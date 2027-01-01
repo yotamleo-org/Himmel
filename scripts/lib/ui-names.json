@@ -82,5 +82,26 @@
     "done/dropped": "Closed without building it",
     "done/wrapped": "Agent finished, workspace cleared",
     "done/owed": "Proof still owed"
+  },
+  "otherLabels": {
+    "gate/todo": "Ready to hand out",
+    "gate/agent": "Tests pass",
+    "gate/built": "Ready to open pull request",
+    "gate/review": "Review approved",
+    "gate/checks": "CI passed",
+    "gate/go": "Go signed",
+    "gate/done": "Proof recorded",
+    "record/reviewed": "Changes reviewed",
+    "record/checks-passed": "Checks passed",
+    "record/checks-refused": "Checks found a problem",
+    "record/recorded": "Recording of the change published",
+    "record/ready": "Agent ready to merge",
+    "record/checklist": "Final checklist done",
+    "record/judge": "Reviewed by the independent reviewer (judge)",
+    "record/chief": "Reviewed by the chief",
+    "record/go-signed": "Go signed",
+    "record/manual-merge": "Merged by hand",
+    "record/merged": "Merged",
+    "reading/checks": "CI still being read"
   }
 }
