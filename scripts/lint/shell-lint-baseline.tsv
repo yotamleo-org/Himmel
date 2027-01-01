@@ -716,8 +716,8 @@ scripts/t3/test-relay-bind.sh	gnu-flag	3	pre-existing GNU-only shell usage basel
 scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
-scripts/telegram/restart-bridge.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/telegram/smoke-bridge-sandbox.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/telegram/restart-bridge.sh	gnu-flag	3	The supervisor working-directory check reads procfs when available at scripts/telegram/restart-bridge.sh:200 and falls back to lsof at :204. The older GNU stat timestamp probe falls back to BSD stat at :245.
+scripts/telegram/smoke-bridge-sandbox.sh	gnu-flag	3	The live Linux bridge proof samples process environment and PID and user namespaces through procfs. The proof checks for Linux namespace tooling before setup at scripts/telegram/smoke-bridge-sandbox.sh:24.
 scripts/telegram/test-auto-action.sh	mktemp	1
 scripts/telegram/test-phi-egress-guard-parity.sh	mktemp	2
 scripts/telegram/test-restart-bridge.sh	gnu-flag	3	Linux procfs inspects the supervisor lock descriptor only when available at scripts/telegram/test-restart-bridge.sh:703; other hosts use lsof when installed.
