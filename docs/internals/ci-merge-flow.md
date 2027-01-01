@@ -10,7 +10,7 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 - The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
 - The concurrency group of `codeowner-review-gate.yml` names the event. Only a `pull_request` run satisfies the required check, and GitHub keeps one pending run per group: a review event in the same group would replace the pending `pull_request` run and leave the check without a result.
-- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
+- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests and in a merge queue, where the pull request already passed it. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
@@ -20,6 +20,16 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 - Only `ci.yml` is named `CI`: `main-sweep-red.yml` starts on a workflow of that name, and `rerun-head.sh` refuses a run given to it by number that has another name. In `pages.yml` the `build` job runs the npm code with a read-only token; the `deploy` job holds the write rights and runs no code of the repo.
 - `ci-image.yml` never runs on a pull request and pushes only from main, so neither a fork nor a branch moves a tag. The run number and attempt are in the tag, because a rebuild of the same commit has new base layers and must not move a tag a job pins.
 - `.pre-commit-config.yaml` leaves the vendored folders out of shellcheck: a repair there would be a local edit that the next update from upstream has to merge.
+
+## Ready for a merge queue, none is switched on
+
+`merge_group` is the event GitHub sends for an entry of a merge queue. Without a queue it never comes, so these parts do nothing today:
+
+- `ci.yml` runs in full for the entry. Its last job `tests` passes on the verdict of `ci-gate`, and the three scans and `lint` report under their own names.
+- `codeowner-review-gate.yml` and `lockfile-release-age.yml` start with their job skipped, which counts as passed: the pull request already passed both.
+- `pr.yml` must not get the event: it compares the two parents of a pull request's merge commit.
+
+A new required check needs the event too. One that never reports fails every merge of the queue.
 
 ## CI on main, and why PRs never update-branch
 

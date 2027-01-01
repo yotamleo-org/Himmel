@@ -82,7 +82,7 @@ else:
 
 all_jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", ci.split("\njobs:\n", 1)[1], re.M)
 covered_by_aggregator = {"shell-unit-shard", "bun-suites"}
-excluded = {"main-sweep-report", "ci-gate"} | covered_by_aggregator
+excluded = {"main-sweep-report", "ci-gate", "tests"} | covered_by_aggregator
 unlisted = sorted(j for j in all_jobs if not j.startswith("fail-fast-") and j not in excluded and j not in needs_list)
 if unlisted:
     bad("C4 jobs neither gated by ci-gate nor excluded: " + " ".join(unlisted))
@@ -143,6 +143,40 @@ else:
         bad("C6 " + "; ".join(problems[:8]) + ("; %d more" % (len(problems) - 8) if len(problems) > 8 else ""))
     else:
         ok("C6 ci-gate is green only when every required job succeeded and no optional job failed, was cancelled or went missing")
+
+tests = job_block(ci, "tests") or ""
+one_line = re.search(r"^        run: '(.*)'$", tests, re.M)
+problems = []
+if field(tests, "needs") != "ci-gate" or field(tests, "if") != "${{ always() && github.event_name == 'merge_group' }}":
+    problems.append("it must wait for ci-gate and run on every outcome, for a merge queue only")
+if field(tests, "name") != "${{ github.event_name == 'merge_group' && 'tests' || 'tests (merge queue only)' }}":
+    problems.append("a skipped job with the plain name writes a green `tests` on a branch")
+for result, want in (("success", 0), ("failure", 1), ("cancelled", 1), ("skipped", 1)):
+    if not one_line or subprocess.run(["bash", "-c", one_line.group(1)], env={"PATH": os.environ["PATH"], "GATE": result}).returncode != want:
+        problems.append("ci-gate=%s gives the wrong verdict" % result)
+if problems:
+    bad("C7 tests: " + "; ".join(problems))
+else:
+    ok("C7 tests reports the verdict of ci-gate to a merge queue, and nowhere else")
+
+# The required checks of main's ruleset. A merge queue waits for each, and one that never reports fails the merge.
+ruleset = ["leak-classes", "secret-scan", "security-scan", "lint", "tests", "codeowner-review-gate", "lockfile-release-age"]
+found = {c: [] for c in ruleset}
+workflows = os.path.dirname(ci_yml)
+for f in sorted(os.listdir(workflows)):
+    head, _, jobs = (read(os.path.join(workflows, f)) or "").partition("\njobs:\n")
+    if not re.search(r"^  merge_group:", head, re.M):
+        continue
+    for j in re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", jobs, re.M):
+        name = field(job_block(jobs, j), "name") or j
+        for c in ruleset:
+            if name == c or name.startswith("${{ github.event_name == 'merge_group' && '%s' " % c):
+                found[c].append(f)
+wrong = ["%s: %s" % (c, ", ".join(v) or "no workflow") for c, v in found.items() if len(v) != 1]
+if wrong:
+    bad("C8 a merge queue needs each required check from exactly one workflow: " + "; ".join(wrong))
+else:
+    ok("C8 each required check reports to a merge queue from exactly one workflow")
 
 sys.exit(1 if fails else 0)
 PY
