@@ -39,11 +39,18 @@ case "${1:-}" in
     npm)
         if [ "$*" = "npm test" ]; then
             commands=$(npm pkg get scripts) || exit 1
-            if [[ "$commands" == *--test* ]]; then
+            asked=0
+            if grep -qE -e '--test([^-[:alnum:]]|$)' <<< "$commands"; then
+                asked=1
                 export NODE_OPTIONS="${NODE_OPTIONS:-} --test-reporter=$reporter --test-reporter-destination=$tmp/events --test-reporter=spec --test-reporter-destination=stdout"
             fi
             npm test
-            exit
+            rc=$?
+            if [ "$rc" = 0 ] && [ "$asked" = 1 ] && ! grep -qaF '{"complete":true}' "$tmp/events" 2> /dev/null; then
+                echo "js-tests-end: node --test stands in the scripts of this package, but no run of it reported its end" >&2
+                rc=1
+            fi
+            exit "$rc"
         fi ;;
 esac
 echo "usage: js-tests-end.sh -- node [option...] --test [option...] <file>... | js-tests-end.sh -- bun test [argument...] | js-tests-end.sh -- npm test" >&2

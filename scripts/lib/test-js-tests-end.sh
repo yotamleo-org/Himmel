@@ -33,6 +33,8 @@ package early 'node --no-warnings --test ../node-early.test.mjs'; ( cd early && 
 ! in_package early && grep -q 'did not report the end of its run' "$t/out"; say $? "npm: a package with a file that ends early is red and says so"
 mkdir indirect && jq -n '{scripts: {test: "npm run unit", unit: "\"node\"\t--test ../node-early.test.mjs"}}' > indirect/package.json
 ! in_package indirect && grep -q 'did not report the end of its run' "$t/out"; say $? "npm: so is one that starts node in another script, in quotes and with a tab"
+package own-options 'NODE_OPTIONS=--no-warnings node --test ../node-early.test.mjs'; ! in_package own-options && grep -q 'no run of it reported its end' "$t/out"; say $? "npm: so is one that sets its own options for node"
+package timeout 'echo --testTimeout=5'; in_package timeout; say $? "npm: an option that only begins like --test asks for nothing"
 package red 'node --test ../node-red.test.mjs'; ! in_package red && grep -q seen "$t/out"; say $? "npm: a failing test stays red"
 # shellcheck disable=SC2016
 package other 'echo "options <$NODE_OPTIONS>"'; in_package other && grep -qF 'options <>' "$t/out"; say $? "npm: a package with another test program is started as before"
