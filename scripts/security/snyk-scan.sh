@@ -13,7 +13,11 @@ TRIAGE="${SNYK_SCAN_TRIAGE:-$SCRIPT_DIR/snyk-code-triage.tsv}"
 EXCLUDES="node_modules,fixtures,worktrees,graphify-out,.venv"
 BUILD_RE='(^|/)(gradlew|mvnw|build\.gradle[^/]*|pom\.xml|build\.sbt|Package\.swift|mix\.exs)$'
 
-SCAN=(bash "$SCRIPT_DIR/../lib/turns.sh" scan --)
+# scan <file for its errors> <command...>: in the scan place of this computer; what the place itself says goes to the caller
+scan() {
+    : > "$1"
+    bash "$SCRIPT_DIR/../lib/turns.sh" scan -- bash -c 'err="$1"; shift; exec "$@" 2> "$err"' _ "$@"
+}
 
 err() { printf 'ERR snyk-scan: %s\n' "$*" >&2; }
 
@@ -200,7 +204,7 @@ if [ "$forks" -eq 1 ]; then
             SCAN_MSG="monthly quota: $(used open_source) Open Source tests used in $month plus about $est for $d would pass the cap of $OS_CAP (SNYK_SCAN_OS_CAP; free plan allows 400)"
             return 3
         fi
-        ( cd "$d" && "${SCAN[@]}" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/ft.raw" 2> "$tmp/ft.err" < /dev/null
+        ( cd "$d" && scan "$tmp/ft.err" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/ft.raw" < /dev/null
         rc=$?
         case "$rc" in
             0|1) ;;
@@ -327,7 +331,7 @@ if [ "$forks" -eq 1 ]; then
     exit 0
 fi
 
-( cd "$repo" && "${SCAN[@]}" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw" 2> "$tmp/os.err"
+( cd "$repo" && scan "$tmp/os.err" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw"
 os_rc=$?
 case "$os_rc" in
     0|1) ;;
@@ -345,7 +349,7 @@ if [ $((used_code + 1)) -gt "$CODE_CAP" ]; then
     code_status="quota"
     printf 'null\n' > "$tmp/code.json"
 else
-    ( cd "$repo" && "${SCAN[@]}" "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw" 2> "$tmp/code.err"
+    ( cd "$repo" && scan "$tmp/code.err" "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw"
     code_rc=$?
     case "$code_rc" in
         0|1) if jq -e '.runs' "$tmp/code.raw" >/dev/null 2>&1; then

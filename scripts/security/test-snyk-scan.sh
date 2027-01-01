@@ -76,7 +76,7 @@ esac
 SH
 chmod +x "$BIN/uv" "$BIN/curl"
 export STUB_FIX="$FIX" SNYK_SCAN_OSV_URL="http://osv.stub"
-export STUB_DIR="$W"
+export STUB_DIR="$W" HIMMEL_TURNS_DIR="$W/turns"
 export PATH="$BIN:$PATH"
 export SNYK_SCAN_STATE_DIR="$W/state"
 
@@ -103,7 +103,20 @@ has "excluded dirs keep fixtures out of the quota" "--exclude=" "$W/calls.log"
 export STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE=off
 run clean
 check "clean fixture exits 0" 0 "$RC"
-check "every scan runs in the scan place, at the lowest priority" 19 "$(sort -u "$W/nice.log")"
+check "every scan runs at the lowest priority" 19 "$(sort -u "$W/nice.log")"
+
+# shellcheck disable=SC2016 # expanded by the child
+bash "$DIR/../lib/turns.sh" scan -- bash -c ': > "$1.up"; while [ ! -e "$1.stop" ]; do sleep 0.1; done' _ "$W/hold" &
+for _ in $(seq 100); do [ ! -e "$W/hold.up" ] || break; sleep 0.1; done
+( run turn; exit "$RC" ) & turn_pid=$!
+for _ in $(seq 100); do ! grep -q "another scan runs on this computer; waiting" "$W/turn.log" 2>/dev/null || break; sleep 0.1; done
+has "a Snyk scan says that it waits for another scan" "another scan runs on this computer; waiting" "$W/turn.log"
+check "and does not start meanwhile" 0 "$(grep -c '|test' "$W/calls.log")"
+: > "$W/hold.stop"
+wait "$turn_pid"
+check "then it runs" 0 "$?"
+has "both scans ran after the wait" "|code test" "$W/calls.log"
+run clean
 has "clean summary says no High or Critical" "high: 0" "$OUTDIR/2026-10-23.summary.md"
 
 has "Code not enabled reads SKIPPED not-enabled" "SKIPPED not-enabled" "$OUTDIR/2026-10-23.summary.md"

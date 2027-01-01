@@ -47,18 +47,15 @@ if [ "$touched" = 1 ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "shellcheck-pr-
 if [ "${1:-}" = "--sweep" ]; then sweepfile="${2:?usage: shellcheck-pr-range.sh --sweep <list-file>}"; set -- sweep; fi
 base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
 sem="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite-semaphore.sh"
-if [ -f "$sem" ]; then
+if [ "$dry" = 0 ]; then
   # shellcheck source=../lib/suite-semaphore.sh
-  . "$sem"
-else
-  echo "shellcheck-pr-range: a lone copy without scripts/lib takes no slot" >&2
-  sem=""
+  { [ -f "$sem" ] && . "$sem"; } || echo "shellcheck-pr-range: $sem is missing" >&2
+  if ! declare -F suite_sem_heavy_acquire >/dev/null || ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh ${sweepfile:+--sweep }${sweepfile:-$base}"; then
+    echo "shellcheck-pr-range: NOT RUN, no heavy-lint slot (the line above says why)" >&2
+    exit 75
+  fi
+  trap 'suite_sem_heavy_release' EXIT
 fi
-if [ "$dry" = 0 ] && [ -n "$sem" ] && ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh $base"; then
-  echo "shellcheck-pr-range: NOT RUN, no heavy-lint slot (the line above says why)" >&2
-  exit 75
-fi
-[ "$dry" = 1 ] || trap '[ -z "$sem" ] || suite_sem_heavy_release' EXIT
 
 src_re='(^|[;&|{(![:space:]])(source|\.)[[:space:]]'
 dir_re='shellcheck[[:space:]].*source='
@@ -410,7 +407,7 @@ if [ -n "$sweepfile" ]; then
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
-trap '[ -z "$sem" ] || suite_sem_heavy_release; rm -f "$dz" "$dz.b"' EXIT
+trap '[ "$dry" = 1 ] || suite_sem_heavy_release; rm -f "$dz" "$dz.b"' EXIT
 t_sel=$SECONDS
 rng="$base...HEAD"
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && ! git rev-parse -q --verify 'HEAD^3' > /dev/null; then
@@ -491,7 +488,7 @@ olddirs=$(set -o pipefail; tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR
 
 tracked=$(git ls-files) || run_all "git ls-files failed"
 list=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") ||run_all "mktemp failed"
-trap '[ -z "$sem" ] || suite_sem_heavy_release; rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
+trap '[ "$dry" = 1 ] || suite_sem_heavy_release; rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
 # every source/. line and `# shellcheck source=` directive in the tree, grepped ONCE: the
 case "$tracked" in *:*) run_all "a tracked path contains a colon" ;; esac
 git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$list.g" 2>/dev/null || [ "$?" -eq 1 ] || run_all "git grep failed"

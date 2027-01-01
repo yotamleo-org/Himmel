@@ -342,7 +342,9 @@ _suite_sem_try_all() {
         [ "$again" -eq 0 ] || { _suite_sem_try "$dir/slot-$i" "$label" && return 0; }
         i=$((i + 1))
     done
-    return 1
+    [ -w "$dir" ] && [ -x "$dir" ] && return 1
+    printf 'ERR suite-semaphore: cannot write in %s (permission, not contention)\n' "$dir" >&2
+    return 2
 }
 
 _suite_sem_reap_scopes() {
