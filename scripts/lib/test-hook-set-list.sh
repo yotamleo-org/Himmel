@@ -58,7 +58,7 @@ known=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | sort -u)
     | grep -E '"matcher"|spec\("|test\("scripts/hooks/\(' \
     | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|spec\("[A-Za-z0-9._-]+"|scripts/hooks/\([^)]*\)'
   git -C "$root" log -p --format= -- scripts/adopt.sh \
-    | grep -E 'PreToolUse' | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|[a-z0-9]+(-[a-z0-9]+)+[.]sh'
+    | grep -E 'PreToolUse' | sed 's#scripts/hooks/lib/[A-Za-z0-9._-]*##g' | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|[a-z0-9]+(-[a-z0-9]+)+[.]sh'
 } > "$td/hist"
 seen=$(sed -E 's#^scripts/hooks/##; s#^spec\("##; s#"$##; s#[.]sh$##; s#^\(##; s#\)$##' "$td/hist" | tr '|' '\n' | grep -v '^$' | sort -u)
 check "history_scan_nonempty" "$([ -n "$seen" ] && echo yes || echo no)" "yes"
