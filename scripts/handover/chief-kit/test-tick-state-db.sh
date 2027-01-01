@@ -27,6 +27,13 @@ REAL_PGREP="$(command -v pgrep)"
 . "$SUITE_HERE/tick-test-fixture.sh"
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
 
+failed_rows=()
+fail() {
+    printf 'FAIL - %s\n' "$1"
+    fails=$((fails + 1))
+    failed_rows+=("${1//$'\n'/ }")
+}
+
 REAL_NODE="$(command -v node)"
 ran_rows=" "
 want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
@@ -1678,5 +1685,7 @@ if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-state-db.sh'
     exit 0
 fi
+printf '%s\n' 'Failed rows:'
+printf '  %s\n' "${failed_rows[@]}"
 printf 'FAIL - test-tick-state-db.sh (%s failure(s))\n' "$fails"
 exit 1
