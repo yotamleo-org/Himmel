@@ -49,7 +49,7 @@ if [ ! -f "$KNOWN_MKTS" ]; then
     exit 2
 fi
 
-rows="$(python3 - "$KNOWN_MKTS" <<'PY'
+rows="$(python3 -I - "$KNOWN_MKTS" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding='utf-8'))
 # A registry that parses but is not a name->entry mapping (a top-level list, a

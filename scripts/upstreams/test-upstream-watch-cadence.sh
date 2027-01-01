@@ -180,6 +180,21 @@ head -1 "$pstate/tab.single" >>"$pstate/tab"
 out=$(run_cadence_posix "$pstate" status 2>&1)
 assert_has "$out" "[DUPLICATE: 2 cron entries]" "posix status: flags a doubled entry with its count"
 cp "$pstate/tab.single" "$pstate/tab"
+printf '  # %s\n' "$(head -1 "$pstate/tab.single")" >>"$pstate/tab"
+out=$(run_cadence_posix "$pstate" status 2>&1)
+assert_has "$out" "ARMED" "posix status: live row with commented copy still ARMED"
+case "$out" in *DUPLICATE*) fail "posix status: commented copy beside live row counted as duplicate" ;; *) pass "posix status: commented copy beside live row not counted as duplicate" ;; esac
+printf '  # %s\n' "$(head -1 "$pstate/tab.single")" >"$pstate/tab"
+out=$(run_cadence_posix "$pstate" status 2>&1)
+assert_has "$out" "not armed" "posix status: commented-out row alone reports not armed"
+assert_rc 3 "posix dedup: arm without --force still refuses commented-out row" run_cadence_posix "$pstate" arm
+out=$(run_cadence_posix "$pstate" disarm 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -qF "HIMMEL-UpstreamWatch" "$pstate/tab" 2>/dev/null; then
+  pass "posix disarm: removes commented-out row"
+else
+  fail "posix disarm: did not remove commented-out row (rc=$rc)"
+fi
+cp "$pstate/tab.single" "$pstate/tab"
 assert_rc 3 "posix dedup: re-arm without --force" run_cadence_posix "$pstate" arm
 
 echo "== test: POSIX arm leaves runner unchanged when crontab install fails =="
