@@ -27,6 +27,9 @@ USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create th
        worktree.sh prune [flags]               prune merged worktrees only
        worktree.sh pr-cache                    print origin'"'"'s PR list as a --pr-cache file
        worktree.sh resume [--check] <branch>   fetch an existing branch, recreate its worktree
+       worktree.sh copies [--apply] [--min-days <n>] [--time-budget <secs>] [<scratch folder>...]
+                                               remove finished clones of this repository from
+                                               the scratch folder (default: himmel_tmp)
 
   branch-name          type/slug (feat/foo, chore/bar, ...). new and resume
                         need one; prune takes none.
@@ -131,6 +134,14 @@ that exits with anything but 0 or 1 warns once, and the run goes on without one.
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
 
+copies only lists until --apply is given. A clone goes when nothing in it changed
+for <n> days (2), no program has a file of it open, no open T3 thread owns it, no open
+PR has its ticket number or commit, and no other clone in these folders borrows its history. Every
+commit the main repository lacks is first kept under refs/himmel-prune-backup/copies/,
+and every changed, new or ignored file (build output aside) under
+<scratch folder>/himmel-kept/, beside the list of what went (list.tsv). Files outside
+a clone are never touched. A scratch folder has tmp or scratch in its name.
+
 This command never forces past a refusal. If it refuses, leave the worktree in place
 and check the reason with its owner.'
 
@@ -143,8 +154,27 @@ print_help() {
     exit 0
 }
 
+prune_copies() {
+    local primary flags=() folders=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) print_help ;;
+            --apply) flags+=("$1"); shift ;;
+            --min-days|--time-budget)
+                case "${2:-}" in ''|*[!0-9]*) echo "ERR worktree: $1: needs a whole number" >&2; return 2 ;; esac
+                flags+=("$1" "$2"); shift 2 ;;
+            -*) echo "ERR worktree: copies does not know $1" >&2; return 2 ;;
+            *) folders+=("$1"); shift ;;
+        esac
+    done
+    if [ "${#folders[@]}" -eq 0 ]; then folders=("$(himmel_tmp_root)") || return 2; fi
+    primary=$(git rev-parse --path-format=absolute --git-common-dir) || return 2
+    python3 -I "$SCRIPT_DIR/lib/scratch-copies.py" --main "${primary%/.git}" ${flags[@]+"${flags[@]}"} "${folders[@]}"
+}
+
 SUBCMD=""
 case "${1:-}" in
+    copies) shift; prune_copies "$@"; exit ;;
     new|prune|pr-cache|resume) SUBCMD="$1"; shift ;;
 esac
 RESUME_CHECK=0
