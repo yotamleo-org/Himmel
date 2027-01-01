@@ -18,7 +18,6 @@ SHELL:scripts/cr/docs-audit-panel.sh
 SHELL:scripts/cr/file-deferred-issues.sh
 SHELL:scripts/cr/handover-bridge.sh
 SHELL:scripts/cr/impacted-suites.sh
-SHELL:scripts/cr/known-findings.sh
 SHELL:scripts/cr/ledger-append.sh
 SHELL:scripts/cr/orphan-check.sh
 SHELL:scripts/cr/panel-first-pass.sh

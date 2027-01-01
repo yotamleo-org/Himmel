@@ -126,7 +126,8 @@ says what each agent has in this project:
 The check for open review comments before a merge is set up for Claude Code only.
 
 For Codex the installer adds its files to the `.codex` folder of your project
-and nothing outside it. If you already have a `.codex/hooks.json`, your entries
+and changes no setting of Codex outside it. What it wrote is noted with the
+other records of the install in `~/.himmel`. If you already have a `.codex/hooks.json`, your entries
 stay. If that file is not valid JSON, or `.codex` is a link, the installer leaves it alone and tells
 you. If you install Codex or Node.js later, run the same install again.
 
