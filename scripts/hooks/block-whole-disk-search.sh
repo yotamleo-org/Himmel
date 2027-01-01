@@ -385,6 +385,7 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             if [[ ${words[0]##*/} =~ ^(bash|sh|zsh|dash|ksh)$ ]] && stdin_script "${words[@]:1}"; then
                 last=""
                 for k in ${GU_SR[s]:-}; do
+                    case ${ST_RO[k]}${ST_W[k]} in '<&0' | '0<&0') continue ;; esac
                     case ${ST_RO[k]} in '<' | '0<' | '<&' | '0<&' | '<>' | '0<>' | '<<' | '<<-' | '0<<' | '0<<-' | '<<<' | '0<<<') last=$k ;; esac
                 done
                 [ -z "$last" ] || case ${ST_RO[last]} in

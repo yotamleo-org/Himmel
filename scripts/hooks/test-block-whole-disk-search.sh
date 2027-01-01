@@ -112,6 +112,7 @@ allowed "cd ~/himmel_tmp/ticket-1 && bash -c \"bash -c 'find . -type f'\"" 'a re
 allowed $'bash 3<<\'EOF\'\nfind ~ -type f\nEOF' 'a heredoc on another file descriptor is not shell input'
 allowed "bash 3<<< 'du -sh ~'" 'a here-string on another file descriptor is not shell input'
 allowed $'bash <<EOF 0<&-\nfind ~ -type f\nEOF' 'a later 0<&- closes the heredoc on standard input'
+refused $'bash <<EOF 0<&0\nfind ~ -type f\nEOF' 'a later 0<&0 leaves the heredoc on standard input'
 refused $'bash --rcfile /dev/null -s <<EOF\nfind ~ -type f\nEOF' 'a shell with --rcfile and -s reads its script from the heredoc'
 allowed $'bash -c cat <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to bash -c is data'
 allowed $'bash script.sh <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to a shell script is data'
