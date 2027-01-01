@@ -74,13 +74,13 @@ test('a row with no frontier block, or no scored candidate, has no pick', () => 
 
 test('a point with no effort scores only at an effort the model lane accepts, marked table', () => {
   const registry = { lanes: REGISTRY.lanes.map((l) => (l.id === 'opus' ? { ...l, models: l.models.map((m) => ({ ...m, efforts: ['low'] })) } : l)) };
-  const got = pick(H12, snapshot('adopter-repo'), { registry, effort: 'high', frontier: doc([point({ model: 'claude-opus-5-5', effort: null }), point({ model: 'claude-opus-5-5', effort: null, benchmark: 'frontiercode-aa-2.0' })]) });
+  const got = pick(H12, snapshot('adopter-repo'), { registry, effort: 'high', frontier: doc([point({ model: 'claude-opus-5-6', effort: null }), point({ model: 'claude-opus-5-6', effort: null, benchmark: 'frontiercode-aa-2.0' })]) });
   assert.deepEqual([got.effort, got.effort_basis], ['low', 'table']);
 });
 
 test('a point with effort null or top scores at the model lane default, not the row effort', () => {
   for (const effort of [null, 'top']) {
-    const frontier = doc(['terminal-bench-4.1', 'frontiercode-aa-2.0'].map((benchmark) => point({ model: 'claude-opus-5-5', effort, benchmark })));
+    const frontier = doc(['terminal-bench-4.1', 'frontiercode-aa-2.0'].map((benchmark) => point({ model: 'claude-opus-5-6', effort, benchmark })));
     const got = pick(H12, snapshot('adopter-repo'), { frontier, effort: 'high' });
     assert.deepEqual([got.effort, got.effort_basis], ['medium', 'table'], String(effort));
   }
@@ -90,14 +90,12 @@ test('the seed carries the independent Vals Code Migration points, and they scor
   const got = SEED.points.filter((p) => p.benchmark === 'vals-code-migration-1.1' && !p.vendor_sourced).map((p) => [p.model, p.score, p.effort]);
   assert.deepEqual(got, [['gemini-4-argon', 70.8, 'top'], ['claude-sonnet-5-5', 86.9, 'top'], ['claude-opus-5-5', 81.0, 'top']]);
   const noFable = STATUS.replace('fable funded', 'fable spent');
-  const opus = pick(H12, snapshot('adopter-repo', noFable));
-  assert.deepEqual([opus.model, opus.q], ['claude-opus-5-5', 0.986]);
-  const spent = noFable.replace('opus funded', 'opus spent');
-  assert.equal(pick(H12, snapshot('adopter-repo', spent))?.model, 'claude-sonnet-5-5');
+  const best = pick(H12, snapshot('adopter-repo', noFable));
+  assert.deepEqual([best.model, best.q], ['claude-sonnet-5-5', 1]);
 });
 
 test('a point naming an effort the lane lacks yields no candidate', () => {
-  const frontier = doc([point({ effort: 'top', benchmark: 'terminal-bench-4.1' }), point({ effort: 'max', model: 'claude-opus-5-5' }), point({ effort: 'max', model: 'claude-opus-5-5', benchmark: 'frontiercode-aa-2.0' })]);
+  const frontier = doc([point({ effort: 'top', benchmark: 'terminal-bench-4.1' }), point({ effort: 'max', model: 'claude-opus-5-6' }), point({ effort: 'max', model: 'claude-opus-5-6', benchmark: 'frontiercode-aa-2.0' })]);
   assert.equal(pick(H12, snapshot('adopter-repo'), { frontier }), null);
 });
 
@@ -116,12 +114,12 @@ test('an independent point replaces the vendor point on the same model, effort a
 test('an independent top-effort point beats the vendor no-effort point on the same candidate', () => {
   const benchmark = 'vals-code-migration-1.1';
   const row = { ...H12, frontier: { ...H12.frontier, q_floor: 0, benchmarks: { [benchmark]: 1 } } };
-  const vendor = point({ model: 'claude-opus-5-5', effort: null, benchmark, score: 80.5 });
-  const independent = point({ model: 'claude-opus-5-5', effort: 'top', benchmark, score: 81, vendor_sourced: false });
+  const vendor = point({ model: 'claude-opus-5-6', effort: null, benchmark, score: 80.5 });
+  const independent = point({ model: 'claude-opus-5-6', effort: 'top', benchmark, score: 81, vendor_sourced: false });
   const rival = point({ model: 'claude-sonnet-5-5', effort: null, benchmark, score: 100, cost_per_task_usd: 100 });
   for (const points of [[vendor, independent, rival], [independent, vendor, rival]]) {
     const got = pick(row, snapshot('adopter-repo'), { frontier: doc(points) });
-    assert.deepEqual([got.model, got.effort, got.q], ['claude-opus-5-5', 'medium', 0.81]);
+    assert.deepEqual([got.model, got.effort, got.q], ['claude-opus-5-6', 'medium', 0.81]);
   }
 });
 
