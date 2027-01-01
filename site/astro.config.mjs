@@ -85,6 +85,7 @@ export default defineConfig({
             { label: 'Install on your project', slug: 'setup/install' },
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
+            { label: 'Update', slug: 'setup/update' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
           ],
