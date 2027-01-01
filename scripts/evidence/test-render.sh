@@ -61,7 +61,7 @@ cap_end
 render "$O/a"
 if [ "$RC" -eq 0 ] && [ "$(cat "$O/a/transcript.txt")" = $'red plain\nprogress 100%\ndone' ] && ! grep -rqa $'\033' "$O/a"; then pass "(a) SGR and CR progress lines give a final-form transcript with no escape bytes"; else bad "(a) rc=$RC out=$ROUT transcript=$(cat "$O/a/transcript.txt" 2>/dev/null | tr '\n' '|')"; fi
 
-if [ "$RC" -eq 0 ] && ! grep -rqa -e canaryuser -e 'Script started' -e 'Script done' "$O/a" && ! printf '%s' "$ROUT" | grep -q canaryuser; then pass "(b) the capture header and trailer are read only through the timing counts and never appear"; else bad "(b) header text reached the output"; fi
+if [ "$RC" -eq 0 ] && ! grep -rqa -e canaryuser -e 'Script started' -e 'Script done' "$O/a" && ! grep -q canaryuser <<< "$ROUT"; then pass "(b) the capture header and trailer are read only through the timing counts and never appear"; else bad "(b) header text reached the output"; fi
 
 cap_begin
 cap_chunk 0.10 'in /home/work/src and /home/evidence/cfg via /run/evidence/driver.sh\r\n' # leak-allow: home-path fixed sandbox names
@@ -73,16 +73,16 @@ if grep -qxF 'token [nonce] end' "$O/c/transcript.txt" && ! grep -rqa 'R-0123456
 
 cap_begin; cap_chunk 0.1 'ok\033[Hno\r\n'; cap_end
 render "$O/e1"
-{ [ "$RC" -ne 0 ] && printf '%s' "$ROUT" | grep -q 'EVIDENCE-REFUSED control-sequence'; } && pass "(e) CSI H gives control-sequence" || bad "(e) CSI H (rc=$RC out=$ROUT)"
+{ [ "$RC" -ne 0 ] && grep -q 'EVIDENCE-REFUSED control-sequence' <<< "$ROUT"; } && pass "(e) CSI H gives control-sequence" || bad "(e) CSI H (rc=$RC out=$ROUT)"
 cap_begin; cap_chunk 0.1 'ok\033[2Jno\r\n'; cap_end
 render "$O/e2"
-{ [ "$RC" -ne 0 ] && printf '%s' "$ROUT" | grep -q 'EVIDENCE-REFUSED control-sequence'; } && pass "(e) CSI 2J gives control-sequence" || bad "(e) CSI 2J (rc=$RC out=$ROUT)"
+{ [ "$RC" -ne 0 ] && grep -q 'EVIDENCE-REFUSED control-sequence' <<< "$ROUT"; } && pass "(e) CSI 2J gives control-sequence" || bad "(e) CSI 2J (rc=$RC out=$ROUT)"
 cap_begin; cap_chunk 0.1 'ok\007no\r\n'; cap_end
 render "$O/e3"
-{ [ "$RC" -ne 0 ] && printf '%s' "$ROUT" | grep -q 'EVIDENCE-REFUSED text-shape'; } && pass "(e) a stray BEL gives text-shape" || bad "(e) BEL (rc=$RC out=$ROUT)"
+{ [ "$RC" -ne 0 ] && grep -q 'EVIDENCE-REFUSED text-shape' <<< "$ROUT"; } && pass "(e) a stray BEL gives text-shape" || bad "(e) BEL (rc=$RC out=$ROUT)"
 cap_begin; cap_chunk 0.1 'ok\377\376no\r\n'; cap_end
 render "$O/e4"
-{ [ "$RC" -ne 0 ] && printf '%s' "$ROUT" | grep -q 'EVIDENCE-REFUSED text-shape'; } && pass "(e) invalid UTF-8 gives text-shape" || bad "(e) UTF-8 (rc=$RC out=$ROUT)"
+{ [ "$RC" -ne 0 ] && grep -q 'EVIDENCE-REFUSED text-shape' <<< "$ROUT"; } && pass "(e) invalid UTF-8 gives text-shape" || bad "(e) UTF-8 (rc=$RC out=$ROUT)"
 
 cap_begin
 cap_chunk 0.10 'first <b>row</b> & "quoted" it'"'"'s\r\n'
@@ -110,7 +110,7 @@ i=0
 while [ "$i" -le 1200 ]; do cap_chunk 0.125 "line $i\\r\\n"; i=$((i + 1)); done
 cap_end
 render "$O/g1"
-{ [ "$RC" -ne 0 ] && printf '%s' "$ROUT" | grep -q 'EVIDENCE-REFUSED too-many-frames'; } && pass "(g) 1201 distinct states give too-many-frames" || bad "(g) 1201 states (rc=$RC out=$(printf '%s' "$ROUT" | head -c 200))"
+{ [ "$RC" -ne 0 ] && grep -q 'EVIDENCE-REFUSED too-many-frames' <<< "$ROUT"; } && pass "(g) 1201 distinct states give too-many-frames" || bad "(g) 1201 states (rc=$RC out=$(printf '%s' "$ROUT" | head -c 200))"
 cap_begin
 i=0
 while [ "$i" -lt 1200 ]; do cap_chunk 0.125 "line $i\\r\\n"; i=$((i + 1)); done

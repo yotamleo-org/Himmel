@@ -58,6 +58,7 @@ esac
 STUB
 cat > "$w/bin/jira" <<'STUB'
 #!/usr/bin/env bash
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
 [ "$1" = get ] && printf '%s\tTask\tIn Review\tt\n' "$2"
 STUB
 chmod +x "$w/bin/gh" "$w/bin/jira"
