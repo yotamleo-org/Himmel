@@ -454,13 +454,14 @@ rm -rf "$t"
 echo "== C34: a hook list without guard-subagent-model.sh is no finding =="
 t="$(mktemp -d -t himmel-doctor-c32.XXXXXX)" || { fail "C34 guard taken out: mktemp -d failed"; exit 1; }
 c32_fixture_base "$t"
+cp "$REPO_ROOT/scripts/hooks/guard-subagent-model.sh" "$t/scripts/hooks/guard-subagent-model.sh"
 cp "$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh" "$t/scripts/hooks/guard-implementor-dispatch.sh"
 cp "$REPO_ROOT/scripts/context-fill.sh" "$t/scripts/context-fill.sh"
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$t/marketplace/plugins/himmel-ops/hooks/hooks.json"
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c32_line="$(printf '%s' "$out" | grep 'C34-cost-guards')"
-if grepq "$c32_line" 'OK   C34-cost-guards' && ! grepq "$c32_line" 'WARN C34-cost-guards'; then
-    pass "C34 -> no warning for the shipped hook list"
+if grepq "$c32_line" 'OK   C34-cost-guards' && ! grepq "$c32_line" 'WARN C34-cost-guards' && ! grepq "$out" -F 'guard-subagent-model'; then
+    pass "C34 -> no line about it for the shipped hook list"
 else
     fail "C34 guard taken out -> $c32_line"
 fi
