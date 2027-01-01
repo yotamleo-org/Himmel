@@ -70,6 +70,9 @@ refused "bash <<< 'rg token ~/.claude'" 'rg in a here-string fed to bash'
 refused $'cd ~/.claude && bash <<EOF\nfind . -name x\nEOF' 'a relative root in a heredoc after cd into a huge tree'
 refused $'bash 0<<EOF\nfind ~ -type f\nEOF' 'a heredoc fed to bash on a named stdin'
 refused "bash - 0<<< 'du -sh ~'" 'a here-string fed to bash - on a named stdin'
+refused $'cat <<EOF\nplain text\nEOF\nbash <<EOF\nfind ~ -type f\nEOF' 'a heredoc fed to bash after one given to cat'
+refused '(cd ~/.claude && find . -type f)' 'a relative root after cd inside the same subshell'
+refused "cd ~/.claude && bash -c 'find . -type f'" 'a nested shell after cd into a huge tree'
 refused 'cd ~/.cache && find . -type f' 'a relative root after cd into a huge tree'
 refused 'find ~ -type f -exec grep x + -maxdepth 1 {} +' 'a + that does not follow {} does not end -exec'
 
@@ -96,6 +99,9 @@ allowed $'bash <<EOF\nfind ~/Documents -name x\nEOF' 'a bounded search in a here
 allowed 'rg needle < notes.txt' 'rg that reads a redirected file, in home' "$HOME"
 allowed 'cd ~/himmel_tmp/ticket-1 && find . -type f' 'a relative root after cd into one worktree'
 allowed $'cd ~/himmel_tmp/ticket-1 && bash <<EOF\nfind . -type f\nEOF' 'a relative root in a heredoc after cd into one worktree'
+allowed $'cat <<\'EOF\'\nbash <<X\nfind ~ -type f\nX\nEOF' 'a shell heredoc written inside a heredoc given to cat is only text'
+allowed '(cd ~/.claude); find . -type f' 'a cd inside a subshell does not move the caller'
+allowed "cd ~/himmel_tmp/ticket-1 && bash -c 'find . -type f'" 'a nested shell after cd into one worktree'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"

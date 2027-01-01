@@ -34,6 +34,10 @@ cmd=${fields#*$'\n'}
 [ -n "$cmd" ] || exit 0
 [ -n "${HOME:-}" ] || exit 0
 [ -n "$call_cwd" ] && [ -d "$call_cwd" ] || call_cwd=$PWD
+cwd_given=0
+if [ "${GUARD_UNWRAP_DEPTH:-0}" -gt 0 ] && [ "${GUARD_UNWRAP_CWD:-}" = unknown ] && [ -n "${GUARD_DISK_CWD:-}" ]; then
+    call_cwd=$GUARD_DISK_CWD cwd_given=1
+fi
 
 HOME_N=${HOME%/}
 too_wide() {
@@ -285,17 +289,23 @@ base=$call_cwd BASES=$call_cwd$NL
 case $HOOK_SELF in /*) ;; *) HOOK_SELF=$PWD/$HOOK_SELF; HERE=${HOOK_SELF%/*} ;; esac
 cd "$call_cwd" 2>/dev/null || true
 MARK="block-whole-disk-search: refused ("
+export GUARD_DISK_CWD=""
 errf=$(mktemp "${TMPDIR:-/tmp}/whole-disk-search.XXXXXX" 2>/dev/null) || errf=/dev/null
 [ "$errf" = /dev/null ] || trap 'rm -f "$errf"' EXIT
 if ! guard_unwrap "$HOOK_SELF" "$cmd" 2>"$errf" && [ "$errf" != /dev/null ]; then
     err=$(cat "$errf")
     case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*} ;; esac
 fi
-if [ "$GU_CWD_UNKNOWN" = 1 ] && ! [[ $cmd =~ (^|[^A-Za-z0-9_-])(cd|pushd)([[:space:]]|$) ]]; then base=""; fi
+CD_RE='(^|[^A-Za-z0-9_-])(cd|pushd)([[:space:]]|$)'
+if [ "$GU_CWD_UNKNOWN" = 1 ] && [ "$cwd_given" = 0 ] && ! [[ $cmd =~ $CD_RE ]]; then base=""; fi
 
 if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
-    s=0
+    s=0 kept=()
     while [ "$s" -lt "$ST_NSEG" ]; do
+        [ "$s" = 0 ] || case ${ST_SEP[s - 1]} in
+            '(' | \$\( | '<(' | '>(') kept[${#kept[@]}]=$base ;;
+            ')') [ "${#kept[@]}" = 0 ] || { base=${kept[${#kept[@]} - 1]}; unset 'kept[${#kept[@]}-1]'; } ;;
+        esac
         idx=()
         read -r -a idx <<<"${GU_SW[s]:-}"
         core=${GU_CORE[s]:-0}
@@ -322,32 +332,46 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
         s=$((s + 1))
     done
 fi
+if [ -z "$hit" ] && [ "$GU_CWD_UNKNOWN" = 1 ] && [ "$errf" != /dev/null ] && [[ $cmd =~ $CD_RE ]]; then
+    while IFS= read -r GUARD_DISK_CWD; do
+        guard_unwrap "$HOOK_SELF" "$cmd" 2>"$errf" && continue
+        err=$(cat "$errf")
+        case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*}; break ;; esac
+    done <<<"${BASES%"$NL"}"
+fi
 
 SH_RE='(^|[;&|({'"$NL"'])[[:space:]]*((sudo|env|nice|nohup|exec|command|time)[[:space:]]+)*([^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[A-Za-z]*)*[[:space:]]*0?'
 judge_stdin() {
     local body=$1 err d
     [ -n "$body" ] || return 0
     while IFS= read -r d; do
-        err=$(jq -cn --arg c "$body" --arg d "$d" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' | GUARD_UNWRAP_DEPTH=$((${GUARD_UNWRAP_DEPTH:-0} + 1)) "${BASH:-bash}" "$HOOK_SELF" 2>&1 >/dev/null)
+        err=$(jq -cn --arg c "$body" --arg d "$d" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' | GUARD_UNWRAP_DEPTH=$((${GUARD_UNWRAP_DEPTH:-0} + 1)) GUARD_UNWRAP_CWD="" "${BASH:-bash}" "$HOOK_SELF" 2>&1 >/dev/null)
         case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*}; return 1 ;; esac
     done <<<"${BASES%"$NL"}"
     return 0
 }
+HD_RE="(^|[^<])<<(-?)[[:space:]]*[\\'\"]?([A-Za-z_][A-Za-z0-9_]*)[\\'\"]?"
 if [ -z "$hit" ] && [ "${GUARD_UNWRAP_DEPTH:-0}" -lt 8 ]; then
-    rest=$cmd
-    while [ -z "$hit" ] && [[ $rest =~ ${SH_RE}'<<'(-?)[[:space:]]*[\'\"]?([A-Za-z_][A-Za-z0-9_]*)[\'\"]? ]]; do
-        strip=${BASH_REMATCH[7]} delim=${BASH_REMATCH[8]}
-        rest=${rest#*"${BASH_REMATCH[0]}"}
+    rest=$cmd scan="" bodies=()
+    while [[ $rest =~ $HD_RE ]]; do
+        m=${BASH_REMATCH[0]} lead=${BASH_REMATCH[1]} strip=${BASH_REMATCH[2]} delim=${BASH_REMATCH[3]}
+        pre=${rest%%"$m"*}
+        rest=${rest#*"$m"}
         case $rest in *"$NL"*) ;; *) break ;; esac
-        body="" lines=${rest#*"$NL"}
-        while IFS= read -r line; do
+        scan+=$pre$m${rest%%"$NL"*}$NL
+        lines=${rest#*"$NL"} body="" rest=""
+        while [ -n "$lines" ]; do
+            line=${lines%%"$NL"*}
+            case $lines in *"$NL"*) lines=${lines#*"$NL"} ;; *) lines="" ;; esac
             [ -z "$strip" ] || line=${line#"${line%%[!$'\t']*}"}
-            [ "$line" != "$delim" ] || break
+            if [ "$line" = "$delim" ]; then rest=$lines; break; fi
             body+="$line$NL"
-        done <<<"$lines"
-        judge_stdin "$body" || break
+        done
+        if [[ $pre$lead =~ ${SH_RE}$ ]]; then bodies[${#bodies[@]}]=$body; fi
     done
-    rest=$cmd
+    scan+=$rest
+    for body in "${bodies[@]+"${bodies[@]}"}"; do judge_stdin "$body" || break; done
+    rest=$scan
     while [ -z "$hit" ] && [[ $rest =~ ${SH_RE}'<<<'[[:space:]]*(\'([^\']*)\'|\"([^\"]*)\"|([^[:space:]\;\&\|]+)) ]]; do
         rest=${rest#*"${BASH_REMATCH[0]}"}
         judge_stdin "${BASH_REMATCH[8]}${BASH_REMATCH[9]}${BASH_REMATCH[10]}" || break
