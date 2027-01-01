@@ -1510,6 +1510,13 @@ case_left_out_no_start() {
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    jq '.vm.places = [{"kind":"boat"},{"kind":"instabox","org":"o","repository":"https://github.com/o/r","policyDir":"/p","atOnce":1,"startsPerDay":1}]' "$CASE/home/.himmel/config.json" >"$CASE/places.json" &&
+        cp "$CASE/home/.himmel/config.json" "$CASE/no-places.json" && cp "$CASE/places.json" "$CASE/home/.himmel/config.json" || exit 1
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
     ask boat

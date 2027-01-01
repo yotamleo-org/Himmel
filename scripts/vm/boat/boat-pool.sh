@@ -23,7 +23,7 @@ SELF="$HERE/boat-pool.sh"
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
-    --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox)
+    --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
@@ -1554,6 +1554,7 @@ instabox_eligible() {
 
 offer_instabox() {
     local config org snapshot ticket rc
+    log "starting instabox"
     # shellcheck source=lib/provider-instabox.sh
     . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
     config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
@@ -1575,7 +1576,6 @@ offer_instabox() {
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
-    log "starting instabox-$machine"
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
@@ -1603,6 +1603,7 @@ cmd_run() {
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
     [ "$BOAT_ONLY" = 0 ] || [ "$PLACED" = 0 ] || { boat_listed; PLACES=boat; }
+    [ "$NO_BOAT" = 0 ] || { [[ "$PLACES" == *instabox* ]] || die 2 "--no-boat needs InstaBox in vm.places"; PLACES=instabox; }
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
@@ -1875,7 +1876,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-BOAT_ONLY=0
+BOAT_ONLY=0 NO_BOAT=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1888,6 +1889,7 @@ while [ "$#" -gt 0 ]; do
         --watch) WATCH=1; shift; continue ;;
         --no-watch) NOWATCH=1; shift; continue ;;
         --boat-only) BOAT_ONLY=1; shift; continue ;;
+        --no-boat) NO_BOAT=1; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in
