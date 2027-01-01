@@ -1513,7 +1513,7 @@ check_c25() {
         emit OK C25-orphans "orphaned scratchpad watcher scan skipped by test seam"
         return
     fi
-    local c25_pattern='\.claude([A-Za-z0-9_-]*)[/\\](projects[/\\]|handover[/\\]bridge[/\\])'
+    local c25_pattern='\.claude([A-Za-z0-9_-]*)/(projects/|handover/bridge/)'
     local scan="" rc=0
     if [ -n "${DOCTOR_ORPHAN_SCAN_SHIM:-}" ]; then
         scan="$("$DOCTOR_ORPHAN_SCAN_SHIM" 2>/dev/null)" || rc=$?
@@ -2421,7 +2421,7 @@ check_c32() {
         local hooks_dir_raw
         hooks_dir_raw=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || hooks_dir_raw=""
         case "$hooks_dir_raw" in
-            /*|[A-Za-z]:[/\\]*) hooks_dir="$hooks_dir_raw" ;;
+            /*) hooks_dir="$hooks_dir_raw" ;;
             *) hooks_dir="" ;;
         esac
     fi
@@ -3024,14 +3024,24 @@ check_c83_qmd_embed_backlog() {
     _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
-    local rc remaining err ts
+    local rc remaining err ts sizes name was now accept shrunk=0
+    for sizes in "$(dirname "$idx")"/*.shrunk; do
+        [ -s "$sizes" ] || continue
+        accept="bash scripts/luna/qmd-reindex.sh --accept-sizes"
+        if [ "$sizes" != "${idx%.sqlite}.shrunk" ]; then name="${sizes##*/}"; accept="$accept --index ${name%.shrunk}"; fi
+        while IFS=$'\t' read -r name was now; do
+            shrunk=1
+            emit WARN C83-qmd-embed-backlog "the search collection \"$name\" had $was documents and $now at the last count, so a search there can miss what was written" \
+                "$accept   # only if the drop is intended; otherwise bring the files back and run bash scripts/luna/qmd-reindex.sh"
+        done < "$sizes"
+    done
     [ -f "$f" ] || return 0
     rc="$(sed -n 's/^rc=//p' "$f" | head -1)"
     remaining="$(sed -n 's/^remaining=//p' "$f" | head -1)"
     err="$(sed -n 's/^last_error=//p' "$f" | head -1)"
     ts="$(sed -n 's/^ts=//p' "$f" | head -1)"
     if [ "$rc" = 0 ]; then
-        emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
+        [ "$shrunk" -eq 1 ] || emit OK C83-qmd-embed-backlog "the last qmd reindex${ts:+ ($ts)} embedded every content hash"
         return 0
     fi
     case "$remaining" in
@@ -6046,7 +6056,7 @@ check_c121_reviewer_effort() {
         reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
     else
         reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/handover/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an empty list is reported as "not checked" below
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
@@ -6092,7 +6102,7 @@ $rows
 EOF
     if [ -n "$bad" ]; then
         emit WARN C121-reviewer-effort "$bad" \
-            "name the model and the effort in the row (scripts/cr/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
+            "name the model and the effort in the row (scripts/handover/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
         return 0
     fi
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"

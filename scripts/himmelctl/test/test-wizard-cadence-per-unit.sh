@@ -26,7 +26,7 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
 cadence_cwd="$work/suite-cwd"; mkdir -p "$cadence_cwd"; cd "$cadence_cwd"
-luna_config_lib_w="$(winpath "$luna_config_lib")"
+luna_config_lib_w="$luna_config_lib"
 
 build_path() {
   local _stub="$1"; shift
@@ -83,8 +83,8 @@ exit 0
 STUB
 chmod +x "$fixtureRepoA/scripts/luna/pipeline-cadence.sh" "$fixtureRepoA/scripts/luna/qmd-cadence.sh"
 
-vaultPathA="$(winpath "$work/vaultA")"
-configPathA="$(winpath "$work/config-a.json")"
+vaultPathA="$work/vaultA"
+configPathA="$work/config-a.json"
 
 profileA="$work/profileA.json"
 cat > "$profileA" <<JSON
@@ -98,14 +98,14 @@ cat > "$profileA" <<JSON
 JSON
 
 set +e
-outA=$(PATH="$pathA" HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoA")" \
+outA=$(PATH="$pathA" HOME="$homeA" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$fixtureRepoA" \
   HIMMEL_LUNA_CONFIG_PATH="$configPathA" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-a")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-a")" \
-  MARKER_PIPELINE_A="$(winpath "$markerPipelineA")" \
-  MARKER_QMD_A="$(winpath "$markerQmdA")" \
-  "$node_bin" "$wizard" install --from-profile "$(winpath "$profileA")" </dev/null 2>&1)
+  HIMMELCTL_CACHE_DIR="$work/cache-a" \
+  HIMMELCTL_BIN_DIR="$work/bin-a" \
+  MARKER_PIPELINE_A="$markerPipelineA" \
+  MARKER_QMD_A="$markerQmdA" \
+  "$node_bin" "$wizard" install --from-profile "$profileA" </dev/null 2>&1)
 rcA=$?
 set -e
 [ "$rcA" -eq 0 ] || fail "case a: a cadences-only (no luna section) apply run should exit 0 (got rc=$rcA): $outA"
@@ -147,8 +147,8 @@ exit 0
 STUB
 chmod +x "$fixtureRepoB/scripts/luna/pipeline-cadence.sh"
 
-vaultPathB="$(winpath "$work/vaultB")"
-configPathB="$(winpath "$work/config-b.json")"
+vaultPathB="$work/vaultB"
+configPathB="$work/config-b.json"
 
 profileB="$work/profileB.json"
 cat > "$profileB" <<JSON
@@ -165,13 +165,13 @@ cat > "$profileB" <<JSON
 JSON
 
 set +e
-outB=$(PATH="$pathB" HOME="$homeB" USERPROFILE="$(winpath "$homeB")" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoB")" \
+outB=$(PATH="$pathB" HOME="$homeB" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$fixtureRepoB" \
   HIMMEL_LUNA_CONFIG_PATH="$configPathB" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-b")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-b")" \
-  MARKER_PIPELINE_B="$(winpath "$markerPipelineB")" \
-  "$node_bin" "$wizard" install --from-profile "$(winpath "$profileB")" </dev/null 2>&1)
+  HIMMELCTL_CACHE_DIR="$work/cache-b" \
+  HIMMELCTL_BIN_DIR="$work/bin-b" \
+  MARKER_PIPELINE_B="$markerPipelineB" \
+  "$node_bin" "$wizard" install --from-profile "$profileB" </dev/null 2>&1)
 rcB=$?
 set -e
 [ "$rcB" -eq 0 ] || fail "case b: run should exit 0 (got rc=$rcB): $outB"
@@ -190,7 +190,7 @@ pathE=$(build_path "$stubE" bash jq python3 npm --)
 homeE="$work/homeE"; mkdir -p "$homeE"
 
 set +e
-outE=$(PATH="$pathE" HOME="$homeE" USERPROFILE="$(winpath "$homeE")" HIMMELCTL_CACHE_DIR="$(winpath "$homeE.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$homeE.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+outE=$(PATH="$pathE" HOME="$homeE" HIMMELCTL_CACHE_DIR="$homeE.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$homeE.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
   "$node_bin" "$wizard" install --dry-run 2>&1 <<INPUT
 custom
 project
@@ -231,11 +231,11 @@ cat > "$profileF" <<JSON
 JSON
 
 set +e
-outF=$(HOME="$homeF" USERPROFILE="$(winpath "$homeF")" HIMMELCTL_INTERACTIVE=0 \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-f.json")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-f")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-f")" \
-  "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$profileF")" </dev/null 2>&1)
+outF=$(HOME="$homeF" HIMMELCTL_INTERACTIVE=0 \
+  HIMMEL_LUNA_CONFIG_PATH="$work/config-f.json" \
+  HIMMELCTL_CACHE_DIR="$work/cache-f" \
+  HIMMELCTL_BIN_DIR="$work/bin-f" \
+  "$node_bin" "$wizard" install --dry-run --from-profile "$profileF" </dev/null 2>&1)
 rcF=$?
 set -e
 grepq "$outF" -F -- 'unknown cadence id' \
@@ -254,7 +254,7 @@ profileG="$work/profileG.json"
 cat > "$profileG" <<JSON
 {
   "schemaVersion": 2, "profile": "operator", "devOverlay": false, "tier": "standard", "scope": "user",
-  "vault": { "mode": "default-template", "path": "$(winpath "$work/vaultG")" },
+  "vault": { "mode": "default-template", "path": "$work/vaultG" },
   "handover": { "mode": "inline", "path": "" },
   "pluginSet": "lean", "lanes": [], "lanesMeaningful": true, "alwaysOn": true,
   "luna": { "cadenceEnabled": true, "phiDeclared": false },
@@ -263,11 +263,11 @@ cat > "$profileG" <<JSON
 JSON
 
 set +e
-outG=$(HOME="$homeG" USERPROFILE="$(winpath "$homeG")" HIMMELCTL_INTERACTIVE=0 \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-g.json")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-g")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-g")" \
-  "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$profileG")" </dev/null 2>&1)
+outG=$(HOME="$homeG" HIMMELCTL_INTERACTIVE=0 \
+  HIMMEL_LUNA_CONFIG_PATH="$work/config-g.json" \
+  HIMMELCTL_CACHE_DIR="$work/cache-g" \
+  HIMMELCTL_BIN_DIR="$work/bin-g" \
+  "$node_bin" "$wizard" install --dry-run --from-profile "$profileG" </dev/null 2>&1)
 rcG=$?
 set -e
 [ "$rcG" -eq 0 ] || fail "case g: a profile naming only retired cadences should load (got rc=$rcG): $outG"
@@ -289,15 +289,15 @@ JSON
 cacheH="$work/cache-h"; mkdir -p "$cacheH"
 cp "$profileH" "$cacheH/install-profile.json"
 run_h() {
-  ( cd "$homeH" && HOME="$homeH" USERPROFILE="$(winpath "$homeH")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-h.json")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" \
-    HIMMELCTL_BIN_DIR="$(winpath "$work/bin-h")" \
+  ( cd "$homeH" && HOME="$homeH" HIMMELCTL_INTERACTIVE=0 \
+    HIMMEL_LUNA_CONFIG_PATH="$work/config-h.json" \
+    HIMMELCTL_CACHE_DIR="$cacheH" \
+    HIMMELCTL_BIN_DIR="$work/bin-h" \
     "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
 }
 saved="$cacheH/install-profile.json"
 set +e
-outH0=$(run_h install --dry-run --from-profile "$(winpath "$profileH")"); rcH0=$?
+outH0=$(run_h install --dry-run --from-profile "$profileH"); rcH0=$?
 set -e
 [ "$rcH0" -eq 0 ] || fail "case h: the dry-run preview should load (rc=$rcH0): $outH0"
 grepq "$outH0" -F -- "dropping retired cadence 'codex-sweep'" \

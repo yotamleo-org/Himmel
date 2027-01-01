@@ -629,6 +629,10 @@ install_fake; one_pin
 one one_allow 180
 told=$(sed -n 's/.*--left-ms \([0-9][0-9]*\)$/\1/p' "$ARGS" 2>/dev/null)
 check "read-checks: the program is told more than five and at most ten seconds" "$([ "${told:-0}" -gt 5000 ] && [ "$told" -le 10000 ] && echo yes || echo "no, ${told:-nothing}")" "yes"
+started=$SECONDS
+one hang 180
+took=$((SECONDS - started))
+check "read-checks: a program that gives no answer is stopped after ten seconds, then today's command decides" "$rc [$out] $(times_run) $([ "$took" -ge 6 ] && [ "$took" -le 20 ] && echo yes || echo "no, $took s")" "2 [today-out] 1 yes"
 ONE=PreToolUse.one
 rm -f "$LIVE"
 install_fake

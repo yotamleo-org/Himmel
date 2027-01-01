@@ -82,7 +82,7 @@ export function ledgerRow(result, { now = new Date(), pid = process.pid } = {}) 
 
 export function ledgerPath(env = process.env) {
   if (env.HIMMEL_FLOW_RUNS_LEDGER) return env.HIMMEL_FLOW_RUNS_LEDGER;
-  return join(env.HOME || env.USERPROFILE || '.', '.himmel', 'flow-runs.jsonl');
+  return join(env.HOME || '.', '.himmel', 'flow-runs.jsonl');
 }
 
 function appendLedger(result) {

@@ -33,12 +33,12 @@ printf planted >"$key"; chmod 600 "$key"
 printf '{"mcpServers":{"obsidian-vault":{"command":"node","args":["%s","obsidian-vault","node","-e","process.stdout.write(process.env.%s)"]}}}\n' "$PWD/scripts/mcp/secret-launch.mjs" "$name" >"$prof"
 sums() { cat "$reg" "$key" "$prof" | cksum; }
 before=$(sums)
-HOME="$h" USERPROFILE="$h" HIMMEL_MCP_PROFILES_OUT="$w/out" node scripts/mcp/build-mcp-profiles.mjs >"$w/log" 2>&1; gen=$?
+HOME="$h" HIMMEL_MCP_PROFILES_OUT="$w/out" node scripts/mcp/build-mcp-profiles.mjs >"$w/log" 2>&1; gen=$?
 echo "profile generator: exit $gen"
 [ "$gen" = 0 ] || fail "the generator did not finish"
 [ "$(sums)" = "$before" ] || fail "the generator changed the user's entry, key or saved profile"
 grep -qiE 'obsidian|local\.vault' "$w/log" && fail "the generator prints something about the server"
-got=$(HOME="$h" USERPROFILE="$h" node -e '
+got=$(HOME="$h" node -e '
 const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["obsidian-vault"];
 process.stdout.write(require("child_process").spawnSync(p.command,p.args,{encoding:"utf8"}).stdout||"")' "$prof")
 [ "$got" = planted ] || fail "the user's saved profile no longer starts the server"

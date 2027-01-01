@@ -20,14 +20,14 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-state_lib_w="$(winpath "$state_lib")"
-manifest_w="$(winpath "$manifest_path")"
+state_lib_w="$state_lib"
+manifest_w="$manifest_path"
 
 caseA_dir="$work/caseA-target"; mkdir -p "$caseA_dir"
 homeA="$work/homeA"; mkdir -p "$homeA"
 cacheA="$work/cacheA"
 
-out=$(cd "$caseA_dir" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" "$node_bin" -e "
+out=$(cd "$caseA_dir" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = {
@@ -49,7 +49,7 @@ echo "$out" | jq -e '.items["handover-wiring"].enabled == true' >/dev/null \
   || fail "caseA: handover-wiring should be enabled:true when handover.mode=external (got: $out)"
 echo "ok: caseA golden-six items + handover-wiring(external) all enabled:true"
 
-outNone=$(cd "$caseA_dir" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" "$node_bin" -e "
+outNone=$(cd "$caseA_dir" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = {
@@ -68,7 +68,7 @@ caseB_dir="$work/caseB-project"; mkdir -p "$caseB_dir"
 homeB="$work/homeB"; mkdir -p "$homeB"
 cacheB="$work/cacheB"
 
-outB=$(cd "$caseB_dir" && HOME="$homeB" USERPROFILE="$(winpath "$homeB")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheB")" "$node_bin" -e "
+outB=$(cd "$caseB_dir" && HOME="$homeB" HIMMELCTL_CACHE_DIR="$cacheB" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const projectAnswers = { role:'adopter', tier:'standard', scope:'project', vault:{mode:'none',path:''}, handover:{mode:'inline',path:''}, pluginSet:'lean', lanes:[], alwaysOn:false };
@@ -93,7 +93,7 @@ caseC_dir="$work/caseC-target"; mkdir -p "$caseC_dir"
 homeC="$work/homeC"; mkdir -p "$homeC"
 cacheC="$work/cacheC"
 
-(cd "$caseC_dir" && HOME="$homeC" USERPROFILE="$(winpath "$homeC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" "$node_bin" -e "
+(cd "$caseC_dir" && HOME="$homeC" HIMMELCTL_CACHE_DIR="$cacheC" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = { role:'adopter', tier:'standard', scope:'project', vault:{mode:'none',path:''}, handover:{mode:'inline',path:''}, pluginSet:'lean', lanes:[], alwaysOn:false };
@@ -105,7 +105,7 @@ statePathC="$cacheC/state.json"
 [ -f "$statePathC" ] || fail "caseC: state.json was not written at $statePathC"
 cp "$statePathC" "$work/state-save1.json"
 
-(cd "$caseC_dir" && HOME="$homeC" USERPROFILE="$(winpath "$homeC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" "$node_bin" -e "
+(cd "$caseC_dir" && HOME="$homeC" HIMMELCTL_CACHE_DIR="$cacheC" "$node_bin" -e "
 const state = require('$state_lib_w');
 let s = state.load();
 state.save(s);
@@ -118,7 +118,7 @@ caseD_dir="$work/caseD-target"; mkdir -p "$caseD_dir"
 homeD="$work/homeD"; mkdir -p "$homeD"
 cacheD="$work/cacheD"
 
-outD=$(cd "$caseD_dir" && HOME="$homeD" USERPROFILE="$(winpath "$homeD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" "$node_bin" -e "
+outD=$(cd "$caseD_dir" && HOME="$homeD" HIMMELCTL_CACHE_DIR="$cacheD" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = {
@@ -185,7 +185,7 @@ caseE_dir="$work/caseE-target"; mkdir -p "$caseE_dir"
 homeE="$work/homeE"; mkdir -p "$homeE"
 cacheE="$work/cacheE"
 
-outE=$(cd "$caseE_dir" && HOME="$homeE" USERPROFILE="$(winpath "$homeE")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE")" "$node_bin" -e "
+outE=$(cd "$caseE_dir" && HOME="$homeE" HIMMELCTL_CACHE_DIR="$cacheE" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = {
@@ -225,7 +225,7 @@ echo "$outE" | jq -e '.migrated.items["pre-commit-hooks"].enabled == true' >/dev
 echo "ok: caseE — migration membership uses the authoritative invocation scope, never a stale persisted target.scope"
 
 mkdir -p "$work/tgtF-without"
-outF=$(cd "$work/tgtF-without" && HOME="$work/homeF" HIMMELCTL_CACHE_DIR="$(winpath "$work/cacheF")" "$node_bin" -e "
+outF=$(cd "$work/tgtF-without" && HOME="$work/homeF" HIMMELCTL_CACHE_DIR="$work/cacheF" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const it = manifest.items.find((i) => i.id === 'pre-commit');
@@ -259,7 +259,7 @@ withoutF=$(membershipF "$work/tgtF-without")
 echo "ok: caseF — pre-commit wanted for a vault=none core target that ships its own .pre-commit-config.yaml"
 
 caseG_dir="$work/caseG-target"; mkdir -p "$caseG_dir"
-outG=$(cd "$caseG_dir" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" "$node_bin" -e "
+outG=$(cd "$caseG_dir" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA" "$node_bin" -e "
 const state = require('$state_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const answers = { role: 'adopter', tier: 'standard', scope: 'project', vault: { mode: 'none', path: '' }, handover: { mode: 'none', path: '' }, pluginSet: 'lean', lanes: [], alwaysOn: false };

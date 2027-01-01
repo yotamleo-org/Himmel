@@ -49,7 +49,7 @@ function validate(name, value) {
 
 function telegramEnv(ctx) {
   const o = (ctx.env || {}).TELEGRAM_ENV;
-  if (o) return /^~[\\/]/.test(o) ? path.join(ctx.home, o.slice(2)) : o;
+  if (o) return /^~\//.test(o) ? path.join(ctx.home, o.slice(2)) : o;
   return path.join(ctx.home, '.claude', 'channels', 'telegram', '.env');
 }
 function envAnchor(root) {

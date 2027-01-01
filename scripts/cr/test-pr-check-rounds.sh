@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Focused acceptance tests for the branch-scoped /pr-check round cap.
 # Bash 3.2-safe; no network or paid critic calls.
-# Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Platform guard: requires POSIX Bash 3.2+.
 set -uo pipefail
 rounds_part=a
 if [ "${1:-}" = --part ]; then
@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 pass() { printf 'ok - %s\n' "$1"; }

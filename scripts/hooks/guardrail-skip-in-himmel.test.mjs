@@ -44,7 +44,7 @@ function runWrapper({ projectDir, declares, bash, script }) {
 test('runs the guardrail on a node that dies on a text read of stdin', () => {
   const stub = join(makeTmpDir('gskip-stub-'), 'text-read-crashes.cjs');
   writeFileSync(stub, "const fs = require('fs'); const read = fs.readFileSync;\n"
-    + 'fs.readFileSync = function (file, options, ...rest) { if (file === 0 && options) process.abort(); return read.call(this, file, options, ...rest); };\n');
+    + 'fs.readFileSync = function (file, options, ...rest) { if (file === 0 && options) process.kill(process.pid, 9); return read.call(this, file, options, ...rest); };\n');
   const before = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `--require="${stub.replace(/\\/g, '/')}"`;
   try {

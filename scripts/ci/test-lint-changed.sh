@@ -10,6 +10,22 @@ trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 SHELL_LINT_SKIP_SHELLCHECK=1
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
+if ! command -v ruff > /dev/null; then
+    mkdir "$t/tools" || exit 2
+    cat > "$t/tools/ruff" <<'EOF'
+#!/usr/bin/env bash
+sep=
+printf '['
+for f in "$@"; do
+    case "$f" in *.py) grep -qx 'import unused' "$f" || continue ;; *) continue ;; esac
+    printf '%s{"filename":"%s/%s","code":"F401"}' "$sep" "$PWD" "$f"
+    sep=,
+done
+printf ']'
+EOF
+    chmod +x "$t/tools/ruff" || exit 2
+    PATH=$t/tools:$PATH
+fi
 
 repo=$t/repo
 mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
@@ -46,7 +62,7 @@ git_env_scrub
 git status
 EOF
 git add -A && git commit -qm clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 19 ]; say $? "a clean change passes the 19 lints"
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 20 ]; say $? "a clean change passes the 20 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -64,10 +80,11 @@ printf 'npx %s\n\nbash scripts/x/a.sh --no-such-flag\n' vitest > docs/x.md
 printf 'left-pad==1.0\n' > docs/requirements-x.txt
 printf '#!/usr/bin/env bash\necho a\n' > scripts/x/test-new.sh
 printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh
+printf 'import unused\n' > scripts/x/faults.py
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors; do
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
@@ -78,6 +95,10 @@ done
 
 git checkout -q -b asked main && printf '#!/usr/bin/env bash\necho "asked: $*"\nexit 1\n' > scripts/lint/shell-lint.sh && git commit -qam asked || exit 2
 ! lints main main shell-lint && grep -q 'asked: --changed main[.][.]HEAD .*--with-sources$' "$t/out"; say $? "shell-lint is asked to read the sources too"
+
+git checkout -q -b listed-python main && printf 'scripts/x/repaired.py\tF401\t1\n' >> scripts/lint/ruff-baseline.tsv && git commit -qam listed || exit 2
+git checkout -q -b repaired-python && echo 'print(1)' > scripts/x/repaired.py && git add -A && git commit -qm repaired || exit 2
+lints listed-python listed-python ruff && grep -q 'WARN stale scripts/x/repaired.py F401: none found' "$t/out"; say $? "a green ruff names the line of its list that nothing needs any more"
 
 scrub_lint() { lints "$1" "$1" git-env-scrub; }
 git checkout -q -b old-fault main && mkdir -p scripts/lanes && echo 'export const gitClean = 1;' > scripts/lanes/git-clean.mjs &&

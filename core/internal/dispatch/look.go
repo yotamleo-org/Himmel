@@ -17,7 +17,6 @@ import (
 var onceAfterCall = map[string]bool{
 	grantCheck: true, "auto-arm-on-subagent-cap.sh": true, "detect-dirty-primary.sh": true,
 	"inject-search-tools-note.sh": true, "detect-token-in-output.sh": true,
-	"claudex-inbox-hook.sh": true,
 }
 
 const (
