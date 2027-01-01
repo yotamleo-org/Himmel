@@ -82,7 +82,7 @@ case "$*" in
     *uninstall*) [ "$STUB_FAILS" = leftover ] || rm -f "$HOME/.local/bin/himmel" ;;
 esac
 STUB
-for tool in claude codex jq python3; do printf '#!/bin/sh\nexit 0\n' >"$STUBS/$tool"; done
+for tool in claude jq python3; do printf '#!/bin/sh\nexit 0\n' >"$STUBS/$tool"; done
 chmod +x "$STUBS/"*
 
 guest() {

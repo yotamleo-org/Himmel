@@ -47,8 +47,6 @@ no_hooks_left() {
 need_claude() {
     command -v claude >/dev/null || { curl -fsSL https://claude.ai/install.sh | bash >"$T/claude-install.log" 2>&1; }
     command -v claude >/dev/null || { echo "claude could not be installed"; exit 125; }
-    command -v codex >/dev/null || { mkdir -p "$HOME/.local/bin" && printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"; }
-    command -v codex >/dev/null || { echo "no stand-in for codex"; exit 125; }
 }
 
 users_project() {

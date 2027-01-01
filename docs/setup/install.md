@@ -22,7 +22,7 @@ Developing himmel *itself* is a different path:
 ## Paste one prompt
 
 The shortest way: open a chat with your agent in your home folder, in T3 Code or in a terminal, paste
-this, and answer its questions. You need [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex/cli) first; you can work with the model you like. It does the steps of this page for each project you name. To type the commands yourself, start at
+this, and answer its questions. It does the steps of this page for each project you name. To type the commands yourself, start at
 [Before you start](#before-you-start).
 
 ```text
@@ -31,11 +31,11 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
-- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
+- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- Himmel needs both Claude Code and Codex on this computer and installs neither. Check this first: if claude or codex cannot be started from the command line, tell me which one is missing and where to get it (https://claude.com/claude-code, https://developers.openai.com/codex/cli), and stop.
+- The installer needs Claude Code or Codex on this computer. If neither claude nor codex can be started from the command line, tell me and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
@@ -46,7 +46,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) For each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
 Show me the answers as a table and let me confirm them.
 
@@ -98,10 +98,9 @@ cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. You also need both [Claude Code](https://claude.com/claude-code)
-and [Codex](https://developers.openai.com/codex/cli) on your `PATH`; Himmel installs neither. When one is missing, a new install says
-which and stops before it changes anything. Claude Code must be version 2.1.295 or newer (an older one stops the install before it writes a file:
-`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). `gh` is optional for the install but used by the PR and
+hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
+your `PATH`, version 2.1.295 or newer (an older one stops the install before it writes a file:
+`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). Without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
 extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your

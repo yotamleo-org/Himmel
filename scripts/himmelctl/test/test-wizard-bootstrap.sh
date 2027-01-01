@@ -97,9 +97,6 @@ STUB
   chmod +x "$_dir/apt-get"
 }
 
-agents="$work/agents"; mkdir -p "$agents"
-for t in claude codex; do printf '#!/bin/sh\nexit 0\n' > "$agents/$t"; chmod +x "$agents/$t"; done
-
 stubA="$work/shA"; mkdir -p "$stubA"
 cA=$(build_path "$stubA" uname node -- )
 fixtureA="$work/shA-fixture"; build_bin_js_fixture "$fixtureA"
@@ -143,7 +140,7 @@ build_aptget_stub "$stubC"
 cC=$(build_path "$stubC" uname dirname bash ln cp -- node)
 fixtureC="$work/shC-fixture"; build_bin_js_fixture "$fixtureC"
 set +e
-out=$(PATH="$agents:$cC" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
+out=$(PATH="$cC" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseC(sh): node-still-absent-after-install should exit nonzero (got rc=$rc): $out"
@@ -162,7 +159,7 @@ build_aptget_stub "$stubD"
 cD=$(build_path "$stubD" uname dirname bash ln cp -- node)
 fixtureD="$work/shD-fixture"; build_bin_js_fixture "$fixtureD"
 set +e
-out=$(PATH="$agents:$cD" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
+out=$(PATH="$cD" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseD(sh): should exit 0 once node becomes resolvable (got rc=$rc): $out"
@@ -209,7 +206,7 @@ build_brew_stub "$stubG" 0 1
 cG=$(build_path "$stubG" uname dirname bash ln cp -- node)
 fixtureG="$work/shG-fixture"; build_bin_js_fixture "$fixtureG"
 set +e
-out=$(PATH="$agents:$cG" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG")" \
+out=$(PATH="$cG" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG")" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseG(sh): a genuinely failed install should exit non-zero (got rc=$rc): $out"
@@ -235,7 +232,7 @@ STUB
 chmod +x "$stubH/uname"
 fixtureH="$work/shH-fixture"; build_bin_js_fixture "$fixtureH"
 set +e
-out=$(PATH="$agents:$cH" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureH")" \
+out=$(PATH="$cH" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureH")" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseH(sh): a non-Darwin host without apt-get should fail closed (got rc=$rc): $out"
@@ -246,22 +243,6 @@ grepq "$out" -i 'Linux' \
 [ -f "$stubH/install-calls.log" ] \
   && fail "caseH(sh): the installer (sudo apt-get) must NOT be invoked when apt-get is absent (got: $out)"
 echo "ok: caseH(sh) non-Darwin host without apt-get -> fail-closed manual-install pointer, no sudo apt-get"
-
-stubI="$work/shI"; mkdir -p "$stubI"
-build_sudo_stub "$stubI" 1
-build_aptget_stub "$stubI"
-cI=$(build_path "$stubI" uname dirname bash ln cp -- node claude codex)
-fixtureI="$work/shI-fixture"; build_bin_js_fixture "$fixtureI"
-set +e
-out=$(PATH="$cI" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI")" \
-      "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
-set -e
-[ "$rc" -eq 1 ] || fail "caseI(sh): without Claude Code and Codex it should exit 1 (got rc=$rc): $out"
-grepq "$out" 'Himmel needs Claude Code and Codex: install Claude Code .* and Codex .*Nothing was installed' \
-  || fail "caseI(sh): expected the sentence that names both (got: $out)"
-[ -f "$stubI/install-calls.log" ] && fail "caseI(sh): node must NOT be installed first (got: $out)"
-[ -f "$fixtureI/scripts/himmelctl/bin-js-calls.log" ] && fail "caseI(sh): must NOT chain to bin.js"
-echo "ok: caseI(sh) Claude Code and Codex missing -> one sentence, nothing installed"
 
 dirW="$(mktemp -d)" || exit 1
 preloadW="$dirW/force-platform.js"

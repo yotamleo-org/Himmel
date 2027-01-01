@@ -233,8 +233,6 @@ gcap_ok stage-origin "bash $GUEST_HELPER stage-origin $STAGE $ORIGIN $SRC $SHA"
 gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-provenance.sh"
 # shellcheck disable=SC2016
 gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && d="$HOME/rt-rtk"; mkdir -m 755 "$d" || exit 1; curl -fsSL -o "$d/rt-rtk.deb" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  $d/rt-rtk.deb" | sha256sum -c - && sudo apt install -y "$d/rt-rtk.deb"; rc=$?; rm -rf "$d"; exit $rc'
-# shellcheck disable=SC2016
-gstep codex '[ -x "$HOME/.local/bin/codex" ] || { mkdir -p "$HOME/.local/bin" && printf "#!/bin/sh\nexit 0\n" >"$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"; }'
 gstep invA "bash $WORKDIR/inventory.sh A"
 gstep guard-optin "jq '. + {guardPlugin: true}' $SRC/docs/setup/profiles/adopter-project.install-profile.json >$WORKDIR/profile-project.json"
 for scope in project user; do
