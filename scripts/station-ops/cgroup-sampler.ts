@@ -345,12 +345,13 @@ function fleetSilent(history: Row[], cur: Row): boolean {
 
 function busiest(before: Proc[], now: Proc[]): string {
   const old = new Map(before.map((x) => [x.pid, x.ticks]));
-  const by = new Map<string, { ticks: number; copies: number }>();
+  const by = new Map<string, { ticks: number; active: number; copies: number }>();
   for (const x of now) {
-    const g = by.get(x.name) ?? { ticks: 0, copies: 0 };
-    by.set(x.name, { ticks: g.ticks + Math.max(0, x.ticks - (old.get(x.pid) ?? 0)), copies: g.copies + 1 });
+    const g = by.get(x.name) ?? { ticks: 0, active: 0, copies: 0 };
+    by.set(x.name, { ticks: g.ticks + Math.max(0, x.ticks - (old.get(x.pid) ?? 0)), active: g.active + Number(x.active), copies: g.copies + 1 });
   }
-  const top = [...by].sort((a, b) => b[1].ticks - a[1].ticks || b[1].copies - a[1].copies)[0];
+  const asks = (g: { ticks: number; active: number }) => Math.max(g.ticks / (STOP_WINDOW_MS / 10), g.active);
+  const top = [...by].sort((a, b) => asks(b[1]) - asks(a[1]) || b[1].ticks - a[1].ticks || b[1].copies - a[1].copies)[0];
   return top ? `right now mostly ${top[0]}${top[1].copies > 1 ? ` (${top[1].copies} running)` : ""}` : "by a command that has ended";
 }
 
@@ -371,9 +372,10 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   const wanted = sum((u) => u.wants);
   if (wanted < threads / 4 && load - wanted > threads) return [];
   const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
-  const waited = Math.max(0, ...Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).map(([u, t]) => (u in was ? t - was[u] : 0))) / 1e6;
+  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
-  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. The desktop waited ${waited.toFixed(1)} of the last ${Math.round(span)} seconds. Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
 
 function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
@@ -551,11 +553,11 @@ export function tick(o: Options): Row {
   const events = signalEvents(eventsFile(o.env));
   const lines: string[] = [];
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
-    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
+    const top = a.unit === "station" ? Object.entries(row.groups).filter(([, g]) => g.class).sort((x, y) => (y[1].current ?? 0) - (x[1].current ?? 0))[0] : undefined;
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", threads: top && owners[top[0]]?.map((t) => t.id), reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
-    if (a.unit === "station") {
-      const top = Object.entries(row.groups).filter(([, g]) => g.class).sort((x, y) => (y[1].current ?? 0) - (x[1].current ?? 0))[0];
-      if (top) lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
+    if (top) {
+      lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
   const fresh = loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length).filter((a) =>

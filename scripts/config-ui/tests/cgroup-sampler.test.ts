@@ -264,6 +264,23 @@ linux("14719: the parallel parts of one lint count as one, and different scans a
   expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
 });
 
+linux("14719: the commands that wait for the disk are named before a program that sleeps and used a little more processor time", () => {
+  const b = busy(123.4);
+  scanning(b.f, 9, "D");
+  proc(b.f, 900, 1, "bash /w/sweep.sh", 600);
+  b.pass(1, { procs: {} });
+  expect(b.told[0]).toContain("right now mostly git status (9 running)");
+});
+
+linux("14719: a waiting time that the last row did not measure is not told as zero", () => {
+  const b = busy(123.4);
+  const rows = lines(b.h.samples);
+  delete rows[0].desktop_cpu_wait_us;
+  writeFileSync(b.h.samples, `${JSON.stringify(rows[0])}\n`);
+  b.pass();
+  expect(b.told[0]).toContain("on 32 threads. How long the desktop waited is not known. Agents use");
+});
+
 linux("14719: agents whose commands run in one of two looks only are not blamed for a load just over the limit", () => {
   const b = busy(33);
   b.cpu(W, 110);
@@ -343,6 +360,7 @@ linux("14719: when memory is short the chief is told which agent holds most", ()
   expect(b.told.length).toBe(1);
   expect(b.told[0]).toContain(" This computer is overloaded: load 60 ");
   expect(b.told.map((x) => x.split(" This computer")[0])).toEqual(['Memory is short on this computer: PSI memory full avg10 above 10% for 3 samples. The agent that holds most is "e21-worktrees" (thread-w) with 6.0 GB.']);
+  expect(lines(b.h.events).filter((e) => e.cause === "abort").map((e) => [e.unit, e.threads])).toEqual([["station", ["thread-w"]]]);
   expect(b.sent.length).toBe(1);
 });
 
