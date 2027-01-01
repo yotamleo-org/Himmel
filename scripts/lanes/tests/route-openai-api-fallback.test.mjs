@@ -51,7 +51,7 @@ for (const ask of KINDS) {
     assert.equal(r.refusal, undefined, r.next);
     assert.equal(r.lane, 'openai-api');
     assert.equal(r.provider, 'openai-api');
-    assert.equal(r.model, 'gpt-6.3-astra');
+    assert.equal(r.model, 'gpt-6.2-sol');
     assert.match(r.api_fallback.limits, /evidence pack/);
     if (ask.kind === 'judge') {
       assert.ok(['high', 'xhigh'].includes(r.effort), r.effort);
