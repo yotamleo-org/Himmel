@@ -592,6 +592,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-subagent-release-operator.sh',
       'block-tail-pipe-on-gates.sh',
       'block-unexpanded-file-path.sh',
+      'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
       'guard-chief-ctl-role.sh',
@@ -3419,7 +3420,6 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
   ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
-  ['block-whole-disk-search.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one whole-disk search through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 for (const name of [
@@ -3584,10 +3584,10 @@ test('R5: every --chain caller keeps its declared ceiling within its host timeou
   assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
 });
 
-test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s, the wrapped one under 192 s', () => {
+test('R5: two Claude Code PreToolUse chains are checked, and each declares 180 s under 192 s', () => {
   const seen = [];
   scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
-  assert.deepEqual(seen, [{ declared: '180', timeout: 192 }, { declared: '180', timeout: 180 }]);
+  assert.deepEqual(seen, [{ declared: '180', timeout: 192 }, { declared: '180', timeout: 192 }]);
 });
 
 test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, naming each entry', () => {
