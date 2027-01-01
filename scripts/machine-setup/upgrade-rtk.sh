@@ -17,9 +17,13 @@ upgrade-rtk.sh - upgrade the installed rtk binary (rtk-ai/rtk) to the latest
 GitHub release (drift-fix cadence; the "upgrade.command" on the
 "rtk" entry in scripts/upstreams.json points here).
 
-WHY this exists: rtk is tracked kind=tag_release/mode=probe — there is no
-in-repo version pin, only `rtk --version` on whatever machine has it
-installed. "Repairing" rtk drift therefore means upgrading the actual
+A release is taken only once it is 72 hours old. Before that the script
+names the time it becomes eligible and changes nothing.
+
+WHY this exists: a fresh machine gets the version pinned in
+scripts/machine-setup/installer-pins.sh, but rtk drift is measured with
+`rtk --version` on the machine that has it installed (kind=tag_release/
+mode=probe). "Repairing" rtk drift therefore means upgrading the actual
 installed binary, not editing a file, and there is no `rtk self-update`
 verb. himmel installs rtk only as a side effect of full machine
 provisioning (scripts/machine-setup/ubuntu.sh, "Install RTK"
@@ -59,7 +63,10 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
   RTK_BIN               command name resolved via `command -v` for
                         --version / the functional probe (default: rtk).
   RTK_LATEST_TAG         skip the GitHub releases/latest API call and use
-                        this tag directly (e.g. v0.44.0).
+                        this tag directly (e.g. v0.44.0), without the 72 hour
+                        wait unless RTK_LATEST_PUBLISHED_AT is set too.
+  RTK_LATEST_PUBLISHED_AT  the release time that goes with RTK_LATEST_TAG
+                        (e.g. 2027-01-01T00:00:00Z).
   RTK_INSTALL_DIR        scratch dir for the downloaded .deb (or tarball +
                         checksums.txt) + the pre-upgrade backup (default: a
                         fresh temporary directory).
@@ -79,10 +86,11 @@ Test seams (env vars; all unset in production — see test-upgrade-rtk.sh):
                         consulted on the "other" RTK_BIN_OWNER branch).
 
 Exit codes:
-  0  upgraded, or already current (both are a clean no-op on re-run)
+  0  upgraded, already current, or the release is under 72 hours old
   2  environment unusable — no rtk installed, unsupported platform, no
      curl/jq/tar/sha256sum, an unsupported CPU arch for the tarball
-     branch, or the release tag is malformed / asset could not be resolved
+     branch, or the release tag is malformed / the release has no readable
+     date / asset could not be resolved
   3  another upgrade already holds the concurrency lock — refused, never
      queued (a stacked nightly cadence run must fail fast, not wait)
   4  the downloaded file failed its checksum (the live binary was never
@@ -198,10 +206,13 @@ fi
 
 if [ -n "${RTK_LATEST_TAG:-}" ]; then
   TARGET_TAG="$RTK_LATEST_TAG"
+  PUBLISHED_AT="${RTK_LATEST_PUBLISHED_AT:-}"
 else
   command -v curl >/dev/null 2>&1 || { echo "upgrade-rtk: curl required to resolve the latest rtk release" >&2; exit 2; }
   command -v jq >/dev/null 2>&1 || { echo "upgrade-rtk: jq required to resolve the latest rtk release" >&2; exit 2; }
-  TARGET_TAG="$(curl -s --max-time 30 https://api.github.com/repos/rtk-ai/rtk/releases/latest | jq -r .tag_name)"
+  RELEASE_JSON="$(curl -s --max-time 30 https://api.github.com/repos/rtk-ai/rtk/releases/latest)"
+  TARGET_TAG="$(jq -r .tag_name <<< "$RELEASE_JSON")"
+  PUBLISHED_AT="$(jq -r .published_at <<< "$RELEASE_JSON")"
   if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "null" ]; then
     echo "upgrade-rtk: could not resolve the latest rtk release tag from the GitHub API" >&2
     exit 2
@@ -216,6 +227,14 @@ fi
 if ! is_newer "$TARGET_VERSION" "$CURRENT_VERSION"; then
   echo "upgrade-rtk: already current (installed $CURRENT_VERSION, latest $TARGET_VERSION) -- nothing to do."
   exit 0
+fi
+
+if [ -z "${RTK_LATEST_TAG:-}" ] || [ -n "$PUBLISHED_AT" ]; then
+  ELIGIBLE_AT="$(jq -rn --arg at "$PUBLISHED_AT" '($at | fromdateiso8601) + 72 * 3600 | if . > now then todateiso8601 else "" end')" || { echo "upgrade-rtk: release $TARGET_TAG has no readable release date, so its age is unknown -- refusing to upgrade." >&2; exit 2; }
+  if [ -n "$ELIGIBLE_AT" ]; then
+    echo "upgrade-rtk: release $TARGET_TAG is under 72 hours old -- eligible at $ELIGIBLE_AT, nothing changed."
+    exit 0
+  fi
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
