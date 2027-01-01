@@ -2190,6 +2190,11 @@ else
     wait "$w11b_pid" 2>/dev/null
   else
     ticket_b="$ticket_b_candidates"
+    _spin=0
+    while ! grep -q '^started=' "$lockw11.q/$ticket_b/owner" 2>/dev/null && [ "$_spin" -lt 100 ]; do
+      sleep 0.1
+      _spin=$((_spin + 1))
+    done
     started_a=$(grep '^started=' "$lockw11.q/$ticket_a/owner" 2>/dev/null | cut -d= -f2)
     started_b=$(grep '^started=' "$lockw11.q/$ticket_b/owner" 2>/dev/null | cut -d= -f2)
     if [ -n "$started_a" ] && [ -n "$started_b" ] && [ "$started_a" -le "$started_b" ]; then
