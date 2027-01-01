@@ -68,6 +68,12 @@ Checks:
                 zero (08, 09) is octal there and errors. Normalize with
                 $((10#$var)). A single-bracket [ "$m" -gt 5 ] is decimal and
                 never flagged. Exempt via a same-line `# octal-ok: <reason>`.
+  [mkdir-claim] a plain `mkdir` whose exit code decides who comes first, whatever
+                the folder is called: some `mkdir` programs let two callers
+                win. Use `claim_file` from scripts/lib/prim.sh. `mkdir -p`, a
+                folder inside a fresh `mktemp -d` one, tests and proof drivers
+                are fine. `# prim-ok:` does not exempt it; a known place has a
+                baseline row with its reason.
   [kill-after]  a soft kill, then a bare fixed `sleep <n>`, then `kill -9`/`-KILL`
                 (on consecutive code lines, or all on one line). The grace is
                 wall-clock: on a loaded runner the process has not settled when

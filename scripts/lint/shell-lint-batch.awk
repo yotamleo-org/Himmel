@@ -345,6 +345,49 @@ function scan_backtick(s, start, n,   i, c) {
     return n
 }
 
+function scratch_vars(s,   name, value, source) {
+    while (match(s, /(^|[[:space:];&|({])[A-Za-z_][A-Za-z0-9_]*=/)) {
+        name = substr(s, RSTART, RLENGTH - 1)
+        sub(/^[^A-Za-z_]/, "", name)
+        s = substr(s, RSTART + RLENGTH)
+        value = s
+        sub(/^"/, "", value)
+        source = ""
+        if (substr(value, 1, 2) == "$(") {
+            value = substr(value, 1, scan_cmdsub(value, 1, length(value)))
+            if (value ~ /[^[:alnum:]_](mktemp|tmpdir|himmel_tmp_mkdir)([^[:alnum:]_]|$)/) { scratch[name] = 1; continue }
+            sub(/^[$]\((CDPATH=[^[:space:]]*[[:space:]]+)?cd[[:space:]]+(-P[[:space:]]+)?(--[[:space:]]+)?"?/, "", value)
+        }
+        if (match(value, /^[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) {
+            source = substr(value, 1, RLENGTH)
+            sub(/^[$][{]?/, "", source)
+        }
+        if (source != "" && (source in scratch)) scratch[name] = 1
+        else if (s !~ /^(""|'')?([[:space:];]|$)/) delete scratch[name]
+    }
+}
+
+function mkdir_claim(s,   target, hit, before, rest, silent) {
+    target = "mkdir[[:space:]]+((-m[[:space:]]*[0-7]+|--mode=[0-7]+|-v|--verbose|--)[[:space:]]+)*[\"']?[^-\"'[:space:]]"
+    if (s ~ (target "[^;|]*&&[[:space:]]*claim_file[[:space:]]")) return 0
+    if (s ~ (target "[^;|]*[|][|][[:space:]]*((true|:)([[:space:];)}&]|$)|\\[[[:space:]]+-d[[:space:]])")) return 0
+    if (!match(s, "(^|[^[:alnum:]_-])" target)) return 0
+    hit = substr(s, RSTART, RLENGTH)
+    before = substr(s, 1, RSTART - 1) (hit ~ /^mkdir/ ? "" : substr(hit, 1, 1))
+    rest = substr(s, RSTART + RLENGTH - 1)
+    if (before ~ /\[[[:space:]]+-d[[:space:]][^;|&]*\][[:space:]]*[|][|][[:space:]]*$/) return 0
+    if (hit ~ /[[:space:]][A-Za-z0-9_]$/ && before !~ /(^|[;&|({!]|(^|[^[:alnum:]_-])(if|elif|while|until|then|do|else))[[:space:]]*$/) return 0
+    silent = rest ~ /^[^;|&]*2>[[:space:]]*(\/dev\/null|&1)/
+    if (before !~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ &&
+        before !~ /![[:space:]]+[{(]?[[:space:]]*$/ &&
+        rest !~ /^[^;|]*([|][|][[:space:]]*[{(A-Za-z_]|&&[[:space:]]*(return|exit|continue|break)([^[:alnum:]_-]|$))/ &&
+        !(silent && rest ~ /^[^;|]*([|][|]|&&)/)) return 0
+    if (silent || !match(rest, /^[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) return 1
+    hit = substr(rest, 1, RLENGTH)
+    sub(/^[$][{]?/, "", hit)
+    return !(hit in scratch)
+}
+
 function strip_prim_messages(s, drop_c,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, raw, endp, inner, cleaned) {
     n = length(s)
     out = ""
@@ -1952,6 +1995,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
 
 FNR == 1 {
     for (v in tracked) delete tracked[v]
+    for (v in scratch) delete scratch[v]
     for (v in bash_var) delete bash_var[v]
     has_bash_var = 0
     st = 0
@@ -2071,6 +2115,10 @@ FNR == 1 {
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
+    if (primitives && !testfile && FILENAME !~ /\/evidence\/drivers\//) {
+        if (index(code, "=")) scratch_vars(code)
+        if (index(code, "mkdir") && mkdir_claim(code)) finding("mkdir-claim", FNR, $0)
+    }
     if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)
