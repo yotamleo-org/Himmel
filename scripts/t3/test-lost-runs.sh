@@ -17,6 +17,7 @@ box="$(cd "$(dirname "$0")/../../../box" && pwd)"
 n="$(find "$box" -name 'message.*' | wc -l | tr -d ' ')"
 cat > "$box/message.$n"
 printf '%s\n' "$*" >> "$box/calls"
+printf '%s\n' "${T3_SEND_PROJECT:-}" >> "$box/projects"
 recipient="${@: -2:1}"
 [ ! -f "$box/act" ] || . "$box/act"
 exit 0
@@ -1437,6 +1438,27 @@ def _(w):
     (box / "act").unlink()
     w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
     check("without the file the rest goes out", ["boss", "one", "two"], sorted(call.split()[-2] for call in w.calls()))
+
+
+@case("the off file stops the same message again and again")
+def _(w):
+    w.cut()
+    off = w.home / "off"
+    (box / "act").write_text(f"touch '{off}'; echo 't3-send: halted' >&2; exit 9\n")
+    for _ in range(4):
+        off.unlink(missing_ok=True)
+        said = w.look("--wake", "--off-file", str(off))
+    check("a send that the file stopped is no failed one", ("cut-off:next-time", 0, 4), (said, w.rc, len(w.calls())))
+    off.unlink()
+    (box / "act").unlink()
+    check("without the file it goes out", ("cut-off:woken", 5), (w.look("--wake", "--off-file", str(off)), len(w.calls())))
+
+
+@case("a project named by a folder inside it")
+def _(w):
+    w.cut()
+    w.look("--wake", project=TOP / "repo/scripts")
+    check("the sender gets T3's own id of the project", ["p"], (box / "projects").read_text().split())
 
 
 @case("the chief's word keeps the limits of a run")

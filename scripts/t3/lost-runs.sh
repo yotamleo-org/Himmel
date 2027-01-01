@@ -579,7 +579,7 @@ def send(recipient, keys, message, options):
     key = "lost-runs:" + hashlib.sha256("\n".join(keys).encode()).hexdigest()
     try:
         halt = ["--halt-if-exists", options.off] if options.off else []
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, *halt, "--exact-id", "--refuse-settled", recipient, "-"],
+        done = subprocess.run(["env", "T3_SEND_PROJECT=" + options.project, "bash", HERE + "/t3-send.sh", "--idempotency-key", key, *halt, "--exact-id", "--refuse-settled", recipient, "-"],
                               input=message, capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
         print(f"lost-runs: the message to {recipient} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
@@ -587,9 +587,11 @@ def send(recipient, keys, message, options):
     if done.returncode == 0:
         return "sent"
     print(f"lost-runs: no message to {recipient}: the send ended with {done.returncode}", file=sys.stderr)
+    if done.returncode == 9:
+        return "halted"
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
-    if done.returncode in (2, 3, 4, 5, 6, 9, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
+    if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
         return "not-sent"
     return "unknown"
 
@@ -641,7 +643,7 @@ def wake(t3, recipient, rows, memory, options, seen):
         options.ledger.write(result, keys)
     for row in seen:
         if row["keys"] and set(row["keys"]) <= set(keys):
-            row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
+            row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake", "halted": "next-time"}[result]
 
 
 def nobody_hears(row):
@@ -701,7 +703,7 @@ def look(options, home, t3):
     projects = json.loads(seen.read_text(encoding="utf-8")).get("projects", {}) if seen.exists() else {}
     now, rows, threads, memory, newest, failure = time.time(), [], {}, {}, "-", None
     with t3:
-        project = t3.project_id()
+        options.project = project = t3.project_id()
         before = projects.get(project, {"at": None, "threads": {}})
         options.kept = before["threads"]
         for thread_id in t3.open_threads(project):
