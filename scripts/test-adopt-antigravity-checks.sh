@@ -115,6 +115,10 @@ case_checks() {
     mkdir -p "$X/home/scripts/harnesses" && echo 'exit 0' > "$X/home/$STARTER"
     STARTDIR="$P" start_entry "$P"
     denied "checks: a program of the same name beside the project does not answer for it"
+    mv "$P/$STARTER" "$X/starter"
+    STARTDIR="$P" start_entry "$P"
+    names_the_install "checks: nor when the project has lost its own"
+    mv "$X/starter" "$P/$STARTER"
     rm -r "$X/home/scripts"
 
     for t in search_web update_steps invoke_subagent mcp_docs_search; do
