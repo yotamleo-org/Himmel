@@ -77,8 +77,12 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 red_tests=0 machine_pid=""
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; [ "$1" != tests ] || red_tests=1; }
+failed=0 tests_at=none tested=0 linted=0 small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid=""
+broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
+fail() {
+    broke "$1" "$2"
+    if [ "$1" = tests ]; then tests_red=1; else small_red=1; fi
+}
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
@@ -87,8 +91,8 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'record_answers; exit 130' INT
+trap 'record_answers; exit 143' TERM
 
 texts() {
     export TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL
@@ -103,20 +107,20 @@ scan_range() {
     local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
     local -a drop=()
     mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
-    out=$(git rev-list --min-parents=3 "$mb..$tip") || { fail secret-scan "the commits of the range cannot be read -> check the range"; return; }
+    out=$(git rev-list --min-parents=3 "$mb..$tip") || { broke secret-scan "the commits of the range cannot be read -> check the range"; return; }
     if [ -n "$out" ]; then
         fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*} -> make it again as merges of two branches each"
         return
     fi
     if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
         tar -xf - -C "$main" && git init -q "$scan"; }; then
-        fail secret-scan "the scan cannot be set up -> check that main holds the two scanners"
+        broke secret-scan "the scan cannot be set up -> check that main holds the two scanners"
         return
     fi
     while IFS= read -r -d '' f; do
-        out=$(git ls-tree "$tip" -- ":(literal)$f") || { fail secret-scan "cannot read $f -> check the range"; return; }
+        out=$(git ls-tree "$tip" -- ":(literal)$f") || { broke secret-scan "cannot read $f -> check the range"; return; }
         case "$out" in 160000*) continue ;; esac
-        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then fail secret-scan "cannot copy $f -> check the range"; return; fi
+        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then broke secret-scan "cannot copy $f -> check the range"; return; fi
     done < "$tmp/heads"
     while IFS= read -r p; do
         case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
@@ -130,7 +134,7 @@ scan_range() {
         { echo "lines added in the range" && LC_ALL=C tr -d '\000' < "$tmp/patches" |
             awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}'; } > "$scan/$texts/added" &&
         git -C "$scan" add -f -A && git -C "$scan" ls-files -z > "$tmp/scanned"; }; then
-        fail secret-scan "the texts of the range cannot be collected -> check the range"
+        broke secret-scan "the texts of the range cannot be collected -> check the range"
         return
     fi
     while IFS= read -r -d '' f; do
@@ -183,7 +187,6 @@ judge_lint() {
         red:*)
             if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
                 linted=1
-                small_red=1
                 fail lint "GitHub will refuse these lines:"
                 awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
                 return
@@ -220,12 +223,12 @@ end_machine() {
 }
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
-    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
+    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { broke tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
     if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
-    sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { fail tests "cannot list what is left to GitHub"; return; }
-    printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }
+    sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { broke tests "cannot list what is left to GitHub"; return; }
+    printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { broke lint "cannot ask for it"; return; }
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --at-github "$tmp/at-github" --jobs 8 --js-jobs 4 \
         --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
@@ -242,7 +245,7 @@ run_tests() {
     done
     wait "$machine_pid" || rc=$?
     machine_pid=""
-    if [ "$rc" = 2 ]; then fail tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
+    if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
@@ -270,13 +273,15 @@ run_tests() {
 }
 
 record_answers() {
-    local small=yes proof=none
+    local small=yes proof=yes
+    [ "$recorded" = 0 ] || return 0
+    recorded=1
     if [ "$linted" = 0 ]; then small=none; fi
     if [ "$small_red" = 1 ]; then small=no; fi
-    if [ "$tested" != 0 ]; then proof=yes; fi
-    if [ "$red_tests" = 1 ]; then proof=no; fi
+    if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
+    if [ "$tests_red" = 1 ]; then proof=no; fi
     set -- "small:$small:$SECONDS"
-    if [ "$tests_at" != none ] || [ "$red_tests" = 1 ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
+    if [ -s "$tmp/jobs" ] && [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
     timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1 || true
 }
 
@@ -292,7 +297,7 @@ git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"
 rm -f "$cert" || die "cannot take back the old record"
 texts
 scan_range
-small_red=$failed before_tests=$SECONDS
+before_tests=$SECONDS
 [ "$failed" != 0 ] || run_tests
 record_answers
 if [ "$failed" = 0 ]; then

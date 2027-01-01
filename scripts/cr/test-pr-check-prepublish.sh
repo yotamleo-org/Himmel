@@ -37,6 +37,8 @@ while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; -
 case "$work" in
     nomachine | busynotests) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
+    norun) exit 2 ;;
+    stopped) kill -TERM "$PPID"; exec /bin/sleep 300 ;;
     starting) echo 'boat-pool: starting fake' >&2; /bin/sleep 3 ;;
     silent)
         trap '' TERM
@@ -65,6 +67,7 @@ while IFS=$'\t' read -r kind name; do
     elif [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
+    elif [ "$work" = partly ] && [ "$name" != scripts/x/test-foo.sh ]; then printf '%s\tred\t125\t1\tno log\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
     elif [ "$work" = red ] || [ "$work" = redcut ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
@@ -126,13 +129,17 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
+make norun
+make stopped
+make partly
+cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "test(x): $id one more" -m "$model" || exit 2
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -175,6 +182,8 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
 left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left nomachine 'small:none proof:none' && left notests 'small:yes'
 say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
+ended norun 1 && left norun 'small:none proof:none' && ended stopped 143 && left stopped 'small:none proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
+say $? "a check that could not run, was stopped or got only a part of its answers counts neither as yes nor as no"
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
     bash "$root/scripts/hooks/check-cr-before-push.sh" origin "$t/origin.git" > "$t/$1.out" 2>&1; }
