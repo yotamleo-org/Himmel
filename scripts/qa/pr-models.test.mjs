@@ -15,7 +15,7 @@ const BAD = { 'thing.sh': 'echo bad\n' };
 const SAME = { 'thing.sh': 'echo good # same\n' };
 
 /** A repository whose registry holds one model kept beside the code, matched to the last version of thing.sh. */
-function change(t, edit, { model = {}, checks, java, registryOnly = false, entries } = {}) {
+function change(t, edit, { model = {}, checks, java, registryOnly = false, entries, bin } = {}) {
   const dir = scratch(t);
   const s = station(dir);
   const reg = JSON.parse(readFileSync(s.registry, 'utf8'));
@@ -31,12 +31,13 @@ function change(t, edit, { model = {}, checks, java, registryOnly = false, entri
   const registry = { [REGISTRY]: JSON.stringify(reg) };
   const earlier = { [REGISTRY]: JSON.stringify({ ...reg, models: [{ ...m, synced: { ...m.synced, note: 'earlier' } }] }) };
   const repo = join(dir, 'repo');
-  const [base, head] = repoWith(repo, [{ ...CODE, ...files, ...(registryOnly ? earlier : registry) }, registryOnly ? registry : { ...edit, ...(entries ? { [REGISTRY]: JSON.stringify({ ...reg, ...entries }) } : {}) }]);
+  const [base, head] = repoWith(repo, [{ ...CODE, ...files, ...(registryOnly ? earlier : registry) }, registryOnly ? registry : { ...edit, ...(entries ? { [REGISTRY]: JSON.stringify({ ...reg, ...(typeof entries === 'function' ? entries(reg) : entries) }) } : {}) }]);
   const env = { ...s.env, ...(java ? { JAVA: java } : {}) };
+  if (bin) env.PATH = `${bin}:${env.PATH}`;
   delete env.GITHUB_OUTPUT;
   delete env.GITHUB_STEP_SUMMARY;
-  return (mode) => {
-    const r = spawnSync(process.execPath, [join(HERE, 'qa-pr-models.mjs'), mode, '--base', base, '--head', head, '--repo', repo], { encoding: 'utf8', env });
+  return (mode, ...more) => {
+    const r = spawnSync(process.execPath, [join(HERE, 'qa-pr-models.mjs'), mode, '--base', base, '--head', head, '--repo', repo, ...more], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);
     return { last: r.stdout.trim().split('\n').pop(), out: r.stdout };
   };
@@ -109,6 +110,9 @@ test('a change that takes a model or a check out of the registry does not get aw
   for (const id of ['thing', 'path']) assert.match(gone.out, new RegExp(`^::warning .*${id}: NOT CHECKED: this change takes its entry out`, 'm'));
   const narrowed = change(t, edit, { checks: [check], entries: { path_checks: [{ ...check, sources: ['else/'] }] } })('run');
   assert.match(narrowed.out, /^path: holds/m);
+  const elsewhere = { commit: '0'.repeat(40), blobs: [{ path: 'else.sh', blob: 'f'.repeat(40) }] };
+  const cut = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], synced: elsewhere }] }) })('run');
+  assert.match(cut.out, /^::warning .*thing: NOT CHECKED: this change takes a file it touches off its list/m);
 });
 
 function javaThat(t, lines) {
@@ -126,6 +130,21 @@ case "$(head -1 run.cfg)" in holds) echo "No error has been found." ;; *) echo "
   assert.equal(r.last, 'said=clear', r.out);
 });
 
+test('without a sandbox nothing of the change is started and the model is named as not checked', (t) => {
+  const bin = scratch(t);
+  chmodSync(put(bin, 'bwrap', '#!/bin/sh\nexit 1\n'), 0o755);
+  const r = change(t, BAD, { bin })('run', '--require-box');
+  assert.equal(r.last, 'said=unchecked', r.out);
+  assert.match(r.out, /^::warning .*thing: NOT CHECKED: .*no box/m);
+});
+
+test('a check that follows the path cannot write the answer of the job or hide a warning', (t) => {
+  const check = { id: 'path', sources: ['deep/'], cmd: ['bash', '-c', '[ -z "$GITHUB_OUTPUT" ] && echo "::stop-commands::x"'] };
+  const r = change(t, { 'deep/a.mjs': 'x' }, { checks: [check] })('run');
+  assert.equal(r.last, 'said=clear', r.out);
+  assert.match(r.out, /^\| ::stop-commands::x$/m);
+});
+
 test('the state database check ends with 3, not with a break, when the model checker gives no result', (t) => {
   const java = javaThat(t, 'echo stopped; exit 150');
   const env = { ...process.env, JAVA: java, TLA2TOOLS: java, HIMMEL_TMP_ROOT: scratch(t) };
@@ -139,7 +158,7 @@ test('the pull request run asks for the models, and only clear makes the job "fo
   const job = (name) => text.match(new RegExp(`^  ${name}:\\n(?:(?:    .*)?\\n)+`, 'm'))[0];
   assert.match(job('pick'), /id: models\n +run: node scripts\/qa\/qa-pr-models\.mjs pick --base HEAD\^1 --head HEAD\n/);
   assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' \}\}\n/);
-  assert.match(job('model-run'), /id: box\n[^]*id: run\n +if: \$\{\{ steps\.box\.outcome == 'success' \}\}\n/);
+  assert.match(job('model-run'), /id: run\n +run: node scripts\/qa\/qa-pr-models\.mjs run --base HEAD\^1 --head HEAD --require-box\n/);
   assert.match(job('model-run'), /said: \$\{\{ steps\.run\.outputs\.said \}\}/);
   assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \}\}\n/);
   const gate = job('models').match(/\n {10}(\[ .*)\n/)[1];
