@@ -2428,6 +2428,12 @@ print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).
 Prefer asking the operator to echo specific values via the `!` prefix
 instead of bypassing.
 
+**How a name is judged.** A separator at the end of a name does not count, and
+a link is judged by the file it points to as well as by its own name. One limit
+is accepted: a name that the command puts together itself (two strings joined by
+an expression, a format string) is not worked out. Only names written out are
+read.
+
 **A quoted PATTERN is data, not a read target.** For the
 grep-family (`grep`, `egrep`, `fgrep`, `rg`, `ripgrep`, `ag`) and the
 sed/awk-family (`sed`, `awk`, `gawk`, `mawk`, `nawk`), a **quoted**

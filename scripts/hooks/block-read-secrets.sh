@@ -136,9 +136,6 @@
 #     structurally unreachable. The jq program word is exempt only as a
 #     quoted program that holds no dollar sign and no backtick; every other
 #     form gets the full scan.
-#   * A file name put together by an expression of the shell that runs the
-#     command (two strings joined with a plus sign, a format string) is not
-#     worked out. Only names written out are read (HIMMEL-9363, point 3).
 #   * A quoted PATTERN containing whitespace (`grep 'foo .env' file.txt`)
 #     is split into multiple tokens by this tokenizer's naive IFS word-split
 #     BEFORE the quote check ever runs (the header above already says
