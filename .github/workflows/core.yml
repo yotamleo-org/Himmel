@@ -185,7 +185,6 @@ jobs:
           diff <(go list ./... | sort) <(printf '%s\n' "$listed")
 
   build:
-    needs: [race, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -301,7 +300,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core/v')
-    needs: build
+    needs: [race, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
