@@ -63,10 +63,10 @@ export P_DEVNULL='\$\(.*2>/dev/null.*\)'
 export P_TRUE='(\$\(|(^|[ \t;|&])read[ \t]).*\|\|[ \t]*(true|:)([ \t;)]|$)'
 export P_ZERO="\\|\\|[ \\t]*(echo|printf)[ \\t]+(0|\"0\"|'0'|\\[\\]|\"\\[\\]\"|'\\[\\]')([ \\t;)\"'|&]|\$)"
 
-export P_HANDLED='\)"?[ \t]*\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\)"?[ \t]*\|\|[ \t]*(return|exit)[ \t]*($|[;}])|\)"?[ \t]*;[ \t]*[a-z_]*rc=\$\?|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
+export P_HANDLED='\)"?[ \t]*\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\)"?[ \t]*\|\|[ \t]*(return|exit)[ \t]*($|[;}])|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
 export P_MASKED='(^|[;&|{][ \t]*)(local|declare|typeset|export|readonly)[ \t][^;]*="?\$\('
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
-export P_RETURN="(^|;[ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
+export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
 export P_CATCH='(^|[^.A-Za-z0-9_$])catch[ \t]*(\([^)]*\))?[ \t]*\{[ \t]*'
 export P_CATCH_VALUE="${P_CATCH}${OK_VALUE}[ \\t]*\\}"
 export P_PROMISE="\\.catch\\([ \\t]*(\\([^)]*\\)|[A-Za-z_\$][A-Za-z0-9_\$]*)[ \\t]*=>[ \\t]*(0|''|\"\"|\\[\\]|\\(\\{\\}\\)|true|process\\.exit\\(0\\))[ \\t]*\\)"
@@ -78,19 +78,36 @@ scan() {
         ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         js = (F ~ /\.mjs$/)
     }
+    function unread(line,   i, c, n, part, parts, depth) {
+        n = 1; parts = ""; depth = 0
+        for (i = 1; i <= length(line); i++) {
+            c = substr(line, i, 1)
+            if (c == "(" || (c == "{" && (depth > 0 || parts ~ /(\$|(\|\||&&)[ \t]*)$/))) depth++
+            else if ((c == ")" || c == "}") && depth > 0) depth--
+            if (c == ";" && depth == 0) { part[n++] = parts; parts = "" } else parts = parts c
+        }
+        part[n] = parts
+        for (i = 1; i <= n; i++) {
+            sub(/^[ \t]+/, "", part[i])
+            if (part[i] !~ pd) continue
+            if (part[i] ~ pm || (part[i] !~ ph && (i == n || part[i + 1] !~ /^[ \t]*[a-z_]*rc=\$\?/))) return 1
+        }
+        return 0
+    }
     {
-        s = $0; sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
+        gsub(/\t/, " "); s = $0; sub(/^ +/, "", s); sub(/\r$/, "", s)
         is_comment = js ? (s ~ /^(\/\/|\/\*|\*)/) : (s ~ /^#/)
         ok = (index($0, "swallow-ok:") > 0)
         if (js) {
             if (!is_comment) {
-                t = s; sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t); code = t
-                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth == 1 && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
+                t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
+                sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t); code = t
+                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
                 if (code ~ pc) depth = (ok || prev_ok) ? 0 : 1
             }
         } else if (!is_comment && !ok && !prev_ok) {
-            if ($0 ~ pd && (s !~ ph || s ~ pm)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, s
+            if ($0 ~ pd && unread(s)) printf "%s\tcmdsub-devnull\t%d\t%s\n", F, NR, s
             if ($0 ~ pt) printf "%s\ttrue-after-read\t%d\t%s\n", F, NR, s
             if ($0 ~ pz) printf "%s\tdefault-zero\t%d\t%s\n", F, NR, s
         }
@@ -112,6 +129,7 @@ judge_range() {
     before=$(git merge-base "$RANGE" HEAD) || die "no common commit with the base $RANGE"
     git -c diff.renameLimit=0 diff -M -C --name-status -z --diff-filter=ACMRT "$before" HEAD -- scripts > "$WORK/changed" || die "git diff failed"
     : > "$WORK/moved"
+    : > "$WORK/spent"
     : > "$WORK/out"
     while IFS= read -r -d '' status; do
         IFS= read -r -d '' path || die "cannot read the changed paths"
@@ -127,21 +145,31 @@ judge_range() {
         { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
         { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
         { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/left" > "$WORK/left.hits" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
-        awk -F'\t' '
+        awk -F'\t' -v old="$old" -v spent="$WORK/spent.new" '
+        BEGIN { printf "" > spent }
         FILENAME == ARGV[1] { was[$2 "\t" $4]++; next }
         FILENAME == ARGV[2] { was[$2 "\t" $4]--; next }
-        was[$2 "\t" $4]-- <= 0 { printf "%s:%s: %s: %s\n", $1, $3, $2, $4 }
-        ' "$WORK/was.hits" "$WORK/left.hits" "$WORK/is.hits" >> "$WORK/out" || die "awk failed on $path"
+        FILENAME == ARGV[3] { if ($1 == old) was[$2 "\t" $4]--; next }
+        was[$2 "\t" $4]-- <= 0 { printf "%s:%s: %s: %s\n", $1, $3, $2, $4; next }
+        $1 != old { printf "%s\t%s\t-\t%s\n", old, $2, $4 > spent }
+        ' "$WORK/was.hits" "$WORK/left.hits" "$WORK/spent" "$WORK/is.hits" >> "$WORK/out" || die "awk failed on $path"
+        cat "$WORK/spent.new" >> "$WORK/spent" || die "cannot keep the moved findings"
     done < "$WORK/changed"
     { at "$before" "$rows" "$WORK/rows.was" && at HEAD "$rows" "$WORK/rows.is"; } || die "cannot read $rows"
     awk -F'\t' '
     FILENAME == ARGV[1] { from[$2] = $1; next }
     FILENAME == ARGV[2] { was[$1 "\t" $2] = $3 + 0; next }
+    ($1 "\t" $2) in is { printf "%s\t%s\t%s (a second row)\n", $1, $2, $3 }
     { is[$1 "\t" $2] += $3; path[$1 "\t" $2] = $1; kind[$1 "\t" $2] = $2 }
     END {
         for (k in is) {
             allowed = was[k] + 0
-            if (path[k] in from) { o = from[path[k]] "\t" kind[k]; allowed += was[o] - is[o] }
+            if (is[k] > allowed && path[k] in from) {
+                o = from[path[k]] "\t" kind[k]
+                free = was[o] - is[o] - used[o]
+                take = is[k] - allowed; if (take > free) take = free
+                if (take > 0) { used[o] += take; allowed += take }
+            }
             if (is[k] > allowed) printf "%s\t%d\n", k, is[k]
         }
     }

@@ -94,6 +94,10 @@ put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return
     'if ! c="$(cat x 2>/dev/null)"; then exit 1; fi' 'd="$(cat x 2>/dev/null)" || { echo no >&2; exit 2; }'
 run
 if [ "$RC" -eq 0 ]; then pass "a line that looks at the result is clean"; else fail "handled -> rc=$RC: $OUT"; fi
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)" || return 1' 'a="$(cat x 2>/dev/null)"; b="$(cat y 2>/dev/null)"; rc=$?' \
+    'a="$(cat x 2>/dev/null)" || return 1; b="$(cat y 2>/dev/null)"; rc=$?'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4"; then pass "a check of the second read does not cover the first"; else fail "two reads -> rc=$RC: $OUT"; fi
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 0' 'b="$(cat x 2>/dev/null)" || continue'
 run
 if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3"; then pass "a silent way out is refused"; else fail "silent way out -> rc=$RC: $OUT"; fi
@@ -145,6 +149,20 @@ put scripts/t3/old.sh '#!/usr/bin/env bash' 'exec bash scripts/t3/copy.sh'
 judged 0 "a file that moved and left a starter behind brings its findings along"
 put scripts/x/note.mjs 'try { a = read(); } catch { // no list yet' '  return []; // empty' '}'
 judged 1 "mjs: comments at the end of the lines hide nothing" "scripts/x/note.mjs:2: catch-value"
+put scripts/x/deep.mjs 'try { a = read(); } catch (e) {' '  if (e.code === 1) {' '    return [];' '  }' '  if (e.code === 2) return 0;' '  throw e;' '}'
+judged 1 "mjs: an answer inside a condition of the catch" "deep.mjs:3: catch-value" "deep.mjs:5: catch-value"
+put scripts/x/brace.mjs 'try { a = read(); } catch (e) {' '  console.error("}");' '  return [];' '}'
+judged 1 "mjs: a brace in a text does not end the catch" "brace.mjs:3: catch-value"
+put scripts/x/words.mjs 'try { a = read(); } catch (e) {' "  return 'unknown';" '}'
+judged 0 "mjs: an answer that says it is unknown is clean"
+put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)'
+{ commit tab && g checkout -q main && g merge -q --ff-only t && g checkout -q t; } || fail "tab fixture"
+put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0) # other'
+judged 1 "a change behind a tab is seen" "tab.sh:2: default-zero: n=\$(wc -l x || echo 0) # other"
+put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+put scripts/t3/copy2.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
+put scripts/t3/old.sh '#!/usr/bin/env bash' 'exec bash scripts/t3/copy.sh'
+judged 1 "two copies cannot both take the one finding the old file gave up" ": default-zero"
 put "scripts/x/a\\b.sh" '#!/usr/bin/env bash' 'echo one'
 judged 2 "a path with a backslash cannot be judged" "a tab, a line break or a backslash"
 put scripts/x/three.mjs "const t = await r.text().catch(() => '');"
@@ -160,6 +178,8 @@ printf 'scripts/hooks/h.sh\tdefault-zero\t1\nscripts/x/n.sh\tdefault-zero\t1\n' 
 judged 1 "a new row in the baseline is refused" "scripts/x/n.sh"
 printf 'scripts/hooks/h.sh\tdefault-zero\t1\nscripts/hooks/h.sh\tdefault-zero\t1\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
 judged 1 "a row written twice in the baseline is refused" "the baseline grew"
+printf 'scripts/hooks/h.sh\tdefault-zero\t-1\nscripts/hooks/h.sh\tdefault-zero\t2\n' > "$R/scripts/lint/swallowed-errors-baseline.txt"
+judged 1 "two rows that add up to the old count are refused" "a second row"
 : > "$R/scripts/lint/swallowed-errors-baseline.txt"
 judged 0 "a smaller baseline is fine"
 OUT="$(cd "$R" && bash "$LINT" --range no-such-base 2>&1)"; RC=$?
