@@ -74,7 +74,6 @@ scripts/cr/test-pr-check-context.sh	212
 scripts/docs/test-dev-graph.sh	6
 scripts/docs/test-docs-dropped-terms.sh	23
 scripts/eval/compaction-handoff/test-compaction-ab.sh	18
-scripts/eval/graphify-ab/test-graphify-ab.sh	9
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
 scripts/eval/lane-quality/test-lane-quality.sh	99
@@ -88,11 +87,6 @@ scripts/eval/routing/test-score.sh	17
 scripts/eval/steering-cull/test-steering-cull.sh	12
 scripts/eval/test-eval-runs.sh	16
 scripts/eval/worker-digest/test-worker-ledger.sh	41
-scripts/graphify/test-graph-cadence.sh	89
-scripts/graphify/test-refresh-graph-map-lock.sh	115
-scripts/graphify/test-refresh-graph-map-resume.sh	27
-scripts/graphify/test-refresh-graph-map.sh	209
-scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
 scripts/guardrails/test-graphify-fence.sh	43
 scripts/guardrails/test-hook-probe.sh	12
@@ -236,7 +230,6 @@ scripts/lib/test-cr-first-release.sh	44
 scripts/lib/test-cr-merge-gate.sh	87
 scripts/lib/test-fixture-trap-clean.sh	71
 scripts/lib/test-go-gate.sh	151
-scripts/lib/test-graphify-bin.sh	17
 scripts/lib/test-provenance-read.sh	21
 scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21

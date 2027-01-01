@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# schedule-resume.sh - emit the right scheduler invocation to relaunch
-# `claude` overnight after a usage-cooldown gap.
-#
-# Usage:
-#   bash scripts/handover/schedule-resume.sh <RESUME_TIME_LOCAL> <HANDOVER_PATH>
-#
-# Args:
-#   RESUME_TIME_LOCAL  HH:MM (24h, operator's local time). Same-day if in the
-#                      future, next-day if already past.
-#   HANDOVER_PATH      Path to the handover file to resume from. Pasted into
-#                      the claude prompt so the next session picks up state.
-#
-# Behavior: prints the platform-appropriate command to schedule a one-shot
-# relaunch of `claude` with a self-contained resume prompt. Does NOT execute
-# the command - the operator copies, eyeballs, and runs it themselves. This
-# is deliberate: scheduled-task creation touches the OS task scheduler
-# (`at` or crontab) and the operator should see exactly what is being
-# installed.
-#
-# Platforms:
-#   - macOS / Linux: emits `at <time> <<< ...` (or crontab fallback if `at`
-#                    is unavailable)
-#
-# Cooldown context (Anthropic):
-# - Usage quota window is rolling 5 hours (verify per current docs).
-# - After hitting the limit, plan ~5 hours before retry; schedule a touch
-#   later to be safe. The operator picks RESUME_TIME_LOCAL with that buffer.
-#
-# Companion docs: docs/handover/afk-mode.md "Phase 6.5".
+# schedule-resume.sh — emit a scheduler command to relaunch claude after a usage-cooldown gap.
+# Exit: 0 command printed or help, 2 invalid arguments, missing file, profile resolution failure, or unsupported platform.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+schedule-resume.sh — print a scheduler command to relaunch claude with a handover resume prompt.
+
+Does not execute the command: prints it for the operator to review and run.
+Uses 'at' on Linux and macOS when installed, or falls back to a crontab line
+(warning that crontab entries recur daily until removed).
+
+Usage:
+  schedule-resume.sh <RESUME_TIME_LOCAL> <HANDOVER_PATH>
+  schedule-resume.sh -h | --help
+
+Arguments:
+  RESUME_TIME_LOCAL  Two-digit 24-hour local time (HH:MM, 00:00 to 23:59).
+  HANDOVER_PATH      Existing handover file to reference in the resume prompt
+                     and resolve the plugin profile and MCP allowlist from.
+  -h, --help         Show this help and exit 0.
+
+Exit codes:
+  0  Scheduler command printed (or --help).
+  2  Missing or malformed arguments, handover file not found, plugin/MCP
+     profile resolution failed, or unsupported platform.
+EOF
+        exit 0 ;;
+esac
 
 if [ "$#" -lt 2 ]; then
     cat >&2 <<EOF
@@ -70,6 +70,29 @@ SR_SETTINGS=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE") || {
     echo "ERROR: plugin profile '$SR_PROFILE' did not resolve; refusing to emit a full-plugin-set resume" >&2
     exit 2
 }
+SR_MCP=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE" --mcp-config) || {
+    echo "ERROR: plugin profile '$SR_PROFILE' MCP allowlist did not resolve; refusing to emit a resume with every user MCP server" >&2
+    exit 2
+}
+_sr_dq_escape() {
+    # shellcheck disable=SC2016
+    printf '%s\n' "$1" | sed 's/[\\"$`]/\\&/g'
+}
+_sr_cron_escape() {
+    local s
+    s="$(printf '%s\n' "$1" | sed 's/%/\\%/g')"
+    _sr_dq_escape "$s"
+}
+SR_SETTINGS_AT="$(_sr_dq_escape "$SR_SETTINGS")"
+SR_SETTINGS_CRON="$(_sr_cron_escape "$SR_SETTINGS_AT")"
+SR_PROMPT_AT="$(_sr_dq_escape "$RESUME_PROMPT")"
+SR_PROMPT_CRON="$(_sr_cron_escape "$SR_PROMPT_AT")"
+SR_MCP_AT=""
+SR_MCP_CRON=""
+if [ -n "$SR_MCP" ]; then
+    SR_MCP_AT=" --mcp-config \"$(_sr_dq_escape "$SR_MCP")\" --strict-mcp-config"
+    SR_MCP_CRON="$(_sr_cron_escape "$SR_MCP_AT")"
+fi
 
 case "$platform" in
     linux|macos)
@@ -78,7 +101,7 @@ case "$platform" in
             cat <<EOF
 # Step 1 - schedule via 'at':
 at $RESUME_TIME <<'CMD'
-claude --settings "$SR_SETTINGS" "$RESUME_PROMPT"
+claude --settings "$SR_SETTINGS_AT"$SR_MCP_AT "$SR_PROMPT_AT"
 CMD
 
 # To inspect / cancel:
@@ -93,7 +116,7 @@ EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
 # Step 1 - add a one-line entry to your crontab:
-(crontab -l 2>/dev/null; echo "$mm $hh * * * claude --settings \"$SR_SETTINGS\" \"$RESUME_PROMPT\"") | crontab -
+(crontab -l 2>/dev/null; printf '%s\n' "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"") | crontab -
 
 # Step 2 - REMOVE the entry after it has fired once:
 crontab -l | grep -v 'HIMMEL-Resume' | crontab -

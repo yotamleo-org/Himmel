@@ -1,42 +1,6 @@
 #!/usr/bin/env bash
 # handover/pr-open — open or update the PR for the current handover branch.
-#
-# Pairs with auto-commit.sh:
-# - auto-commit.sh creates the handover/<TICKET>-<slug> branch + pushes.
-# - pr-open.sh opens a PR with a structured body (## Summary, ## Files
-#   changed, ## Ticket), idempotent across re-runs. Subsequent pushes
-#   trigger `gh pr edit --body` when the body needs refreshing.
-#
-# Body shape:
-#   ## Summary
-#   <one to two lines pulled from the Jira ticket (--short) when available>
-#
-#   ## Files changed
-#   <git diff --name-status base..HEAD, formatted as a bullet list>
-#
-#   ## Ticket
-#   - HIMMEL-N: <jira browse URL>
-#
-# Failure modes (per spec):
-# - `gh pr create` fails (no auth, no remote, no permissions): warn,
-#   exit 0. The branch is still pushed; an operator can open the PR
-#   later. This is a "best-effort wedge", not load-bearing.
-# - branch-delete-fails (cosmetic, worktree-held): ignored downstream
-#   in pr-merge.sh — not relevant here.
-#
-# Exit codes:
-#   0  PR opened, updated, or skipped (best-effort)
-#   1  usage error
-#   2  required tool missing
-#   3  not in a handover branch (refuses; misuse)
-#
-# Environment overrides:
-#   FORGE / GH_CMD / BITBUCKET_CMD   Forge-seam overrides. The PR
-#                ops route through scripts/lib/forge.sh, so this works on GitHub
-#                and Bitbucket Cloud alike. The github backend still honors the
-#                GH_CMD test seam (tests set GH_CMD=<stub> to capture calls).
-#   JIRA_CMD     Default `node $repo/scripts/jira/dist/index.js`.
-#   HANDOVER_PR_AUTO=0  Skip PR open/update entirely (env-gated opt-out).
+# Exit: 0 PR opened, updated, or skipped (best-effort), 1 usage error, 2 required tool missing, 3 not in a handover branch.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

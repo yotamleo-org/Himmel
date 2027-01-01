@@ -33,8 +33,7 @@ the new model:
   caller-set body;
 - `scripts/verify/openrouter-host-proxy.mjs`: the slim request shape;
 - `scripts/verify/llm-health.mjs` and `scripts/verify/llm-health-budget.mjs`: thinking
-  settings and output caps;
-- `scripts/graphify/semantic-batch.mjs`: `--max-tokens`, effort, and how replies are parsed.
+  settings and output caps.
 
 Anthropic's 5.6 migration guides for Opus and Sonnet broke these; check each again for the
 next model:

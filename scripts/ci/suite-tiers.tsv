@@ -292,7 +292,6 @@ scripts/docs/test-troubleshooting-page.sh	pr	static-gate
 scripts/eval/bug-origin/test-bug-origin-report.sh	local	behaviour suite, new
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/eval/graphify-ab/test-graphify-ab.sh	pr	guard
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/judge-accuracy/test-judge-accuracy.sh	local	behaviour suite, new
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	local	behaviour suite, new
@@ -341,28 +340,6 @@ scripts/eval/test-weekly-rollup.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/eval/test-worktree-latency-curve.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/git/test-delete-approved-branch.sh	local	new, behaviour suite for the approved remote-branch delete script, no gate role
 scripts/git/test-restore-to-head.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/graphify/test-anchor-seeds.sh	pr	guard
-scripts/graphify/test-ast-update.sh	pr	guard
-scripts/graphify/test-check-graph-freshness.sh	pr	guard
-scripts/graphify/test-graph-cadence.sh	pr	guard
-scripts/graphify/test-graph-data-status.sh	pr	guard
-scripts/graphify/test-graph-out-root.sh	pr	guard
-scripts/graphify/test-graph-prune-deleted.sh	pr	guard
-scripts/graphify/test-graph-publish.sh	pr	guard
-scripts/graphify/test-graph-refresh.sh	pr	guard
-scripts/graphify/test-harden-graph.sh	pr	guard
-scripts/graphify/test-publish-graph-channel.sh	pr	guard
-scripts/graphify/test-worker-graph-rationale.sh	pr	guard
-scripts/graphify/test-worker-graph.sh	pr	guard
-scripts/graphify/test-quality-sample.sh	local	behaviour suite, backfilled
-scripts/graphify/test-refresh-graph-map-backup-prune.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-lock.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-resume.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-scratch.sh	pr	guard
-scripts/graphify/test-refresh-graph-map.sh	pr	guard
-scripts/graphify/test-seed-claude-config.sh	pr	guard
-scripts/graphify/test-semantic-seeds.sh	local	new since the audit, behaviour suite
-scripts/graphify/test-semantic-update.sh	pr	guard
 scripts/guardrails/test-check-git-env-scrub.sh	pr	guard
 scripts/guardrails/test-gitleaks-retired-org.sh	pr	guard
 scripts/guardrails/test-graphify-fence.sh	pr	guard
@@ -661,7 +638,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout.sh	pr	guard
-scripts/hooks/test-bus-deliver-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
 scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
@@ -835,7 +811,6 @@ scripts/lib/test-git-clean.sh	pr	trust-path
 scripts/lib/test-git-show-safe.sh	pr	trust-path
 scripts/lib/test-git-test-env.sh	pr	trust-path
 scripts/lib/test-go-gate.sh	pr	guard
-scripts/lib/test-graphify-bin.sh	pr	guard
 scripts/lib/test-handover-path.sh	pr	trust-path
 scripts/lib/test-hermetic-path.sh	pr	trust-path
 scripts/lib/test-himmel-secrets.sh	pr	trust-path

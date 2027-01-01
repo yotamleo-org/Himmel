@@ -114,6 +114,7 @@ mkco() {
     cp "$BIND_SRC" "$CO/scripts/t3/relay-bind.sh"
     ln -sfn "$REAL/scripts/lib" "$CO/scripts/lib"
     cp "$REAL/scripts/handover/chief-kit/fleet-manifest.sh" "$CO/scripts/handover/chief-kit/fleet-manifest.sh"
+    cp "$REAL/scripts/handover/fleet-manifest.sh" "$CO/scripts/handover/fleet-manifest.sh"
     ln -sf "$REAL/scripts/handover/chief-kit/append-results.sh" "$CO/scripts/handover/chief-kit/append-results.sh"
     cp "$STUB_DIR/t3-send.sh" "$CO/scripts/t3/t3-send.sh"
     cp "$STUB_DIR/gitleaks.sh" "$CO/scripts/handover/chief-kit/bucket-gitleaks.sh"

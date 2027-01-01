@@ -74,3 +74,13 @@ test("a piece takes the ticket of a row that names exactly one ticket, and of no
   const got = of([piece("PROJ-8"), piece("PROJ-9"), piece("L1"), piece("L2"), piece("L3"), row("1", "open", ["PROJ-9", "L1"]), row("2", "open", ["PROJ-8", "PROJ-9", "L2"])]).pieces;
   expect(Object.fromEntries(got.map((p) => [p.key, p.ticket]))).toEqual({ "PROJ-8": "PROJ-8", "PROJ-9": "PROJ-9", L1: "PROJ-9", L2: null, L3: null });
 });
+
+test("live-linked audit pieces carry their work row id while closed or unlinked pieces omit it", () => {
+  const got = of([
+    piece("K1"), piece("K2"), piece("K3"), piece("K4"),
+    row("live-row", "running", ["K1"]),
+    row("done-row", "done", ["K2"], { end: "done", proof: "PR #12" }),
+    row("letgo-row", "done", ["K3"], { end: "letgo", why: "replaced" }),
+  ]).pieces;
+  expect(Object.fromEntries(got.map((p) => [p.key, p.rowId ?? null]))).toEqual({ K1: "live-row", K2: null, K3: null, K4: null });
+});

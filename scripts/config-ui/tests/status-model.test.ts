@@ -81,6 +81,7 @@ test("the first listed word of a title gives the kind", () => {
     ["PROJ-1 Build Signed Spec 12", "build"],
     ["PROJ-1 Spec: the guard judges only the command that runs", "design"], ["PROJ-1 Spec: judge check reads only matching verdicts", "design"], ["Minerva Spec & Plan: PROJ-1", "design"],
     ["Minerva Plan Critic r1: PROJ-1", "review"], ["Trust Judge PR #7 PROJ-1", "review"], ["Judge PR #7 (PROJ-1 fix)", "review"],
+    ["Reader", "review"], ["PROJ-1 Reader", "review"],
     ["Billed VM Proof: PROJ-1", "other"], ["FIX-7 proof run", "other"],
   ];
   for (const [title, kind] of rows) expect([title, sessionKind({ title, role: "worker" })]).toEqual([title, kind]);
@@ -128,8 +129,13 @@ test("a list for you that could not be read is not called healthy", () => {
   expect(build(world([{ k: 1 }], { db: db({ rows }) })).model.owed.state).toBe("failed");
 });
 
+const pullRow = (number: number, head: string, step: string, extra: Record<string, unknown> = {}) => ({
+  id: `pull-${number}`, type: "pull", state: "open", owner: null, changed: "2026-01-15T11:00:00Z",
+  body: { repo: "example/repo", number, ticket: `PROJ-${number}`, head, step, since: "2026-01-15T11:00:00Z", waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: step === "Queued to merge" ? "yes" : "no", merged_at: "", ...extra },
+});
+
 test("two open pull requests on one ticket keep their own step", () => {
-  const f = world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-1")], queue: [{ repo: "example/repo", pr: 8, state: "in_flight" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "running" }] } });
+  const f = world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-1")], rows: [pullRow(8, HEAD, "Queued to merge", { ticket: "PROJ-1" })] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "running" }] } });
   const t = find(f, "PROJ-1");
   expect(t.prs.map((p) => [p.number, p.step, p.ci])).toEqual([[7, "checks/running", "running"], [8, "go/queue", "unknown"]]);
   expect(t.step).toBe("go/queue");
@@ -142,11 +148,11 @@ test("a worker record for another head is ignored", () => {
   expect(f(HEAD, "example/other")).toMatchObject({ step: "checks/unknown", ci: "unknown" });
 });
 
-test("a red record wins over the queue", () => {
-  const f = (ci: string) => find(world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1")], queue: [{ repo: "example/repo", pr: 7, state: "intent" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci }] } }), "PROJ-1").prs[0];
-  expect(f("red")).toMatchObject({ step: "checks/failing", note: "Also in the merge queue" });
-  expect(f("green")).toMatchObject({ step: "go/green", note: "Also in the merge queue" });
-  expect(f("none")).toEqual({ repo: "example/repo", number: 7, draft: false, step: "go/queue", ci: "unknown", ticket: "PROJ-1" });
+test("only a pull row for the present head queues a pull request", () => {
+  const withRow = (head: string) => find(world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1")], rows: [pullRow(7, head, "Queued to merge", { ticket: "PROJ-1" })] }) }), "PROJ-1").prs[0];
+  expect(withRow(HEAD)).toMatchObject({ step: "go/queue", pullStep: "Queued to merge" });
+  expect(withRow(OLD)).toMatchObject({ step: "checks/unknown" });
+  expect(withRow(OLD).pullStep).toBeUndefined();
 });
 
 test("a session goes to a ticket Jira knows, or to the ticket of the pull request it names", () => {
@@ -241,7 +247,7 @@ test("a record of its own gives each of nine steps its ticket", () => {
     ["todo/proof", { labels: ["phase:build"] }, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }],
     ["todo/decide", { labels: ["phase:build"] }, { owed: [decide("PROJ-1")] }],
     ["agent/blocked", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }],
-    ["checks/parked", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], parked: [{ repo: "example/repo", name: "7" }] }) }],
+    ["checks/parked", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], rows: [pullRow(7, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief" })] }) }],
     ["go/signed", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], signed: [{ pr: 7, head: HEAD }] }) }],
   ];
   for (const [step, jira, x] of rows) {
@@ -276,8 +282,8 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
     ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
     ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
     ["a blocked start of a ticket Jira still shows as to do", {}, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }, "agent/blocked"],
-    ["a parked pull request in the queue", {}, { db: { ...open, parked: [{ repo: "example/repo", name: "7" }], queue: [{ repo: "example/repo", pr: 7, state: "in_flight" }] } }, "go/queue"],
-    ["a parked number of another repository", {}, { db: { ...open, parked: [{ repo: "example/other", name: "7" }] } }, "checks/unknown"],
+    ["a queued pull row for the present head", {}, { db: { ...open, rows: [pullRow(7, HEAD, "Queued to merge", { ticket: "PROJ-1" })] } }, "go/queue"],
+    ["a hold row of another repository", {}, { db: { ...open, rows: [pullRow(7, HEAD, "On hold", { repo: "example/other", ticket: "PROJ-1" })] } }, "checks/unknown"],
     ["a go for an older head", {}, { db: { ...open, signed: [{ pr: 7, head: OLD }] } }, "checks/unknown"],
     ["a go on a change that fails now", {}, { db: { ...open, signed: [{ pr: 7, head: HEAD }] }, workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "red" }] } }, "checks/failing"],
   ];
@@ -356,11 +362,11 @@ test("a new push drops a signed GO whether GitHub or the database saw it first",
   expect(find(world([{ k: 1 }], { db: oldDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
 });
 
-test("a ticket-key hold parks a pull request whose ticket comes from the branch or title", () => {
-  const fromBranch = world([{ k: 1 }], { db: db({ prs: [dbPr(7, null, { branch: "feat/proj-1-work" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }) });
+test("a pull row parks a pull request whose ticket comes from the branch or title", () => {
+  const fromBranch = world([{ k: 1 }], { db: db({ prs: [dbPr(7, null, { branch: "feat/proj-1-work" })], rows: [pullRow(7, HEAD, "On hold", { ticket: "" })] }) });
   const fromTitle = world([{ k: 1 }], {
-    db: db({ prs: [dbPr(8, null, { branch: "misc" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }),
-    github: new Map([[8, { ci: "green", conflict: false, branch: "misc", title: "feat: [PROJ-1] add it", bot: false, head: HEAD }]]),
+    db: db({ prs: [dbPr(8, null, { branch: "misc" })], rows: [pullRow(8, HEAD, "Waiting for you", { ticket: "" })] }),
+    github: new Map([[8, { ci: "green", conflict: false, branch: "misc", title: "feat: [PROJ-1] add it", bot: false, draft: false, head: HEAD }]]),
   });
   expect(find(fromBranch, "PROJ-1").step).toBe("checks/parked");
   expect(find(fromTitle, "PROJ-1").step).toBe("checks/parked");
@@ -391,6 +397,191 @@ test("14220: a merged open ticket is on main in part, and a backlog ticket with 
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
 });
 
+test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {
+  const pullRow = (number: number, head: string, step: string, extra = {}) => ({
+    id: `pull-${number}`, type: "pull", state: "open", owner: null, changed: "2026-01-15T11:00:00Z",
+    body: { repo: "example/repo", number, ticket: `PROJ-${number}`, head, step, since: "2026-01-15T11:00:00Z", waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: step === "Queued to merge" ? "yes" : "no", merged_at: "", ...extra },
+  });
+  const gh = new Map([
+    [1, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD }],
+    [2, { ci: "green" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    [3, { ci: "green" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+    [4, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD, merged: true }],
+  ]);
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5, fv: ["v0.9.2"], sn: "Backlog" }, { k: 6, fv: ["v0.9.2"] }], {
+    github: gh,
+    db: db({
+      prs: [dbPr(1, "PROJ-1", { head: OLD }), dbPr(2, "PROJ-2", { head: HEAD }), dbPr(3, "PROJ-3", { head: HEAD })],
+      queue: [{ repo: "example/repo", pr: 2, state: "in_flight" }],
+      parked: [{ repo: "example/repo", name: "3" }],
+      rows: [pullRow(1, HEAD, "Queued to merge")],
+    }),
+  });
+  const m = build(f).model;
+  expect(m.openPullRequests!.find((p) => p.number === 1)).toMatchObject({ step: "go/queue", pullStep: "Queued to merge", who: "the merge program" });
+  expect(m.openPullRequests!.find((p) => p.number === 2)).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
+  expect(m.openPullRequests!.find((p) => p.number === 2)?.note).toBeUndefined();
+  expect(m.openPullRequests!.find((p) => p.number === 3)).toMatchObject({ step: "checks/parked", pullStep: "On hold", who: "the chief" });
+  expect(m.openPullRequests!.find((p) => p.number === 4)?.pullStep).toBe("Merged");
+  expect(m.otherLive!.map((t) => t.key)).toEqual(["PROJ-5", "PROJ-6"]);
+});
+
+test("a merged pull request does not keep an open ticket in its old CI step, and a current-head On hold row overrides Draft", () => {
+  const gh = new Map([
+    [1, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD, merged: true }],
+    [2, { ci: "none" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: true, head: HEAD }],
+  ]);
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3, fv: ["v0.9.2"], type: "Bug" }], {
+    github: gh,
+    db: db({
+      prs: [dbPr(1, "PROJ-1", { head: HEAD }), dbPr(2, "PROJ-2", { head: HEAD, draft: true })],
+      rows: [pullRow(2, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief" })],
+    }),
+  });
+  const m = build(f).model;
+  expect(m.tickets.find((t) => t.key === "PROJ-1")!.step).toBe("todo/ready");
+  expect(m.tickets.find((t) => t.key === "PROJ-1")!.prs).toEqual([]);
+  expect(m.openPullRequests!.find((p) => p.number === 1)).toMatchObject({ step: "done/merged", pullStep: "Merged" });
+  expect(m.openPullRequests!.find((p) => p.number === 2)).toMatchObject({ draft: false, pullStep: "On hold" });
+  expect(m.otherLive!.find((t) => t.key === "PROJ-3")!.type).toBe("Bug");
+});
+
+test("merged pull requests are excluded from work-row links, and otherLive keeps backlog tickets and own parent epics", () => {
+  const gh = new Map([
+    [50, { ci: "red" as const, conflict: false, branch: "feat/proj-1-done", title: "feat: [PROJ-1] done", bot: false, draft: false, head: HEAD, merged: true }],
+  ]);
+  const workRow = (id: string, where: string) => ({
+    id, type: "work", state: "running", owner: "builder-1", changed: "2026-01-15T11:00:00Z",
+    body: { text: `Row ${id}`, who: "builder-1", waits: "", next: "", where, kind: "work", since: "2026-01-15T11:00:00Z", place: 1, rank: 1 },
+  });
+  const f = world([
+    { k: 1 },
+    { k: 20, fv: ["v0.9.2"], type: "Epic" },
+    { k: 21, fv: ["v0.9.2"], parent: "PROJ-20", sector: "Calendar" },
+    { k: 22, fv: ["v0.9.2"], sn: "Backlog", parent: "PROJ-21", sector: "Calendar" },
+  ], {
+    github: gh,
+    db: db({
+      prs: [dbPr(50, "PROJ-1", { head: HEAD })],
+      rows: [
+        { id: "l-ledger", type: "list", state: "open", owner: null, changed: "", body: { text: "ledger", written: "2026-01-15T11:00:00Z" } },
+        workRow("bare-merged", "PR 50"),
+        workRow("ticket-merged", "PROJ-1 PR 50"),
+      ],
+    }),
+  });
+  const m = build(f).model;
+  expect(m.work!.running.find((r) => r.id === "bare-merged")!.prs).toEqual([]);
+  expect(m.work!.running.find((r) => r.id === "ticket-merged")!.prs).toEqual([]);
+  const o21 = m.otherLive!.find((t) => t.key === "PROJ-21")!;
+  const o22 = m.otherLive!.find((t) => t.key === "PROJ-22")!;
+  expect(o21.parent).toBe("PROJ-20");
+  expect(o22.step).toBe("todo/backlog");
+  expect(o22.parent).toBeNull();
+});
+
+test("active queue holds put a green pull request On hold without a pull row, and a failed T3 refresh keeps retained desk queues", () => {
+  const gh = new Map([
+    [7, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] held", bot: false, draft: false, head: HEAD }],
+    [8, { ci: "red" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] red", bot: false, draft: false, head: HEAD }],
+    [9, { ci: "green" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] other", bot: false, draft: false, head: HEAD }],
+  ]);
+  const retained = [
+    { ...node("Chief desk"), queue: { count: 2, oldest: NOW - 60_000 } },
+    { ...node("Idle desk"), queue: { count: 0, oldest: null } },
+  ];
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+    github: gh,
+    db: db({
+      prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-2"), dbPr(9, "PROJ-3")],
+      parked: [{ repo: "example/repo", name: "7" }, { repo: "example/repo", name: "8" }, { repo: "example/other", name: "9" }],
+    }),
+    t3: retained,
+    sources: { ...SOURCES, t3: { state: "error", stale: false, reason: "busy" } },
+  });
+  const m = build(f).model;
+  expect(m.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold" });
+  expect(m.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/failing", pullStep: "A check failed" });
+  expect(m.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
+  expect(m.desks).toEqual([
+    { title: "Chief desk", queue: { count: 2, oldest: NOW - 60_000 } },
+    { title: "Idle desk", queue: { count: 0, oldest: null } },
+  ]);
+  const offlineDraft = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+    github: null,
+    db: db({
+      prs: [
+        dbPr(7, "PROJ-1", { branch: "feat/proj-1", draft: true }),
+        dbPr(8, "PROJ-2", { branch: "feat/proj-2", draft: true }),
+        dbPr(9, "PROJ-3", { branch: "feat/proj-3", draft: true }),
+      ],
+      signed: [{ pr: 7, head: HEAD }, { pr: 8, head: HEAD }],
+      parked: [{ repo: "example/repo", name: "9" }],
+    }),
+    workers: {
+      "PROJ-1": [{ pr: 7, head: HEAD, ci: "green" }],
+      "PROJ-3": [{ pr: 9, head: HEAD, ci: "green" }],
+    },
+    sources: { ...SOURCES, github: { state: "error", stale: false, reason: "offline" } },
+  })).model;
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")).toMatchObject({ step: "review/open" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "review/open", draft: true, pullStep: "Draft" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-2")).toMatchObject({ step: "checks/unknown" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/unknown", draft: true });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")).toMatchObject({ step: "checks/parked" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "checks/parked", draft: true, pullStep: "On hold" });
+
+  const cachedGhError = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+    github: new Map([
+      [7, { ci: "red" as const, conflict: true, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: OLD }],
+      [8, { ci: "red" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+      [9, { ci: "none" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: true, head: OLD }],
+    ]),
+    db: db({
+      lastIngest: "2026-01-15T11:30:00Z",
+      headSince: new Map([
+        ["example/repo#7", "2026-01-15T09:00:00Z"],
+        ["example/repo#9", "2026-01-15T09:00:00Z"],
+      ]),
+      headSeen: new Map([
+        ["example/repo#7", "2026-01-15T11:30:00Z"],
+        ["example/repo#9", "2026-01-15T11:30:00Z"],
+      ]),
+      prs: [
+        dbPr(7, "PROJ-1", { branch: "feat/proj-1", head: HEAD }),
+        dbPr(8, "PROJ-2", { branch: "feat/proj-2", head: HEAD }),
+        dbPr(9, "PROJ-3", { branch: "feat/proj-3", head: HEAD, draft: false }),
+      ],
+      rows: [
+        pullRow(7, HEAD, "Queued to merge", { ticket: "PROJ-1" }),
+        pullRow(8, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", checks: "passed", queued: "no" }),
+      ],
+    }),
+    sources: { ...SOURCES, github: { state: "error", stale: false, at: "2026-01-15T11:00:00Z", reason: "offline" } },
+  })).model;
+  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "go/queue", pullStep: "Queued to merge", ci: "green" });
+  expect(cachedGhError.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 7)).toMatchObject({ said: "Queued to merge" });
+  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold", ci: "green" });
+  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ draft: false });
+  expect(cachedGhError.notes.find((n) => n.id === "failing-checks")).toBeUndefined();
+
+  const cachedGhNewer = build(world([{ k: 4 }], {
+    github: new Map([
+      [10, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
+    ]),
+    db: db({
+      lastIngest: "2026-01-15T11:30:00Z",
+      headSince: new Map([["example/repo#10", "2026-01-15T10:00:00Z"]]),
+      headSeen: new Map([["example/repo#10", "2026-01-15T10:00:00Z"]]),
+      prs: [dbPr(10, "PROJ-4", { branch: "feat/proj-4", head: OLD })],
+      rows: [pullRow(10, OLD, "A check failed", { ticket: "PROJ-4", waits_for: "agent", checks: "failed", queued: "no" })],
+    }),
+    sources: { ...SOURCES, github: { state: "error", stale: false, at: "2026-01-15T11:00:00Z", reason: "offline" } },
+  })).model;
+  expect(cachedGhNewer.tickets.find((t) => t.key === "PROJ-4")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed", ci: "green" });
+  expect(cachedGhNewer.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 10)).toMatchObject({ said: "Checks passed" });
+});
+
 test("unfinished work and review extras are counted apart on open tickets", () => {
   const f = world([
     { k: 1, labels: ["remainder"] },
@@ -405,4 +596,62 @@ test("unfinished work and review extras are counted apart on open tickets", () =
   ]);
   const { model: m } = build(f);
   expect([m.counts.open, m.counts.remainder, m.counts.residual]).toEqual([6, 2, 3]);
+});
+
+test("held pull requests carry explicit hold details across running/failing/queued states without reading unscanned ticket hold text", () => {
+  const HEAD = "a".repeat(40);
+  const github = new Map([
+    [11, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD }],
+    [12, { ci: "running" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    [13, { ci: "red" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+    [14, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
+    [15, { ci: "green" as const, conflict: false, branch: "feat/proj-5", title: "feat: [PROJ-5] e", bot: false, draft: false, head: HEAD }],
+    [16, { ci: "green" as const, conflict: false, branch: "feat/proj-6", title: "feat: [PROJ-6] f", bot: false, draft: false, head: HEAD }],
+    [17, { ci: "green" as const, conflict: false, branch: "feat/proj-7", title: "feat: [PROJ-7] g", bot: false, draft: false, head: HEAD }],
+  ]);
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }, { k: 6 }, { k: 7 }], {
+    github,
+    plain: (s) => s.replace("/secret/path", "(file)"),
+    db: db({
+      prs: [
+        dbPr(11, "PROJ-1", { head: HEAD }),
+        dbPr(12, "PROJ-2", { head: HEAD }),
+        dbPr(13, "PROJ-3", { head: HEAD }),
+        dbPr(14, "PROJ-4", { head: HEAD }),
+        dbPr(15, "PROJ-5", { head: HEAD }),
+        dbPr(16, "PROJ-6", { head: HEAD }),
+        dbPr(17, "PROJ-7", { head: HEAD }),
+      ],
+      rows: [
+        pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
+        pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "Hold in /secret/path" }),
+        pullRow(13, HEAD, "On hold", { ticket: "PROJ-3", waits_for: "chief", hold_reason: "" }),
+        pullRow(14, HEAD, "Waiting for you", { ticket: "PROJ-4", waits_for: "you", hold_reason: "", queued: "yes" }),
+        pullRow(16, HEAD, "On hold", { ticket: "PROJ-6", waits_for: "chief", hold_reason: "" }),
+        pullRow(17, HEAD, "On hold", { ticket: "PROJ-7", waits_for: "chief", hold_reason: "Confirm rollout plan" }),
+      ],
+      holds: [
+        { ticket: "PROJ-4", kind: "operator", reviewBy: null },
+        { ticket: "PROJ-5", kind: "file-collision", reviewBy: null },
+        { ticket: "PROJ-7", kind: "operator", reviewBy: null },
+      ],
+      parked: [
+        { repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "14", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "15", since: "2026-01-15T09:00:00Z" },
+      ],
+    }),
+  })).model;
+  const byNum = new Map((m.openPullRequests ?? []).map((p) => [p.number, p]));
+  expect(byNum.get(11)!.note).toBe("Wait for schema migration");
+  expect(byNum.get(11)!.hold).toBeUndefined();
+  expect(byNum.get(12)!.step).toBe("checks/running");
+  expect(byNum.get(12)!.hold).toMatchObject({ reason: "Hold in (file)", who: "the chief" });
+  expect(byNum.get(13)!.step).toBe("checks/failing");
+  expect(byNum.get(13)!.hold).toMatchObject({ reason: "Held in the merge queue", who: "the chief" });
+  expect(byNum.get(14)!.hold).toMatchObject({ reason: "Waiting for operator decision", who: "you" });
+  expect(byNum.get(15)!.hold).toMatchObject({ reason: "Waiting on a file held by another change", who: "the chief" });
+  expect(byNum.get(16)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
+  expect(byNum.get(17)!.note).toBe("Confirm rollout plan");
+  expect(byNum.get(17)!.hold).toMatchObject({ reason: "Confirm rollout plan", who: "you" });
 });

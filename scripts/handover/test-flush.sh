@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/handover/flush.sh.
-#
-# Covers:
-#   1. 3 unpushed handover branches → flush pushes all 3, opens 3 PRs.
-#   2. In-sync branch → reports as in-sync, no push.
-#   3. Merged-into-main branch (via squash-cherry) → reported as merged.
-#   4. --cleanup deletes a merged local branch.
-#   5. --dry-run touches nothing.
-#   6. gh unavailable → falls back to command dumps + still pushes.
-#   7. No handover/* branches → "nothing to do" + exit 0.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

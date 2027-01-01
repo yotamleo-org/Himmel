@@ -7,7 +7,7 @@ KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/fleet-manifest.sh"
+SCRIPT="$HERE/../fleet-manifest.sh"
 
 if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "skip - test-fleet-manifest.sh: needs flock and jq (the chief kit is Linux-only)"
@@ -19,6 +19,18 @@ trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
+
+mv0="$tmp/move0"; mkdir -p "$mv0/fwd/scripts/handover/chief-kit" "$mv0/link/scripts/handover" || exit 1
+cp "$HERE/fleet-manifest.sh" "$mv0/fwd/scripts/handover/chief-kit/" || exit 1
+printf 'printf "reached"; printf " [%%s]" "$@"\n' > "$mv0/fwd/scripts/handover/fleet-manifest.sh"
+check '0. the old chief-kit path hands its words unchanged to scripts/handover/fleet-manifest.sh' 'reached [list] [a b]' "$(bash "$mv0/fwd/scripts/handover/chief-kit/fleet-manifest.sh" list 'a b' 2>&1)"
+ln -s "$HERE" "$mv0/link/scripts/handover/chief-kit" || exit 1
+n0=0
+for via in "$SCRIPT" "$HERE/fleet-manifest.sh" "$mv0/link/scripts/handover/chief-kit/fleet-manifest.sh"; do
+    n0=$((n0 + 1)); vdoc="$tmp/ACME-0-N0$n0-move.md"
+    bash "$via" add "$mv0/m$n0.fleet.json" --lane native "$vdoc" >/dev/null 2>&1
+    check "0. add then list through ${via#"$tmp/"}" "$vdoc" "$(bash "$via" list "$mv0/m$n0.fleet.json" 2>&1)"
+done
 
 m="$tmp/console.fleet.json"
 d1="$tmp/ACME-1-N61-a-2026-09-30-RESUME.md"

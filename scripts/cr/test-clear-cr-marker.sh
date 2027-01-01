@@ -246,70 +246,16 @@ site_files() {
 
 echo "== clear-review-marker.sh tests =="
 
-# shellcheck disable=SC2016  # ERE fragment; $ is an anchor, do not expand
-skill_invocation_re() {
-    printf 'bash [^[:space:]]*%s\\.sh"?[[:space:]]+%s([[:space:]]|$)' "$1" "$2"
-}
-if grep -Eq "$(skill_invocation_re ledger-append amend)" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records blocking findings in the CR ledger"
-fi
-if grep -Eq "$(skill_invocation_re ledger-append avail)" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records critic availability in the CR ledger"
-fi
-# shellcheck disable=SC2016  # literal markdown backticks in the quoted prose; not command substitution
-if grep -Eq 'bash [^[:space:]]*pr-check-context\.sh"?' "$CODEX_SKILL" \
-    && grep -Fq -- 'substituted literal `<branch>` / `<head>` / `<marker>`' "$CODEX_SKILL" \
-    && grep -Fq -- '--head <head>' "$CODEX_SKILL"; then pass; else
-    fail "Codex skill records ledger evidence with the full HEAD SHA"
-fi
-if grep -Eq "$(skill_invocation_re clear-review-marker "'<branch>'")" "$CODEX_SKILL"; then pass; else
-    fail "Codex skill routes marker clearing through clear-review-marker.sh"
-fi
 # shellcheck disable=SC2016  # literal forbidden contract; do not expand $marker
 if grep -Eq '(^|[;&|])[[:space:]]*(if[[:space:]]+)?!?[[:space:]]*rm([[:space:]]|$)[^;&|]*(\$marker|\$\{marker\})' "$CODEX_SKILL"; then
     fail "Codex skill must not clear its CR marker with direct rm"
 else
     pass
 fi
-
-contract_order_ok() {
-    awk '
-        /`/ { next }
-        !head  && /bash [^[:space:]]*pr-check-context\.sh"?/                { head = NR }
-        !find_ && /bash [^[:space:]]*ledger-append\.sh"?[[:space:]]+amend/   { find_ = NR }
-        !avail && /bash [^[:space:]]*ledger-append\.sh"?[[:space:]]+avail/   { avail = NR }
-        !clear && /bash [^[:space:]]*clear-review-marker\.sh"?[[:space:]]+.?<branch>/ { clear = NR }
-        END { exit !(head && find_ && avail && clear &&
-                     head < find_ && head < avail &&
-                     find_ < clear && avail < clear) }
-    ' "$CODEX_SKILL"
-}
-if contract_order_ok; then pass; else
-    fail "Codex skill records ledger evidence before marker clearing"
-fi
-# shellcheck disable=SC2016  # awk field refs ($0) below; do not expand
-ledger_command_has_head() {
-    awk -v kind="$1" '
-        $0 ~ "bash [^[:space:]]*ledger-append\\.sh\"?[[:space:]]+" kind {
-            if (command) invalid = 1
-            command = 1
-            bound = 0
-            seen = 1
-        }
-        command {
-            if (index($0, "--head <head>")) bound = 1
-            if ($0 !~ /\\[[:space:]]*$/) {
-                if (!bound) invalid = 1
-                command = 0
-            }
-        }
-        END { exit !(seen && !command && !invalid) }
-    ' "$CODEX_SKILL"
-}
-if ledger_command_has_head amend && ledger_command_has_head avail; then
-    pass
+if grep -Eq 'bash [^[:space:]]*(clear-review-marker|ledger-append)\.sh' "$CODEX_SKILL"; then
+    fail "Codex skill must not invoke retired marker or ledger scripts"
 else
-    fail "Codex skill binds each ledger evidence command to the full HEAD SHA"
+    pass
 fi
 
 make_repo || exit 1

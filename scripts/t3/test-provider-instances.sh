@@ -208,12 +208,6 @@ for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgen
 done
 expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
 expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
-expect_eq "ordinary providers keep their tool search default" "$(env_of "$S" claudeAgent_alpha ENABLE_TOOL_SEARCH)" none
-G1="$T/graphify.json"
-echo '{}' > "$G1"
-expect_ok "Graphify instance: apply" env T3_PI_PROFILES=graphify bash "$GEN" --apply --only claudeAgent_graphify --settings-file "$G1"
-expect_eq "Graphify sees the result tool without ToolSearch" "$(env_of "$G1" claudeAgent_graphify ENABLE_TOOL_SEARCH)" false
-expect_eq "Graphify uses its dedicated settings" "$(launch_args "$G1" claudeAgent_graphify)" "--settings /stable/h1/graphify.json"
 E1="$T/env1.json"
 printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
 expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
@@ -1443,10 +1437,10 @@ for p in $NB_WORKERS; do
     expect_eq "nobus: $p file is named by its content" "${d##*/}" "mcp-$(sha12 "$(cat "$f")")"
     expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
 done
-expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
-expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: the t3-relay entry lists the servers of its profile" "$(servers_of claudeAgent_t3-relay)" '["qmd"]'
+expect_eq "nobus: a _relay copy lists the servers of its profile" "$(servers_of claudeAgent_worker-impl_relay)" '["qmd"]'
 shared="$(env -u CLAUDECODE bash "$REALREPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)"
-expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
+expect_eq "nobus: control: the file terminal launches use lists the same" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-7.sh" <<'RES'
 #!/usr/bin/env bash
@@ -1498,13 +1492,13 @@ later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" 
 nb_apply worker-impl,t3-relay
 nb_apply t3-relay
 expect_eq "nobus: an apply without the role exits 0" "$?" 0
-expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: its _relay copy lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
 jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
 expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
 nb_apply t3-relay
 expect_eq "nobus: the apply that makes it anew exits 0" "$?" 0
-expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: a _relay copy first made without the role lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
 #!/usr/bin/env bash
