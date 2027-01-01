@@ -2636,8 +2636,13 @@ case_js_claim() {
     : >"$CASE/runs"
     program "$CASE/late/mkdir" 'case "${!#}" in *.taken) ;; *) exec '"$(command -v mkdir)"' "$@" ;; esac
 [ ! -e "${!#}" ] || exit 1
-echo look >>'"'$CASE/looks'"'
-for _ in $(seq 100); do [ "$(wc -l <'"'$CASE/looks'"')" -lt 2 ] || break; sleep 0.1; done
+mark='"'$CASE/late/'"'$(basename "${!#}")
+if (set -C; : >"$mark.first") 2>/dev/null; then
+    for _ in $(seq 100); do [ ! -e "$mark.second" ] || break; sleep 0.1; done
+else
+    : >"$mark.second"
+    sleep 1
+fi
 '"$(command -v mkdir)"' -p "${!#}"'
     ask google
     check "js-claim: the run counts" ran_at google
@@ -3038,6 +3043,7 @@ run_lanes() {
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
+    grep -h '^FAIL ' "$WORK"/lane[0-3].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()
