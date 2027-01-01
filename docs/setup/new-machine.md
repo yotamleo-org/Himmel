@@ -979,11 +979,9 @@ inventory. Non-selected optional lanes whose real probes succeed remain visible
 under `suppressed-by-profile`; they are physically available but not routable.
 No `profileAllowlist` means the pre-profile resolver behaviour is unchanged.
 
-**Node-less (clean) machine?** `himmelctl install` itself needs node. Run the
-bootstrap shim first. It installs node (+ bun on macOS via brew; apt has no
-bun package, so Linux gets node + npm and bun stays an optional post-bootstrap
-step) via the platform package manager (brew/apt) then hands off to
-`himmelctl install` (himmelctl's own preflight covers every other tool):
+**Node-less (clean) machine?** `himmelctl install` itself needs node. The
+bootstrap shim starts it when node is there. Without node it names everything
+that is missing, with the line to install it, and stops; it installs nothing:
 
 ```bash
 # your own project: change this path
@@ -998,7 +996,7 @@ bash ~/himmel/scripts/himmelctl/bootstrap.sh
 > toolchain (git, python, jq, shellcheck, gitleaks, nvm+node, uv, the Claude CLI, rtk) but no
 > longer wires himmel or luna itself: it prints a deprecation notice and delegates the
 > wiring to `himmelctl bootstrap` → `himmelctl install`. Prefer `himmelctl install` on a
-> machine that already has node, or the bootstrap shim on one that doesn't.
+> machine that already has node; on one that doesn't, the bootstrap shim names what to install.
 
 What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see
