@@ -1,32 +1,8 @@
 {
-  "scripts/cleanup/steering-cull-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR steering-cull: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
   "scripts/cr/ledger-append.sh": {
     "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
     "lines": [
       "  const NAMES = [\"busybox ash\",\"busybox sh\",\"git-bash\",\"busybox\",\"freebsd\",\"openbsd\",\"netbsd\",\"macos\",\"darwin\",\"bsd\",\"msys\",\"mingw\",\"wsl\",\"alpine\",\"zsh\",\"ksh\",\"mksh\",\"yash\",\"posh\",\"dash\",\"bash\",\"ash\"];"
-    ]
-  },
-  "scripts/doctor-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR doctor-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/eval/cache-health-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR cache-health: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/eval/judge-accuracy/judge-accuracy-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR judge-accuracy-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
     ]
   },
   "scripts/eval/qmd-quality/golden/himmel.jsonl": {
@@ -35,18 +11,6 @@
       "{\"id\":\"h087\",\"query\":\"wsl.exe from Git Bash mangles mnt path arguments\",\"lex\":\"wsl.exe Git Bash mangles /mnt\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/environment-gotchas.md\"]}",
       "{\"id\":\"h099\",\"query\":\"traps of the Windows hook runner that uses pwsh -Command\",\"lex\":\"pwsh Command Windows hook runner\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/harness-compat.md\"]}",
       "{\"id\":\"h141\",\"query\":\"how expensive is spawning processes on Windows and how do we reduce it\",\"lex\":\"MSYS spawn economics defork\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/script-runtime-practices.md\"]}"
-    ]
-  },
-  "scripts/eval/qmd-quality/qmd-quality-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR qmd-quality-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/eval/worker-digest/failure-review-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR failure-review-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
     ]
   },
   "scripts/guardrails/git-env-baseline.txt": {
@@ -523,36 +487,6 @@
     "reason": "fixture / eval / probe data for a detector",
     "lines": [
       "#      `[ \"$out\" = \"$tmp/bin/node.exe\" ]` tests `$out`, not `$tmp`; `$tmp` is"
-    ]
-  },
-  "scripts/luna/vault-stall-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR vault-stall: cron only; Windows is parked\" >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/observability/install-grafana.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    MINGW*|MSYS*|CYGWIN*) die \"Windows is not supported\" 2 ;;"
-    ]
-  },
-  "scripts/observability/install-stack.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    MINGW*|MSYS*|CYGWIN*) die \"Windows is not supported\" 2 ;;"
-    ]
-  },
-  "scripts/security/security-audit-cadence.sh": {
-    "reason": "Audited with the weekly security scanner cadence: cron-only Windows refusal, matching the existing Snyk cadence; keep unsupported scheduling explicit",
-    "lines": [
-      "    case \"$(uname -s)\" in MINGW*|MSYS*|CYGWIN*) echo 'ERR security-audit: cron only' >&2; return 2 ;; esac"
-    ]
-  },
-  "scripts/security/snyk-scan-cadence.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "    case \"$(uname -s 2>/dev/null)\" in MINGW*|MSYS*|CYGWIN*) echo \"ERR snyk-scan-cadence: cron only; Windows is parked\" >&2; return 2 ;; esac"
     ]
   }
 }

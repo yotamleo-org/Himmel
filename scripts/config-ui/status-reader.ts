@@ -491,7 +491,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {
     const name = `specs/versions/${version}-promise.tsv`, bucket = /^[\w.-]+$/.test(version) ? bucketWith(env, name) : null;
     const read = bucket && readPromises(bucket, version);
-    return read ? { value: { of: read.of, list: read.list.map((p) => ({ ...p, part: o.redact(p.part), text: o.redact(p.text) })) } } : { value: null, reason: "this version has no promise file on this machine" };
+    return bucket && read ? { at: statSync(join(bucket, name)).mtime.toISOString(), value: { of: read.of, list: read.list.map((p) => ({ ...p, part: o.redact(p.part), text: o.redact(p.text) })) } } : { value: null, reason: "this version has no promise file on this machine" };
   }
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
@@ -524,7 +524,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const waits = await reuse("waits", async () => readWaits(env));
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
-    if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
+    if (!promised) promised = new Source<Facts["promises"] & {}>(24 * HOUR, o);
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };

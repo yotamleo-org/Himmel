@@ -33,8 +33,12 @@ set -euo pipefail
 _unwire_list_pat() {
   bash "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" --print-hook-set \
     | jq -r --arg which "$1" '
-        (if $which == "trio" then map(select(.name != "block-unresolved-cr-merge")) else . end)
-        | "scripts/hooks/(" + ([.[] | .name, .aliases[]] | join("|")) + ")[.]sh"'
+        (if $which != "chain" then map(select(.name != "block-unresolved-cr-merge")) else . end)
+        | ([.[] | .name, .aliases[]] | join("|")) as $names
+        | "scripts/hooks/(" + $names + ")[.]sh"'
+}
+_unwire_codex_pat() {
+  bash -c '. "$1" && wire_codex_specs' _ "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" | jq -r 'map(.pat) | join("|")'
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
@@ -123,6 +127,32 @@ unwire_sessionend_hook() {
   fi
 }
 
+unwire_codex_hooks() {
+  local settings="$1" dry_run="${2:-0}" out pat
+  command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
+  pat=$(_unwire_codex_pat) && [ -n "$pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
+  settings_link_refused "$settings" && return 1
+  [ -s "$settings" ] || return 0
+  # shellcheck disable=SC2016  # a jq program: $pat is a jq binding
+  if ! out=$(jq --arg pat "$pat" '
+    def ours: (.command // "") | test($pat);
+    if any(.hooks.PreToolUse[]?.hooks[]?; ours) then
+      .hooks.PreToolUse |= map(if any(.hooks[]?; ours) then .hooks |= map(select(ours | not)) | select((.hooks | length) > 0) else . end)
+      | if (.hooks.PreToolUse | length) == 0 then del(.hooks.PreToolUse) else . end
+    else empty end
+  ' "$settings"); then
+    echo "unwire-pretooluse-hooks: $settings could not be read as a hook list -- left unchanged" >&2
+    return 1
+  fi
+  [ -n "$out" ] || return 0
+  if [ "$dry_run" -eq 1 ]; then
+    echo "DRY: remove himmel's Codex checks from $settings"
+    return 0
+  fi
+  printf '%s\n' "$out" | atomic_settings_write "$settings" || return 1
+  echo "  removed himmel's Codex checks -> $settings"
+}
+
 unwire_sessionstart_hook() {
   local settings="$1" dry_run="${2:-0}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
@@ -163,6 +193,11 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--sessionend" ]; then
     [ "$#" -ge 2 ] || { echo "usage: unwire-pretooluse-hooks.sh --sessionend <settings> [<dry_run>]" >&2; exit 2; }
     unwire_sessionend_hook "$2" "${3:-0}"
+    exit $?
+  fi
+  if [ "${1:-}" = "--codex" ]; then
+    [ "$#" -ge 2 ] || { echo "usage: unwire-pretooluse-hooks.sh --codex <hooks.json> [<dry_run>]" >&2; exit 2; }
+    unwire_codex_hooks "$2" "${3:-0}"
     exit $?
   fi
   if [ "${1:-}" = "--sessionstart" ]; then

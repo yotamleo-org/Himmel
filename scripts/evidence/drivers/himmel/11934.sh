@@ -99,8 +99,8 @@ snapshot() { (cd "$home/.hermes" && find . -type d -print -o -type l -print -o -
 before="$(snapshot)"
 
 run() {
-    (cd "$clone" && env -u HIMMEL_DRIFT_CTL -u HERMES_HOME -u HERMES_PY -u LOCALAPPDATA -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u LUNA_VAULT_PATH -u HERMESHOME -u CODEXHOME \
-        HOME="$home" HIMMELCTL_CACHE_DIR="$home/cache" USERPROFILE="" PATH="$bin:/usr/bin:/bin:$PATH" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 \
+    (cd "$clone" && env -u HIMMEL_DRIFT_CTL -u HERMES_HOME -u HERMES_PY -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u LUNA_VAULT_PATH -u HERMESHOME -u CODEXHOME \
+        HOME="$home" HIMMELCTL_CACHE_DIR="$home/cache" PATH="$bin:/usr/bin:/bin:$PATH" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 \
         HIMMEL_UPDATE_CLAUDE_BIN="$bin/claude" HIMMEL_UPDATE_VERBOSE=1 "$@" 2>&1)
 }
 all=""

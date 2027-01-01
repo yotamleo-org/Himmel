@@ -181,7 +181,7 @@ test("J4. on a 3840 px screen the panel stays a readable width and every secret 
 const REMOTE_PARTS = [
   { part: 1, name: "Main bot", state: "ok", detail: "the bridge answers", command: null, guide: "docs/setup/remote-setup.md#part-1" },
   { part: 2, name: "Second part", state: "partial", detail: "half done", command: "bash second.sh status", guide: "docs/setup/remote-setup.md" },
-  { part: 3, name: "Sudo bot", state: "off", detail: "not set up (optional)", command: "sudo bash scripts/lib/afk-sudo/install.sh", guide: "docs/internals/afk-sudo.md" },
+  { part: 3, name: "Sudo bot", state: "off", detail: "not set up (optional)", command: "sudo bash scripts/lib/afk-sudo/install.sh", guide: "docs/setup/remote-setup.md#part-3" },
   { part: 4, name: "Fourth part", state: "not set", detail: "do part 1 first", command: null, guide: "" },
   { part: 5, name: "Fifth part", state: "skipped", detail: "arrives in a later update", command: null, guide: "" },
   { part: 6, name: "Sixth part", state: "error", detail: "the check failed", command: "bash scripts/remote-setup/remote-setup.sh status", guide: "" },

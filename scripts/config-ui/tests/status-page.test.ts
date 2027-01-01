@@ -130,6 +130,7 @@ test("the line under the heading gives the age of the Jira copy and names each s
   expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
+  expect(said({ promises: { state: "ok", at: "2026-01-07T15:00:00.000Z", stale: true } })).toContain("The list of what this version promises is 8 days old.");
   expect(said({}, {}, "The server does not answer.")).toContain("The server does not answer. This is the last good read.");
 });
 
@@ -286,6 +287,30 @@ test("the Status page feeds the bar all four fields, and says so when a read is 
   });
 });
 
+test("13711: a read that gets no answer ends after half a minute, the page says so, and the next read asks again", async () => {
+  await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(fixture.model), async (host) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: RequestInit) => Promise<Response> }, through = world.fetch;
+    const timeout = AbortSignal.timeout, limits: number[] = [], stop = new AbortController();
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
+      world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+      const hung = status.load();
+      expect(limits).toEqual([30_000]);
+      stop.abort(new Error("no answer"));
+      await hung;
+      expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
+      world.fetch = through;
+      await status.load();
+      expect(host.textContent).not.toContain("The server does not answer.");
+    } finally {
+      AbortSignal.timeout = timeout;
+      unmount();
+    }
+  });
+});
+
 test("14535:a refused key on the Status page says the link no longer works and how to open a new one", async () => {
   await onPage("#/status?view=needs", async () => new Response("unauthorized", { status: 401 }), async () => {
     const fed: { owed: { reason?: string } }[] = [];
@@ -432,6 +457,13 @@ test("a list that could not be read gives no all-clear", () => {
   const quiet = { dropped: [], faster: [], merged: [], failed: { ledger: ago(3), needs: ago(3) } };
   expect(nowWords(withWork(quiet), NOW).you).toBe("Your own list could not be read again, so something may wait for you that is not here.");
   expect(nowWords(withWork(quiet), NOW).stuck).toStartWith("The list of open work could not be read again");
+});
+
+test("13885: a point of your own list that was left out is named, and the page does not say that nothing waits", () => {
+  const said = (needsLost: number, asks: object[] = [], owed = {}) => nowWords({ ...withWork({ needsLost }, asks), owed: { state: "ok", outsideMissing: true, ...owed } }, NOW).you;
+  expect(said(1)).toBe("1 point of your own list could not be taken in, so it is missing here or still shows its old text.");
+  expect(said(2, [{ id: "a", text: "Swap the account", now: true }])).toBe("1 thing waits for you now. First: Swap the account. 2 points of your own list could not be taken in, so they are missing here or still show their old text.");
+  expect(said(1, [], { state: "failed" })).toBe("This list could not be read.");
 });
 
 test.each([["order", "The order of work could not be read again"], ["audit:2026-01-01-made-up", "An audit could not be read again"]])("no all-clear while %s is not read", (id, said) => {
