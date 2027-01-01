@@ -77,7 +77,7 @@ export function eachBlob(blobs, fn, { limit = BATCH_BYTES, cat = catBatch } = {}
 
 function snapshot(head, dest) {
     const ls = git(["ls-tree", "-r", "-l", "-z", "--full-tree", head]);
-    if (ls.status !== 0) die(`git ls-tree ${head} failed: ${ls.stderr}`);
+    if (ls.status !== 0) die(`cannot list the files of ${head}: ${ls.stderr}`);
     const listing = ls.stdout.toString("utf8");
     if (!Buffer.from(listing, "utf8").equals(ls.stdout)) die(`${head} has a path that is not valid UTF-8; the snapshot cannot reproduce it`);
     const entries = [];
