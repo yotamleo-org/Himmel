@@ -964,7 +964,17 @@ for _form in \
     'mkdir --mode=700 "$x" || exit 1' \
     'mkdir "$x" || { echo lost; exit 1; }' \
     'mkdir "$x" || die lost' \
-    'mkdir "$x" 2>/dev/null || echo lost'; do
+    'mkdir "$x" 2>/dev/null || echo lost' \
+    'mkdir "$x" && run_job || true' \
+    'mkdir "$x" 2>&1 && run_job || true' \
+    'command mkdir x && run_job' \
+    'if env mkdir x; then run_job; fi' \
+    'if mkdir -vm700 "$x"; then run_job; fi' \
+    'mkdir -m "700" "$x" && run_job' \
+    $'mkdir "$x" || # another worker has it\n    exit 1' \
+    'if mkdir "$x"; then claim_file "$x/owner" && exit 1; run_job; fi' \
+    $'if ! mkdir "$x"; then exit 1; fi\nclaim_file "$x/owner" || { echo failed; }' \
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" && return 1'; do
     printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$CLAIM_ONE"
     OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
     if grepq "$OUT15M" -F '[mkdir-claim] line 3:'; then pass "15m '$_form' is flagged"; else fail "15m '$_form' must be flagged" "$OUT15M"; fi
@@ -1011,6 +1021,7 @@ if mkdir -p "$x"; then echo made; fi
 mkdir "$x"
 mkdir "$x" || true
 mkdir "$x" 2>/dev/null || true; echo made
+mkdir "$x" >/dev/null 2>&1 || true
 (mkdir "$x" 2>/dev/null || :)
 [ -d "$x" ] || mkdir "$x" || exit 1
 t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
@@ -1039,6 +1050,13 @@ fi
 if mkdir "$x"; then claim_file "$x/owner" || exit 1; fi
 if mkdir "$x"; then
     claim_file "$x/owner" || { rmdir "$x"; exit 1; }
+fi
+if mkdir "$x"; then claim_file "$x/owner" || { rmdir "${x}"; exit 1; }; fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || {
+        rmdir "$x"
+        exit 1
+    }
 fi
 while :; do
     if mkdir "$x"; then
