@@ -109,7 +109,7 @@ case "${1:-}" in
         echo "phase program: on, $3" ;;
     due|fetch)
         [ $# -eq 1 ] || { [ "$1" = due ] && [ $# -eq 2 ]; } || usage
-        work=$(mktemp -d) || die "cannot make a folder for the download" # prim-ok: the program command runs with no shared lib loaded
+        work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-program.XXXXXX") || die "cannot make a folder for the download" # prim-ok: the program command runs with no shared lib loaded
         trap 'rm -f "$work/pin" "$work/himmel"; rmdir "$work"' EXIT
         want=$(due_program "$work/pin" "${2:-}")
         case $? in
