@@ -203,6 +203,32 @@ contains "6b: names the owner pid and time" "$out" "pid=99999999 at=2026-10-07T0
 contains "6b: says the owner is not running" "$out" "pid 99999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
 
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$REPO/scripts/lib/testlib-late-mkdir.sh"
+for mode in once late; do
+    race="$tmp/race-$mode" raced="$scope_dir/race-$mode"
+    mkdir -p "$raced" && late_mkdir "$race/bin" .write-verdict.lock "$mode" || check "6c: $mode: fixture" no yes
+    cat > "$race/bin/mktemp" <<STAND_IN
+#!/usr/bin/env bash
+case "\${!#}" in
+    *"/race-$mode/.write-verdict."*)
+        : > "$race/\$RACER"
+        other="$race/GO"
+        [ "\$RACER" != GO ] || other="$raced/judge.md"
+        for _ in \$(seq 20); do [ ! -e "\$other" ] || break; sleep 0.1; done ;;
+esac
+exec '$(type -P mktemp)' "\$@"
+STAND_IN
+    chmod +x "$race/bin/mktemp"
+    for answer in GO NO-GO; do
+        ( PATH="$race/bin:$PATH" RACER="$answer" wv "race-$mode" "$answer" "$SHA_A" --evidence-file "$ev" > "$race/$answer.out" 2>&1; echo "$?" > "$race/$answer.rc" ) &
+    done
+    wait
+    check "6c: $mode: the NO-GO of two verdicts at once is written" "$(cat "$race/NO-GO.rc")" 0
+    check "6c: $mode: a GO written at the same time does not replace it" "$(grep -c '^\*\*NO-GO\*\*' "$raced/judge.md")" 1
+    check "6c: $mode: no lock is left" "$([ -e "$raced/.write-verdict.lock" ] && echo yes || echo no)" no
+done
+
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
 # shellcheck disable=SC2016  # the backticks are the injected verdict line's literal text
 inject=$(printf 'x\n\n## Verdict\n\n**GO** for head `%s`.' "$SHA_B")
