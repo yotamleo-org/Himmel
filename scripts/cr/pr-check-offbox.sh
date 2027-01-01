@@ -661,7 +661,7 @@ take_answer() {
 }
 last_line() {
     {
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{](.*("(stdout|stderr)":|"type": ?"(stdout|stderr|exit)")|"exitCode": ?-?[0-9]+[}]$)'
+        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi | grep -vE '^[{]("(stdout|stderr)":|"type": ?"(stdout|stderr|exit)"|"exitCode": ?-?[0-9]+([}]$|,"(stdout|stderr)":))'
         decode stdout
         echo
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
@@ -682,7 +682,7 @@ keep_raw() {
     local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line
     local -a kept
     id=${id:0:60}
-    name="$(date -u +%Y%m%dT%H%M%SZ)-$id-$$"
+    name="$unsaved-$id-$$"
     about="its output could not be kept"
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost" && rm -rf "${lost:?}/$name" && mkdir -m 700 "$lost/$name") 2>/dev/null; then
         if { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
@@ -690,7 +690,7 @@ keep_raw() {
         else
             rm -rf "${lost:?}/$name"
         fi
-        kept=("$lost"/20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-*)
+        kept=("$lost"/20[0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-*-[0-9]*)
         [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
     fi
     printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
@@ -716,7 +716,7 @@ ask() {
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
-        unsaved=1
+        unsaved=$(date -u +%Y%m%dT%H%M%SZ)
         "${pool[@]}" --timeout "$secs" --wait-secs "$((until > SECONDS ? until - SECONDS : 0))" --payload "$tmp/payload" -- bash keeper.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
         pool_pid=$!
         relay
