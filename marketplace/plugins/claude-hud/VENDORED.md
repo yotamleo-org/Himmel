@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
 pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   af45af9c9e95f05cfd714e59091abedd8d59030d6571b0ed9b6ae10069a80bf8  # sha256 over VENDORED.manifest
+vendored_tree_hash:   c19de6e73f7d41050c5658b9721f996c0123b65ef6bd0222214f249facb6e049  # sha256 over VENDORED.manifest
 vendored_at:          2027-01-01
 ```
 
@@ -71,6 +71,10 @@ describe older layouts.
   agent on GitHub's machines that holds tokens, changes users and firewall rules with `sudo`,
   and posts and merges. The HUD does not use them and upstream does not ship them to users
   either (`files` in `package.json`). `CLAUDE.md` and `ARCHITECTURE.md` still name them.
+- **Left out: upstream's end-to-end check.** `verify/e2e.check.mjs` with its two helpers
+  `verify/lib/claude-code.mjs` and `verify/lib/fake-api.mjs`. It downloads a Claude Code and
+  installs the plugin into it; himmel never runs it, and himmel's own rule lets only named files
+  run a plugin install. `verify/run.mjs` takes every check it finds, so it needs no change.
 - **`display.customLineCommand`:** a shell command from the user's own config whose output (up
   to 10 lines of 200 characters, 3 s, 10 KB) becomes the HUD's last lines. It needs
   `CLAUDE_HUD_ALLOW_EXTRA_CMD`. New file `custom-line-cmd.mjs` runs it; `collector.mjs` reads the
