@@ -73,7 +73,6 @@ WIRE_CODEX_SPECS_JQ='
 '
 
 WIRE_ANTIGRAVITY_KEY=himmel-project-checks
-# An entry of this name is himmel's only in the exact form the install writes.
 WIRE_ANTIGRAVITY_OURS_JQ='
   def ours: type == "object" and keys == ["PreToolUse"] and (.PreToolUse | type == "array" and length == 1)
     and (.PreToolUse[0].hooks? | type == "array" and length == 1)
