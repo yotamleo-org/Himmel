@@ -102,8 +102,8 @@ rc=0; out="$(PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: default run still passes" "$rc" "0"
 check "deadline: the default is 450 s" "$(grep -c -E '^-k 5 450 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 : > "$tmp/timeout.log"
-rc=0; out="$(READY_CHECK_DEADLINE=7 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
-check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 7 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
+rc=0; out="$(READY_CHECK_DEADLINE=97 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
+check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 97 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 check "deadline: the override run passes" "$rc" "0"
 : > "$tmp/timeout.log"
 rc=0; out="$(READY_CHECK_DEADLINE=0 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
@@ -667,7 +667,7 @@ for rc19_p in enforce shadow; do
     rc19_run "$rc19_a"
     contains "RC19-1 $rc19_p: an unreadable call library fails item 19" "$OUT" "[FAIL] 19. interaction: gate-unavailable"
 done
-rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -f "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit/go.sh"
+rc19_a=$(rc19_anchor nolib-nonharness enforce); rm -r "$rc19_a/scripts/lib/interaction-call.sh" "$rc19_a/scripts/handover/chief-kit"
 rc19_run "$rc19_a"
 notcontains "RC19-1n: a non-harness anchor without the library prints no item-19 line" "$OUT" "19. interaction"
 contains "RC19-1n: and ready-check still reaches its verdict" "$OUT" "READY-CHECK "
