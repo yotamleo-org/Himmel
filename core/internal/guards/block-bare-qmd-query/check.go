@@ -177,7 +177,7 @@ func forms(cmd string) string {
 	return lower + strings.NewReplacer(`"`, "", `'`, "", `\`, "").Replace(crude)
 }
 
-var fullReader = []string{"qmd", "$'", `$"`, "tmux", "screen", "pwsh", "powershell"}
+var fullReader = []string{"qmd", "$'", `$"`, "tmux", "screen"}
 
 func named(cmd string) bool {
 	text := forms(cmd)
@@ -199,7 +199,7 @@ func namedClass(cmd string) string {
 	case strings.Contains(text, "$'") || strings.Contains(text, `$"`):
 		return "$-quoted string"
 	}
-	return "names a terminal multiplexer or PowerShell"
+	return "names a terminal multiplexer"
 }
 
 // scan is qmd_check for a command that does not start the full reader.

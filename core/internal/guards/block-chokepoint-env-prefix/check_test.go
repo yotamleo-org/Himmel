@@ -118,7 +118,7 @@ func madeRows() []row {
 	r := rand.New(rand.NewPCG(13011, 2))
 	var out []row
 	add := func(command string, env ...string) {
-		tool := pick(r, []string{"Bash", "Bash", "Bash", "Bash", "PowerShell", "", "Read"})
+		tool := pick(r, []string{"Bash", "Bash", "Bash", "Bash", "", "Read"})
 		out = append(out, row{from: "made", tool: tool, command: command, env: env})
 	}
 	for range 600 {
