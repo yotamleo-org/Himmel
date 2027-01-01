@@ -3,6 +3,7 @@
 # Usage: check-dev-graph.sh [--graph <file>] [--root <dir>] [--suite <file>] [--table]
 # Platform guard: bash 3.2+, jq, awk, grep, sort, comm.
 set -u
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 GRAPH=
