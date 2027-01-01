@@ -474,7 +474,7 @@ job() {
 batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
-    [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null 2>/dev/null)" = bwrap ] || suite_jobs=1
+    [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null 2>>"$own/probe.log")" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \

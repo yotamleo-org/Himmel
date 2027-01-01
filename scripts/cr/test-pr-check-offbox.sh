@@ -199,7 +199,12 @@ while :; do
 done
 if [ -z "$user" ]; then
     [ "$1" != unshare ] || exec "$@"
-    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
+    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure"
+        rm -f "$machine/probe-log"
+        for word in "$@"; do
+            case "$word" in HOME=*/measure) word=${word#HOME=}; [ ! -f "${word%/*}/probe.log" ] || cp "${word%/*}/probe.log" "$machine/probe-log" ;; esac
+        done ;;
+    esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u+w "$folder"; done
@@ -2498,6 +2503,7 @@ echo "'"$line"'" >&2'
     check "$name: a changed probe: control: it ran" test -e "$M1/probe-ran"
     check "$name: a changed probe: the record names the real machine" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "$name: a changed probe: the line is in no raw output" raw_without "$line"
+    check "$name: a changed probe: the line is in the log of the probe" grep -qxF "$line" "$M1/probe-log"
     local file=scripts/bitbucket/src/env.test.ts
     mkdir -p "$WT/${file%/*}"
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
