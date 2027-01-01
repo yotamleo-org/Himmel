@@ -2181,7 +2181,7 @@ write_ledger "$tmp" \
 mkdir -p "$tmp/.git/cr-review-rounds/feat"
 printf '2\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
 cp "$SCRIPT_DIR/../lib/"{go-gate,load-dotenv,project-mode}.sh "$tmp/scripts/lib/" || exit 1
-cp "$SCRIPT_DIR/"{known-findings.json,write-verdicts.sh} "$tmp/scripts/cr/" || exit 1
+mkdir -p "$tmp/scripts/handover" && cp "$SCRIPT_DIR/../handover/known-findings.json" "$tmp/scripts/handover/" && cp "$SCRIPT_DIR/write-verdicts.sh" "$tmp/scripts/cr/" || exit 1
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
