@@ -387,8 +387,9 @@ PY
 cron_read() {
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    case "$CRON_TAB" in *'no crontab'*) CRON_TAB="" ;; *) echo 'ERR security-audit: cannot read crontab' >&2; return 1 ;; esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" || { echo 'ERR security-audit: cannot read crontab' >&2; return 1; }
+    CRON_TAB=""
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 

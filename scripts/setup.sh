@@ -74,6 +74,8 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   _missing=("${_still[@]}")
 fi
 
+( . "$SETUP_DIR/setup/ensure-tools.sh"; ensure_name_wanted ffmpeg rg fd shellcheck )
+
 _bash_major=$(bash -c 'echo "${BASH_VERSION:0:1}"' 2>/dev/null || echo "?")
 if [ "$_bash_major" != "?" ] && [ "$_bash_major" -lt 4 ] 2>/dev/null; then
   echo "  WARN bash $BASH_VERSION detected (system default on macOS is 3.2)." >&2

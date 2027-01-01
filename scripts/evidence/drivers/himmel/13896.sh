@@ -30,7 +30,7 @@ s=scripts/cr
 check bash $s/base-history-gate.sh 'base-history-gate.sh [--base <ref>]'
 check bash $s/cr-round-metrics.sh 'cr-round-metrics.sh --check-slices'
 check bash $s/cr-trigger-ledger.sh 'cr-trigger-ledger.sh alert-once <key>'
-check bash $s/cr-tune.sh 'cr-tune.sh [--window N]'
+check bash scripts/handover/cr-tune.sh 'cr-tune.sh [--window N]'
 check bash $s/mark-deferred-escape.sh 'mark-deferred-escape.sh <fix-key>'
 check bash $s/retrigger-ci.sh 'retrigger-ci.sh <pr-number>'
 check bash $s/standards-cadence.sh 'standards-cadence.sh [--since <N>d]'

@@ -82,7 +82,14 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if libs.switchWords == nil || libs.switchRepos == nil {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	return inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env)), nil
+	wrapped := tool != powerShell && strings.Contains(cmd, "rtk")
+	if !wrapped {
+		d = inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env), &wrapped)
+	}
+	if wrapped {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	return d, nil
 }
 
 func request(payload string) (string, error) {
@@ -112,7 +119,7 @@ func request(payload string) (string, error) {
 	})
 }
 
-func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd string, set unwrap.Settings) (d guards.Decision) {
+func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd string, set unwrap.Settings, wrapped *bool) (d guards.Decision) {
 	defer guards.Caught(&d)
 	if cmd == "" {
 		return guards.Decision{}
@@ -129,7 +136,8 @@ func inspect(input guards.Input, libs libraries, loc shell.Locale, tool, cmd str
 	}
 	if tool != powerShell {
 		res := unwrap.Run(loc, cmd, set, func(child string, next unwrap.Settings) (bool, string) {
-			r := inspect(input, libs, loc, "Bash", strings.TrimRight(hookjson.Repair(child), "\n"), next)
+			*wrapped = *wrapped || strings.Contains(child, "rtk")
+			r := inspect(input, libs, loc, "Bash", strings.TrimRight(hookjson.Repair(child), "\n"), next, wrapped)
 			return r.Refuse, libs.warning + r.Message
 		})
 		if res.Refused {

@@ -6,6 +6,8 @@ TASK_NAME="HIMMEL-JudgeAccuracy"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../cadence-cron.sh
 . "$SCRIPT_DIR/../../cadence-cron.sh" || exit 2
+# shellcheck source=../../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../../lib/crontab-locked-rmw.sh" || exit 2
 ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 CRONTAB_BIN="${JUDGEACC_CRONTAB:-crontab}"
 RUNNER_DIR="${JUDGEACC_RUNNER_DIR:-${HOME:-}/.claude/judge-accuracy-cadence}"
@@ -64,15 +66,11 @@ cmd_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR judge-accuracy-cadence: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR judge-accuracy-cadence: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 

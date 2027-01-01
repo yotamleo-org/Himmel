@@ -65,7 +65,7 @@ printf 'the delta check\n' > "$EVD/ev.md"
 write() {
   WV_RC=0
   WV_OUT=$(cd "$R" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$R" HANDOVER_DIR="$RROOT" HIMMEL_CEILINGS_LEDGER="$GO_TMP/none.tsv" \
-    bash "$HERE/write-verdict.sh" J GO "$1" --pr 93 --evidence-file "${2:-$EVD/ev.md}" --delta-noop "$J" --model claude-opus-5-5 --effort high 2>&1) || WV_RC=$?
+    bash "$HERE/../write-verdict.sh" J GO "$1" --pr 93 --evidence-file "${2:-$EVD/ev.md}" --delta-noop "$J" --model claude-opus-5-5 --effort high 2>&1) || WV_RC=$?
 }
 
 refused() {
