@@ -4,7 +4,7 @@
 
 _ah_self="${BASH_SOURCE[1]:-$0}"
 case "$_ah_self" in
-    /* | [A-Za-z]:[\\/]*) ;;
+    /*) ;;
     *)
         _ah_bin() {
             local _d
@@ -22,7 +22,7 @@ case "$_ah_self" in
         _ah_anchor="${HIMMEL_REPO:-}"
         if [ -n "$_ah_anchor" ]; then
             case "$_ah_anchor" in
-                /* | [A-Za-z]:[\\/]*) ;;
+                /*) ;;
                 *)
                     echo "$_ah_name: HIMMEL_REPO ($_ah_anchor) is not an absolute path - refusing to let a relative anchor decide" >&2
                     exit 2
