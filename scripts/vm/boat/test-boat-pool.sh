@@ -3472,7 +3472,6 @@ POLICY
     run -- true
     check "a delete that never works: said" said "cannot delete i_demo; server expiry still applies"
     rm "$F/refused" "$F/busy"
-    mv "$CASE/clock.kept" "$CASE/clock"
     : >"$F/second"
     echo 2 >"$F/crowd"
     (LOG=held- run -- true; exit "$rc") &
@@ -3482,6 +3481,7 @@ POLICY
     check "two starts at once: the second runs" test "$?" = 0
     check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
     rm -f "$F/crowd" "$F/alone"
+    mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
