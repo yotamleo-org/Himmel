@@ -80,8 +80,9 @@ jobs into one result.
 
 ## Reading a shell suite failure
 
-`run-shell-tests.sh` prints `[START]` when a suite begins, so the one that hangs
-is named while the job still runs. It shows the last 100 lines of a failed suite's output.
+`run-shell-tests.sh` prints `START` when a suite begins, so the one that hangs
+is named while the job still runs. That line has no brackets: a mark in brackets
+is a verdict to the programs that read this log. The runner shows the last 100 lines of a failed suite's output.
 In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
 of dashes ends its log. The next verdict belongs to `test-pass.sh`.
 
@@ -91,7 +92,7 @@ of dashes ends its log. The next verdict belongs to `test-pass.sh`.
     ...
     1 FAILURES
 --------------------------
-[START] test-pass.sh
+START test-pass.sh
 [PASS] test-pass.sh
 ```
 
