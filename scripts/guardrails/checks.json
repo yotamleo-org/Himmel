@@ -44,7 +44,7 @@
       "audience": "everybody",
       "agents": {
         "claude": "yes",
-        "codex": "no",
+        "codex": "yes",
         "antigravity": "no",
         "grok": "no"
       },
@@ -259,7 +259,7 @@
       "audience": "everybody",
       "agents": {
         "claude": "yes",
-        "codex": "no",
+        "codex": "yes",
         "antigravity": "no",
         "grok": "with-full-access"
       },
