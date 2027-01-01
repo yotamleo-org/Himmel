@@ -1343,10 +1343,10 @@ test("14220: Now says why a line is let go or not known, and keeps a merged line
     ["On main", "waits for its ticket to be closed", "", "on main"],
     ["Chief wrote merged", "waits for its ticket to be closed", "today", "on main"],
     ["Rest not seen", "part on main", "Part on main: GitHub could not be read, so more of it may be open", ""],
+    ["Bare let go", "let go", "Let go: no reason is written down", ""],
     ["Source broken", "not known", "Not known: the live sessions could not be read", ""],
     ["Source broken, chief wrote", "next", "after the print.", ""],
     ["Quiet", "nobody has it", "", ""],
-    ["Bare let go", "let go", "Let go: no reason is written down", ""],
     ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
     ["Chief let it go", "let go", "superseded.", ""],
   ]);
