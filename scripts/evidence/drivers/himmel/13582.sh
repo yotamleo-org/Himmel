@@ -16,6 +16,7 @@ mkdir -p "$HOME/.config/himmel" "$TMPDIR" "$w/tree/scripts" "$w/anchor/scripts" 
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 for to in tree anchor; do
     cp -R "$root/scripts/cr" "$root/scripts/lib" "$root/scripts/guardrails" "$w/$to/scripts/" || { echo "setup: the scripts were not copied"; exit 2; }
+    mkdir -p "$w/$to/scripts/handover" || { echo "setup: the shared folder was not copied"; exit 2; }; find "$root/scripts/handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$w/$to/scripts/handover/" \;
 done
 printf '\nload_policy() { export CR_IMPL_FAMILY_SINCE=2020-01-01; }\n' >> "$w/tree/scripts/lib/load-dotenv.sh"
 printf '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high","mode":"hard","required":true}],"standby":[]}\n' > "$w/registry.json"

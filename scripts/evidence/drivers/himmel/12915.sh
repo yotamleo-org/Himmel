@@ -79,7 +79,7 @@ done
 
 would="$(grep '^WOULD REMOVE' <<< "$dry")"
 if grep -q 'hermes-agent' <<< "$would"; then fail "the dry run would remove a user's entry"; fi
-grep -qF "kept, may be yours: project trust /Users/me/.hermes/hermes-agent" <<< "$dry" || fail "the dry run does not name the kept entry"
+if grep '^NOTE' <<< "$dry" | grep -qi hermes; then fail "the dry run names a user's Hermes entry"; fi
 
 echo "3. the real run removes them, backs each file up first, and keeps the user entries"
 real="$(run --apply 2>&1)" || fail "the real run failed"

@@ -320,10 +320,6 @@ The paths it acts on are listed in
 (the script reads it); after the settings step it re-reads the file and prints
 `verified: no himmel wiring left in <file>`.
 
-**hermes is not torn down**: it installs outside the repo (`~/.hermes` or
-`$HERMES_HOME`); stop its gateway and remove that directory by hand if you are
-decommissioning it (see the [hermes runbook](../hermes-runbook.md)).
-
 ## Reference
 
 ### Updating multiple luna vaults
@@ -454,18 +450,12 @@ in a closing status table (`t3_providers` can also read `waiting`, see below):
    to take effect.
 4. **qmd fork update:** qmd ships from a himmel-pinned fork outside this
    checkout, so `git pull` here never touches it.
-5. **hermes update:** hermes is a separate editable
-   git checkout outside this repo; pulls + reinstalls it, skipping cleanly
-   when hermes isn't installed.
-6. **luna template upgrade** (`LUNA_VAULT_PATH`): content-preserving refresh
+5. **luna template upgrade** (`LUNA_VAULT_PATH`): content-preserving refresh
    of template-owned vault files only.
 
 The **first genuine failure aborts the chain**: later items report
 `not-attempted`, the status table still prints, and the script exits
-non-zero. The hermes step is the exception: when it fails, the later steps
-still run and the update exits non-zero at the end. There is no rollback or atomicity: items that already succeeded
-before the failure are **not** undone; only the not-yet-attempted items are
-skipped.
+non-zero. Items that already succeeded keep their changes.
 
 After a clean chain the **.env migration** runs; see
 [below](#the-env-migration).
@@ -885,8 +875,9 @@ still need doing:
   specific to that release (a one-time migration, a config field that moved,
   a dependency bump) is carried in that release's notes, not repeated here.
 
-To keep a compressed copy of old session transcripts before Claude Code's own
-cleanup deletes them, see [Keep a copy of your session history](session-history.md).
+An update sets Claude Code's session history period to 180 days when your user
+settings name none. To choose another number, or to keep a compressed copy of old
+session transcripts before Claude Code's own cleanup deletes them, see [Keep a copy of your session history](session-history.md).
 
 ### Machine-local catch-up
 
@@ -941,7 +932,7 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`,
+`config_ui`, `qmd_fork`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
@@ -961,10 +952,10 @@ wait: when it changes `.codex/hooks.json`, Codex may ask for the approval in a
 session that works in the checkout.
 
 `--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
-preview, under the same names, for example `--skip hermes,env_migration`. The
+preview, using the `--only` names. For example, `--skip luna_template,env_migration`
+leaves out the Luna template upgrade and environment migration. The
 status table shows each one as `left out`. An unknown name ends with exit 2
-before anything runs. With `hermes` on the list, the installer drift step also
-leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
+before anything runs. `plugins` and `plugin-refresh` leave out only
 their report and refresh; plugins are still installed and updated, and each row
 says so. `drift-check` names the read-only pass of `--check`; in a full update
 the drift repair follows `drift` only. `codex` (the Codex setup, including the
@@ -972,9 +963,9 @@ installer the drift repair runs), `luna_mcp` (the Luna search server) and
 `graphify` (the removal of old graphify entries) work with `--skip` only;
 `--only` does not take them. Steps without a name (among them
 the plugin install and update pass) cannot be left out; the cron
-runner migration runs unless an earlier chain step failed, and a failed `hermes`
-step does not stop it. With `pull` on the list a full update still checks the
-Claude Code version, and if that check refuses it the `pull` row says `failed`.
+runner migration runs unless an earlier chain step failed. With `pull` on the
+list a full update still checks the Claude Code version, and if that check
+refuses it the `pull` row says `failed`.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.

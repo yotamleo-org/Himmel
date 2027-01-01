@@ -179,7 +179,7 @@ pg checkout -q -b main 2>/dev/null
 printf '%s\n' top a b c d e bottom > "$pub/local.txt"
 pg add -A && pg commit -q -m base && pg push -q origin main 2>/dev/null
 git clone -q "$upd_origin" "$co" 2>/dev/null
-for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/load-dotenv.sh \
     lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh lib/prim.sh \
     himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh himmel/runtime-release.py; do
     mkdir -p "$co/scripts/$(dirname "$f")"

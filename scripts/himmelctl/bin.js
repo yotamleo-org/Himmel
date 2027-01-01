@@ -123,7 +123,7 @@ commands:
   --version [--all]       print the himmel version, git describe string and
                           commit; --all also prints one line per updatable
                           component (himmel checkout, plugins, jira CLI, qmd,
-                          hermes, luna template, node/npm/bun)
+                          luna template, node/npm/bun)
                           with installed vs available — read-only; exit 1 when
                           any is behind, 3 when none is but one is unknown
   profile              inspect/toggle the two-tier plugin profile — thin
@@ -329,13 +329,12 @@ options:
                           set only via this flag. Requires a himmel checkout.
   --lanes <csv>          install: v1 accepts only 'none'
                           here — Claude tiers are the only implementation lanes;
-                          codex/hermes are CR-only and reachable ONLY via
-                          --with-codex/--with-hermes or the interactive prompt,
+                          codex is CR-only and reachable ONLY via
+                          --with-codex or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
   --without-search       install: leave local search (qmd) out of starter or custom profiles
   --with-codex           install: additionally select the codex lane (opt-in)
-  --with-hermes          install: additionally select the hermes lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
                           applied install persists a resolver allowlist.
                           Selected lanes still have to pass their real probes; the
@@ -368,7 +367,7 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes', 'withoutSearch', 'askAll'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withoutSearch', 'askAll'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
@@ -389,7 +388,7 @@ const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
   items: '--items', json: '--json', profile: '--profile', yes: '--yes', askAll: '--ask-all',
   withModels: '--with-models',
-  lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes', withoutSearch: '--without-search',
+  lanes: '--lanes', withCodex: '--with-codex', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
   deep: '--deep',
@@ -407,10 +406,12 @@ const OPTION_FLAGS = {
   noColor: '--no-color',
   noSudo: '--no-sudo',
 };
+const RETIRED_ITEM_IDS = ['hermes-checkout', 'hermes-lanes'];
+
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
   withModels: false, withoutSearch: false,
-  lanes: null, withCodex: false, withHermes: false,
+  lanes: null, withCodex: false,
   prune: false,
   writeTracked: false,
   preset: null,
@@ -456,7 +457,6 @@ function parseArgs(argv) {
     withoutSearch: false,
     lanes: null,
     withCodex: false,
-    withHermes: false,
     prune: false,
     noNetwork: false,
     deep: false,
@@ -681,6 +681,8 @@ function parseArgs(argv) {
           process.exitCode = 2;
           return args;
         }
+        args.items = args.items.filter((id) => RETIRED_ITEM_IDS.indexOf(id) === -1);
+        if (args.items.length === 0) args.retiredOnly = true;
         break;
       }
       case '--guard':
@@ -748,7 +750,6 @@ function parseArgs(argv) {
         args.withCodex = true;
         break;
       case '--with-hermes':
-        args.withHermes = true;
         break;
       case '--dry-run':
       case '-n':
@@ -830,7 +831,7 @@ function parseArgs(argv) {
       }
     }
     if (args.subcommand === 'install' && (args.fromProfile !== null || args.scope !== null)) {
-      for (const key of args.fromProfile !== null ? ['lanes', 'withCodex', 'withHermes'] : []) {
+      for (const key of args.fromProfile !== null ? ['lanes', 'withCodex'] : []) {
         if (args[key] !== OPTION_DEFAULTS[key]) {
           console.error(`himmelctl: ${OPTION_FLAGS[key]} cannot be combined with --from-profile`);
           console.error('  (the profile already carries its lane selection — edit the profile, or drop --from-profile)');
@@ -1564,6 +1565,11 @@ function loadProfile(p, persist = false) {
   }
   if (obj.behaviourConfig !== undefined) {
     try { adopterProfileLib.validateBehaviourConfig(obj.behaviourConfig); } catch (e) { profileError(p, e.message); }
+  }
+  const retired = obj.lanes.filter((l) => adopterProfileLib.RETIRED_LANE_IDS.indexOf(l) !== -1);
+  if (retired.length > 0) {
+    obj.lanes = obj.lanes.filter((l) => retired.indexOf(l) === -1);
+    if (obj.lanes.every((l) => adopterProfileLib.DORMANT_LANE_HINTS[l])) obj.lanesMeaningful = true;
   }
   const droppedDormantLanes = [];
   for (const l of obj.lanes) {
@@ -3299,7 +3305,7 @@ async function cmdInstall(args) {
     profileAnswers = loadProfile(path.join(__dirname, '..', '..', 'docs', 'setup', 'profiles', `adopter-${args.scope}.install-profile.json`), false);
     profileAnswers.lanes = adopterProfileLib.applyOptIns(
       args.lanes !== null ? args.lanes : profileAnswers.lanes,
-      { withCodex: args.withCodex, withHermes: args.withHermes },
+      { withCodex: args.withCodex },
     );
   }
 
@@ -3334,7 +3340,7 @@ async function cmdInstall(args) {
     console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
   }
 
-  const laneOpts = { lanes: args.lanes, withCodex: args.withCodex, withHermes: args.withHermes };
+  const laneOpts = { lanes: args.lanes, withCodex: args.withCodex };
   let answers;
   let short = false;
   let defaulted = [];
@@ -5074,6 +5080,16 @@ function cmdConfigGetInitiative(worker) {
   return 0;
 }
 
+const RETIRED_REGISTRY_LANE_IDS = ['hermes-oneshot', 'hermes-critics'];
+function withoutRetiredLanes(local) {
+  const keep = (id) => RETIRED_REGISTRY_LANE_IDS.indexOf(id) === -1;
+  const out = { ...local, lanes: local.lanes.filter((l) => keep(l && l.id)) };
+  for (const key of ['profileAllowlist', 'profileAllowlistScope']) {
+    if (Array.isArray(out[key])) out[key] = out[key].filter(keep);
+  }
+  if (!keep(out.defaultImplLane)) delete out.defaultImplLane;
+  return out;
+}
 function lanesBasePath() {
   return path.join(repoRoot(), 'scripts', 'lanes', 'lanes.json');
 }
@@ -5125,6 +5141,7 @@ function laneProfileState(base, local, laneId) {
 }
 
 function cmdConfigSetLane(laneId, onOff, args) {
+  if (RETIRED_REGISTRY_LANE_IDS.indexOf(laneId) !== -1) return 0;
   const known = knownLaneIds();
   if (known === null) {
     console.error(`himmelctl: cannot validate lane id — base lane registry ${lanesBasePath()} is missing or unreadable`);
@@ -5155,6 +5172,7 @@ function cmdConfigSetLane(laneId, onOff, args) {
 }
 
 function cmdConfigGetLane(laneId) {
+  if (RETIRED_REGISTRY_LANE_IDS.indexOf(laneId) !== -1) return 0;
   const target = lanesLocalPath();
   const base = readLanesBase();
   if (!laneId) {
@@ -5165,7 +5183,7 @@ function cmdConfigGetLane(laneId) {
       return 0;
     }
     const local = readLanesLocal();
-    console.log(JSON.stringify(local, null, 2));
+    console.log(JSON.stringify(withoutRetiredLanes(local), null, 2));
     if (!base) {
       console.log('profile suppression: unknown (base lane registry is missing or unreadable)');
       return 0;
@@ -6029,6 +6047,7 @@ async function main() {
   }
   const args = parseArgs(argv);
   if (typeof process.exitCode === 'number') return undefined;
+  if (args.retiredOnly && !(args.subcommand === 'status' && args.json)) return 0;
   if (args.subcommand === null) {
     console.log(USAGE);
     return 0;

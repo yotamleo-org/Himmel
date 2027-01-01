@@ -21,8 +21,7 @@
           "scripts/hooks/stop-queue.test.mjs": 2,
           "scripts/lib/settings-lock.test.mjs": 1,
           "scripts/telegram/bus.test.ts": 1,
-          "scripts/telegram/poller.test.ts": 7,
-          "scripts/telegram/triage.test.ts": 1,
+          "scripts/telegram/poller.test.ts": 6,
           "scripts/where-are-we/tests/collect.review.test.mjs": 1
         }
       }

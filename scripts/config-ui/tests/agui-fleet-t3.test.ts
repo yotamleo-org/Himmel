@@ -1,14 +1,16 @@
 // Promise: the Chief board loses its T3 grouping, Past chiefs and Shift chief attribution
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, beforeAll } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "../server";
+import { rebuildAguiIfStale, startServer } from "../server";
 import { readActiveChief } from "../agui/fleet";
 import * as model from "../agui-web/src/fleet-model";
 import { filterCount, fleetSections, NO_FILTERS, type Row, type T3Node, type T3Tree } from "../agui-web/src/fleet-model";
 import { fleetFixture } from "./agui-fleet-fixture";
+
+beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];

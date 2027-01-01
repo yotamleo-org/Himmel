@@ -221,3 +221,10 @@ test('the installer guard is approved when the checkout path holds a shell metac
   const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
   assert.deepEqual(findings, []);
 });
+
+test('the approved rule of a removed script stays approved, its relative form stays flagged', () => {
+  const kept = `Bash(bash ${path.resolve(REPO)}/scripts/hermes/dispatch-trusted.sh:*)`;
+  const wide = 'Bash(bash scripts/hermes/dispatch-trusted.sh:*)';
+  const found = filter.findings({ permissions: { allow: [kept, wide] } }, REPO, { noHooks: true });
+  assert.deepEqual(found.map((f) => f[1]), [wide]);
+});

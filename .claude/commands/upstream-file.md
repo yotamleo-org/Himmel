@@ -138,7 +138,7 @@ distinguishes from self-verification).
 
 ## 4. Build (PR items only)
 
-Read `scripts/upstream/upstream-file-ref/step4-build.md` (under the primary checkout) when a PR item reaches this step, and follow it whole. It holds the clone, worktree, baseline and parity rules, the `run-target-tests.sh` rule and arming the CR gate. Every rule in it holds for this runbook as if written here; steps 5 and 6 refer back to it ("the depth rule", "the clone").
+Read `scripts/upstream/upstream-file-ref/step4-build.md` (under the primary checkout) when a PR item reaches this step, and follow it whole. It holds the clone, worktree, baseline and parity rules and arming the CR gate. Every rule in it holds for this runbook as if written here; steps 5 and 6 refer back to it ("the depth rule", "the clone").
 
 ## 5. Leak gate (mechanical, pre-publish)
 

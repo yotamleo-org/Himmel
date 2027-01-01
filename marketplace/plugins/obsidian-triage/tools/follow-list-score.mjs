@@ -139,7 +139,6 @@ function makeGhFn() {
   return (args) => {
     const res = spawnSync("gh", args, {
       encoding: "utf-8",
-      windowsHide: true,
       maxBuffer: 10 * 1024 * 1024,
     });
     if (res.error) throw res.error;
@@ -181,7 +180,6 @@ function makeHeadFn() {
   return (url) => {
     const res = spawnSync("curl", ["-s", "-I", "--max-time", "10", url], {
       encoding: "utf-8",
-      windowsHide: true,
     });
     if (res.error || res.status !== 0) throw new Error("follow-list-score: HEAD request failed");
     const m = /^HTTP\/\S+\s+(\d{3})/.exec(res.stdout || "");
@@ -200,7 +198,7 @@ function makeUrlFn() {
     const res = spawnSync(
       "curl",
       ["-s", "-o", "/dev/null", "-w", "%{url_effective}", "-L", "--max-time", "10", url],
-      { encoding: "utf-8", windowsHide: true }
+      { encoding: "utf-8" }
     );
     if (res.error || res.status !== 0) return null;
     const out = (res.stdout || "").trim();
