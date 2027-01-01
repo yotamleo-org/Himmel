@@ -765,9 +765,9 @@ assert_contains "no Claude Code version: it is said, not passed over" "Claude Co
 if [ "$(uname -s)" = Linux ]; then
 echo "Test 13: cgroup_watch — a running watcher whose code changed after it started is restarted once, any other is left alone"
 make_mock_clone
-mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui/agui"
+mkdir -p "$CHECKOUT_DIR/scripts/station-ops" "$CHECKOUT_DIR/scripts/himmelctl/lib" "$CHECKOUT_DIR/scripts/config-ui/agui" "$CHECKOUT_DIR/scripts/handover/chief-kit"
 fleet_13="$CHECKOUT_DIR/scripts/config-ui/agui/fleet.ts"; printf 'fleet\n' > "$fleet_13"
-shared_13=("$CHECKOUT_DIR/scripts/himmelctl/lib/cgroup.js" "$CHECKOUT_DIR/scripts/config-ui/station-pressure.ts" "$CHECKOUT_DIR/scripts/config-ui/token-file.ts")
+shared_13=("$CHECKOUT_DIR/scripts/handover/chief-kit/redact.mjs" "$CHECKOUT_DIR/scripts/himmelctl/lib/cgroup.js" "$CHECKOUT_DIR/scripts/config-ui/station-pressure.ts" "$CHECKOUT_DIR/scripts/config-ui/token-file.ts")
 for f in "${shared_13[@]}"; do printf 'shared\n' > "$f"; done
 warden_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-warden.ts"; sampler_13="$CHECKOUT_DIR/scripts/station-ops/cgroup-sampler.ts"
 printf 'warden\n' > "$warden_13"; printf 'sampler\n' > "$sampler_13"
@@ -880,7 +880,7 @@ run_13 --only cgroup_watch
 assert_eq "cgroup_watch, fleet.ts changed: only the warden loads it and is restarted" "himmel-cgroup-warden.service" "$calls_13"
 touch -t 202001010000 "$fleet_13"; touch -t 202401010000 "$warden_13"
 loads_13=$(cd "$(dirname "$SCRIPT")/station-ops" && sed -n 's/^import .* from "\(\.[^"]*\)";$/\1/p' cgroup-warden.ts cgroup-sampler.ts ../config-ui/station-pressure.ts ../config-ui/token-file.ts | sed 's|^\./||; s|\.js$||' | LC_ALL=C sort -u | tr '\n' ' ')
-assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/agui/fleet ../config-ui/station-pressure ../config-ui/token-file ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
+assert_eq "cgroup_watch: the two scripts load no file that the step does not know" "../config-ui/agui/fleet ../config-ui/station-pressure ../config-ui/token-file ../handover/chief-kit/redact.mjs ../himmelctl/lib/cgroup cgroup-sampler " "$loads_13"
 
 units_13
 printf 't 1700000000000001\n' > "$TMP/cw13/himmel-cgroup-warden.service.start"

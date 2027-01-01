@@ -2524,8 +2524,8 @@ fl_head_lock_stale() {
 
 fl_claim_dir() {
     local rc=0
-    mkdir "$1" 2>/dev/null || return 1
-    ( set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+    ( trap '' HUP INT TERM; mkdir "$1" ) 2>/dev/null || return 1
+    ( trap '' HUP INT TERM; set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
     case "$rc" in
         0) ;;
         2) rm -rf -- "$1" ;;
@@ -2534,10 +2534,24 @@ fl_claim_dir() {
     return "$rc"
 }
 
+fl_owns() {
+    local pid=''
+    { IFS= read -r pid < "$1/pid"; } 2>/dev/null || pid=''
+    [ "$pid" = "$$" ]
+}
+
+fl_clear_stale() (
+    trap '' HUP INT TERM
+    if fl_head_lock_stale "$1"; then rm -rf -- "$1"; fi
+    rm -f -- "$1.reclaim/pid"
+    rmdir "$1.reclaim"
+)
+
 fl_head_lock_acquire() {
     local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
+        [ -z "${fl_stop:-}" ] || return 75
         rc=0
         fl_claim_dir "$dir" || rc=$?
         case "$rc" in
@@ -2546,9 +2560,10 @@ fl_head_lock_acquire() {
         esac
         if fl_head_lock_stale "$dir"; then
             if fl_claim_dir "$dir.reclaim"; then
-                if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
-                rm -f -- "$dir.reclaim/pid"
-                rmdir "$dir.reclaim"
+                while :; do
+                    fl_clear_stale "$dir" && break
+                    if [ "$?" -le 128 ] || ! fl_owns "$dir.reclaim"; then break; fi
+                done
                 [ -e "$dir" ] || continue
             elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
                 find "$dir.reclaim/pid" -mmin +1 -delete
@@ -2573,11 +2588,16 @@ fl_mutex_acquire() {
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
     trap 'fl_head_lock_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
+    fl_stop=''
+    trap 'fl_stop=129' HUP
+    trap 'fl_stop=130' INT
+    trap 'fl_stop=143' TERM
+    rc=0
+    fl_head_lock_acquire || rc=$?
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    rc=0
-    fl_head_lock_acquire || rc=$?
+    [ -z "$fl_stop" ] || exit "$fl_stop"
     if [ "$rc" -ne 0 ]; then
         trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM
