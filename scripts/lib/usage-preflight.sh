@@ -336,18 +336,15 @@ _fleet_admit_stamp_or_fail() {
 }
 _fleet_claim_dir() {
   # prim-ok: the winner is the one who creates the pid file, in one step with its number; inline because copies of this program run without prim.sh
+  local rc=0
   mkdir "$1" 2>/dev/null || return 1
-  (
-    set -C
-    exec 3> "$1/pid" || exit 1
-    printf '%s\n' "$2" >&3 || exit 2
-  ) 2>/dev/null
-  case "$?" in
-    0) return 0 ;;
-    1) rmdir "$1" 2>/dev/null ;;
+  ( set -C; { printf '%s\n' "$2" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+  case "$rc" in
+    0) ;;
+    1) [ -e "$1/pid" ] || [ ! -d "$1" ] || rc=2; rmdir "$1" 2>/dev/null ;;
     *) rm -rf "$1" 2>/dev/null ;;
   esac
-  return 1
+  return "$rc"
 }
 _fleet_admit_hook() {
   [ -n "${FLEET_ADMIT_TEST_HOOK:-}" ] && "$FLEET_ADMIT_TEST_HOOK" "$1" "$2"
@@ -878,8 +875,10 @@ elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -g
   fi
 elif [ "$LAUNCH_INTENT" = "1" ] && [ -n "$WORKER" ] && [ "$WORKER" != unknown ] && [ "$_fleet_own_recheck" != true ]; then
   _fleet_reserve() {
-    local dir="$1"
-    if _fleet_claim_dir "$dir" "${CADENCE_USAGE_CALLER_PID:-$$}"; then
+    local dir="$1" rc=0
+    _fleet_claim_dir "$dir" "${CADENCE_USAGE_CALLER_PID:-$$}" || rc=$?
+    [ "$rc" -ne 2 ] || return 3
+    if [ "$rc" -eq 0 ]; then
       if printf '%s\n' "$(( $(date +%s) + ${FLEET_RESERVE_TTL:-1800} ))" > "$dir/expires" 2>/dev/null &&
          printf '%s\n' "$LANE" > "$dir/lane" 2>/dev/null; then
         printf '%s\n' "$WORKER" > "$dir/name" 2>/dev/null || true
