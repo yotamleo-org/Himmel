@@ -124,13 +124,17 @@ Every off switch, by layer: [§5](#5-off-switches).
 
 ### Preferred GPT model
 
-Himmel uses `gpt-6.3-astra` as its GPT model unless you pick another.
+Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. Himmel takes another one when you name it, or for work that asks for the top class.
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
-| Your preferred GPT model, for example `gpt-6.2-sol` | user · `{"models": {"gpt": "gpt-6.2-sol"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
+| Your preferred GPT model, for example `gpt-6.3-astra` | user · `{"models": {"gpt": "gpt-6.3-astra"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
 
-An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`.
+An id that is not a current GPT model falls back to `gpt-6.2-sol` in the model list and in lane routing, with a warning naming `models.gpt`.
+
+Himmel's own default is one line, `gpt` under `family_defaults` in `scripts/models/supported-models.json`. Your key wins over it.
+
+A Codex thread that is started without a model does not ask Himmel. It takes the `model` line of Codex's own settings, `~/.codex/config.toml`.
 
 ### Codex spent limit
 
@@ -403,7 +407,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
 | `block-git-stash` *(Codex and Antigravity)* | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
-| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
+| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder. It sees the command of a call, also inside `bash -c` and here-documents, but not what a script file or a program runs, and it does not count copies | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
 | `mcp-policy` | every `mcp__*` call, classified against `scripts/guardrails/mcp-policy.json` and audited | denies a `destructive` call on a registered server unless `allow_destructive` names it; otherwise warn-only (`observe` mode), and a server set to `enforce` denies | the registry's `mode` and `enforce_classes` |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
@@ -887,8 +891,12 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 The generated file carries a `_generated` note and an install with
 `--commit-install` commits it, so worktrees carry it too. An overlay you wrote yourself
 is never replaced or committed by the installer. A project that has `codex` on `PATH`
-at install time gets no overlay and keeps codex `hard` and `required: true`. To make
-codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
+at install time gets no overlay and keeps codex `hard` and `required: true`. When you
+get codex later, run the install again: it replaces the generated overlay with one that
+changes nothing, so codex is a hard reviewer again, and back when codex is gone. It does so
+only with an overlay that an install on this computer wrote in this folder and nobody changed.
+Any other one stays, for example in a fresh clone, and the install says so; delete it to make
+codex a hard reviewer.
 
 **Rows whose provider has no launcher.** The supported providers are `openai-codex`,
 `claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.
