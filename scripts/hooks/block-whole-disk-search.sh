@@ -310,13 +310,32 @@ check_tool() {
     return 0
 }
 
+# stdin_script ARGS... : 0 when a shell given these arguments reads its script from standard input (no -c, no script file, or -s).
+stdin_script() {
+    local a skip=0 ended=0
+    for a in "$@"; do
+        if [ "$skip" = 1 ]; then skip=0; continue; fi
+        if [ "$ended" = 1 ]; then return 1; fi
+        case $a in
+            -- | -) ended=1 ;;
+            --*) ;;
+            -o | +o | -O | +O) skip=1 ;;
+            -*c*) return 1 ;;
+            -*s*) return 0 ;;
+            -* | +*) ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
+
 base=$call_cwd SEG_CMDS=() SEG_BASES=() IN_BODIES=() IN_BASES=()
 case $HOOK_SELF in /*) ;; *) HOOK_SELF=$PWD/$HOOK_SELF; HERE=${HOOK_SELF%/*} ;; esac
 cd "$call_cwd" 2>/dev/null || true
 MARK="block-whole-disk-search: refused ("
 cwd_known=1
 [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] || [ "$cwd_given" = 1 ] || [ "${GUARD_UNWRAP_CWD:-}" != unknown ] || cwd_known=0
-MOVE_RE='(^|[^A-Za-z0-9_-])(cd|pushd|popd)([[:space:]]|$)|[[:space:]](-C|--chdir|-D)([[:space:]=]|$)'
+MOVE_RE='(^|[^A-Za-z0-9_-])(cd|pushd|popd)([[:space:]]|$)|[[:space:]]-[A-Za-z]*[CD]|--chdir'
 if [ "$cwd_known" = 1 ] && ! [[ $cmd =~ $MOVE_RE ]]; then export GUARD_DISK_CWD=$call_cwd; else export GUARD_DISK_CWD=""; fi
 errf=$(mktemp "${TMPDIR:-/tmp}/whole-disk-search.XXXXXX" 2>/dev/null) || errf=/dev/null
 [ "$errf" = /dev/null ] || trap 'rm -f "$errf"' EXIT
@@ -363,13 +382,15 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             if [ "$GU_CWD_UNKNOWN" = 1 ] && [ -n "$base" ] && [[ $cmd =~ $CD_RE ]]; then
                 SEG_CMDS[${#SEG_CMDS[@]}]=$(printf '%q ' "${words[@]}") SEG_BASES[${#SEG_BASES[@]}]=$base
             fi
-            if [[ ${words[0]##*/} =~ ^(bash|sh|zsh|dash|ksh)$ ]]; then
+            if [[ ${words[0]##*/} =~ ^(bash|sh|zsh|dash|ksh)$ ]] && stdin_script "${words[@]:1}"; then
+                last=""
                 for k in ${GU_SR[s]:-}; do
-                    case ${ST_RO[k]} in
-                        '<<' | '<<-' | '0<<' | '0<<-') IN_BODIES[${#IN_BODIES[@]}]=${DG_HDB[HD_ORD[k]]:-} IN_BASES[${#IN_BASES[@]}]=$base ;;
-                        '<<<' | '0<<<') IN_BODIES[${#IN_BODIES[@]}]=${ST_W[k]} IN_BASES[${#IN_BASES[@]}]=$base ;;
-                    esac
+                    case ${ST_RO[k]} in '<' | '0<' | '<>' | '0<>' | '<<' | '<<-' | '0<<' | '0<<-' | '<<<' | '0<<<') last=$k ;; esac
                 done
+                [ -z "$last" ] || case ${ST_RO[last]} in
+                    *'<<<') IN_BODIES[${#IN_BODIES[@]}]=${ST_W[last]} IN_BASES[${#IN_BASES[@]}]=$base ;;
+                    *'<<' | *'<<-') IN_BODIES[${#IN_BODIES[@]}]=${DG_HDB[HD_ORD[last]]:-} IN_BASES[${#IN_BASES[@]}]=$base ;;
+                esac
             fi
         fi
         s=$((s + 1))

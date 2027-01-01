@@ -111,6 +111,11 @@ allowed $'printf \'%s\\n\' "bash <<EOF\nfind ~ -type f\nEOF"' 'a heredoc written
 allowed "cd ~/himmel_tmp/ticket-1 && bash -c \"bash -c 'find . -type f'\"" 'a relative root two shells deep after cd into one worktree'
 allowed $'bash -c true 3<<\'EOF\'\nfind ~ -type f\nEOF' 'a heredoc on another file descriptor is not shell input'
 allowed "bash -c true 3<<< 'du -sh ~'" 'a here-string on another file descriptor is not shell input'
+allowed $'bash -c cat <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to bash -c is data'
+allowed $'bash script.sh <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to a shell script is data'
+allowed $'bash <<EOF </dev/null\nfind ~ -type f\nEOF' 'a later redirect replaces the heredoc on standard input'
+refused $'bash </dev/null <<EOF\nfind ~ -type f\nEOF' 'the last redirect of standard input is the heredoc'
+allowed "env -C$HOME/Documents bash -c 'find . -name x'" 'a joined env -C moves a nested shell out of home' "$HOME"
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
