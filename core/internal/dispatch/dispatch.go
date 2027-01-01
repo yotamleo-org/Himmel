@@ -46,7 +46,7 @@ var mustRunMembers = map[string]bool{
 	"block-tail-pipe-on-gates.sh": true, "check-cr-marker-on-pr-create.sh": true, "guard-pr-check-literal.sh": true,
 	"guard-chief-ctl-role.sh": true, "guard-outside-issue-create.sh": true, "block-edit-live-settings.sh": true,
 	"block-write-into-main-checkout.sh": true, "guard-relay-writes.sh": true, "block-edit-on-main.sh": true,
-	"guard-memory-capture.sh": true, "block-bare-qmd-query.sh": true, "block-bank-lift-writes.sh": true,
+	"block-bare-qmd-query.sh": true, "block-bank-lift-writes.sh": true,
 	"block-himmel-config-writes.sh": true, "block-subagent-release-operator.sh": true, "guard-judge-write-scope.sh": true,
 	"guard-decision-number.sh": true, "block-agy-salus-egress.sh": true, "block-unexpanded-file-path.sh": true,
 	chain.ReadinessGuard: true,

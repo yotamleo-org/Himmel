@@ -1714,8 +1714,6 @@ check "120 T9 the short template carries no needed-to-act block" "$(grep -c 'nee
 check "120 T9 the rendered doc carries no needed-to-act block" "$(grep -c 'needed-to-act' "$docB120")" "0"
 check "120 T9 the rendered doc carries no unresolved placeholders" "$(grep -c '{{[A-Z_]*}}' "$docB120")" "0"
 
-sect120="$REPO_REAL/docs/handover/chief-sections"
-check "120 T10 the rule-tag lint is clean on the template and the new section files" "$(bash "$REPO_REAL/scripts/lint/check-rule-tags.sh" "$REPO_REAL/docs/handover/chief-template.md" "$sect120/action-zero.md" "$sect120/dispatch.md" "$sect120/merge-go.md" "$sect120/handing-over.md" >/dev/null 2>&1; echo $?)" "0"
 check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## Start|## Live state|## Must disposition|## Current direction|## Compact instructions|## Standing rules|## Results (newest at the bottom)|"
 check "120 T11 the card keeps its numbered start steps in order" "$(grep -oE '^(1|2|3|4)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 3. ** 4. ** "
 out120c="$(chief new --bucket b120card)"

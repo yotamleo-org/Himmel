@@ -136,6 +136,8 @@ for _tool in qmd bun npm node uv pipx; do
 done
 
 base_home="$work/home-base"; mkdir -p "$base_home"
+export HOME="$base_home" HIMMEL_POLICY_FOLLOWS_HOME=1
+unset HIMMEL_LUNA_CONFIG_PATH
 pcbin="$work/pcbin"; mkdir -p "$pcbin"
 pchome="$work/pchome"; mkdir -p "$pchome"
 cat > "$pcbin/pre-commit" <<STUB

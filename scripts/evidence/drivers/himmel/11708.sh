@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the scheduled pipeline cadence takes each worker's model from the router and refuses to arm when the router gives none, no one-shot cadence script keeps a pinned model, the default config writer asks the router for its cadence models and stops when it gets none, and the vault enrichment script has a pending router row that keeps its Haiku model
 # verify: feature
-# mutate: scripts/himmelctl/lib/luna-config.js::models: { harvest: routedModel('draft')
+# mutate: scripts/himmelctl/lib/luna-config.js::models: { harvest: routedModel('pipeline-harvest')
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
@@ -10,12 +10,13 @@ fail() { echo "EVIDENCE-CLAIM fails: $(printf '%s' "$1" | tr '\n' ' ')"; exit 1;
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 w="$(mktemp -d "${HOME:?}/ev-11708.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-lane-policy.json"
 
 cadence="scripts/luna/pipeline-cadence.sh"
 [ -f "$cadence" ] || fail "pipeline-cadence.sh missing from the checkout"
 command -v node >/dev/null || fail "no node"
 mkdir -p "$w/vault" "$w/bin" || fail "fixture folders"
-printf 'process.stdout.write(JSON.stringify({ model: process.argv[4] === "draft" ? "opus" : "haiku" }));\n' > "$w/route-ok.mjs" || fail "fixture router"
+printf 'process.stdout.write(JSON.stringify({ model: process.argv[4] === "pipeline-harvest" ? "opus" : "haiku" }));\n' > "$w/route-ok.mjs" || fail "fixture router"
 printf 'process.exit(3);\n' > "$w/route-fail.mjs" || fail "fixture failing router"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/claude" || fail "fixture claude"
 chmod +x "$w/bin/claude" || fail "fixture claude mode"
@@ -28,8 +29,8 @@ arm() {
 
 echo "a router that names a model for each kind"
 out="$(arm "$w/route-ok.mjs")" || fail "arm --dry-run failed with a working router: $out"
-printf '%s\n' "$out" | grep -qF 'claude opus HIMMEL-Pipeline-Harvest' || fail "the harvest worker did not get the router's draft model"
-printf '%s\n' "$out" | grep -qF 'claude haiku HIMMEL-Pipeline-Health' || fail "the health worker did not get the router's extract model"
+printf '%s\n' "$out" | grep -qF 'claude opus HIMMEL-Pipeline-Harvest' || fail "the harvest worker did not get the router's pipeline-harvest model"
+printf '%s\n' "$out" | grep -qF 'claude haiku HIMMEL-Pipeline-Health' || fail "the health worker did not get the router's pipeline-health model"
 printf '%s\n' "$out" | grep -qF 'claude-sonnet-5-5' && fail "a pinned claude-sonnet-5-5 is still in the plan"
 
 echo "a router that fails"
@@ -55,7 +56,7 @@ process.stdout.write(JSON.stringify(m));' "$lc" 2>&1
 }
 got="$(models_of "$w/route-kind.mjs")" || fail "the default config did not build with a working router: $got"
 echo "$got"
-[ "$got" = '{"harvest":"stub-draft","synthesize":"stub-draft","health":"stub-extract"}' ] || fail "the default cadence models are not the router's answer for draft and extract: $got"
+[ "$got" = '{"harvest":"stub-pipeline-harvest","synthesize":"stub-pipeline-synthesize","health":"stub-pipeline-health"}' ] || fail "the default cadence models are not the router's answer for their own kinds: $got"
 rc=0
 got="$(models_of "$w/route-fail.mjs")" || rc=$?
 echo "rc=$rc"

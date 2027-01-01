@@ -400,12 +400,13 @@ cg_seed() {
     cg_row model-nightly.yml completed success '2 hours' 115
     cg_row proofs-nightly.yml completed success '2 hours' 116
     cg_row timing-daily.yml completed success '2 hours' 117
+    cg_row test-record.yml completed success '2 hours' 118
 }
 cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
-for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e controlplane core docs-check install-daily jira-live knockout-gate model-nightly proofs-nightly timing-daily; do
+for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e controlplane core docs-check install-daily jira-live knockout-gate model-nightly proofs-nightly timing-daily test-record; do
     contains "cadence= carries $cg_name" "$cg_line" "$cg_name:"
 done
 cg_repo_root="$(cd "$HERE/../../.." && pwd)"
@@ -418,9 +419,9 @@ contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: main-ful
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
-same 'the first read made one call per workflow' "$cg_n" '15'
+same 'the first read made one call per workflow' "$cg_n" '16'
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
-same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '30'
+same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '32'
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
