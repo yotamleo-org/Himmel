@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
 # tracker-local.sh — file-backed backend for the tracker seam.
-# Sourced by tracker.sh; not run directly.
-#
-# Store: $TRACKER_STORE, else <handover root>/<user>/<bucket>/tracker/ (never a
-# hardcoded path). It holds `next-id` (one integer) and one <PREFIX>-<n>.md per
-# item: YAML front matter (id, title, type, status, fix_version, epic, created,
-# links, and `sector` once tracker_sector set one) then a markdown body ending in
-# a `## Log` section. Prefix: git config
-# himmel.trackerPrefix, default LOCAL.
-#
-# Minting is atomic: a mkdir lock on <store>/.lock holding the owner pid in
-# <store>/.lock/owner, so a lock whose pid is dead is reclaimed (I5) and one
-# whose pid is alive blocks. The tracker=none backend mints through here too.
 
 _TRACKER_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/prim.sh
+# shellcheck disable=SC1091
+. "$_TRACKER_LOCAL_DIR/prim.sh" || return 1
 
 _tracker_local_store() {
     local root slug common bucket
@@ -75,17 +66,18 @@ _tracker_local_lock() {
     local lock="$1/.lock" tries="${TRACKER_LOCK_TRIES:-200}" owner again
     while :; do
         # prim-ok: held across the mint until _tracker_local_unlock, bounded by TRACKER_LOCK_TRIES with a dead-owner reclaim; with_lock scopes a lock to one command.
-        if mkdir "$lock" 2>/dev/null; then
-            printf '%s\n' "${BASHPID:-$$}" > "$lock/owner"
+        if mkdir "$lock" 2>/dev/null && claim_file "$lock/owner"; then
+            printf '%s\n' "${BASHPID:-$$}" >| "$lock/owner"
             return 0
+        elif [ "$?" -eq 2 ]; then
+            rmdir "$lock" 2>/dev/null
         fi
         owner=$(cat "$lock/owner" 2>/dev/null)
         if [ -n "$owner" ] && ! _tracker_local_pid_alive "$owner"; then
-            # prim-ok: reclaim mutex taken inside the lock loop above; a failed take just retries, so it neither blocks nor needs a held critical section.
-            if mkdir "$1/.lock.reclaim" 2>/dev/null; then
+            if claim_file "$1/.lock.reclaim"; then
                 again=$(cat "$lock/owner" 2>/dev/null)
                 [ "$again" != "$owner" ] || rm -rf "$lock"
-                rmdir "$1/.lock.reclaim" 2>/dev/null
+                rm -f "$1/.lock.reclaim"
                 continue
             fi
         fi

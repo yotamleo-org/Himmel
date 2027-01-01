@@ -751,10 +751,53 @@ function hanging(model, ui, go, now) {
   return el;
 }
 
+/** One unmerged branch, from the branch rows. */
+function branchRow(model, row, go, now, hosts) {
+  const el = make("div", "w21-wayrow"), name = row.ticket ? btn("w21-nm", row.name, () => go({ t: row.ticket })) : make("span", "w21-nm", row.name);
+  el.dataset.branch = row.name;
+  const about = [row.title, hosts > 1 && `on ${row.host}`].filter(Boolean).join(" · ");
+  if (about) name.append(make("small", "", about));
+  const key = make("span"), since = make("span", "", `Waiting since ${dayOf(row.since, now)}, `);
+  if (row.number) key.append(prLink(model, row));
+  else if (row.ticket) key.append(jiraLink(model, row.ticket));
+  since.append(ago(row.since, now));
+  el.append(name, key, make("span", "w21-said", row.who ? `With ${row.who}` : "No owner"), since, make("span", "", `Next: ${row.next}${row.by && `, by ${row.by}`}`));
+  return el;
+}
+/** Every branch that waits. The rows come sorted: without an owner first, then the longest wait. */
+function branchWaits(model, ui, go, now) {
+  const el = make("section", "w21-way"), rows = model.branches;
+  el.setAttribute("aria-label", "Which branches wait");
+  if (rows === "unread") {
+    el.append(make("h2", "", "This page cannot say which branches wait: the branch rows could not be read."));
+    return el;
+  }
+  const free = rows.filter((r) => !r.who), bad = dbWords(model, true), said = make("h2");
+  if (!rows.length) said.append("No branch waits.");
+  else {
+    const oldest = rows.reduce((a, b) => (Date.parse(b.since) < Date.parse(a.since) ? b : a));
+    said.append(`${fmt(rows.length)} ${rows.length === 1 ? "branch waits" : "branches wait"}, ${free.length ? `${fmt(free.length)} with no owner` : "each with an owner"}. The longest wait is `, ago(oldest.since, now), ".");
+  }
+  el.append(said);
+  if (bad) el.append(make("p", "w21-warn", bad));
+  const hosts = new Set(rows.map((r) => r.host)).size;
+  for (const [id, label, list] of [["free", "No owner", free], ["held", "With an owner", rows.filter((r) => r.who)]]) {
+    if (!list.length) continue;
+    const g = make("div", "w21-waygrp"), all = ui.wayAll?.[id];
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", `${label}: ${fmt(list.length)}`);
+    g.append(cap(label, list.length), ...(all ? list : list.slice(0, WAY_FIRST)).map((r) => branchRow(model, r, go, now, hosts)));
+    if (!all && list.length > WAY_FIRST) g.append(btn("w21-more", `Show all ${fmt(list.length)}`, () => go({ wayAll: { ...ui.wayAll, [id]: true } })));
+    el.append(g);
+  }
+  return el;
+}
+
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
   if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
+  if (model.branches && !depth(ui) && !list(ui.step).length) el.append(branchWaits(model, ui, go, Date.now()));
   if (buckets) {
     el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));
   } else {

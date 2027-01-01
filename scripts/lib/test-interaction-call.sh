@@ -11,6 +11,8 @@ HELPER_SRC="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER HIMMEL_INTERACTION_ANCHOR INTERACTION_CALL_TIMEOUT INTERACTION_CALL_DRY INTERACTION_STATIC_BASE INTERACTION_VIA INTERACTION_EVAL INTERACTION_RUN IC_GROUP INTERACTION_TEST_STALL INTERACTION_TEST_NOW INTERACTION_TEST_FAIL_WRITE INTERACTION_TEST_PGID_FILE INTERACTION_TEST_LOG_BUDGET INTERACTION_TEST_CONFIRM_GAP 2> /dev/null || true
 
 . "$SRC/scripts/lib/himmel-tmp.sh"
+# shellcheck source=portable-time.sh
+. "$HERE/portable-time.sh"
 TOP="$(himmel_tmp_mkdir ci-icall)" || { echo "FAIL: himmel_tmp_mkdir"; exit 1; }
 cleanup() { pkill -KILL -f "$TOP" 2> /dev/null; rm -rf "$TOP"; }
 trap cleanup EXIT
@@ -975,7 +977,7 @@ for w in fifo lock; do
   check "IC15 worst case $w directory left" "$(percall_gone && echo gone || echo left)" left
   rm -f "$GL"; rmdir "$GL.lock" 2> /dev/null
   rm -f "$SHIM/rm"; hash -r
-  for d in "$HIMMEL_TMP_ROOT"/ic-call.*; do [ -e "$d" ] && touch -d '2 hours ago' "$d"; done
+  for d in "$HIMMEL_TMP_ROOT"/ic-call.*; do [ -e "$d" ] && portable_touch_ago 120 "$d"; done
   set_gate enforce "$PASS_BODY"; cl call 5
   check "IC15 worst case $w later call removed the old directory" "$(percall_gone && echo yes)" yes
   printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *ic-call.*) sleep 31.8; exit 1 ;; esac; done\nexec "%s" "$@"\n' "$(command -v rm)" > "$SHIM/rm"; chmod +x "$SHIM/rm"

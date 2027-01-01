@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, merged PRs -> merge records and their tickets set to Done, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
+# run: threads that stand still -> lost-runs.sh --wake, open PRs -> observe.sh --ingest-now, merged PRs -> merge records and their tickets set to Done, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look, one version count an hour. run-hourly: test run import, worktree inventory and prune, plan index, daily worktree report.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -26,6 +26,7 @@ IMPORT_RUNS="${STATE_FEED_IMPORT_RUNS:-$SCRIPT_DIR/import-runs.mjs}"
 TREE_ROWS="${STATE_FEED_TREE_ROWS:-$SCRIPT_DIR/tree-rows.mjs}"
 LINE_PASS="${STATE_FEED_LINE_PASS:-$ROOT/scripts/handover/line-pass.sh}"
 RED_MAIN="${STATE_FEED_RED_MAIN:-$ROOT/scripts/handover/red-main.sh}"
+LOST_RUNS="${STATE_FEED_LOST_RUNS:-$ROOT/scripts/t3/lost-runs.sh}"
 PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository, .updatedAt, 0, (.headRefOid // ""), .createdAt, ""] | @tsv'
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
@@ -90,6 +91,18 @@ work_dir() {
     )
 }
 
+stuck_threads() {
+    local nwo db="${T3_SEND_DB:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata/statev2.sqlite}" cp="${CP_STATE_DIR:-${HOME:-}/.himmel/state/cp}" chief args
+    args=(--report "$STATE_DIR/waiting-threads.json")
+    [ -e "$cp/off.wake-threads" ] || args+=(--wake --off-file "$cp/off.wake-threads")
+    [ -e "$db" ] || { rm -f "$STATE_DIR/waiting-threads.json"; return 0; }
+    nwo="$(git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#.*[:/]([^/:]+/[^/]+)$#\1#')"
+    chief="$(jq -r --arg n "$nwo" '[.chiefs[] | select(.state == "active" and .mode == "t3" and .primary == true and ((.nwo // "") | ascii_downcase) == ($n | ascii_downcase))] | max_by(.registered_epoch) | .threadId // empty' \
+        "$cp/chief-target.json" 2>/dev/null)" || chief=""
+    [ -z "$chief" ] || args+=(--chief-thread "$chief")
+    HIMMEL_CHIEF_THREAD_ID="" T3_SEND_PROJECT="$1" timeout -k 5 60 bash "$LOST_RUNS" "${args[@]}" </dev/null || echo "WARN state-feed: the look for threads that stand still did not finish"
+}
+
 version_count() (
     local cli="$SCRIPT_DIR/himmel-state.mjs" due counted version came_in finished left mirror project
     export NODE_NO_WARNINGS=1
@@ -130,6 +143,7 @@ cmd_run() {
     read_prs "$repo" "$errf"
     [ "$PR_RC" -eq 0 ] || echo "ERR state-feed: the PR list read failed (rc=$PR_RC); feeding read-ok=0"
     read_alarm
+    stuck_threads "$repo"
     [ ! -e "${STATE_FEED_MIGRATE_SWITCH:-${HOME:-}/.himmel/state/cp/on.state-migrate}" ] \
         || timeout -k 5 120 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" migrate pending || { echo "ERR state-feed: the schema migration failed"; rc=1; }
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
@@ -217,7 +231,9 @@ check_worktree_growth() {
 daily_report() {
     local repo="$1" prs="$2" now="$3" stamp="$STATE_DIR/report-last" count="$STATE_DIR/report-timeouts" rrc=0 n=0
     [ -z "$(find "$stamp" -mmin -1435 2>/dev/null)" ] || return 0
-    touch -d "@$now" "$stamp" || return 1
+    local stamp_time
+    stamp_time=$(date -u -d "@$now" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$now" +%Y%m%d%H%M.%S) || return 1
+    TZ=UTC0 touch -t "$stamp_time" "$stamp" || return 1
     (cd "$repo" && timeout -k 5 1800 bash "$WORKTREE" prune --accounting-only --pr-cache "$prs" </dev/null) || rrc=$?
     case "$rrc" in
         0) rm -f "$count"; bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-report ;;
@@ -338,15 +354,11 @@ cmd_run_checks() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR state-feed: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR state-feed: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $1" | grep -v '^[[:space:]]*#' || true; }
 cron_paused() { [ -z "$(cron_entry "$1")" ] && grep -qE "^[[:space:]]*#+([0-9]+#)?[[:space:]]*(@[a-z]+|[0-9*/,~-]+([[:space:]]+[0-9A-Za-z*/,~-]+){4})[[:space:]].*[[:space:]]# $1([[:space:]].*)?\$" <<<"$CRON_TAB"; }

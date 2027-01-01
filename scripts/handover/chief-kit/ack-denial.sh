@@ -1,33 +1,19 @@
 #!/usr/bin/env bash
 # ack-denial.sh — Acknowledge a paged classifier denial so
 # the worker it parked can be re-dispatched.
-#
-# usage: ack-denial.sh <worker-label-or-handover-doc>
-#
-#   <worker-label>      the label the page named (the worker's worktree slug, or the
-#                    session name), e.g. feat+denial-page-ack
-#   <handover-doc>   a worker handover doc; its frontmatter resume_cwd names the
-#                    worktree, and the slug after /worktrees/ is the label
-#
-# When chief-wait.sh pages a SHIP-STEP or PAUSE-RISK denial it also writes a
-# page record. headed-arm-worker.sh refuses to launch a worker (exit 14) while its
-# page is newer than its ack. This script writes the ack: worker, the paged class
-# and count, and a timestamp, to
-#   ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}/<key>.ack
-# (dir 0700, file 0600). See denial-ack-lib.sh for the record format.
-#
-# Idempotent: a second ack with no newer page changes nothing and says so. A
-# newer page (a rise the chief paged after your ack) needs a fresh ack. Acking
-# a worker that was never paged is a no-op (exit 0), not an error.
-#
-# Only the worker label, count and class are ever recorded; this script never
-# reads the classifier-denial log.
-#
-# Exit codes:
-#   0  acked, already acked, or nothing to ack
-#   1  the record dir or file could not be written
-#   2  usage error, unusable label, or a doc that names no resume_cwd
+# Exit: 0 acked, already acked or nothing to ack; 1 record not writable; 2 usage or unusable label.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+ack-denial.sh: acknowledge a paged classifier denial so the parked worker can be re-dispatched.
+Usage: ack-denial.sh <worker-label-or-handover-doc>
+The record is written in HIMMEL_DENIAL_ACK_DIR (default ~/.himmel/state/denial-acks).
+A newer page needs a fresh ack; acking a worker that was never paged does nothing.
+Exit: 0 acked, already acked or nothing to ack; 1 record not writable; 2 usage or unusable label.
+EOF
+  exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/denial-ack-lib.sh"

@@ -9,6 +9,8 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
 # shellcheck source=lib/worktree-prune-scoped.sh
 . "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
+# shellcheck source=lib/portable-time.sh
+. "$REPO_ROOT/scripts/lib/portable-time.sh" || exit 2
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
 trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 
@@ -91,7 +93,7 @@ mkdir -p "$t/home" "$t/claude"
 echo 4242 > "$t/mcp.pid"
 printf '#!/bin/sh\necho "1024 01:00 qmd mcp"\n' > "$t/ps"
 printf '#!/bin/sh\necho enabled\n' > "$t/systemctl"
-printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+printf '#!/bin/sh\necho "no crontab for tester" >&2\nexit 1\n' > "$t/crontab"
 chmod +x "$t/ps" "$t/systemctl" "$t/crontab"
 c45_refresh() {
     HOME="$t/home" CLAUDE_DIR="$t/claude" HIMMEL_DOCTOR_QMD_SYSTEMCTL="$t/systemctl" \
@@ -122,7 +124,7 @@ out="$(c45_refresh)"
 if grepq "$out" 'INFO C45-qmd-refresh' && ! grepq "$out" -E '^(WARN|OK|FAIL) +C45-qmd-refresh'; then
     pass "C45 reports an unreadable schedule without guessing whether it is armed"
 else fail "C45 failed schedule lookup -> $out"; fi
-printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+printf '#!/bin/sh\necho "no crontab for tester" >&2\nexit 1\n' > "$t/crontab"
 touch "$t/refresh-stamp"
 out="$(c45_refresh)"
 if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
@@ -1953,7 +1955,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 
 mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/pc" "$t/vault" "$t/bin"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\nexit 0\n' > "$t/bin/claude"; chmod +x "$t/bin/claude"
 # shellcheck disable=SC2016  # the stub's own $1 stays literal
-printf '#!/bin/sh\ncase "$1" in -l) cat "%s/state" 2>/dev/null || exit 1 ;; -) cat > "%s/state" ;; esac\n' "$t" "$t" > "$t/armcron"
+printf '#!/bin/sh\ncase "$1" in -l) cat "%s/state" 2>/dev/null || { echo "no crontab for tester" >&2; exit 1; } ;; -) cat > "%s/state" ;; esac\n' "$t" "$t" > "$t/armcron"
 chmod +x "$t/armcron"
 if env OSTYPE=linux-gnu HOME="$t/home" PATH="$t/bin:$PATH" PIPELINE_CRONTAB="$t/armcron" PIPELINE_BAT_DIR="$t/pc" \
     bash "$REPO_ROOT/scripts/luna/pipeline-cadence.sh" arm --vault "$t/vault" > /dev/null 2>&1 && [ -s "$t/state" ]; then
@@ -3472,10 +3474,10 @@ out="$(c130_run)"
 if ! grepq "$out" -E '^(OK  |WARN|FAIL|INFO)'; then pass "C130 nothing installed -> no row, no WARN or FAIL"; else fail "C130 empty -> $out"; fi
 mkdir -p "$t/root/scripts/jira/src" "$t/root/scripts/jira/dist"
 echo 'x' > "$t/root/scripts/jira/src/a.ts"; echo 'y' > "$t/root/scripts/jira/dist/index.js"
-touch -d '2026-01-01' "$t/root/scripts/jira/dist/index.js"; touch -d '2026-02-01' "$t/root/scripts/jira/src/a.ts"
+touch -t 202601010000 "$t/root/scripts/jira/dist/index.js"; touch -t 202602010000 "$t/root/scripts/jira/src/a.ts"
 out="$(c130_run)"
 if grepq "$out" 'WARN C130-dist: built output' && grepq "$out" -F 'scripts/jira/dist is older than scripts/jira/src/a.ts'; then pass "C130 dist older than its source -> WARN naming both"; else fail "C130 stale dist -> $(printf '%s' "$out" | grep C130)"; fi
-touch -d '2026-03-01' "$t/root/scripts/jira/dist/index.js"
+touch -t 202603010000 "$t/root/scripts/jira/dist/index.js"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 rebuilt dist -> OK"; else fail "C130 fresh dist -> $(printf '%s' "$out" | grep C130)"; fi
 mv "$t/root/scripts/jira/dist/index.js" "$t/idx.js"
@@ -3484,12 +3486,12 @@ if grepq "$out" -F 'scripts/jira/dist is empty (a failed build)'; then pass "C13
 mv "$t/idx.js" "$t/root/scripts/jira/dist/index.js"
 mkdir -p "$t/sp ace/scripts/jira/src" "$t/sp ace/scripts/jira/dist"
 echo x > "$t/sp ace/scripts/jira/src/a.ts"; echo y > "$t/sp ace/scripts/jira/dist/index.js"
-touch -d '2026-01-01' "$t/sp ace/scripts/jira/dist/index.js"; touch -d '2026-02-01' "$t/sp ace/scripts/jira/src/a.ts"
+touch -t 202601010000 "$t/sp ace/scripts/jira/dist/index.js"; touch -t 202602010000 "$t/sp ace/scripts/jira/src/a.ts"
 out="$(env HIMMEL_DOCTOR_FRESHNESS_SKIP=0 CLAUDE_DIR="$t/claude" HOME="$t/home" XDG_CONFIG_HOME="$t/home/.config" HIMMEL_DOCTOR_SYSTEMCTL="$t/bin/systemctl" HIMMELCTL_BIN_DIR="$t/ctl" SS_STATE="$t/home/ss.state" bash "$DOC" --root "$t/sp ace" --only C130 --no-color 2>&1)"
 if grepq "$out" 'WARN C130-dist' && grepq "$out" -F 'older than scripts/jira/src/a.ts'; then pass "C130 a checkout path with a space still finds the stale dist"; else fail "C130 spaced root -> $out"; fi
 mkdir -p "$t/root/scripts/config-ui/agui-web/src" "$t/root/scripts/config-ui/agui-web/dist"
 echo a > "$t/root/scripts/config-ui/agui-web/src/m.tsx"; echo b > "$t/root/scripts/config-ui/agui-web/dist/app.js"
-touch -d '2026-01-01' "$t/root/scripts/config-ui/agui-web/dist/app.js"; touch -d '2026-02-01' "$t/root/scripts/config-ui/agui-web/src/m.tsx"
+touch -t 202601010000 "$t/root/scripts/config-ui/agui-web/dist/app.js"; touch -t 202602010000 "$t/root/scripts/config-ui/agui-web/src/m.tsx"
 out="$(c130_run)"
 if grepq "$out" -F 'scripts/config-ui/agui-web/dist is older than'; then pass "C130 the agui-web dist is checked too"; else fail "C130 agui-web -> $(printf '%s' "$out" | grep C130)"; fi
 rm -rf "$t/root/scripts/config-ui" "$t/root/scripts/jira"
@@ -3497,11 +3499,11 @@ rm -rf "$t/root/scripts/config-ui" "$t/root/scripts/jira"
 printf '%s\n' '#!/bin/sh' 'case "$2" in is-active) echo active ;; show) echo 4242 ;; esac' > "$t/bin/systemctl"; chmod +x "$t/bin/systemctl"
 mkdir -p "$t/proc/4242"
 printf '%s\n' '[Service]' "ExecStart=\"/bin/sh\" \"$t/svc.sh\" --service" > "$t/home/.config/systemd/user/himmel-ui.service"
-echo 'echo hi' > "$t/svc.sh"; touch -d '2026-02-01' "$t/svc.sh"
-touch -d '2026-01-01' "$t/proc/4242"
+echo 'echo hi' > "$t/svc.sh"; touch -t 202602010000 "$t/svc.sh"
+touch -t 202601010000 "$t/proc/4242"
 out="$(c130_run HIMMEL_DOCTOR_PROC="$t/proc")"
 if grepq "$out" 'WARN C130-service: user service' && grepq "$out" 'himmel-ui'; then pass "C130 a service started before its script changed -> WARN naming it"; else fail "C130 stale daemon -> $(printf '%s' "$out" | grep C130)"; fi
-touch -d '2026-03-01' "$t/proc/4242"
+touch -t 202603010000 "$t/proc/4242"
 out="$(c130_run HIMMEL_DOCTOR_PROC="$t/proc")"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a service started after its script changed -> OK"; else fail "C130 fresh daemon -> $(printf '%s' "$out" | grep C130)"; fi
 rm -f "$t/home/.config/systemd/user/himmel-ui.service"
@@ -3510,11 +3512,11 @@ out="$(c130_run)"
 if grepq "$out" 'WARN C130-himmelctl: the .*himmelctl' && grepq "$out" -F "$t/gone/bin.js"; then pass "C130 a himmelctl launcher whose target is gone -> WARN"; else fail "C130 himmelctl -> $(printf '%s' "$out" | grep C130)"; fi
 mkdir -p "$t/root/scripts/himmelctl"; echo s > "$t/root/scripts/himmelctl/standalone.js"; echo b > "$t/fb.js"; echo t > "$t/tgt.js"
 printf '%s\n' "const t = \"$t/tgt.js\";" "const f = \"$t/fb.js\";" > "$t/ctl/himmelctl.js"
-touch -d '2026-01-01' "$t/fb.js"; touch -d '2026-02-01' "$t/root/scripts/himmelctl/standalone.js"
+touch -t 202601010000 "$t/fb.js"; touch -t 202602010000 "$t/root/scripts/himmelctl/standalone.js"
 out="$(c130_run)"
 if grepq "$out" 'WARN C130-himmelctl: the .*himmelctl' && grepq "$out" 'older than scripts/himmelctl/standalone.js'; then pass "C130 a himmelctl bundle older than its source -> WARN"; else fail "C130 himmelctl bundle -> $(printf '%s' "$out" | grep C130)"; fi
 rm -f "$t/ctl/himmelctl.js"
-echo ok > "$t/home/ss.state"; touch -d '10 days ago' "$t/home/ss.state"
+echo ok > "$t/home/ss.state"; portable_touch_ago 14400 "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'WARN C130-station-sync: station-sync.state' && grepq "$out" -F 'bash scripts/handover/station-sync.sh, then check its timer' && ! grepq "$out" -F 'chief-kit/station-sync.sh'; then pass "C130 a station-sync.state untouched for days -> WARN"; else fail "C130 station-sync -> $(printf '%s' "$out" | grep C130)"; fi
 touch "$t/home/ss.state"

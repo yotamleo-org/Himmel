@@ -8,6 +8,10 @@ KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 kpfill() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1" && rm -f "$1.kp"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 HASH='#'
 SUT="${SUT:-$HERE/tick.sh}"
 
@@ -445,14 +449,14 @@ pl_log="$pl_dir/launch.log"; pl_nice="$pl_dir/nice.log"
 pl_tick() { TOKEN='' TICK_STATE_DIR="$pl_dir/state" TICKET_STATUS_STATE_DIR="$pl_dir/tss" HIMMEL_ADMISSIONS_LEDGER="$pl_dir/ledger.jsonl" PS_LAUNCH_LOG="$pl_log" PS_NICE_LOG="$pl_nice" bash "$sk/handover/chief-kit/tick.sh" --doc "$pl_doc" ${PL_WF:+--workers-from "$PL_WF"} 2>/dev/null; }
 pl_n() { if [ -f "$pl_log" ]; then wc -l < "$pl_log" | tr -d ' '; else echo 0; fi; }
 pl_rows() { find "$pl_dir/state" -name 'tick-pool-*.rows' 2>/dev/null; }
-pl_age() { local r; r="$(pl_rows)"; [ -z "$r" ] || touch -d "$1" "$r"; }  # gnu-ok: chief kit is Linux-only
+pl_age() { local r; r="$(pl_rows)"; [ -z "$r" ] || portable_touch_ago "$1" "$r"; }
 pl_fp() { cat "$pl_dir"/state/tick-pool-*.fp 2>/dev/null; }
-pl_go() { pl_age '20 minutes ago'; pl_tick > /dev/null; check "$1" "$2" "$(pl_n)"; }
+pl_go() { pl_age 20; pl_tick > /dev/null; check "$1" "$2" "$(pl_n)"; }
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$M/.cursor.json"
 pl_tick > /dev/null
 check 'the first tick launches a snapshot' 1 "$(pl_n)"
 pl_go 'a second tick past the floor with unchanged inputs launches no second snapshot' 1
-pl_age '2 hours ago'
+pl_age 120
 pl_out="$(pl_tick)"
 check 'an unchanged-input skip still serves the counts (the snapshot is kept fresh, not left to expire)' 1 "$(printf '%s\n' "$pl_out" | grep -c ' pool=[0-9]')"
 printf '{"lastSync":"2026-11-01T00:10:00Z"}\n' > "$M/.cursor.json"
@@ -473,19 +477,19 @@ printf '{}\n' > "$pl_dir/tss/workers/w1.json"
 pl_go 'a new worker record launches a snapshot past the floor' 8
 printf '{"schema":1,"workers":[]}\n' > "$pl_dir/fleet.json"; PL_WF="$pl_dir/fleet.json"
 pl_go 'naming a fleet manifest launches a snapshot past the floor' 9
-touch -d '3 minutes ago' "$PL_WF"
+portable_touch_ago 3 "$PL_WF"
 pl_go 'a changed fleet manifest mtime launches a snapshot past the floor' 10
 pl_go 'unchanged inputs after that launch no snapshot' 10
-touch -d '2026-11-01 00:05:00' "$pl_dir/ledger.jsonl"
+touch -t 202611010005 "$pl_dir/ledger.jsonl"
 pl_go 'a ledger touched to an older time launches a snapshot' 11
-printf '{"key":"ZZTEST-8"}\n' >> "$pl_dir/ledger.jsonl"; touch -d '2026-11-01 00:05:00' "$pl_dir/ledger.jsonl"
+printf '{"key":"ZZTEST-8"}\n' >> "$pl_dir/ledger.jsonl"; touch -t 202611010005 "$pl_dir/ledger.jsonl"
 pl_go 'an append that leaves the mtime unchanged but grows the file launches a snapshot' 12
-pl_age '20 minutes ago'; touch -d '2 hours ago' "$pl_dir"/state/tick-pool-*.fp
+pl_age 20; portable_touch_ago 120 "$pl_dir"/state/tick-pool-*.fp
 pl_tick > /dev/null
 check 'unchanged inputs launch a snapshot once the fingerprint is older than TICK_POOL_MAX_SKIP_SECS' 13 "$(pl_n)"
 pl_fp_before="$(pl_fp)"
 printf '{"lastSync":"2026-11-01T00:30:00Z"}\n' > "$M/.cursor.json"
-pl_age '20 minutes ago'
+pl_age 20
 PS_FAIL=1 pl_tick > /dev/null
 check 'a changed input launches a snapshot even when that scan will fail' 14 "$(pl_n)"
 check 'a failed scan records no fingerprint' "$pl_fp_before" "$(pl_fp)"
@@ -589,7 +593,7 @@ check 'D1: '"$KP"'-8620, a decision slice, has no pool-unresolved line' 0 "$(pri
 check 'D1 field: pool-unheld= lists exactly the no-authority keys, not '"$KP"'-8620' \
     'pool-unheld=14:'"$KP"'-10069,'"$KP"'-10088,'"$KP"'-10377,'"$KP"'-10531,'"$KP"'-10660,'"$KP"'-7006,'"$KP"'-8823,'"$KP"'-8957,'"$KP"'-9190,'"$KP"'-9252,'"$KP"'-9525,'"$KP"'-9569,'"$KP"'-9850,'"$KP"'-9917' \
     "$(printf '%s\n' "$du1" | grep '^pool-unheld=')"
-du_seed() { cp "$du/rows" "$du/state/tick-pool-$(printf '%s\n%s' "$(realpath -m "$du_doc")" "$(realpath -m "$DUM")" | cksum | cut -d' ' -f1).rows"; }
+du_seed() { cp "$du/rows" "$du/state/tick-pool-$(printf '%s\n%s' "$(canon_path_partial "$du_doc")" "$(canon_path_partial "$DUM")" | cksum | cut -d' ' -f1).rows"; }
 du_tick() { du_env TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 TOKEN='' bash "$PS_REAL_SUT" --doc "$du_doc" "$@" 2>/dev/null; }
 sed -i '/^## Live state$/a pool-disposition: '"$KP"'-9001 hold x wake=date:2026-11-21' "$du_doc"  # gnu-ok: chief kit is Linux-only
 : > "$du/flag"; : > "$du/R.md"

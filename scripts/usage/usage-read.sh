@@ -74,15 +74,22 @@ elif [ ! -w "$CANON_DIR" ]; then
   FILE="$SNAP"
 else
   LOCK="$CANON_DIR/.lock"; n=0
-  # prim-ok: share usage-compute's directory lock and preserve the reader's 60-second refusal; with_lock would use another protocol.
-  until mkdir "$LOCK" 2>/dev/null; do
+  # prim-ok: share usage-compute's directory lock and PID claim; preserve the 60-second deadline.
+  until mkdir "$LOCK" 2>/dev/null && ( set -C; : > "$LOCK/pid" ) 2>/dev/null; do
     n=$((n + 1)); [ "$n" -lt 120 ] || { echo "usage-read: store locked: $LOCK (remove it if no run is active)" >&2; exit 1; }
     sleep 0.5
   done
-  trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+  release_store_lock() {
+    trap '' INT TERM HUP
+    rm -f "$LOCK/pid"
+    rmdir "$LOCK" 2>/dev/null || true
+  }
+  trap release_store_lock EXIT
   trap 'exit 130' INT TERM HUP
+  printf '%s\n' "$$" >| "$LOCK/pid" || { echo "usage-read: cannot write the lock owner for $LOCK" >&2; exit 1; }
   if archived; then
-    rmdir "$LOCK"; trap - EXIT
+    release_store_lock
+    trap - EXIT INT TERM HUP
     exec bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"}
   fi
 fi

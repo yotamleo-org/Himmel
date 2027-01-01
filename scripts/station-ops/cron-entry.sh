@@ -1,17 +1,20 @@
 #!/bin/bash
 # cron-entry v1: set or remove ONE line tagged "# HIMMEL-<tag>" in the operator's crontab.
-# Run by the afk-sudo helper as root after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/; root writes the operator's table with `crontab -u` (a setuid crontab fails
-# closed under --no-new-privs, so the operator never runs it).
-#
-#   cron-entry.sh [--check] --id ID --operator-user U --action set|remove --tag T [--schedule S --command C]
-#
-# Idempotent: the same call twice reports result=unchanged. --check reports result=would-change and writes nothing.
-# Last stdout line: op=cron-entry id=ID result=changed|unchanged|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cron-entry.sh: set or remove ONE line tagged "# HIMMEL-<tag>" in the operator's crontab.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
+Usage: cron-entry.sh [--check] --id ID --operator-user U --action set --tag T --schedule S --command C
+       cron-entry.sh [--check] --id ID --operator-user U --action remove --tag T
+--check writes nothing. A repeated call reports result=unchanged.
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=cron-entry ... result=...
+EOF
+  exit 2 ;;
+esac
 ROOT=""
 WANT_UID=0
 if [ "$(id -u)" != 0 ]; then
@@ -74,11 +77,14 @@ else
     [ -z "$schedule$command" ] || bad "$([ -n "$schedule" ] && echo schedule || echo command)" "not allowed with remove"
 fi
 
-cur=$(crontab -u "$user" -l 2>/dev/null)
+err_file=$(mktemp -t cron-entry.XXXXXX) || die "cannot make a scratch file"
+trap 'rm -f "$err_file"' EXIT
+cur=$(crontab -u "$user" -l 2>"$err_file")
 status=$?
 if [ "$status" -ne 0 ]; then
-    err=$(crontab -u "$user" -l 2>&1 >/dev/null)
-    case $err in *"no crontab for"*) cur= ;; *) die "cannot read the crontab of $user: $err" ;; esac
+    err=$(cat "$err_file")
+    re_none='^([^[:space:]]*crontab: )?no crontab for [^[:space:]]+$'
+    [ "$status" -eq 1 ] && [ -z "$cur" ] && [[ $err =~ $re_none ]] || die "cannot read the crontab of $user: $err"
 fi
 
 orig='' new='' found=0

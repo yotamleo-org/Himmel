@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
 # scripts/t3/impl-family-sweep.sh - stamp the author model of every unsettled T3 thread's worktree branch.
-#
-# Usage: impl-family-sweep.sh        (no arguments; the chief runs it when chief-duty-sweep.sh prints `DUTY unstamped`)
-# Reads scripts/t3/thread-list.sh (with the process walk, which is what gives each unsettled thread its worktreePath).
-# For each unsettled thread with a worktreePath it runs
-#   set-impl-family.sh --model <thread model> --source t3:<threadId> --actor sweep --worktree <path>
-# which appends a lineage row to that worktree's own repository ledger (once per model change, never twice for the same one).
-# A thread whose newest lineage row for source t3:<threadId> has actor `chief` is left alone: that is the chief's override.
-# Prints one line per thread it could not stamp, and nothing otherwise:
-#   UNSTAMPABLE <threadId> <model>     exit 10: the model maps to no family (an `unknown` row was appended, which holds the branch)
-#   STALE-WORKTREE <threadId> <path>   exit 12: the path is gone or is not a usable repository
-#   STAMP-FAILED <threadId> <code>     any other failure (13: the lineage ledger could not be read or the appended row did not verify,
-#                                      14: no readable signing key); nothing is appended when the ledger could not be read
-# Exit 11 (a detached or default-branch worktree) prints nothing and appends nothing.
-# rc 0 the pass ran; rc 2 the thread list could not be read.
-# Env seams: those of thread-list.sh (T3_SEND_BIN, T3_SEND_PROJECT, T3_USERDATA, T3_PROC).
 # Platform: bash 3.2+, jq, node.
+# Exit: 0 the pass ran, 2 usage, a missing tool or an unreadable thread list.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+impl-family-sweep.sh: record the author model for every unsettled T3 thread's worktree branch.
+Usage: impl-family-sweep.sh   (no arguments)
+A thread whose newest record was set by the chief is left alone. Prints only threads it could not stamp:
+UNSTAMPABLE <thread> <model>, STALE-WORKTREE <thread> <path>, STAMP-FAILED <thread> <code>.
+Exit: 0 the pass ran, 2 the thread list could not be read or a tool is missing.
+EOF
+  exit 0 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 MODULE="$HERE/../lib/model-family.cjs"
-WRITER="$HERE/../cr/set-impl-family.sh"
+WRITER="$HERE/../handover/set-impl-family.sh"
 [ "$#" -eq 0 ] || { echo "impl-family-sweep: takes no arguments" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "impl-family-sweep: jq is required" >&2; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "impl-family-sweep: node is required" >&2; exit 2; }

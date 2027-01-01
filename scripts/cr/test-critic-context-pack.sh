@@ -35,6 +35,8 @@ compute_total
 --bar
 EOS
 printf 'compute_total --token sk-abc123SECRET\n' > "$repo/c.sh"
+printf 'compute_total %s\n' "ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee" > "$repo/d.sh"
+printf 'compute_total the ghs_ prefix\n' > "$repo/e.sh"
 i=1
 while [ "$i" -le 9 ]; do printf 'compute_total %s\n' "$i" > "$repo/many$i.sh"; i=$((i + 1)); done
 git -C "$repo" add -A
@@ -105,6 +107,8 @@ lacks "$(cat "$tmp/err")" "unknown option" "dash name: git never took a symbol f
 
 lacks "$out" "sk-abc123SECRET" "secret: the secret-like caller line is not printed"
 has "$out" "[redacted: secret-like line]" "secret: the line is replaced"
+lacks "$out" "a_b.c-" "secret: a caller line with a long GitHub App token is not printed"
+has "$out" "compute_total the ghs_ prefix" "secret: a caller line with the ghs_ prefix alone stays"
 
 out="$(run --max-callers 3)"
 n="$(printf '%s\n' "$out" | awk '/^### `compute_total`/ { f = 1; next } /^### / { f = 0 } f && /^- / { n++ } END { print n + 0 }')"

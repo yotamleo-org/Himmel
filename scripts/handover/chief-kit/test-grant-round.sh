@@ -9,7 +9,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/grant-round.sh"
-WRITER="$HERE/write-verdict.sh"
+WRITER="$HERE/../write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=89abcdef0123456789abcdef0123456789abcdef
@@ -340,7 +340,7 @@ check "no --repo: the gh lookup carries no repo flag" "$(grep -c -e '--repo' "$g
 rrfx="$tmp/rrfx"
 mkdir -p "$rrfx/scripts/cr" "$rrfx/scripts/lib" || exit 1
 cp "$REPO/scripts/cr/review-round.sh" "$REPO/scripts/cr/anchor-handoff.sh" "$REPO/scripts/cr/ledger-amend-auth.js" "$rrfx/scripts/cr/" || exit 1
-cp "$REPO/scripts/lib/shared-branch-lock.sh" "$rrfx/scripts/lib/" || exit 1
+cp "$REPO/scripts/lib/shared-branch-lock.sh" "$REPO/scripts/lib/prim.sh" "$rrfx/scripts/lib/" || exit 1
 (
     cd "$prim" || exit 1
     git config user.email t@t.test && git config user.name tester && git config commit.gpgsign false || exit 1

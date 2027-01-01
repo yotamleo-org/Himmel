@@ -255,7 +255,7 @@ It rewrites only the block between the two `review-page.py --panel` comments,
 and prints the `--until` command that re-runs its cut. Its suite is
 `scripts/eval/test-review-page.sh`.
 
-`/cr-scores` (`scripts/cr/cr-scores.sh`) is the operational view of the same
+`/cr-scores` (`scripts/handover/cr-scores.sh`) is the operational view of the same
 ledger: per-slug agreed%, availability and drop advice over a recent window.
 This script differs in three ways: it splits a slug by responding model, it
 reports the interval, and it pins a cut.

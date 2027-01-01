@@ -1,35 +1,22 @@
 #!/usr/bin/env bash
 # scripts/ci/workflow-red-issue.sh -- maintain ONE `ci-red` issue per workflow
 # and branch for the non-pull_request runs of the workflows listed in
-# workflow-red-list.txt. Sibling of main-sweep-red-issue.sh, which
-# keeps owning the `main-red` issue for CI itself; this script never touches CI.
-#
-# workflow-red.yml runs it once per completed run with the run id:
-#
-#   run red (failure / timed_out / startup_failure)
-#                   -> open the issue for (workflow, branch) if absent, else refresh
-#                      its body and add a "still red" comment.
-#   run green       -> close that issue if open. A later green run of the SAME
-#                      workflow on the SAME branch is the only thing that closes it.
-#   anything else   -> (cancelled, skipped, ...) no verdict: no-op.
-#   pull_request    -> never tracked: a worker owns its own PR's CI.
-#   not in the list -> ignored.
-#
-# Identity: labels `ci-red` + `wf:<slug>` find the workflow's issues; the body
-# marker `<!-- ci-red-branch: <branch> -->` picks the branch.
-#
-# A red manual dispatch (workflow_dispatch) on a non-default branch is not tracked:
-# its branch merges and is deleted, so nothing would ever close the issue.
-# Closing an issue stamps the run id into its body, and the lookup
-# pages through closed issues too, so an older red run finishing after a newer
-# green one is ignored.
-#
-# Usage:  workflow-red-issue.sh <run-id>
-# Env:
-#   GITHUB_REPOSITORY   owner/repo (required) -- set by Actions.
-#   GH_TOKEN            gh auth (issues:write, actions:read) -- supplied by the workflow.
-#   WORKFLOW_RED_LIST   the workflow list file (default: workflow-red-list.txt beside this script).
+# workflow-red-list.txt.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+workflow-red-issue.sh: keep ONE `ci-red` issue per listed workflow and branch.
+Usage: workflow-red-issue.sh <run-id>
+A red run opens or refreshes it; a later green run of the same workflow and branch closes it.
+Pull request runs, unlisted workflows, other conclusions and a red manual dispatch off the default
+branch are ignored.
+Variables: GITHUB_REPOSITORY (required), GH_TOKEN (issues:write, actions:read),
+WORKFLOW_RED_LIST (default: workflow-red-list.txt beside the script).
+Exit: 0 done or nothing to do, 1 a read, write or setup step failed, 2 usage or no GITHUB_REPOSITORY.
+EOF
+  exit 0 ;;
+esac
 
 RUN_ID="${1:-}"
 REPO="${GITHUB_REPOSITORY:-}"

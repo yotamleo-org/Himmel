@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # jira-breadcrumb.sh — shared resolver for the jira-mutation breadcrumb path
 # bash 3.2-safe; source this file, then call the functions.
-#
-# The jira CLI WRITER (scripts/jira/src/breadcrumb.ts) and the SessionEnd hook
-# READER (scripts/hooks/jira-nudge-on-end.sh) MUST agree byte-for-byte on the
-# breadcrumb file path. This file is the reader half; keep its sanitization and
-# key derivation in lockstep with breadcrumb.ts.
-#
-# Layout: $HOME/.claude/jira-breadcrumbs/<repo-key>__<branch>.log
-#   repo-key = basename of `git remote get-url origin`, trailing '.git' stripped
-#              (stable across worktrees — they share one origin).
-#   branch   = `git branch --show-current` (or "detached").
-# Both tokens are sanitized: any char outside [A-Za-z0-9._-] becomes '-'.
-# Each line: <epoch>\t<TICKET>.
-
-# breadcrumb_sanitize <str> → echo sanitized token (mirrors breadcrumb.ts).
 breadcrumb_sanitize() {
     printf '%s' "${1:-}" | sed 's/[^A-Za-z0-9._-]/-/g'
 }

@@ -102,9 +102,20 @@ SHA_RE = re.compile(r"[0-9a-f]{64}")
 FIXED_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 READ_CAP = 64 * 1024
 OUT_CAP = 256 * 1024
+FILE_CAP = 2 * 1024 ** 3
 ID_RE = re.compile(r"[a-z2-7]{8}")
 BLOCKED_BY = re.compile(r"classifier|prompt|operator-step|hook:[A-Za-z0-9._-]{1,60}")
 PSEUDO = ("/proc/", "/sys/", "/dev/")
+KERNEL_FS = {
+    "aafs": 0x5A3C69F0, "anon_inode": 0x09041934, "bdev": 0x62646576, "binder": 0x6C6F6F70, "binfmt_misc": 0x42494E4D,
+    "bpf": 0xCAFE4A11, "btrfs_test": 0x73727279, "cgroup": 0x27E0EB, "cgroup2": 0x63677270, "configfs": 0x62656570,
+    "dax": 0x64646178, "debugfs": 0x64626720, "devmem": 0x454D444D, "devpts": 0x1CD1, "dmabuf": 0x444D4142,
+    "efivarfs": 0xDE5E81E4, "fusectl": 0x65735543, "futexfs": 0xBAD1DEA, "guest_memfd": 0x474D454D,
+    "mqueue": 0x19800202, "mtd_inodefs": 0x11307854, "nsfs": 0x6E736673, "nullfs": 0x4E554C4C, "openpromfs": 0x9FA1,
+    "pidfs": 0x50494446, "pipefs": 0x50495045, "proc": 0x9FA0, "pstore": 0x6165676C, "resctrl": 0x7655821,
+    "secretmem": 0x5345434D, "securityfs": 0x73636673, "selinuxfs": 0xF97CFF8C, "smackfs": 0x43415D53,
+    "sockfs": 0x534F434B, "sysfs": 0x62656572, "tracefs": 0x74726163, "usbfs": 0x9FA2, "xenfs": 0xABBA1974,
+}
 
 
 def now():
@@ -150,15 +161,11 @@ def grant_ttl(config):
     return cfg_int(grant_block(config), "ttl_s", 900, 30, 3600)
 
 
-def lint_trust(config, files):
-    """The (checkout, brief-lint.sh sha256) the root-owned config pins, or None unless one of `files`, the
-    bound file entries of the request, is that script with those bytes."""
+def writer_checkout(config):
+    """The checkout whose writers the floor knows: `helper_update.checkout` of the root-owned config, else None."""
     hu = config.get("helper_update")
-    checkout, pin = [hu.get(k) if isinstance(hu, dict) else None for k in ("checkout", "lint_sha256")]
-    if not (isinstance(checkout, str) and checkout and isinstance(pin, str) and pin):
-        return None
-    script = os.path.join(os.path.realpath(checkout), nr.LINT_SCRIPT)
-    return (checkout, pin) if any(f["path"] == script and f["sha256"] == pin for f in files) else None
+    checkout = hu.get("checkout") if isinstance(hu, dict) else None
+    return checkout if isinstance(checkout, str) and os.path.isabs(checkout) else None
 
 
 def match_class(config, argv):
@@ -232,7 +239,7 @@ def open_regular(path):
         if libc.fstatfs(fd, ctypes.byref(fs)) != 0:
             err = ctypes.get_errno()
             raise OSError(err, os.strerror(err), path)
-        if fs[0] in (0x9FA0, 0x62656572):
+        if fs[0] & 0xFFFFFFFF in KERNEL_FS.values():
             raise OSError(errno.EINVAL, "pseudo-filesystem", path)
         read_fd = os.open(fd_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         return os.fdopen(read_fd, "rb")
@@ -244,9 +251,22 @@ def open_regular(path):
         os.close(fd)
 
 
+def read_chunks(f):
+    n = os.fstat(f.fileno()).st_size
+    if n <= FILE_CAP:
+        n = 0
+        while chunk := f.read(min(1 << 16, FILE_CAP + 1 - n)):
+            n += len(chunk)
+            if n > FILE_CAP:
+                break
+            yield chunk
+    if n > FILE_CAP:
+        raise OSError(errno.EFBIG, os.strerror(errno.EFBIG))
+
+
 def hash_open(f):
     h = hashlib.sha256()
-    for chunk in iter(lambda: f.read(1 << 16), b""):
+    for chunk in read_chunks(f):
         h.update(chunk)
     return h.hexdigest()
 
@@ -356,11 +376,11 @@ def collect_files(argv, cwd, op_uid):
         try:
             with open_regular(p) as f:
                 st = os.fstat(f.fileno())
-                head = f.read(READ_CAP + 1)
-                h, n = hashlib.sha256(head), len(head)
-                for chunk in iter(lambda: f.read(1 << 16), b""):
+                h, n, head = hashlib.sha256(), 0, b""
+                for chunk in read_chunks(f):
                     h.update(chunk)
                     n += len(chunk)
+                    head += chunk[:READ_CAP + 1 - len(head)]
         except OSError as e:
             raise BadFile(a) from e
         body = head if n <= READ_CAP and (st.st_mode & 0o004 or st.st_uid == op_uid) else None
@@ -547,7 +567,8 @@ def execute_run(payload, config):
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
-        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, rec["files"]))
+        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [],
+                        checkout=writer_checkout(config), opener=open_regular)
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -808,7 +829,8 @@ def verify_grant(g, config):
         return "changed"
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
     extra = config.get("never_remote_extra")
-    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, g["files"]), g["cmd"])
+    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], g["cmd"],
+                    writer_checkout(config), open_regular)
     return f"never-remote rule={rule}" if rule else "granted"
 
 
@@ -1178,7 +1200,7 @@ _SEP = r"([\\\"']?" + _SP + r"*[:=]" + _SP + r"*"
 _FLAG = r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)(" + _SP + r"+|=)"
 _TAIL = r"""(?:[^ \t\r\f\v"'\\]|\\(?:.|$)|"(?:\\.|[^"\\])*(?:"|\\?$)|'[^']*(?:'|$))*"""
 REDACT = [(re.compile(a), b) for a, b in (
-    (r"gh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED]"),
+    (r"ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED]"),
     (r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED]"),
     (r"sk-ant-[A-Za-z0-9_-]{20,}", "[REDACTED]"),
     (r"AKIA[0-9A-Z]{16}", "[REDACTED]"),
@@ -1387,7 +1409,8 @@ def run_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
-    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]))
+    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [],
+                    checkout=writer_checkout(config), opener=open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1471,7 +1494,8 @@ def grant_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
-    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]), cmd)
+    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], cmd,
+                    writer_checkout(config), open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")

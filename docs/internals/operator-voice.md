@@ -40,7 +40,7 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    The Stop hook `scripts/hooks/stop-chief-ask-mirror.sh` does the Telegram half: a
    chief writes each ask once, in the final text of its terminal reply (after any tool
    call), and never posts an ask to Telegram itself. The hook hands each finished reply that holds `Needs you:` to
-   `scripts/handover/chief-kit/ask-mirror.sh` through the stop queue, which posts every
+   `scripts/handover/ask-mirror.sh` through the stop queue, which posts every
    `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-ask`
    send, once per distinct block, with the code or command sent alone, as a code block,
    right after it. A command is a fenced block, a single backticked line, a `!` line, an

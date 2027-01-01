@@ -317,7 +317,7 @@ PROOF_SCOPE = ("> **Scope / do not:** your Writes: {writes}. No repo edit, commi
 
 
 def load_platform_re():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'platform-dropped.re')
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'platform-dropped.re')
     try:
         for line in open(path):
             if line.strip() and not line.startswith('#'):

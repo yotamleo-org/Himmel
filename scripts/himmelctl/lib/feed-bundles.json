@@ -70,7 +70,7 @@
       "rows": [
         "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
-        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
+        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C154-t3-entries","doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {
@@ -121,7 +121,7 @@
       "rows": [
         "node", "npm-less-node", "bun", "jq", "git", "python3", "uv", "shellcheck", "gitleaks", "pre-commit", "statechart",
         "gh", "rtk", "doctor:C20-node", "probe-disagree:C20-node", "doctor:C39-gtimeout-darwin",
-        "doctor:C62-oxlint-runner", "doctor:C73-bun-compiled", "doctor:C78-shfmt"
+        "doctor:C62-oxlint-runner", "doctor:C73-bun-compiled", "doctor:C78-shfmt", "doctor:C155-programs", "doctor:C155-himmel-secrets"
       ]
     }
   ]

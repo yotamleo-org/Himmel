@@ -62,7 +62,7 @@ fi
 NAME="no tracked file outside the allowed table runs a plugin install"
 if [ -z "$bad" ]; then _pass "$NAME"; else _fail "$NAME" "not in ALLOWED:$bad"; fi
 
-launch_paths="scripts/handover/chief-kit/close-wrapped-worker.sh scripts/handover/chief-kit/close-sweep.sh scripts/worktree.sh scripts/_new-worktree.sh"
+launch_paths="scripts/handover/close-wrapped-worker.sh scripts/handover/chief-kit/close-sweep.sh scripts/worktree.sh scripts/_new-worktree.sh"
 hits=""
 for f in $launch_paths; do
     [ -f "$REPO_ROOT/$f" ] || { hits="$hits (missing: $f)"; continue; }

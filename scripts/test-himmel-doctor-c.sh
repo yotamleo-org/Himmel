@@ -2639,6 +2639,68 @@ out="$(C107_CHECK_RC=96 C107_CHECK_ERR='codex-profiles.sh: seam(s) differ - refu
 if grepq "$out" 'WARN C107-codex-profiles' && grepq "$out" -F 'rc=96' && grepq "$out" -F 'seam(s) differ' && ! grepq "$out" 'OK   C107'; then pass "E-OTHER -> WARN with rc and stderr"; else fail "E-OTHER -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 rm -rf "$c107_t"
 
+echo "== C154: T3 Code entries without a profile, and Codex entries without a sign-in =="
+c154_t="$(mktemp -d "$SUITE_HOME/c154.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c154_t/home" "$c154_t/t3/userdata" "$c154_t/t3/caches" "$c154_t/in" "$c154_t/out" "$c154_t/renewed"
+cat > "$c154_t/instances" <<'STUB'
+#!/bin/sh
+[ -z "${C154_RC:-}" ] || { echo "registry unreadable"; exit "$C154_RC"; }
+printf "%s" "${C154_LEFT:-}"
+STUB
+c154_run() { HIMMEL_DOCTOR_T3_INSTANCES="${C154_PROG:-$c154_t/instances}" HOME="$c154_t/home" CODEX_HOME="$c154_t/shared" T3CODE_HOME="$c154_t/t3" bash "$DOC" --no-color --only C154 --root "$REPO_ROOT" 2>&1; }
+c154_state() { printf '{"auth":{"status":"%s"}}\n' "$2" > "$c154_t/t3/caches/$1.json"; }
+out="$(c154_run)"
+if ! grepq "$out" 'C154'; then pass "C154 no T3 Code settings -> quiet"; else fail "C154 no settings -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+c154_secret="planted-sign-in-content"
+printf '%s\n' "$c154_secret" > "$c154_t/in/auth.json"
+jq -n --arg t "$c154_t" '{providerInstances:{
+    codex:{driver:"codex"}, claudeAgent:{driver:"claudeAgent"},
+    codex_in:{driver:"codex",config:{shadowHomePath:($t + "/in")}}}}' > "$c154_t/t3/userdata/settings.json"
+out="$(c154_run)"
+if grepq "$out" -F 'OK   C154-t3-entries' && ! grepq "$out" -E '(WARN|INFO) C154'; then pass "C154 all owned and signed in -> OK"; else fail "C154 all well -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+out="$(C154_LEFT='codex_studio
+' c154_run)"
+if grepq "$out" -F 'INFO C154-t3-entries: T3 Code entry codex_studio belongs to no himmel profile' && grepq "$out" -F 'env -u CODEX_HOME bash' && grepq "$out" -F -- "--apply --remove codex_studio --settings-file $c154_t/t3/userdata/settings.json"; then pass "C154 an entry without a profile -> INFO with its remove command"; else fail "C154 unowned -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+out="$(C154_RC=2 c154_run)"
+if grepq "$out" -F 'WARN C154-t3-entries: cannot tell which T3 Code entries belong to a himmel profile: registry unreadable'; then pass "C154 the list fails -> WARN with the reason"; else fail "C154 list fails -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+jq --arg t "$c154_t" '.providerInstances += {
+    codex_out:{driver:"codex",config:{homePath:($t + "/in"),shadowHomePath:($t + "/out")}},
+    codex_expired:{driver:"codex",config:{shadowHomePath:($t + "/in")}},
+    codex_renewed:{driver:"codex",config:{shadowHomePath:($t + "/renewed")}},
+    codex_keyring:{driver:"codex",config:{shadowHomePath:($t + "/out")}},
+    codex_tilde:{driver:"codex",config:{shadowHomePath:"~/signed-in"}},
+    codex_plain:{driver:"codex"},
+    codex_env:{driver:"codex",environment:[{name:"CODEX_HOME",value:($t + "/out")},{name:"CODEX_HOME",value:($t + "/in")}]},
+    codex_secret:{driver:"codex",environment:[{name:"CODEX_HOME",value:"",sensitive:true,valueRedacted:true}]},
+    codex_secret_out:{driver:"codex",environment:[{name:"CODEX_HOME",value:"",sensitive:true,valueRedacted:true}]},
+    codex_account:{driver:"codex",config:{setupMode:"managed"}},
+    codex_off:{driver:"codex",enabled:false,config:{shadowHomePath:($t + "/out")}}}' "$c154_t/t3/userdata/settings.json" > "$c154_t/new" && mv "$c154_t/new" "$c154_t/t3/userdata/settings.json"
+c154_state codex_expired unauthenticated
+c154_state codex_renewed unauthenticated
+c154_state codex_keyring authenticated
+mkdir -p "$c154_t/home/signed-in" && : > "$c154_t/home/signed-in/auth.json"
+c154_state codex_account unauthenticated
+c154_state codex_secret_out unauthenticated
+touch -t 202001010000 "$c154_t/in/auth.json" "$c154_t/t3/caches/codex_renewed.json"
+printf '%s\n' "$c154_secret" > "$c154_t/renewed/auth.json"
+out="$(c154_run)"
+if grepq "$out" -F "CODEX_HOME=$c154_t/out codex login" && grepq "$out" -F 'WARN C154-t3-entries: T3 Code entry codex_out is not signed in'; then pass "C154 no sign-in file -> WARN with its sign-in command"; else fail "C154 no file -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F "CODEX_HOME=$c154_t/in codex login" && grepq "$out" -F 'WARN C154-t3-entries: T3 Code entry codex_expired is not signed in'; then pass "C154 T3 Code recorded an expired sign-in -> WARN although the file exists"; else fail "C154 expired -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_plain is not signed in' && grepq "$out" -F "CODEX_HOME=$c154_t/shared codex login"; then pass "C154 no home of its own and no sign-in there -> WARN with the shared home"; else fail "C154 shared home -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_account is not signed in' && grepq "$out" -F 'sign in again in T3 Code'; then pass "C154 an account T3 Code keeps itself -> WARN that points to T3 Code"; else fail "C154 kept account -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if grepq "$out" -F 'T3 Code entry codex_secret_out is not signed in' && grepq "$out" -F "in place of FOLDER, then run: CODEX_HOME='FOLDER' codex login"; then pass "C154 a hidden home that T3 Code recorded as signed out -> WARN without the folder"; else fail "C154 hidden home -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C154')" = 5 ]; then pass "C154 renewed since, signed in without a file, a home under ~ or in its environment, a hidden home, switched off and built-in entries are not named"; else fail "C154 others -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+if ! grepq "$out" -F "$c154_secret"; then pass "C154 never shows a sign-in file's content"; else fail "C154 shows a sign-in file's content"; fi
+c154_state codex unauthenticated
+out="$(c154_run)"
+if ! grepq "$out" -F 'entry codex is'; then pass "C154 the built-in entry is not named, also signed out"; else fail "C154 built-in signed out -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+jq -n --arg t "$c154_t" '{providerInstances:{codex:{driver:"codex"},
+    codex_design:{driver:"codex",config:{shadowHomePath:($t + "/in")}},
+    codex_old:{driver:"codex",config:{shadowHomePath:($t + "/in")}}}}' > "$c154_t/t3/userdata/settings.json"
+out="$(C154_PROG="$REPO_ROOT/scripts/t3/provider-instances.sh" c154_run)"
+if [ "$(printf '%s\n' "$out" | grep -cE '(WARN|INFO) C154')" = 1 ] && grepq "$out" -F 'INFO C154-t3-entries: T3 Code entry codex_old belongs to no himmel profile'; then pass "C154 with the real list: only the planted entry is named"; else fail "C154 real list -> $(printf '%s' "$out" | grep -A1 C154)"; fi
+rm -rf "$c154_t"
+
 echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="
 c117_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c117.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c117_t/conf" "$c117_t/home"

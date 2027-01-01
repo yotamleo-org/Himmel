@@ -6,8 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REAL="$(cd "$HERE/../.." && pwd)"
 BIND_SRC="$HERE/relay-bind.sh"
 
-if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
-    echo "skip - test-relay-bind.sh: needs flock, jq and timeout (the chief kit is Linux-only)"
+if [ "$(uname -s)" != Linux ] || ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
+    echo "skip - test-relay-bind.sh: needs Linux, flock, jq and timeout"
     exit 0
 fi
 

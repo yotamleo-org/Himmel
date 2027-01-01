@@ -2,7 +2,8 @@
 # Run: bash scripts/handover/chief-kit/test-version-approval-alert.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SUT="${VERSION_APPROVAL_ALERT:-$HERE/version-approval-alert.sh}"
+REPO="$(cd "$HERE/../../.." && pwd)"
+SUT="${VERSION_APPROVAL_ALERT:-$REPO/scripts/handover/version-approval-alert.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -86,6 +87,12 @@ check "(g) an unreadable words file exits 1" "1" "$rc"
 bash "$SUT" "$KEY" v1.1.4 699 >/dev/null 2>&1; rc=$?
 check "(g) too few arguments exit 2" "2" "$rc"
 check "(g) and neither sent" "$before" "$(sent)"
+
+mkdir -p "$WORK/fwd/chief-kit"
+cp "$HERE/version-approval-alert.sh" "$WORK/fwd/chief-kit/"
+printf '#!/usr/bin/env bash\nprintf "%%s|" "$@"\nexit 77\n' > "$WORK/fwd/version-approval-alert.sh"
+fwd_out="$(bash "$WORK/fwd/chief-kit/version-approval-alert.sh" "a b" "" c)"; fwd_rc=$?
+check "(h) the old path hands every argument and the exit code on" "77:a b||c|" "$fwd_rc:$fwd_out"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$fails FAILED"; exit 1
