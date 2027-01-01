@@ -4384,9 +4384,9 @@ assert_rc "13470-19 linked T3CODE_HOME, settings in a neighbour of the data fold
 assert_rc "13470-23 linked T3CODE_HOME, settings in a neighbour with a plus sign in its name allow" 0 \
     "$(bash_rc_of "$SANDBOX/wt5" "echo x > $LKA/userdata+backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-24 linked T3CODE_HOME, the T3 settings joined from two texts deny" 2 \
-    "$(bash_rc_of "$WT2" "python3 -c \"open('$LKA/userdata'+'/settings.json','w').write('x')\"" HOME="$T3H" T3CODE_HOME="$LKA")"
+    "$(bash_rc_of "$SANDBOX/wt5" "python3 -c \"open('$LKA/userdata'+'/settings.json','w').write('x')\"" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-20 control: linked T3CODE_HOME, a pattern for the T3 settings by the link denies" 2 \
-    "$(bash_rc_of "$WT2" "cp x $LKA/userdata/setting?.json" HOME="$T3H" T3CODE_HOME="$LKA")"
+    "$(bash_rc_of "$SANDBOX/wt5" "cp x $LKA/userdata/setting?.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-17 a bare settings name after cd into a T3 data folder in the scratch folder denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/t3h/userdata" "open('settings.json','w').write('x')")" HOME="$T3H" T3CODE_HOME="$T3H/himmel_tmp/t3h")"
 assert_rc "13470-18 control: the same bare name in an unprotected scratch folder allows" 0 \
