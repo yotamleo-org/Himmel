@@ -712,7 +712,7 @@ trend.ice_followups = { count: null, keys: [] };
     } catch {}
 })();
 
-const KNOWN_FINDINGS_BIN = process.env.BOARD_KNOWN_FINDINGS || join(HERE, '..', '..', 'cr', 'known-findings.sh');
+const KNOWN_FINDINGS_BIN = process.env.BOARD_KNOWN_FINDINGS || join(HERE, '..', 'known-findings.sh');
 trend.overdue_classes = [];
 (() => {
     try {

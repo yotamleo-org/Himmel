@@ -41,10 +41,10 @@ assert_eq "retired-format-only directory is not armed" "$_stamp_rc" "1"
 rm -rf "$_stamp_tmp"
 
 echo "[test-cadence-format] runner format stamp"
-if [ "$CADENCE_RUNNER_FORMAT_VERSION" = 36 ]; then
-  pass=$((pass + 1)); echo "  ok: CADENCE_RUNNER_FORMAT_VERSION is the expected 36"
+if [ "$CADENCE_RUNNER_FORMAT_VERSION" = 37 ]; then
+  pass=$((pass + 1)); echo "  ok: CADENCE_RUNNER_FORMAT_VERSION is the expected 37"
 else
-  fail=$((fail + 1)); echo "  FAIL: expected CADENCE_RUNNER_FORMAT_VERSION=36, got '$CADENCE_RUNNER_FORMAT_VERSION'"
+  fail=$((fail + 1)); echo "  FAIL: expected CADENCE_RUNNER_FORMAT_VERSION=37, got '$CADENCE_RUNNER_FORMAT_VERSION'"
 fi
 
 echo "[test-cadence-format] CADENCE_RUNNER_BASENAMES includes upstream-watch"
