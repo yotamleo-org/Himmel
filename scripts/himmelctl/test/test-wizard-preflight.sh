@@ -38,6 +38,7 @@ build_path() {
   for _t in "${_present[@]}"; do
     link_hermetic_tool "$_t" "$_stub"
   done
+  for _t in t3 codex; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_t"; chmod +x "$_stub/$_t"; done
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
