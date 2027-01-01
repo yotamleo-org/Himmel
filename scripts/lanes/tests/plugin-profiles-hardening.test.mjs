@@ -51,6 +51,17 @@ test('input 1 control: a name only ~/.claude.json defines is still taken from it
   assert.equal(cfg.mcpServers.mine.url, 'http://mine');
 });
 
+test('an empty .mcp.json in the checkout defines no server and stops nothing', () => {
+  const dir = makeTmpDir('pp-harden-mcp-');
+  put(join(dir, 'home.json'), { mcpServers: { mine: { type: 'http', url: 'http://mine' } } });
+  writeFileSync(join(dir, '.mcp.json'), '');
+  const at = (names) => collectMcpServerDefs(names, { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: {} });
+  assert.equal(at(['mine']).mcpServers.mine.url, 'http://mine');
+  assert.throws(() => at(['other']), /other/);
+  writeFileSync(join(dir, '.mcp.json'), '{"mcpServers":');
+  assert.throws(() => at(['mine']), /cannot read MCP server definitions/);
+});
+
 test('input 2: a hostile ~/.himmel/config.json relay id is refused', () => {
   const r = runBare((home) => put(join(home, '.himmel', 'config.json'), { t3: { relay_instances: ['codex; touch /nonexistent/x'] } }));
   assert.equal(r.status, 2);
