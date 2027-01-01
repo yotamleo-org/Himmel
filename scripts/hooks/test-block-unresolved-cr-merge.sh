@@ -35,7 +35,7 @@ mkdir -p "$TMP/ghread-none" "$TMP/ghread-pool"
 : > "$TMP/ghread-none/.env"
 printf 'himmel_github_token_vm2=hookpooltoken\n' > "$TMP/ghread-pool/.env"
 export GH_READ_ENV_ROOT="$TMP/ghread-none"
-export CRITICS_BASE_JSON="$SCRIPT_DIR/../cr/critics.json" CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
+export CRITICS_BASE_JSON="$SCRIPT_DIR/../handover/critics.json" CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
 unset CRITICS_JSON CR_PROFILE
 
 mkdir -p "$TMP/repo"
@@ -204,8 +204,9 @@ cp_crgate_deps() {
   for _d in coderabbit-signal coderabbit-body-findings coderabbit-available review-ledger-evidence review-merge-gate nwo timeout-bin critics-config resolve-node; do
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
-  mkdir -p "$1/../cr"
-  cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
+  mkdir -p "$1/../cr" "$1/../handover"
+  cp "$SCRIPT_DIR/../handover/critics.json" "$1/../handover/"
+  cp "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
 }
 
 pass=0; fail=0

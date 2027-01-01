@@ -56,7 +56,7 @@ Allowed codex passthrough flags:
   --model / -m                 Explicit model (warns on *-codex names, which may
                                return 400 on ChatGPT auth). When omitted, uses
                                model and effort of the codex row in
-                               scripts/cr/critics.json; a row without a valid
+                               scripts/handover/critics.json; a row without a valid
                                effort is refused unless --reasoning-effort is given
                                (requires node; fallback gpt-6.2-sol if unreadable).
   --sandbox / -s               Safe sandbox mode (defaults to workspace-write
@@ -759,7 +759,7 @@ if ! cd "$WORKTREE"; then
 fi
 
 FALLBACK_MODEL="gpt-6.2-sol"
-CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../cr/critics.json}"
+CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../handover/critics.json}"
 pin_args=""
 if [ "$have_model" -eq 1 ]; then
     model_value=""

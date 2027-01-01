@@ -39,7 +39,7 @@
     {"glob":"scripts/clean-garden.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/clean.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/anchor-handoff.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
-    {"glob":"scripts/cr/critics.json","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/handover/critics.json","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/cr-scores.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/cr-tune.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/known-findings.json","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},

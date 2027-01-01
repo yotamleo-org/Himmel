@@ -9,7 +9,7 @@ REAL="$(cd "$HERE/../.." && pwd -P)"
 TREE="${1:-$REAL}"
 LIST="$TREE/scripts/models/supported-models.json"
 LANES="$TREE/scripts/lanes/lanes.json"
-CRITICS="$TREE/scripts/cr/critics.json"
+CRITICS="$TREE/scripts/handover/critics.json"
 ROUTING="$TREE/scripts/lanes/routing-table.json"
 READER_CJS="$REAL/scripts/lib/supported-models.cjs"
 PRICE_SCRIPT="$TREE/scripts/lanes/model-price.mjs"
@@ -260,7 +260,7 @@ base="$tmp/base"
 for rel in \
   scripts/models/supported-models.json \
   scripts/lanes/lanes.json \
-  scripts/cr/critics.json \
+  scripts/handover/critics.json \
   scripts/lanes/routing-table.json \
   scripts/lanes/model-price.mjs \
   scripts/lanes/lib/model-prices.tsv \
@@ -293,7 +293,7 @@ accepts() {
 
 SM=scripts/models/supported-models.json
 LN=scripts/lanes/lanes.json
-CR=scripts/cr/critics.json
+CR=scripts/handover/critics.json
 RT=scripts/lanes/routing-table.json
 
 fresh

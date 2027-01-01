@@ -226,7 +226,7 @@ PORTABLE_FILES=(
   scripts/lib/user-slug.sh
   scripts/lib/forge-localgit.sh
   scripts/lib/forge-none.sh
-  scripts/cr/critics.json
+  scripts/handover/critics.json
   scripts/lib/ticket-status.sh
   scripts/lib/merge-rows-effective.py
   scripts/lib/status-marker.sh
@@ -1974,7 +1974,7 @@ claude_critic_row() {
   if command -v node >/dev/null 2>&1; then
     route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
   else
-    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/cr/critics.json" 2>/dev/null) || return 1
+    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/handover/critics.json" 2>/dev/null) || return 1
   fi
   model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
   effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1

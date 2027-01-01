@@ -271,7 +271,7 @@ mkdir -p "$tmp/gatebin"
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$STUB_GATE_ARGS"\nexit 1\n' > "$tmp/gatebin/gh"
 chmod +x "$tmp/gatebin/gh"
-sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
+sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/../handover/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
 PATH="$tmp/gatebin:$PATH" sweep
 export CR_PROFILE=none; unset CRITICS_JSON
 contains "5: the gate reads this PR through the stub" "$(cat "$tmp/gate-args" 2>&1)" "pr view $PR --json"

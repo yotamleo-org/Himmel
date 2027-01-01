@@ -578,7 +578,7 @@ exec python3 "$tmp/stub_reg.py"
 PYREGSH
 chmod +x "$tmp/py_reg.sh"
 printf '#!/bin/sh\ncat >/dev/null\nexec python3 "%s"\n' "$tmp/stub_reg.py" > "$tmp/codex_reg.sh"; chmod +x "$tmp/codex_reg.sh"
-prov_slug="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" CFP_SHIPPED_REGISTRY="$HERE/critics.json" CFP_CODEX_DISPATCH="$tmp/codex_reg.sh" bash "$CFP_REAL" --model gpt-5.6-sol 2>/dev/null)"
+prov_slug="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" CFP_SHIPPED_REGISTRY="$HERE/../handover/critics.json" CFP_CODEX_DISPATCH="$tmp/codex_reg.sh" bash "$CFP_REAL" --model gpt-5.6-sol 2>/dev/null)"
 check "registry slug wins over the derived slug" "$(grepq "$prov_slug" '^# codex First-Pass Review' && echo yes || echo no)" "yes"
 
 expl_rc=0; expl_out="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model gpt-5.6-sol --provider openai-api --print-prompt 2>"$tmp/expl.err")" || expl_rc=$?
@@ -946,7 +946,7 @@ check "the positive run on the line above exits 0" "$pos_rc" "0"
 check "a claude critic run records its effort on the score row" "$(eff_score)" "high"
 check "the claude launcher is handed that same effort" "$(grepq "$(cat "$tmp/claude-args.cap" 2>/dev/null)" -F -- '[--effort][high]' && echo yes || echo no)" "yes"
 
-lint_out="$(REG_FILE="$HERE/critics.json" node -e '
+lint_out="$(REG_FILE="$HERE/../handover/critics.json" node -e '
   const j = JSON.parse(require("fs").readFileSync(process.env.REG_FILE, "utf8"));
   const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
   const bad = [];
@@ -959,7 +959,7 @@ lint_out="$(REG_FILE="$HERE/critics.json" node -e '
   if (f && (!f.model || !levels.includes(f.effort))) bad.push("claude_floor: model or effort missing");
   process.stdout.write(bad.length ? bad.join("; ") : "clean");')"
 check "critics.json: every dispatched row names a model and an effort level" "$lint_out" "clean"
-check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
+check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/../handover/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
 
 unset CRITIC_LAUNCH_RECEIPTS CR_CRITIC_PROFILE
 jl() { node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }

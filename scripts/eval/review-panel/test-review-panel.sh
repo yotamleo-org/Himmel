@@ -377,7 +377,7 @@ eq "ledger: the meta carries the bank cost" "$(python3 -c 'import json,sys; prin
 eq "ledger: per-case rows recorded" "$(python3 -c 'import json,sys; print(len(json.loads(open(sys.argv[1]).readline())["cases"]))' "$L")" "5"
 eq "ledger: the config fingerprints the class patterns" "$(python3 -c 'import json,sys; print(len(json.loads(open(sys.argv[1]).readline())["config"].get("class_patterns", "")))' "$L")" "16"
 OM="$TMP/out-model"; cp -r "$O" "$OM"
-python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"]=[r for r in reg["panel"] if r.get("slug")=="codex"]; json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../cr/critics.json" "$OM/critics.run.json"
+python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"]=[r for r in reg["panel"] if r.get("slug")=="codex"]; json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../handover/critics.json" "$OM/critics.run.json"
 CODEX_MODEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["panel"][0]["model"])' "$OM/critics.run.json")"
 python3 "$SCORE" score --outputs "$OM" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA,$QA" --model "$CODEX_MODEL" --ledger "$TMP/model.jsonl" >/dev/null 2>&1
 eq "ledger: --model names the critic model on the row" "$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["model"])' "$TMP/model.jsonl" 2>/dev/null)" "$CODEX_MODEL"
@@ -457,9 +457,9 @@ slugs() { python3 -c 'import json,sys; print(",".join(r["slug"] for r in json.lo
 codexrow() { python3 -c 'import json,sys; print([r for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]=="codex"])' "$1" 2>&1; }
 eq "run: --critics codex hands the panel a roster of codex only" "$(slugs "$cj")" "codex"
 rowkeys() { python3 -c 'import json,sys; print([(r["slug"], r.get("model"), r.get("provider"), r.get("tier")) for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]=="codex"])' "$1" 2>&1; }
-eq "run: the roster row is the swept tree's critics.json row" "$(rowkeys "$cj")" "$(rowkeys "$HERE/../../cr/critics.json")"
+eq "run: the roster row is the swept tree's critics.json row" "$(rowkeys "$cj")" "$(rowkeys "$HERE/../../handover/critics.json")"
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","effort":"medium"}); json.dump(reg, open(sys.argv[2], "w"))' \
-  "$HERE/../../cr/critics.json" "$TMP/base-claude.json"
+  "$HERE/../../handover/critics.json" "$TMP/base-claude.json"
 : > "$TMP/stublog/tiers"
 CRITICS_BASE_JSON="$TMP/base-claude.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-nopt" --fixtures "$FIX" --key "$KEY" --no-ledger >"$TMP/run-nopt.txt" 2>&1; rc=$?
@@ -467,7 +467,7 @@ eq "run: a default sweep (claude-api in the tier) refuses" "$rc" "2"
 has "run: the refusal names the claude critic and the flag" "$(cat "$TMP/run-nopt.txt")" "--allow-claude-api"
 eq "run: no panel call on a refused claude sweep" "$(cat "$TMP/stublog/tiers")" ""
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"api","route_provider":"api","tier":"paid","effort":"medium"}); json.dump(reg, open(sys.argv[2], "w"))' \
-  "$HERE/../../cr/critics.json" "$TMP/base-claude-alias.json"
+  "$HERE/../../handover/critics.json" "$TMP/base-claude-alias.json"
 CRITICS_BASE_JSON="$TMP/base-claude-alias.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-nopt-alias" --fixtures "$FIX" --key "$KEY" --no-ledger >"$TMP/run-nopt-alias.txt" 2>&1; rc=$?
 eq "run: a provider-api alias claude row refuses without --allow-claude-api" "$rc" "2"
@@ -560,9 +560,9 @@ regmod() { python3 -c 'import json,sys
 reg=json.load(open(sys.argv[1]))
 for r in reg["panel"]:
     if r["slug"] == "codex": exec(sys.argv[3])
-json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../cr/critics.json" "$TMP/$1" "$2"; }
+json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../handover/critics.json" "$TMP/$1" "$2"; }
 eq "request: critics.run.json has no top-level claude_floor key, with a base registry that holds one" \
-  "$(python3 -c 'import json,sys; print("claude_floor" in json.load(open(sys.argv[1])), "claude_floor" in json.load(open(sys.argv[2])))' "$HERE/../../cr/critics.json" "$TMP/run1/critics.run.json" 2>&1)" "True False"
+  "$(python3 -c 'import json,sys; print("claude_floor" in json.load(open(sys.argv[1])), "claude_floor" in json.load(open(sys.argv[2])))' "$HERE/../../handover/critics.json" "$TMP/run1/critics.run.json" 2>&1)" "True False"
 eq "request: the manifest is version 2 and each critic has requested model, provider, handed_provider, effort and a null path" \
   "$(mget "$TMP/run1" v):$(creq "$TMP/run1" codex requested)" \
   "2:{\"effort\": \"$CODEX_EFFORT\", \"handed_provider\": \"$CODEX_PROVIDER\", \"model\": \"$CODEX_MODEL\", \"path\": null, \"provider\": \"$CODEX_PROVIDER\"}"
@@ -585,7 +585,7 @@ eq "request: for a row with no route_provider, handed_provider is empty and requ
   "$rc:$(creq "$TMP/rq-noroute" codex requested handed_provider):$(creq "$TMP/rq-noroute" codex requested provider)" '0:"":"zz-own"'
 pdir realcfp; printf '#!/usr/bin/env bash\nexec bash "%s" "$@"\n' "$HERE/../../cr/critic-first-pass.sh" > "$TMP/realcfp/critic-first-pass.sh"
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","effort":"minimal"}); json.dump(reg, open(sys.argv[2], "w"))' \
-  "$HERE/../../cr/critics.json" "$TMP/base-claude-minimal.json"
+  "$HERE/../../handover/critics.json" "$TMP/base-claude-minimal.json"
 CRITICS_BASE_JSON="$TMP/base-claude-minimal.json" prun realcfp rq-coerce --allow-claude-api --critics claude; rc=$?
 eq "request: the pre-flight refuses, before the stub panel is called, a Claude row whose level the launcher would coerce" \
   "$rc:$(grep -c -E 'claude.*minimal.*medium' "$TMP/rq-coerce.txt"):$(called)" "2:1:never"
@@ -978,16 +978,16 @@ fi
 eq "fixture repos: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
 fgit() { local d="$1"; shift; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 fixture_repo() {
-  local d="$1" s="$ROOT"
-  if [ "$2" = base ]; then s="$BASE_TREE"; fi
+  local d="$1" s="$ROOT" reg=scripts/handover/critics.json
+  if [ "$2" = base ]; then s="$BASE_TREE"; reg=scripts/cr/critics.json; fi
   local e="$s/scripts/eval/review-panel"
-  mkdir -p "$d/scripts/eval/review-panel/key" "$d/scripts/eval/review-panel/fixtures" "$d/scripts/eval/lib" "$d/scripts/cr" "$d/scripts/lib"
+  mkdir -p "$d/scripts/eval/review-panel/key" "$d/scripts/eval/review-panel/fixtures" "$d/scripts/eval/lib" "$d/scripts/cr" "$d/scripts/handover" "$d/scripts/lib"
   cp "$e/run.sh" "$e/score.py" "$e/adjudication.py" "$e/cbs.txt" "$d/scripts/eval/review-panel/"
   cp "$s/scripts/lib/critics-config.sh" "$s/scripts/lib/kill-tree.sh" "$d/scripts/lib/"
   if [ -f "$s/scripts/lib/worktree-prune-scoped.sh" ]; then cp "$s/scripts/lib/worktree-prune-scoped.sh" "$d/scripts/lib/"; fi
   python3 -c 'import json,shutil,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-") and not v.get("base")}; json.dump(k, open(sys.argv[2], "w")); [shutil.copy("%s/%s.patch" % (sys.argv[3], c), sys.argv[4]) for c in k["cases"]]' "$e/key/seeds.json" "$d/scripts/eval/review-panel/key/seeds.json" "$e/fixtures" "$d/scripts/eval/review-panel/fixtures"
   cp "$s/scripts/eval/lib/"*.py "$d/scripts/eval/lib/"; cp "$s/scripts/eval/feedback-rules.json" "$d/scripts/eval/"
-  cp "$s/scripts/cr/critics.json" "$d/scripts/cr/critics.json"
+  rm -f "$d/scripts/cr/critics.json"; cp "$s/$reg" "$d/$reg"
   printf '#!/bin/sh\n' > "$d/scripts/cr/critic-x.sh"
   if [ "$3" = yes ]; then : > "$d/scripts/cr/stub-receipts"; fi
   cat > "$d/scripts/cr/critic-panel.sh" <<'EOF'
@@ -1524,9 +1524,9 @@ eq "row: a paired run whose base side writes a version 1 manifest gives that sid
   "$rc:$(mget "$TMP/pair-v1/base-1" v):$(mget "$TMP/pair-v1/head-1" v):$(python3 -c 'import json,sys
 for l in open(sys.argv[1]): r = json.loads(l); print(r["side"], r["config"]["status"], sorted(r["config"]), r["ineligibility_reasons"])' "$TMP/pair-v1.jsonl" 2>&1 | tr '\n' '|')" \
   "0:1:2:base unrecorded ['status'] []|head recorded ['critics', 'status'] []|"
-CH="$(python3 "$SCORE" confighash HEAD --repo "$RR" 2>&1)"
+CH="$(python3 "$SCORE" confighash HEAD --repo "$RV1" 2>&1)"
 eq "row: confighash of the tree prints the same string as the base commit's score.py" \
-  "$([[ "$CH" =~ ^[0-9a-f]+$ ]] && echo hex):$CH" "hex:$(python3 "$BASE_TREE/scripts/eval/review-panel/score.py" confighash HEAD --repo "$RR" 2>&1)"
+  "$([[ "$CH" =~ ^[0-9a-f]+$ ]] && echo hex):$CH" "hex:$(python3 "$BASE_TREE/scripts/eval/review-panel/score.py" confighash HEAD --repo "$RV1" 2>&1)"
 python3 "$SCORE" score --outputs "$TMP/run-rr1" --fixtures "$RFX" --key "$RKEY" --critics codex --ledger "$TMP/cfg-ledger.jsonl" >/dev/null 2>&1; rc=$?
 eq "row: the eval-runs ledger row holds config in meta and cli_version and effort as null" \
   "$rc:$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); m=r["meta"]; print(m["config"]["status"], sorted(m["config"]["critics"]), "reasons" in m["config"], m["cli_version"], m["effort"], "cli_version" in m, "effort" in m)' "$TMP/cfg-ledger.jsonl" 2>&1)" \
@@ -1534,11 +1534,11 @@ eq "row: the eval-runs ledger row holds config in meta and cli_version and effor
 
 G="$TMP/gate-repo"
 gg() { git -C "$G" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
-mkdir -p "$G/scripts/eval/review-panel/key" "$G/scripts/cr/perspectives"
+mkdir -p "$G/scripts/eval/review-panel/key" "$G/scripts/cr/perspectives" "$G/scripts/handover"
 cp -r "$FIX" "$G/scripts/eval/review-panel/fixtures"
 cp "$KEY" "$G/scripts/eval/review-panel/key/seeds.json"
 cp "$HERE/cbs.txt" "$G/scripts/eval/review-panel/cbs.txt"
-cp "$TMP/base-claude.json" "$G/scripts/cr/critics.json"
+cp "$TMP/base-claude.json" "$G/scripts/handover/critics.json"
 printf '#!/bin/sh\n' > "$G/scripts/cr/critic-panel.sh"
 printf 'p\n' > "$G/scripts/cr/perspectives/skeptic.md"
 printf 'not a critic\n' > "$G/scripts/cr/review-round.sh"
@@ -1548,7 +1548,7 @@ h1=$(python3 "$SCORE" cbs-hash HEAD --repo "$G"); h2=$(python3 "$SCORE" cbs-hash
 eq "cbs-hash: stable across two calls" "$h1" "$h2"
 eq "cbs-hash: 64 hex" "${#h1}" "64"
 eq "cbs-paths: the listed critic files, never another scripts/cr file" "$(python3 "$SCORE" cbs-paths HEAD --repo "$G" | tr '\n' ' ')" \
-  "scripts/cr/critic-panel.sh scripts/cr/critics.json scripts/cr/perspectives/skeptic.md "
+  "scripts/cr/critic-panel.sh scripts/cr/perspectives/skeptic.md scripts/handover/critics.json "
 printf ' ' >> "$G/scripts/cr/critic-panel.sh"; gg commit -qam byte
 eq "cbs-hash: one byte changes it" "$([ "$(python3 "$SCORE" cbs-hash HEAD --repo "$G")" != "$h1" ] && echo moved)" "moved"
 printf '#!/bin/sh\n' > "$G/scripts/cr/critic-x.sh"; gg add -A; gg commit -qm critic-x
@@ -1556,7 +1556,7 @@ has "cbs-paths: a new tracked critic-x.sh joins" "$(python3 "$SCORE" cbs-paths H
 
 gstamp() { local o="$1"; shift; python3 "$SCORE" stamp "$o" --repo "$G" --fixtures "$G/scripts/eval/review-panel/fixtures" \
     --key "$G/scripts/eval/review-panel/key/seeds.json" "$@" 2>&1; }
-python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"]=[r for r in reg["panel"] if r["slug"]=="codex"]; json.dump(reg, open(sys.argv[2], "w"))' "$G/scripts/cr/critics.json" "$O/critics.run.json"
+python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"]=[r for r in reg["panel"] if r["slug"]=="codex"]; json.dump(reg, open(sys.argv[2], "w"))' "$G/scripts/handover/critics.json" "$O/critics.run.json"
 out=$(python3 "$GSCORE" export-row "$O" --repo "$G" --results "$TMP/results.jsonl" 2>&1); rc=$?
 eq "export-row: outputs run.sh never stamped are refused" "$rc" "2"; has "export-row: names the missing stamp" "$out" "not a run.sh sweep"
 gstamp "$O" >/dev/null
@@ -1624,7 +1624,7 @@ eq "verify-row: a row without a responded key is not held to one" "$rc" "0"
 rcrit() { python3 -c 'import json,sys
 slugs=sys.argv[2].split(",")
 reg=json.load(open(sys.argv[3])); reg["panel"]=[r for r in reg["panel"] if r["slug"] in slugs]; reg["_compliance"]="panel/router lanes default to per-token ..."
-json.dump(reg, open(sys.argv[1], "w"))' "$1" "$2" "$G/scripts/cr/critics.json"; }
+json.dump(reg, open(sys.argv[1], "w"))' "$1" "$2" "$G/scripts/handover/critics.json"; }
 rresp() { python3 -c 'import json,sys; print(json.dumps(json.loads(open(sys.argv[1]).readlines()[-1])["responded"]["critics"], sort_keys=True))' "$1"; }
 OC="$TMP/out-cx"; cp -r "$O" "$OC"; rcrit "$OC/critics.run.json" codex
 gstamp "$OC" >/dev/null; gstamp "$OC" --recheck >/dev/null
@@ -1827,9 +1827,9 @@ done
 
 RR="$TMP/replay-repo"; RP="$TMP/replay-in"; RB="$TMP/replay-bundles"; mkdir -p "$RP" "$RB"
 rg() { git -C "$RR" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
-mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/cr/perspectives"
+mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/cr/perspectives" "$RR/scripts/handover"
 cp -r "$FIX" "$RR/scripts/eval/review-panel/fixtures"; cp "$KEY" "$RR/scripts/eval/review-panel/key/seeds.json"
-cp "$HERE/cbs.txt" "$RR/scripts/eval/review-panel/cbs.txt"; cp "$HERE/../../cr/critics.json" "$RR/scripts/cr/critics.json"
+cp "$HERE/cbs.txt" "$RR/scripts/eval/review-panel/cbs.txt"; cp "$HERE/../../handover/critics.json" "$RR/scripts/handover/critics.json"
 printf '#!/bin/sh\n' > "$RR/scripts/cr/critic-panel.sh"; printf 'p\n' > "$RR/scripts/cr/perspectives/skeptic.md"
 git init -q "$RR" && rg add -A && rg commit -q -m exec-tree
 rstamp() { python3 "$GSCORE" stamp "$1" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
@@ -1932,6 +1932,23 @@ eq "changed_case_input_cannot_replay: exit 0" "$rc" "0"
 eq "changed_case_input_cannot_replay: the edited case is named, not rescored" "$(vi results bundle-a changed_cases)" "[\"$LA\"]"
 eq "changed_case_input_cannot_replay: the row is partial and ineligible" \
   "$(python3 -I -c 'import json,sys; c=[json.loads(l) for l in open(sys.argv[1])][0]; print(c["status"], c["decision_eligible"], "changed-case-input:1" in c["ineligibility_reasons"])' "$TMP/rp-out3/candidate-results.jsonl")" "partial False True"
+
+MV="$TMP/moved-repo"; cp -R "$RV1" "$MV"; MVO="$(fgit "$MV" rev-parse HEAD)"
+fixture_repo "$MV" worktree yes
+eq "moved list: HEAD holds only the new place and the recorded commit only the old one" \
+  "$(git -C "$MV" ls-tree -r --name-only HEAD | grep critics.json):$(git -C "$MV" ls-tree -r --name-only "$MVO" | grep critics.json)" \
+  "scripts/handover/critics.json:scripts/cr/critics.json"
+eq "moved list: a commit with only the new place gives the shipped reviewers" \
+  "$(pyscore 'print(",".join(score.tree_roster(sys.argv[3], "HEAD")))' "$MV")" \
+  "$(jq -r '[.panel[] | select(.tier == "paid") | .slug] | sort | join(",")' "$ROOT/scripts/handover/critics.json")"
+mkdir -p "$TMP/moved-bundles"; cp -R "$TMP/run-v1" "$TMP/moved-bundles/run-v1"
+python3 "$RPL" --results "$TMP/results-v1-base.jsonl" --eval-ledger "$RP/ledger.jsonl" --artifacts-root "$TMP/moved-bundles" --repo "$MV" --out "$TMP/rp-moved" >/dev/null 2>&1; rc=$?
+eq "moved list: a run recorded before the move replays with both its old hashes and its own commit" \
+  "$rc:$(python3 -I -c 'import json,sys
+a=json.loads(open(sys.argv[1]).readline())
+c=[r for r in map(json.loads, open(sys.argv[2])) if r.get("supersedes_run_id")=="run-v1"]
+print(len(c), [(r["cbs_hash"]==a["cbs_hash"], r["confighash"]==a["confighash"], r["replay"]["execution_corpus"]["tree"]==sys.argv[3]) for r in c])' "$TMP/results-v1-base.jsonl" "$TMP/rp-moved/candidate-results.jsonl" "$MVO" 2>&1 | tail -1)" \
+  "0:1 [(True, True, True)]"
 
 MS="$TMP/minors"; cp -r "$RB/bundle-a" "$MS"; rm -f "$MS/swept.json" "$MS/run-manifest.json"
 mstamp() { python3 "$GSCORE" stamp "$MS" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \

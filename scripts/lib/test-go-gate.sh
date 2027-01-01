@@ -2321,7 +2321,7 @@ ng_hook() {
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit %s"},"cwd":"%s"}' "$NH" "$HFX/repo" > "$ROOT/ng-payload"
     out=$(cd "$HFX/repo" && PATH="$HFX/bin:$PATH" GH_STUB_MODE=clean GH_STUB_LOG="$ROOT/ng-gh.log" GH_STUB_NWO=o/r GH_STUB_PR_NWO=o/r \
         GH_READ_ENV_ROOT="$HFX/ghread-none" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$LN_G" \
-        CRITICS_BASE_JSON="$HS/../cr/critics.json" CRITICS_LOCAL_JSON="$ROOT/none.json" \
+        CRITICS_BASE_JSON="$HS/../handover/critics.json" CRITICS_LOCAL_JSON="$ROOT/none.json" \
         _as_claude bash "$BLOCK_CR_MERGE_SRC" < "$ROOT/ng-payload" 2>&1) || rc=$?
 }
 ( export SCRIPT_DIR="$HS"; . "$ROOT/ng-fixture.sh"; new_fixture "$HFX" ) >/dev/null 2>&1

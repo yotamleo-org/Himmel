@@ -49,7 +49,7 @@ run() {
     local label=$1 want=$2 rc=0
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit abc123"},"cwd":"%s"}' "$w/project" |
         (cd "$w/project" && HOME="$w/u" HIMMEL_POLICY_FOLLOWS_HOME=1 PATH="$w/bin:$PATH" HIMMEL_REPO="$w/harness" \
-            HANDOVER_DIR="$w/records" CRITICS_BASE_JSON="$repo/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
+            HANDOVER_DIR="$w/records" CRITICS_BASE_JSON="$repo/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
             bash "$w/harness/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
     echo "$label: exit $rc"
     [ "$rc" = "$want" ] || { bad="$bad $label"; grep -o 'block-[a-z-]*: .*' "$w/out" | sed "s|$w|W|g; s|$repo|R|g" | cut -c1-200; }

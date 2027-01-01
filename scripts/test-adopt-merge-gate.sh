@@ -75,7 +75,7 @@ test_adopt_merge_gate() (
       scripts/lib/timeout-bin.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh \
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
       scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
-      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json \
+      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/handover/critics.json \
       scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs scripts/lib/model-family.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"
     cmp -s "$repo_root/$f" "$target/$f" || fail "adopted trust dependency differs: $f"
@@ -266,6 +266,24 @@ STUB
   HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
   [ "$(cat "$trust")" = $'# adopter-owned list\n^private-policy/' ] \
     || fail "re-adopt overwrote the adopter trust list"
+  local old_list="$target/scripts/cr/critics.json" new_list="$target/scripts/handover/critics.json"
+  named_list() (
+    unset CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON
+    PATH="$saved_path" HOME="$home" bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$target" | jq -r .files.base
+  )
+  printf '{"panel":[{"slug":"old-list","provider":"test","mode":"hard"}]}\n' > "$old_list" && cp "$old_list" "$work/old-list-before" || exit 1
+  rm -f "$new_list"
+  HOME="$home" git -C "$target" rm -q --cached --ignore-unmatch scripts/handover/critics.json || exit 1
+  HOME="$home" git -C "$target" add scripts/cr/critics.json || exit 1
+  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: an older reviewer list' || exit 1
+  case "$(named_list)" in */scripts/cr/critics.json@main) ;; *) fail "an older project does not read its committed reviewer list: $(named_list)" ;; esac
+  HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
+  cmp -s "$repo_root/scripts/handover/critics.json" "$new_list" || fail "the update did not bring the reviewer list to its new place"
+  cmp -s "$old_list" "$work/old-list-before" || fail "the update changed the old reviewer list"
+  HOME="$home" git -C "$target" add scripts/handover/critics.json || exit 1
+  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: commit the update' || exit 1
+  case "$(named_list)" in */scripts/handover/critics.json@main) ;; *) fail "the committed update does not decide the reviewer list: $(named_list)" ;; esac
+  echo "ok: an update over an old reviewer list brings the new one, which decides once committed; the old file is left alone"
   echo "ok: adopted merge gate and transitive helpers are byte-identical; wiring preserves settings and is idempotent; trust list is seeded but never overwritten"
   local fresh="$work/merge-gate-fresh-project" ledger="$work/merge-gate-fresh-ledger"
   mkdir -p "$fresh"
