@@ -107,7 +107,6 @@ func holds(re *syntax.Regexp, words []string) bool {
 			if holds(sub, words) {
 				return true
 			}
-			// The parser turns "repo|release" into "re(po|lease)", so a word can lie across the join.
 			if from+1 < len(links) && links[from+1].Op == syntax.OpAlternate &&
 				!slices.ContainsFunc(links[from+1].Sub, func(branch *syntax.Regexp) bool {
 					return !holds(&syntax.Regexp{Op: syntax.OpConcat, Sub: append([]*syntax.Regexp{sub}, parts(branch)...)}, words)
