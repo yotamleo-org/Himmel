@@ -4023,6 +4023,86 @@ else
     fail 'FLS9 head lock reclaim let two waiters hold it at once'
 fi
 
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
+cat > "$FLH/head-lock-late.sh" <<'EOS'
+#!/usr/bin/env bash
+set -uo pipefail
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; contested="${4:-}"
+trap ': > "$fl_lock_dir/done"' EXIT
+mkdir() {
+    command mkdir "$@" || return
+    [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
+}
+hold() {
+    echo in >> "$fl_lock_dir/in"
+    for _ in $(seq 200); do
+        [ ! -e "$fl_lock_dir/done" ] && [ "$(wc -l < "$fl_lock_dir/in")" -lt 2 ] || break
+        sleep .1
+    done
+}
+if [ "$3" = reclaim ]; then
+    rm() {
+        case "$*" in "-rf -- $fl_lock_dir/head-deadbeef.lock") hold ;; esac
+        command rm "$@"
+    }
+fi
+fl_head_lock_acquire || exit 0
+if [ "$3" = lock ]; then
+    hold
+    [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
+fi
+fl_head_lock_release
+EOS
+for fls_what in lock reclaim; do
+    for fls_mode in once late; do
+        fls_rd="$FLH/late-$fls_what-$fls_mode"
+        mkdir -p "$fls_rd"
+        fls_name='head-deadbeef.lock'
+        if [ "$fls_what" = reclaim ]; then
+            mkdir "$fls_rd/$fls_name"
+            printf '%s\n' 2147483646 > "$fls_rd/$fls_name/pid"
+            fls_name="$fls_name.reclaim"
+        fi
+        late_mkdir "$fls_rd/bin" "$fls_name" "$fls_mode" || fail "FLS10 $fls_what, $fls_mode: stand-in mkdir"
+        fls_race_pids=()
+        for fls_i in 1 2; do
+            PATH="$fls_rd/bin:$PATH" bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" "$fls_name" > "$fls_rd/out.$fls_i" 2>&1 &
+            fls_race_pids+=($!)
+        done
+        fls_broke=0
+        for fls_p in "${fls_race_pids[@]}"; do wait "$fls_p" || fls_broke=$((fls_broke + 1)); done
+        fls_made=$(grep -c yes "$fls_rd/made")
+        if [ "$fls_broke" = 0 ] && { [ "$fls_mode" = once ] || [ "$fls_made" -ge 2 ]; }; then
+            pass "FLS10 $fls_what, $fls_mode mkdir: the race took place"
+        else
+            fail "FLS10 $fls_what, $fls_mode mkdir: no race: mkdir said yes $fls_made times, $fls_broke callers broke"
+        fi
+        fls_in=$(grep -c . "$fls_rd/in" 2>/dev/null) || fls_in=0
+        fls_met=$(find "$fls_rd/bin" -name 'looked.*' | grep -c .)
+        if [ "$fls_in" = 1 ] && [ "$fls_met" = 2 ]; then
+            pass "FLS10 $fls_what, $fls_mode mkdir: one of two gets in"
+        else
+            fail "FLS10 $fls_what, $fls_mode mkdir: $fls_in got in, want 1; $fls_met met; $(cat "$fls_rd"/out.?)"
+        fi
+        if compgen -G "$fls_rd/head-*" >/dev/null; then fail "FLS10 $fls_what, $fls_mode mkdir: left $(ls -A "$fls_rd")"; else pass "FLS10 $fls_what, $fls_mode mkdir: nothing is left behind"; fi
+    done
+done
+fls_rd="$FLH/late-left"
+mkdir -p "$fls_rd/head-deadbeef.lock"
+printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid"
+bash -c '. /dev/stdin <<< "$(sed "s/^fl_head_lock_acquire || exit 0$/rm() { exit 7; }\n&/" "$1")"' "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none > "$fls_rd.out" 2>&1
+fls_left=no; [ ! -d "$fls_rd/head-deadbeef.lock.reclaim" ] || fls_left=yes
+find "$fls_rd/head-deadbeef.lock.reclaim" -exec touch -t 202001010000 {} +
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" none >> "$fls_rd.out" 2>&1
+if [ "$fls_left" = yes ] && ! compgen -G "$fls_rd/head-*" >/dev/null; then
+    pass 'FLS10 a clean-up guard left by a killed run is cleared once it is old'
+else
+    fail "FLS10 left guard: made=$fls_left left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
+
 flr_case fls-term
 (flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
 fls_term_holder=$!
