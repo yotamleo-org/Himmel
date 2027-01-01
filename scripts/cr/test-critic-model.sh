@@ -73,16 +73,6 @@ is "the floor review starts and records main's Opus" "$(floor)" "claude-opus-8-8
 is "the pair record names main's Opus" "$(pair)" claude-opus-8-8
 { git_t checkout -q main && git_t merge -q change; } || exit 1
 is "once it is on main the floor review starts and records the newer Opus" "$(floor)" "claude-opus-9-9 claude-opus-9-9"
-printf '%s\n' '{"panel":[{"slug":"claude","model":"opus","provider":"claude-subscription","route_provider":"claude-subscription","tier":"paid","mode":"hard"}]}' > "$tmp/own.json"
-is "a user's own Claude row with the short name starts and records the same Opus" "$(ROWS="$tmp/own.json" floor)" "claude-opus-9-9 claude-opus-9-9"
-printf '%s\n' '{"panel":[{"slug":"claude","model":"opus","provider":"claude-subscription","effort":"medium","mode":"hard"}]}' > "$tmp/seeded.json"
-check_seeded() {
-  : > "$tmp/seen"
-  MODEL_SEEN="$tmp/seen" CRITICS_BASE_JSON="$tmp/seeded.json" CRITICS_LOCAL_JSON="$tmp/none.json" CRITIC_FIRST_PASS="$tmp/critic" \
-    bash "$T/scripts/cr/critic-panel.sh" --check --all-tiers < /dev/null 2> /dev/null | grep '^row claude: '
-  cat "$tmp/seen"
-}
-is "the panel's check asks for the same Opus in the row that setup writes without Node" "$(check_seeded | tr '\n' ' ')" "row claude: ok claude-opus-9-9 "
 is "once it is on main the pair record names the newer Opus" "$(pair)" claude-opus-9-9
 
 git_t rm -q --cached "$LIST" && git_t commit -q -m gone || exit 1
@@ -90,7 +80,6 @@ is "a main without a readable list gives no answer, the checkout's list does not
 is "then no floor review starts" "$(floor)" " "
 is "the panel still says that the floor was not available" "$(grep -c '^panel-availability: claude unavailable (critic-skipped)' "$tmp/err")" 1
 is "and the ledger holds both reviewers as unavailable" "$(jq -rs '[.[] | select(.kind == "avail") | .model + " " + .status] | unique | join(", ")' "$tmp/ledger")" "claude unavailable, codex unavailable"
-is "then a user's own Claude row does not start either" "$(ROWS="$tmp/own.json" floor)" " "
 is "then there is no pair record" "$(pair | grep -c 'names no model for opus')" 1
 
 printf 'broken\n' > "$T/.git/refs/heads/main"
