@@ -202,8 +202,8 @@ def call_json(cmd, row, repo, required):
     name = argv[0]
     try:
         data = json.loads(res.stdout)
-    except ValueError:
-        raise Refused('%s printed no JSON for %s' % (name, row['id']))
+    except ValueError as err:
+        raise Refused('%s printed no JSON for %s' % (name, row['id'])) from err
     if not isinstance(data, dict):
         raise Refused('%s printed a non-object for %s' % (name, row['id']))
     for key, kind in required:

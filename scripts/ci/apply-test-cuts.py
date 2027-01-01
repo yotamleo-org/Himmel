@@ -188,7 +188,7 @@ def trust_patterns(tree):
                 try:
                     pats.append(re.compile(line.strip()))
                 except re.error as e:
-                    raise Refusal(f"trust list {rel} holds a pattern that does not compile ({e}): {line.strip()}")
+                    raise Refusal(f"trust list {rel} holds a pattern that does not compile ({e}): {line.strip()}") from e
     if not pats:
         raise Refusal("the trust lists hold no usable pattern: refusing every whole-file cut")
     return pats
@@ -575,7 +575,7 @@ def shell_cut(suite, text, targets, report):
         try:
             toks = scan_row_line(line)
         except Refusal as e:
-            raise Refusal(f"{suite} :: {label}: {e}")
+            raise Refusal(f"{suite} :: {label}: {e}") from e
         m = CALL.match(line)
         if not m or not toks:
             raise Refusal(f"{suite} :: {label}: the line is not a bare helper call")
@@ -664,7 +664,7 @@ def py_cut(suite, text, targets):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
-        raise Refusal(f"{suite}: unparseable Python ({e.msg}, line {e.lineno})")
+        raise Refusal(f"{suite}: unparseable Python ({e.msg}, line {e.lineno})") from e
     found = []
 
     def visit(body, prefix, parent):
@@ -717,7 +717,7 @@ def py_cut(suite, text, targets):
     try:
         ast.parse(new)
     except SyntaxError as e:
-        raise Refusal(f"{suite}: the file would not parse after the cut ({e.msg})")
+        raise Refusal(f"{suite}: the file would not parse after the cut ({e.msg})") from e
     removed.sort(key=lambda r: r["line_no"])
     return new, removed
 
@@ -742,8 +742,8 @@ def js_cut(suite, text, targets, root):
         raise Refusal(f"{suite}: the JS parser step failed: {r.stderr.strip() or r.returncode}")
     try:
         data = json.loads(r.stdout)
-    except ValueError:
-        raise Refusal(f"{suite}: the JS parser step printed no JSON")
+    except ValueError as err:
+        raise Refusal(f"{suite}: the JS parser step printed no JSON") from err
     if "error" in data:
         raise Refusal(f"{suite}: {data['error']}")
     tests = data["tests"]
@@ -1216,7 +1216,7 @@ def apply_plan(tree):
             with open(p, "rb") as f:
                 originals[rel] = f.read()
         except OSError as e:
-            raise Refusal(f"{rel}: cannot be read to apply the plan ({e}); nothing was written")
+            raise Refusal(f"{rel}: cannot be read to apply the plan ({e}); nothing was written") from e
         if rel in tree.base and tree.base[rel] != originals[rel].decode("utf-8", "surrogateescape"):
             raise Refusal(f"{rel}: changed on disk after the plan read it; nothing was written (run the tool again)")
         if not os.access(p if tree.overlay[rel] is not None else os.path.dirname(p), os.W_OK):
@@ -1237,7 +1237,7 @@ def apply_plan(tree):
         for rel in done:
             with open(tree.abs(rel), "wb") as f:
                 f.write(originals[rel])
-        raise Refusal(f"{failed}: could not be written ({e}); the files already written were put back")
+        raise Refusal(f"{failed}: could not be written ({e}); the files already written were put back") from e
 
 
 def drop_staged(path):

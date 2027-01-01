@@ -596,7 +596,7 @@ def lock_state(state):
 
 
 def cmd_collect(a):
-    lock = lock_state(a.state)
+    _lock = lock_state(a.state)
     old, meta = read_state(a.state)
     if meta["until"] and not a.allow_gap:
         one = dt.timedelta(days=1)

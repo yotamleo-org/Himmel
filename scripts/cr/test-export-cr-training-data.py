@@ -6,7 +6,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -436,7 +435,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 out_dir = os.path.join(self.root, f"private-claims-out-{scan}")
                 remote_artifacts = []
 
-                def scan_staging(directory):
+                def scan_staging(directory, remote_artifacts=remote_artifacts):
                     for filename in os.listdir(directory):
                         with open(os.path.join(directory, filename), encoding="utf-8") as fh:
                             remote_artifacts.append(fh.read())

@@ -298,7 +298,7 @@ def tick(index, state, repo, now, collection=COLLECTION):
     except FileNotFoundError:
         pending = []
     except (OSError, ValueError) as err:
-        raise Refused("cannot read %s: %s" % (pending_file, err))
+        raise Refused("cannot read %s: %s" % (pending_file, err)) from err
     new = 0
     if cursor != main:
         ancestor = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", cursor, main], capture_output=True)
@@ -334,7 +334,7 @@ def tick(index, state, repo, now, collection=COLLECTION):
             finally:
                 con.close()
         except sqlite3.Error as err:
-            raise Refused("cannot read %s: %s" % (index, err))
+            raise Refused("cannot read %s: %s" % (index, err)) from err
     host = socket.gethostname()
     rows = [{"v": 1, "ts": iso(now), "host": host, "source": "keyword-lag", "kind": "merge", "merge": e["merge"],
              "merged_at": iso(e["merged_at"]), "first_in_at": iso(at) if at is not None else None} for e, at in done]

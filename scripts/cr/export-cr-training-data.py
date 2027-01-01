@@ -641,7 +641,7 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
         clusters[uf.find(idx)].append(idx)
 
     ordered_clusters = []
-    for root_idx, member_indices in clusters.items():
+    for member_indices in clusters.values():
         min_ts = min((records[i].get("ts") or "") for i in member_indices)
         rat_count = sum(1 for i in member_indices if records[i]["rationale_backed"])
         gid = hashlib.sha256(
