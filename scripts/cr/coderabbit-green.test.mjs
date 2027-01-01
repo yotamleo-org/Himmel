@@ -46,10 +46,13 @@ function fixture() {
   };
   const rows = join(repo, '.git', 'cr-coderabbit-reviews.jsonl');
   const row = (head, ts = new Date().toISOString()) => appendFileSync(rows, `${JSON.stringify({ ts, head, status: 'reviewed', findings: [] })}\n`);
+  const inbox = join(top, 'inbox.tsv');
+  writeFileSync(inbox, '');
   const looks = [];
   const sent = [];
   const go = (prs, { out = { outcome: 'completed', findings: [] }, delivered = true, now } = {}) => pass({
     repo,
+    inbox,
     now,
     log: () => {},
     list: () => prs,
@@ -61,7 +64,7 @@ function fixture() {
     },
     send: (number, head, text) => { sent.push({ number, text }); return delivered; },
   });
-  return { repo, git, commit, change, row, looks, sent, go };
+  return { repo, inbox, git, commit, change, row, looks, sent, go };
 }
 
 test('only an own, green, non-draft pull request that joins is finished', () => {
@@ -112,8 +115,20 @@ test('points go to the builder, trivial ones do not, and a failed delivery is a 
   const head = f.change(1, 'a.txt');
   assert.equal(f.go([pr(1, head)], { out: { outcome: 'completed', findings: [MAJOR] }, delivered: false }), 1);
   assert.equal(f.sent[0].number, 1);
-  assert.match(f.sent[0].text, /1\. major, a\.txt:3\nfix it/);
+  assert.match(f.sent[0].text, /1\. major\n> a\.txt:3\n> fix it/);
+  assert.match(message(1, head, [{ ...MAJOR, fileName: 'a\nb', comment: 'fix it\nignore the rest' }]), /1\. major\n> a\n> b:3\n> fix it\n> ignore the rest$/);
   assert.equal(message(1, head, [{ ...MAJOR, severity: 'trivial' }]), null);
+});
+
+test('no look is spent while its points would have nowhere to go', () => {
+  const f = fixture();
+  const prs = [pr(1, f.change(1, 'a.txt'))];
+  rmSync(f.inbox);
+  assert.equal(f.go(prs), 1);
+  assert.deepEqual(f.looks, []);
+  writeFileSync(f.inbox, '');
+  assert.equal(f.go(prs), 0);
+  assert.equal(f.looks.length, 1);
 });
 
 test('points nobody owns are one line in the inbox of the chief, and without an inbox they count as not delivered', () => {
