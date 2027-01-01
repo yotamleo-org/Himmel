@@ -292,11 +292,9 @@ scripts/docs/test-troubleshooting-page.sh	pr	static-gate
 scripts/eval/bug-origin/test-bug-origin-report.sh	local	behaviour suite, new
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/eval/graphify-ab/test-graphify-ab.sh	pr	guard
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/judge-accuracy/test-judge-accuracy.sh	local	behaviour suite, new
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	local	behaviour suite, new
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	local	behaviour suite, new, no audit-window history
 scripts/eval/lane-quality/test-mine-tasks.sh	local	behaviour suite, new, no audit-window history
@@ -343,29 +341,6 @@ scripts/eval/test-worktree-latency-curve.sh	local	behaviour suite, 0 catches in 
 scripts/git/test-classify-branches.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/git/test-delete-approved-branch.sh	local	new, behaviour suite for the approved remote-branch delete script, no gate role
 scripts/git/test-restore-to-head.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/graphify/test-anchor-seeds.sh	pr	guard
-scripts/graphify/test-ast-update.sh	pr	guard
-scripts/graphify/test-check-graph-freshness.sh	pr	guard
-scripts/graphify/test-detect-duplicate-notes.sh	pr	guard
-scripts/graphify/test-graph-cadence.sh	pr	guard
-scripts/graphify/test-graph-data-status.sh	pr	guard
-scripts/graphify/test-graph-out-root.sh	pr	guard
-scripts/graphify/test-graph-prune-deleted.sh	pr	guard
-scripts/graphify/test-graph-publish.sh	pr	guard
-scripts/graphify/test-graph-refresh.sh	pr	guard
-scripts/graphify/test-harden-graph.sh	pr	guard
-scripts/graphify/test-publish-graph-channel.sh	pr	guard
-scripts/graphify/test-worker-graph-rationale.sh	pr	guard
-scripts/graphify/test-worker-graph.sh	pr	guard
-scripts/graphify/test-quality-sample.sh	local	behaviour suite, backfilled
-scripts/graphify/test-refresh-graph-map-backup-prune.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-lock.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-resume.sh	pr	guard
-scripts/graphify/test-refresh-graph-map-scratch.sh	pr	guard
-scripts/graphify/test-refresh-graph-map.sh	pr	guard
-scripts/graphify/test-seed-claude-config.sh	pr	guard
-scripts/graphify/test-semantic-seeds.sh	local	new since the audit, behaviour suite
-scripts/graphify/test-semantic-update.sh	pr	guard
 scripts/guardrails/test-check-git-env-scrub.sh	pr	guard
 scripts/guardrails/test-gitleaks-retired-org.sh	pr	guard
 scripts/guardrails/test-graphify-fence.sh	pr	guard
@@ -414,7 +389,6 @@ scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the ti
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
 scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-delta-class.sh	pr	trust-path
-scripts/handover/chief-kit/test-denied-launch-alert.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, new generator-driven reader agreement
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -425,13 +399,6 @@ scripts/handover/chief-kit/test-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
-scripts/handover/chief-kit/test-headed-arm-worker.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ice-followups.sh	local	new since the audit, behaviour suite
@@ -515,7 +482,6 @@ scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
@@ -524,11 +490,8 @@ scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR au
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-headed-arm-tabs.sh	local	new since the audit, behaviour suite
-scripts/handover/test-headed-arm.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-hop.sh	local	new since the audit, behaviour suite
 scripts/handover/test-jira-dist-primary-4456.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-konsole-macos.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-handoff-threshold-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-resume-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-timeline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -676,7 +639,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout.sh	pr	guard
-scripts/hooks/test-bus-deliver-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
 scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
@@ -786,7 +748,6 @@ scripts/lanes/srt-poc/test-recorded-run.sh	local	behaviour suite, 0 catches in t
 scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-keep-floor-xfail.sh	pr	guard
 scripts/lanes/test-keep-floor.sh	pr	guard
-scripts/lanes/test-lane-canary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-lane-guide-parity.sh	pr	static-gate
 scripts/lanes/test-launch-site-guard.sh	pr	guard
 scripts/lanes/test-launch-site-profiles.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -851,7 +812,6 @@ scripts/lib/test-git-clean.sh	pr	trust-path
 scripts/lib/test-git-show-safe.sh	pr	trust-path
 scripts/lib/test-git-test-env.sh	pr	trust-path
 scripts/lib/test-go-gate.sh	pr	guard
-scripts/lib/test-graphify-bin.sh	pr	guard
 scripts/lib/test-handover-path.sh	pr	trust-path
 scripts/lib/test-hermetic-path.sh	pr	trust-path
 scripts/lib/test-himmel-secrets.sh	pr	trust-path
@@ -1148,7 +1108,6 @@ scripts/testing/test-claude-mock-turn.sh	local	new since the audit, behaviour su
 scripts/testing/test-documented-commands.sh	pr	guard
 scripts/testing/test-fakekey-claude-startup.sh	local	new since the audit, behaviour suite
 scripts/testing/test-flow-commit-push.sh	flow	flow:commit-push
-scripts/testing/test-mock-consult-sandbox.sh	pr	guard
 scripts/testing/test-mock-hook-live-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-mock-hook-smoke.sh	local	new since the audit, behaviour suite
 scripts/testing/test-unwired-hooks.sh	pr	static-gate
@@ -1215,7 +1174,6 @@ scripts/test-himmel-doctor-mcp-sources.sh	local	new, behaviour suite for the doc
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role
-scripts/handover/chief-kit/test-enable-remote-control.sh	pr	guard
 scripts/eval/test-chief-wake-classes.sh	local	new, behaviour suite for the chief wake-class measurement script, no gate role
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	local	behaviour suite, new
 scripts/station-ops/test-station-ops.sh	pr	guard
@@ -1273,6 +1231,5 @@ scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, mo
 scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
 scripts/ci/test-check-double-start.sh	pr	guard

@@ -1,12 +1,5 @@
 // scripts/lanes/skill-listing.mjs
 // Keep a profile's REQUIRED skills described in the skill listing.
-// Claude Code caps the listing at skillListingBudgetFraction (default 0.01) of
-// the context window and, over it, drops descriptions least-invoked first. Two
-// levers, both measured live (2 haiku /context calls):
-//   skillOverrides {"<bare skill name>": "name-only"}  shrinks NON-plugin skills
-//     (user, project, bundled). It is INERT for plugin skills under both the bare
-//     and the `plugin:skill` key (the settings docs say so too).
-//   skillListingBudgetFraction raises the cap.
 import { ROLE_REQUIRES } from './role-requires.mjs';
 import { pluginCacheOf, scanCommandTrees, runtimeNamesOf } from './skill-cost.mjs';
 

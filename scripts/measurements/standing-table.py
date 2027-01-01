@@ -36,7 +36,7 @@ READ_SECONDS = 45 * 60
 
 
 class Unread(Exception):
-    """A GitHub read that did not come through tonight; a later collect reads what it belongs to."""
+    pass
 
 
 def ptime(s):
@@ -49,8 +49,6 @@ def die(msg, code=2):
 
 
 class GhSource:
-    """Read-only `gh api` reader."""
-
     def __init__(self, repo, call_cap):
         self.repo, self.cap, self.calls = repo, call_cap, 0
         self.limit = call_cap
@@ -177,8 +175,6 @@ class GhSource:
 
 
 class FixtureSource:
-    """The same reads from DIR/history.json, so a test needs no network."""
-
     cap = limit = calls = 0
 
     def __init__(self, path):
@@ -224,7 +220,6 @@ def short(s):
 
 
 def parse_log(lines):
-    """Shell-runner log -> {suite: (kind, [cases])}, kind fail | cap | flake."""
     res = {}
     rank = {"fail": 3, "cap": 2, "flake": 1}
 
@@ -273,7 +268,6 @@ def parse_log(lines):
 
 
 def parse_other(lines):
-    """vitest / bun / node logs -> ([test file tokens], [failing case lines])."""
     toks = collections.OrderedDict()
     cur, cases = None, []
     for l in lines:
@@ -328,7 +322,6 @@ class Universe:
 
 
 def test_universe(repo_dir):
-    """Tracked test files: shell test-*.sh, JS/TS *.test.*, python test files."""
     if not repo_dir:
         return Universe([])
     p = subprocess.run(["git", "-C", repo_dir, "ls-files"], capture_output=True, text=True)
@@ -383,7 +376,6 @@ def occurrences(src, run, where, uni):
 
 
 def build_events(src, since, until, uni, seen, redo):
-    """-> (events, run_ids processed, unread, stats). seen: ids already processed; redo: ids to process again."""
     lo, hi = since + "T00:00:00Z", until + "T23:59:59Z"
     pr_runs, main_runs = {}, {}
     d, end = dt.date.fromisoformat(since), dt.date.fromisoformat(until)
@@ -560,7 +552,6 @@ def event_key(ev):
 
 
 def merge_events(old, new):
-    """A re-collect may replace an event, but never turns a resolved outcome back into an unresolved one."""
     by = {event_key(e): e for e in old}
     for e in new:
         k = event_key(e)
@@ -743,7 +734,6 @@ def cmd_table(a):
 
 
 def named_files(text, tracked):
-    """Product files a text names: by full path, or by a unique basename as a whole word."""
     prod = [p for p in tracked if not SHPAT.search(p) and not JSPAT.search(p) and not PYPAT.search(p)
             and not any(x in "/" + p for x in SKIP_DIRS)]
     base = collections.Counter(os.path.basename(p) for p in prod)
@@ -763,7 +753,6 @@ def is_fix(pr, bug_keys):
 
 
 def regrets(cuts, fixes, bug_keys):
-    """cuts: [dict(batch, suite, cut_commit, cut_date, product_files[])]; fixes: [dict(pr, title, merged_at, files)]."""
     out = []
     for c in cuts:
         pf = set(c["product_files"])
@@ -850,7 +839,6 @@ def resolve_branch(head, repo_dir, memo):
 
 
 def local_reds(rows, now, days, repo_dir):
-    """Red rows of the last `days` days, each with the next green run of the same suite."""
     cutoff = (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     memo, out = {}, []
     for i, r in enumerate(rows):

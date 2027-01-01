@@ -452,7 +452,7 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|post-merge-cadence\.sh|test-post-merge-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/cleanup/(test-)?retire-map-jobs\.sh|scripts/evidence/drivers/himmel/14584\.sh$|scripts/himmelctl/test/test-config-feed\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/test-himmel-doctor\.sh$|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/station-ops/bypass-flag-tiers\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|post-merge-cadence\.sh|test-post-merge-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/cleanup/(test-)?retire-map-jobs\.sh|scripts/evidence/drivers/himmel/14584\.sh$|scripts/himmelctl/test/test-config-feed\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/test-himmel-doctor\.sh$|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     local doctor='scripts/lib/doctor-luna-checks.sh' rest

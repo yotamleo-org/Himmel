@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/series-next.sh - the worker-side driver of a stacked series.
-#
-# A series is one ledger (<sid>.json, written ONLY by series-ledger.py) and one item per worker. This script starts the next
-# item, records its commit, hands the series to a successor worker and abandons an item. It never edits the JSON itself:
-# every read is `series-ledger.py read`, every write is `series-ledger.py set|pass` (invariant I3). It reads no flag
-# and is inert unless a ledger exists. Page for the worker: docs/handover/worker-sections/series.md.
-#
-# USAGE (run from any checkout or worktree of the repo; git state is read from the current directory)
-#   series-next.sh status  --ledger P                       read-only: one ITEM row per item, drift, abandoned parents, GO files
-#   series-next.sh start   --ledger P --doc DOC KEY         the writer's one start per worker: worktree, lock, ledger, item scope
-#   series-next.sh commit  --ledger P --doc DOC KEY         record the authoring item's worktree HEAD as wip, state committed
-#   series-next.sh pass    --ledger P --doc DOC RESUME-DOC  hand the series on; refuses unrecorded or drifted work
-#   series-next.sh abandon --ledger P --doc DOC KEY         mark the item abandoned (status then names the next item's parent)
-#
-# Exit: 0 ok, 1 failure (ledger unreadable, git or ledger write failed), 2 refused (not the writer, wrong state, dirty,
-# drift, one item per worker). A refusal moves nothing.
-#
-# Every `status` row is rebuilt from the ledger, git (the shared object store) and gh, never from a transcript (F2).
-# GH_CMD overrides `gh` (tests). HANDOVER_DIR locates <handover root>/.locks/go for GO-FILE rows.
-#
+# series-next.sh - the worker-side driver of a stacked series; its page is docs/handover/worker-sections/series.md.
+# Exit: 0 ok, 1 the ledger, git or the write failed, 2 refused (nothing moved).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +14,18 @@ git_env_scrub
 
 refuse() { echo "series-next: $*" >&2; exit 2; }
 fail()   { echo "series-next: $*" >&2; exit 1; }
-usage()  { sed -n '/^# USAGE/,/^# Exit/p' "$0" | sed '$d;s/^# \{0,1\}//' >&2; exit 2; }
+usage() {
+    cat >&2 <<'TEXT'
+USAGE (run from any checkout or worktree of the repo; git state is read from the current directory)
+  series-next.sh status  --ledger P                       read-only: one ITEM row per item, drift, abandoned parents, GO files
+  series-next.sh start   --ledger P --doc DOC KEY         the writer's one start per worker: worktree, lock, ledger, item scope
+  series-next.sh commit  --ledger P --doc DOC KEY         record the authoring item's worktree HEAD as wip, state committed
+  series-next.sh pass    --ledger P --doc DOC RESUME-DOC  hand the series on; refuses unrecorded or drifted work
+  series-next.sh abandon --ledger P --doc DOC KEY         mark the item abandoned (status then names the next item's parent)
+
+TEXT
+    exit 2
+}
 
 [ $# -ge 1 ] || usage
 VERB="$1"; shift

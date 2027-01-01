@@ -961,7 +961,7 @@ pool_stale_serialized() {
         [ "$#" -eq 0 ] || holds="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" "$@" 7>&- 2>/dev/null | sed -n 's/^pool-holds=/&/p')"  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed step leaves no holds file, which pool_dispositions reads as unchecked
         case "$holds" in '' | 'pool-holds=?') [ "$#" -eq 0 ] || rm -f "$(pool_holds_file "$doc")" ;; esac
         out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/tick.sh" --pool-stale --doc "$doc" --repo "$repo" --prior "$file" 7>&- 2>/dev/null)" || out=""  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed read reads skip
-        if printf '%s\n' "$out" | grep -q '^pool-stale=' && ! printf '%s\n' "$out" | grep -q '^pool-stale=skip$'; then
+        if grep -q '^pool-stale=' < <(printf '%s\n' "$out") && ! grep -q '^pool-stale=skip$' < <(printf '%s\n' "$out"); then
             { printf '%s\n' "$out" > "$file.$$" && mv -f "$file.$$" "$file"; } || printf 'tick: pool-stale file not saved: %s\n' "$file" >&2
             rm -f "$file.$$"
         fi
@@ -3275,7 +3275,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$vm_probe" ] && [ -d "$nd_mirror" ]; then
     [ -n "${vm_owners// }" ] || vm_owners=NONE-0
     vm_rc=0
     vm_out="$(timeout -k 2 "$(tick_bound "${TICK_VMISMATCH_TIMEOUT:-30}")" bash "$vm_probe" --mirror "$nd_mirror" --owners "$vm_owners" 2>/dev/null)" || vm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in vm_rc and read below
-    if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
+    if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
         vmismatch_summary="$(printf '%s\n' "$vm_out" | grep -c "$(printf '\tRESET$')")" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
         [ "$vmismatch_summary" -gt 0 ] || [ "$vm_rc" -eq 0 ] || vmismatch_summary='?'
     else
@@ -3307,7 +3307,7 @@ if [ -n "$leaks_version" ]; then
         leaks_summary='?'
     elif [ "$lk_rc" -eq 0 ]; then
         leaks_summary="$(printf '%s\n' "$lk_out" | grep -c '^LEAK ')" || true  # swallow-ok: grep -c exits 1 and prints 0 on no match
-    elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
+    elif grep -q 'is not frozen' < <(printf '%s\n' "$lk_out"); then
         :
     else
         leaks_summary='?'
@@ -4591,8 +4591,8 @@ if [ -n "$console_doc" ]; then
     if [ -n "$rm_count" ]; then
         read -r rm_r rm_f rm_j rm_n <<< "$rm_count"
         rm_alert=""
-        printf '%s\n' "$rm_out" | grep -q '^ALERT' && rm_alert=",ALERT"
-        printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
+        grep -q '^ALERT' < <(printf '%s\n' "$rm_out") && rm_alert=",ALERT"
+        grep -q '^PARTIAL' < <(printf '%s\n' "$rm_out") && rm_alert="$rm_alert,partial"
         if [ "$rm_f" -gt 0 ] || [ -n "$rm_alert" ]; then
             ready_tail=" ready-mismatch=$rm_f/$rm_r,nogo=$rm_n/$rm_j$rm_alert"
         fi

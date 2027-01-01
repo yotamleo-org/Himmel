@@ -47,3 +47,8 @@ export function verifyUpdate(id: number, seams: VerifySeams = {}): VerifiedLine 
   if (line?.update_id !== id || typeof line.text !== 'string' || !Number.isFinite(line.ts) || !Number.isSafeInteger(line.message_id)) throw bad();
   return line as VerifiedLine;
 }
+
+export function bucketGitleaks(file: string, env: Record<string, string | undefined>): number | null {
+  const script = join(repo, 'scripts', 'handover', 'chief-kit', 'bucket-gitleaks.sh');
+  return spawnSync('bash', [script, file], { env: pinnedEnv(env), stdio: 'ignore', timeout: 60_000 }).status;
+}

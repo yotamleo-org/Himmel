@@ -125,8 +125,8 @@ fi
 
 case "$cmd" in
 "rtk find "*)
-    if printf '%s' "$cmd" | grep -qE -- \
-        '[[:space:]]-(not|exec|execdir|ok|okdir|delete|prune|o|or|a|and)([[:space:]"\\]|$)|[[:space:]]!([[:space:]"\\]|$)|\\\\?\('; then
+    if grep -qE -- \
+        '[[:space:]]-(not|exec|execdir|ok|okdir|delete|prune|o|or|a|and)([[:space:]"\\]|$)|[[:space:]]!([[:space:]"\\]|$)|\\\\?\(' < <(printf '%s\n' "$cmd"); then
         exit 0
     fi
     ;;

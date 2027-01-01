@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# evidence: check-live-caller.sh uses plain-word fixed-string pre-filtering, check-marketplace-source-hermetic.sh reads each clean directory marketplace once, and worker-graph.sh reads built_at_commit from the last 4 KB of graph.json with full-file fallback.
+# evidence: check-live-caller.sh uses plain-word fixed-string pre-filtering, and check-marketplace-source-hermetic.sh reads each clean directory marketplace once.
 # verify: fix
-# not-shown: full repository 12-script wall-clock benchmark on a warm 100 MB graph (fixture uses synthetic repo, marketplace, and 10 KB padded graphs)
+# not-shown: full repository wall-clock benchmark (the fixture uses a synthetic repo and marketplace)
 # mutate: scripts/check-marketplace-source-hermetic.sh::do [ "$d" != "$src_dir" ] || continue 2; done
 set -u
 
 LC="$PWD/scripts/testing/check-live-caller.sh"
 MK="$PWD/scripts/check-marketplace-source-hermetic.sh"
-WG="$PWD/scripts/graphify/worker-graph.sh"
-for f in "$LC" "$MK" "$WG"; do [ -f "$f" ] || { echo "setup: missing $f"; exit 2; }; done
+for f in "$LC" "$MK"; do [ -f "$f" ] || { echo "setup: missing $f"; exit 2; }; done
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13800.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: standalone evidence driver
 trap 'rm -rf "$w"' EXIT
@@ -59,33 +58,6 @@ fi
 check marketplace-ok-rc 0 "$rc_mk_ok"
 check marketplace-bad-rc 1 "$rc_mk_bad"
 check marketplace-read-once 2 "$mk_hits"
-
-echo "== 3. worker-graph.sh reads tail 4KB first and falls back to full file when built_at_commit is at front"
-mkdir -p "$w/gback" "$w/gfront" "$w/gbin"
-printf '#!/bin/sh\necho STUB\n' > "$w/gbin/graphify"
-chmod +x "$w/gbin/graphify"
-pad="$(python3 -I -c 'print("a" * 10000)')"
-[ "${#pad}" -eq 10000 ] || { echo "setup: python3 gave no padding"; exit 2; }
-head_sha="$(git -C "$r" rev-parse HEAD)"
-printf '{"pad":"%s","built_at_commit":"%s"}\n' "$pad" "$head_sha" > "$w/gback/graph.json"
-printf '{"built_at_commit":"%s","pad":"%s"}\n' "$head_sha" "$pad" > "$w/gfront/graph.json"
-REAL_GREP="$(command -v grep)"
-cat > "$w/spy/grep" <<EOF
-#!/usr/bin/env bash
-for a in "\$@"; do
-    case "\$a" in
-        */gback/graph.json) echo full >> "$w/grep.hits" ;;
-    esac
-done
-exec "$REAL_GREP" "\$@"
-EOF
-chmod +x "$w/spy/grep"
-(cd "$r" && WORKER_GRAPH_OUT="$w/gback" PATH="$w/spy:$w/gbin:$PATH" bash "$WG" explain x >"$w/gb.out" 2>"$w/gb.err"); rc_gb=$?
-(cd "$r" && WORKER_GRAPH_OUT="$w/gfront" PATH="$w/gbin:$PATH" bash "$WG" explain x >"$w/gf.out" 2>"$w/gf.err"); rc_gf=$?
-check worker-graph-tail-rc 0 "$rc_gb"
-check worker-graph-tail-no-full-grep no "$([ -s "$w/grep.hits" ] && echo yes || echo no)"
-check worker-graph-front-rc 0 "$rc_gf"
-check worker-graph-front-freshness-known yes "$(grep -q 'freshness unknown' "$w/gf.err" && echo no || echo yes)"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

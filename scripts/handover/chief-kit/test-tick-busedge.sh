@@ -2,8 +2,6 @@
 # test-tick-busedge.sh — tick.sh reports busedge=MISSING:<label>[,...] for a held
 # fleet worker whose himmel-bus peer record is missing or names another chief; the field is absent when
 # every held worker has a record, when the bus has no peers dir, or for a free worker.
-# Hermetic: stubs for every external probe, scratch HOME / handover / projects.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 set -uo pipefail

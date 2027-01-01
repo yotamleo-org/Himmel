@@ -1,145 +1,6 @@
 #!/usr/bin/env bash
-# migrate-env.sh — move every himmel .env item to where it now lives, in one
-# step: behaviour keys to ~/.himmel/himmel.conf, gate-policy keys to
-# ~/.himmel/config.json .policy, himmel secrets to the OS keyring through
-# `himmel-secrets import-env`. A key is himmel's when .env.example names it or
-# the key-class registry lists it; every other key stays in .env untouched unless
-# --keys names it or --unowned accepts it (see below).
-# Layer table: docs/internals/config-layers.md. The update runs this after a
-# dry run the user confirms.
-#
-#   bash scripts/setup/migrate-env.sh [-y] [--env <file>]
-#   bash scripts/setup/migrate-env.sh --dry-run [--env <file>]
-#
-#   --env <file>   the .env to migrate (default: the one load_dotenv reads)
-#   --dry-run      print the plan, one `name  class  destination` row per .env
-#                  key (never a value); write nothing
-#   -y             the operator's yes. The apply reads no typed yes: without -y,
-#                  at a terminal, it prints the plan and refuses (exit 3)
-#   --keys A,B     also move these names to the keyring: a name that is not himmel's
-#                  and not in the secrets manifest ("unowned"). Each must be a key
-#                  in the file (a himmel key in the list moves by its own route);
-#                  -y alone never moves an unowned name
-#   --unowned      also move every unowned name the plan lists. With -y this is the
-#                  one command for the secrets a user placed in an env file:
-#                    bash scripts/setup/migrate-env.sh -y --unowned
-#
-# A named or unowned name is stored through `himmel-secrets put --stdin` after a probe
-# (same-value): an item the keyring already holds is never replaced, the same value lets
-# the entry leave and another value is `held` and the entry stays. The value is read back
-# with `same-value`, and its whole entry leaves the file only on a match (a quoted value
-# over several lines goes whole, closing quote included); a value with a newline inside it
-# cannot be one keyring item and its entry stays. A name with more than one entry stays
-# too (keep one, then run again): the store reads the first entry and the removal would
-# take them all. A process environment name (PATH, HOME, XDG_*, ...) is never moved. Every
-# name that reached the keyring is then cleared from the systemd user manager with
-# `systemctl --user unset-environment`; the report names them and the names still held, and
-# a manager that cannot be reached or read, or still holds a name, fails the run (exit 1).
-# Printed commands carry the --env of this run.
-#
-# What an entry is is decided in one place, the entry table below: a line with an `=` outside any
-# quoted value, and a quoted value that does not close on its line runs on to the line that closes
-# it, whatever the name before the `=`. A line whose value is only `=` signs, or is empty under a name
-# that is not UPPER_CASE, is the stray tail of a value that ran on over lines (base64 padding): it is no
-# key, never printed and never moved. The plan, the readers, the private copy of the secrets, the
-# copy of the behaviour keys and the removal all take their entries from it. A key whose quote never
-# closes stays whole on every route (a behaviour, policy or secret key, with a keyring or without, a
-# later duplicate too), and no line after it is moved or removed. A behaviour or policy key with a
-# value over several lines stays whole as well, a later duplicate included: himmel.conf and
-# config.json take one line per key. With no keyring, a secret with an entry that runs over several
-# lines, a later duplicate's included, stays in .env too: the legacy file takes one line per entry.
-#
-# Order: plan, backup (~/.himmel/env-backups, mode 600), copy, secrets to the
-# keyring, verify, and only then remove the moved lines from .env. Verify runs the
-# real readers (shell load_dotenv and load_policy, the Jira CLI's config,
-# handover-root and release readers, the lanes resolver) with the keys only in
-# .env, then only in their new place; any difference names the key and reader
-# and removes no line.
-#
-# Secrets: import-env prints stored|held|failed|skipped per key, and shadowed for a
-# stored key that a project-scope item with another value is served ahead of. A key
-# leaves .env only on `stored` (the value read back from the keyring alone); `held`
-# (the keyring has another value, and that one is served) and keys named in
-# ~/.himmel/env-keep.txt stay. A `failed` key stops the run with no line removed. A
-# blank secret line, and an `export NAME=` line of a himmel key (the readers do not
-# read it), stay with a plan row. A key with more than one entry stays, on every route
-# (every store takes the first entry and the removal takes them all; a legacy secrets file's key
-# with an entry over several lines stays in that file with a plan row, and the other keys of it
-# still move); every line of a
-# key that moves leaves .env, so a moved key has exactly one.
-#
-# The scrub: after the .env rewrite, when the secrets stage was allowed, a file in
-# ~/.himmel/env-backups and the .env copy in each config-audit backup (manifest
-# checksums kept true) lose a manifest-secret key's lines only when every real value
-# of that key there (`export` and duplicate lines included) equals the user-scope
-# keyring item. An empty or quoted-empty line is no value. .env is no copy for this: a
-# config-audit restore overwrites .env from the backup. An env-keep key never leaves.
-# Every other line stays, so a placeholder or a NAME="" in .env or the keyring cannot
-# cost a real backup-only value. Before you run it with -y, delete every NAME="" or
-# placeholder line from .env: it is stored and served like any value. Every exit from
-# here on names the keys such lines hold (`keeps a line for`): no-op, dry run or refusal. A keyring that
-# is not unlocked cannot be compared, so the report gives its state and names what the
-# backups hold; a project-scope item never counts. A run with nothing else to move, or
-# with an emptied or missing .env, still finishes an owed scrub. When a .env exists, a
-# legacy ~/.config/secrets/himmel.env is imported and loses each key it stored whose
-# lines all equal the item. The keyring stage and the scrub run only with -y, at a
-# terminal, outside an agent session, on every consent path. With no unlocked keyring
-# the run is incomplete: a secret nothing reads goes to the legacy file and leaves .env
-# with -y, or under the consent alone, even in an agent session or with no terminal;
-# the rest stay in .env, a WARN names them, and the apply exits 4.
-# A commented-out secret stays in .env and the backups: it has no key the readers read.
-# A quoted value over several lines moves whole with its entry (see --keys). The backups
-# keep the entries of every name stored by value (named, unowned and several-line ones):
-# the scrub covers single-line manifest secrets only, and the run names those entries, the
-# older backups that hold them included; a later run names a several-line one it finds there.
-# An unquoted value with " #" in it is cut there by the readers, at import too: quote it first.
-# Every gate-policy key is compared, moved or not. A behaviour key whose .env
-# line has an inline comment stays (the loader drops the comment, the node
-# readers keep it), and the plan names it.
-#
-# A key whose ~/.himmel side (himmel.conf or config.json .policy) already held
-# a different value is the operator's to settle: the apply names both sides,
-# never the values, and asks which to keep: e (the .env value is written to
-# ~/.himmel) or h (the ~/.himmel value stays). It then verifies again. Any other
-# answer, or none, stops with no line removed from .env. The report lists the
-# secrets that stay in .env.
-#
-# Secrets named in ~/.himmel/env-keep.txt (one per line, # comments) always
-# stay, for readers outside this checkout; behaviour and policy keys always
-# move. With no keyring a secret "has a reader" when its name appears as a word
-# in a tracked himmel file other than docs and Markdown; when that search
-# fails, every himmel secret stays.
-#
-# Values never reach stdout or stderr: only key names are printed. The apply
-# prints the plan, then moves the keys only with -y, at a terminal. With no
-# terminal on stdin, or inside an agent session (CLAUDECODE set, since an agent
-# may not write ~/.himmel/config.json), it prints the plan and the command for
-# the operator, and writes nothing. The operator can consent once instead:
-# ENV_MIGRATION_CONSENT=1 in ~/.himmel/config.json .policy, read from that
-# file alone (never the process env or .env), stands in for -y on the
-# behaviour keys, and on a secret nothing reads when there is no unlocked keyring,
-# so an unattended or agent-run update finishes that move.
-# Backup and verify still run, and a key whose two sides differ still stops
-# with nothing removed. The consent covers only this checkout's .env and this
-# account's own ~/.himmel, and gate-policy keys stay in .env until the operator
-# moves them at a prompt: -y at a terminal outside an agent session is that
-# prompt, and there the consent is not read, so the printed command moves them.
-# -y with no --env acts only on this checkout's .env: the default follows the
-# current directory's git root, so inside another repository it refuses (exit 3).
-# The e/h answer above stays typed: it picks one of two values and moves nothing.
-#
-# Exit: 0 moved, nothing to move, no .env or a dry run (a name `held` because the keyring
-# holds another value is no failure: its entry stays); 1 a step failed: no node, the
-# account's home could not be read from its passwd entry, or the backup, copy, secrets or
-# verify step failed (no line removed from .env), or the final rewrite of .env failed
-# (restore it from the printed backup), or the move finished but not clean: an entry did not reach the keyring
-# (it stays in .env), a backup scrub failed, or the systemd user manager could not be reached
-# or read, or still holds a name it was told to unset; 2 usage (also a --keys name the file
-# does not hold); 3 nothing written: an agent session or no terminal without the consent
-# key, or no -y (also: a scrub-only run without -y), or -y with no --env on a
-# .env outside this checkout; 4 moved, but incomplete: no
-# unlocked keyring for the secrets (also when nothing else moves);
-# 96 a chokepoint seam differs from the session's launch env.
+# migrate-env.sh — move himmel .env items into ~/.himmel/himmel.conf, config.json .policy, and the OS keyring.
+# Exit: 0 moved/dry-run/no-op; 1 step/scrub/systemd failure; 2 usage; 3 refused without -y/tty/consent; 4 incomplete (no keyring); 96 seam guard.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -151,6 +12,87 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/setup/migrate-env.sh || exit 96
+
+usage() {
+    cat <<'EOF'
+migrate-env.sh — move himmel .env items to ~/.himmel/himmel.conf (behaviour),
+~/.himmel/config.json .policy (gate policy), and the OS keyring (secrets via
+`himmel-secrets import-env`). Values are never printed; only key names appear.
+
+WARNING: With -y, rewrites .env, writes ~/.himmel/himmel.conf and
+~/.himmel/config.json, stores secrets in the OS keyring, unsets secret names moved
+to the keyring from `systemctl --user`, and scrubs matching single-line manifest secrets
+from ~/.himmel/env-backups and config-audit backups. Delete any placeholder or
+NAME="" lines from .env before running with -y (they are stored and served
+like real values). Quote unquoted values containing " #" first (readers cut at
+" #"). Apply runs only at a terminal outside an agent session (CLAUDECODE
+unset), unless ENV_MIGRATION_CONSENT=1 is set in ~/.himmel/config.json .policy
+(which covers only this checkout's .env for behaviour keys and unread secrets
+without a keyring; gate-policy keys still require -y at a terminal).
+
+Usage:
+  bash scripts/setup/migrate-env.sh [-y] [--env <file>] [--keys A,B] [--unowned]
+  bash scripts/setup/migrate-env.sh --dry-run [--env <file>] [--keys A,B] [--unowned]
+
+Options:
+  --env <file>   the .env to migrate (default: the one load_dotenv reads)
+  --dry-run      print the plan (`name  class  destination` per key, never
+                 values) and modify no config/env (still makes a scratch dir;
+                 exits 1 if that or a scrub check fails)
+  -y             operator confirmation; without -y (unless saved consent covers
+                 the keys), prints the plan and refuses (exit 3). With no --env,
+                 the .env found must be that of this checkout, its primary
+                 checkout or the installer's copy (else exit 3)
+  --keys A,B     also move these unowned names to the keyring (each must exist
+                 in the file; -y alone never moves unowned names)
+  --unowned      also move every unowned name the plan lists
+  -h, --help     show this help and exit 0
+
+Rules & defaults:
+  - Order: plan, backup (~/.himmel/env-backups mode 700, backup files mode 600),
+    copy, keyring import, verify via real readers, and only then remove moved
+    lines from .env.
+  - Entries & quoting: a line with `=` outside quotes starts an entry; a quoted
+    value (`'` or `"`, with `\"` escaped in `"`) that does not close on its line
+    runs to the line with its closing quote (stray `=`-only or non-UPPER_CASE
+    empty tails are ignored). An unclosed quote leaves that entry and every line
+    after it untouched.
+  - Only keys named by .env.example or the key-class registry move by default;
+    process env names (PATH, HOME, XDG_*) and secrets listed in
+    ~/.himmel/env-keep.txt stay.
+  - Existing keyring items with another value (`held`), duplicate entries,
+    unclosed quotes, env-only or inline-comment behaviour keys, `export NAME=`
+    lines, blank secrets, and multiline values stay in .env.
+  - Backup scrub: drops a manifest secret's lines from ~/.himmel/env-backups
+    and config-audit backups only when every non-empty value of that key there
+    (`export` and duplicate lines included) equals the user-scope keyring item
+    (single-line manifest secrets only; env-keep and multiline entries stay and
+    are named in a WARN).
+  - Conflicting values already in ~/.himmel prompt `e` (.env) or `h` (~/.himmel)
+    at the terminal; any other answer stops with nothing removed.
+  - Legacy ~/.config/secrets/himmel.env is imported and scrubbed when the
+    keyring is unlocked and .env exists.
+  - Without an unlocked keyring, unread himmel secrets move to the legacy file
+    and other secrets stay in .env with a warning (exit 4).
+  - Layer table: docs/internals/config-layers.md.
+
+Exit: 0 moved, nothing to move, no .env or a dry run (`held` is not a failure);
+  1 a step failed (scratch dir, no node, passwd home unreadable, backup/copy/
+    secrets/verify/rewrite failed, an entry did not reach the keyring, a backup
+    scrub failed, or the systemd user manager could not be reached or read or
+    still holds a name);
+  2 usage (or a --keys name not in the file);
+  3 nothing written (no -y without covering consent, agent session or no
+    terminal without consent, scrub-only without -y/terminal, or -y with no
+    --env outside this checkout);
+  4 moved, but incomplete: no unlocked keyring for secrets (also with nothing to move);
+  96 a chokepoint seam differs from the session's launch env (or guard unreadable).
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -178,7 +120,7 @@ while [ "$#" -gt 0 ]; do
             envfile="$2"; env_given=1; shift 2 ;;
         --dry-run) dry=1; shift ;;
         -y) yes=1; shift ;;
-        -h|--help) sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/!p;}' "$0"; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "migrate-env: unknown argument: $1" >&2; exit 2 ;;
     esac
 done

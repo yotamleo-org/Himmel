@@ -168,29 +168,6 @@ if [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 
-SCRIPTED_COMMITTERS=("scripts/graphify/graph-publish.sh=graphify-out/")
-
-scripted_committer_ok() {
-  local gen entry staged p
-  gen=$(printf '%s\n' "${COMMIT_MSG}" | sed -n 's/^Generated-by:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' | head -1)
-  [ -n "$gen" ] || return 1
-  for entry in "${SCRIPTED_COMMITTERS[@]}"; do
-    [ "$gen" = "${entry%%=*}" ] || continue
-    staged=$(git diff --cached --name-only --no-renames) || return 1
-    [ -n "$staged" ] || return 1
-    while IFS= read -r p; do
-      case "$p" in
-        "${entry#*=}"*) ;;
-        *) return 1 ;;
-      esac
-    done <<EOF
-$staged
-EOF
-    return 0
-  done
-  return 1
-}
-
 agent_session() {
   local v
   for v in CLAUDECODE HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID ANTIGRAVITY_AGENT T3_THREAD_ID T3_ACP_MCP_NODE; do
@@ -206,7 +183,7 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
   if agent_session; then
     MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
     MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
-    if [ -z "${MODEL_TRAILER_HIT}" ] && ! scripted_committer_ok; then
+    if [ -z "${MODEL_TRAILER_HIT}" ]; then
       if [ "$ATTEST_REFUSE" -eq 1 ]; then
         echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
         echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2

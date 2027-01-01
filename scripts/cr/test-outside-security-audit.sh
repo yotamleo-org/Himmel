@@ -2,11 +2,6 @@
 # scripts/cr/test-outside-security-audit.sh - suite for scripts/cr/outside-security-audit.sh, the
 # stage-2 audit of an unlisted outside author's PR (rows T3.1-T3.25 of the outside-PR plan; T3.5,
 # T3.18 and T3.23 live in test-pr-check-outside.sh and test-check-ci.sh).
-# Fixture: a bare "origin" whose refs/pull/7/head holds each row's PR, a "primary" clone the audit
-# runs in, and a temp anchor holding a copy of the audit, the real ledger writer and libraries, and
-# stubs for gh, ready-check.sh --outside, check-ci.sh, pr-check-outside.sh --fetch-only,
-# trust_path_check and critic-first-pass.sh. No row calls a model or the network, and no PR file
-# is executed (T3.12). Bash 3.2-safe apart from the gh stub; needs git, jq, node.
 # shellcheck disable=SC2030,SC2031  # per-row env is set in subshells on purpose
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -44,10 +44,10 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. `HIMMEL_CONSOLE_LEG` marks every chief-spawned worker of any kind. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
 | **Dependency chain** [chain, ticket sequence] | A set of workers that must run in order, because each needs the one before it to merge (the Jira "is blocked by" link; GitHub Actions jobs joined by `needs:`). Fleet sense only; the hook chain and the token chain keep "chain". |
 | **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit that the shared-file listing, single-writer and `HIMMEL_FLEET_CAP` apply to. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
-| **Arming** [scheduled launch] | Launching a headed or headless session on a schedule (`/chief new --arm`, `headed-arm.sh`). |
+| **Arming** [scheduled launch] | Launching a headed or headless session on a schedule. |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
-| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). Delivery is by hook (`bus-deliver-hook`), and a message is a ruling only under a `from` header from the receiver's registered chief (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
+| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). No session starts it any more; the chief and its workers write T3 thread messages. Its stored records are data, never a ruling, whoever sent them (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
 
 **Not roles.** *Orchestrator* is a rule (`orchestrator-inline-guard`: a
 top-tier parent must not implement inline), not a session role; the word also
@@ -148,7 +148,6 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | The hook chain (`RUN_HOOK_CHAIN_*`, `--chain`) and `/himmel-ops:himmel-update`'s "dependency chain" | Other senses of chain. |
 | Lane-worker files (`stop-worker.sh`, `reconcile-workers.sh`) | Other sense of worker. |
 | The `arm-*` ids: `headed-arm.sh`, `headed-arm-worker.sh`, `auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`, `HEADED_ARM_*`, `ARMAUTOMERGE`, and every other `arm-*` script or file and `ARM`-named env id, for example `AUTO_ARM_*`, and `ARM_*` (decision 1969, ARM-PROSE) | The verb is correct English for what the scripts do, and the ids have a large blast radius: `arm-resume` alone touches about 190 files, `HEADED_ARM_*` about 117, with session names, systemd units and live allow rules on top. Only the prose changes: "arming" becomes "scheduled launch" and "auto-arm hooks" becomes "auto-relaunch hooks". Eval arms and `arm64` are other senses. |
-| The `/chief new --arm` command flag (decision 1969, ARM-PROSE) | Same ruling as the `arm-*` ids above: the flag keeps its name, and the prose around it says "scheduled launch". |
 
 ## Who holds what
 
@@ -248,7 +247,7 @@ dispatched, and feeds its priority and availability.
 | Visibility | Observability and failure feedback, the fleet UI, the Telegram side of remote ops. |
 | Quality & proof | CI and test infrastructure, station and VM ops, tool evals and dependency bumps. |
 | Deployment | Install, setup, update, uninstall, and the himmel UI and CLI. |
-| Knowledge & steering | Retrieval (qmd, graphify), the luna vault and knowledge capture, steering docs and skills. |
+| Knowledge & steering | Retrieval (qmd), the luna vault and knowledge capture, steering docs and skills. |
 | Planning & tracking | Jira and roadmap tooling, the version model, the ticket standard. |
 
 ## Follow-ups and intake

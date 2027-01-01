@@ -1381,7 +1381,9 @@ f3_probe_answer() {
       shift
       [ "${1-}" = "--" ] && shift
       case "${1-}" in
-        true) exit "${F3_PROBE_TRUE_RC:-0}" ;;
+        true)
+          [ -z "${F3_PROBE_TRUE_ERR:-}" ] || printf '%s\n' "$F3_PROBE_TRUE_ERR" >&2
+          exit "${F3_PROBE_TRUE_RC:-0}" ;;
         cat)
           if [ "${2-}" = ./.himmel-probe-control ]; then
             [ "${F3_PROBE_CONTROL_FAIL:-0}" = 1 ] && exit 1
@@ -1612,13 +1614,13 @@ if wait_file "$PIDF" 15; then
   EL=$(( $(now_ms) - T0 ))
   wait "$WPID" 2>/dev/null || true
   if [ "$EL" -le 4000 ]; then pass "20r the wrapper exits within the 4 s trap budget of a TERM (${EL} ms)"; else fail "20r the wrapper took ${EL} ms to exit after a TERM"; fi
+  wait_gone "$STUB_PID" 1
   if kill -0 "$STUB_PID" 2>/dev/null; then fail "20r the codex child (pid $STUB_PID) survived the wrapper's TERM"; else pass "20r the codex child is dead after the wrapper's TERM"; fi
-  wait_gone "$WPID" 1
   n_failed=0; n_live=0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     n_failed="$(find "$ROW_DIR/jobs/failed" -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
     n_live="$(find "$ROW_DIR/jobs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
-    [ "$n_failed" -ge 1 ] && break
+    [ "$n_failed" -ge 1 ] && [ "$n_live" -eq 0 ] && break
     sleep 0.5
   done
   if [ "$n_failed" -ge 1 ] && [ "$n_live" -eq 0 ]; then pass "20r the job entry is preserved under failed/ and none is left live"; else fail "20r job registry after the TERM: failed=$n_failed live=$n_live"; fi
@@ -1658,11 +1660,13 @@ f3_run -- --review-scratch "$SCR" --stdin-brief
 assert_rc 0 "20t0 a review through the F3 stub exits 0" "rc=$RC out=$OUT"
 cfg="$F3_LOG.config"
 miss=""
-for l in 'default_permissions = "himmel-review"' '":minimal" = "read"' '"." = "read"' 'enabled = false' 'inherit = "none"' 'web_search = "disabled"' \
+for l in 'default_permissions = "himmel-review"' '":minimal" = "read"' '"." = "read"' 'enabled = false' 'inherit = "none"' 'set = { PATH = "/usr/bin:/bin" }' 'web_search = "disabled"' \
     '[permissions.himmel-review.filesystem]' '[permissions.himmel-review.filesystem.":workspace_roots"]' \
     '[permissions.himmel-review.network]' '[shell_environment_policy]' '[features]' "\"$TMP\" = \"read\""; do
   grep -qxF -- "$l" "$cfg" 2>/dev/null || miss="$miss [$l]"
 done
+pol="$(awk '/^\[shell_environment_policy\]$/{on=1;next} /^\[/{on=0} on && NF' "$cfg")"
+assert_eq "20t shell_environment_policy sets only inherit=none and fixed PATH" "$(printf 'inherit = "none"\nset = { PATH = "/usr/bin:/bin" }')" "$pol"
 for k in $F3_FEATURES; do
   grep -qxF -- "$k = false" "$cfg" 2>/dev/null || miss="$miss [$k = false]"
 done
@@ -1758,6 +1762,23 @@ f3_new
 f3_run F3_PROBE_TRUE_RC=1 -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20y the probe refuses when the profile cannot run a command" "rc=$RC out=$OUT"
 case "$OUT" in *"the review sandbox probe failed (run) - refusing"*) pass "20y the refusal names the run step" ;; *) fail "20y refusal text: $OUT" ;; esac
+
+f3_new
+DENY_SP="$ROW_DIR/key  dir"
+mkdir -p "$DENY_SP"
+f3_run CR_FLOOR_KEY_DIR="$DENY_SP" F3_PROBE_TRUE_RC=1 F3_PROBE_TRUE_ERR="$(printf 'Permission denied 1\nPermission denied 2\nPermission denied 3\nPermission denied 4\nPermission denied 5\nbwrap: loopback: Failed RTM_NEWADDR: Operation not permitted in %s/secret and %s/k\n' "$HOME" "$DENY_SP")" -- --review-scratch "$SCR" --stdin-brief
+assert_rc 2 "20y2 a failing probe with stderr still refuses" "rc=$RC out=$OUT"
+case "$OUT" in
+  *"the review sandbox probe failed (run) - refusing"*"bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"*)
+    pass "20y2 the refusal prioritizes bwrap stderr ahead of five Permission denied lines" ;;
+  *) fail "20y2 refusal text: $OUT" ;;
+esac
+case "$OUT" in
+  *"$HOME"*|*"key  dir"*|*"key dir"*) fail "20y2 refusal leaked HOME or double-space deny path: $OUT" ;;
+  *"~/secret"*"<deny-path>/k"*) pass "20y2 refusal redacts HOME and double-space deny path before collapsing spaces" ;;
+  *) fail "20y2 refusal did not preserve redacted suffixes: $OUT" ;;
+esac
+if f3_exec_called; then fail "20y2 codex exec ran after a failed probe"; else pass "20y2 codex exec never ran"; fi
 
 f3_new
 f3_run -- --review-scratch "$SCR" --stdin-brief
