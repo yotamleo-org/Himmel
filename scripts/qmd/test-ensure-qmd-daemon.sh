@@ -1049,9 +1049,15 @@ fi
 exit 0
 EOF
 chmod +x "$bin/systemctl"
+cat > "$bin/journalctl" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in --user-unit=*) f="$QMD_MOCK_STATE/journal-${a#*=}" ;; esac; done
+[ ! -f "$f" ] || cat "$f"  # read-sink-ok: the stub reads only its own fixture directory
+EOF
+chmod +x "$bin/journalctl"
 run_boot() {
   set +e
-  out="$(QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" \
+  out="$(QMD_SYSTEMCTL="$bin/systemctl" QMD_JOURNALCTL="$bin/journalctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" \
     HOME="$home" PATH="$bin:$safe" bash "$script" "$@" 2>&1)"
   rc=$?
   set -e
@@ -1065,8 +1071,8 @@ unit="$units/qmd-daemon.service"
 [ -f "$unit" ] || fail "(z12) install: $unit was not written ($out)"
 grep -qxF 'Before=himmel-recover.service' "$unit" || fail "(z12) install: the unit does not order before the chief launcher: $(cat "$unit")"
 grep -qxF 'WantedBy=default.target' "$unit" || fail "(z12) install: the unit is not wanted at boot: $(cat "$unit")"
-for line in 'Type=forking' 'PIDFile=%C/qmd/mcp.pid' 'Restart=on-failure' 'Environment=QMD_IN_UNIT=1' \
-  'ExecCondition=/usr/bin/env test ! -e "%h/.himmel/state/qmd-daemon.off"'; do
+for line in 'Type=forking' 'PIDFile=%t/qmd-daemon.pid' 'Restart=on-failure' 'Environment=QMD_UNIT_PIDFILE=%t/qmd-daemon.pid' \
+  'Environment="QMD_DAEMON_OFF_FLAG=%h/.himmel/state/qmd-daemon.off"' "ExecCondition=/usr/bin/env test ! -e \"\${QMD_DAEMON_OFF_FLAG}\""; do
   grep -qxF -- "$line" "$unit" || fail "(z12) install: systemd does not supervise the server, missing $line: $(cat "$unit")"
 done
 grep -qxF "ExecStart=/usr/bin/env bash \"$script\"" "$unit" || fail "(z12) install: the unit does not run the ensure script: $(cat "$unit")"
@@ -1121,6 +1127,16 @@ set_show ExecMainStartTimestampMonotonic "$C" 5000000
 run_boot --boot-order-check
 [ "$rc" -eq 1 ] || fail "(z13g) a oneshot chief launcher has ActiveEnter 0 but ran first: expected rc 1, got $rc ($out)"
 case "$out" in *"$U started AFTER $C"*) ;; *) fail "(z13g) a oneshot chief launcher has ActiveEnter 0 but ran first: no AFTER line ($out)" ;; esac
+journal_line() { printf '__MONOTONIC_TIMESTAMP=%s\nMESSAGE_ID=%s\n\n' "$1" "$2"; }
+starting=7d4958e842da4a758f6c1cdc7b36dcc5 started=39f53479d3a045ac8e11786248231fbf
+{ journal_line 3000000 "$starting"; journal_line 4000000 "$started"; journal_line 9000000 "$started"; } > "$state/journal-$U"
+journal_line 5000000 "$starting" > "$state/journal-$C"
+run_boot --boot-order-check
+[ "$rc" -eq 0 ] || fail "(z13h) right order at boot, qmd restarted later: expected rc 0, got $rc ($out)"
+{ journal_line 3000000 "$starting"; journal_line 6000000 "$started"; } > "$state/journal-$U"
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13i) qmd was up only after the chief launcher began: expected rc 1, got $rc ($out)"
+rm -f "$state/journal-$U" "$state/journal-$C"
 echo "ok (z13): --boot-order-check proves qmd started before the chief launcher, and fails on the other orders"
 
 ps3="$work/ps3"
@@ -1350,7 +1366,7 @@ gunit="$units/qmd-daemon-gmail.service"
 [ -f "$gunit" ] || fail "(z19) named install: $gunit was not written ($out)"
 for line in 'Environment="QMD_INDEX_NAME=gmail"' 'Environment="QMD_MCP_URL=http://localhost:8183/mcp"' \
   'Environment="QMD_HTTP_TOKEN_FILE=/tok/http-token-gmail"' 'Environment="QMD_HTTP_AUTH_FILE=/tok/http-token-gmail"' \
-  'Environment="QMD_WAIT_TRIES=40"' 'WantedBy=default.target' 'Type=forking' 'PIDFile=%C/qmd/mcp-gmail.pid'; do
+  'Environment="QMD_WAIT_TRIES=40"' 'WantedBy=default.target' 'Type=forking' 'PIDFile=%t/qmd-daemon-gmail.pid'; do
   grep -qxF -- "$line" "$gunit" || fail "(z19) named install: missing $line in $(cat "$gunit")"
 done
 grep -q '^Before=' "$gunit" && fail "(z19) named install: a named unit needs no ordering ($(cat "$gunit"))"
@@ -1358,7 +1374,7 @@ grep -qxF -- '--user enable qmd-daemon-gmail.service' "$state/systemctl.log" || 
 [ "$(cat "$units/qmd-daemon.service")" = "$before_default" ] || fail "(z19) named install: the default unit was changed"
 run_unit
 [ "$(cat "$units/qmd-daemon.service")" = "$before_default" ] || fail "(z19) the default unit changed with no environment set"
-grep -q '^Environment="' "$units/qmd-daemon.service" && fail "(z19) the default unit gained Environment lines with nothing set"
+grep '^Environment="' "$units/qmd-daemon.service" | grep -qv 'QMD_DAEMON_OFF_FLAG=%h/' && fail "(z19) the default unit gained Environment lines with nothing set"
 run_unit QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:8183/mcp QMD_HTTP_TOKEN_FILE=/tok/50%/tok
 grep -qxF -- 'Environment="QMD_HTTP_TOKEN_FILE=/tok/50%%/tok"' "$gunit" || fail "(z19) a % in a value was not escaped: $(cat "$gunit")"
 rm -f "$gunit"
@@ -1441,16 +1457,17 @@ rm -rf "$units"
 run_unit
 session_start() {
   rm -f "$state/systemctl.log" "$state/alive"
-  export QMD_MOCK_SUB="$1" QMD_MOCK_UNIT_FAILS="${2:-0}" QMD_IN_UNIT="${3:-}"
+  export QMD_MOCK_SUB="$1" QMD_MOCK_UNIT_FAILS="${2:-0}" QMD_UNIT_PIDFILE="${3:-}"
   export QMD_SYSTEMCTL="$bin/systemctl-live" QMD_UNIT_DIR="$units"
   run_ensure sentinel "$bin:$safe"
-  unset QMD_MOCK_SUB QMD_MOCK_UNIT_FAILS QMD_IN_UNIT QMD_SYSTEMCTL QMD_UNIT_DIR
+  unset QMD_MOCK_SUB QMD_MOCK_UNIT_FAILS QMD_UNIT_PIDFILE QMD_SYSTEMCTL QMD_UNIT_DIR
   calls="$(cat "$state/systemctl.log" 2>/dev/null || true)"
 }
 session_start dead
 [ "$rc" -eq 0 ] || fail "(z24) unit start: expected rc 0, got $rc ($out)"
 grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a session did not start the server through its unit ($calls)"
 [ ! -e "$state/qmd-argv.log" ] || fail "(z24) a session started its own server although the unit is installed"
+case "$calls" in *reset-failed*) fail "(z24) a session start clears systemd's start limit ($calls)" ;; esac
 session_start exited
 grep -qxF -- '--user restart qmd-daemon.service' <<< "$calls" || fail "(z24) a unit left active (exited) by the older form was not restarted ($calls)"
 session_start dead 1
@@ -1460,27 +1477,84 @@ case "$out" in *"journalctl --user -u qmd-daemon.service"*) ;; *) fail "(z24) no
 session_start unreachable
 [ "$rc" -eq 0 ] || fail "(z24) no user manager: expected rc 0, got $rc ($out)"
 [ -e "$state/qmd-argv.log" ] || fail "(z24) no user manager: the direct start was not used ($out)"
-session_start dead 0 1
+echo 4242 > "$home/.cache/qmd/mcp.pid"
+session_start dead 0 "$work/unit.pid"
+[ "$(cat "$work/unit.pid" 2>/dev/null)" = 4242 ] || fail "(z24) inside the unit the server's pid was not handed to systemd"
+rm -f "$home/.cache/qmd/mcp.pid"
 [ "$rc" -eq 0 ] || fail "(z24) inside the unit: expected rc 0, got $rc ($out)"
 [ -e "$state/qmd-argv.log" ] || fail "(z24) inside the unit the script must start qmd itself ($out)"
 [ -z "$calls" ] || fail "(z24) inside the unit the script called systemctl ($calls)"
 mkdir -p "$home/.himmel/state"
 touch "$home/.himmel/state/qmd-daemon.off"
-session_start dead 0 1
+session_start dead 0 "$work/unit.pid"
 rm -f "$home/.himmel/state/qmd-daemon.off"
 [ "$rc" -eq 1 ] || fail "(z24) inside the unit a start that starts nothing must fail, or systemd waits for a pid file: got rc $rc ($out)"
 echo "ok (z24): with the unit installed a session starts the server through systemd, never as its own child"
 
 two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
 rm -f "$state/alive" "$state/qmd-argv.log"
-run_idx QMD_IN_UNIT=1 QMD_MOCK_CURL_MODE=sentinel
+run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel
 [ "$rc" -eq 0 ] || fail "(z25) take-over: expected rc 0, got $rc ($out)"
 kill -0 "$gm_pid" 2>/dev/null || fail "(z25) take-over: another index's server was stopped"
 grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || fail "(z25) take-over: the unit did not start its own server"
 kill -0 "$dflt_pid" 2>/dev/null && fail "(z25) take-over: the server outside the unit still runs"
 reap_two
-run_idx QMD_IN_UNIT=1
+run_idx QMD_UNIT_PIDFILE="$work/unit.pid"
 [ "$rc" -eq 1 ] || fail "(z25) a server the unit cannot own must be an error, not a start: got rc $rc ($out)"
+for reused in start argv; do
+  two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+  et=00:05
+  if [ "$reused" = start ]; then touch_ago "$xdg3/qmd/mcp.pid" 600; else et=10:00:00; set_proc "$dflt_pid" 1048576 "qmd search mcp"; fi
+  rm -f "$state/alive"
+  run_idx QMD_UNIT_PIDFILE="$work/unit.pid" QMD_MOCK_CURL_MODE=sentinel QMD_PS3_ETIME="$et"
+  kill -0 "$dflt_pid" 2>/dev/null || fail "(z25) a process that only reuses the pid was killed ($reused, $out)"
+  reap_two
+done
 echo "ok (z25): the unit replaces a server of its index that runs outside it, and leaves other indexes alone"
+
+old_unit() {
+  printf '[Unit]\nDescription=Himmel qmd search server%s\n%s\n[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=120\nEnvironment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\n%sExecStart=/usr/bin/env bash "%s"\n\n[Install]\nWantedBy=default.target\n' \
+    "$1" "$2" "$3" "$script"
+}
+default_old=" (starts before the chief and workers)"
+gmail_env='Environment="QMD_INDEX_NAME=gmail"
+Environment="QMD_MCP_URL=http://localhost:8183/mcp"
+'
+rm -rf "$units"
+run_unit
+new_default="$(cat "$units/qmd-daemon.service")"
+run_unit QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:8183/mcp
+new_gmail="$(cat "$units/qmd-daemon-gmail.service")"
+old_unit "$default_old" 'Before=himmel-recover.service
+' "" > "$units/qmd-daemon.service"
+session_start exited
+[ "$rc" -eq 0 ] || fail "(z26) older unit, server down: expected rc 0, got $rc ($out)"
+[ ! -e "$state/qmd-argv.log" ] || fail "(z26) with the older unit installed a session still started the server inside itself"
+[ "$(cat "$units/qmd-daemon.service")" = "$new_default" ] || fail "(z26) the upgraded unit differs from a fresh one: $(cat "$units/qmd-daemon.service")"
+[ "$(grep -E 'daemon-reload|restart' <<< "$calls")" = '--user daemon-reload
+--user restart qmd-daemon.service' ] || fail "(z26) the upgraded unit was not reloaded, then restarted ($calls)"
+old_unit "$default_old" 'Before=himmel-recover.service
+' "" > "$units/qmd-daemon.service"
+old_unit ", gmail index" "" "$gmail_env" > "$units/qmd-daemon-gmail.service"
+rm -f "$state/systemctl.log"
+run_boot --upgrade-boot-units
+[ "$rc" -eq 0 ] || fail "(z26) --upgrade-boot-units: expected rc 0, got $rc ($out)"
+[ "$(cat "$units/qmd-daemon.service")" = "$new_default" ] || fail "(z26) --upgrade-boot-units: the shared unit differs from a fresh one"
+[ "$(cat "$units/qmd-daemon-gmail.service")" = "$new_gmail" ] || fail "(z26) --upgrade-boot-units: the named unit lost a setting: $(cat "$units/qmd-daemon-gmail.service")"
+for u in qmd-daemon.service qmd-daemon-gmail.service; do
+  grep -qxF -- "--user try-restart $u" "$state/systemctl.log" || fail "(z26) --upgrade-boot-units: $u was not restarted"
+done
+rm -f "$state/systemctl.log"
+run_boot --upgrade-boot-units
+[ ! -e "$state/systemctl.log" ] || fail "(z26) a second upgrade touched systemd again"
+old_unit "$default_old" 'Before=himmel-recover.service
+' 'MemoryMax=2G
+' > "$units/qmd-daemon.service"
+edited="$(cat "$units/qmd-daemon.service")"
+run_boot --upgrade-boot-units
+[ "$(cat "$units/qmd-daemon.service")" = "$edited" ] || fail "(z26) a unit with the user's own edits was overwritten"
+run_unit QMD_DAEMON_OFF_FLAG=/flags/qmd.off
+grep -qxF 'Environment="QMD_DAEMON_OFF_FLAG=/flags/qmd.off"' "$units/qmd-daemon.service" || fail "(z26) a custom off flag did not reach the unit"
+echo "ok (z26): an older unit upgrades itself, settings kept, on a session start and on --upgrade-boot-units; an edited one is left alone"
 
 echo "PASS: all ensure-qmd-daemon cases"

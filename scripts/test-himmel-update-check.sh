@@ -1126,6 +1126,17 @@ assert_empty_out() { if [ -z "$2" ]; then assert_pass "$1"; else assert_fail "$1
 assert_empty_out "32c: nothing pending: silent" "$out"
 if [ ! -f "$QARGS" ]; then assert_pass "32c: nothing pending: the ensure script is not run"; else assert_fail "32c: the ensure script ran with nothing pending"; fi
 
+QUNITS="$TMP/qmd-units"
+mkdir -p "$QUNITS"
+printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$QUNITS/qmd-daemon-gmail.service"
+stub_ensure 0
+out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; restart_qmd_after_build' 2>&1)
+assert_eq "32f: an older qmd login unit is upgraded by the update" "--upgrade-boot-units" "$(cat "$QARGS" 2>/dev/null)"
+printf 'Type=forking\n' > "$QUNITS/qmd-daemon-gmail.service"
+stub_ensure 0
+out=$(QMD_UNIT_DIR="$QUNITS" run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; restart_qmd_after_build' 2>&1)
+if [ ! -f "$QARGS" ]; then assert_pass "32f: a current unit is left alone"; else assert_fail "32f: a current unit was upgraded again"; fi
+
 rm -f "$QSTUB"
 out=$(run_channel_lib 'QMD_DAEMON_RESTART_PENDING=1; QMD_FORK_BUILD_STAMP=/fork/.himmel-build-ok; report_qmd_daemon_restart' 2>&1)
 assert_contains "32d: the repo ensure script missing: manual block" "qmd daemon restart REQUIRED" "$out"
