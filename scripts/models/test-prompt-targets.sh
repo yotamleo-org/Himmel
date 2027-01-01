@@ -56,7 +56,7 @@ out="$(jq -r "$JQ"'
 report "rule 1" "$out"
 while IFS= read -r f; do
   if [ -n "$f" ] && [ -f "$TREE/$f" ]; then ok; else bad "rule 1: $f is gone"; fi
-done <<< "$(jq -r '.surfaces[]? | .file, (.copies // [])[]' "$RECORD" 2>/dev/null)"
+done <<< "$(jq -r '(.surfaces[]? | .file, (.copies // [])[]), .untuned[]?' "$RECORD" 2>/dev/null)"
 [ "$fail" -eq 0 ] || finish
 
 scanned=""

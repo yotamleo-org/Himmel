@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
 import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter, resolveModel } from '../route.mjs';
-import { classifyTicket, loadTrust } from '../cloud-route.mjs';
+import { loadTrust } from '../../lib/trust-paths.mjs';
 import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
@@ -211,15 +211,14 @@ for (const value of [undefined, '', '0', 'false', 'true', 'yes', ' 1 ', '1']) {
   });
 }
 
-test('the router trust answer equals classifyTicket for the same planned files', () => {
+test('the router trust answer follows the trust path list for the planned files', () => {
   const trust = loadTrust();
   const tracked = execFileSync('git', ['-C', REPO, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean).filter((f) => !f.startsWith('scripts/hooks/'));
   const hit = tracked.filter((f) => trust.some((re) => re.test(f))).slice(0, 8);
   const miss = tracked.filter((f) => !trust.some((re) => re.test(f)) && f.startsWith('scripts/lanes/')).slice(0, 8);
   assert.ok(hit.length > 0 && miss.length > 0);
   for (const files of [...hit.map((f) => [f]), ...miss.map((f) => [f]), [hit[0], miss[0]]]) {
-    const cls = classifyTicket({ key: 'X-1', title: 't', description: '', status: 'To Do', files }, { trust });
-    const expected = /^touches trust path/.test(cls.reason) ? 'yes' : 'no';
+    const expected = files.includes(hit[0]) || hit.includes(files[0]) ? 'yes' : 'no';
     assert.equal(collect({ kind: 'build', files }, { lanes: false, deps: deps() }).trust, expected, files.join(','));
   }
 });

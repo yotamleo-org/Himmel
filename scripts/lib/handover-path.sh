@@ -99,22 +99,6 @@ handover_launcher() {
     fi
 }
 
-handover_cloud_brief() {
-    local _hc_bucket="${1:-}" _hc_key="${2:-}" _hc_dir
-    if [ -z "$_hc_key" ]; then
-        echo "handover-path: usage: handover_cloud_brief <bucket> <key>" >&2
-        return 2
-    fi
-    _hc_dir="$(handover_subdir "$_hc_bucket" cloud-brief)" || return 2
-    if [ -f "$_hc_dir/cloud-brief-$_hc_key.md" ]; then
-        printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"
-    elif [ -f "${_hc_bucket%/}/cloud-brief-$_hc_key.md" ]; then
-        printf '%s\n' "${_hc_bucket%/}/cloud-brief-$_hc_key.md"
-    else
-        printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"
-    fi
-}
-
 _arm_realpath_walk() {
     local _in="$1" _cur="" _seg _rest _phys
     [ -n "$_in" ] || return 1
@@ -466,7 +450,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     case "${1:-}" in
         subdir) shift; handover_subdir "$@"; exit $? ;;
         launcher) shift; handover_launcher "$@"; exit $? ;;
-        cloud-brief) shift; handover_cloud_brief "$@"; exit $? ;;
-        *) echo "usage: handover-path.sh subdir <bucket> <kind> | launcher <bucket> <label> | cloud-brief <bucket> <key>" >&2; exit 2 ;;
+        *) echo "usage: handover-path.sh subdir <bucket> <kind> | launcher <bucket> <label>" >&2; exit 2 ;;
     esac
 fi

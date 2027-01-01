@@ -42,7 +42,7 @@ mk HIMMEL-6 "To Do" High '["blocked"]' '["v1.0.1"]' '[]' "blocked label" "Edit s
 mk HIMMEL-7 "In Progress" High '[]' '["v1.0.1"]' '[]' "already started" "Edit scripts/lib/eps.sh."
 mk HIMMEL-8 "To Do" High '[]' '["v1.0.1"]' '["blocked by HIMMEL-1"]' "blocked by an open ticket" "Edit scripts/lib/zeta.sh."
 mk HIMMEL-9 "To Do" Highest '[]' '["v1.0.1"]' '[]' "a hook ticket" "Edit scripts/hooks/some-hook.sh."
-mk HIMMEL-10 "To Do" High '[]' '["v1.0.1"]' '[]' "refused by the classifier" "Edit scripts/lib/eta.sh."
+mk "$KP-10" "To Do" High '[]' '["v1.0.1"]' '[]' "Done in Jira, To Do in the mirror" "Edit scripts/lib/eta.sh."
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\nv1.0.0\ttrue\t2026-01-01\n' > "$WORK/jira-mirror/HIMMEL.versions.tsv"
 
 cat > "$WORK/gh" <<'EOF'
@@ -54,18 +54,8 @@ if [ "$2" = list ]; then
     case "$*" in *merged*) [ -f "$MERGED_FAIL" ] && exit 1; cat "$MERGED_TSV" ;; *headRefName*) cat "$PRS_TSV" ;; *) echo 4242 ;; esac
 else echo scripts/lib/pr-held.sh; fi
 EOF
-cat > "$WORK/classify" <<'EOF'
-#!/usr/bin/env bash
-for k in "$@"; do
-    case "$k" in
-        HIMMEL-2) printf '%s\tCLOUD-OK\tstub\n' "$k" ;;
-        HIMMEL-9) printf '%s\tHOOK-BYPASS\tstub\n' "$k" ;;
-        HIMMEL-10) printf '%s\tBLOCKED\tstub\n' "$k" ;;
-        *) printf '%s\tLOCAL-NATIVE\tstub\n' "$k" ;;
-    esac
-done
-EOF
-chmod +x "$WORK/gh" "$WORK/classify"
+chmod +x "$WORK/gh"
+export JIRA_DONE="$KP-10 $KP-20 $KP-21 $KP-22 $KP-845"
 export GH_FAIL="$WORK/gh.fail"
 export GH_ARGS="$WORK/gh.args"
 : > "$GH_ARGS"
@@ -80,11 +70,11 @@ printf '# live\n> **Scope / do not:** writes confined to `scripts/handover/chief
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet.json"
 seed HIMMEL-99 N1 "$WORKER" scripts/handover/chief-kit/live-file.sh  # the register, not the doc's scope line, says what N1 writes
 
-run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null; }
 
 out="$(run --workers-from "$WORK/fleet.json")"
 has "a free To Do ticket is listed" "$out" "HIMMEL-1	"
-has "a CLOUD-OK ticket is listed as CLOUD" "$out" "CLOUD	HIMMEL-2"
+has "a ticket that is To Do in Jira is listed as LOCAL" "$out" "LOCAL	$KP-2"
 has "a hook ticket is LOCAL and tagged hook" "$out" "HIMMEL-9	Highest"
 has "the hook ticket carries the hook tag" "$(printf '%s\n' "$out" | grep "$KP-9	")" "	hook"
 has "the listed line names the touched files" "$out" "files=scripts/lib/beta.sh"
@@ -96,7 +86,7 @@ lacks "an operator-decision ticket is excluded" "$out" "HIMMEL-5	"
 lacks "a blocked-label ticket is excluded" "$out" "HIMMEL-6	"
 lacks "a ticket not in To Do is excluded" "$out" "HIMMEL-7	"
 lacks "a ticket blocked by an open ticket is excluded" "$out" "HIMMEL-8	"
-lacks "a BLOCKED classification is dropped" "$out" "HIMMEL-10	"
+lacks "a ticket that is Done in Jira is dropped" "$out" "$KP-10	"
 first="$(printf '%s\n' "$out" | grep -v '^#' | head -n 1 | cut -f2)"
 [ "$first" = "$KP"-9 ] && pass "ranked: earliest version, then priority first" || fail "ranked first is '$first' (want $KP-9)"
 order="$(printf '%s\n' "$out" | grep -v '^#' | cut -f2 | paste -sd, -)"
@@ -130,24 +120,14 @@ bash "$SUT" --top x >/dev/null 2>&1; rc=$?
 
 M2="$WORK/m2/HIMMEL"; mkdir -p "$M2"
 M_SAVE="$M"; M="$M2"
-mk HIMMEL-20 "To Do" Highest '[]' '[]' '[]' "blocked by classifier a" "Edit scripts/lib/a1.sh."
-mk HIMMEL-21 "To Do" Highest '[]' '[]' '[]' "blocked by classifier b" "Edit scripts/lib/a2.sh."
-mk HIMMEL-22 "To Do" Highest '[]' '[]' '[]' "blocked by classifier c" "Edit scripts/lib/a3.sh."
+mk "$KP-20" "To Do" Highest '[]' '[]' '[]' "Done in Jira a" "Edit scripts/lib/a1.sh."
+mk "$KP-21" "To Do" Highest '[]' '[]' '[]' "Done in Jira b" "Edit scripts/lib/a2.sh."
+mk "$KP-22" "To Do" Highest '[]' '[]' '[]' "Done in Jira c" "Edit scripts/lib/a3.sh."
 mk HIMMEL-23 "To Do" High '[]' '[]' '[]' "survivor" "Edit scripts/lib/a4.sh."
 mk HIMMEL-24 "To Do" Medium '[]' '[]' '["blocked by HIMMEL-9999"]' "unknown blocker" "Edit scripts/lib/a5.sh."
 M="$M_SAVE"
-cat > "$WORK/classify2" <<'EOF'
-#!/usr/bin/env bash
-for k in "$@"; do
-    case "$k" in
-        HIMMEL-20|HIMMEL-21|HIMMEL-22) printf '%s\tBLOCKED\tstub\n' "$k" ;;
-        *) printf '%s\tLOCAL-NATIVE\tstub\n' "$k" ;;
-    esac
-done
-EOF
-chmod +x "$WORK/classify2"
-ch="$(NEXT_DISPATCH_MIRROR="$M2" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --top 1 2>/dev/null)"
-has "a BLOCKED first chunk does not hide a later survivor" "$ch" "LOCAL	HIMMEL-23"
+ch="$(NEXT_DISPATCH_MIRROR="$M2" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --top 1 2>/dev/null)"
+has "a first chunk that drops out does not hide a later survivor" "$ch" "LOCAL	$KP-23"
 lacks "a ticket with an unknown blocker is excluded" "$ch" "HIMMEL-24	"
 
 M3="$WORK/m3/HIMMEL"; mkdir -p "$M3"
@@ -156,7 +136,7 @@ mk HIMMEL-30 "To Do" Highest '[]' '[]' '[]' "first on shared file" "Edit scripts
 mk HIMMEL-31 "To Do" High '[]' '[]' '[]' "second on shared file" "Edit scripts/lib/shared.sh too."
 mk HIMMEL-32 "To Do" Medium '[]' '[]' '[]' "independent" "Edit scripts/lib/other.sh."
 M="$M_SAVE"
-sh3="$(NEXT_DISPATCH_MIRROR="$M3" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify 2>/dev/null)"
+sh3="$(NEXT_DISPATCH_MIRROR="$M3" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" 2>/dev/null)"
 has "the top ticket on a shared file is listed" "$sh3" "HIMMEL-30	"
 has "a second ticket on the same file is not listed with it: listed, its shared file an overlap" "$sh3" "# overlap HIMMEL-31 "
 has "an independent ticket is still listed" "$sh3" "HIMMEL-32	"
@@ -190,7 +170,7 @@ mk HIMMEL-40 "To Do" High '[]' '[]' '[]' "touches package.json" "Bump a dep in p
 mk HIMMEL-41 "To Do" High '[]' '[]' '[]' "touches a plugin" "Edit plugins/foo/run.sh."
 M="$M_SAVE"
 printf 'package.json\nplugins/foo\n' > "$WORK/held4.txt"
-rh="$(NEXT_DISPATCH_MIRROR="$M4" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --held "$WORK/held4.txt" 2>/dev/null)"
+rh="$(NEXT_DISPATCH_MIRROR="$M4" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --held "$WORK/held4.txt" 2>/dev/null)"
 has "a held root file excludes a ticket naming it: listed, its shared file an overlap" "$rh" "# overlap HIMMEL-40 "
 has "a held plugins/ path excludes a ticket naming it: listed, its shared file an overlap" "$rh" "# overlap HIMMEL-41 "
 
@@ -217,7 +197,7 @@ mk HIMMEL-58 "In Progress" High '[]' '[]' '["blocked by HIMMEL-56"]' "unresolved
 M="$M_SAVE"
 LEG5="$WORK/HIMMEL-53-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG5"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG5" > "$WORK/fleet5.json"
-rs="$(NEXT_DISPATCH_MIRROR="$M5" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --workers-from "$WORK/fleet5.json" 2>/dev/null)"
+rs="$(NEXT_DISPATCH_MIRROR="$M5" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
 has "an In Progress ticket with no worker and no PR is listed as RESUME" "$rs" "RESUME	HIMMEL-50"
 has "an In Review orphan is listed as RESUME" "$rs" "RESUME	HIMMEL-51"
 has "a RESUME row carries the last stays-open comment line" "$rs" "last=Ticket stays open: slice 3 still owed."
@@ -254,7 +234,7 @@ lacks "a scope-less bundle worker owns the sibling its title names (In Progress,
 lacks "a scope-less bundle worker owns a sibling its title lists as a bare number (IN CI, no PR)" "$r9c" "HIMMEL-65	"
 NOSCOPE9="$WORK/HIMMEL-61-N10-no-scope.md"; printf '# live\nno scope named here\n' > "$NOSCOPE9"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N10"}]}\n' "$NOSCOPE9" > "$WORK/fleet9.json"
-r9="$(NEXT_DISPATCH_MIRROR="$M9" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --workers-from "$WORK/fleet9.json" 2>/dev/null)"
+r9="$(NEXT_DISPATCH_MIRROR="$M9" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-from "$WORK/fleet9.json" 2>/dev/null)"
 has "9321: a scope-less live worker still lists the orphan nobody owns as RESUME" "$r9" "RESUME	HIMMEL-60"
 lacks "9321: the scope-less live worker owns its own key, so that ticket is no RESUME row" "$r9" "HIMMEL-61	"
 has "9321: the scope-less worker still reads as unknown files on the header" "$r9" "live workers unknown"
@@ -361,7 +341,7 @@ printf '{"key":"HIMMEL-60","state":"wrapped","resume_brief":"/x/HIMMEL-60-RESUME
 printf '{"key":"HIMMEL-62","state":"wrapped","resume_brief":"/x/HIMMEL-62-RESUME.md"}\n' > "$W/HIMMEL-62.json"
 printf '{"key":"HIMMEL-64","state":"wrapped"}\n' > "$W/HIMMEL-64.json"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-63","contract":"yes","result":"miss","stage":"transition"}\n{"ts":"t","event":"merge","key":"HIMMEL-65","contract":"yes","result":"ok"}\n' > "$WORK/ts/status-events.jsonl"
-rw="$(NEXT_DISPATCH_MIRROR="$MW" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --workers-dir "$W" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
+rw="$(NEXT_DISPATCH_MIRROR="$MW" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-dir "$W" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
 has "a wrapped To Do with a resume brief is a RESUME row" "$rw" "RESUME	HIMMEL-60"
 has "the RESUME row carries the resume brief" "$(printf '%s\n' "$rw" | grep "$KP-60	")" "brief=/x/HIMMEL-60-RESUME.md"
 lacks "a wrapped To Do is never also an ordinary To Do row" "$rw" "LOCAL	HIMMEL-60"
@@ -430,7 +410,7 @@ M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\n' > "$WORK/jira-mirror7/HIMMEL.versions.tsv"
 CDOC="$WORK/chief-doc.md"
 printf '# chief\n\n## Live state\n\nlegs: none\npriority: K1 | 112 SCORECARD | 111 | 9999\nqueue: none\n\n## Later\n\npriority: 140\n' > "$CDOC"
-run7() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
+run7() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 o7="$(run7 --top 20 --doc "$CDOC" | grep -v '^#' | grep -v '^RESUME' | cut -f2 | paste -sd, -)"
 [ "$o7" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-112,HIMMEL-111,HIMMEL-110,HIMMEL-141,HIMMEL-132,HIMMEL-170,HIMMEL-171" ] && pass "one ticket per tier on shuffled input comes out in band order, tier order inside a band" || fail "tier order is '$o7'"
 o7b="$(run7 --doc "$CDOC" --priority-pool-only --owners "$KP-999" | grep -v '^#' | cut -f2 | paste -sd, -)"
@@ -448,22 +428,22 @@ mk HIMMEL-311 "To Do" Low '["must-v1.1.3"]' '[]' '[]' "must label of another ver
 mk HIMMEL-312 "To Do" Low '["must-v2.0.1"]' '[]' '[]' "must label of a later version" "Edit scripts/lib/m3.sh only."
 M="$M_SAVE"
 printf 'v2.0.0\tfalse\t\nv2.0.1\tfalse\t\n' > "$WORK/jira-mirror31/HIMMEL.versions.tsv"
-o31="$(NEXT_DISPATCH_MIRROR="$M31" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" 2>/dev/null | grep -v '^#' | cut -f2 | paste -sd, -)"
+o31="$(NEXT_DISPATCH_MIRROR="$M31" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null | grep -v '^#' | cut -f2 | paste -sd, -)"
 [ "$o31" = "HIMMEL-310" ] && pass "only the must label of the current version is tier 1; another version's must label stays out of the pool" || fail "must-label pool is '$o31'"
 M8="$WORK/jira-mirror8/HIMMEL"; mkdir -p "$M8"
 M_SAVE="$M"; M="$M8"
 mk HIMMEL-160 "To Do" Highest '[]' '["v1.0.1"]' '[]' "only tier5" "Edit scripts/lib/w1.sh only."
 M="$M_SAVE"
-e8="$(NEXT_DISPATCH_MIRROR="$M8" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" 2>/dev/null)"; e8_rc=$?
+e8="$(NEXT_DISPATCH_MIRROR="$M8" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null)"; e8_rc=$?
 [ "$e8_rc" = 0 ] && pass "an empty pool exits 0" || fail "empty pool rc=$e8_rc"
 has "an empty pool prints POOL-EMPTY" "$e8" "POOL-EMPTY"
 lacks "an empty pool prints no dispatchable ticket row" "$(printf '%s\n' "$e8" | grep -v '^NEXT-TIER')" "HIMMEL-160"
 M9="$WORK/jira-mirror9/HIMMEL"; mkdir -p "$M9"
 M_SAVE="$M"; M="$M9"
-mk HIMMEL-20 "To Do" Low '["operator-directed"]' '[]' '[]' "pool ticket the classifier blocks" "Edit scripts/lib/w2.sh only."
+mk "$KP-20" "To Do" Low '["operator-directed"]' '[]' '[]' "pool ticket that is Done in Jira" "Edit scripts/lib/w2.sh only."
 M="$M_SAVE"
-e9="$(NEXT_DISPATCH_MIRROR="$M9" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" 2>/dev/null)"
-has "a pool whose tickets are all classified BLOCKED prints POOL-EMPTY" "$e9" "POOL-EMPTY"
+e9="$(NEXT_DISPATCH_MIRROR="$M9" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null)"
+has "a pool whose tickets are all Done in Jira prints POOL-EMPTY" "$e9" "POOL-EMPTY"
 
 M11="$WORK/jira-mirror11/HIMMEL"; mkdir -p "$M11"
 M_SAVE="$M"; M="$M11"
@@ -486,7 +466,7 @@ mk HIMMEL-416 "To Do" Low '[]' '[]' '[]' "prefixed key inside a paren" "Edit scr
 M="$M_SAVE"
 LEG11="$WORK/HIMMEL-410-N11-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG11"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N11"}]}\n' "$LEG11" > "$WORK/fleet11.json"
-run11() { NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
+run11() { NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 D11="$WORK/chief-doc11.md"
 printf '# chief\n\n## Live state\n\npriority: 401 402 406 | 410 413(NOTE +411 and 2026 plan)\n' > "$D11"
 rows11() { grep -v '^#' | cut -f1,2 | tr '\t' ':' | paste -sd, -; }
@@ -505,19 +485,19 @@ lacks "a bare number inside parens with no plus is not a key" "$p11" "HIMMEL-415
 has "a HIMMEL-NNNN inside parens is a key" "$p11" "HIMMEL-416"
 lacks "a key glued to letters is not a key" "$p11" "HIMMEL-412"
 printf '# chief\n\n## Live state\n\npriority: 402\n' > "$D11"
-e11="$(NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --doc "$D11" --top 1 --workers-from "$WORK/fleet11.json" --priority-pool-only 2>/dev/null | rows11)"
+e11="$(NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --doc "$D11" --top 1 --workers-from "$WORK/fleet11.json" --priority-pool-only 2>/dev/null | rows11)"
 [ "$e11" = "LOCAL:HIMMEL-402" ] && pass "pool-only: --top caps RESUME and To Do rows together" || fail "top-capped pool is '$e11'"
-r11="$(NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --doc "$D11" --workers-from "$WORK/fleet11.json" --priority-pool-only --resume-only 2>/dev/null | rows11)"
+r11="$(NEXT_DISPATCH_MIRROR="$M11" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --doc "$D11" --workers-from "$WORK/fleet11.json" --priority-pool-only --resume-only 2>/dev/null | rows11)"
 [ "$r11" = "RESUME:HIMMEL-403" ] && pass "pool-only with --resume-only prints only RESUME rows and no POOL-EMPTY" || fail "pool-only resume-only is '$r11'"
 M12="$WORK/jira-mirror12/HIMMEL"; mkdir -p "$M12"
 M_SAVE="$M"; M="$M12"
 mk HIMMEL-420 "In Progress" Low '["must-v1.0.1"]' '[]' '[]' "only a worker-less pool ticket" "Edit scripts/lib/t1.sh only."
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror12/HIMMEL.versions.tsv"  # the must label names the current version, so the mirror needs one
-x12="$(NEXT_DISPATCH_MIRROR="$M12" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" 2>/dev/null)"
+x12="$(NEXT_DISPATCH_MIRROR="$M12" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null)"
 has "pool-only: a worker-less pool ticket alone is a RESUME row" "$x12" "RESUME	HIMMEL-420"
 lacks "pool-only: a pool with only a RESUME row is not POOL-EMPTY" "$x12" "POOL-EMPTY"
-n12="$(NEXT_DISPATCH_MIRROR="$M12" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only 2>"$WORK/n12.err")"
+n12="$(NEXT_DISPATCH_MIRROR="$M12" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only 2>"$WORK/n12.err")"
 lacks "pool-only: no worker source (no --owners, no --workers-from) offers no RESUME row" "$n12" "RESUME"$'\t'
 has "pool-only: no worker source says why on stderr" "$(cat "$WORK/n12.err")" "no worker source"
 printf '# chief\n\n## Live state\n\nnothing here\n\n## Later\n\npriority: 408\n' > "$D11"
@@ -530,7 +510,7 @@ mk HIMMEL-422 "In Progress" Low '["must-v1.0.1","residual-depth-1"]' '[]' '[]' "
 mk HIMMEL-423 "In Progress" Low '["must-v1.0.1"]' '[]' '[]' "an ordinary pool ticket" "Edit scripts/lib/u3.sh only."
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror13/HIMMEL.versions.tsv"  # the must label names the current version, so the mirror needs one
-f13="$(NEXT_DISPATCH_MIRROR="$M13" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" 2>/dev/null)"
+f13="$(NEXT_DISPATCH_MIRROR="$M13" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" 2>/dev/null)"
 lacks "pool-only: a dropped-platform In Progress ticket is not a RESUME row" "$f13" "HIMMEL-421"
 has "pool-only: a residual-depth In Progress ticket stays a RESUME row, started work stays dispatchable" "$f13" "RESUME	$KP-422"
 has "pool-only: an ordinary worker-less pool ticket is still a RESUME row" "$f13" "RESUME	HIMMEL-423"
@@ -539,7 +519,7 @@ has "a pool shorter than the free slots prints pool=<n>/<slots>,LOW" "$(run7 --d
 p10="$(run7 --doc "$CDOC" --priority-pool-only --owners "$KP-999" --top 4)"
 has "a pool that fills the slots prints pool=<n>/<slots>" "$p10" "pool=4/4"
 lacks "a pool that fills the slots is not LOW" "$p10" "LOW"
-e10="$(NEXT_DISPATCH_MIRROR="$M8" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --priority-pool-only --owners "$KP-999" --top 8 2>/dev/null)"
+e10="$(NEXT_DISPATCH_MIRROR="$M8" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --priority-pool-only --owners "$KP-999" --top 8 2>/dev/null)"
 has "an empty pool prints pool=0/<slots>,LOW" "$e10" "pool=0/8,LOW"
 has "an empty pool lists the next-tier candidate on a NEXT-TIER row" "$e10" "NEXT-TIER	HIMMEL-160"
 
@@ -554,7 +534,7 @@ mk HIMMEL-806 "In Progress" Low '[]' '["v1.0.1"]' '[]' "the open blocker" "Edit 
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\n' > "$WORK/jira-mirror30/HIMMEL.versions.tsv"
 printf '# chief\n\n## Live state\n\npriority: \n' > "$WORK/chief-doc30.md"
-run30() { NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
+run30() { NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 o30="$(run30 --doc "$WORK/chief-doc30.md" --priority-pool-only --owners "$KP-806" --top 7 --dispositions)"
 r30="$(printf '%s\n' "$o30" | grep -v '^#' | grep -v '^POOL-EMPTY' | cut -f1,2 | tr '\t' ':' | paste -sd, -)"
 [ "$r30" = "LOCAL:HIMMEL-803,LOCAL:HIMMEL-801" ] && pass "(8134) an unlabelled current-version To Do ticket is a pool row after the labelled one, with an empty priority line" || fail "(8134) pool is '$r30'"
@@ -575,7 +555,7 @@ RDOC="$WORK/chief-rd.md"
 printf '# chief\n\n## Live state\n\n- residual-must HIMMEL-302 (security)\n' > "$RDOC"
 RDOC_NONE="$WORK/chief-rd-none.md"
 printf '# chief\n\n## Live state\n\n- priority: 300\n' > "$RDOC_NONE"
-rdrun() { NEXT_DISPATCH_MIRROR="$M10" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
+rdrun() { NEXT_DISPATCH_MIRROR="$M10" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 r1="$(rdrun --doc "$RDOC_NONE")"
 has "residual-depth: a ticket with no depth label is listed" "$r1" "HIMMEL-300"
 has "residual-depth: depth 0 is listed" "$r1" "HIMMEL-301"
@@ -600,28 +580,11 @@ for n in 1 2 3 4 5 6; do mk "HIMMEL-40$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' 
 M="$M_SAVE"
 DOC14="$WORK/console14.md"
 printf '# chief\n\n## Live state\n\n- priority: 401 402 403 404 405 406\n' > "$DOC14"
-cat > "$WORK/classify14" <<'EOF'
-#!/usr/bin/env bash
-printf 'S\n' >> "$CLASSIFY_LOG"
-for _ in $(seq 100); do [ "$(grep -c '^S$' "$CLASSIFY_LOG")" -ge 2 ] && break; sleep 0.1; done
-for k in "$@"; do
-    printf 'K\n' >> "$CLASSIFY_LOG"
-    if [ "$k" = HIMMEL-401 ] && [ -f "$REFUSE_401" ]; then printf '%s\tBLOCKED\tstub\n' "$k"; else printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; fi
-done
-printf 'E\n' >> "$CLASSIFY_LOG"
-EOF
-chmod +x "$WORK/classify14"
-export CLASSIFY_LOG="$WORK/classify14.log" REFUSE_401="$WORK/refuse401"; : > "$CLASSIFY_LOG"
-run14() { NEXT_DISPATCH_MIRROR="$M14" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify14" bash "$SUT" --classify --doc "$DOC14" --priority-pool-only --owners "$KP-999" --top 2 2>/dev/null | cut -f2 | grep '^HIMMEL' | tr '\n' ' '; }
+run14() { NEXT_DISPATCH_MIRROR="$M14" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --doc "$DOC14" --priority-pool-only --owners "$KP-999" --top 2 2>/dev/null | cut -f2 | grep '^HIMMEL' | tr '\n' ' '; }
 o14="$(run14)"
-keys14="$(grep -c '^K$' "$CLASSIFY_LOG")"; calls14="$(grep -c '^S$' "$CLASSIFY_LOG")"
-peak14="$(awk '/^S$/{c++; if(c>m)m=c} /^E$/{c--} END{print m+0}' "$CLASSIFY_LOG")"
-[ "$keys14" -ge 2 ] && [ "$keys14" -le 4 ] && pass "classify sees 2..2*--top keys ($keys14)" || fail "classify saw $keys14 keys for --top 2"
-[ "$calls14" -eq 2 ] && [ "$peak14" -eq 2 ] && pass "classify makes at most 2 calls, at most 2 in flight (calls=$calls14 peak=$peak14)" || fail "classify calls=$calls14 peak=$peak14"
-[ "$o14" = "HIMMEL-401 HIMMEL-402 " ] && pass "parallel classify keeps rank order" || fail "rank order wrong: $o14"
-: > "$REFUSE_401"; : > "$CLASSIFY_LOG"
-o14="$(run14)"
-[ "$o14" = "HIMMEL-402 HIMMEL-403 " ] && pass "a refused row is skipped and rank order holds" || fail "refusal order wrong: $o14"
+[ "$o14" = "$KP-401 $KP-402 " ] && pass "parallel live reads keep rank order" || fail "rank order wrong: $o14"
+o14="$(JIRA_DONE="$KP-401" run14)"
+[ "$o14" = "$KP-402 $KP-403 " ] && pass "a row that is Done live is skipped and rank order holds" || fail "order after a dropped row is wrong: $o14"
 
 M20="$WORK/jira-mirror20/HIMMEL"; mkdir -p "$M20"
 M_SAVE="$M"; M="$M20"
@@ -642,7 +605,7 @@ LEGP="$WORK/HIMMEL-96-N7-prose.md"
 # shellcheck disable=SC2016
 printf '# prose\n> **Scope / do not:** writes confined to `scripts/lib/prose-dir/ (the new command + tests)`.\n\n## Results\n- 10:00 LIVE - go\n' > "$LEGP"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"},{"doc":"%s","label":"N9"},{"doc":"%s","label":"N7"}]}\n' "$LEGW" "$LEGB" "$LEGP" > "$WORK/fleet20.json"
-run20() { NEXT_DISPATCH_MIRROR="$M20" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --no-classify --workers-from "$WORK/fleet20.json" 2>/dev/null; }
+run20() { NEXT_DISPATCH_MIRROR="$M20" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --no-classify --workers-from "$WORK/fleet20.json" 2>/dev/null; }
 seed HIMMEL-97 N9 "$LEGB" scripts/lib/own-scope.sh
 f1="$(run20)"
 has "fix1: a ticket on a WRAPPED worker's file is listed" "$f1" "HIMMEL-701	"
@@ -720,13 +683,13 @@ mk HIMMEL-3 "To Do" High '[]' '["v1.0.1"]' '[]' "collides with an open PR" "Edit
 mk HIMMEL-4 "To Do" High '[]' '["v1.0.1"]' '[]' "collides with a live worker" "Edit scripts/handover/chief-kit/live-file.sh please."
 mk HIMMEL-5 "To Do" High '["operator-decision"]' '["v1.0.1"]' '[]' "decision pending" "Edit scripts/lib/gamma.sh."
 mk HIMMEL-8 "To Do" High '[]' '["v1.0.1"]' '["blocked by HIMMEL-801"]' "blocked by an open ticket" "Edit scripts/lib/zeta.sh."
-mk HIMMEL-10 "To Do" High '[]' '["v1.0.1"]' '[]' "refused by the classifier" "Edit scripts/lib/eta.sh."
+mk "$KP-10" "To Do" High '[]' '["v1.0.1"]' '[]' "Done in Jira, To Do in the mirror" "Edit scripts/lib/eta.sh."
 mk HIMMEL-52 "To Do" Medium '[]' '["v1.0.1"]' '[]' "owned by an open PR" "Edit scripts/lib/fresh-b.sh only."
 mk HIMMEL-99 "To Do" Medium '[]' '["v1.0.1"]' '[]' "owned by the live worker" "Edit scripts/lib/fresh-a.sh only."
 M="$M_SAVE"
 cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/jira-mirror30/HIMMEL.versions.tsv"
 printf '{"ts":"t","version":"v1.0.1","key":"HIMMEL-802","kind":"rm-admit","actor":"rm","by":"rm-session"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-803","kind":"rm-admit","actor":"rm"}\n{"ts":"t2","version":"v1.0.1","key":"HIMMEL-803","kind":"deferral","actor":"rm"}\n{"ts":"t","version":"v1.0.2","key":"HIMMEL-804","kind":"rm-admit","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-808","kind":"rm-admitt","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-809","gate":"intake","actor":"rm"}\n{"ts":"t","version":"v1.0.1","key":"HIMMEL-811","kind":"filed","actor":"create","ground":"rules:serious:High"}\n' > "$WORK/ledger30.jsonl"
-run30() { HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger30.jsonl" NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --top 20 --workers-from "$WORK/fleet.json" "$@" 2>/dev/null; }
+run30() { HIMMEL_ADMISSIONS_LEDGER="$WORK/ledger30.jsonl" NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --top 20 --workers-from "$WORK/fleet.json" "$@" 2>/dev/null; }
 v1="$(run30)"
 has "version: a Story with no blocker is offered" "$v1" "HIMMEL-801	"
 has "version: a residual the RM admitted (ledger row) is offered without residual-must" "$v1" "HIMMEL-802	"
@@ -750,7 +713,7 @@ has "why: an open blocker is named" "$w1" "# drop HIMMEL-8 blocker HIMMEL-801"
 has "why: an exclusion label is named" "$w1" "# drop HIMMEL-5 label operator-decision"
 has "why: a type is named" "$w1" "# drop HIMMEL-807 type Epic"
 has "why: a residual depth is named" "$w1" "# drop HIMMEL-803 residual-depth 1"
-has "why: a classification refusal is named" "$w1" "# drop HIMMEL-10 classification BLOCKED"
+has "why: a ticket that is Done in Jira is named" "$w1" "# drop $KP-10 live status Done"
 has "why: an open-PR owner is named" "$w1" "# drop HIMMEL-52 owned by open PR"
 has "why: a live-worker owner is named" "$w1" "# drop HIMMEL-99 owned by live worker"
 lacks "why: without --why no per-ticket line is printed" "$v1" "# drop HIMMEL-"
@@ -764,7 +727,7 @@ has "version: a residual with an override row is offered" "$(run30)" "HIMMEL-811
 HD7064="$WORK/hd7064"; CD7064="$WORK/cache7064"; mkdir -p "$HD7064" "$CD7064" "$WORK/home7064"
 printf 'HANDOVER_DIR=%s\n' "$HD7064" > "$CD7064/.env"
 printf '{"ts":"t","version":"v1.0.1","key":"HIMMEL-802","kind":"rm-admit","actor":"rm"}\n' > "$HD7064/admissions-ledger.jsonl"
-denv="$(env -u HANDOVER_DIR -u HIMMEL_ADMISSIONS_LEDGER HOME="$WORK/home7064" HIMMELCTL_CACHE_DIR="$CD7064" NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --top 20 --workers-from "$WORK/fleet.json" 2>/dev/null)"
+denv="$(env -u HANDOVER_DIR -u HIMMEL_ADMISSIONS_LEDGER HOME="$WORK/home7064" HIMMELCTL_CACHE_DIR="$CD7064" NEXT_DISPATCH_MIRROR="$M30" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --top 20 --workers-from "$WORK/fleet.json" 2>/dev/null)"
 has "env: a ledger under a HANDOVER_DIR set only in .env admits its residual" "$denv" "HIMMEL-802	"
 
 WS="$WORK/ts-story/workers"; mkdir -p "$WS"
@@ -777,7 +740,7 @@ retype "$MS/HIMMEL-67.md" Epic
 M="$M_SAVE"
 printf '{"key":"HIMMEL-66","state":"wrapped","resume_brief":"/x/HIMMEL-66-RESUME.md"}\n' > "$WS/HIMMEL-66.json"
 printf '{"key":"HIMMEL-67","state":"wrapped","resume_brief":"/x/HIMMEL-67-RESUME.md"}\n' > "$WS/HIMMEL-67.json"
-rs7="$(NEXT_DISPATCH_MIRROR="$MS" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify --workers-dir "$WS" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
+rs7="$(NEXT_DISPATCH_MIRROR="$MS" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-dir "$WS" --workers-from "$WORK/fleet5.json" 2>/dev/null)"
 has "story: a wrapped To Do Story with a resume brief is a RESUME row" "$rs7" "RESUME	HIMMEL-66"
 lacks "story: a wrapped Epic is still never a RESUME row" "$rs7" "HIMMEL-67	"
 
@@ -940,8 +903,6 @@ mk HIMMEL-902 "To Do" Medium '[]' '["v1.0.1"]' '[]' "stale pre-rename path nobod
 mk HIMMEL-903 "To Do" Medium '[]' '["v1.0.1"]' '[]' "new path, the old spelling is held" "Edit scripts/handover/chief-kit/dd-newn.sh only."
 mk HIMMEL-904 "To Do" Medium '[]' '["v1.0.1"]' '["blocked by HIMMEL-910"]' "blocker is Done live, In Progress in the mirror" "Edit scripts/lib/dd-904.sh only."
 mk HIMMEL-905 "To Do" Medium '[]' '["v1.0.1"]' '["blocked by HIMMEL-911"]' "blocker is live" "Edit scripts/lib/dd-905.sh only."
-mk HIMMEL-906 "To Do" Medium '[]' '["v1.0.1"]' '[]' "classifier BLOCKED, blocker Done live" "Edit scripts/lib/dd-906.sh only."
-mk HIMMEL-907 "To Do" Medium '[]' '["v1.0.1"]' '[]' "classifier BLOCKED, blocker live" "Edit scripts/lib/dd-907.sh only."
 mk HIMMEL-910 "In Progress" Medium '["parked"]' '[]' '[]' "blocker, Done live" "Edit scripts/lib/dd-910.sh only."
 mk HIMMEL-911 "In Progress" Medium '["parked"]' '[]' '[]' "blocker, live" "Edit scripts/lib/dd-911.sh only."
 mk HIMMEL-920 "To Do" Medium '[]' '["v1.0.1"]' '[]' "dir mentioned: .github/workflows" "Edit .github/workflows/dd-a.yml only."
@@ -955,8 +916,6 @@ mk HIMMEL-931 "To Do" Medium '[]' '["v1.0.1"]' '[]' "file of the PR after the un
 mk HIMMEL-932 "To Do" Medium '[]' '["v1.0.1"]' '[]' "the old name of a file a PR renames" "Edit scripts/lib/dd-old-name.sh only."
 mk HIMMEL-940 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "orphan in progress" "Edit scripts/lib/dd-940.sh only."
 mk HIMMEL-951 "To Do" Medium '["operator-decision"]' '["v1.0.1"]' '[]' "waits on an operator question" "Edit scripts/lib/dd-951.sh only."
-mk HIMMEL-960 "To Do" Medium '[]' '["v1.0.1"]' '[]' "names a directory with a held file in it" "Tidy the helpers under scripts/lib/dd-ov/."
-mk HIMMEL-961 "To Do" Medium '[]' '["v1.0.1"]' '[]' "a hook ticket naming a directory with a held file in it" "Edit scripts/hooks/dd-hk.sh and tidy scripts/lib/dd-ov2/."
 mk HIMMEL-962 "To Do" Medium '[]' '["v1.0.1"]' '[]' "names a directory without its slash" "Tidy the helpers in scripts/lib."
 M="$M_SAVE"
 cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/jira-mirror-dd/HIMMEL.versions.tsv"
@@ -977,36 +936,23 @@ if [ "$2" = list ]; then
     case "$*" in *merged*) ;; *headRefName*) cat "$DD_DIR/prs.tsv" ;; *) cut -f1 "$DD_DIR/prs.tsv" ;; esac
 fi
 EOF
-cat > "$WORK/classify-dd" <<'EOF'
-#!/usr/bin/env bash
-for k in "$@"; do
-    case "$k" in
-        HIMMEL-906) printf '%s\tBLOCKED\tscripts/lib/dd-906.sh is held (routed HIMMEL-912 in an earlier run)\n' "$k" ;;
-        HIMMEL-907) printf '%s\tBLOCKED\tscripts/lib/dd-907.sh is held (routed HIMMEL-913 in an earlier run)\n' "$k" ;;
-        HIMMEL-961) printf '%s\tBLOCKED\tscripts/lib/dd-ov2/ contains held scripts/lib/dd-ov2/y.sh (open PR 5001) — one writer per file\n' "$k" ;;
-        HIMMEL-960) printf '%s\tBLOCKED\tscripts/lib/dd-ov/ contains held scripts/lib/dd-ov/x.sh (open PR 5001) — one writer per file\n' "$k" ;;
-        *) printf '%s\tLOCAL-NATIVE\tstub\n' "$k" ;;
-    esac
-done
-EOF
 cat > "$WORK/jira-dd" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = get ] || exit 2
 st="$(awk -v k="$2" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$DD_DIR/live.txt")"
-[ -n "$st" ] || exit 1
-printf '%s\tTask\t%s\tlive\n' "$2" "$st"
+printf '%s\tTask\t%s\tlive\n' "$2" "${st:-To Do}"
 EOF
-chmod +x "$WORK/gh-dd" "$WORK/classify-dd" "$WORK/jira-dd"
-printf 'HIMMEL-910 Done\nHIMMEL-911 In Progress\nHIMMEL-912 Done\nHIMMEL-913 In Progress\n' > "$DD_DIR/live.txt"
+chmod +x "$WORK/gh-dd" "$WORK/jira-dd"
+printf 'HIMMEL-910 Done\nHIMMEL-911 In Progress\n' > "$DD_DIR/live.txt"
 printf '5001\tfix(x): [HIMMEL-9101] one\tfix/himmel-9101-one\n5002\tfix(x): [HIMMEL-9102] huge\tfix/himmel-9102-huge\n5003\tfix(x): [HIMMEL-9103] three\tfix/himmel-9103-three\n' > "$DD_DIR/prs.tsv"
-printf 'scripts/lib/dd-pr1.sh\nscripts/lib/dd-ov/x.sh\nscripts/lib/dd-ov2/y.sh\n' > "$DD_DIR/files-5001"
+printf 'scripts/lib/dd-pr1.sh\n' > "$DD_DIR/files-5001"
 printf 'scripts/lib/dd-huge.sh\n' > "$DD_DIR/files-5002"
 printf 'scripts/lib/dd-pr3.sh\nscripts/lib/dd-new-name.sh\nscripts/lib/dd-old-name.sh\n' > "$DD_DIR/files-5003"
 kp_materialize "$DD" "$WORK/dd-fx" "$KP" || exit 1
 sed "s#@@FIXTURE@@#$WORK/dd-fx#" "$WORK/dd-fx/fleet.json" > "$WORK/dd-fleet.json"
 printf 'scripts/handover/chief-kit/dd-old.sh\nscripts/handover/chief-kit/dd-newn.sh\n' > "$WORK/dd-held.txt"
 seed HIMMEL-7044 N3901 "$WORK/dd-fx/HIMMEL-7044-N3901-mentions.md" scripts/dd-own.sh  # its list also names scripts/dd-in/: a tree, noted and not held
-rundd() { NEXT_DISPATCH_MIRROR="$MD" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-dd" NEXT_DISPATCH_JIRA_CMD="$WORK/jira-dd" bash "$SUT" --classify --top 50 --held "$WORK/dd-held.txt" --workers-from "$WORK/dd-fleet.json" "$@" 2>"$WORK/dd.err"; }
+rundd() { NEXT_DISPATCH_MIRROR="$MD" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$WORK/jira-dd" bash "$SUT" --top 50 --held "$WORK/dd-held.txt" --workers-from "$WORK/dd-fleet.json" "$@" 2>"$WORK/dd.err"; }
 dd_out="$(rundd --dispositions)"
 has "dispositions: a pre-rename path overlaps its new spelling, naming the holder" "$dd_out" "# overlap HIMMEL-901 scripts/handover/console-kit/dd-old.sh with held list"
 has "dispositions: the overlapping ticket is listed, not a collision class" "$dd_out" "# disposition HIMMEL-901 listed LOCAL"
@@ -1014,10 +960,6 @@ has "dispositions: a new path overlaps the old spelling held" "$dd_out" "# overl
 has "dispositions: a stale pre-rename path nobody holds is listed" "$dd_out" "LOCAL	HIMMEL-902"
 has "dispositions: a blocker Done in the live read does not drop the ticket" "$dd_out" "LOCAL	HIMMEL-904"
 has "dispositions: a live blocker stays dropped and is named" "$dd_out" "# disposition HIMMEL-905 blocker HIMMEL-911 (In Progress"
-lacks "dispositions: a classifier BLOCKED is never lifted, even when a key in its held path is Done live" "$dd_out" "LOCAL	HIMMEL-906"
-has "dispositions: a classifier BLOCKED on a held path keeps its reason" "$dd_out" "# disposition HIMMEL-906 classification BLOCKED: scripts/lib/dd-906.sh is held (routed HIMMEL-912"
-lacks "dispositions: a classifier BLOCKED whose key in the held path is live is not listed" "$dd_out" "LOCAL	HIMMEL-907"
-has "dispositions: a classifier BLOCKED names its blocker" "$dd_out" "# disposition HIMMEL-907 classification BLOCKED: scripts/lib/dd-907.sh is held (routed HIMMEL-913"
 has "scope: a directory a live brief mentions outside its list holds nothing (.github/workflows)" "$dd_out" "LOCAL	HIMMEL-920"
 has "scope: a mentioned scripts/ci holds nothing" "$dd_out" "LOCAL	HIMMEL-921"
 has "scope: a mentioned vendored plugin dir holds nothing" "$dd_out" "LOCAL	HIMMEL-922"
@@ -1030,10 +972,6 @@ has "prs: the files of the PR after the unreadable one overlap" "$dd_out" "# ove
 has "prs: a renamed file's previous name overlaps" "$dd_out" "# overlap HIMMEL-932 scripts/lib/dd-old-name.sh with open PR 5003"
 has "prs: the files read asks for previous_filename" "$(cat "$DD_DIR/gh.args")" "previous_filename"
 lacks "prs: no PR is unknown when every files read succeeds" "$dd_out" "open PR files unknown"
-has "dispositions: a directory ticket with a held file under it is dropped, naming the file and its holder" "$dd_out" "# disposition HIMMEL-960 classification BLOCKED: scripts/lib/dd-ov/ contains held scripts/lib/dd-ov/x.sh (open PR 5001)"
-lacks "dispositions: a directory ticket with a held file under it is never listed" "$dd_out" "LOCAL	HIMMEL-960"
-has "dispositions: a hook ticket naming a directory with a held file under it is dropped, naming the holder" "$dd_out" "# disposition HIMMEL-961 classification BLOCKED: scripts/lib/dd-ov2/ contains held scripts/lib/dd-ov2/y.sh (open PR 5001)"
-lacks "dispositions: a hook ticket naming a directory with a held file under it is never listed" "$dd_out" "LOCAL	HIMMEL-961"
 printf '%s\n' "$dd_out" | grep -Eq '^LOCAL.HIMMEL-962.*files=scripts/lib/$' && pass "files: a directory named without its slash keeps the slash" || fail "files: a directory named without its slash lost the slash"
 export DDU="$WORK/ddu"; mkdir -p "$DDU"
 cp "$DD_DIR/live.txt" "$DD_DIR/prs.tsv" "$DD_DIR/files-5001" "$DD_DIR/files-5003" "$DDU/"
@@ -1058,9 +996,9 @@ has "dispositions: a worker-less In Progress ticket is a RESUME row while every 
 has "dispositions: an in-progress ticket beside an unreadable PR is a listed RESUME row" "$ddu_out" "# disposition HIMMEL-940 listed RESUME"
 has "dispositions: a label drop names the label" "$dd_out" "# disposition HIMMEL-951 label operator-decision"
 dd_n="$(printf '%s\n' "$dd_out" | grep -c '^# disposition ')"
-[ "$dd_n" = 21 ] && pass "dispositions: one line per open v1.0.1 ticket (21)" || fail "dispositions: $dd_n lines for 21 open v1.0.1 tickets"
+[ "$dd_n" = 17 ] && pass "dispositions: one line per open v1.0.1 ticket (17)" || fail "dispositions: $dd_n lines for 17 open v1.0.1 tickets"
 ddu_n="$(printf '%s\n' "$ddu_out" | grep -c '^# disposition ')"
-[ "$ddu_n" = 21 ] && pass "dispositions: an unreadable PR still leaves one line per ticket (21)" || fail "dispositions: $ddu_n lines with an unreadable PR, expected 21"
+[ "$ddu_n" = 17 ] && pass "dispositions: an unreadable PR still leaves one line per ticket (17)" || fail "dispositions: $ddu_n lines with an unreadable PR, expected 17"
 dd_plain="$(rundd)"
 lacks "dispositions: a plain run prints none" "$dd_plain" "# disposition "
 
@@ -1071,7 +1009,7 @@ MK_BARE=1 mk HIMMEL-9102 "To Do" High '[]' '["v1.0.1"]' '[]' "has neither DoD no
 mk HIMMEL-9103 "To Do" High '[]' '["v1.0.1"]' '[]' "has both" "Edit scripts/lib/proof-c.sh."
 MK_BARE=1 mk HIMMEL-9104 "To Do" High '[]' '["v1.0.1"]' '[]' "Proof is a placeholder" $'Edit scripts/lib/proof-d.sh.\n\nDoD\n- the row is green\n\nProof\nTBD\n'
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror-proof/HIMMEL.versions.tsv"
-proof_run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" HANDOVER_DIR="$WORK/proof-handover" bash "$SUT" --classify --no-classify --top 20 "$@" 2>/dev/null; }
+proof_run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" HANDOVER_DIR="$WORK/proof-handover" bash "$SUT" --no-classify --top 20 "$@" 2>/dev/null; }
 proof_out="$(proof_run)"
 has "proof: a ticket with DoD and Proof is listed" "$proof_out" "HIMMEL-9103	"
 lacks "proof: a ticket with no Proof section is not listed" "$proof_out" "HIMMEL-9101	"
@@ -1198,7 +1136,7 @@ has "live blockers: a RESUME row whose blocker is Done everywhere is listed" "$l
 has "live blockers: the header shows the mirror's age" "$lb_out" "# source mirror_age_min=90"
 has "live blockers: the header counts the live reads of the run" "$lb_out" "# source live_reads=6"
 case "$lb_out" in "# source mirror_age_min=90"*) pass "live blockers: the age header is the first line, ahead of every warning" ;; *) fail "live blockers: the age header is not first (got: ${lb_out%%$'\n'*})" ;; esac
-nomirror_out="$(NEXT_DISPATCH_MIRROR="$WORK/no-such-mirror" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --no-classify 2>&1)"; nomirror_rc=$?
+nomirror_out="$(NEXT_DISPATCH_MIRROR="$WORK/no-such-mirror" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --no-classify 2>&1)"; nomirror_rc=$?
 [ "$nomirror_rc" = 3 ] && pass "missing mirror: the dispatcher exits 3" || fail "missing mirror: the dispatcher exited $nomirror_rc"
 has "missing mirror: the error says so" "$nomirror_out" "mirror missing"
 M="$WORK/jira-mirror-ur/HIMMEL"; mkdir -p "$M"
@@ -1207,7 +1145,7 @@ chmod 000 "$M/HIMMEL-9690.md"
 if [ -r "$M/HIMMEL-9690.md" ]; then
     pass "unreadable mirror file: skipped (this user can read a mode 000 file)"
 else
-    ur_out="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --no-classify 2>&1)"; ur_rc=$?
+    ur_out="$(NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --no-classify 2>&1)"; ur_rc=$?
     [ "$ur_rc" = 3 ] && pass "unreadable mirror file: the dispatcher exits 3" || fail "unreadable mirror file: the dispatcher exited $ur_rc"
     has "unreadable mirror file: the error says so" "$ur_out" "mirror missing or unreadable"
 fi
@@ -1222,7 +1160,7 @@ mk HIMMEL-82 "In Progress" Low '[]' '[]' '[]' "held by the listed 81" "Edit scri
 M="$M_SAVE"
 LEG7="$WORK/HIMMEL-79-N8-live.md"; printf '> **Writes:** scripts/lib/rh1.sh\n# live\n' > "$LEG7"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"}]}\n' "$LEG7" > "$WORK/fleet7.json"
-rh() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" --workers-from "$WORK/fleet7.json" 2>/dev/null; }
+rh() { NEXT_DISPATCH_MIRROR="$M7" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" --workers-from "$WORK/fleet7.json" 2>/dev/null; }
 rh_full="$(rh)"; rh_full_rc=$?
 check "the full pass exits 0" "0" "$rh_full_rc"
 has "a RESUME row a live worker's scope names gets an overlap line" "$rh_full" "# overlap HIMMEL-80 scripts/lib/rh1.sh with live worker N8"
@@ -1262,7 +1200,7 @@ mk "$KP-920" "Backlog" High '[]' '[]' '[]' "a high bug filed with --backlog" "Ed
 retype "$MI/$KP-920.md" Bug
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror-intake/HIMMEL.versions.tsv"
-runi() { NEXT_DISPATCH_MIRROR="$MI" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
+runi() { NEXT_DISPATCH_MIRROR="$MI" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 oi="$(runi --priority-pool-only --owners "$KP-999" --top 7)"; oi_rc=$?
 check "(8170) the intake dispatch exits 0" "0" "$oi_rc"
 has "(8170) a pool short of the slots with versionless operator work reads INTAKE:<m>" "$oi" "# pool=3/7,INTAKE:4"
@@ -1291,7 +1229,7 @@ has "(8336) a --dispositions run prints the intake line with the version" "$od" 
 
 MN="$WORK/jira-mirror-nov/HIMMEL"; mkdir -p "$MN"; cp "$MI"/*.md "$MN"/
 printf 'v1.0.1\ttrue\t\n' > "$WORK/jira-mirror-nov/HIMMEL.versions.tsv"
-runn() { NEXT_DISPATCH_MIRROR="$MN" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
+runn() { NEXT_DISPATCH_MIRROR="$MN" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 on="$(runn --priority-pool-only --owners "$KP-999" --top 7)"
 has "(8336) with no open version the intake line names the keys and no version" "$on" "# intake 2: HIMMEL-901 HIMMEL-902"
 lacks "(8336) with no open version the intake line never reads 'for no open version'" "$on" "no open version"
@@ -1326,10 +1264,6 @@ NS_REAL_NODE="$(command -v node)"
 cat > "$NS/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
-    */scripts/lanes/cloud-route.mjs)
-        echo "$*" >> "$NS_SORT_LOG"
-        for key; do case "$key" in ACME-2001) printf '%s\tHOOK-BYPASS\tstub\n' "$key" ;; ACME-*) printf '%s\tLOCAL-NATIVE\tstub\n' "$key" ;; esac; done
-        exit 0 ;;
     */scripts/jira/dist/index.js)
         [ "${2:-}" = get ] || exit 2
         shift 2
@@ -1354,16 +1288,16 @@ esac
 exec "$NS_REAL_NODE" "$@"
 EOF
 chmod +x "$NS/bin/node"
-export NS_REAL_NODE NS_SORT_LOG="$NS/sort.log" NS_JIRA_LOG="$NS/jira.log" NS_STATUS="$NS/status.txt"
+export NS_REAL_NODE NS_JIRA_LOG="$NS/jira.log" NS_STATUS="$NS/status.txt"
 
 ns_run() {
     local mir="$1" flag="$2"; shift 2
-    : > "$NS_SORT_LOG"; : > "$NS_JIRA_LOG"; : > "$NS_JIRA_LOG.calls"
+    : > "$NS_JIRA_LOG"; : > "$NS_JIRA_LOG.calls"
     PATH="$NS/bin:$PATH" HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
         NEXT_DISPATCH_PR_SNAPSHOT=off bash "$SUT" "$@" 2>/dev/null
 }
 ns_reads() { LC_ALL=C sort "$NS_JIRA_LOG" | paste -sd, -; }
-ns_row() { printf '%s\n' "$1" | grep -E "^(LOCAL|LOCAL\?|CLOUD|SERIES|DESIGN)	([^	]*	)?$2" | head -n 1; }
+ns_row() { printf '%s\n' "$1" | grep -E "^(LOCAL|LOCAL\?|SERIES|DESIGN)	([^	]*	)?$2" | head -n 1; }
 ns_mirror() { M="$NS/$1/ACME"; mkdir -p "$M"; printf 'v1.0.1\tfalse\t\n' > "$NS/$1/ACME.versions.tsv"; }
 
 NS_M_SAVE="$M"; NS_PRS_SAVE="$(cat "$PRS_TSV")"; : > "$PRS_TSV" # read-sink-ok: the fixture file this suite writes in its own scratch folder
@@ -1379,10 +1313,9 @@ printf 'ACME-2002 Done\nACME-2003 !\nACME-2030 In Progress\n' > "$NS_STATUS"
 NS_M="$M"
 
 ns="$(ns_run "$NS_M" 0 --top 8 --why)"
-check "11797: a plain run over 20 candidates starts the sorting 0 times" 0 "$(grep -c . "$NS_SORT_LOG")"
 check "11797: it reads live only the blockers and the tickets printed or dropped at print, once each" \
     "ACME-2001,ACME-2002,ACME-2003,ACME-2006,ACME-2007,ACME-2008,ACME-2009,ACME-2010,ACME-2011,ACME-2030" "$(ns_reads)"
-check "11797: 8 rows are printed" 8 "$(printf '%s\n' "$ns" | grep -cE '^(LOCAL|LOCAL\?|CLOUD)	')"
+check "11797: 8 rows are printed" 8 "$(printf '%s\n' "$ns" | grep -cE '^(LOCAL|LOCAL\?)	')"
 check "11797: the tickets of one step are read together, and those behind an unreadable one in the next call" \
     "ACME-2001 ACME-2002 ACME-2003 ACME-2007 ACME-2008 ACME-2009 ACME-2010|ACME-2006 ACME-2030|ACME-2007 ACME-2008 ACME-2009 ACME-2010|ACME-2011|" \
     "$(LC_ALL=C sort "$NS_JIRA_LOG.calls" | tr '\n' '|')"
@@ -1407,15 +1340,8 @@ nsn="$(ns_run "$NS_M" 0 --top 8 --no-classify)"
 check "11797: control: --no-classify reads nothing live" "" "$(ns_reads)"
 has "11797: control: --no-classify prints LOCAL? from the mirror alone" "$nsn" "LOCAL?	ACME-2002	"
 
-nsc="$(ns_run "$NS_M" 0 --top 8 --classify)"
-[ -s "$NS_SORT_LOG" ] && pass "11797: --classify starts the sorting" || fail "11797: --classify started no sorting"
-check "11797: control: the sorting gives the same ticket hook" hook "$(ns_row "$nsc" ACME-2001 | awk -F'\t' '{print $NF}')"
-for ns_args in "--resume-only --classify" "--classify --resume-only"; do
-    read -r ns_a ns_b <<< "$ns_args"
-    ns_run "$NS_M" 0 --top 8 "$ns_a" "$ns_b" > /dev/null
-    # read-sink-ok: the log this suite's own stand-in wrote
-    check "11797: $ns_args neither sorts nor reads live" "|" "$(cat "$NS_SORT_LOG")|$(ns_reads)"
-done
+ns_run "$NS_M" 0 --top 8 --resume-only > /dev/null
+check "11797: --resume-only reads nothing live" "" "$(ns_reads)"
 
 printf 'ACME-2002 Done\nACME-2010 ~\nACME-2030 In Progress\n' > "$NS_STATUS"
 nst="$(NEXT_DISPATCH_BATCH_S=4 ns_run "$NS_M" 0 --top 8)"

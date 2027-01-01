@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the Claude Cloud kit, its pages, its command and the programs that followed its sessions are gone; the dispatcher offers a ticket that an old cloud session row names, still in the order of the chief's priority line, the owner sampler runs without that file, the fleet page lists the local sessions and no cloud session, asks GitHub nothing and offers no cloud filter, and no live list names a removed or missing file
+# evidence: the Claude Cloud kit, its pages, its command, its ticket sorter and the programs that followed its sessions are gone; the dispatcher refuses the sorter's flag and lists a ticket after one live look at its status; the dispatcher offers a ticket that an old cloud session row names, still in the order of the chief's priority line, the owner sampler runs without that file, the fleet page lists the local sessions and no cloud session, asks GitHub nothing and offers no cloud filter, and no live list names a removed or missing file
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::const sessions = rows.filter((r): r is FleetRow => r !== null);
-# mutate-with:   const sessions: FleetRow[] = [];
+# mutate: scripts/handover/chief-kit/next-dispatchable.sh::return 'LOCAL'
+# mutate-with:             return 'CLOUD'
 # tools: bun
 # not-shown: the fleet page drawn in a browser, the built docs site, whose menu and page list are read as files, and a whole tick over a live fleet
 set -u
@@ -34,22 +34,16 @@ case $? in
 esac
 echo "site menu, catalogs and prompt lists: no cloud lane entry"
 
-grep -nE 'scripts/cloud/|cloud-brief|claude --cloud' scripts/lanes/cloud-route.mjs
-case $? in
-    0) fail "the router still writes a brief that names the removed set-up" ;;
-    1) ;;
-    *) fail "the router cannot be read" ;;
-esac
-said="$(CLOUD_ROUTE_JIRA_CMD=false CLOUD_ROUTE_GH_CMD=false node scripts/lanes/cloud-route.mjs --bucket no-such-folder --chief c ACME-1 2>&1)"
-case "$?:$said" in
-    2:usage:*) ;;
-    *) printf '%s\n' "$said"; fail "the router takes a call that is not --classify-only" ;;
-esac
-echo "router: writes no cloud brief, and only sorts tickets"
-
-for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md; do
+for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md \
+    scripts/lanes/cloud-route.mjs scripts/lanes/cloud-capabilities.json scripts/lanes/tests/cloud-route.test.mjs; do
     [ ! -e "$p" ] || { echo "still present: $p"; fail "a cloud lane file is still there"; }
 done
+hits="$(grep -rlE 'cloud-route|cloud-capabilities|CLOUD-OK|DISPATCH_CLASSIFY' scripts/lanes scripts/lib scripts/cr scripts/ci scripts/qa scripts/models scripts/new-file-lists.mjs scripts/handover/librarian.sh scripts/handover/chief-kit/next-dispatchable.sh scripts/handover/chief-kit/not-ready.sh docs/handover docs/internals)"
+case $? in
+    0) printf '%s\n' "$hits" | sort; fail "a live file still names the ticket sorter" ;;
+    1) ;;
+    *) fail "the lanes and the chief's tools cannot be read" ;;
+esac
 echo "cloud lane files: gone"
 
 for p in cloud-liveness.mjs launch-cloud.sh test-launch-cloud.sh shepherd.sh test-shepherd.sh; do
@@ -103,6 +97,16 @@ order="$(grep '^LOCAL' "$D/rows" | cut -f2 | paste -sd' ' -)"
 echo "dispatcher offers: $order"
 case " $order " in *" $KP-9101 "*) ;; *) grep "$KP-9101" "$D/rows"; fail "an old cloud session row still holds a ticket back" ;; esac
 [ "$order" = "$KP-9101 $KP-9102" ] || fail "the priority line no longer decides the order"
+
+kit=scripts/handover/chief-kit
+JIRA_DONE="$KP-9101" NEXT_DISPATCH_JIRA_CMD="$PWD/$kit/fixtures/jira-from-mirror.sh" \
+    bash "$kit/next-dispatchable.sh" --top 5 --why --doc "$D/bucket/chief.md" --owners "$KP-9103" > "$D/rows" 2> "$D/err" || { cat "$D/err"; fail "the dispatcher did not run with live reads"; }
+cut -f1,2 "$D/rows" | grep "$KP-910[12]" | grep -v '^# disposition' | sed 's/^/live look: /'
+[ "$(grep -c "^LOCAL	$KP-9102	" "$D/rows")" = 1 ] || fail "a ticket that is still To Do is not listed after the live look"
+grep -q "^# drop $KP-9101 live status Done" "$D/rows" || fail "a ticket that is Done is not dropped after the live look"
+bash "$kit/next-dispatchable.sh" --classify > "$D/refused" 2>&1
+[ "$?" = 2 ] || { head -3 "$D/refused"; fail "the dispatcher still takes the sorter's flag"; }
+echo "dispatcher: knows no sorter"
 
 bash scripts/handover/chief-kit/ticket-hold.sh "$KP-9101" --release --cloud-session session_old --reason r --owner chief > "$D/hold" 2>&1
 [ "$?" = 2 ] || { cat "$D/hold"; fail "the hold tool still takes a cloud session over"; }

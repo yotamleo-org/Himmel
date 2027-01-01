@@ -69,14 +69,7 @@ case "$1 $2" in
 esac
 exit 0
 EOF
-cat > "$WORK/classify-q" <<'EOF'
-#!/usr/bin/env bash
-[ -z "${Q_CLASSIFY_LOG:-}" ] || printf '%s\n' "$*" >> "$Q_CLASSIFY_LOG"
-if [ "${Q_CLASSIFY:-ok}" = refuse ]; then echo 'GraphQL: API rate limit already exceeded for user ID 1.' >&2; exit 0; fi
-[ "${Q_CLASSIFY:-ok}" != hang ] || exec sleep 60
-for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
-EOF
-chmod +x "$WORK/gh-q" "$WORK/classify-q" "$Q6/realbin/gh" || exit 1
+chmod +x "$WORK/gh-q" "$Q6/realbin/gh" || exit 1
 Q6M="$WORK/q6m/HIMMEL"; mkdir -p "$Q6M"
 M_SAVE="$M"; M="$Q6M"
 mk HIMMEL-9801 "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
@@ -88,11 +81,11 @@ q6run() {
     shift
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
     [ "${1:-}" != -- ] || shift
-    Q6Q="$(TMPDIR="$Q6" tmpdir)" || { fail "T6: could not create the quota directory"; return 1; }; : > "$Q6/log"; : > "$Q6/classify.log"; rm -f "$Q6/real-gh-reached"
+    Q6Q="$(TMPDIR="$Q6" tmpdir)" || { fail "T6: could not create the quota directory"; return 1; }; : > "$Q6/log"; rm -f "$Q6/real-gh-reached"
     t0=$(date +%s)
     Q6_OUT="$(env -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
-        Q_MODE="$mode" Q_LOG="$Q6/log" Q_CLASSIFY_LOG="$Q6/classify.log" NEXT_DISPATCH_MIRROR="$Q6M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" \
-        ${envs[@]+"${envs[@]}"} timeout -k 2 40 bash "$SUT" --classify --top 4 --workers-from "$Q6/fleet.json" "$@" 2>/dev/null)"; Q6_RC=$?  # gnu-ok: the chief kit is Linux-only
+        Q_MODE="$mode" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q6M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" \
+        ${envs[@]+"${envs[@]}"} timeout -k 2 40 bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" "$@" 2>/dev/null)"; Q6_RC=$?  # gnu-ok: the chief kit is Linux-only
     Q6_SECS=$(( $(date +%s) - t0 ))
 }
 q6_paused() {
@@ -125,10 +118,6 @@ q6_paused "hung-after-probe cut by NEXT_DISPATCH_DEADLINE" gh-stall
 [ "$Q6_SECS" -le 15 ] && pass "T6 deadline: a scaled NEXT_DISPATCH_DEADLINE cuts the run (${Q6_SECS}s)" || fail "T6 deadline: a scaled NEXT_DISPATCH_DEADLINE cuts the run (${Q6_SECS}s)"
 q6run from-third -- --priority-pool-only
 q6_paused "a gh that refuses from its third call" quota-pause
-q6run healthy Q_CLASSIFY=refuse -- --priority-pool-only
-q6_paused "a refusal only during classification" quota-pause
-q6run healthy Q_CLASSIFY=hang NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only
-q6_paused "a classification that times out" gh-stall
 q6run gql-out -- --resume-only
 q6_paused "gql-out --resume-only" quota-pause
 check "T6 gql-out --resume-only: stdout is one line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c .)"
@@ -168,15 +157,12 @@ mkdir -p "$Q6/state/workers"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9802","pr":"4700","contract":"no","result":"noop"}\n' > "$Q6/state/status-events.jsonl"
 q6run view-out -- --priority-pool-only --workers-dir "$Q6/state/workers"
 q6_paused "a refused merged-PR body read" quota-pause
-[ ! -s "$Q6/classify.log" ] && pass "T6 classification is skipped once a read was refused" || fail "T6 classification is skipped once a read was refused (classifier ran: $(head -2 "$Q6/classify.log"))"
-q6run healthy -- --priority-pool-only --workers-dir "$Q6/state/workers"
-[ -s "$Q6/classify.log" ] && pass "T6 RED control: with no refusal the classifier runs" || fail "T6 RED control: with no refusal the classifier runs"
 q6_tree() { local c; for c in $(pgrep -P "$1" 2> /dev/null); do printf '%s\n' "$c"; q6_tree "$c"; done; }
 Q6T="q6term$$"
 Q6Q="$(TMPDIR="$Q6" tmpdir)" || fail "T6: could not create the quota directory"
 env -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
     Q_MODE=hung-after-probe Q_TAG="$Q6T" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q6M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" \
-    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" NEXT_DISPATCH_DEADLINE=120 bash "$SUT" --classify --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
+    NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" NEXT_DISPATCH_DEADLINE=120 bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
 q6pid=$!
 for _ in $(seq 50); do pgrep -f "q6-sleep-$Q6T" > /dev/null && break; sleep 0.2; done
 q6_kids="$(q6_tree "$q6pid")"
@@ -190,7 +176,7 @@ for q6k in $q6_alive; do kill "$q6k" 2> /dev/null; done
 pkill -f "q6-sleep-$Q6T" 2> /dev/null
 Q6H="$WORK/q6home"; mkdir -p "$Q6H"
 env -u HIMMEL_QUOTA_DIR -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HOME="$Q6H" GH_READ_ENV_ROOT="$Q6/envroot" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q6M" \
-    NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" bash "$SUT" --classify --top 4 --workers-from "$Q6/fleet.json" > /dev/null || { fail "T6: substitute gh run exited $?"; exit 1; }
+    NEXT_DISPATCH_GH_CMD="$WORK/gh-q" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null || { fail "T6: substitute gh run exited $?"; exit 1; }
 [ ! -e "$Q6H/.himmel/state/quota" ] && pass "T6 a run on a substitute gh writes no quota state under HOME" || fail "T6 a run on a substitute gh writes no quota state under HOME ($(find "$Q6H/.himmel/state/quota" 2>&1 | head -3))"
 q6run healthy NEXT_DISPATCH_GH_TIMEOUT=abc -- --priority-pool-only
 has "T6 a non-integer NEXT_DISPATCH_GH_TIMEOUT keeps each read's own bound" "$Q6_OUT" "LOCAL	HIMMEL-9801"
@@ -219,7 +205,7 @@ q7line() { printf '%s\n' "$Q6_OUT" | sed -n "$1p"; }
 q7rows() { printf '%s\n' "$Q6_OUT" | grep -c "$(printf '\tstale-gh$')"; }
 q7keys() { printf '%s\n' "$Q6_OUT" | grep "$(printf '\tstale-gh$')" | cut -f2 | sort | tr '\n' ' '; }
 Q7_THREE="$KP-9811 $KP-9812 $KP-9813 $KP-9814 "
-Q7_SKIPPED='# stale-gh rows=4 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none'
+Q7_SKIPPED='# stale-gh rows=4 skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=none'
 q7_three() {
     check "10222 $1: rc 0" 0 "$Q6_RC"
     check "10222 $1: line 2 names the stale pass" "$Q7_SKIPPED" "$(q7line 2)"
@@ -250,7 +236,6 @@ check "10222 stale-noscope: a mirror blocker lists nothing, the scoped tickets a
 check "10222 stale-order: line 3 is the mirror age" '# source mirror_age_min=' "$(q7line 3 | sed 's/[-0-9]*$//')"
 check "10222 stale-order: one stale-gh header line" 1 "$(printf '%s\n' "$Q6_OUT" | grep -c '^# stale-gh ')"
 check "10222 stale-nogh: no gh call after the stalled one" 1 "$(grep -cv -e rateLimit -e 'api -i user' "$Q6/log")"
-[ ! -s "$Q6/classify.log" ] && pass "10222 stale-nogh: the classifier never ran" || fail "10222 stale-nogh: the classifier never ran ($(head -2 "$Q6/classify.log"))"
 require_ok tick_counts bash "$HERE/tick.sh" --pool-dispositions <<< "$Q6_OUT" || exit 1
 tick_counts=$RESULT_OUT
 has "10222 stale-tick: the tick reads no counts from a stale output" "$tick_counts" "# pool-counts ?"
@@ -336,8 +321,8 @@ Q7T="term$$"
 Q6Q="$(TMPDIR="$Q6" tmpdir)" || fail "10222: could not create the quota directory"
 env -u himmel_github_token_vm2 PATH="$Q6/realbin:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$Q6/envroot" GHQ_PROBE_TIMEOUT=2 \
     Q_MODE=gql-out Q_RESET=1 Q7_TAG="$Q7T" Q_LOG="$Q6/log" NEXT_DISPATCH_MIRROR="$Q7M" NEXT_DISPATCH_GH_CMD="$WORK/gh-q" \
-    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" NEXT_DISPATCH_DEADLINE=120 \
-    bash "$SUT" --classify --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
+    NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" NEXT_DISPATCH_JIRA_CLI="$Q7/hold/index.js" NEXT_DISPATCH_DEADLINE=120 \
+    bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" > /dev/null 2>&1 &
 q7pid=$!
 for _ in $(seq 50); do pgrep -f "q7-stale-$Q7T" > /dev/null && break; sleep 0.2; done
 pgrep -f "q7-stale-$Q7T" > /dev/null && pass "10222 stale-term: the stale pass is running" || fail "10222 stale-term: the stale pass is running"
@@ -408,8 +393,8 @@ q7run files-one NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
 check "10222 snap-null: an unread PR keeps its title with null files" "None fix(x): another open change" "$(snapget '"%s %s" % (p["4602"]["files"], p["4602"]["title"])')"
 check "10222 snap-null: a title-list PR the number list lacks has null files" None "$(snapget 'p["4603"]["files"]')"
 rm -f "$SNAP"
-q7run healthy Q_CLASSIFY=hang NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
-has "10222 snap-flagged: the run was flagged" "$(q7line 1)" "# gh-stall"
+q6run view-out NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only --workers-dir "$Q6/state/workers"
+has "10222 snap-flagged: the run was flagged" "$(q7line 1)" "# quota-pause"
 check "10222 snap-flagged: and still wrote the list" "['4601', '4602']" "$(snapget 'sorted(p)')"
 snapput -3600; q7at="$(snapget 'd["at"]')"
 q7run healthy NEXT_DISPATCH_PR_SNAPSHOT="$SNAP" -- --priority-pool-only
@@ -470,12 +455,10 @@ chmod +x "$T11B/gh"
 t11run() {
     local root="$1" mode="$2"
     shift 2
-    local sorting=(--classify)
-    [ -z "${T11_PLAIN:-}" ] || sorting=()
     Q6Q="$(TMPDIR="$Q6" tmpdir)" || { fail "T11: could not create the quota directory"; return 1; }; : > "$Q6/log"; : > "$WORK/t11.log"
     T11_OUT="$(env -u himmel_github_token_vm2 -u NEXT_DISPATCH_GH_CMD PATH="$T11B:$PATH" HIMMEL_QUOTA_DIR="$Q6Q" GH_READ_ENV_ROOT="$root" GHQ_PROBE_TIMEOUT=2 \
-        Q_MODE="$mode" Q_LOG="$Q6/log" T11_LOG="$WORK/t11.log" T11_NEXT="$WORK/gh-q" NEXT_DISPATCH_MIRROR="$Q6M" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-q" \
-        "$@" timeout -k 2 40 bash "$SUT" ${sorting[@]+"${sorting[@]}"} --top 4 --workers-from "$Q6/fleet.json" --priority-pool-only 2>/dev/null)"  # gnu-ok: the chief kit is Linux-only
+        Q_MODE="$mode" Q_LOG="$Q6/log" T11_LOG="$WORK/t11.log" T11_NEXT="$WORK/gh-q" NEXT_DISPATCH_MIRROR="$Q6M" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" \
+        "$@" timeout -k 2 40 bash "$SUT" --top 4 --workers-from "$Q6/fleet.json" --priority-pool-only 2>/dev/null)"  # gnu-ok: the chief kit is Linux-only
 }
 t11run "$WORK/t11root" healthy
 has "T11: a run with a read token lists the pool row" "$T11_OUT" "LOCAL	HIMMEL-9801"
@@ -506,21 +489,7 @@ has "T11 RED control: its PR list goes out on main, as today" "$(cat "$WORK/t11.
 lacks "T11 RED control: no read rides a read token" "$(cat "$WORK/t11.log")" "ghp_"
 t11run "$Q6/envroot" gql-out
 has "T11 RED control: with no read token the gate pauses on main's row" "$T11_OUT" "# quota-pause QUOTA-PAUSE github graphql token=main"
-cat > "$T11B/cr-gh" <<'EOF'
-#!/usr/bin/env bash
-printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$T11_CR_LOG"
-echo '[]'
-EOF
-chmod +x "$T11B/cr-gh"
-: > "$WORK/t11cr.log"
-t11run "$WORK/t11root" healthy T11_MAIN_LOW=1 NEXT_DISPATCH_CLASSIFY_CMD= CLOUD_ROUTE_GH_CMD="$T11B/cr-gh" T11_CR_LOG="$WORK/t11cr.log" CLOUD_ROUTE_JIRA_CMD=false
-has "T11: with the real classifier on, main under the floor pauses the run although the read rows are ok" "$T11_OUT" "# quota-pause QUOTA-PAUSE github graphql token=main remaining=100"
-[ ! -s "$WORK/t11cr.log" ] && pass "T11: and the classifier makes no main read" || fail "T11: and the classifier makes no main read ($(head -3 "$WORK/t11cr.log"))"
-: > "$WORK/t11cr.log"
-t11run "$WORK/t11root" healthy NEXT_DISPATCH_CLASSIFY_CMD= CLOUD_ROUTE_GH_CMD="$T11B/cr-gh" T11_CR_LOG="$WORK/t11cr.log" CLOUD_ROUTE_JIRA_CMD=false
-has "T11 RED control: with main healthy the real classifier runs" "$(cat "$WORK/t11cr.log")" "main pr list"
-: > "$WORK/t11cr.log"
-T11_PLAIN=1 t11run "$WORK/t11root" healthy T11_MAIN_LOW=1 NEXT_DISPATCH_CLASSIFY_CMD= NEXT_DISPATCH_JIRA_CMD=false CLOUD_ROUTE_GH_CMD="$T11B/cr-gh" T11_CR_LOG="$WORK/t11cr.log"
+t11run "$WORK/t11root" healthy T11_MAIN_LOW=1 NEXT_DISPATCH_JIRA_CMD=false
 has "11797: a plain run with main under the floor still lists" "$T11_OUT" "LOCAL?	$KP-9801"
 lacks "11797: and does not pause the list on main's row" "$T11_OUT" "# quota-pause QUOTA-PAUSE github graphql token=main"
 
@@ -535,7 +504,7 @@ M="$rk_save"
 printf 'v1.0.1\tfalse\t\n' > "$HOME/.himmel/state/jira-mirror/CONFKEY.versions.tsv"
 printf 'v1.0.1\tfalse\t\n' > "$RK/ovr/OVR.versions.tsv"
 rkrun() { env -u NEXT_DISPATCH_MIRROR HIMMEL_JIRA_MIRROR= JIRA_PROJECT_KEY= HIMMEL_CONFIG_DIR="$RK/conf" HIMMELCTL_CACHE_DIR="$RK/cache" \
-    NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" "$@" bash "$SUT" --classify 2>/dev/null; }
+    NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" "$@" bash "$SUT" 2>/dev/null; }
 out="$(rkrun)"
 has "a himmel.conf key and no override reads jira-mirror/<that key>" "$out" "CONFKEY-1	"
 out="$(rkrun NEXT_DISPATCH_MIRROR="$RK/ovr/OVR")"
@@ -1405,9 +1374,9 @@ ow_mirror() {
     printf 'v1.0.1\tfalse\t\n' > "$OW/$1/HIMMEL.versions.tsv"
 }
 ow_mk() { local M="$OW_M"; mk "$@"; }
-ow_run() { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>/dev/null; }
-ow_run2() { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" 2>&1; }
-ow_err() { { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --classify "$@" > /dev/null; } 2>&1; }
+ow_run() { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
+ow_run2() { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>&1; }
+ow_err() { { NEXT_DISPATCH_MIRROR="$OW_M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" > /dev/null; } 2>&1; }
 ow_oracle() {
     HOME="${2:-$HOME}" bash -c '. "$1/ticket-status.sh"; ts_worker_state "$2"' fleet-runtime "$HERE/../../lib" "$1" 2>/dev/null
 }
@@ -1812,7 +1781,7 @@ printf 'CORE HIMMEL-91 label core\n' > "$OW/u3cg/core/HIMMEL-91"
 printf 'NO-SPEC HIMMEL-91\n' > "$OW/u3cg/spec/HIMMEL-91"
 ow_u3m="$OW_M"
 ow_u3out="$(ow_u3 --top 20 --dispositions --workers-from "$OW/fleet-u1.json")"
-for ow_kind in 'LOCAL' 'LOCAL\?' 'CLOUD' 'DESIGN' 'SERIES'; do
+for ow_kind in 'LOCAL' 'LOCAL\?' 'DESIGN' 'SERIES'; do
     check "9335 U3: no $ow_kind row names HIMMEL-90 or HIMMEL-91 while the fleet is unknown" "0" "$(ow_kindrows "$ow_u3out" "$ow_kind")"
 done
 has "9335 U3: the header counts 0 collision-free" "$ow_u3out" "0 collision-free"
@@ -2572,7 +2541,7 @@ LONG107="$(printf 'z%.0s' $(seq 1 700))"
     for n in $(seq 1 26); do mk "$KP-107$(printf '%02d' "$n")" "To Do" Medium '[]' '["v1.0.1"]' '[]' "no scope $n" "Keep the thing going $n."; done
     mk "$KP-10700" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, no scope" "$LONG107"
 )
-run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
+run107() { NEXT_DISPATCH_MIRROR="$M107" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --top 60 --workers-dir "$WORK/s107/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
 gone107="$WORK/b107-never.jsonl"
 for flag_args in "--scope-batch|$gone107" "--batch-size|3" "--scope-batch|$gone107|--batch-size|3"; do
     IFS='|' read -r -a flag_arr <<< "$flag_args"
@@ -2590,19 +2559,9 @@ nm69() {
 }
 ip69() { mk "HIMMEL-$1" "${3:-In Progress}" Medium "${4:-[]}" "$V69" '[]' "t$1" "Edit ${2:-scripts/lib/f69-$1.sh} only."; }
 td69() { mk "HIMMEL-$1" "To Do" Medium "${3:-[]}" "$V69" '[]' "t$1" "Edit ${2:-scripts/lib/f69-$1.sh} only."; }
-cat > "$WORK/classify69" <<'EOF'
-#!/usr/bin/env bash
-[ -n "${CLASSIFY69_LOG:-}" ] && printf 'call %s\n' "$#" >> "$CLASSIFY69_LOG"
-for k in "$@"; do
-    [ -n "${CLASSIFY69_LOG:-}" ] && printf 'key %s\n' "$k" >> "$CLASSIFY69_LOG"
-    case " ${BLOCK69:-} " in *" $k "*) printf '%s\tBLOCKED\tstub\n' "$k" ;; *) printf '%s\tLOCAL-NATIVE\tstub\n' "$k" ;; esac
-done
-EOF
-chmod +x "$WORK/classify69"
-export CLASSIFY69_LOG="$WORK/classify69.log" BLOCK69=""
 r69() {
     local mir="$1"; shift
-    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify69" bash "$SUT" --classify --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null | grep -v '^# fill-order '
+    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null | grep -v '^# fill-order '
 }
 k69() { grep -v '^#' | cut -f1,2 | tr '\t' ':' | paste -sd, -; }
 pri69() { printf '# chief\n\n## Live state\n\npriority: %s\n' "$2" > "$1"; }
@@ -2673,14 +2632,11 @@ check "10769 T-Q6: the tier-1 backfill precedes tier 4" "RESUME:HIMMEL-6981,RESU
 
 nm69 b1 ver; ip69 6991; td69 6992; td69 6993; MB1="$M"
 DB1="$WORK/chief-b1-69.md"; pri69 "$DB1" "6991 6992 6993"
-BLOCK69="$KP-6992"
-check "10769 T-B1: the BLOCKED row is dropped and the next fresh row takes the slot" "RESUME:HIMMEL-6991,LOCAL:HIMMEL-6993" "$(r69 "$MB1" --top 2 --doc "$DB1" --priority-pool-only | k69)"
+check "10769 T-B1: the Done row is dropped and the next fresh row takes the slot" "RESUME:HIMMEL-6991,LOCAL:HIMMEL-6993" "$(JIRA_DONE="$KP-6992" r69 "$MB1" --top 2 --doc "$DB1" --priority-pool-only | k69)"
 nm69 b2 ver; ip69 7001; ip69 7002; td69 7003; MB2="$M"
 DB2="$WORK/chief-b2-69.md"; pri69 "$DB2" "7001 7002 7003"
-BLOCK69="$KP-7003"
-b2="$(r69 "$MB2" --top 2 --doc "$DB2" --priority-pool-only)"
-BLOCK69=""
-check "10769 T-B2: BLOCKED fresh rows use up the slots: the backfill lists the second RESUME row" "RESUME:HIMMEL-7001,RESUME:HIMMEL-7002" "$(printf '%s\n' "$b2" | k69)"
+b2="$(JIRA_DONE="$KP-7003" r69 "$MB2" --top 2 --doc "$DB2" --priority-pool-only)"
+check "10769 T-B2: Done fresh rows use up the slots: the backfill lists the second RESUME row" "RESUME:HIMMEL-7001,RESUME:HIMMEL-7002" "$(printf '%s\n' "$b2" | k69)"
 has "10769 T-B2: # pool=2/2" "$b2" "# pool=2/2"
 
 r1p="$(r69 "$MP69" --resume-only --top 3 | grep -v '^# source ')"
@@ -2706,22 +2662,19 @@ for s69 in plain pool; do
 done
 
 cl69() {
-    : > "$CLASSIFY69_LOG"; r69 "$1" --top "$2" > "$WORK/cl69.out"
-    printf '%s %s\n' "$(grep -c '^call ' "$CLASSIFY69_LOG")" "$(grep -c '^key ' "$CLASSIFY69_LOG")"
+    r69 "$1" --top "$2" > "$WORK/cl69.out"
+    sed -n 's/^# source row_reads=//p' "$WORK/cl69.out"
 }
 nm69 c1 nover; for n in 7031 7032 7033; do ip69 "$n"; done; for n in 7041 7042 7043 7044 7045 7046 7047 7048 7049 7050; do td69 "$n"; done; MC1="$M"
-c1="$(cl69 "$MC1" 4)"; c1keys="${c1#* }"
-[ "$c1keys" -le 4 ] && pass "10769 T-C1: top 4 over 3 RESUME and 10 To Do classifies at most 4 keys ($c1)" || fail "10769 T-C1: classified $c1 (calls keys), want at most 4 keys"
+check "10769 T-C1: top 4 over 3 RESUME and 10 To Do reads 2 rows live" 2 "$(cl69 "$MC1" 4)"
 nm69 c3 nover; for n in 7051 7052 7053 7054 7055 7056; do ip69 "$n"; done; for n in 7061 7062 7063 7064 7065 7066 7067 7068 7069 7070; do td69 "$n"; done; MC3="$M"
 c3="$(cl69 "$MC3" 4)"
-check "10769 T-C3: RESUME rows fill --top and the prefetch still runs: 2 calls, 4 keys" "2 4" "$c3"
+check "10769 T-C3: RESUME rows take half of --top and 2 rows are read live" 2 "$c3"
 check "10769 T-C3: and the listing ends in 2 fresh rows" "RESUME:HIMMEL-7051,RESUME:HIMMEL-7052,LOCAL:HIMMEL-7061,LOCAL:HIMMEL-7062" "$(k69 < "$WORK/cl69.out")"
 nm69 c2 nover; for n in 7071 7072 7073; do ip69 "$n"; done; for n in 7081 7082 7083 7084 7085 7086; do td69 "$n"; done; MC2="$M"
-BLOCK69="$KP-7081 $KP-7082 $KP-7083 $KP-7084"
-c2="$(cl69 "$MC2" 4)"
-check "10769 T-C2: 4 BLOCKED fresh rows: 2 RESUME and the 2 unblocked fresh rows" "RESUME:HIMMEL-7071,RESUME:HIMMEL-7072,LOCAL:HIMMEL-7085,LOCAL:HIMMEL-7086" "$(k69 < "$WORK/cl69.out")"
-check "10769 T-C2: the classify call count is pinned" "3 6" "$c2"
-BLOCK69=""
+c2="$(JIRA_DONE="$KP-7081 $KP-7082 $KP-7083 $KP-7084" cl69 "$MC2" 4)"
+check "10769 T-C2: 4 fresh rows Done in Jira: 2 RESUME and the 2 other fresh rows" "RESUME:$KP-7071,RESUME:$KP-7072,LOCAL:$KP-7085,LOCAL:$KP-7086" "$(k69 < "$WORK/cl69.out")"
+check "10769 T-C2: each fresh row is read live once" 6 "$c2"
 M="$fixture_mirror"
 
 nm91() {
@@ -2846,7 +2799,7 @@ printf '\n## Comments\n\n### chief — 2026-11-27T14:00\n\nreadiness: after scri
 t44 4428 "Follow-up of X writes: specs/audits/x.md"
 t44 4429 "Background is in specs/audits/x.md. Writes: the reader"
 M="$fixture_mirror"
-s44() { NEXT_DISPATCH_GIT_DIR="${GD44:-$SG}" NEXT_DISPATCH_MIRROR="$M44" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
+s44() { NEXT_DISPATCH_GIT_DIR="${GD44:-$SG}" NEXT_DISPATCH_MIRROR="$M44" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 l44="$(s44 --top 100)"
 w44() { s44 --why-ticket "$KP-$1"; }
 row44() { printf '%s\n' "$l44" | grep -F "	$KP-$1	"; }
@@ -2940,7 +2893,7 @@ t43 4326 'Follow-up of HIMMEL-1 (the finding is at scripts/lib/c14.sh).'
 t43 4327 'Follow-up of HIMMEL-1 (the code is at scripts/lib/c14b.sh:42).'
 t43 4324 'Writes: scripts/lib/c12-a.sh scripts/lib/c12-b.sh Follow-up of HIMMEL-11798 (PR 6371). Trust path: needs a trust-reviewed GO.'
 M="$fixture_mirror"
-s43() { NEXT_DISPATCH_GIT_DIR="$S43" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M43" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
+s43() { NEXT_DISPATCH_GIT_DIR="$S43" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M43" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 w43() { s43 --why-ticket "$KP-$1"; }
 sc43() { w43 "$1" | grep -F "# scope $KP-$1 "; }
 has "11430 C1: a path a follow-up line only cites is no write" "$(sc43 4301)" "# scope $KP-4301 description: scripts/lib/c1-own.sh reads=-"
@@ -3005,8 +2958,8 @@ printf '{"key":"HIMMEL-9807","state":"wrapped","resume_brief":"/x/HIMMEL-9807-RE
 printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5301"
 printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5302"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9808","pr":"5301","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"HIMMEL-9809","pr":"5302","contract":"no","result":"noop"}\n' > "$HO/status-events.jsonl"
-ho_run() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --workers-dir "$HO/workers" --workers-from "$WORK/fleet5.json" --top 20 "$@" 2>/dev/null; }
-ho_why() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify --workers-dir "$HO/workers" "$@" 2>/dev/null; }
+ho_run() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-dir "$HO/workers" --workers-from "$WORK/fleet5.json" --top 20 "$@" 2>/dev/null; }
+ho_why() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --workers-dir "$HO/workers" "$@" 2>/dev/null; }
 ho="$(ho_run)"
 lacks "11836: a To Do ticket another contributor holds is not listed" "$ho" "LOCAL	HIMMEL-9801"
 has "11836: it is dropped with the held-by reason" "$(ho_run --why)" "# drop HIMMEL-9801 held-by another contributor"
@@ -3074,7 +3027,7 @@ printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
 printf '{"schema":1,"workers":[]}\n' > "$DA/b/fleet.json"
 bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' --metadata '{"due":"2026-11-16"}' >/dev/null || fail "dn: could not seed the owed proof of 9810"
 dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
-    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" --classify ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
+    NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
 dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
 dn_set() { printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"; [ "$#" -gt 0 ] && printf 'pool-disposition: %s\n' "$@" >> "$DA/b/chief.md"; return 0; }
 dn0="$(dn_run)"
@@ -3201,7 +3154,7 @@ open(out, 'w').write('\n'.join(lines) + '\n')
 PYEOF
 }
 fo_doc() { printf '# chief\n\n## Live state\n\nlegs: none\nfill-order: %s r1\n\n## Later\n\nfill-order: /nowhere/ignored r9\n' "$2" > "$1"; }
-fo_run() { local mir="$1"; shift; NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" bash "$SUT" --classify "$@" 2>/dev/null; }
+fo_run() { local mir="$1"; shift; NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" "$@" 2>/dev/null; }
 fo_keys() { awk -F'\t' '!/^#/ && $2 ~ /^HIMMEL-90[0-9][0-9]$/ { print $2 }' | paste -sd, -; }
 fo_only() { tr ',' '\n' | grep -xFf "$FOD/reckeys.txt" | paste -sd, -; }
 fo_row() { printf '%s\n' "$1" | awk -F'\t' -v k="$2" '!/^#/ && $2 == k { print $1 }'; }
@@ -3379,7 +3332,7 @@ fp_pool="$(fo_run "$FP" --top 20 --doc "$FOD/doc-fp.md" --owners "$KP-9111" --pr
 has "12097 fill-order-parked: the pool gates the unowned IN CI key" "$fp_pool" "# pool-gated HIMMEL-9102 $WHY1"
 fp_why="$(fo_run "$FP" --why-ticket "$fp_k2" --doc "$FOD/doc-fp.md" --no-classify)"
 has "12097 fill-order-parked: --why-ticket names the gate" "$fp_why" "GATE HIMMEL-9110 fill-order-parked: $WHY1"
-NEXT_DISPATCH_MIRROR="$FP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-s" require_ok fp_unk bash "$SUT" --classify --top 20 --doc "$FOD/doc-fp.md" --resume-only --workers-from "$WORK/no-such-fleet.json" || exit 1
+NEXT_DISPATCH_MIRROR="$FP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" require_ok fp_unk bash "$SUT" --top 20 --doc "$FOD/doc-fp.md" --resume-only --workers-from "$WORK/no-such-fleet.json" || exit 1
 fp_unk=$RESULT_OUT
 lacks "12097 fill-order-parked: with the owners unknown nothing is gated" "$fp_unk" "# pool-gated"
 mkdoc "$WORK/HIMMEL-790-N5-series.md" 2 ""; mkfleet "$WORK/fleet-s.json" "N5:$WORK/HIMMEL-790-N5-series.md"

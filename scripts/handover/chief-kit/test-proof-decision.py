@@ -1021,16 +1021,13 @@ class ChiefDecision(unittest.TestCase):
                            env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')})
         (nd / 'stub.js').write_text("const a = process.argv.slice(2);\nif (a[0] === 'release' && a[1] === 'core-check') "
                                     "for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);\nelse process.exit(2);\n")
-        classify = nd / 'classify'
-        classify.write_text('#!/usr/bin/env bash\nfor k in "$@"; do printf \'%s\\tLOCAL-NATIVE\\tstub\\n\' "$k"; done\n')
-        classify.chmod(0o755)
         leg = nd / f'{KP}-399-N1-live.md'
         leg.write_text('> **Writes:** none named\n# live\n')
         (nd / 'fleet.json').write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(leg), 'label': 'N1'}]}))
         (Path(env['TICKET_STATUS_STATE_DIR']) / 'workers').mkdir(exist_ok=True)
         run_env = {**os.environ, **env, 'HANDOVER_DIR': str(nd / 'h'), 'HIMMEL_ADMISSIONS_LEDGER': str(nd / 'ledger.jsonl'),
                    'NEXT_DISPATCH_GIT_DIR': str(nd / 'git'), 'NEXT_DISPATCH_MAIN_REF': 'main', 'NEXT_DISPATCH_MIRROR': str(mirror),
-                   'NEXT_DISPATCH_JIRA_CLI': str(nd / 'stub.js'), 'NEXT_DISPATCH_CLASSIFY_CMD': str(classify), 'NEXT_DISPATCH_BODY_CACHE': 'off'}
+                   'NEXT_DISPATCH_JIRA_CLI': str(nd / 'stub.js'), 'NEXT_DISPATCH_JIRA_CMD': str(HERE / 'fixtures' / 'jira-from-mirror.sh'), 'NEXT_DISPATCH_BODY_CACHE': 'off'}
         (nd / 'h').mkdir(exist_ok=True)
         r = subprocess.run(['bash', str(HERE / 'next-dispatchable.sh'), '--workers-dir', str(Path(env['TICKET_STATUS_STATE_DIR']) / 'workers'),
                             '--workers-from', str(nd / 'fleet.json')], capture_output=True, text=True, env=run_env, timeout=60)

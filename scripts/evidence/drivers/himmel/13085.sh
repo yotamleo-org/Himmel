@@ -70,8 +70,7 @@ cat >"$w/gh" <<'EOF' || fail "no stubs"
 case "$1 $2" in "pr list") exit 0 ;; esac
 exit 64
 EOF
-printf '#!/bin/sh\nexit 0\n' >"$w/classify" || fail "no stubs"
-chmod +x "$w/gh" "$w/classify" || fail "no stubs"
+chmod +x "$w/gh" || fail "no stubs"
 printf 'const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf("--key") + 1)) console.log("NOT-CORE " + k);\n' >"$w/jira.js" || fail "no stubs"
 export NEXT_DISPATCH_JIRA_CLI="$w/jira.js"
 printf 'v1.0.1\tfalse\t\n' >"$m.versions.tsv" || fail "no version list"
@@ -80,7 +79,6 @@ printf '### In front\n| What | Tickets |\n|---|---|\n| Bind | DEMO-1 |\n| Print 
 order cutover "$lists" --by first --owner desk >"$w/taken" || fail "cannot switch to lines"
 export NEXT_DISPATCH_MIRROR="$m"
 export NEXT_DISPATCH_GH_CMD="$w/gh"
-export NEXT_DISPATCH_CLASSIFY_CMD="$w/classify"
 export NEXT_DISPATCH_GIT_DIR="$w/git"
 export NEXT_DISPATCH_MAIN_REF='main'
 kit='scripts/handover/chief-kit'

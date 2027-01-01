@@ -57,7 +57,7 @@ printf '%s\n' \
     '# disposition '"$KP"'-2 collision scripts/a.sh held by PR #20' \
     '# disposition '"$KP"'-3 blocker '"$KP"'-900 (In Progress, live)' \
     '# disposition '"$KP"'-4 label operator-decision' \
-    '# disposition '"$KP"'-5 classification BLOCKED: broad task' \
+    '# disposition '"$KP"'-5 live status Done' \
     '# disposition '"$KP"'-6 listed MERGED-NOT-CLOSED' \
     '# disposition '"$KP"'-7 listed LOCAL' \
     '# disposition '"$KP"'-8 below --top 7' \
@@ -139,17 +139,14 @@ PD="$W/pd-mirror/HIMMEL"; mkdir -p "$PD"
 for n in 901 902 904; do sed 's/fixVersions: \[\]/fixVersions: ["v1.1.3"]/' "$OW/HIMMEL-$n.md" > "$PD/HIMMEL-$n.md"; done
 printf 'v1.1.3\tfalse\t\n' > "$W/pd-mirror/HIMMEL.versions.tsv"
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-904 question operator decision 268\n' > "$pd_doc"
-# shellcheck disable=SC2016  # the fixture expands arguments when the classifier runs
-printf '#!/bin/sh\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$W/pd-classify"
-chmod +x "$W/pd-classify"
 pd_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
-pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
+pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
 contains 'a real tick uses the shared pool interpretation with PR ownership and chief decisions' "$pd_tick" ' pool=3/1/2/1 '
 
 PDI="$W/pdi-mirror/HIMMEL"; mkdir -p "$PDI" "$W/ic-dir"
 cp "$PD"/*.md "$PDI"/; cp "$W/pd-mirror/HIMMEL.versions.tsv" "$W/pdi-mirror/HIMMEL.versions.tsv"
 ic_doc="$W/ic-dir/$KP-8336-chief.md"; cp "$pd_doc" "$ic_doc"
-ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
+ic_tick() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" "$@" --doc "$ic_doc" 2>/dev/null; }
 not_contains 'with no versionless operator ticket the tick prints no INTAKE=' "$(ic_tick)" ' INTAKE='
 not_contains 'with no focus-chains.json the tick prints no chains=' "$(ic_tick)" ' chains='
 sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/$KP-904.md" > "$PDI/$KP-905.md"
@@ -167,7 +164,7 @@ contains 'the plain tick intake: line carries the oldest age' "$(ic_tick --verbo
 printf '%s\n0\n' "$((ia_now - 3 * 3600 - 60))" > "$W/handover/inbox/N65.md.wait.intake"
 contains 'the oldest of several waiter clocks wins' "$(ic_tick)" ' INTAKE-AGE=7h'
 rm -f "$W/handover/inbox/N65.md.wait.intake"
-ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
+ic_stderr() { NEXT_DISPATCH_MIRROR="$PDI" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/ic-state" TOKEN='' bash "$SUT" --doc "$ic_doc" >/dev/null 2>"$W/ic-err"; cat "$W/ic-err"; }
 for ia_bad_clock in 'garbage' '18446744073709551616'; do
     printf '%s\n0\n' "$ia_bad_clock" > "$ia_clock"
     ia_bad="$(ic_tick)"; ia_rc=$?
@@ -210,7 +207,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\n[ "$1" != 0.25 ] || echo poll >> %q\nexec %q "$@"\n' "$pool_ev/polls" "$(command -v sleep)" > "$pool_ev/bin/sleep"
     chmod +x "$pool_ev/bin/sleep"
-    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_SECTION_WAIT=0 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' PATH="$pool_ev/bin:$PATH" "$_TIMEOUT_BIN" -k 2 120 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
+    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_SECTION_WAIT=0 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' PATH="$pool_ev/bin:$PATH" "$_TIMEOUT_BIN" -k 2 120 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
     pd_slow_out="$(pd_slow)"; pd_rc=$?
     [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick until the 120 s ceiling (rc $pd_rc)"
     pd_polls="$(grep -c poll "$pool_ev/polls" 2>/dev/null)"
@@ -223,7 +220,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     contains 'the next tick counts from the finished snapshot' "$(pd_slow)" ' pool=3/1/2/1 '
     # shellcheck disable=SC2016  # the wrapper's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) [ -z "${SPIN:-}" ] || { %s; } ;; esac\nexec bash %q "$@"\n' "$spin9342" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
+    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
     pd_base9342="$(pd_cpu9342 '')"
     contains 'the control tick counts from the snapshot it waited for' "$(cat "$W/pd-cpu-line")" ' pool=3/1/2/1 '
     pd_spin9342="$(pd_cpu9342 1)"
@@ -285,7 +282,7 @@ s2_produce() {
 s2_pd() { s2 bash "$SUT" --pool-dispositions --doc "$1" < "$S2/rows" 2>/dev/null; }
 s2_tick() {
     local doc="$1" l rc; shift
-    s2 env NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" TICK_POOL_WAIT=0 "$@" bash "$SUT" --doc "$doc" > /dev/null 2>&1
+    s2 env NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" TICK_POOL_WAIT=0 "$@" bash "$SUT" --doc "$doc" > /dev/null 2>&1
     rc=$?
     for l in "$S2ST"/tick-pool-*.lock; do [ ! -e "$l" ] || flock "$l" true; done
     [ "$rc" -eq 0 ] || fail "s2_tick $doc: the tick exited $rc"
@@ -419,7 +416,7 @@ contains 'R19 and the key stays unresolved changed' "$(s2_pd "$d15")" "$u15"
 S2ST="$S2/st-r15t"; rm -rf "$S2ST"; mkdir -p "$S2ST"
 s3_tick() {
     local l out
-    out="$(s2 env NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" TICK_POOL_WAIT=0 bash "$SUT" --doc "$1" 2>/dev/null)"
+    out="$(s2 env NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_JIRA_CMD="$HERE/fixtures/jira-from-mirror.sh" TICK_POOL_WAIT=0 bash "$SUT" --doc "$1" 2>/dev/null)"
     for l in "$S2ST"/tick-pool-*.lock; do [ ! -e "$l" ] || flock "$l" true; done
     printf '%s\n' "$out"
 }
