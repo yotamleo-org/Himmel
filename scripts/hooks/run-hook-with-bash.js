@@ -394,6 +394,38 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   READINESS_GUARD,
 ]);
 
+// Himmel deleted these. A hook list from before still names them, and a name here is passed over when its file is gone.
+const REMOVED_CHECKS = new Set([
+  'allow-thread-resolve.sh',
+  'block-bank-lift-writes.sh',
+  'block-bare-qmd-query.sh',
+  'block-chokepoint-env-prefix.sh',
+  'block-leg-askuserquestion.sh',
+  'block-rogue-claude-schedule.sh',
+  'block-tail-pipe-on-gates.sh',
+  'bus-deliver-hook.sh',
+  'bus-deliver-sessionstart.sh',
+  'claudex-inbox-hook.sh',
+  'claudex-inbox-sessionstart.sh',
+  'console-compact-reinject.sh',
+  'console-precompact-snapshot.sh',
+  'guard-identical-denied-retry.sh',
+  'guard-leg-context-handoff.sh',
+  'guard-leg-wakeup.sh',
+  'guard-memory-capture.sh',
+  'guard-merge-compound.sh',
+  'guard-pr-check-literal.sh',
+  'memory-bash-line-check.sh',
+  'memory-index-state-notice.sh',
+  'require-quiet-run.sh',
+  'speak-reply.sh',
+  'stop-console-idle-guard.sh',
+]);
+
+function removedCheck(script) {
+  return REMOVED_CHECKS.has(path.basename(script)) && path.basename(path.dirname(script)) === 'hooks' && !fs.existsSync(script);
+}
+
 function envMs(name, fallback) {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
@@ -2018,7 +2050,13 @@ function main() {
     return;
   }
   if (chain) {
-    process.exitCode = verdict(runChain(hookArgs, lifecycle, entryTimeoutS));
+    const members = hookArgs.filter((member) => !removedCheck(member));
+    process.exitCode = verdict(members.length ? runChain(members, lifecycle, entryTimeoutS) : 0);
+    return;
+  }
+
+  if (removedCheck(hookArgs[0])) {
+    process.exitCode = verdict(0);
     return;
   }
 
@@ -2146,6 +2184,7 @@ module.exports = {
   LONE_KEPT_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  REMOVED_CHECKS,
   parseHookArgs,
   claudeLane,
   memberTimeoutMs,

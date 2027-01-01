@@ -3,6 +3,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,34 @@ const (
 
 // A variable so a test can fire the join timer while a member still runs.
 var joinGrace = 2 * time.Second
+
+// Himmel deleted these. A hook list from before still names them, and a name here is passed over when its file is gone.
+var removedChecks = map[string]bool{
+	"allow-thread-resolve.sh":         true,
+	"block-bank-lift-writes.sh":       true,
+	"block-bare-qmd-query.sh":         true,
+	"block-chokepoint-env-prefix.sh":  true,
+	"block-leg-askuserquestion.sh":    true,
+	"block-rogue-claude-schedule.sh":  true,
+	"block-tail-pipe-on-gates.sh":     true,
+	"bus-deliver-hook.sh":             true,
+	"bus-deliver-sessionstart.sh":     true,
+	"claudex-inbox-hook.sh":           true,
+	"claudex-inbox-sessionstart.sh":   true,
+	"console-compact-reinject.sh":     true,
+	"console-precompact-snapshot.sh":  true,
+	"guard-identical-denied-retry.sh": true,
+	"guard-leg-context-handoff.sh":    true,
+	"guard-leg-wakeup.sh":             true,
+	"guard-memory-capture.sh":         true,
+	"guard-merge-compound.sh":         true,
+	"guard-pr-check-literal.sh":       true,
+	"memory-bash-line-check.sh":       true,
+	"memory-index-state-notice.sh":    true,
+	"require-quiet-run.sh":            true,
+	"speak-reply.sh":                  true,
+	"stop-console-idle-guard.sh":      true,
+}
 
 // Both this list and registry mustRun flags establish a mandatory member.
 var mustRunMembers = map[string]bool{
@@ -733,6 +762,9 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 				continue
 			}
 			st, err := os.Stat(m.script)
+			if errors.Is(err, os.ErrNotExist) && removedChecks[m.base] && filepath.Base(filepath.Dir(m.script)) == "hooks" {
+				continue
+			}
 			if err != nil || !st.Mode().IsRegular() {
 				return nil, fmt.Errorf("chain member not found: %s", m.script)
 			}
