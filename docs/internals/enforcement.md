@@ -86,6 +86,11 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   touched file did not have; an older function above 30 may not grow. The full run on main (`--all`) refuses the rules
   of severity `error` anywhere. The pinned version is the one in
   `scripts/lint/landmines/package.json`; a run that cannot be read is red.
+- **Ruff:** `scripts/lint/check-ruff.mjs` with the rules in `scripts/lint/ruff.toml`
+  (pyflakes, syntax errors, bugbear, pylint errors, a complexity of at most 30), in
+  every Python file, under the same rules as Oxlint; both share
+  `scripts/lint/brought.mjs`. The pinned version is the one in
+  `.github/ci-image/requirements-ruff.txt`.
 - **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
   NEW inline fixed sleep, raised test timeout or unsignaled poll in a JS/TS
   test file, a disable directive aimed at those rules, and a config change

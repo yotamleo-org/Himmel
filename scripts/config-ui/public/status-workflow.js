@@ -2,7 +2,7 @@
 import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
 import { CLEAR } from "./status-breakdown.js";
 import { btn, pick, tint } from "./status-live.js";
-import { STEPS, WRONG, entry } from "./status-flow-list.js";
+import { WRONG, entry } from "./status-flow-list.js";
 
 const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
 

@@ -18,7 +18,7 @@ sep=
 printf '['
 for f in "$@"; do
     case "$f" in *.py) grep -qx 'import unused' "$f" || continue ;; *) continue ;; esac
-    printf '%s{"filename":"%s/%s","code":"F401"}' "$sep" "$PWD" "$f"
+    printf '%s{"filename":"%s/%s","code":"F401","message":"unused","location":{"row":1}}' "$sep" "$PWD" "$f"
     sep=,
 done
 printf ']'
@@ -102,9 +102,8 @@ git checkout -q -b asked main && printf '#!/usr/bin/env bash\necho "asked: $*"\n
 git checkout -q -b own-judge main && echo 'process.exitCode = 0;' > scripts/lint/check-oxlint.mjs && echo '{}' > scripts/lint/oxlintrc.json && echo 'x' > scripts/x/new.mjs && git add -A && git commit -qm own-judge || exit 2
 ! lints main main oxlint && red oxlint; say $? "a change that makes the OXLint check always pass is still judged by the one on main"
 
-git checkout -q -b listed-python main && printf 'scripts/x/repaired.py\tF401\t1\n' >> scripts/lint/ruff-baseline.tsv && git commit -qam listed || exit 2
-git checkout -q -b repaired-python && echo 'print(1)' > scripts/x/repaired.py && git add -A && git commit -qm repaired || exit 2
-lints listed-python listed-python ruff && grep -q 'WARN stale scripts/x/repaired.py F401: none found' "$t/out"; say $? "a green ruff names the line of its list that nothing needs any more"
+git checkout -q -b own-python-judge main && echo 'process.exitCode = 0;' > scripts/lint/check-ruff.mjs && echo > scripts/lint/ruff.toml && echo 'import unused' > scripts/x/new.py && git add -A && git commit -qm own-python-judge || exit 2
+! lints main main ruff && red ruff; say $? "a change that makes the ruff check always pass is still judged by the one on main"
 
 scrub_lint() { lints "$1" "$1" git-env-scrub; }
 git checkout -q -b old-fault main && mkdir -p scripts/lanes && echo 'export const gitClean = 1;' > scripts/lanes/git-clean.mjs &&

@@ -46,7 +46,7 @@ run_lint() {
         skill-size)
             if [ "$whole" = 1 ]; then bash scripts/lint/skill-lint.sh; else bash scripts/lint/skill-lint.sh --changed "$base..HEAD"; fi ;;
         oxlint)
-            from_rules scripts/lint/{check-oxlint.mjs,oxlintrc.json,landmines/package.json} && node "$gate/scripts/lint/check-oxlint.mjs" --base "$base" ;;
+            from_rules scripts/lint/{check-oxlint.mjs,brought.mjs,oxlintrc.json,landmines/package.json} && node "$gate/scripts/lint/check-oxlint.mjs" --base "$base" ;;
         test-honesty)
             changed_paths
             if [ "$whole" = 0 ] && trigger=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trigger" ]; then
@@ -85,7 +85,7 @@ run_lint() {
         swallowed-errors)
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         ruff)
-            from_rules scripts/lint/{check-ruff.sh,ruff.toml} && bash "$gate/scripts/lint/check-ruff.sh" --base "$base" ;;
+            from_rules scripts/lint/{check-ruff.mjs,brought.mjs,ruff.toml} && node "$gate/scripts/lint/check-ruff.mjs" --base "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }

@@ -1,3 +1,9 @@
-# Rules of scripts/lint/check-ruff.sh: pyflakes, syntax errors, bugbear.
+# Rules of scripts/lint/check-ruff.mjs: pyflakes, syntax errors, bugbear, the errors of pylint, complexity.
+# Himmel's Python runs on the 3.9 that macOS ships.
+target-version = "py39"
+
 [lint]
-select = ["F", "E9", "B"]
+select = ["F", "E9", "B", "PLE", "C901"]
+
+[lint.mccabe]
+max-complexity = 30
