@@ -55,19 +55,22 @@ cat > "$tmp/all-probe.sh" <<'PROBE'
 { printenv LC_ALL || echo unset; } >"$LANG_SEEN"
 PROBE
 cp "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh"
+host_wants='unset|unset|C.UTF-8|'
+[ "$(uname -s)" != Darwin ] || host_wants='C|C|C|'
 for row in 'not a call|{}' 'a call it translates|{"tool_name":"run_terminal_command","tool_input":{"command":"ls"}}' 'a call as it is|{"tool_name":"Read","tool_input":{}}'; do
-    for system in darwin24 linux-gnu darwin24-query; do
-        all_seen='' probe=all-probe
-        [ "$system" != darwin24-query ] || probe=block-token-shaped-web-query
-        for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
-            : > "$tmp/all-seen"
-            printf '%s' "${row#*|}" | env -u LC_ALL -u LANG -u LC_CTYPE OSTYPE="$system" ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/all-seen" \
-                bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/$probe.sh" >/dev/null 2>&1
-            all_seen="$all_seen$(cat "$tmp/all-seen")|"
+    for system in darwin24 linux-gnu; do
+        for probe in "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh" block-token-shaped-web-query.sh; do
+            all_seen='' want=$host_wants
+            [ "$probe" = "$tmp/all-probe.sh" ] || want='unset|unset|C.UTF-8|'
+            for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+                : > "$tmp/all-seen"
+                printf '%s' "${row#*|}" | (cd "$tmp" && env -u LC_ALL -u LANG -u LC_CTYPE OSTYPE="$system" ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/all-seen" \
+                    bash "$GUARD/hooks/translate-tool-call.sh" "$probe") >/dev/null 2>&1
+                all_seen="$all_seen$(cat "$tmp/all-seen")|"
+            done
+            label="14306 ${row%%|*}, ${probe#"$tmp/"}$([ "${probe#/}" = "$probe" ] || echo ' by its path'), with OSTYPE=$system"
+            if [ "$all_seen" = "$want" ]; then ok "$label: the check's language"; else bad "$label: want '$want', got '$all_seen'"; fi
         done
-        want='unset|unset|C.UTF-8|'
-        [ "$system" != darwin24 ] || want='C|C|C|'
-        if [ "$all_seen" = "$want" ]; then ok "14306 ${row%%|*}, on $system: the check's language"; else bad "14306 ${row%%|*}, on $system: want '$want', got '$all_seen'"; fi
     done
 done
 

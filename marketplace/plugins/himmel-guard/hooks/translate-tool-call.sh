@@ -9,9 +9,9 @@ trap 'exit "$verdict"' EXIT
 check=''
 [ "$#" -eq 0 ] || check=${!#}
 [ "$check" != --himmel-skip ] || check=''
-case ${OSTYPE:-}:$check in darwin*:*/block-token-shaped-web-query.sh) ;; darwin*) export LC_ALL=C ;; esac
 check=${check##*/}
 check=${check%.sh}
+case ${BASH_VERSINFO[5]}:$check in *darwin*:block-token-shaped-web-query) ;; *darwin*) export LC_ALL=C ;; esac
 
 refuse() {
     echo "himmel-guard: ${check:-a check (none was named)} could not answer ($1), so this call was not run. Try it once more. If it keeps happening, the user can turn the plugin off: type /plugin disable himmel-guard@himmel in Claude Code and then /reload-plugins, or run claude plugin disable himmel-guard@himmel in a terminal in the project's folder and start Claude Code again." >&2
