@@ -4,7 +4,6 @@
 # mutate: scripts/telegram/quota-gauge.ts::    if (lane !== "glm" && lane !== "codex" && lane !== "claude") continue;
 # mutate-with: if (typeof lane !== "string") continue;
 # not-shown: the install wizard on a screen; it asks one question per entry of the settings list read here
-# not-shown: scripts/cr/impacted-suites.sh, whose own test covers the two patterns
 # tools: bun
 set -u
 
@@ -24,12 +23,22 @@ case $? in
 esac
 
 printf 'ALIBABA_OPENAI_BASE_URL=https://old.example.invalid\nSKILL_INDEX_DIR=/kept/by/you\n' > "$HIMMEL_CONFIG_DIR/himmel.conf"
-unset SKILL_INDEX_DIR
+cp "$HIMMEL_CONFIG_DIR/himmel.conf" "$D/before.conf" || fail "no copy of the old settings file"
+unset SKILL_INDEX_DIR ALIBABA_OPENAI_BASE_URL
 . scripts/lib/load-dotenv.sh || fail "the settings reader does not load"
 load_dotenv SKILL_INDEX_DIR 2> "$D/err" || fail "the old settings file is not read"
 echo "old settings file: SKILL_INDEX_DIR=${SKILL_INDEX_DIR:-}"
 [ "${SKILL_INDEX_DIR:-}" = /kept/by/you ] || fail "another setting of the old file is lost"
+[ -z "${ALIBABA_OPENAI_BASE_URL:-}" ] || fail "the old Alibaba setting is still taken over"
+cmp "$D/before.conf" "$HIMMEL_CONFIG_DIR/himmel.conf" || fail "the old settings file was changed"
 [ ! -s "$D/err" ] || { cat "$D/err"; fail "the old settings file now gives a message"; }
+
+grep -nF 'scripts/alibaba/' scripts/cr/impacted-suites.sh
+case $? in
+    0) fail "the test picker still has a pattern for the deleted folder" ;;
+    1) echo "test picker: no pattern for the deleted folder" ;;
+    *) fail "the test picker cannot be read" ;;
+esac
 
 cat > "$D/read.ts" <<'TS'
 const { quotaGaugeRead } = await import(`${process.argv[2]}/scripts/telegram/quota-gauge.ts`);
