@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: block-edit-live-settings gives the wanted answer in eight cases with a home, a config folder and a checkout that the script makes; two of them, writes to a plain file, are allowed
 # verify: fix
-# mutate: scripts/hooks/block-edit-live-settings.sh::_fence_match "$AGY_DIRS" "$wp" under && return 1
+# mutate: scripts/hooks/block-edit-live-settings.sh::_fenced_path "$wp" && return 1
 # not-shown: a live Claude Code session (https://code.claude.com/docs/en/hooks); macOS
 set -u
 
