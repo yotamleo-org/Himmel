@@ -20,8 +20,8 @@
 # writers implement the identical protocol against it, so keep any change
 # here mirrored in the JS twin.
 #
-# LOCK: an atomic `mkdir "<record_path>.lock"`. Inside it, a single file
-# `owner` with exactly three `key=value` lines:
+# LOCK: `mkdir "<record_path>.lock"`, then create the file `owner` in it, which must
+# not exist yet: its creator holds the lock. It has exactly three `key=value` lines:
 #   pid=<pid>
 #   pid_namespace=posix
 #   start_time=<opaque token, or empty>
@@ -124,14 +124,14 @@ hil_read_owner() {
 }
 
 _hil_write_owner() {
-    local lock="$1" pid="$2" ns="$3" start="$4"
-    {
-        printf 'pid=%s\n' "$pid"
-        printf 'pid_namespace=%s\n' "$ns"
-        printf 'start_time=%s\n' "$start"
-    } 2>/dev/null > "$lock/owner" || return 1
-    [ -s "$lock/owner" ] || return 1
-    return 0
+    local lock="$1"
+    local rc=0
+    ( set -C; { printf 'pid=%s\npid_namespace=%s\nstart_time=%s\n' "$2" "$3" "$4" || exit 3; } > "$lock/owner" ) 2>/dev/null || rc=$?
+    case "$rc" in
+        0) [ -s "$lock/owner" ] || return 1 ;;
+        3) return 1 ;;
+        *) return 2 ;;
+    esac
 }
 
 hil_classify_kill_error() {
@@ -191,7 +191,7 @@ hil_lock_reclaim() {
 }
 
 hil_lock_acquire() {
-    local record="$1" lock="${1}.lock" waited=0 ns pid start poll_secs
+    local record="$1" lock="${1}.lock" waited=0 ns pid start poll_secs rc
     ns=$(hil_pid_namespace)
     pid=$$
     start=$(hil_start_time "$pid")
@@ -200,14 +200,19 @@ hil_lock_acquire() {
     while :; do
         # prim-ok: a bounded-retry lock with pid-namespace owner records and dead-owner reclaim, which with_lock cannot express; the pin writer must not depend on sourcing prim.sh
         if mkdir "$lock" 2>/dev/null; then
-            if _hil_write_owner "$lock" "$pid" "$ns" "$start"; then
-                return 0
-            fi
-            rm -rf "$lock" 2>/dev/null || true
-            echo "hook-integrity-lock: could not write owner for $lock" >&2
-            return 1
+            rc=0
+            _hil_write_owner "$lock" "$pid" "$ns" "$start" || rc=$?
+            case "$rc" in
+                0) return 0 ;;
+                2) rmdir "$lock" 2>/dev/null ;;
+                *)
+                    rm -rf "$lock" 2>/dev/null || true
+                    echo "hook-integrity-lock: could not write owner for $lock" >&2
+                    return 1 ;;
+            esac
+        else
+            hil_lock_reclaim "$record" >/dev/null 2>&1
         fi
-        hil_lock_reclaim "$record" >/dev/null 2>&1
         waited=$((waited + 10#$HIL_LOCK_POLL_MS))
         if [ "$waited" -gt "$HIL_LOCK_WAIT_MS" ]; then
             echo "hook-integrity-lock: could not acquire $lock" >&2

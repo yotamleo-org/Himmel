@@ -93,6 +93,7 @@ make_mock_clone() {
     # shellcheck disable=SC2016  # the stub's own variables
     printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\nexit "${RETIRE_STUB_RC:-0}"\n' > "$clone/scripts/cleanup/retire-map-jobs.sh"
     cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
+    cp "$src_scripts/lib/settings-write.sh" "$src_scripts/lib/claude-config-dir.sh" "$clone/scripts/lib/"
     cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
@@ -255,8 +256,11 @@ run_2c
 assert_eq "first run: rc 0" "0" "$rc"
 assert_contains "first run: marketplace updated" "marketplace  *updated" "$out"
 assert_contains "first run: jira_cli updated" "jira_cli  *updated" "$out"
+assert_eq "first run: the session history period is set" "180" "$(jq .cleanupPeriodDays "$fake_home_2c/.claude/settings.json" 2>&1)"
+settings_2c=$(cksum < "$fake_home_2c/.claude/settings.json")
 run_2c
 assert_eq "second run: rc 0" "0" "$rc"
+assert_eq "second run: the user settings stay as they are" "$settings_2c" "$(cksum < "$fake_home_2c/.claude/settings.json")"
 assert_contains "second run: marketplace current" "marketplace  *current" "$out"
 assert_contains "second run: jira_cli current" "jira_cli  *current" "$out"
 printf 'two\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
@@ -313,8 +317,9 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
+assert_contains "check: the session history period is shown" "DRY: would set cleanupPeriodDays to 180 in $fake_home/.claude/settings.json" "$out"
 assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
-for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
+for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" "session history period in Claude settings" \
     "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
     "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
     "handover fleet manifest renames"; do

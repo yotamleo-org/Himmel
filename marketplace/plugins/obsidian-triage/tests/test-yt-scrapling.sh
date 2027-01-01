@@ -19,7 +19,7 @@ assert() {
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/yt-scrapling.XXXXXX")" || exit 1; [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT; echo "tmp=$tmp"
 export LUNA_STATE_DIR="$tmp/luna-state"
-HOME="$tmp/home"; mkdir -p "$HOME"; export HOME USERPROFILE="$HOME"
+HOME="$tmp/home"; mkdir -p "$HOME"; export HOME
 unset YT_SCRAPLING_PYTHON HARVEST_SCRAPE_DENY
 
 jq_py() {
