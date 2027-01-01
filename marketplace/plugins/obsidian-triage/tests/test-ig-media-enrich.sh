@@ -180,7 +180,7 @@ cat > "$tmp/ig-adapter" <<'STUB'
 #!/usr/bin/env bash
 shift
 url=""; sc=""
-while [ $# -gt 0 ]; do case "$1" in --url) shift; url="$1" ;; --shortcode) shift; sc="$1" ;; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in --url) shift; url="$1" ;; --shortcode=*) sc="${1#*=}" ;; esac; shift; done
 stage="$ADAPTER_STAGE/$sc"; rm -rf "$stage"; mkdir -p "$stage"
 err="$(gallery-dl -D "$stage" "$url" 2>&1 >/dev/null)"; rc=$?
 if [ $rc -ne 0 ]; then
