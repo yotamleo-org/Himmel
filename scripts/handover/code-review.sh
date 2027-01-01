@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+# shellcheck source=../lib/git-clean.sh
+. "$here/../lib/git-clean.sh" && git_env_scrub || exit 2
 usage() {
   cat >&2 <<'EOF'
 usage: code-review.sh settings
