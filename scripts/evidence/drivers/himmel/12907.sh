@@ -6,6 +6,8 @@
 set -u
 
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
+# shellcheck source=../../../lib/portable-time.sh
+. "$repo/scripts/lib/portable-time.sh" || exit 1
 w="$(mktemp -d "${TMPDIR:?}/ev-12907.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
@@ -27,7 +29,7 @@ for spec in old-a:90 old-b:60 old-live:70 recent-a:3 recent-b:1; do
     printf 'wal of %s\n' "$id" > "$acp/conversations/$id.db-wal"
     printf 'step of %s\n' "$id" > "$acp/brain/$id/.system_generated/step.json"
     printf 'artifact of %s\n' "$id" > "$acp/brain/$id/task.md"
-    touch -d "$days days ago" "$acp/conversations/$id.db" "$acp/conversations/$id.db-wal" "$acp/brain/$id/.system_generated/step.json" "$acp/brain/$id/task.md" "$acp/brain/$id/.system_generated" "$acp/brain/$id"
+    portable_touch_ago "$((days * 1440))" "$acp/conversations/$id.db" "$acp/conversations/$id.db-wal" "$acp/brain/$id/.system_generated/step.json" "$acp/brain/$id/task.md" "$acp/brain/$id/.system_generated" "$acp/brain/$id"
 done
 printf '#!/usr/bin/env bash\nprintf "agy --conversation old-live\\n"\n' > "$w/ps"
 chmod +x "$w/ps"

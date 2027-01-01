@@ -161,15 +161,11 @@ def grant_ttl(config):
     return cfg_int(grant_block(config), "ttl_s", 900, 30, 3600)
 
 
-def lint_trust(config, files):
-    """The (checkout, brief-lint.sh sha256) the root-owned config pins, or None unless one of `files`, the
-    bound file entries of the request, is that script with those bytes."""
+def writer_checkout(config):
+    """The checkout whose writers the floor knows: `helper_update.checkout` of the root-owned config, else None."""
     hu = config.get("helper_update")
-    checkout, pin = [hu.get(k) if isinstance(hu, dict) else None for k in ("checkout", "lint_sha256")]
-    if not (isinstance(checkout, str) and checkout and isinstance(pin, str) and pin):
-        return None
-    script = os.path.join(os.path.realpath(checkout), nr.LINT_SCRIPT)
-    return (checkout, pin) if any(f["path"] == script and f["sha256"] == pin for f in files) else None
+    checkout = hu.get("checkout") if isinstance(hu, dict) else None
+    return checkout if isinstance(checkout, str) and os.path.isabs(checkout) else None
 
 
 def match_class(config, argv):
@@ -571,7 +567,8 @@ def execute_run(payload, config):
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
-        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, rec["files"]))
+        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [],
+                        checkout=writer_checkout(config), opener=open_regular)
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -832,7 +829,8 @@ def verify_grant(g, config):
         return "changed"
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
     extra = config.get("never_remote_extra")
-    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, g["files"]), g["cmd"])
+    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], g["cmd"],
+                    writer_checkout(config), open_regular)
     return f"never-remote rule={rule}" if rule else "granted"
 
 
@@ -1411,7 +1409,8 @@ def run_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
-    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]))
+    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [],
+                    checkout=writer_checkout(config), opener=open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1495,7 +1494,8 @@ def grant_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
-    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], lint_trust(config, [e for e, _ in files]), cmd)
+    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], cmd,
+                    writer_checkout(config), open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")

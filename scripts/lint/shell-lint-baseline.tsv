@@ -22,7 +22,6 @@ marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/sdd-w
 marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-brief	errexit	1	vendored verbatim from obra/superpowers 7.0.2 (VENDORED.md); run, never sourced; a local edit makes the next re-vendor a merge
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
-marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	regex-class	1
@@ -67,7 +66,6 @@ marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	mkt
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	bash32	1
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	mktemp	1
@@ -137,7 +135,6 @@ scripts/codex/test-sanitize-plugin-hooks.sh	errexit	1
 scripts/codex/test-sanitize-plugin-hooks.sh	mktemp	1
 scripts/codex/test-startup-health.sh	mktemp	1
 scripts/config-ui/tests/e2e/record-agui-gif.sh	errexit	1
-scripts/config-ui/tests/test-workers.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/context-fill.sh	errexit	1
 scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
@@ -176,30 +173,22 @@ scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	pre-existing GNU-on
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/retrieval-eval/pilot/test-run-pilot.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/test-autocompact-ab.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/test-burst-cost.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/test-cache-health.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/test-harness-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worker-digest/test-worker-ledger.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/worktree-latency-curve.sh	errexit	1
-scripts/evidence/drivers/himmel/11360.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/11678.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12585.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12841.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12906.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/12907.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12934.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13840.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -207,7 +196,6 @@ scripts/evidence/drivers/himmel/14444.sh	gnu-flag	1	pre-existing GNU-only shell 
 scripts/evidence/drivers/himmel/6889.sh	bash32	2	pre-existing lint finding on main baselined after main merge regeneration
 scripts/evidence/test-record-on-boat.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/gen-changelog.sh	errexit	1
-scripts/git/classify-branches.sh	mktemp	1
 scripts/guardrails/check-git-env-scrub.sh	errexit	1
 scripts/guardrails/fixtures/red-control/leak-classes.pre-2831-1.sh	errexit	1
 scripts/guardrails/git-env-scrub-cases/backslash-git-unscrubbed.sh	errexit	1
@@ -247,43 +235,27 @@ scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-b.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-c.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-e.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-drift-summary-wait.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-fleet-manifest.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
-scripts/handover/chief-kit/test-judge-desk-compare.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
-scripts/handover/chief-kit/test-open-resume-notes.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-pr-stall.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-sign-launch.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-succession-tracker.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-b.sh	gnu-flag	9	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	10	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-holds.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-nolive.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-parked.sh	gnu-flag	7	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-pool-close.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-pool-stale.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-queue.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-repair.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-rmqueue.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick.sh	gnu-flag	9	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-wrap-merged.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/tick.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/tick.sh	mktemp	1
@@ -478,7 +450,6 @@ scripts/hooks/check-template-version.sh	errexit	1
 scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
-scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
@@ -507,11 +478,6 @@ scripts/hooks/test-block-read-secrets.sh	mktemp	2
 scripts/hooks/test-block-rogue-codex-exec.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout-cd.sh	mktemp	1	a test row whose command text holds mktemp -d; nothing runs it
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	3
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout.sh	gnu-flag	26
 scripts/hooks/test-check-cr-before-push-precommit.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push.sh	errexit	1
 scripts/hooks/test-check-hookspath.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -557,35 +523,7 @@ scripts/install/test-observability-stack-manifest.sh	errexit	1
 scripts/install/test-operator-profile-staleness.sh	errexit	1
 scripts/judge-dir.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lane-mirror-seed.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lanes/bench/fixtures/T1/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	mktemp	1
-scripts/lanes/bench/fixtures/T2/input/run-tests.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T4/expected/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/expected/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/build.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/deploy.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/lint.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/setup.sh	errexit	1
-scripts/lanes/bench/fixtures/T4/input/test.sh	errexit	1
-scripts/lanes/bench/fixtures/T5/input/propagation-config.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T5/verify.sh	mktemp	1
-scripts/lanes/bench/fixtures/T7/input/scripts/install-tools.sh	errexit	1
-scripts/lanes/bench/fixtures/T8/input/tests/test_beta.sh	shellcheck	1
-scripts/lanes/bench/fixtures/T9/verify.sh	mktemp	1
-scripts/lanes/bench/scorecard/agg-burn.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/agg-postpin.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/dead-parts.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/extra-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/ledger-metrics.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
-scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/gc-launch-profiles.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lanes/srt-poc/render-settings.sh	errexit	1
-scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2
 scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lib/adopt-test-fixture.sh	mktemp	1
@@ -599,7 +537,6 @@ scripts/lib/flow-run-ledger.sh	gnu-flag	2	pre-existing GNU-only shell usage base
 scripts/lib/go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/handover-path.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/native-auth-pin.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/orphan-branches.sh	kill-after	1
 scripts/lib/own-test-run.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/own-tree.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/proc-query.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -645,7 +582,6 @@ scripts/lib/test-load-dotenv.sh	mktemp	1
 scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
-scripts/lib/test-orphan-branches.sh	mktemp	1
 scripts/lib/test-policy.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
@@ -670,7 +606,6 @@ scripts/lib/test-unwire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-unwire-singlekey.sh	mktemp	1
 scripts/lib/test-vault-resolve.sh	mktemp	1
 scripts/lib/test-vm-places.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
-scripts/lib/test-watch-loop.sh	mktemp	1
 scripts/lib/test-wire-handover-dir.sh	mktemp	1
 scripts/lib/test-wire-himmel-repo.sh	mktemp	1
 scripts/lib/test-wire-luna-vault.sh	mktemp	1
@@ -688,7 +623,6 @@ scripts/lib/unwire-statusline.sh	errexit	1
 scripts/lib/unwire-user-claude-md.sh	errexit	1
 scripts/lib/usage-attribution.sh	errexit	1
 scripts/lib/usage-preflight.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/watch-loop.sh	kill-after	1
 scripts/lib/wire-handover-dir.sh	errexit	1
 scripts/lib/wire-himmel-repo.sh	errexit	1
 scripts/lib/wire-luna-vault.sh	errexit	1
@@ -709,7 +643,6 @@ scripts/luna/qmd-embed-model.sh	gnu-flag	1	pre-existing GNU-only shell usage bas
 scripts/luna/qmd-reindex.sh	errexit	1
 scripts/luna/qmd-reindex.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/luna/qmd-staleness.sh	errexit	1
-scripts/luna/sweep-himmel.sh	errexit	1
 scripts/luna/test-backfill-sessions.sh	mktemp	1
 scripts/luna/test-crystallize-note.sh	mktemp	20
 scripts/luna/test-fetch-health.sh	errexit	1
@@ -723,7 +656,6 @@ scripts/luna/test-qmd-reindex.sh	errexit	1
 scripts/luna/test-qmd-reindex.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/luna/test-qmd-reindex.sh	mktemp	1
 scripts/luna/test-qmd-staleness.sh	errexit	1
-scripts/luna/test-sweep.sh	errexit	1
 scripts/machine-setup/install-code-kit-clis.sh	errexit	1
 scripts/machine-setup/install-plugins.sh	errexit	1
 scripts/machine-setup/macos.sh	errexit	1
@@ -748,7 +680,6 @@ scripts/machine-setup/ubuntu.sh	errexit	1
 scripts/machine-setup/ubuntu.sh	mktemp	1
 scripts/machine-setup/uninstall-plugins.sh	errexit	1
 scripts/machine-setup/upgrade-rtk.sh	mktemp	2
-scripts/measurements/test-gh-graphql-callers.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/measurements/test-prose-audit.sh	bash32	2
 scripts/measurements/test-prose-audit.sh	mktemp	1
 scripts/memory/test-audit-memory-capture.sh	mktemp	1
@@ -783,8 +714,7 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/state/state-feed-cadence.sh	gnu-flag	3	Existing Linux state probes now also read memory information from procfs
-scripts/state/test-state-feed-cadence.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/state/state-feed-cadence.sh	gnu-flag	2	Existing Linux state probes now also read memory information from procfs
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/harness-links.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -821,29 +751,24 @@ scripts/test-clean-only.sh	gnu-flag	3	pre-existing GNU-only shell usage baseline
 scripts/test-clean-prune-strays.sh	errexit	1
 scripts/test-clean-prune-strays.sh	mktemp	1
 scripts/test-clean-stray-sweep.sh	errexit	1
-scripts/test-clean-stray-sweep.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-clean-stray-sweep.sh	mktemp	2
-scripts/test-context-fill.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-cr-marker-sweep.sh	errexit	1
 scripts/test-cr-marker-sweep.sh	mktemp	1
 scripts/test-doctor-cadence.sh	mktemp	1
 scripts/test-e2e-symmetry.sh	mktemp	1
 scripts/test-handover-link.sh	mktemp	1
-scripts/test-himmel-doctor.sh	gnu-flag	10	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-himmel-doctor.sh	gnu-flag	1	Existing Linux process fixture checks procfs availability
 scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
-scripts/test-himmel-update-chain.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
 scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
 scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
-scripts/test-himmel-update-plugin-update.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update-plugin-update.sh	mktemp	1
 scripts/test-himmel-update-versions.sh	errexit	1
-scripts/test-himmel-update-versions.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-himmel-update.sh	errexit	1
 scripts/test-himmel-update.sh	mktemp	1
 scripts/test-install-symmetry-vm.sh	mktemp	1
@@ -862,7 +787,7 @@ scripts/test-retitle.sh	mktemp	2
 scripts/test-sessions-reindex.sh	mktemp	1
 scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-tmp-reap-budget.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/test-tmp-reap.sh	gnu-flag	19	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/test-tmp-reap.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-uninstall-standalone.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/test-unlanded-work.sh	mktemp	25
@@ -884,7 +809,6 @@ scripts/usage/test-usage.sh	errexit	1
 scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
-scripts/verify/cgroup-run-vm.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
@@ -896,7 +820,6 @@ scripts/vm/lib/vm-clone.sh	gnu-flag	2	pre-existing GNU-only shell usage baseline
 scripts/vm/microvm/image/guest-agent.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/provenance-roundtrip.sh	gnu-flag	1
 scripts/vm/test-after-report.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/test-lifecycle-update-e2e.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/vm-lease.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/where-are-we/test-statusline-rollup.sh	mktemp	1
 scripts/where-are-we/test-statusline-segment.sh	mktemp	1

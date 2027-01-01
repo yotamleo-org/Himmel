@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { TOO_HIGH, buildCostModel, buildFableByLogin, buildT3Section, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
-import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -349,6 +348,17 @@ test("cost: GPT calls in Claude transcripts count toward Codex for the selected 
   expect(both.providers).toHaveLength(2);
   expect(both.providers).toContainEqual({ name: "Claude", usd: 1 });
   expect(both.providers).toContainEqual({ name: "Codex", usd: 2.44 });
+});
+
+test("cost: transcript calls of mixed models stay separate from Codex dollars", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const mixed = row({ phase: "review", lane: "other", model: "claude-sonnet-5-5,gpt-6.1-sol", calls: 2, usd: 3 });
+  const gpt = row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 });
+  appendFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), [gpt, mixed].map((r) => JSON.stringify(r) + "\n").join(""));
+  const daily = readCost(env, DAY).daily!;
+  expect(daily.usd).toBe(5);
+  expect(daily.providers).toContainEqual({ name: "Codex", usd: 2 });
+  expect(daily.providers).toContainEqual({ name: "Other", usd: 3 });
 });
 
 test("cost: the first figure adds the day's providers and counts a shared Claude call once", async () => {
@@ -1206,93 +1216,6 @@ test("cost async: the async read answers the same as the sync read with a T3 dat
   expect(await readCostAsync(env, T3_DAY)).toEqual(readCost(env, T3_DAY));
 });
 
-const worlds: TelemetryWorld[] = [];
-afterEach(() => { for (const w of worlds.splice(0)) w.cleanup(); });
-function costWorld(mode: "telemetry" | "" = "telemetry") {
-  const w = telemetryWorld(mode);
-  worlds.push(w);
-  w.writeUsage([...ROWS, row({ session: "w1", phase: "build", usd: 12 }), { ...ROWS[0], calls: 0, session: "closed" }]);
-  return w;
-}
-const pageOf = (m: any) => ({ state: m.state, day: m.day, days: m.days, usd: m.usd, mark: m.mark, calls: m.calls, models: m.models, phases: m.phases });
-
-test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the ledger read and is the same after the ledger is gone", async () => {
-  const w = costWorld();
-  w.ingestLedgers();
-  const expected = pageOf(readCost(w.legacy(), DAY));
-  expect(expected.state).toBe("ok");
-  const scans = storeScans(), turns = t3Reads(), ledger = ledgerReads();
-  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
-  rmSync(w.files.usage);
-  rmSync(w.files.usage + ".manifest.json", { force: true });
-  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
-  expect(storeScans()).toBe(scans);
-  expect(t3Reads()).toBe(turns);
-  expect(ledgerReads()).toBe(ledger);
-});
-
-test("cost: telemetry keeps mixed transcript costs separate from Codex dollars", async () => {
-  const w = costWorld();
-  w.writeUsage([
-    row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 }),
-    row({ phase: "review", lane: "other", model: "claude-sonnet-5-5,gpt-6.1-sol", calls: 2, usd: 3 }),
-  ]);
-  w.ingestLedgers();
-  const daily = (await readCostAsync(w.env, DAY)).daily!;
-  expect(daily.usd).toBe(5);
-  expect(daily.providers).toContainEqual({ name: "Codex", usd: 2 });
-  expect(daily.providers).toContainEqual({ name: "Other", usd: 3 });
-});
-
-test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {
-  const w = costWorld();
-  const { home } = makeT3Home(T3_TURNS, T3_TITLES, w.root);
-  w.env.T3CODE_HOME = home;
-  w.ingestLedgers();
-  const turns = t3Reads();
-  const m = await readCostAsync(w.env, DAY);
-  expect(m.state).toBe("ok");
-  expect(m.t3).toMatchObject({ state: "nostore", providers: [], reason: expect.stringContaining("telemetry store") });
-  expect(m.route).toMatchObject({ state: "nostore", lines: [], reason: expect.stringContaining("telemetry store") });
-  expect(t3Reads()).toBe(turns);
-});
-
-test("I4/I10 telemetry mode: a missing store is no store, says the telemetry store is missing, creates nothing and reads no ledger", async () => {
-  const w = costWorld();
-  const scans = storeScans();
-  const m = await readCostAsync(w.env, DAY);
-  expect(m).toMatchObject({ state: "nostore", usd: null, phases: [], telemetry: { state: "missing" } });
-  expect(m.coverageNote).toContain("missing");
-  expect(w.storeCreated()).toBe(false);
-  expect(storeScans()).toBe(scans);
-  expect(readCost(w.legacy(), DAY).state).toBe("ok");
-});
-
-test("I10 telemetry mode: the page names a missing store and every section the store does not carry", async () => {
-  const w = costWorld();
-  const missing = renderCost(await readCostAsync(w.env, DAY), { open: [] });
-  expect(missing).toContain("Telemetry store is missing");
-  expect(missing).not.toContain("usage-compute.sh");
-  w.ingestLedgers();
-  const page = renderCost(await readCostAsync(w.env, DAY), { open: [] });
-  expect(page).toContain("T3 turn usage is not in the telemetry store yet");
-  expect(page).toContain("Route calls and the route ledger are not in the telemetry store yet");
-  expect(renderCost(readCost(w.legacy(), DAY), { open: [] })).not.toContain("telemetry store");
-});
-
-test("I10 telemetry mode: a stale store keeps its rows and says how old it is; an incomplete one withholds them", async () => {
-  const w = costWorld();
-  w.ingestLedgers();
-  const stale = await readCostAsync(w.env, DAY, { now: Date.now() + 3 * 3600_000 });
-  expect(stale).toMatchObject({ state: "ok", usd: readCost(w.legacy(), DAY).usd, telemetry: { state: "stale" } });
-  expect(stale.coverageNote).toContain("stale");
-  expect(renderCost(stale, { open: [] })).toContain("stale");
-  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
-  const incomplete = await readCostAsync(w.env, DAY);
-  expect(incomplete).toMatchObject({ state: "nostore", phases: [], telemetry: { state: "incomplete" } });
-  expect(incomplete.coverageNote).toContain("incomplete");
-});
-
 const LA = "aaaaaaaaaaaaaaaa", LB = "bbbbbbbbbbbbbbbb";
 const FABLE = "claude-fable-5-2";
 const vrow = (ts: string, account: string, fable_used: string, reset: string) => ({ ts, account, fable_used, seven_day_reset: reset });
@@ -1436,9 +1359,11 @@ test("cost model: `fable.logins` is an array on every path", async () => {
   const bare = mkdtempSync(join(tmpdir(), "cost-nostore-logins-"));
   cleanups.push(() => rmSync(bare, { recursive: true, force: true }));
   expect(readCost({ HIMMEL_USAGE_STORE: join(bare, "absent"), PATH: process.env.PATH }).fable!.logins).toEqual([]);
-  const w = costWorld();
-  w.ingestLedgers();
-  const tel = await readCostAsync(w.env, DAY);
-  expect(tel.telemetry).toBeDefined();
-  expect(tel.fable!.logins).toEqual([]);
+});
+
+test("a leftover HIMMEL_UI_READ_MODEL=telemetry changes nothing on the Cost page", async () => {
+  const { env } = costEnv(liveVerdict());
+  const plain = await readCostAsync(env, DAY);
+  expect(plain.state).toBe("ok");
+  expect(await readCostAsync({ ...env, HIMMEL_UI_READ_MODEL: "telemetry" }, DAY)).toEqual(plain);
 });

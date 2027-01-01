@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/claude-startup-row.sh -- the claude-startup rows of ci-quick.
-#
-#   claude-startup-row.sh <suite-path>
-#       Record mode. Runs one scripts/testing suite and appends `ran <rc> <path>`
-#       to the file named by CLAUDE_STARTUP_MANIFEST. The variable is read once
-#       and unset, so the suite never sees it. It refuses with rc 2, running
-#       nothing and writing nothing, when the variable is empty, the path is not
-#       scripts/testing/test-<name>.sh, the path is not a regular file, or the
-#       manifest cannot be created for append. It exits the suite's rc once the
-#       row is written; when the append fails it exits 2 if the rc was 0.
-#   claude-startup-row.sh --expected
-#       Prints the scripts/testing/ entries of the SKIP_LIST in the
-#       run-shell-tests.sh beside this script, one per line. Exits 2 when either
-#       anchor is missing or the list is empty.
-#   claude-startup-row.sh --verify <raw> <out>
-#       Exits 0 and writes <out> only when <raw> holds exactly one well-formed
-#       row per --expected path and no other line. <out>'s directory is removed
-#       first, whatever happens, and is left absent on a refusal.
-#
-# Exit codes: record -- the suite's rc, or 2 on a refusal; --expected -- 0 ok,
-# 2 a refusal; --verify -- 0 ok, 1 a bad raw file, 2 a refusal.
+# Exit: record -- the suite's rc, or 2 on a refusal; --expected -- 0 ok, 2 a refusal; --verify -- 0 ok, 1 a bad raw file, 2 a refusal.
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -154,6 +135,20 @@ record() {
 }
 
 case "${1-}" in
+  -h|--help)
+    cat <<'EOF'
+claude-startup-row.sh: the claude-startup rows of ci-quick.
+Usage: claude-startup-row.sh <suite-path>        run one scripts/testing/test-<name>.sh and append `ran <rc> <path>`
+                                                 to $CLAUDE_STARTUP_MANIFEST (the suite never sees the variable)
+       claude-startup-row.sh --expected          print the scripts/testing/ entries of the runner's SKIP_LIST
+       claude-startup-row.sh --verify <raw> <out>
+                                                 write <out> only when <raw> holds exactly one row per expected suite;
+                                                 <out>'s directory is removed before <raw> is judged, and stays
+                                                 absent when <raw> is bad
+Exit: record: the suite's rc, or 2 on a refusal or when a passing row cannot be written. --expected: 0 ok,
+2 refusal. --verify: 0 ok, 1 bad raw file, 2 refusal.
+EOF
+    exit 2 ;;
   --expected)
     expected_set
     exit $?

@@ -16,6 +16,8 @@
 set -u
 [ "$(uname -s)" = Linux ] || { echo "SKIP: chief-wait.sh is Linux-only"; exit 0; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
@@ -602,7 +604,7 @@ HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/w7849b.out" --workers "N1.md"
 wait_hb "$I" || fail "(7849-2) no baseline heartbeat"
 wait_quiet "$WPID"
 check "(7849-2) the same set does not wake again" "running" "$rc"
-touch -d '5 hours ago' "$I.wait.doctor"
+portable_touch_ago 300 "$I.wait.doctor"
 wait_quiet "$WPID"
 check "(7849-2) nor after the marker is hours old" "running" "$rc"
 doctor_line "C16-hooks,C35-other,C77-bridge-stale"

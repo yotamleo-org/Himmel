@@ -3,7 +3,6 @@
 import { chainWindow } from "../eval/worker-digest/chain-incidents.mjs";
 import { readToolHealthAsync } from "./health-sources";
 import { mayExist } from "../state/open-readonly.mjs";
-import { uiReadsTelemetry } from "../telemetry/read.mjs";
 import { readT3ToolRowsAsync, t3File } from "./t3-tool-health";
 import { eligibleFromInventory, scanToolInventory } from "./tool-inventory";
 
@@ -16,7 +15,7 @@ export async function buildToolHealth({ env, repoRoot, query, now }: Omit<Job, "
   const eligible = eligibleFromInventory(scanToolInventory({ ...env, HIMMEL_REPO: repoRoot }, now, { clis: false }));
   const out: any = await readToolHealthAsync(env, params, now, { eligible, repoRoot, t3 });
   const file = t3File(env);
-  if (t3 === null && !uiReadsTelemetry(env) && file && mayExist(file) && out.coverage) out.coverage.t3 = { state: "error" };
+  if (t3 === null && file && mayExist(file) && out.coverage) out.coverage.t3 = { state: "error" };
   return out;
 }
 

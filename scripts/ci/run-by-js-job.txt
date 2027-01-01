@@ -7,4 +7,3 @@ scripts/lib/test-api-credit-state.sh
 scripts/state/test-state-core.sh
 scripts/state/test-state-ingest.sh
 scripts/state/test-state-shadow.sh
-scripts/telemetry/test-telemetry-db.sh
