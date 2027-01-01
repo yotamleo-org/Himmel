@@ -773,8 +773,7 @@ both:
    (i.e. non-zero-length) process value still wins over the file, in both
    loaders.
 
-The corollary bites in worker launchers: `arm-resume` re-exports `.env` into
-every worker, so an operator who sets `CR_FLOOR_FALLBACK=` (empty) to decline a
+The corollary bites wherever a script loads `.env`: an operator who sets `CR_FLOOR_FALLBACK=` (empty) to decline a
 fallback declines nothing — the file value wins over the empty process value.
 Decline with a non-empty sentinel the reader treats as "off".
 

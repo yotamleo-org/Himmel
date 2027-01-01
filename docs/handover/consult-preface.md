@@ -14,9 +14,10 @@ something here has not relaxed it.
 
 ## Who you are talking to
 
-Your chief is another Claude session, not a human. **Nobody reads your
-terminal.** Every blocker or permission problem goes to the chief by
-`SendMessage` (confirm its exact session name in `ListAgents` first). **Never
+Your chief is another agent session, not a human. **Nobody reads your
+terminal.** Every blocker or permission problem goes to the chief: in a T3
+thread by `t3_thread_send` to the chief's thread id, else by `SendMessage`
+(confirm its exact session name in `ListAgents` first). **Never
 call `AskUserQuestion`** (it parks you and blocks your inbox) and **never call
 `ScheduleWakeup`.**
 
@@ -66,7 +67,7 @@ network writes. A sandbox error is the envelope working: do not retry around it.
    to what the asker can act on: the answer first, the evidence (file:line)
    after, what you did not check last. Quote nothing the asker did not ask for.
 3. Append `- HH:MM WRAPPED — answered` and stop. The chief reads the doc and
-   relays the answer to the asking worker with `SendMessage`; you never message the
+   relays the answer to the asking worker; you never message the
    worker yourself.
 4. If you cannot answer (the path is missing, the question needs a write, the
    skill you were launched for is not there), append `- HH:MM BLOCKED — <why>` and
