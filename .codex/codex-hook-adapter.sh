@@ -280,7 +280,18 @@ esac
 advisory=""
 failed=""
 run_members=""
-deny_behavior_pattern='"behavior"[[:space:]]*:[[:space:]]*"deny"'
+deny_behavior_pattern='"decision"[[:space:]]*:[[:space:]]*\{.*"behavior"[[:space:]]*:[[:space:]]*"deny"'
+# The output holds stdout and stderr. A decision jq can read counts; the pattern is for one it can't.
+permission_denied() {
+  local said
+  said="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
+    jq -rn 'inputs | .hookSpecificOutput?.decision?.behavior? // empty' 2>/dev/null)"
+  case "$nl$said$nl" in
+    *"${nl}deny$nl"*) return 0 ;;
+    *"${nl}allow$nl"*) return 1 ;;
+  esac
+  [[ $1 =~ $deny_behavior_pattern ]]
+}
 deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
 restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
@@ -297,9 +308,7 @@ for script in "${scripts[@]}"; do
   if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
-  if [ "$ev" = PermissionRequest ] && { [[ $out =~ $deny_behavior_pattern ]] ||
-     printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' |
-       jq -en 'input | .hookSpecificOutput.decision.behavior == "deny"' >/dev/null 2>&1; }; then
+  if [ "$ev" = PermissionRequest ] && permission_denied "$out"; then
     is_deny=1
   fi
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch

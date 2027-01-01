@@ -15,7 +15,7 @@ T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
 cat > "$T/lists.py" <<'PY'
-import json, re, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 try:
     import tomllib
@@ -73,7 +73,18 @@ for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
     except (OSError, ValueError) as error:
         unreadable(rel, error)
 
-answer = re.compile(r'hookSpecificOutput:\s*\{\s*hookEventName:\s*PermissionRequest,\s*decision:\s*\{\s*behavior:\s*deny\b')
+made = Path(__file__).parent
+
+def start(command, folder):
+    env = {'PATH': os.environ['PATH'], 'HOME': str(made / 'none'), 'GIT_CEILING_DIRECTORIES': str(made)}
+    return subprocess.run(['sh', '-c', command], cwd=made / folder, env=env, input='', capture_output=True, text=True, timeout=60).stdout
+
+def refuses(text):
+    (made / 'answer.json').write_text(text, encoding='utf-8')
+    if subprocess.run(['node', *os.environ['ANSWER_CHECK'].split('\n'), str(made / 'answer.json')], capture_output=True).returncode:
+        return False
+    answer = json.loads(text).get('hookSpecificOutput') or {}
+    return answer.get('hookEventName') == 'PermissionRequest' and (answer.get('decision') or {}).get('behavior') == 'deny'
 
 def inspect(command, rel, permission):
     if not isinstance(command, str) or not command.strip():
@@ -83,10 +94,10 @@ def inspect(command, rel, permission):
     option = '--permission-request' in re.split(r'[\s;&|()<>]+', text)
     if option and not permission:
         problems.append(f'WRONG-OPTION {rel}: --permission-request on another event')
-    if permission and not option:
-        problems.append(f'NO-OPTION {rel}: a permission request without --permission-request')
-    if permission and not answer.search(text):
-        problems.append(f'NO-FALLBACK {rel}: a permission request without a refusal of its own form')
+    if permission and start(command, 'checkout') != 'PermissionRequest':
+        problems.append(f'NO-OPTION {rel}: the adapter is not told of a permission request')
+    if permission and not refuses(start(command, 'none')):
+        problems.append(f"NO-FALLBACK {rel}: no refusal in Codex's form without a checkout")
 
 count = 0
 for rel in lists.values():
@@ -121,6 +132,13 @@ else:
     print(f'{len(lists)} lists, {count} entries')
 PY
 
+mkdir -p "$T/none" "$T/checkout/.codex" && git init -q "$T/checkout" || exit 1
+cp "$ROOT/.codex/run-hook.sh" "$T/checkout/.codex/" || exit 1
+# shellcheck disable=SC2016  # the stand-in reads it
+printf '%s\n' 'printf %s "${HIMMEL_CODEX_HOOK_EVENT:-}"' > "$T/checkout/.codex/codex-hook-adapter.sh"
+export ANSWER_CHECK="$ROOT/scripts/himmel/testlib-schema-lite.mjs
+$ROOT/scripts/hooks/fixtures/codex-hook-schemas/permission-request.command.output.schema.json"
+
 cat > "$T/copy.js" <<'JS'
 const fs = require('fs'), path = require('path');
 const [root, copy, edit] = process.argv.slice(2);
@@ -141,7 +159,10 @@ const change = (rel, fn) => {
 };
 const add = (p, event, command) =>
   change(list(p), (doc) => { (doc.hooks[event] ??= []).push({ hooks: [{ type: 'command', command }] }); });
-new Function('fs', 'at', 'list', 'change', 'add', edit)(fs, at, list, change, add);
+const refusal = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'no checkout' } } };
+const ask = (p, args, answer = refusal) => add(p, 'PermissionRequest',
+  `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$r/.codex/run-hook.sh" ] || { printf '%s\\n' '${JSON.stringify(answer)}'; exit 0; }; bash "$r/.codex/run-hook.sh" ${args}`);
+new Function('fs', 'at', 'list', 'change', 'add', 'ask', edit)(fs, at, list, change, add, ask);
 JS
 
 echo "== hook lists Codex loads =="
@@ -162,12 +183,11 @@ only_problem_in_copy() {
 }
 
 only_problem_in_copy none "an unchanged copy passes" ''
-FALLBACK="'[ -f run-hook.sh ] || { echo ' + JSON.stringify(JSON.stringify({hookSpecificOutput:{hookEventName:'PermissionRequest',decision:{behavior:'deny',message:'no checkout'}}})) + '; exit 0; }; '"
 python3 -I "$T/lists.py" "$ROOT" --names > "$T/names" || exit 1
 while read -r p missing; do
-  only_problem_in_copy none "a permission request in the list of $p, with option and fallback" "add('$p', 'PermissionRequest', $FALLBACK + 'run-hook.sh --permission-request a.sh')"
-  only_problem_in_copy NO-OPTION "a permission request in the list of $p needs the option" "add('$p', 'PermissionRequest', $FALLBACK + 'run-hook.sh a.sh')"
-  only_problem_in_copy NO-FALLBACK "a permission request in the list of $p needs its fallback" "add('$p', 'PermissionRequest', 'run-hook.sh --permission-request a.sh')"
+  only_problem_in_copy none "a permission request in the list of $p, with option and fallback" "ask('$p', '--permission-request a.sh')"
+  only_problem_in_copy NO-OPTION "a permission request in the list of $p needs the option" "ask('$p', 'a.sh')"
+  only_problem_in_copy NO-FALLBACK "a permission request in the list of $p needs its fallback" "ask('$p', '--permission-request a.sh', {})"
   only_problem_in_copy "$missing" "a missing list of $p gives $missing" "fs.rmSync(at(list('$p')))"
 done < "$T/names"
 only_problem_in_copy UNREADABLE "a list that is not JSON is refused" "fs.writeFileSync(at(list('himmel-ops')), '{')"
@@ -188,7 +208,10 @@ only_problem_in_copy WRONG-OPTION "--permission-request on a tool call is refuse
 only_problem_in_copy WRONG-OPTION "a continued command receives the same check" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
 only_problem_in_copy WRONG-OPTION "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
 
-only_problem_in_copy NO-FALLBACK "a tool call's fallback does not count for a permission request" "add('project', 'PermissionRequest', 'echo ' + JSON.stringify(JSON.stringify({decision:'block',reason:'x'})) + '; run-hook.sh --permission-request a.sh')"
+only_problem_in_copy NO-FALLBACK "a tool call's fallback does not count for a permission request" "ask('project', '--permission-request a.sh', {decision:'block',reason:'x'})"
+only_problem_in_copy NO-FALLBACK "a message that is no text does not count" "ask('project', '--permission-request a.sh', {hookSpecificOutput:{hookEventName:'PermissionRequest',decision:{behavior:'deny',message:7}}})"
+only_problem_in_copy none "a fallback in another order counts" "ask('project', '--permission-request a.sh', {hookSpecificOutput:{decision:{message:'x',behavior:'deny'},hookEventName:'PermissionRequest'}})"
+only_problem_in_copy NO-OPTION "the option behind the name of the check does not reach the adapter" "ask('project', 'a.sh --permission-request')"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -449,6 +449,17 @@ for row in 'cpermlines.sh|perm-lines-xyz|over several lines' 'cpermescape.sh|per
   if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$want"; then ok "permission request: a check that answers behavior deny $how refuses"
   else bad "permission request: a check that answers behavior deny $how refuses (out=$cout)"; fi
 done
+mk_member cpermnoise.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"allow\"}}}"; echo "log: {\"decision\":{\"behavior\":\"deny\"}}" >&2' 'exit 0'
+mk_member cpermlog.sh 'echo "log: \"behavior\": \"deny\"" >&2' 'exit 0'
+for member in cpermnoise.sh cpermlog.sh; do
+  CHAIN_STDIN="$PERM_EV" run_chain "$member+c2.sh" --permission-request
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "permission request: a remark on the error output of $member is no refusal"
+  else bad "permission request: a remark on the error output of $member is no refusal (log='$clog', out=$cout)"; fi
+done
+mk_member cpermglued.sh 'printf "a warning" >&2; printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":\"perm-glued-xyz\"}}}"' 'exit 0'
+CHAIN_STDIN="$PERM_EV" run_chain cpermglued.sh --permission-request
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-glued-xyz; then ok "permission request: a refusal right behind a warning on the same line counts"
+else bad "permission request: a refusal right behind a warning on the same line counts (out=$cout)"; fi
 CHAIN_STDIN="$PERM_EV" run_chain 'cpermallow.sh+c2.sh' --permission-request
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cpermallow.sh c2.sh " ]; then ok "permission request: a check that allows leaves the question to Codex"
 else bad "permission request: a check that allows leaves the question to Codex (log='$clog', out=$cout)"; fi
