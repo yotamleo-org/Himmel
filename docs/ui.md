@@ -254,9 +254,10 @@ the text is what an issue waits for, and a pull request belongs to the issue it 
 setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
 needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
-merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
+asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
@@ -339,7 +340,9 @@ else is open on the same ticket. An item that is marked for you but is not ready
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
 title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
-has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. Where a rented service
+for test machines is set up, it also says what is left of its plan, how long that lasts at the average pace since the
+plan renewed, and when it renews. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
 Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with
