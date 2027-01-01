@@ -242,7 +242,6 @@ scan_cp() {
     return 1
 }
 
-# A folder with no colon is the one inside the container; no folder of the host is mounted.
 is_anonymous_volume() {
     case "$1" in *[\$\`:*?\[\{]*) return 1 ;; /*) return 0 ;; esac
     return 1

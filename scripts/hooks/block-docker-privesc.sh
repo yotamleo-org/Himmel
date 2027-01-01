@@ -12,7 +12,7 @@
 # so this guard is mount/flag-shaped, a SEPARATE concern from block-read-secrets
 # (command-position + reader-list shaped). It therefore has its OWN bypass var.
 #
-# Detection model (docker|podman [compose] run|exec|create, plus `docker cp`):
+# Detection model (docker|podman run|exec|create, plus `docker cp`):
 #   * Bind-mount of a SECRET-BEARING host path → block in ANY mode (:ro or :rw):
 #       /  /etc  /root  the docker socket  $HOME (itself)  $HOME dotdirs
 #       (.ssh .aws .gnupg .kube .docker .config)  C:\Users\<user> (Windows home).
@@ -294,7 +294,6 @@ scan_cp() {
     return 1
 }
 
-# A folder with no colon is the one inside the container; no folder of the host is mounted.
 is_anonymous_volume() {
     case "$1" in *[\$\`:*?\[\{]*) return 1 ;; /*) return 0 ;; esac
     return 1
