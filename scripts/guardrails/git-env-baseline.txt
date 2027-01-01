@@ -120,7 +120,6 @@ SHELL:scripts/cr/live-gate-e2e.sh
 SHELL:scripts/handover/chief-kit/action-zero.sh
 SHELL:scripts/handover/chief-kit/handoff-facts.sh
 SHELL:scripts/handover/chief-kit/run-suite.sh
-SHELL:scripts/lanes/lane-canary.sh
 SHELL:scripts/lib/go-gate.sh
 # Shell: unsets 11 of 14 (misses GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_SHALLOW_FILE).
 SHELL:scripts/cr/pr-check-context.sh

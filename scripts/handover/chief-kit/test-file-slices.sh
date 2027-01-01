@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # Every row passes --jira-cli with a stub node file in this suite's temporary directory: the script never
-# writes live Jira here. The stub logs each argv as one JSON line and answers from fixture files beside it.
-# Its answers copy real output:
-#   list   the live `list --jql "issue in linkedIssues(<given-scopes parent>)" --limit 100` rows (key, type, status, title)
-#   get    the live `get` of that parent: its header line and its Labels/Priority/Fix versions/Sector lines
-#   release spec-check  the live `SPEC ok <key> <spec path> <O-id>` line of that parent (exit 0) and `NO-SPEC <key>` (exit 1);
-#          the real verb exits 1 for any line but SPEC ok (scripts/jira/src/commands/release.ts, spec-check)
-#   the unbound warning, printed by spec-check on stderr as `WARN ` + scripts/jira/src/release/spec-sign.ts's text:
-#          `${k} plan unbound: the record ${r.id} signed plan ${r.plan_path} without its hash; re-sign with --supersedes ${r.id} to bind it`
-#   create, as scripts/jira/src/operations/create.ts prints it: success `Created ${key}` on stdout, exit 0;
-#          `jira: PARTIAL: Created ${key} but ${step} failed: ${message}; still owed: ${pending}. The ticket exists: finish these by hand, do not re-run create.`
-#          and `jira: OUTCOME UNKNOWN: the create request failed after it was sent (${msg}); the ticket may exist. Search for "${summary}" before filing again; create is not retried.`
-#          on stderr with exit 1 (scripts/jira/src/index.ts prints a thrown message with console.error, exit 1);
-#          a blocked-by step reads `linking ${by} to ${key}`.
+# writes live Jira here.
 # shellcheck disable=SC2016 # the backticks in fixture text are markdown code spans, never expansions
 # shellcheck disable=SC2059
 set -u

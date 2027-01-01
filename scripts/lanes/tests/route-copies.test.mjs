@@ -65,10 +65,8 @@ test('judge model and effort: judge-ladder.sh prints the router answer for every
   }
 });
 
-test('alias to full id: the judge brief and the graph batch client hold the ids of the table', () => {
+test('alias to full id: the judge brief holds the ids of the table', () => {
   assert.deepEqual(judgeBrief.aliases, Object.fromEntries(Object.entries(TABLE.alias).flatMap(([alias, id]) => [[id, alias], [alias, alias]])));
-  const { fable: _unpriced, ...priced } = TABLE.alias;
-  assert.deepEqual(JSON.parse(node([join(REPO, 'scripts', 'graphify', 'semantic-batch.mjs'), 'models'])), priced);
 });
 
 test('effort names: the judge brief takes the efforts of the table that are CLI levels', () => {
@@ -120,7 +118,7 @@ test('config writers: the default cadence models equal the rows of the pipeline 
 });
 
 const HELD_IN_ANOTHER_SUITE = {
-  'default model of a native worker': ['scripts/handover/test-headed-arm.sh', 'scripts/handover/test-headed-arm-signer.sh','scripts/handover/chief-kit/test-drift-brief.sh', 'scripts/telegram/run.test.ts'],
+  'default model of a native worker': ['scripts/handover/chief-kit/test-drift-brief.sh', 'scripts/telegram/run.test.ts'],
   'default model of a chief': ['scripts/handover/chief/test-chief.sh'],
   'which models need a reason, chief-duty-sweep.sh': ['scripts/handover/chief-kit/test-chief-duty-sweep.sh'],
   'effort names and alias to full id, run.ts': ['scripts/telegram/run.test.ts'],

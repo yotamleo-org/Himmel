@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for migrate-env.sh, the one-step .env migration the update runs.
-# Hermetic: HOME is a temp dir, every .env is a fixture with canary values, and
-# the apply rows run a fixture checkout built from copies of the real scripts,
-# so the operator's real ~/.himmel and .env are never read or written.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

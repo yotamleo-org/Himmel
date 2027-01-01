@@ -538,7 +538,7 @@ scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktr
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
 scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/guardrails/phi-list-paths.cjs
-scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
+scripts/state/alerts.mjs scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs scripts/state/tree-rows.mjs scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh scripts/skill-index/build-skill-index.sh scripts/skill-index/ensure-skill-index.sh
 scripts/handover/chief-kit/priority.sh scripts/handover/chief-kit/fill_order.py
 scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh
@@ -585,7 +585,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
     ':(top)scripts/hermes/invoke.sh' ':(top)scripts/hermes/egress-gate.sh' ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
     ':(top)scripts/guardrails/egress-matrix-eval.mjs' ':(top)scripts/guardrails/egress-matrix.json' ':(top)scripts/guardrails/phi-list-paths.cjs'
-    ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
+    ':(top)scripts/state/alerts.mjs' ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/open-readonly.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs' ':(top)scripts/state/tree-rows.mjs' ':(top)scripts/state/way-steps.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
     ':(top)scripts/skill-index/build-skill-index.sh' ':(top)scripts/skill-index/ensure-skill-index.sh'
     ':(top)scripts/handover/chief-kit/priority.sh' ':(top)scripts/handover/chief-kit/fill_order.py'

@@ -1,8 +1,4 @@
-// roadmap.ts — the read-side behind GET /api/roadmap. The Jira mirror (or the GitHub issues, or the local tracker store's
-// items, read by the caller), the plan dir, the drift log and the workers are read LIVE on every request; nothing here
-// writes or executes anything. Semantics are a port of
-// scripts/handover/chief-kit/tracker.py (read_mirror, read_versions, bucket, jira_view, drift_log), which stays the
-// CLI/offline renderer and the drift log's only writer. legSync only PLANS Jira CLI argv: the chief kit is the one writer.
+// roadmap.ts — the read-side behind GET /api/roadmap.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Section } from "./health-sources";

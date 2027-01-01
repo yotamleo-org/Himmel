@@ -399,6 +399,10 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
     else if (notifyChat && fromOperator) await notifyChat(msg.chat_id, "locked, reset at the station");
     return true;
   }
+  if (route.kind === "consoles" && !tagged && consoleRoute?.authorize(msg.from, msg.chat_id) && !msg.forwarded && msg.caption === true) {
+    await reply(msg.chat_id, staleConsoleCommand(msg.ts) ? "⚠️ stale, resend — nothing was queued." : "⚠️ /chiefs must be a typed message, not a caption — nothing was sent.");
+    return true;
+  }
   if (["removed", "lockdown", "console", "consoles", "approve"].includes(route.kind) && !eligible) return true;
   if (route.kind === "removed") {
     await reply(msg.chat_id, `⚠️ ${route.verb} was removed — nothing was sent. Write to the chief: /chief <words>.`);
@@ -679,7 +683,7 @@ export async function handleAutoCommand(root: string, msg: DeliveredMsg, route: 
     }
     const { code, rule: ruleShown } = await issueConfirm(root, msg, route, nowMs());
     await deps.audit({ chat_id: msg.chat_id, user: msg.from, forwarded: false, op: route.op, arg: route.arg, time: route.time, rc: 0, result: "confirm-issued" });
-    await reply(`🔐 ${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.op === "allow-rule" ? ruleShown : ""}${route.time === "bypass" ? " --hook-bypass" : ""}: send /confirm ${code} within 5 minutes to run it. Any other /confirm cancels it.`);
+    await reply(`🔐 ${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.op === "allow-rule" ? ruleShown : ""}: send /confirm ${code} within 5 minutes to run it. Any other /confirm cancels it.`);
     return;
   }
   if (route.op === "confirm") {

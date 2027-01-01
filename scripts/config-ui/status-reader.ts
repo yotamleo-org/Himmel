@@ -11,12 +11,12 @@ import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts, readTicketRuns } from "./status-db";
-import { readGithub } from "./status-github";
+import { readGithub, readMainCiRuns, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
-import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
+import type { Closed, MainCi, MainCiRun, MergedPr, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { readWaits } from "./status-waits";
 import { jiraMirrorDir } from "./tracker-sources";
 
@@ -161,6 +161,161 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   return notes;
 }
 
+const RUNNING_STATUS = new Set(["in_progress", "queued", "waiting", "pending", "requested"]);
+const FAILED_CONCLUSION = new Set(["failure", "timed_out", "startup_failure"]);
+
+function mainCiFiles(env: Env) {
+  const home = env.HOME || homedir();
+  const state = env.TICK_STATE_DIR || join(home, ".himmel/state");
+  return {
+    cadence: env.CI_CADENCE_STATE || join(state, "ci-cadence.cache"),
+    redJson: join(env.CP_STATE_DIR || join(home, ".himmel/state/cp"), "red-main.json"),
+    redTsv: join(env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks"), "red-main.tsv"),
+  };
+}
+
+export function readMainCi(
+  env: Env,
+  slug: string | null,
+  plain: (s: unknown) => string,
+  liveRuns: GhMainCiRun[] | null = null,
+  liveUnavailable = false,
+): MainCi | null {
+  if (liveUnavailable) return null;
+  const files = mainCiFiles(env);
+  const running: MainCiRun[] = [];
+  const red: RedMainItem[] = [];
+  let last: MainCiRun | undefined;
+  let latestGreen: GhMainCiRun | undefined;
+  let latestDeciding: GhMainCiRun | undefined;
+
+  if (liveRuns !== null) {
+    const ordered = [...liveRuns].sort((a, b) => b.id - a.id);
+    for (const r of ordered) {
+      if (RUNNING_STATUS.has(r.status)) running.push({ id: r.id, workflow: r.workflow, status: r.status, at: r.at });
+    }
+    const completed = ordered.filter((r) => r.status === "completed");
+    latestGreen = completed.find((r) => r.conclusion === "success");
+    latestDeciding = completed.find((r) => r.conclusion === "success" || (r.conclusion !== null && FAILED_CONCLUSION.has(r.conclusion)));
+    const newest = completed[0] ?? ordered[0];
+    if (newest) last = { id: newest.id, workflow: newest.workflow, status: newest.status, conclusion: newest.conclusion, at: newest.at };
+  }
+
+  if (last === undefined && existsSync(files.cadence)) {
+    try {
+      const lines = readFileSync(files.cadence, "utf8").split("\n").slice(1);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const [wf, status = "", concl = "-", epochStr = "0", idStr = "0"] = line.split("\t");
+        if (wf !== "ci.yml" && wf !== "main-full.yml") continue;
+        const epoch = Number(epochStr), id = Number(idStr) || 0;
+        const at = Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000).toISOString() : null;
+        if (liveRuns === null && wf === "ci.yml" && RUNNING_STATUS.has(status)) running.push({ id, workflow: wf, status, at });
+        if (status && status !== "none" && (wf === "ci.yml" || !last)) {
+          last = { id, workflow: wf, status, conclusion: concl === "-" ? null : concl, at };
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const tsvRed: RedMainItem[] = [];
+  let tsvExists = false;
+  let tsvCleared = false;
+  let tsvMtimeMs = 0;
+  if (existsSync(files.redTsv)) {
+    try {
+      tsvExists = true;
+      tsvMtimeMs = statSync(files.redTsv).mtimeMs;
+      for (const line of readFileSync(files.redTsv, "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        const cols = line.split("\t");
+        if (cols[1] !== "red" || (cols[0] !== "main" && !/^run-\d+$/.test(cols[0]))) continue;
+        if (cols[3] === "2") {
+          tsvCleared = true;
+          continue;
+        }
+        const m = /\bCI run (\d+)\b/.exec(cols[7] ?? "");
+        const cm = /\bcommit ([0-9a-f]{7,40})\b/i.exec(cols[7] ?? "");
+        tsvRed.push({
+          id: cols[0],
+          runId: m ? Number(m[1]) : null,
+          workflow: "ci.yml",
+          commit: cm ? cm[1].slice(0, 9) : "",
+          checks: cols[7] ? [plain(cols[7])] : [],
+        });
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  let hasOpenCiEpisode = false;
+  let maxOpenCiRunId = 0;
+  if (existsSync(files.redJson)) {
+    try {
+      const redJsonMtimeMs = statSync(files.redJson).mtimeMs;
+      const data = JSON.parse(readFileSync(files.redJson, "utf8")) as { v?: number; repo?: string; episodes?: { id?: string; first?: string; state?: string; guard?: number; checks?: unknown[]; runs?: { id?: number; wf?: string }[] }[] };
+      if (data.v !== 1 || !Array.isArray(data.episodes)) return null;
+      if (!data.repo || !slug || data.repo.toLowerCase() === slug.toLowerCase()) {
+        for (const ep of data.episodes) {
+          if (ep.state === "past") continue;
+          const runs = Array.isArray(ep.runs) ? ep.runs : [];
+          const rawChecks = Array.isArray(ep.checks) ? ep.checks.map(String) : [];
+          const hasGuard = (Number(ep.guard) || 0) > 0 || rawChecks.some((c) => c === "guard-corpus-full");
+          const ciRuns = runs.filter((r) => !r?.wf || r.wf === "ci.yml");
+          const hasCiRun = !runs.length || ciRuns.length > 0;
+          const onlyCi = !hasGuard && runs.every((r) => !r?.wf || r.wf === "ci.yml");
+          const maxRunId = runs.reduce((m, r) => (Number.isSafeInteger(r?.id) && Number(r!.id) > m ? Number(r!.id) : m), 0);
+          if (onlyCi && latestGreen && (!maxRunId || maxRunId <= latestGreen.id)) continue;
+          if (onlyCi && (!liveRuns || liveRuns.length === 0)) {
+            if (tsvCleared) continue;
+            if (tsvExists && tsvRed.length === 0 && tsvMtimeMs > redJsonMtimeMs) continue;
+          }
+          if (hasCiRun) hasOpenCiEpisode = true;
+          for (const r of ciRuns) {
+            if (Number.isSafeInteger(r?.id) && Number(r!.id) > maxOpenCiRunId) maxOpenCiRunId = Number(r!.id);
+          }
+          const lastRun = runs.at(-1);
+          red.push({
+            id: String(ep.id ?? ""),
+            runId: Number.isSafeInteger(lastRun?.id) ? Number(lastRun!.id) : null,
+            workflow: String(lastRun?.wf ?? "ci.yml"),
+            commit: String(ep.first ?? "").slice(0, 9),
+            checks: rawChecks.map(plain),
+          });
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const activeTsv = tsvRed.filter((item) => {
+    if (latestGreen && (!item.runId || item.runId <= latestGreen.id)) return false;
+    if (!hasOpenCiEpisode) return true;
+    return maxOpenCiRunId > 0 && item.runId !== null && item.runId > maxOpenCiRunId;
+  });
+  if (activeTsv.length) red.push(...activeTsv);
+
+  if (latestDeciding && latestDeciding.conclusion && FAILED_CONCLUSION.has(latestDeciding.conclusion)) {
+    const coveredByLinked = red.some((item) => item.runId === latestDeciding.id);
+    const coveredByUnnumberedTsv = activeTsv.length > 0 && activeTsv.every((item) => item.runId === null);
+    if (!coveredByLinked && !coveredByUnnumberedTsv) {
+      red.push({
+        id: `run-${latestDeciding.id}`,
+        runId: latestDeciding.id,
+        workflow: latestDeciding.workflow,
+        commit: latestDeciding.headSha.slice(0, 9),
+        checks: [plain(latestDeciding.conclusion)],
+      });
+    }
+  }
+
+  return { running, red, ...(last ? { last } : {}) };
+}
+
 const STUCK: Record<string, string> = {
   "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
   approval: "waits for an approval", person: "waits for a person",
@@ -263,8 +418,17 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     });
   }), unshare);
   const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
-    const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
-    return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
+    const { env, slug } = settings();
+    const res = await readGithub(env, slug);
+    const at = new Date(o.now()).toISOString();
+    if (!("prs" in res)) return { value: null, reason: res.absent };
+    return { value: res.prs, at };
+  }, unshare);
+  const readMainRuns = behind<GhMainCiRun[]>(GITHUB_MS, o.now, async () => {
+    const { env, slug } = settings();
+    const res = await readMainCiRuns(env, slug);
+    if (!("runs" in res)) return { value: null, state: "absent" };
+    return { value: res.runs, state: "ok" };
   }, unshare);
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
@@ -309,7 +473,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
-    const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
+    const [j, g, h, l, mr] = await Promise.all([
+      jira.read(() => readJira(env)),
+      git.read(() => readGit(env)),
+      github.read(readHub),
+      owed.read(() => readOwed(env)),
+      readMainRuns().catch(() => ({ value: null, state: "error" as const })),
+    ]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(() => readDb(about));
     const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
@@ -329,7 +499,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    const mainUnavailable = mr.state === "reading" || mr.state === "error";
+    const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -343,8 +515,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
+    const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);

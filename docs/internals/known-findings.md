@@ -43,7 +43,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 
    | Line | Meaning |
    |---|---|
-   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning. Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
+   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning in the CodeRabbit UI, keep it with a recorded reason, or assign a new class id (a new class id leaves the old learning in the export, where it keeps counting as `STALE` until deleted in the UI; keeping it with a reason does not remove it from the count). Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
    | `DEFERRED row=N … ticket=HIMMEL-n status=<s>` | the row defers to a still-open ticket: keep it |
    | `STATUS-UNKNOWN row=N ticket=HIMMEL-n` | Jira status unreachable: the row is NOT stale on that rule |
    | `DUPLICATE rows=a,b uses=U …` | live rows with the same file and the same normalized 12-token rule head; read the group, keep one only if the rows state the same rule |
@@ -84,6 +84,44 @@ Attribution and proposal rules (print-only; no rung is ever changed):
 - A class with `platform: "windows"` is never proposed. Tests: `scripts/cr/test-known-findings.sh` (detectors on a
 fixture repo, prompt/list/json shapes, refresh on a copy, usage contract) and the
 prompt-injection block in `scripts/cr/test-critic-first-pass.sh`.
+
+## Why `.coderabbit.yaml` pins its settings
+
+The file sets no `inheritance`, so a key it leaves out takes CodeRabbit's schema
+default, and a default CodeRabbit changes lands here without a commit. So the
+values the gates depend on are written out:
+
+- `review_progress: false` with `commit_status: true`: the App posts a commit
+  status, the only thing `scripts/lib/coderabbit-signal.sh` reads. With progress
+  on, it posts a check run and every head reads `absent`.
+- `fail_commit_status: false`: the status is advisory, so a failed review must not
+  show as a red check.
+- `enable_prompt_for_ai_agents: true`: the parser of findings outside the diff ends
+  a finding at that block.
+- `auto_approvals` off: `check-ci.sh` exits 3 on requested changes, so a bot's
+  review state would be a second gate. With `allow_author_approval: false` the
+  author of a pull request cannot ask the bot to approve it. The old key
+  `request_changes_workflow` is an alias of this one: both with different values are
+  a config error.
+- `profile: chill`: the bot is one reviewer of several, and more nitpicks cost time
+  without a better answer.
+- `review_info: true` keeps the section that shows that this file, not the web
+  settings, drove the review.
+- `auto_review` off: a review on every push would use up the shared rate limit. When
+  and for which pull requests a review is asked for stands in `enforcement.md`.
+- `finishing_touches` off: each one pushes a bot commit or opens a stacked pull
+  request, and a moved head discards the review.
+- `chat.allow_non_org_members: false`: on a public repo anyone could otherwise
+  request reviews and teach the bot learnings.
+- Jira, Linear and MCP stay disabled, and issue planning off: the jira CLI owns the
+  ticket loop.
+- `knowledge_base.opt_out: false`: `true` deletes the stored learnings.
+- `learnings.scope: local` keeps an archived repo's learnings out, and
+  `approval_delay: 3` leaves three days to prune a new one. A lasting rule belongs in
+  `path_instructions` or `scripts/cr/known-findings.json`, not only in a learning.
+- `base_branches: ".*"` has no effect while `auto_review` is off. It stays a
+  catch-all because the default covers only the default branch, and a stacked pull
+  request then gets a green check without a review.
 
 ## The weekly standards cadence
 

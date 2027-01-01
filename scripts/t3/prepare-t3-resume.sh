@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Prepare and verify a local resume artifact for a checkpointed T3 worker.
-# Linux-only for Antigravity exports, which require memfd and /proc/self/fd.
-# hop-brief exit codes pass through. Wrapper refusals: 11 worker doc,
-# 12 worktree/checkpoint, 13 transcript adapter. Input or setup errors use 2.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=../lib/load-dotenv.sh
@@ -249,7 +246,10 @@ def prepare(handover, root, args):
     print(f"RESUME {out} generation={generation}")
 
 
-parser = argparse.ArgumentParser(description="Prepare a verified T3 resume brief or pack")
+parser = argparse.ArgumentParser(description=(
+    "Prepare a verified T3 resume brief or pack. Exit codes: 0 done, 2 input or setup error, 11 no usable worker doc, "
+    "12 worktree or checkpoint, 13 no usable transcript; 1, 3 and any other code: the artifact could not be built or verified. "
+    "Antigravity exports need Linux (memfd and /proc/self/fd)."))
 parser.add_argument("--doc", type=Path, required=True)
 parser.add_argument("--thread", required=True)
 parser.add_argument("--t3-items", type=Path)

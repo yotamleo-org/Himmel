@@ -589,6 +589,9 @@ def _(w):
     w.db.execute(f"UPDATE {P}threads SET archived_at = 'x' WHERE thread_id = 'c'")
     w.db.execute(f"UPDATE {P}threads SET project_id = 'other' WHERE thread_id = 'd'")
     check("settled, archived and foreign threads give no row", ("", []), (w.look("--wake"), w.calls()))
+    w.thread("boss")
+    w.turn("boss")
+    check("and the chief is told nothing about them", ("", []), (w.look("--wake", "--chief-thread", "boss"), w.calls()))
 
 
 @case("a loss note")

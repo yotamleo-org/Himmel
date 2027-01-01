@@ -9,8 +9,9 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter, resolveModel } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
+import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
 process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
@@ -638,7 +639,6 @@ const STANDING = [
   ['the pipeline synthesis routes to Sonnet with no effort', { kind: 'pipeline-synthesize' }, ['O4a', 'sonnet', null]],
   ['the pipeline health check routes to Haiku with no effort', { kind: 'pipeline-health' }, ['O4b', 'haiku', null]],
   ['the clip relevance run routes to Sonnet with no effort', { kind: 'clip-relevance' }, ['O5', 'sonnet', null]],
-  ['the graph map routes to Sonnet at high', { kind: 'graph-map' }, ['O6', 'sonnet', 'high']],
   ['the context probe routes to Haiku with no effort', { kind: 'context-probe' }, ['O9', 'haiku', null]],
 ];
 for (const [name, ask, [rule, alias, effort]] of STANDING) {
@@ -649,7 +649,7 @@ for (const [name, ask, [rule, alias, effort]] of STANDING) {
 }
 
 test('a site row answers only its own job: verify refuses the kind for a helper and for a thread, and the rows the hooks read do not hold it', () => {
-  const kinds = ['dependabot-judge', 'steering-cull', 'compound-distill', 'pipeline-harvest', 'pipeline-synthesize', 'pipeline-health', 'clip-relevance', 'graph-map', 'telegram-run', 'context-probe'];
+  const kinds = ['dependabot-judge', 'steering-cull', 'compound-distill', 'pipeline-harvest', 'pipeline-synthesize', 'pipeline-health', 'clip-relevance', 'telegram-run', 'context-probe'];
   const launchRows = JSON.parse(readFileSync(TABLE_PATH, 'utf8')).rows.flatMap((r) => r.kinds);
   for (const kind of kinds) {
     assert.ok(!launchRows.includes(kind), kind);
@@ -673,7 +673,7 @@ test('a one-shot site keeps its Claude model when every bank is open and when th
     return lanes;
   };
   const sites = REAL.rows.filter((r) => r.family === 'site');
-  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4a', 'O4b', 'O5', 'O6', 'O8', 'O9']);
+  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4a', 'O4b', 'O5', 'O8', 'O9']);
   for (const row of sites) {
     assert.equal(row.kinds.length, 1, row.id);
     for (const kind of row.kinds) {
@@ -2455,4 +2455,16 @@ test('the enrichment script default Claude model is the one the pending row keep
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
   assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+});
+
+test('an older Claude model is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
+  for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
+    for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
+      assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind, effort: 'medium', named: true }).refusal, `${id} for ${kind}`);
+    }
+    for (const chain of ['helper', 'api', 'one-shot']) {
+      assert.ok(!resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind: chain, effort: 'medium', named: true }).refusal, `${id} stays on ${chain}`);
+    }
+    for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, id, 'high', REGISTRY), modelClass);
+  }
 });

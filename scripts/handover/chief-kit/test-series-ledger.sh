@@ -17,8 +17,10 @@
 set -uo pipefail
 KP=HIMMEL
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="${SERIES_LEDGER:-$HERE/series-ledger.py}"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd -P)"
+SCRIPT="${SERIES_LEDGER:-$REPO_ROOT/scripts/handover/series-ledger.py}"
+OLD_SCRIPT="$HERE/series-ledger.py"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/series-ledger-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
@@ -267,6 +269,79 @@ sl create --ledger "$BK/series/s8c.json" --sid s8c --completes-ticket no --write
 rc=0; out="$(sl find --bucket "$BK" --doc "$DX" --manifest "$M" 2>&1)" || rc=$?
 check "8: a doc that is the writer of two ledgers is rc 1, never a first-file guess" "$rc" 1
 rm -f "$BK/series/s8b.json" "$BK/series/s8c.json"
+
+old_sl() { python3 -I "$OLD_SCRIPT" "$@"; }
+O="$tmp/old-path.json"
+rc=0; old_sl create --ledger "$O" --sid old1 --completes-ticket no --writer /docs/a.md >/dev/null 2>&1 || rc=$?
+check "9: old chief-kit path creates a ledger rc 0" "$rc" 0
+rc=0; old_sl add-item --ledger "$O" --key "$KP-99" --writes a.py,b.py >/dev/null 2>&1 || rc=$?
+check "9: old chief-kit path adds an item rc 0" "$rc" 0
+rc=0; out="$(old_sl read --ledger "$O" 2>&1)" || rc=$?
+check "9: old chief-kit path reads the ledger rc 0" "$rc" 0
+contains "9: old chief-kit path read output has item key" "$out" "\"key\": \"$KP-99\""
+rc=0; old_sl pass --ledger "$O" --from /docs/a.md --to /docs/b.md >/dev/null 2>&1 || rc=$?
+check "9: old chief-kit path passes writer rc 0" "$rc" 0
+check "9: old chief-kit path updated writer" "$(jget "$O" 'd["writer"]')" /docs/b.md
+rc=0; out="$(SERIES_LEDGER_LOCK_TIMEOUT=1 python3 -I "$tmp/badlock.py" "$OLD_SCRIPT" add-item --ledger "$O" --key LK-OLD 2>&1)" || rc=$?
+check "9: old chief-kit path preserves in-process runpy execution (rc 1 on bad flock)" "$rc" 1
+contains "9: old chief-kit path bad flock fault is named" "$out" "Bad file descriptor"
+
+FW="$tmp/fwd-sentinel"
+mkdir -p "$FW/chief-kit"
+cp "$OLD_SCRIPT" "$FW/chief-kit/series-ledger.py"
+cat > "$FW/series-ledger.py" <<'PY'
+import json, sys
+SENTINEL_MARKER = "delegated-sentinel-ok"
+if __name__ == "__main__":
+    print("SENTINEL:" + json.dumps(sys.argv[1:]))
+    sys.exit(42)
+PY
+rc=0; out="$(python3 -I "$FW/chief-kit/series-ledger.py" --probe "arg with spaces" --flag 2>&1)" || rc=$?
+check "9: forwarder delegates exit code from ../series-ledger.py" "$rc" 42
+check "9: forwarder delegates exact argv to ../series-ledger.py" "$out" 'SENTINEL:["--probe", "arg with spaces", "--flag"]'
+
+ln -s "$FW/chief-kit" "$tmp/fwd-link"
+rc=0; out="$(python3 -I "$tmp/fwd-link/series-ledger.py" --sym "two words" 2>&1)" || rc=$?
+check "9: symlinked chief-kit dir delegates exit code" "$rc" 42
+check "9: symlinked chief-kit dir delegates exact argv" "$out" 'SENTINEL:["--sym", "two words"]'
+
+rc=0; out="$(python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("series_ledger_fwd", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(getattr(mod, "SENTINEL_MARKER", "MISSING"))
+' "$FW/chief-kit/series-ledger.py" 2>&1)" || rc=$?
+check "9: importing forwarder re-exports ../series-ledger.py symbols without running main" "$rc:$out" "0:delegated-sentinel-ok"
+
+rc=0; out="$(python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("series_ledger_real", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(",".join(mod.STATES))
+' "$OLD_SCRIPT" 2>&1)" || rc=$?
+check "9: importing real old forwarder exposes STATES" "$rc:$out" "0:planned,authoring,committed,published,abandoned"
+
+ESC="$tmp/fwd-escape"; OUTSIDE="$tmp/fwd-outside"
+mkdir -p "$ESC/chief-kit" "$OUTSIDE"
+cp "$OLD_SCRIPT" "$ESC/chief-kit/series-ledger.py"
+cat > "$OUTSIDE/evil.py" <<'PY'
+import pathlib, sys
+pathlib.Path(sys.argv[1]).write_text("ran", encoding="utf-8")
+PY
+ln -s "$OUTSIDE/evil.py" "$ESC/series-ledger.py"
+rc=0; out="$(python3 -I "$ESC/chief-kit/series-ledger.py" "$OUTSIDE/ran.txt" 2>&1)" || rc=$?
+check "9: forwarder refuses symlinked ../series-ledger.py escaping handover dir (rc 1)" "$rc" 1
+contains "9: escape refusal explains sibling check" "$out" "not a file beside chief-kit"
+check "9: escaped symlink target was never executed" "$([ -e "$OUTSIDE/ran.txt" ] && echo yes || echo no)" no
+
+MISS="$tmp/fwd-missing"
+mkdir -p "$MISS/chief-kit"
+cp "$OLD_SCRIPT" "$MISS/chief-kit/series-ledger.py"
+rc=0; out="$(python3 -I "$MISS/chief-kit/series-ledger.py" read --ledger "$O" 2>&1)" || rc=$?
+check "9: forwarder refuses missing ../series-ledger.py (rc 1)" "$rc" 1
+contains "9: missing target refusal explains sibling check" "$out" "not a file beside chief-kit"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; fi

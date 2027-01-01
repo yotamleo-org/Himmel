@@ -84,16 +84,36 @@ if (op === "get") {
 JS
 
 _hs_safe_path=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin
+_hs_node_path=$_hs_safe_path
 
 _hs_reg_file() {
     printf '%s' "${HIMMEL_APPROVED_HELPERS_FILE:-$(_himmel_config_dir)/approved-helpers.json}"
 }
 
+_hs_find_node() {
+    local _hs_h _hs_n PATH=$_hs_node_path
+    type -P node && return 0
+    _hs_h=$(_hs_account_home) || return 1
+    _hs_n=$(
+        for _hs_n in "$_hs_h"/.nvm/versions/node/*/bin/node \
+            "$_hs_h"/.fnm/node-versions/*/installation/bin/node \
+            "$_hs_h"/.local/share/fnm/node-versions/*/installation/bin/node \
+            "$_hs_h/Library/Application Support/fnm/node-versions"/*/installation/bin/node \
+            "$_hs_h"/.volta/tools/image/node/*/bin/node \
+            "$_hs_h"/.asdf/installs/nodejs/*/bin/node \
+            "$_hs_h"/.local/share/mise/installs/node/*/bin/node; do
+            [ ! -x "$_hs_n" ] || printf '%s\n' "$_hs_n"
+        done | sort -V | tail -n 1
+    )
+    [ -n "$_hs_n" ] || _hs_n=$_hs_h/.local/bin/node
+    [ -x "$_hs_n" ] && printf '%s\n' "$_hs_n"
+}
+
 _hs_reg() {
-    command -v node >/dev/null 2>&1 || _hs_die "node is needed for the helper registry"
-    local _hs_op="$1"
+    local _hs_op="$1" _hs_node
+    _hs_node=$(_hs_find_node) || _hs_die "node was not found in the system folders or in the nvm, fnm, volta, asdf, mise or .local/bin folder of your account, and the helper registry does not take it from PATH; link it once: sudo ln -s \"\$(node -p process.execPath)\" /usr/local/bin/node"
     shift
-    node -e "$_hs_reg_js" "$_hs_op" "$(_hs_reg_file)" "$@"
+    /usr/bin/env -i PATH="$_hs_safe_path" "$_hs_node" -e "$_hs_reg_js" "$_hs_op" "$(_hs_reg_file)" "$@"
 }
 
 _hs_reg_lock() {
@@ -143,7 +163,7 @@ _hs_helper_verify() {
 }
 
 _hs_reg_edit() {
-    local _hs_rfile _hs_rdir
+    local _hs_rfile _hs_rdir PATH=$_hs_safe_path
     _hs_rfile=$(_hs_reg_file)
     _hs_rdir=$(dirname "$_hs_rfile")
     (umask 077; mkdir -p "$_hs_rdir") || _hs_die "cannot create $_hs_rdir; nothing was changed"

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/test-harness-links.sh - hermetic sandbox suite for scripts/t3/harness-links.sh,
 # scripts/t3/harness-setup.sh, the harness_links step of scripts/himmel-update.sh, and C123.
-# Rows L1 through L8c plus S-LIST and S-GATE; uses a mktemp sandbox for HOME and T3CODE_HOME,
-# never touching the live home.
 set -u
 unset T3_HL_REGISTRY T3_HL_MANIFEST T3_HL_APPROVED_SCOPE HIMMEL_PRIMARY_ROOT HIMMEL_DOCTOR_HARNESS_LINKS
 

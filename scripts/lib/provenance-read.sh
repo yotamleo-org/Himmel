@@ -661,12 +661,12 @@ prov_read_drop_empty_if_ours() {
         jq --arg k "$key" 'del(.[$k])' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
         return 0
     fi
-    backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
-    [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
     eff_sha=$(printf '%s' "$unit_row" | jq -r '.eff_pre.sha // empty')
-    if [ -n "$eff_sha" ] && [ "$(prov_sha_json null 2>/dev/null)" != "$eff_sha" ]; then
-        _provread_err "backup for /$key in $file does not match its recorded sha -- leaving it as found"
-        return 0
+    if [ -n "$eff_sha" ]; then
+        [ "$(prov_sha_json null 2>/dev/null)" = "$eff_sha" ] || return 0
+    else
+        backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
+        [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
     fi
     if [ "$dry" = 1 ]; then printf 'DRY: would restore /%s to null in %s\n' "$key" "$file"; return 0; fi
     jq --arg k "$key" '.[$k] = null' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }

@@ -1,10 +1,10 @@
 // Promise: a point is written once, sent once and closed without touching the rest of the list
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needRows } from "../state/import-work.mjs";
-import { addPoint, closePoint, parse, refusal } from "./needs-you";
+import { addPoint, closePoint, parse, refusal, notePath } from "./needs-you";
 
 const LIST = "# Title\n\nIntro.\n\n## Questions\n1. **First?** More.\n   and more\n6a. Desk step.\n\n## Later\n9. Later one.\n\n## Done\n- 29 Dec 07:21 (point 12) Old. Answer: yes\n";
 const standing = (body: string) => parse(body).points.map((p) => p.no);
@@ -54,13 +54,15 @@ test("the command writes, sends the same text once and closes", () => {
     const route = join(dir, "route.sh");
     writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     chmodSync(route, 0o755);
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route } });
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route, BRIDGE_ROOT: dir } });
     writeFileSync(route, "#!/bin/sh\nexit 1\n");
     expect(run("add", "Go on?").exitCode).toBe(1);
     expect(standing(readFileSync(join(dir, "list.md"), "utf8"))).toEqual([]);
+    expect(existsSync(notePath(dir))).toBe(false);
     writeFileSync(route, `#!/bin/sh\nprintf '%s|' "$@" >> "${join(dir, "sent")}"\necho escalate\n`);
     expect(run("add", "Go on?").exitCode).toBe(0);
     expect(readFileSync(join(dir, "sent"), "utf8")).toBe("reply|--kind|chief-ask|operator|Needs you 1: Go on?|");
+    expect(JSON.parse(readFileSync(notePath(dir), "utf8"))).toEqual({ no: "1", text: "Go on?", at: expect.any(Number) });
     expect(run("close", "1", "yes").exitCode).toBe(0);
     expect(standing(readFileSync(join(dir, "list.md"), "utf8"))).toEqual([]);
   } finally {

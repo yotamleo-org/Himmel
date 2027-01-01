@@ -90,7 +90,7 @@ for letter in "" ABC; do
     out="$(GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 python3 "$HERE/gen-briefs.py" "$WORK/workers.json" \
         --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief \
         --bucket "$WORK/briefs$n" --date 2026-10-08 --repo "$WORK/repo$n" --handover-root "$WORK/handovers" \
-        --work-dir "$WORK/w$n" --deadline 1791475000 ${letter:+--letter "$letter"} 2>/dev/null)"
+        ${letter:+--letter "$letter"} 2>/dev/null)"
     tok="$(printf '%s\n' "$out" | awk '$1 == "N901" && $2 != "worktree:" { print $2 }')"
     [ -n "$tok" ] && allowed "gen-briefs (letter ${letter:-derived})" "$tok" || fail "gen-briefs minted no nonce (letter ${letter:-derived})"
 done

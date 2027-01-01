@@ -1,8 +1,4 @@
 // Real per-bank quota readers for the flow exporter.
-// Pure readers over local files (exporter charter: no writes, no network).
-// Every reading is gated on a provably-LIVE window: resets_at parseable AND
-// in the future - an expired window means the
-// bank has reset since the value was written, so emitting it would fabricate.
 import { existsSync, readFileSync, readdirSync, openSync, readSync, closeSync, fstatSync } from "node:fs";
 import { join } from "node:path";
 import { quotaGaugeRead } from "../telegram/quota-gauge";

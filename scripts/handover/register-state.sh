@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
 # register-state.sh — the single writer of ~/.claude/handover/registry.json.
-#
-# Shared by the handover skill's `init` / `register` / `repos add` flows
-# (marketplace/plugins/handover/skills/handover/references/init-register.md)
-# and the himmelctl install wizard (external handover mode), so neither carries
-# a parallel registry implementation.
-#
-# bash 3.2-safe; bash + node only.
-#
-# Usage:
-#   register-state.sh --repo-path <abs git repo> --state-host <abs dir>
-#                     [--name <kebab>] [--user <slug>] [--bucket-name <slug>]
-#                     [--registry <file>] [--init] [--check]
-#
-#   --repo-path   the code repo being tracked (registry `path`)
-#   --state-host  the handover state root host (HANDOVER_DIR, or <repo>/handovers);
-#                 state lives in <state-host>/<user>/
-#   --name        registry key (default: slugified basename of --repo-path)
-#   --user        default: user_slug (scripts/lib/user-slug.sh)
-#   --bucket-name default: slugified basename of --repo-path
-#   --registry    default: ${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}
-#   --init        also bootstrap <state-host>/<user>/ (dirs, _templates, status.md,
-#                 backlog.md, counter.md); refused when it already holds .md files
-#   --init-if-empty  like --init, but only when <state-host>/<user>/ holds no .md files
-#   --check       read-only: exit 0 if --repo-path is already registered, else 3
-#
-# Idempotent: the same path under the same name is a no-op (rc 0).
-#
-# Exit codes:
-#   0  registered (or already registered / --check hit)
-#   1  usage / input error
-#   2  refused (collision, missing templates, unreadable registry, non-empty init)
-#   3  --check: not registered
+# Exit: 0 registered, already registered, or --check hit, 1 usage or input error, 2 refused, 3 --check not registered.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +9,60 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 
 REPO_PATH=""; STATE_HOST=""; NAME=""; USER_ARG=""; BUCKET=""; REG=""; DO_INIT=0; DO_INIT_IF_EMPTY=0; DO_CHECK=0
+
+usage() {
+    cat <<'EOF'
+register-state.sh — register a repository in the handover registry.
+
+Usage:
+  register-state.sh --repo-path <dir> --state-host <dir>
+                    [--name <kebab>] [--user <slug>] [--bucket-name <kebab>]
+                    [--registry <file>] [--init | --init-if-empty]
+  register-state.sh --check --repo-path <dir> [--registry <file>]
+  register-state.sh -h | --help
+
+Options:
+  --repo-path <dir>      Code repository being tracked (must exist; must be a
+                         git work tree unless --check is passed).
+  --state-host <dir>     Handover state root host (must exist); state lives in
+                         <state-host>/<user>/. Required unless --check is set.
+  --name <kebab>         Registry key (kebab-case [a-z0-9-], max 30 chars;
+                         default: slugified basename of --repo-path).
+  --user <slug>          User slug ([A-Za-z0-9._-], not . or ..; default:
+                         USER_SLUG, else user_slug).
+  --bucket-name <kebab>  Bucket name (kebab-case [a-z0-9-]; default: slugified
+                         basename of --repo-path).
+  --registry <file>      Registry JSON path (default: $HANDOVER_REGISTRY, else
+                         $HOME/.claude/handover/registry.json).
+  --init                 Bootstrap <state-host>/<user>/ (epics, standalones,
+                         _templates, status.md, backlog.md, counter.md);
+                         refused if it already holds any .md files.
+  --init-if-empty        Like --init, but runs only when <state-host>/<user>/
+                         does not exist or holds no .md files.
+  --check                Read-only: exit 0 if --repo-path is registered,
+                         3 if not registered, 2 if registry JSON is invalid.
+  -h, --help             Print this help and exit 0.
+
+Environment:
+  HANDOVER_REGISTRY      Default registry JSON path when --registry is omitted.
+  USER_SLUG              Default user slug when --user is omitted.
+  CLAUDE_PLUGIN_ROOT     Optional template root (<dir>/templates) for --init.
+  HIMMEL_REPO            Fallback checkout root for handover templates.
+
+Behavior:
+  Idempotent: registering the same path under the same name is a no-op (exit 0).
+
+Exit codes:
+  0  Registered, already registered under the same name, --check hit, or --help.
+  1  Usage or input error (unknown arg, missing/invalid path, non-git repo,
+     invalid name, user slug, or bucket name).
+  2  Refused (path/name/bucket collision, busy registry lock, unreadable or
+     invalid registry JSON, unresolvable user slug, missing templates, or
+     non-empty state directory with --init).
+  3  --check: repository path is not registered (or registry file is absent).
+EOF
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo-path)    REPO_PATH="${2:-}"; shift 2 ;;
@@ -51,6 +74,7 @@ while [ $# -gt 0 ]; do
         --init)         DO_INIT=1; shift ;;
         --init-if-empty) DO_INIT_IF_EMPTY=1; shift ;;
         --check)        DO_CHECK=1; shift ;;
+        -h|--help)      usage; exit 0 ;;
         *) echo "ERR register-state: unknown arg: $1" >&2; exit 1 ;;
     esac
 done

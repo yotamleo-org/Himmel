@@ -6,9 +6,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
+import { buildStatus } from "../status-model";
 import { createStatusReader } from "../status-reader";
+import type { Src, SrcId } from "../status-types";
+import { openReader, openWriter, transact } from "../../state/db.mjs";
 // @ts-ignore the fixture is plain ESM
-import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, addVerdictPapers, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -133,7 +136,7 @@ test("a go counts only while no step but a recording follows it on a head, a hel
     ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
   ]);
   const f = readDbFacts(s.env);
-  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77", since: expect.any(String) }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
 });
 
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
@@ -191,8 +194,129 @@ test("a failed ingest does not make the data fresh, and only an open row is aske
   expect(of("slices")).toContain("state = 'open'");
 });
 
+test("readDbFacts returns active verdicts for GitHub PRs not yet in the local prs table and buildStatus matches them per reviewer role", () => {
+  const dir = scratch();
+  const s = seedStatusDb(dir);
+  const head99 = "c".repeat(40);
+  const head100 = "d".repeat(40);
+  const papers = join(dir, "papers");
+  const writePaper = (qid: string, name: string, lines: string[]) => {
+    const qdir = join(papers, qid);
+    mkdirSync(qdir, { recursive: true });
+    const file = join(qdir, `${name}.md`);
+    writeFileSync(file, lines.join("\n") + "\n");
+    return file;
+  };
+  const p99Reader = writePaper("r99", "reader", [
+    "# VERDICT r99 - reader", "", "written-at: 2026-12-21T10:00:00Z", "",
+    "## Verdict", "", `**NO-GO** for head \`${head99}\`.`, "",
+    "pr: 99", "repo: o/himmel", "branch: feat/proj-99", "nogo-cause: missing guard",
+  ]);
+  const p99Judge = writePaper("j99", "judge", [
+    "# VERDICT j99 - judge", "", "written-at: 2026-12-21T11:00:00Z", "",
+    "## Verdict", "", `**GO** for head \`${head99}\`.`, "",
+    "pr: 99", "repo: o/himmel", "branch: feat/proj-99",
+  ]);
+  const p100Reader = writePaper("r100", "reader", [
+    "# VERDICT r100 - reader", "", "written-at: 2026-12-21T11:00:00Z", "",
+    "## Verdict", "", `**NO-GO** for head \`${head100}\`.`, "",
+    "repo: o/himmel", "branch: feat/proj-100", "nogo-cause: missing test",
+  ]);
+  addVerdictPapers(dir, [p99Reader, p99Judge, p100Reader]);
+  const t3File = join(dir, "t3-verdicts.sqlite");
+  execFileSync("node", ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT)");
+    const put = (id, title, at, text) => {
+      db.prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(id, title, at, JSON.stringify({ lineage: { relationshipToParent: "subagent" }, settledAt: at, modelSelection: { model: "gpt-6.3-astra" } }));
+      db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,0,'user_message',?,?)").run(id, at, JSON.stringify({ text: "Judge PROJ-1010" }));
+      db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,1,'assistant_message',?,?)").run(id, at, JSON.stringify({ text }));
+    };
+    put("mcp:launch:1111aaaa", "judge 1010", "2026-12-21T11:10:00Z", "NO-GO: one defect");
+    put("mcp:launch:2222bbbb", "judge 1010", "2026-12-21T11:20:00Z", "GO\\n\\nBlocking findings: none.");
+    db.close();
+  `, t3File]);
+  execFileSync("node", [join(import.meta.dir, "../../state/verdicts.mjs"), "threads", t3File], { env: { PATH: process.env.PATH, ...s.env } });
+  const dbFacts = readDbFacts(s.env);
+  expect(dbFacts.prs.some((p) => p.number === 99 || p.number === 100 || p.number === 1010)).toBe(false);
+  expect(dbFacts.verdicts?.length).toBe(5);
+
+  const sources = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
+  const github = new Map([
+    [99, { ci: "green" as const, conflict: false, branch: "feat/proj-99", title: "feat: [PROJ-99] unrecorded PR", bot: false, draft: false, head: head99 }],
+    [100, { ci: "running" as const, conflict: false, branch: "feat/proj-100", title: "feat: [PROJ-100] branch only verdict", bot: false, draft: false, head: head100 }],
+    [1010, { ci: "green" as const, conflict: false, branch: "PROJ-1010", title: "feat: [PROJ-1010] re-judged in fresh thread", bot: false, draft: false, head: "e".repeat(40) }],
+  ]);
+  const m = buildStatus({
+    jira: null, db: dbFacts, git: new Map(), t3: [], workers: {}, promises: null, owed: [],
+    github, sources, slug: "o/himmel",
+  }, null, Date.parse("2026-12-21T12:00:00Z")).model;
+  expect(m.reviewFindings).toEqual([
+    { pr: 99, repo: "o/himmel", ticket: null, cause: "missing guard" },
+    { pr: 100, repo: "o/himmel", ticket: null, cause: "missing test" },
+  ]);
+});
+
 test("I6: the feed opens the database only through the read-only reader and carries no write statement", () => {
   const src = readFileSync(join(import.meta.dir, "../status-db.ts"), "utf8");
   expect(src).toContain("openReader");
   expect(src).not.toMatch(/openWriter|DatabaseSync|new Database|\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|PRAGMA)\b|writeFile|appendFile|unlink|rename/);
+});
+
+test("visibleRows includes open pull rows and open-PR closed pull rows, excludes gone historical pull rows, and factsOf omits dead scans", () => {
+  expect(readDbFacts(seed().env).rows.filter((r) => r.type === "pull")).toEqual([]);
+  const now = new Date("2026-12-21T12:00:00Z");
+  const p13 = { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "Merged", since: "2026-12-21T11:00:00Z", waits_for: "", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "2026-12-21T11:30:00Z" };
+  const p98 = { repo: "o/n", number: 98, ticket: "PROJ-8", head: HEAD, step: "Merged", since: "2026-12-21T11:00:00Z", waits_for: "", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "2026-12-21T11:55:00Z" };
+  const p99 = { repo: "o/n", number: 99, ticket: "PROJ-9", head: HEAD, step: "Merged", since: "2026-12-10T00:00:00Z", waits_for: "", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "2026-12-10T01:00:00Z" };
+  const dir = scratch(), withPull = seedStatusDb(dir, {
+    now,
+    events: [
+      ["row.open", "pull-12", { id: "pull-12", type: "pull", data: { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Queued to merge", since: "2026-12-21T11:00:00Z", waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" } }, "2026-12-21T11:00:00Z"],
+      ["row.open", "pull-13", { id: "pull-13", type: "pull", data: p13 }, "2026-12-21T11:00:00Z"],
+      ["pr.seen", "o/n#98", { repo: "o/n", number: 98, branch: "proj-8-recent", author: "human", is_draft: 0, is_fork: 0, created_at: "2026-12-20T00:00:00Z", head: HEAD }, "2026-12-21T11:00:00Z"],
+      ["pr.gone", "o/n#98", { repo: "o/n", number: 98 }, "2026-12-21T11:55:00Z"],
+      ["row.open", "pull-98", { id: "pull-98", type: "pull", data: p98 }, "2026-12-21T11:00:00Z"],
+      ["pr.seen", "o/n#99", { repo: "o/n", number: 99, branch: "proj-9-old", author: "human", is_draft: 0, is_fork: 0, created_at: "2026-12-01T00:00:00Z", head: HEAD }, "2026-12-10T00:00:00Z"],
+      ["pr.gone", "o/n#99", { repo: "o/n", number: 99 }, "2026-12-10T01:00:00Z"],
+      ["row.open", "pull-99", { id: "pull-99", type: "pull", data: p99 }, "2026-12-10T00:00:00Z"],
+    ],
+  });
+  const reader = openReader(withPull.dbPath) as { prepare(sql: string): { get(id: string): { event_id: number } }; close(): void };
+  const prev13 = reader.prepare("SELECT event_id FROM rows WHERE id = ?").get("pull-13").event_id;
+  const prev98 = reader.prepare("SELECT event_id FROM rows WHERE id = ?").get("pull-98").event_id;
+  const prev99 = reader.prepare("SELECT event_id FROM rows WHERE id = ?").get("pull-99").event_id;
+  reader.close();
+  addEvents(dir, () => [
+    ["row.close", "pull-13", { id: "pull-13", prev: prev13, state: "done", data: p13 }],
+    ["row.close", "pull-98", { id: "pull-98", prev: prev98, state: "done", data: p98 }],
+  ], new Date("2026-12-21T11:55:00Z"));
+  addEvents(dir, () => [
+    ["row.close", "pull-99", { id: "pull-99", prev: prev99, state: "done", data: p99 }],
+  ], new Date("2026-12-10T01:00:00Z"));
+  const pulls = readDbFacts(withPull.env).rows.filter((r) => r.type === "pull");
+  expect(pulls.map((r) => r.id).sort()).toEqual(["pull-12", "pull-13", "pull-98"]);
+  expect(pulls.find((r) => r.id === "pull-12")!.body).toMatchObject({ repo: "o/n", number: 12, head: HEAD, step: "Queued to merge", queued: "yes" });
+  addEvents(dir, ({ pr }: any) => [
+    ["pr.seen", "o/n#12", pr("o/n", 12, "proj-2-review", { head: "b".repeat(40) })],
+  ], new Date("2026-12-21T12:10:00Z"));
+  addEvents(dir, ({ pr }: any) => [
+    ["pr.seen", "o/n#12", pr("o/n", 12, "proj-2-review", { head: HEAD })],
+  ], new Date("2026-12-21T12:20:00Z"));
+  const reread = readDbFacts(withPull.env);
+  expect(reread.headSince!.get("o/n#12")).toBe("2026-12-21T12:00:00.000Z");
+  expect(reread.headSeen!.get("o/n#12")).toBe("2026-12-21T12:20:00.000Z");
+  const obsLo = Date.parse("2026-12-21T12:35:00.000Z");
+  const writer = openWriter(withPull.dbPath);
+  transact(writer, (tx: any) => tx.cache("INSERT INTO scope_obs(scope,obs,lo,hi) VALUES (?,?,?,?) ON CONFLICT(scope) DO UPDATE SET obs=excluded.obs, lo=excluded.lo, hi=excluded.hi", ["prs:o/n", "1-obs", obsLo, obsLo + 1000]), { fence: { generation: 1, run: "seed-run" } });
+  writer.close();
+  const observed = readDbFacts(withPull.env);
+  expect(observed.headSince!.get("o/n#12")).toBe("2026-12-21T12:00:00.000Z");
+  expect(observed.headSeen!.get("o/n#12")).toBe("2026-12-21T12:35:00.000Z");
+  const log: string[] = [];
+  factsOf(fake(EMPTY, log));
+  expect(log.some((s) => s.includes("GROUP BY number HAVING"))).toBe(false);
+  expect(log.filter((s) => s.includes("pr.go_step"))).toHaveLength(1);
+  expect(log.filter((s) => s.includes("pr.seen"))).toHaveLength(1);
 });

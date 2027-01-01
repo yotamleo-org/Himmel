@@ -348,10 +348,10 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
-        scripts/api-lane/*/*|scripts/cr/*/*|scripts/graphify/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
+        scripts/api-lane/*/*|scripts/cr/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
             echo "impacted-suites.sh: --runner: no CI job runs a test below a sub-folder: '${path}' — refusing to guess" >&2
             return 2 ;;
-        scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/graphify/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
+        scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
             printf 'node --test %q\n' "$path" ;;
         scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
             printf 'bun test ./%q --dots\n' "$path" ;;
@@ -2740,6 +2740,7 @@ fl_status_phase() {
                 case "$fl_inner_rc" in 5|75) slots_busy=1 ;; *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;; esac ;;
             token_in_output:1|env_read:1|account_home:hit)
                 fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
+            env_read:gone) fl_phase_reason=canary:env_gone; fl_phase_rc=1; return ;;
             runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
             token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
             *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;

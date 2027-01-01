@@ -1,67 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # Tests for scripts/check-ci.sh.
-#
-# Hermetic: `gh` is a PATH stub whose behavior is driven by GH_STUB_MODE +
-# counter files; CHECK_CI_POLL_INTERVAL=0 removes the grace-window sleeps,
-# CHECK_CI_SETTLE=0 disables the settle round unless a case opts in, and the
-# escalation wait defaults to 0 so ordinary bounded-loop cases never sleep.
-# Never talks to GitHub.
-#
-# no case may consume real wall clock waiting on a simulated poll —
-# CHECK_CI_SLEEP_CMD=: neutralizes check-ci.sh's three sleeps — and no case may
-# run unbounded: each is wrapped in `timeout` (CHECK_CI_CASE_TIMEOUT, default
-# 600s), so a stuck case FAILS with its number instead of hanging the suite.
-#
-# Cases:
-#   1.  no PR for branch                     → rc 2, stderr echoes gh error
-#   2.  "no checks reported" twice, then registered + watch green,
-#       0 unresolved threads                 → rc 0
-#   3.  checks registered, watch red         → rc 1, FAILED + fast-red hint
-#   4.  checks never register, --grace 0     → rc 2, "no checks registered"
-#   5.  unknown option                       → rc 64, usage, verdict line
-#   5b. --help                               → rc 0, usage, no verdict line
-#   5c. `--pr <n>` (the real-world mistake)  → rc 64 + verdict; a genuine
-#       cannot-evaluate (case 1/4) still rc 2 — the false-positive control
-#   (1/2/3/11 additionally assert exactly one exact-match
-#   "check-ci: verdict exit=N" line)
-#   6.  --grace non-numeric                  → rc 64
-#   7.  two positional selectors             → rc 64
-#   8.  selector is passed through to gh as an exact token
-#   9.  settle round catches a late red (green watch 1, red watch 2) → rc 1
-#   10. settle round green twice             → rc 0, exactly 2 watch calls
-#   11. checks green, 2 unresolved threads   → rc 3
-#   12. checks green, thread query fails     → rc 2 (fail-closed gate)
-#   13. non-numeric CHECK_CI_POLL_INTERVAL   → warns, falls back, still runs
-#   14. --settle non-numeric                 → rc 64
-#   15. --threads-only + unresolved threads  → rc 3, and NO gh pr checks calls
-#   16. unresolved thread on page TWO        → rc 3 (pagination)
-#   17. probe gh error (auth/network)        → rc 2, never a fake red
-#   18. PR head moves during the run         → rc 2 (verdict bound to head SHA)
-#   19. CHANGES_REQUESTED review             → rc 3
-#   20. gh error mid-watch (auth/network)    → rc 2, never a fake red (CR follow-up)
-#   21. malformed hasNextPage (not true/false) → rc 2 (CR follow-up)
-#   22. hasNextPage true with empty/null cursor → rc 2 (CR follow-up)
-#   23. cursor repeats with hasNextPage=true → rc 2 on query two, no infinite loop (CR follow-up)
-#   24. non-adjacent A→B→A cursor cycle      → rc 2 via the 50-page cap (codex follow-up)
-#   25. watch exits non-1 with empty stderr  → rc 2, only gh rc 1 is a red check (CR follow-up)
-#   26. watch rc 1 but zero checks in the fail bucket → rc 2 (structured red confirm, codex)
-#   39. a posted prior-head outside-diff finding still blocks (operator
-#       ruling 2026-09-21: best effort covers ABSENCE only, not a posted
-#       finding) → rc 3; dispositioned at the governing prior head → rc 0
-#   39e-39h. TWO prior heads carry findings: every prior head
-#       governs; the newer one never masks the older → rc 3 until each is
-#       dispositioned at the head that raised it, then rc 0
-#   43. zero head reviews, no prior finding → rc 0 (PR #1321 benign shape)
-#   89. "Review completed" + a PR-wide review present → rc 0 (no false block)
-#
-#   retired --escalate, review_freshness_gate's stale-anchor
-#   escalation, the review-object-absent panel-carry gate (exit 4), and the
-#   PR-wide-review-freshness gate — CodeRabbit's status/review state is
-#   advisory-only now (thread + body-findings gates still certify the merge).
-#   The former cases 44-52, 77-93 and 3152-a/b/c/d all exercised that removed
-#   machinery and are gone, not renumbered; see cases 27-34f, 3360d, 3360e,
-#   39, 39b, 39c below for their replacements.
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK

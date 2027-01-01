@@ -1,8 +1,8 @@
 import { assertAdmissionsWritable, type AdmissionInput } from './admissions-ledger.js';
 import { chiefCall } from '../release/chief-thread.js';
-import { fetchVersions } from './versions.js';
+import { fetchVersions, INTAKE_GATES } from './versions.js';
 
-export const INTAKE_GATES = 'critical|regression|must:<decision-ref>|receipt';
+export { INTAKE_GATES };
 
 /** The `frozen: <date>` line of a version description; absent means the version takes intakes as before. */
 export function frozenDate(description: string | undefined): string | undefined {

@@ -1,75 +1,8 @@
+# CodeRabbit review settings; the reasons stand in docs/internals/known-findings.md, "Why `.coderabbit.yaml` pins its settings".
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit review settings. This is the GitHub App's config, and it
-# overrides the org dashboard for this repo. Internal PRs get no trigger:
-# docs/internals/enforcement.md, "CodeRabbit: local CLI for internal work".
-#
-# Decisions:
-#   - profile chill: CodeRabbit is one finding source in a multi-critic panel;
-#     the trial question is uniques, not volume — assertive nitpicks add
-#     adjudication cost without answering it.
-#   - auto_approvals off: the merge gate is a clean /pr-check
-#     (CR-marker hook); a bot "request changes" state adds a second,
-#     unenforced gate on a repo merged via --admin, and check-ci exits 3 on
-#     CHANGES_REQUESTED. The canonical key replaces request_changes_workflow:
-#     the old key is now a deprecated alias, and setting both
-#     with different values is a config error.
-#     allow_author_approval off (deliberate behaviour change):
-#     every himmel PR is opened under one identity, so with the default an
-#     agent could post `@coderabbitai approve` on its own PR and get a bot
-#     approval. With this off, another reviewer must run that command.
-#
-# Pinned defaults. This file has no `inheritance`, so
-# every unset key resolves to the schema DEFAULT, never to the org UI. A
-# default CodeRabbit changes therefore lands here silently, as the 2026-10-27
-# review_progress change did. These keys are pinned so that the values our
-# gate depends on survive the next default change or org move:
-#   - review_progress false + commit_status true: post the `CodeRabbit`
-#     COMMIT STATUS, not a check run. scripts/lib/coderabbit-signal.sh reads
-#     /commits/<sha>/statuses only. Since review_progress defaulted to true,
-#     every head read `absent`, which blinded the check-ci NOTE, the
-#     rate-limit re-trigger and the stuck-review release.
-#   - fail_commit_status false: an errored review stays green with the error
-#     in its description. The CR status is advisory, so it must
-#     not show as a red check.
-#   - enable_prompt_for_ai_agents true: the outside-diff extractor ends a
-#     finding region at the "Prompt for AI Agents" block. Removing that block
-#     changes the review-body boundaries the parser expects.
-#   - review_info true: keeps the "Configuration used" section, which shows
-#     that this file (not the org UI) drove the review.
-#   - finishing_touches all off: each one pushes a bot commit or opens a
-#     stacked PR when someone clicks a checkbox or posts an @coderabbitai
-#     command. A bot commit moves the head: it discards the CR round and the
-#     judge GO, and it breaks single-writer.
-#   - Jira/Linear/MCP usage disabled (knowledge base and chat): the jira CLI
-#     owns the ticket loop. `auto` already disables them on a public repo;
-#     this pin keeps them off if the repo goes private or an org-level
-#     connection appears.
-#   - chat.allow_non_org_members false: on a public repo, a non-member could
-#     otherwise chat with the bot, request reviews and teach it learnings.
-#   - issue_enrichment.planning off: Jira is the tracker, so a plan comment
-#     on a GitHub issue is noise.
-#   - auto_review off: the App reviews ONLY on an explicit
-#     `@coderabbitai review` comment, not on every push — a per-push
-#     auto-review would burn the shared CR rate limit on every commit,
-#     including WIP ones. That comment is posted STRUCTURALLY, not left to
-#     agent discretion: scripts/hooks/trigger-cr-on-pr-create.sh
-#     fires it automatically on every `gh pr create`, so the App is the
-#     PRIMARY CodeRabbit reviewer — one review per PR, at PR-ready time.
-#     Re-trigger after every push: a head move discards the in-flight review.
-#     Consequence: CodeRabbit is no longer a merge gate — it was also dropped
-#     from the public repo's branch-protection required checks (it would
-#     otherwise be an unsatisfiable required context with auto-review off).
-#   - Jira integration deliberately NOT connected: the jira CLI owns that loop.
-#   - learnings scope local: explicit, so the rule is visible.
-#     `auto` already resolves to local on a public repo; the archived private
-#     repo's rows must NOT flow back via `global` (stale, and they carry
-#     propagation rules). Durable rules live in path_instructions below
-#     or in scripts/cr/known-findings.json, never only in CR memory.
-#     approval_delay 3: a learning is reviewable for three days before it
-#     applies, so cr-learnings-refresh can prune it in that window.
 language: "en-US"
 knowledge_base:
-  opt_out: false        # true deletes the stored learnings
+  opt_out: false
   web_search:
     enabled: true
   jira:
@@ -114,48 +47,17 @@ reviews:
   poem: false
   collapse_walkthrough: true
   auto_review:
-    # Comment-triggered, not per-push. false = the App does not
-    # auto-review on push/open; a reviewer posts `@coderabbitai review` (or
-    # `@coderabbitai full review`) to run it on demand. Conserves the shared CR
-    # rate limit; the App (triggered structurally on `gh pr create`) stays the
-    # only CodeRabbit reviewer. The base_branches setting below is inert while
-    # this is false (it only scopes which bases get AUTO-reviewed).
     enabled: false
     drafts: false
-    # base_branches: defaults to [] = ONLY the repo default
-    # branch, so every STACKED PR was silently skipped -- CodeRabbit posted
-    # "Review skipped: reviews are disabled for this base branch" AND a GREEN
-    # "pass" check, i.e. a passing badge for a review that never ran. Stacking
-    # is a routine himmel pattern (a PR based on an open PR, to avoid
-    # conflicting a live session's CR loop), so this fired often and silently.
-    # ADDITIVE, not a replacement -- setting this does NOT stop main from being
-    # reviewed. Per the CodeRabbit docs (configuration/auto-review): "The
-    # default branch is always included, and the base_branches setting extends
-    # this set." So main PRs keep their auto-review regardless; this only ADDS
-    # non-default bases. (A CR pass on this change raised the opposite concern
-    # -- that a pattern list drops the default branch -- so the answer is
-    # recorded here rather than re-litigated by the next reader.)
-    #
-    # ".*" = EVERY base branch, deliberately (operator: CodeRabbit on all our
-    # items). An enumerated prefix list was written first and REJECTED: it is
-    # the same drift trap this ticket exists to kill. That draft listed only the
-    # type/slug vocabulary (feat|fix|chore|docs|refactor|test) and ALREADY
-    # missed glm/ -- live on origin right now -- plus the handover/
-    # prefix the handover system mints. A
-    # hand-maintained list rots the moment a new lane appears, and its failure
-    # mode is invisible: those PRs just quietly stop being reviewed. A catch-all
-    # cannot drift. (This also moots the anchoring bug CR caught in that draft:
-    # unanchored "fix/.*" matched hotfix/foo.)
     base_branches:
       - ".*"
   path_filters:
     - "!**/package-lock.json"
   tools:
-    # On by default; listed so the choice is explicit. Off = not our stack.
     shellcheck:
-      enabled: true     # reads .shellcheckrc
+      enabled: true
     gitleaks:
-      enabled: true     # reads .gitleaks.toml
+      enabled: true
     actionlint:
       enabled: true
     markdownlint:
@@ -163,18 +65,18 @@ reviews:
     yamllint:
       enabled: true
     biome:
-      enabled: false    # oxlint is our JS linter (pre-commit)
+      enabled: false
     eslint:
       enabled: false
   pre_merge_checks:
     docstrings:
-      mode: "off"       # shell repo; coverage % is noise
+      mode: "off"
     title:
       mode: "warning"
       requirements: >-
         Conventional commit form `type(scope): [HIMMEL-n] summary`.
     issue_assessment:
-      mode: "off"       # Jira not connected; the judge owns ticket coverage
+      mode: "off"
     custom_checks:
       - name: "No new learning-only rule"
         mode: "warning"
@@ -200,8 +102,6 @@ reviews:
         Guardrail hooks are fail-closed by design; critic and
         availability wrappers are fail-open — check the file header's exit
         contract before flagging exit semantics as a bug.
-    # ── Disproved-class scope narrowings (CR-learnings tuning, 2026-07-28) ──
-    # Each entry narrows a rule to where it is RIGHT; none is a mute.
     - path: "scripts/**/*.sh"
       instructions: >-
         Handover-root resolution: the rule "source scripts/lib/handover-path.sh

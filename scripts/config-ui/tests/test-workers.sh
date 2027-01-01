@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# test-workers.sh — scripts/config-ui/workers.sh composes the existing
-# owners (handover_root, fleet-manifest.sh list, worker_tail_status) and parses
-# nothing itself: the newest manifest wins, each worker's status IS
-# worker_tail_status, an empty root prints no manifest, no root exits 3, and a root
-# that only the primary checkout's .env names (HANDOVER_DIR unset in the env,
-# as `himmelctl ui` runs) is found.
-#
-# Fixture: a scratch git repo laid out as a checkout (scripts/config-ui/workers.sh,
-# scripts/lib/*, scripts/handover/chief-kit/fleet-manifest.sh copied verbatim)
-# so workers.sh's anchor resolution lands on it and reads its fixture .env only.
+# test-workers.sh — workers.sh takes the newest manifest and worker_tail_status as they are, and finds the handover root
+# that only the primary checkout's .env names.
 set -uo pipefail
 export TRACKER=none FORGE=none
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -22,8 +14,9 @@ co="$W/checkout"
 mkdir -p "$co/scripts/config-ui" "$co/scripts/lib" "$co/scripts/handover/chief-kit"
 cp "$REPO/scripts/config-ui/workers.sh" "$co/scripts/config-ui/workers.sh"
 for f in load-dotenv.sh handover-path.sh worker-tail-status.sh worker-identity.sh prim.sh canon-path.sh flock.sh proc-query.sh; do cp "$REPO/scripts/lib/$f" "$co/scripts/lib/$f"; done
-cp -r "$REPO/scripts/lib/flock-fallback" "$co/scripts/lib/"
+cp -R "$REPO/scripts/lib/flock-fallback" "$co/scripts/lib/"
 cp "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" "$co/scripts/handover/chief-kit/fleet-manifest.sh"
+cp "$REPO/scripts/handover/fleet-manifest.sh" "$co/scripts/handover/fleet-manifest.sh"
 git -C "$co" init -q
 WORKERS="$co/scripts/config-ui/workers.sh"
 

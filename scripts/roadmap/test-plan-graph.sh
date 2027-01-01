@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# test-plan-graph.sh — hermetic tests for the graph.json that
-# plan-index.sh --refresh emits next to the qmd docs: schema + the four typed
-# edges (pure python, always run), a graphify explain/query fixture (SKIPs when the
-# graphify binary is absent), the egress hook allowing the no-backend run, a failed
-# emit failing the whole refresh before the fingerprint moves, and the source plan
-# dir / any graphify-out left untouched. Fixture plan dir + stub qmd + temp out dir;
-# graphify is only ever pointed at the temp graph by absolute --graph, from a temp cwd.
-#
-# PLATFORM GUARD: operator-side roadmap tooling (Linux);
-# this suite needs bash + python3.
+# test-plan-graph.sh — hermetic tests for the graph.json that plan-index.sh --refresh writes next to the qmd docs.
+# PLATFORM GUARD: operator-side roadmap tooling (Linux).
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail
 set -uo pipefail
 

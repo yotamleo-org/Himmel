@@ -40,9 +40,6 @@
 #                       .claude/settings.local.json. Off by default; needs
 #                       --scope project and a full core/all install. A "false"
 #                       the user set there is left alone.
-#   --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
-#                       Off by default — the adoption verdict stays open; installs
-#                       the CLI only, never over a foreign one (graphify-bin.sh).
 #   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
 #                       pre-push) in --target. On by default so a fresh adopt is
 #                       gated from its first commit; mirrors uninstall.sh. A target
@@ -85,10 +82,6 @@ HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 
-# shellcheck source=scripts/lib/graphify-bin.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/lib/graphify-bin.sh"
-
 # shellcheck source=scripts/lib/preflight-adopter.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/preflight-adopter.sh"
@@ -117,7 +110,6 @@ LUNA_TARGET_SET=0
 DRY_RUN=0
 FILL_ENV=0
 WITH_USER_RULES=0
-WITH_GRAPHIFY=0
 WITH_QMD=0
 QMD_READY=0
 WITH_BUN=0
@@ -138,7 +130,6 @@ while [[ $# -gt 0 ]]; do
     --dry-run)        DRY_RUN=1; shift ;;
     --fill-env)       FILL_ENV=1; shift ;;
     --with-user-rules) WITH_USER_RULES=1; shift ;;
-    --with-graphify)  WITH_GRAPHIFY=1; shift ;;
     --with-qmd)       WITH_QMD=1; shift ;;
     --with-bun)       WITH_BUN=1; shift ;;
     --with-jira)      WITH_JIRA=1; shift ;;
@@ -823,7 +814,6 @@ install_plugins() {
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
-    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
@@ -1048,7 +1038,7 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif qmd_fork_served || qmd_install; then
+  elif qmd_install; then
     QMD_READY=1
   else
     echo "  WARNING: qmd install failed — continuing without qmd." >&2
@@ -1081,23 +1071,6 @@ wire_qmd_core() {
     wire_qmd_boot_unit
     start_qmd_server
   fi
-}
-
-wire_graphify_core() {
-  echo "──── Wiring graphify (opt-in, --with-graphify) ────"
-  if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: graphify_install"
-    if [[ "$SCOPE" == "project" ]]; then
-      echo "DRY: register graphify MCP on demand (graph mcp-profile), not in $TARGET/.mcp.json"
-    else
-      echo "DRY: register graphify MCP on demand (graph mcp-profile), not in ~/.claude.json"
-    fi
-    echo "DRY: graphify_price_hooks \"$TARGET\""
-    return 0
-  fi
-  graphify_install || { echo "  WARNING: graphify install failed — continuing without graphify." >&2; return 0; }
-  graphify_register_mcp_on_demand
-  graphify_price_hooks "$TARGET"
 }
 
 build_jira_cli() {
@@ -1253,16 +1226,17 @@ install_native_hooks() {
     echo "  git gate hooks — FAILED (native: cannot stage the pre-commit packs into $packs_dir/packs)" >&2
     return 1
   fi
-  if [[ -n "$payload_dir" ]]; then
-    if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$payload_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$payload_dir" && find . -type f | LC_ALL=C sort)"
-  else
-    if [[ $packs_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-    _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" \
-      --post-text "$(cd "$packs_dir" && find . -type f | LC_ALL=C sort)"
+  if [[ -z "$payload_dir" ]]; then
+    payload_pre="$packs_pre"
     echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
+  if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
+  local sums
+  sums="$(cd "$packs_dir" && find . -type f -print0 | while IFS= read -r -d '' file; do
+      digest=$(prov_sha_file "$file") || exit 1
+      printf '%s  %s\n' "$digest" "$file"
+    done | LC_ALL=C sort)" || return 1
+  _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" --field payload_checksums=true --post-text "$sums"
   if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
       if ! copy_recorded "$script"; then
@@ -1755,7 +1729,6 @@ do_core() {
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
   note_unrefreshed_opt_ins
-  [[ $WITH_GRAPHIFY -eq 1 ]] && wire_graphify_core
   wire_statusline_core
   GIVEN_ITEMS+=(wiring-statusline)
   wire_himmel_repo_core
@@ -1775,10 +1748,6 @@ given_items_from_files() {
   [[ $DRY_RUN -eq 1 ]] && return 0
   if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]]; then
     GIVEN_ITEMS+=(claude-plugins-pluginSet himmel-ops-plugin)
-  fi
-  local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
-  if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then
-    jq -e '.mcpServers.graphify' "$ondemand" >/dev/null 2>&1 && GIVEN_ITEMS+=(graphify-mcp)
   fi
   return 0
 }

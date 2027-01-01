@@ -6,7 +6,9 @@
 set -u
 _TK='ACME-'
 here="$(cd "$(dirname "$0")" && pwd)"
-tool="$here/escape-classes.sh"
+repo="$(cd "$here/../.." && pwd)"
+tool="$repo/scripts/handover/escape-classes.sh"
+old_tool="$here/escape-classes.sh"
 td="$(mktemp -d "${TMPDIR:-/tmp}/escape-classes.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
 trap 'rm -rf "$td"' EXIT
 fails=0
@@ -15,7 +17,10 @@ bad(){ echo "FAIL - $1"; fails=$((fails+1)); }
 contains(){ case "$2" in *"$3"*) ok "$1" ;; *) bad "$1: [$2] lacks [$3]" ;; esac; }
 lacks(){ case "$2" in *"$3"*) bad "$1: [$2] has [$3]" ;; *) ok "$1" ;; esac; }
 
-[ -f "$tool" ] || { bad "escape-classes.sh exists"; echo "$fails failed"; exit 1; }
+[ -f "$tool" ] || { bad "scripts/handover/escape-classes.sh exists"; echo "$fails failed"; exit 1; }
+out="$(bash "$tool" --help 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "new path --help exits 0" || bad "new path --help exits 0: rc=$rc"
+contains "new path --help prints usage" "$out" "Usage: escape-classes.sh"
 
 printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >"$ESC_FIX/args"' 'cat "$ESC_FIX/rows"' >"$td/jira.sh"
 export ESC_FIX="$td" ESCAPE_CLASSES_JIRA_CMD="bash '$td/jira.sh'"
@@ -50,5 +55,30 @@ contains "a result at the 500-row cap warns the tally is partial" "$out" "500-ro
 printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$td/jira.sh"
 bash "$tool" >/dev/null 2>&1; rc=$?
 [ "$rc" = 1 ] && ok "jira failure exits 1, not an empty tally" || bad "jira failure exits 1: rc=$rc"
+
+printf '%s\n' '#!/usr/bin/env bash' 'cat "$ESC_FIX/rows"' >"$td/jira.sh"
+printf 'ACME-1\tBug\tDone\ta\tdeferred-escape,class-fail-open\nACME-5\tBug\tDone\tb\tclass-fail-open,deferred-escape\n' >"$td/rows"
+out="$(bash "$old_tool" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "old path exits 0" || bad "old path exits 0: rc=$rc"
+contains "old path tallies via moved helper" "$out" "top escape class: class-fail-open (2: ${_TK}1, ${_TK}5)"
+out="$(bash "$old_tool" --help 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "old path --help exits 0" || bad "old path --help exits 0: rc=$rc"
+contains "old path --help prints usage" "$out" "Usage: escape-classes.sh"
+
+mkdir -p "$td/fwd/real/scripts/cr" "$td/fwd/real/scripts/handover"
+cp "$old_tool" "$td/fwd/real/scripts/cr/escape-classes.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "sentinel-forwarded:%s\n" "$*"' 'exit 17' >"$td/fwd/real/scripts/handover/escape-classes.sh"
+chmod +x "$td/fwd/real/scripts/handover/escape-classes.sh"
+out="$(bash "$td/fwd/real/scripts/cr/escape-classes.sh" --probe one 2>&1)"; rc=$?
+[ "$rc" = 17 ] && ok "old path forwards exit code to ../handover/escape-classes.sh" || bad "old path forwards exit code: rc=$rc out=$out"
+contains "old path forwards arguments to ../handover/escape-classes.sh" "$out" "sentinel-forwarded:--probe one"
+ln -s "$td/fwd/real/scripts/cr" "$td/fwd/linked-cr"
+out="$(bash "$td/fwd/linked-cr/escape-classes.sh" --sym two 2>&1)"; rc=$?
+[ "$rc" = 17 ] && ok "symlinked scripts/cr forwards exit code" || bad "symlinked scripts/cr forwards exit code: rc=$rc out=$out"
+contains "symlinked scripts/cr forwards arguments" "$out" "sentinel-forwarded:--sym two"
+
+cr_tune="$(cat "$repo/.claude/commands/cr-tune.md")"
+contains "cr-tune command invokes scripts/handover/escape-classes.sh" "$cr_tune" 'bash "$HIMMEL_REPO/scripts/handover/escape-classes.sh"'
+lacks "cr-tune command no longer references scripts/cr/escape-classes.sh" "$cr_tune" 'scripts/cr/escape-classes.sh'
 
 [ "$fails" = 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }

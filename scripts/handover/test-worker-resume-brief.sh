@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/handover/worker-resume-brief.sh.
-#
-# Builds a throwaway git repo + a real `git worktree add` fixture under
-# mktemp -d, dirties one file in the worktree, writes a fake worker doc naming
-# the feature branch, then exercises the real merge-base path (a
-# `refs/remotes/origin/main` ref, written directly with `git update-ref`,
-# stands in for a real remote-tracking ref here -- simpler and just as
-# honest as a bare-repo remote for driving merge-base).
-#
-# The script under test resolves its own repo via its own file location
-# (`git -C "$(dirname script)" rev-parse --show-toplevel`, matching
-# queue-lock.sh's self-location convention) -- so this suite copies the real
-# script INTO the fixture repo before invoking it, which points that
-# resolution at the fixture instead of at himmel itself.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

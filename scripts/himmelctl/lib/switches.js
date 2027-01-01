@@ -116,11 +116,11 @@ function stopRows(root) {
   const dir = path.join(home(), '.himmel', 'state', 'cp');
   let stops = [];
   try {
-    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.') && name !== 'off.line-pass').sort();
+    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.') && name !== 'off.line-pass' && name !== 'off.wake-threads').sort();
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
-  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'chief-kit', 'stop.sh'))}`;
+  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'stop.sh'))}`;
   for (const name of stops) {
     const file = path.join(dir, name);
     const stop = fileState(file);
@@ -133,15 +133,6 @@ function stopRows(root) {
   }
   if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.merge'))}`));
   return rows;
-}
-
-function bypassRow() {
-  const config = path.join(home(), '.himmel', 'state', 'bypass-service', 'config');
-  const bucket = /^bucket=(.+)$/m.exec(fileState(config)?.text || '')?.[1];
-  const stop = bucket && fileState(path.join(bucket, 'bypass-queue', 'stop'));
-  const off = !bucket || Boolean(stop);
-  return listed('bypass-launcher', off ? 'off' : 'on', bucket ? path.join(bucket, 'bypass-queue') : config,
-    `himmelctl bypass ${off ? 'on' : 'off'} (live state: himmelctl bypass status)`, stop ? stop.since : null);
 }
 
 function hotRows() {
@@ -200,7 +191,7 @@ function flippableRows() {
 }
 
 function listedRows(root) {
-  return [...stopRows(root), bypassRow(), ...hotRows(), ...policyRows(root)];
+  return [...stopRows(root), ...hotRows(), ...policyRows(root)];
 }
 
 function today() {

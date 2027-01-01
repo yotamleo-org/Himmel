@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openWriter, migrate, transact, acquireLease, writeHeading, writeLine } from '../db.mjs';
+import { addPaper } from '../verdicts.mjs';
 import { apply, changes, ledgerRows, needRows, orderRows, wanted } from '../import-work.mjs';
 
 const ev = (kind, subject, body, ts) => ({ ts, kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'status-fixture', pid: 1, host: 'h', body });
@@ -18,10 +19,11 @@ export function dirs(scratch) {
 }
 
 const ghPr = (number, headRefName, title, x = {}) => ({ number, headRefName, title, author: { login: 'human', is_bot: false }, mergeable: 'MERGEABLE', statusCheckRollup: [], ...x });
-export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')]) {
-  const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json');
+export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')], runs = []) {
+  const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json'), runRows = path.join(scratch, 'gh-runs.json');
   fs.writeFileSync(rows, JSON.stringify(prs));
-  fs.writeFileSync(gh, `#!/bin/sh\ncat '${rows}'\n`, { mode: 0o755 });
+  fs.writeFileSync(runRows, JSON.stringify(runs));
+  fs.writeFileSync(gh, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${rows}'; fi\n`, { mode: 0o755 });
   return gh;
 }
 export { ghPr };
@@ -65,7 +67,12 @@ export function wayEvents(now = new Date()) {
   const at = (hours) => new Date(now.getTime() - hours * 3_600_000).toISOString(), [B, C, D] = ['b', 'c', 'd'].map((x) => x.repeat(40));
   const step = (key, number, head_sha, name, hours) => ['pr.go_step', key, { number, head_sha, step: name }, at(hours)];
   const seen = (number, branch, head, hours) => ['pr.seen', `o/n#${number}`, pr('o/n', number, branch, { head }), at(hours)];
-  return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
+  const pull = (id, number, ticket, head, name, waits_for, hours) => ['row.open', id, { id, type: 'pull', data: { repo: 'o/n', number, ticket, head, step: name, since: at(hours), waits_for, hold_reason: '', checks: 'passed', conflict: 'no', queued: name === 'Queued to merge' ? 'yes' : 'no', merged_at: '' } }, at(hours)];
+  return [
+    seen(21, 'proj-1-month', B, 90), pull('pull-21', 21, 'PROJ-1', B, 'Queued to merge', 'merge program', 72),
+    seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), pull('pull-22', 22, 'PROJ-7', C, 'Queued to merge', 'merge program', 50), seen(22, 'proj-7-print', D, 26),
+    pull('pull-12', 12, 'PROJ-2', HEAD, 'On hold', 'chief', 5),
+  ];
 }
 
 function seedOrder(db) {
@@ -123,7 +130,10 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
           ev('pr.seen', 'o/n#15', pr('o/n', 15, 'proj-8-work'), ts),
         ]) tx.append(e);
       }
-      for (const e of events) tx.append(ev(...e));
+      for (const [kind, subject, body, at] of events) {
+        const prev = kind === 'row.close' ? { prev: tx.get('SELECT event_id FROM rows WHERE id=?', [subject]).event_id } : {};
+        tx.append(ev(kind, subject, { ...body, ...prev }, at));
+      }
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
   if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});
@@ -144,6 +154,11 @@ export function addTicket(scratch, key, now = new Date()) {
   const db = openWriter(dirs(scratch).dbPath);
   transact(db, (tx) => tx.append(ev('ticket.record', key, rec(key, 'live'), now.toISOString())), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
+}
+
+export function addVerdictPapers(scratch, files) {
+  const db = openWriter(dirs(scratch).dbPath);
+  try { for (const file of files) addPaper(db, file); } finally { db.close(); }
 }
 
 export const issue = (n, title, x = {}) => {
@@ -193,10 +208,10 @@ export function seedSources(scratch, { now = new Date() } = {}) {
   fs.mkdirSync(path.join(t3, 'userdata'), { recursive: true });
   const db = new DatabaseSync(path.join(t3, 'userdata', 'statev2.sqlite'));
   db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT, provider_instance_id TEXT);
-    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT)`);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, requested_at TEXT)`);
   for (const [id, title, run] of THREADS) {
     db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,?,?,NULL,NULL,?,?)').run(id, 'p', title, '2026-01-15T08:00:00.000Z', '2026-01-15T09:00:00.000Z', JSON.stringify({ modelSelection: { model: 'model-a' } }), 'worker');
-    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?)').run(`${id}-r`, id, run);
+    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?,?)').run(`${id}-r`, id, run, '2026-01-15T08:00:00.000Z');
   }
   db.close();
 

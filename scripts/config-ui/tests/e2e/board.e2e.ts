@@ -1,7 +1,4 @@
-// The Board page, run for real: `himmelctl ui` over a seeded Jira mirror (three versions, one chain, a saved drift run).
-// One Board entry in the rail; the old Roadmap and Kanban routes land on it; the version strip, the drift banner, the chain badge,
-// the three tabs and the lanes draw from the seeded sources; no console error at 1280 and 390 px, light and dark.
-// E2E_SHOTS=<dir> saves the build-side screenshot of each frame, named board-<width>-<scheme>-<tab>.png, to pair with the mockup.
+// The Board page, run for real
 import { test, expect, chromium, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
