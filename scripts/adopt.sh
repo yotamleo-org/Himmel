@@ -1996,7 +1996,7 @@ do_core() {
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
-    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
+    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env .single-writer || exit 1
     copy_portable
     writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
     writes scripts/cr/critics.local.json seed_claude_only_critics
