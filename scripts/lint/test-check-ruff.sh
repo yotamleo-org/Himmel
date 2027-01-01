@@ -58,22 +58,9 @@ run "a new finding beside a stale line is red" 1 "NEW  b.py B006"
 STUB_RC=2 run "a ruff that fails is not a pass" 2 "did not run"
 
 commit() { git -C "$repo" -c user.name=t -c user.email=t@invalid commit -q --no-verify -m "$1"; }
-commit base && : > "$repo/b.py" && git -C "$repo" add -f b.py && commit change || exit 1
-findings b.py:B006 > "$tmp/findings.json"
-run "a new finding in a changed file is red" 1 "NEW  b.py B006" --changed "HEAD^1..HEAD"
-findings a.py:F401 a.py:F401 a.py:F401 > "$tmp/findings.json"
-run "a finding in an untouched file is not the change's" 0 "nothing above" --changed "HEAD^1..HEAD"
-run "the whole tree names that finding" 1 "NEW  a.py F401: 3 found, 2 listed"
-findings > "$tmp/findings.json"
-out=$(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --changed "HEAD^1..HEAD" 2>&1)
-if [ "$out" = "check-ruff: nothing above the baseline" ]; then
-    echo "ok   a stale line of an untouched file is not named on a change"
-else
-    echo "FAIL a stale line of an untouched file is not named on a change: $out"
-    fail=1
-fi
-run "a range that cannot be read is not a pass" 2 "cannot diff" --changed "nothing..HEAD"
-run "a missing range is not a pass" 2 "needs a git range" --changed
+commit base || exit 1
+run "a commit that cannot be read is not a pass" 2 "cannot read" --base nothing
+run "a missing commit is not a pass" 2 "needs a commit" --base
 
 findings b.py:B006 a.py:F401 b.py:B006 > "$tmp/findings.json"
 (cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline) || fail=1
@@ -119,12 +106,21 @@ chmod +x "$tmp/bin/sort"
 rc=$?
 unwritten "findings that cannot be counted write no baseline"
 
-git -C "$repo" add -f scripts/lint/ruff-baseline.tsv && commit listed || exit 1
+printf 'import os\nprint(1)\n' > "$repo/a.py"
+git -C "$repo" add -f a.py scripts/lint/ruff-baseline.tsv && commit listed || exit 1
 findings a.py:F401 a.py:F401 a.py:F401 > "$tmp/findings.json"
+run "a new finding is red on a change" 1 "NEW  a.py F401: 3 found, 2 listed" --base HEAD
 baseline a.py F401 3
-run "a change that adds to the list is red" 1 "GROWN F401: 3 listed, 2 before" --changed "HEAD..HEAD"
+run "a change that adds to the list is red" 1 "GROWN a.py F401: 3 listed, 2 before" --base HEAD
+findings a.py:F401 b.py:F401 > "$tmp/findings.json"
+baseline a.py F401 1 b.py F401 1
+run "room that one file gave up is not for another file" 1 "GROWN b.py F401: 1 listed, 0 before" --base HEAD
 findings c.py:F401 c.py:F401 > "$tmp/findings.json"
 baseline c.py F401 2
-run "a line may move with its file" 0 "nothing above" --changed "HEAD..HEAD"
+git -C "$repo" mv a.py c.py && git -C "$repo" add scripts/lint/ruff-baseline.tsv && commit moved || exit 1
+run "a line may move with its file" 0 "nothing above" --base HEAD^
+git -C "$repo" rm -q c.py && commit gone || exit 1
+findings > "$tmp/findings.json"
+run "the line of a deleted file is named" 0 "WARN stale c.py F401: none found" --base HEAD^
 
 exit "$fail"

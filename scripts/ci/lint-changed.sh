@@ -86,7 +86,7 @@ run_lint() {
         swallowed-errors)
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         ruff)
-            bash scripts/lint/check-ruff.sh --changed "$base..HEAD" ;;
+            from_rules scripts/lint/{check-ruff.sh,ruff.toml} && bash "$gate/scripts/lint/check-ruff.sh" --base "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }
