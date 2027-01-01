@@ -184,8 +184,8 @@ render time.
 
 ## What it costs
 
-- **Gates fire on you too.** `.pre-commit-config.yaml` registers four
-  commit-stage gates (secrets, leak classes, stray artifacts, and shellcheck),
+- **Gates fire on you too.** `.pre-commit-config.yaml` registers three
+  commit-stage gates (secrets, leak classes, and stray artifacts),
   and pull-request CI runs the rest; some of them will stop a change you
   believe is fine. That is the design working, and the recovery path is
   documented, so expect that friction.

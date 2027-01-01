@@ -57,7 +57,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
-| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
+| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. `gitleaks` runs at a commit, `shellcheck` before an upload. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
 | `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one. Himmel's own stand-in takes over where it can, and other checks and jobs run without a time limit or are skipped. |
 | `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |

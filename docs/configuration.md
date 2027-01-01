@@ -167,7 +167,7 @@ layers:
 
 - **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
   and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
-  run four checks locally on each commit (`gitleaks`, `shellcheck`,
+  run three checks locally on each commit (`gitleaks`,
   `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
@@ -213,7 +213,7 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
-| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
 | Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
@@ -361,7 +361,7 @@ the local hooks; CI still runs the pull-request checks.
 | Gate | Stage | Class | Satisfied / bypassed by |
 |---|---|---|---|
 | `gitleaks` secret scan | pre-commit | HARD | remove/rotate the secret; inline `gitleaks:allow` on the same line |
-| `shellcheck` | pre-commit | HARD | fix the script |
+| `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
 | Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint-complexity`, `oxlint-hardening`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |

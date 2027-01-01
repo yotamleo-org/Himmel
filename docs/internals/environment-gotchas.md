@@ -245,7 +245,7 @@ real content and making downstream guards vacuously pass. Strip inline spans
 first (`sed 's/<!--.*-->//g'`), then range-delete; pair any such guard with a
 red-path test plus a non-vacuousness assertion.
 
-## pre-commit shellcheck crashes when a finding must print a non-ASCII line
+## shellcheck crashes when a finding must print a non-ASCII line
 
 Under a non-UTF-8 locale, shellcheck exits 2 with `commitBuffer: invalid
 argument` whenever it must PRINT a line containing an em-dash/emoji as part of
@@ -936,7 +936,7 @@ modified.
 
 A local shellcheck binary at 0.11.0 does not have `SC2317` at all — it was
 renamed to `SC2329` ("this function is never invoked") in that release. The
-pre-commit gate pins shellcheck-py 0.11.0.1, while a distro package can still
+lint on GitHub pins shellcheck-py 0.11.0.1, while a distro package can still
 be 0.10.x or older (the CI image's apt shellcheck is 0.9.0, shadowed on PATH
 by the pinned one), so a bare local run can disagree with the gate. This is
 version skew, not a severity difference — both codes report at the same

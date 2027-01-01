@@ -35,8 +35,10 @@ conventions below keep that working at any team size.
 
 ## Commit checks
 
-Four checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets), `shellcheck`
-(shell scripts), `leak-classes` (home paths, addresses, host names) and `artifact-leakage` (generated files).
+Three checks run at the commit, all wired in `.pre-commit-config.yaml`: `gitleaks` (secrets),
+`leak-classes` (home paths, addresses, host names) and `artifact-leakage` (generated files).
+
+ShellCheck (shell scripts) does not run at the commit, but before an upload and on GitHub.
 
 The lint of a change (`scripts/ci/lint-changed.sh`) also checks the Python files and needs `ruff` for that:
 `uv tool install ruff==<version>`, with the version pinned in `.github/ci-image/requirements-ruff.txt`.

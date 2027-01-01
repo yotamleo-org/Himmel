@@ -4,9 +4,9 @@ description: Lint staged shell before committing. Use when a commit changes a sh
 
 Pre-emptive shell lint (part of the autonomy-resilience epic). Run it
 on a worktree branch **before `git commit`** whenever the branch changes shell
-scripts, so issues are fixed up front instead of bouncing off the real
-pre-commit gate mid-run. The authoritative gate (`.pre-commit-config.yaml`)
-stays the source of truth and is unchanged — this is additive and runs earlier.
+scripts, so issues are fixed up front instead of being refused
+before the upload or on GitHub. The lint there stays the source of truth;
+this is additive and runs earlier.
 
 Lean-invoke by design: a fast advisory step the autonomous loop (or
 the operator) runs on demand, not an always-on hook. It only reports — it never
@@ -15,7 +15,7 @@ modifies files.
 What it checks per shell file:
 - **[errexit]** — `set -e` / `-eu` / `-euo` / `-o errexit` in the prologue;
   errexit leaks into a sourcing shell, so himmel uses `set -uo pipefail`.
-- **[shellcheck]** — the same linter the pre-commit gate runs (when installed).
+- **[shellcheck]** — the same linter GitHub runs (when installed).
   Caveat: it uses the **locally-installed** shellcheck; if that version differs
   from the gate's pinned `shellcheck-py` (`.pre-commit-config.yaml`), a minor-
   version heuristic (e.g. SC2015) can differ. The gate stays authoritative.
@@ -36,4 +36,4 @@ Steps:
 
 2. Exit code: `0` = clean, `1` = findings (each reported with file + line), `2` =
    usage error. On findings, fix them in the worktree and re-run until clean,
-   then proceed to `git commit` (the pre-commit gate will pass first-try).
+   then proceed to `git commit` (the lint before the upload and on GitHub reads the same files).
