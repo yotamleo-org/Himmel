@@ -152,7 +152,7 @@ assert_not_has "crontab failure not masked as no-jobs" "no matching scheduled jo
 assert_not_has "no rewrite attempted on failed listing" "stripped HIMMEL-Resume-" "$out"
 
 for message in '' 'crontab: cannot read /srv/no crontab/spool: Permission denied'; do
-    printf '#!/bin/sh\necho "%s" >&2\nexit 1\n' "$message" > "$STUB_NIX/crontab"
+    printf '#!/bin/sh\nprintf "%%s" "%s" >&2\nexit 1\n' "$message" > "$STUB_NIX/crontab"
     out=$(TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_NIX:$HBIN" \
         bash "$CLI" --purge-state --dry-run --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
     assert_rc "crontab exit 1 with '$message' halts with rc=2" 2 "$rc"
