@@ -275,7 +275,7 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* * }" = "$OSTYPE/$HOSTTYPE $now" ]
+    [ "${first#* * }" = "$(command -p uname -sm) $now" ]
 }
 
 pinned_ok() {
@@ -299,7 +299,7 @@ pinned_ok() {
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
-    said="$blob $want $OSTYPE/$HOSTTYPE"
+    said="$blob $want $(command -p uname -sm)"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in

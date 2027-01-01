@@ -11,14 +11,14 @@ sha256_of() {
     else shasum -a 256 "$1" | awk '{ print $1 }'; fi
 }
 pinned_program() {
-    local system_name=''
+    local system_name='' last_byte
     case "$(command -p uname -sm)" in
         'Linux x86_64') system_name=linux_amd64 ;;
         'Linux aarch64') system_name=linux_arm64 ;;
         'Darwin arm64') system_name=darwin_arm64 ;;
         'Darwin x86_64') system_name=darwin_amd64 ;;
     esac
-    [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] && [ -z "$(tail -c 1 "$1")" ] || return 1
+    [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] && last_byte=$(tail -c 1 "$1") && [ -z "$last_byte" ] || return 1
     LC_ALL=C awk -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
