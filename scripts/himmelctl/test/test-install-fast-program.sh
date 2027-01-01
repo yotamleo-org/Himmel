@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-install-fast-program.sh: an install also brings the fast program of the safety checks, and never stops or warns when it cannot.
+# Promise: a new install would stay on the slow scripts, or would stop or warn because a download failed.
 
 set -uo pipefail
 
