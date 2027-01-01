@@ -249,6 +249,10 @@ by_station() ( export HIMMEL_CONFIG_DIR="$W/station" HIMMEL_LUNA_CONFIG_PATH="$W
 check "the older setting in the station's own folder shows as on" [ "$(by_station json_get guard:worktree-ceiling state)" = on ]
 by_station run_shown "$(by_station json_get guard:worktree-ceiling back)"
 check "and the shown command switches it off there" [ "$(by_station json_get guard:worktree-ceiling state)" = off ]
+rm "$W/station/config.json"; mkfifo "$W/station/config.json"
+printf '{}' > "$HOME/.himmel/config.json"
+OUT="$(HIMMEL_CONFIG_DIR="$W/station" timeout 60 node "$BIN" switches 2>&1)"; RC=$?
+check "a station setting that is no regular file does not stop the listing" [ "$RC" -eq 0 ]
 printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
 check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on
 check "and its way back names the command that shows why" has "$(json_get guard:worktree-ceiling back)" "could not be read, so this check enforces; see what is wrong: himmelctl config list policy"

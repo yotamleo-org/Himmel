@@ -161,7 +161,7 @@ function modeIsRead(guard) {
 function olderSetting(key) {
   const file = path.join(process.env.HIMMEL_CONFIG_DIR || path.join(home(), '.himmel'), 'config.json');
   try {
-    if ([path.dirname(file), file].some((name) => fs.lstatSync(name).isSymbolicLink())) return false;
+    if (fs.lstatSync(path.dirname(file)).isSymbolicLink() || !fs.lstatSync(file).isFile()) return false;
     return JSON.parse(fs.readFileSync(file, 'utf8')).policy.workflowGuards[key] === true;
   } catch {
     return false;
