@@ -11,7 +11,7 @@ input=$(cat)
 printf '%s' "$input" | jq empty >/dev/null 2>&1 || exit 0
 
 marker=$(printf '%s' "$input" | jq -r '
-  (try (if .tool_name == "SendMessage" then .tool_input.message        else null end) catch null)
+  (try (if .tool_name == "SendMessage" then .tool_input.message else null end) catch null)
   | strings
   | capture("^\\s*(?<m>READY|MERGED|WRAPPED|LIVE|RESOLVED|CHECKPOINT)(?![A-Za-z0-9_-])").m // empty
 ') || exit 0
