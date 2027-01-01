@@ -142,6 +142,7 @@ cat > "$TMP/read-bin/crontab" <<'SH'
 if [ "$1" = "-l" ]; then
     case "$READ" in
         ok) cat "$CRON_OUT"; exit 0 ;;
+        warn) cat "$CRON_OUT"; echo "crontab: a harmless warning" >&2; exit 0 ;;
         none) echo "no crontab for $(id -un)" >&2 ;;
         rows) cat "$CRON_OUT"; echo "no crontab for $(id -un)" >&2 ;;
         flaky) [ ! -e "$CRON_OUT.again" ] || echo "no crontab for $(id -un)" >&2; : > "$CRON_OUT.again" ;;
@@ -162,9 +163,17 @@ for read in path silent rows flaky; do
     assert_rc "T7 printed removal after a failed read ($read) changes nothing" "1 1 0" "$(printed "$read" "$remove_line")"
 done
 assert_rc "T7 printed install keeps the other jobs" "1 1 1" "$(printed ok "$cron_line")"
+assert_rc "T7 printed install after a read with a warning keeps the other jobs" "1 1 1" "$(printed warn "$cron_line")"
+assert_rc "T7 a warning of the read stays out of the schedule" 0 "$(grep -c 'harmless warning' "$TMP/t7-cron")"
 assert_rc "T7 printed install works without a crontab" "0 0 1" "$(printed none "$cron_line")"
 assert_rc "T7 printed removal keeps the other jobs" "1 1 0" "$(printed ok "$cron_line
 $remove_line")"
+
+second_line=$(HIMMEL_PROFILE_SETTINGS_DIR="$tricky_prof" PATH="$TMP/no-at" bash "$SR" 08:33 "$TMP/chief-doc.md" 2>&1 | grep 'crontab -$' | head -n 1)
+assert_rc "T7 removing one resume job keeps the other one" "1 1 1" "$(printed ok "$cron_line
+$second_line
+$remove_line")"
+assert_rc "T7 the resume job that is left is the other one" 1 "$(grep -c '^33 08 .*claude --settings' "$TMP/t7-cron")"
 
 pct_prof="$TMP/100%/profiles"
 mkdir -p "$pct_prof" || exit 1
