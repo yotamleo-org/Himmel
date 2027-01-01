@@ -251,7 +251,8 @@ PORTABLE_FILES=(
   scripts/handover/cr-tune.sh
   scripts/handover/standards-cadence.sh
   scripts/cr/known-findings.sh
-  scripts/cr/known-findings.json
+  scripts/handover/known-findings.sh
+  scripts/handover/known-findings.json
   scripts/cr/standards-cadence.sh
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
@@ -1996,7 +1997,7 @@ do_core() {
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
-    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
+    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env .single-writer || exit 1
     copy_portable
     writes scripts/ci/ci-trust-paths.txt seed_merge_trust_paths
     writes scripts/cr/critics.local.json seed_claude_only_critics

@@ -336,7 +336,6 @@ check "4 workers, config cap=4, env HIMMEL_FLEET_CAP=50 -> SKIPPED-FLEET (env ig
 printf '{' > "$HOME/.himmel/config.json"
 check "4 workers, unparseable config.json, env HIMMEL_FLEET_CAP=50 -> SKIPPED-FLEET (default 4)" SKIPPED-FLEET \
   "$(fleet_verdict "$p4" HIMMEL_FLEET_CAP=50)"
-REAL_PATH=$PATH
 set_cap 4
 
 fleet_verdict "$p3" HIMMEL_FLEET_CAP=4 >/dev/null
