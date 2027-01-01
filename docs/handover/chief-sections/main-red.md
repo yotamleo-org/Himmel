@@ -67,6 +67,8 @@ looks for updates, and the open security alerts.
 - The green ones are one question to the operator. A red one is repaired, or held
   back with a reason in `scripts/upstreams/pin-holds.json`, in the same turn.
 - A new security alert is one line of its own and does not wait for the list.
+  GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
+  one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.
 
 ## Triage
 
