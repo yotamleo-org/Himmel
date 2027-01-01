@@ -434,7 +434,7 @@ EOF
 
 stuck_target_exists() {
     case "$1" in
-        /*|[A-Za-z]:*) [ -d "$1" ] ;;
+        /*) [ -d "$1" ] ;;
         *) git -C "$PRIMARY_WORKTREE" show-ref --verify --quiet "refs/heads/$1" ;;
     esac
 }

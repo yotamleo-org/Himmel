@@ -54,7 +54,7 @@ function claudeHooks(root) {
     const seen = new Set();
     for (const entry of Array.isArray(entries) ? entries : []) {
       for (const h of Array.isArray(entry && entry.hooks) ? entry.hooks : []) {
-        const re = /scripts\/hooks\/([\w.-]+\.(?:sh|js|mjs|ps1))/g;
+        const re = /scripts\/hooks\/([\w.-]+\.(?:sh|js|mjs))/g;
         let m;
         while ((m = re.exec(String(h && h.command || ''))) !== null) {
           if (RUNNERS.has(m[1]) || seen.has(m[1])) continue;

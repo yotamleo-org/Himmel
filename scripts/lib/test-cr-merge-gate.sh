@@ -602,7 +602,7 @@ led "$(av abc123 codex ok)" '{"kind":"finding","head":"abc123","model":"claude",
 CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-finding-without-avail-row-holds 1
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-advisory-critical","severity":"crit","verdict":""}'
 GH_STUB_MODE=clean t advisory-hard-claude-control-blocks 2
-has_no_claude_row="$(jq '[.panel[] | select(.slug == "claude")] | length' "$SCRIPT_DIR/../cr/critics.json")"
+has_no_claude_row="$(jq '[.panel[] | select(.slug == "claude")] | length' "$SCRIPT_DIR/../handover/critics.json")"
 if [ "$has_no_claude_row" = 0 ]; then pass=$((pass+1)); echo "ok   the shipped critics.json has no claude panel row"
 else fail=$((fail+1)); echo "FAIL the shipped critics.json has no claude panel row (got $has_no_claude_row)"; fi
 cfg "$TMP/advisory-old-shipped.json" '{"advisory_precision_floor":0.60,"coderabbit_outside_precision":0.55,"panel":[{"slug":"codex","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},{"slug":"claude","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","precision":0.482,"required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}'
@@ -623,12 +623,12 @@ for precision in 0.60 0.75; do
 done
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"codex","finding_id":"codex-advisory-control","severity":"imp","verdict":""}'
 GH_STUB_MODE=clean t advisory-codex-before-blocks 2
-CRITICS_JSON="$SCRIPT_DIR/../cr/critics.json" GH_STUB_MODE=clean t advisory-codex-after-blocks 2
+CRITICS_JSON="$SCRIPT_DIR/../handover/critics.json" GH_STUB_MODE=clean t advisory-codex-after-blocks 2
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=clean t advisory-config-codex-still-blocks 2
 has "$TMP/out-advisory-codex-after-blocks" '^BLOCK: .*codex.*codex-advisory-control' "codex finding still blocks with shipped config"
 led "$CRIT_OK"
 export GH_STUB_BODY_FILE="$FIXD/pr-777-outside-diff-blockquote.body.txt"
-CRITICS_JSON="$SCRIPT_DIR/../cr/critics.json" GH_STUB_MODE=body-file t advisory-shipped-outside-finding-note 0
+CRITICS_JSON="$SCRIPT_DIR/../handover/critics.json" GH_STUB_MODE=body-file t advisory-shipped-outside-finding-note 0
 has "$TMP/err-advisory-shipped-outside-finding-note" '^NOTE: .*coderabbit-outside.*outside-diff' "outside-diff advisory NOTE is visible on stderr"
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=body-file t advisory-outside-finding-note 0
 CRITICS_JSON="$TMP/advisory.json" GH_STUB_MODE=body-a2-file t advisory-prior-outside-finding-note 0
@@ -1117,9 +1117,10 @@ g_case google gemini-4-neon "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)"
 rg G8-accepted-codex-open-finding-holds 1
 has "$TMP/out-G8-accepted-codex-open-finding-holds" '^HOLD: codex has open finding.*codex-1' "G8 codex's open finding holds"
 hasnt "$TMP/out-G8-accepted-codex-open-finding-holds" 'no cross-family reviewer passed' "G8 an accepted answer is not reported as no cross-family reviewer"
-mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/guardrails"
+mkdir -p "$TMP/g9/lib" "$TMP/g9/cr" "$TMP/g9/handover" "$TMP/g9/guardrails"
 cp "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.cjs "$TMP/g9/lib/"
-cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
+cp "$SCRIPT_DIR/../handover/critics.json" "$TMP/g9/handover/"
+cp "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$TMP/g9/cr/"
 printf '%s\n' '_load_dotenv_primary_for() { printf .; }' > "$TMP/g9/lib/load-dotenv.sh"
 g9_rc=0
 ( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
