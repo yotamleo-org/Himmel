@@ -359,10 +359,10 @@ function capture(stage, step, o) {
   for (const u of s.units) {
     if (!live[u]) throw new Error(`REFUSED: the show output has no block for ${u}`);
   }
-  const units = {};
+  const units = Object.create(null);
   for (const u of s.units) {
     const want = Object.keys(s.props[u] || {}).concat(u.endsWith('.service') && s.kind !== 'warden-enable' ? SERVICE_PROPS : []);
-    units[u] = {};
+    units[u] = Object.create(null);
     for (const k of want) {
       if (live[u][k] === undefined) throw new Error(`REFUSED: the show output has no ${k} for ${u}`);
       units[u][k] = live[u][k];

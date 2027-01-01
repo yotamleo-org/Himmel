@@ -39,7 +39,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
 | `git` | 2.31+ | Worktrees and `git rev-parse --path-format=absolute` |
-| `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
+| `node` | 18+ to build · **20.17+ to push** · **22.18+ for the status line** | Jira plugin build + plugin-install workflow, status line. On an older node the status line shows only a line that asks for 22.18. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
 | `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
@@ -598,8 +598,7 @@ between: a mount over a folder in use hides the files of running sessions.
 
 After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
 emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
-its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
-how full the disk under it is.
+its size; the health check has a line of its own for it that says how full the disk under it is.
 
 `nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
 desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
