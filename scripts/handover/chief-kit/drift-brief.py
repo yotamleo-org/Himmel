@@ -50,7 +50,6 @@ def read_body(path):
 
 
 def needs_update_rows(body):
-    """The data rows of the `### Needs update` table: (name, kind, current, target, action)."""
     rows, in_section, in_table = [], False, False
     for line in body.splitlines():
         if line.startswith("### "):
@@ -82,7 +81,6 @@ class HoldsUnreadable(Exception):
 
 
 def cleared_holds(body, holds_path):
-    """Holds whose 72 h buffer has ended and whose row the body still shows as HELD."""
     try:
         with open(holds_path, encoding="utf-8") as f:
             holds = json.load(f).get("holds", [])
@@ -104,7 +102,6 @@ def cleared_holds(body, holds_path):
 
 
 def actionable(body, holds_path):
-    """(needs rows, cleared holds), a hold already listed as a Needs-update row counted once."""
     rows = needs_update_rows(body)
     named = {r[0].removeprefix("npm:") for r in rows}
     holds = [h for h in cleared_holds(body, holds_path) if str(h["key"]) not in named]
@@ -183,20 +180,16 @@ def git_out(*args):
 
 
 def origin_slug():
-    """owner/name of the origin remote, or empty when it cannot be read."""
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?$", git_out("remote", "get-url", "origin"))
     return m.group(1) if m else ""
 
 
 def primary_checkout():
-    """The primary checkout of the repo this script lives in (a worktree's git common dir parent)."""
     out = git_out("rev-parse", "--path-format=absolute", "--git-common-dir")
     return os.path.dirname(out) if out.endswith("/.git") else os.path.realpath(os.path.join(HERE, "..", "..", ".."))
 
 
 def mint_token(doc, worker):
-    """Generation 1 of the worker's RETASK token from the token record, or None on failure.
-    The child reads the ambient HANDOVER_DIR, as the chief's readers do."""
     prefix = "D-%s" % worker
     r = subprocess.run(["bash", os.path.join(HERE, "worker-token.sh"), "mint", doc, prefix],
                        capture_output=True, text=True, timeout=120)
@@ -214,7 +207,7 @@ DELIVERABLES = """
 > - Each Dependabot PR's bump lands. A hashed requirements file gets its hashes regenerated, not left as Dependabot wrote them.
 > - A bump under `.github/ci-image/` owes the CI image digest repin in `.github/workflows/ci.yml`, as a second PR on the same ticket after the first merges and the image rebuilds.
 > - A security PR whose lockfile entry is younger than 3 days gets a `scripts/ci/release-age-allow.txt` line naming the advisory; remove the line once the release is 3 days old.
-> - Close every PR in the Dependabot PRs block before WRAPPED. A landed one: `gh pr close <n> --comment "Superseded by #<merged pr>"`. A deferred one (red, held or unsupported): `gh pr close <n> --comment "Deferred: <reason>, tracked in <KEY>"`, with a `deferred → <KEY>` coverage line. None of them stays open after the leg.
+> - Close every PR in the Dependabot PRs block before WRAPPED. A landed one: `bash scripts/pr-close.sh close <n> --replaced-by <merged pr>`. A deferred one (red, held or unsupported): `bash scripts/pr-close.sh close <n> --reason "Deferred: <reason>, tracked in <KEY>"`, with a `deferred → <KEY>` coverage line. None of them stays open after the leg.
 > - A PR closed unmerged tells Dependabot not to raise that version again, so the deferral ticket is its only record: file it at High or above, naming the PR and its advisory if it has one."""
 
 
