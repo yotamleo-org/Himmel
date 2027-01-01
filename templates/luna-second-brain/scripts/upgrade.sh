@@ -144,12 +144,12 @@ for _t in git sha256sum; do
     command -v "$_t" >/dev/null 2>&1 || { echo "upgrade: required tool not on PATH: $_t" >&2; exit 2; }
 done
 
-TEMPLATE_VERSION="$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["metadata"]["version"])' "$MARKETPLACE_JSON" 2>/dev/null)"
+TEMPLATE_VERSION="$("$PYTHON" -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["metadata"]["version"])' "$MARKETPLACE_JSON" 2>/dev/null)"
 if [ -z "$TEMPLATE_VERSION" ]; then echo "upgrade: could not read metadata.version from $MARKETPLACE_JSON" >&2; exit 2; fi
 
 STAMP="$VAULT_DIR/.vault-template.json"
 if [ -f "$STAMP" ]; then
-    if ! VAULT_VERSION="$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$STAMP" 2>/dev/null)" || [ -z "$VAULT_VERSION" ]; then
+    if ! VAULT_VERSION="$("$PYTHON" -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$STAMP" 2>/dev/null)" || [ -z "$VAULT_VERSION" ]; then
         echo "upgrade: WARNING — $STAMP is unreadable or has no version; treating vault as un-stamped (full pass)." >&2
         VAULT_VERSION="0.0.0"
     fi
@@ -161,7 +161,7 @@ BASELINE_ERROR=0
 BASELINE_ERROR_REASON=""
 SNAPSHOT_MAP=""
 if [ -f "$STAMP" ]; then
-    if ! SNAPSHOT_MAP="$("$PYTHON" - "$STAMP" 2>/dev/null <<'PY'
+    if ! SNAPSHOT_MAP="$("$PYTHON" -I - "$STAMP" 2>/dev/null <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -190,7 +190,7 @@ fi
 
 KEPT_MAP=""
 if [ -f "$STAMP" ]; then
-    KEPT_MAP="$("$PYTHON" - "$STAMP" 2>/dev/null <<'PY'
+    KEPT_MAP="$("$PYTHON" -I - "$STAMP" 2>/dev/null <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -462,7 +462,7 @@ converged_equiv() {
         .gitignore) mode=gitignore ;;
         .gitleaks.toml)
             if [ -z "$TOMLLIB_OK" ]; then
-                if "$PYTHON" -c 'import tomllib' </dev/null >/dev/null 2>&1; then
+                if "$PYTHON" -I -c 'import tomllib' </dev/null >/dev/null 2>&1; then
                     TOMLLIB_OK=1
                 else
                     TOMLLIB_OK=0
@@ -474,7 +474,7 @@ converged_equiv() {
         *) return 1 ;;
     esac
     [ -f "$a" ] && [ -f "$b" ] || return 1
-    "$PYTHON" - "$mode" "$a" "$b" 2>/dev/null <<'PY'
+    "$PYTHON" -I - "$mode" "$a" "$b" 2>/dev/null <<'PY'
 import collections, json, sys
 
 mode, a, b = sys.argv[1:4]
@@ -569,7 +569,7 @@ CLAUDE_MERGE_RESULT=""
 
 plugins_merge() {
     local vault_f="$1" tmpl_f="$2" execute="$3"
-    EXECUTE="$execute" "$PYTHON" - "$vault_f" "$tmpl_f" <<'PY'
+    EXECUTE="$execute" "$PYTHON" -I - "$vault_f" "$tmpl_f" <<'PY'
 import json, os, sys
 vault_p, tmpl_p = sys.argv[1], sys.argv[2]
 execute = os.environ.get("EXECUTE") == "1"
@@ -714,7 +714,7 @@ merge_manual() {
 }
 
 migrate_routing_section() {
-    "$PYTHON" - "$1" "$2" "$3" <<'PY'
+    "$PYTHON" -I - "$1" "$2" "$3" <<'PY'
 from pathlib import Path
 import re, sys
 ours, theirs, out = map(Path, sys.argv[1:])
@@ -738,7 +738,7 @@ resolve_vault_deletions() {
     git merge-file -p --diff3 --marker-size 31 "$ours" "$base" "$theirs" > "$diff3" 2>/dev/null
     local rc=$?
     if [ "$rc" -lt 1 ] || [ "$rc" -gt 127 ]; then rm -f "$diff3"; return 1; fi
-    "$PYTHON" - "$diff3" "$out" "$report" <<'PY'
+    "$PYTHON" -I - "$diff3" "$out" "$report" <<'PY'
 import sys
 src, out, report = sys.argv[1:4]
 M = 31
@@ -1046,7 +1046,7 @@ if [ "$n_local_edit" -gt 0 ]; then
     exit 3
 fi
 
-if ! "$PYTHON" - "$STAMP" "$TEMPLATE_VERSION" "$SNAPSHOT_FILE" "$KEPT_FILE" <<'PY'
+if ! "$PYTHON" -I - "$STAMP" "$TEMPLATE_VERSION" "$SNAPSHOT_FILE" "$KEPT_FILE" <<'PY'
 import json, sys, datetime
 stamp_p, ver, snap_p, kept_p = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

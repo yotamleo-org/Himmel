@@ -12,11 +12,12 @@ bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; bad=1; fi; }
 is() { local label=$1; shift; test "$@"; say $? "$label"; }
 
+# PRECOMMIT_PY_CMD leaves the current folder out by itself: scripts/lib/precommit-python.sh, test-precommit-python.sh
 cat > "$t/scan.py" << 'PY'
 import re
 import sys
 
-start = re.compile(r"""(?:\bpython3?|\$\{?PYTHON\}?|"\$\{?HIMMEL_VM_PYTHON\}?")((?: +-[A-Za-z]+)*?) +(?:-c\b|-(?= ))""")
+start = re.compile(r"""(?:\bpython[\d.]*["']?|"?\$\{?(?!PRECOMMIT_PY_CMD\b)\w*(?:py|PY|python|PYTHON)\w*(?:\[@\])?\}?"?)((?: +-[A-Za-z]+)*?) +(?:-c\b|-(?= )|<<)""")
 read = 0
 for name in sys.stdin.read().split("\0"):
     if not name or re.search(r"(^|/)(test[-_]|testlib)|/(tests|fixtures)/|^scripts/evidence/drivers/|^scripts/lib/adopt-test-fixture", name):
@@ -43,9 +44,13 @@ x=$(python3 -B - "$1" <<PY
 python3 -I -B -c pass
 # python3 -c pass
 python3 tool.py -c x
+"$PYTHON" -c "import json"
+"${TOOL_PY_CMD[@]}" - "$1" <<PY
+/usr/bin/python3.12 <<PY
+"$PYTHON" -I - "$1" <<PY
 SH
 git init -q "$t/small" && mv "$t/a.sh" "$t/small/" && git -C "$t/small" add a.sh
-is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 '
+is "the search names a bare start and no other line" "$(scan "$t/small" | cut -d: -f2 | tr '\n' ' ')" = '1 2 6 7 8 '
 
 mkdir -p "$t/start" "$t/vault/20-Areas" "$t/home"
 for module in argparse json pathlib re unicodedata; do
