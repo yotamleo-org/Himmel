@@ -43,7 +43,7 @@ export function config(env = process.env) {
 export function statePath(env = process.env) {
   const override = (env.HIMMEL_IG_THROTTLE_STATE || "").trim();
   if (override) return override;
-  return join(env.HOME || env.USERPROFILE || homedir(), ".himmel", "state", "instagram-throttle.json");
+  return join(env.HOME || homedir(), ".himmel", "state", "instagram-throttle.json");
 }
 
 const day = (nowS) => new Date(nowS * 1000).toISOString().slice(0, 10);

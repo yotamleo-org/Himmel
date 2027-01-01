@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for follow-screen.mjs — injection screen + judge-view
 # redaction. No network/python; scanFn is stubbed.
-# Cross-platform: bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
+# Cross-platform: bash on Linux/macOS. Uses node (not bun) for CI.
 
 set -u -o pipefail
 
