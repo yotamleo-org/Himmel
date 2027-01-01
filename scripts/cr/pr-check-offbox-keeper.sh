@@ -509,7 +509,7 @@ done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
     guard check >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
-    ! grep -aqs '^run-shell-tests.sh: .* refusing to run more suites$' "$own/logs/$jobs.log" || : >"$own/stopped"
+    ! grep -aqs '^run-shell-tests.sh: .* refusing to run \(more \)\{0,1\}suites$' "$own/logs/$jobs.log" || : >"$own/stopped"
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"

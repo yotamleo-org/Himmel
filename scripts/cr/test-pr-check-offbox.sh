@@ -2413,6 +2413,9 @@ case_shell_stop() {
     jobs_are ok good.test.mjs
     ask google
     check "shell-stop: after the shell runner stopped no other test is started" says good.test.mjs red 125 "no log"
+    write scripts/ci/run-shell-tests.sh 'echo "run-shell-tests.sh: the checkout guard gave no answer — refusing to run suites" >&2; exit 2'
+    ask google
+    check "shell-stop: nor after it did not start at all" says good.test.mjs red 125 "no log"
 }
 case_js_setup_limit() {
     own_anchor
