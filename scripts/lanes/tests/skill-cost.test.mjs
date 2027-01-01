@@ -798,7 +798,7 @@ test('tree: no skill in the hook roots or plugins/himmel-{gh,jira}/skills fails 
   assert.deepEqual(offenders.map((o) => o.file.slice(repo.length + 1)), []);
 });
 
-const DEFAULT_SCAN_BASELINE = { entries: 6, chars: 1930 };
+const DEFAULT_SCAN_BASELINE = { entries: 6, chars: 1929 };
 
 function installedFixture(t) {
   const root = makeTmpDir('skill-cost-installed-');
