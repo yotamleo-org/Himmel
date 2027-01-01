@@ -107,13 +107,18 @@ _WIRE_HUD_OURS='^(HIMMEL_[A-Z0-9_]*=[^ ]+ )?bash "[^"]*/scripts/statusline/hud-c
 
 _WIRE_HUD_MAX_BYTES=65536
 
+_wire_statusline_hud_too_large() { [ "$(printf '%s\n' "$1" | wc -c)" -gt "$_WIRE_HUD_MAX_BYTES" ]; }
+
 _wire_statusline_read_hud() {
   local content
   [ ! -L "$1" ] || return 1
   [ -f "$1" ] || { echo '{}'; return 0; }
   [ -r "$1" ] && [ "$(wc -c < "$1")" -le "$_WIRE_HUD_MAX_BYTES" ] || return 1
+  sh "$(dirname "${BASH_SOURCE[0]}")/run-node.sh" -e '
+    const value = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(value && typeof value === "object" && !Array.isArray(value) ? 0 : 1);
+  ' "$1" >/dev/null 2>&1 || return 1
   content="$(cat "$1")" || return 1
-  printf '%s' "$content" | jq -es 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1 || return 1
   printf '%s' "$content"
 }
 
@@ -154,9 +159,6 @@ wire_statusline() {
   local hud_old_cfg="$hud_dir/config.json"
   local hud_cfg_path; hud_cfg_path="$(claude_config_dir)/claude-hud.json"
   local prev_hud_cfg=""
-  if [ -f "$hud_cfg_path" ] && [ -r "$hud_cfg_path" ]; then prev_hud_cfg="$(cat "$hud_cfg_path")"
-  elif [ -f "$hud_old_cfg" ] && [ -r "$hud_old_cfg" ]; then prev_hud_cfg="$(cat "$hud_old_cfg")"
-  fi
 
   settings_link_refused "$settings" && return 1
   local settings_dir; settings_dir="$(dirname "$settings")"
@@ -196,8 +198,10 @@ wire_statusline() {
         echo "wire-statusline: the display settings could not be merged; nothing was changed" >&2
         return 1
       }
+      prev_hud_cfg="$hud_own"
       [ -n "$hud_cfg" ] || hud_cfg="$hud_own"
-      if [ "$(printf '%s\n' "$hud_cfg" | wc -c)" -gt "$_WIRE_HUD_MAX_BYTES" ]; then
+      if _wire_statusline_hud_too_large "$hud_cfg"; then hud_cfg="$(printf '%s' "$hud_cfg" | jq -c .)" || return 1; fi
+      if _wire_statusline_hud_too_large "$hud_cfg"; then
         echo "wire-statusline: warning: $hud_cfg_path would grow past what the status line reads; the display settings stay as they are" >&2
         hud_cfg=""
       fi

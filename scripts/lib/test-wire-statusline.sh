@@ -543,11 +543,19 @@ if [ "$(id -u)" != 0 ]; then
   chmod 600 "$c33/claude-hud.json"
   [ "$(cat "$c33/claude-hud.json")" = "$bad33" ] || fail "33e: a config without read permission was overwritten"
 fi
+for odd33 in nul nan; do
+  c33="$TMP/33e-$odd33"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
+  if [ "$odd33" = nul ]; then printf '{"display":{"customLineCommand":"echo \000"}}' > "$c33/claude-hud.json"; else printf '{"a":nan}' > "$c33/claude-hud.json"; fi
+  cp "$c33/claude-hud.json" "$c33/before"
+  CLAUDE_CONFIG_DIR="$c33" bash "$HELPER" "$c33/p/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "33e: a file the status line refuses stopped the wiring ($odd33)"
+  cmp -s "$c33/before" "$c33/claude-hud.json" || fail "33e: a file the status line refuses was written as a good one ($odd33)"
+done
 for size33 in 40000 65400; do
   own33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":\"$(printf "%0${size33}d" 0)\"}"
   wire_case "33e-$size33-new" "$own33" -
   [ "$(jq -r .display.timeFormat "$c33/claude-hud.json")" = relative ] || fail "33e: a value of a large config is gone ($size33)"
   [ "$(wc -c < "$c33/claude-hud.json")" -le 65536 ] || fail "33e: the config grew past what the status line reads ($size33)"
+  [ "$size33" = 40000 ] || [ "$(cat "$c33/claude-hud.json")" = "$own33" ] || fail "33e: a config without room for more was changed"
   [ "$size33" != 40000 ] || jq -e '.display.customLineCommand' "$c33/claude-hud.json" >/dev/null || fail "33e: a config of 40 KB got no missing key"
   wire_case "33e-$size33-old" - "$own33"
   jq -e '.display | has("customLineCommand") and (has("timeFormat") | not)' "$c33/claude-hud.json" >/dev/null || fail "33e: a value of a large older config is hidden by a default ($size33)"
@@ -556,7 +564,8 @@ done
 deep33="{\"display\":{\"timeFormat\":\"relative\"},\"pad\":$(printf '%0100d' 0 | sed 's/0/[/g')$(printf '%0100d' 0 | sed 's/0/]/g')"
 deep33="$deep33$(for i in $(seq 9); do printf ',"pad%s":%s%s' "$i" "$(printf '%0100d' 0 | sed 's/0/[/g')" "$(printf '%0100d' 0 | sed 's/0/]/g')"; done)}"
 wire_case 33e-deep "$deep33" -
-[ "$(cat "$c33/claude-hud.json")" = "$deep33" ] || fail "33e: a config that grows past what the status line reads was written"
+jq -e '.display.timeFormat == "relative" and (.display | has("customLineCommand")) and has("pad9")' "$c33/claude-hud.json" >/dev/null || fail "33e: a nested config got no missing key, or lost a value"
+[ "$(wc -c < "$c33/claude-hud.json")" -le 65536 ] || fail "33e: a nested config grew past what the status line reads"
 if [ "$(id -u)" != 0 ]; then
   c33="$TMP/33e-perm"; mkdir -p "$c33/plugins/claude-hud" "$c33/p"
   printf '{"mine":1}' > "$c33/plugins/claude-hud/config.json"; chmod 000 "$c33/plugins/claude-hud/config.json"
@@ -783,6 +792,12 @@ case "$err47" in *"$cfg47/claude-hud.json cannot be read as settings"*) ;; *) fa
 rm "$cfg47/claude-hud.json"; mkdir -p "$cfg47/plugins/claude-hud"; ln -s "$TMP/victim47" "$cfg47/plugins/claude-hud/config.json"
 CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked older hud config stopped the wire"
 jq -e 'has("mine") | not' "$cfg47/claude-hud.json" >/dev/null || fail "47: a value behind the older link came into force"
+if [ "$(id -u)" != 0 ]; then
+  rm "$cfg47/claude-hud.json"; ln -sf "$TMP/victim47" "$cfg47/claude-hud.json"; chmod 000 "$TMP/victim47"
+  err47="$(CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "47: a link to a closed file stopped the wire"
+  chmod 600 "$TMP/victim47"
+  case "$err47" in *"cat:"*) fail "47: the file behind a link was opened: $err47" ;; esac
+fi
 echo "ok 47 a broken or linked hud config stays as it is, and nothing behind a link comes into force"
 
 if mkfifo "$TMP/fifo48" 2>/dev/null && command -v timeout >/dev/null 2>&1; then
