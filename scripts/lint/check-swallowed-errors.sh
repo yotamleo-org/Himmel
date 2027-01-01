@@ -64,6 +64,7 @@ export P_TRUE='(\$\(|(^|[ \t;|&])read[ \t]).*\|\|[ \t]*(true|:)([ \t;)]|$)'
 export P_ZERO="\\|\\|[ \\t]*(echo|printf)[ \\t]+(0|\"0\"|'0'|\\[\\]|\"\\[\\]\"|'\\[\\]')([ \\t;)\"'|&]|\$)"
 
 export P_HANDLED='\)"?[ \t]*\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\)"?[ \t]*\|\|[ \t]*(return|exit)[ \t]*($|[;}])|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
+export P_ASSIGN='(^|[;&|{!()][ \t]*|(if|elif|then|else|do|while|until)[ \t]+)[A-Za-z_][A-Za-z0-9_]*\+?="?[^ \t]*\$\('
 export P_MASKED='(^|[;&|{][ \t]*)(local|declare|typeset|export|readonly)[ \t][^;]*="?\$\('
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
 export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
@@ -75,7 +76,7 @@ scan() {
     awk -v F="$1" '
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
-        ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
+        ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         js = (F ~ /\.mjs$/)
     }
     function unread(line,   i, c, n, part, parts, stack, top, two) {
@@ -103,7 +104,7 @@ scan() {
         for (i = 1; i <= n; i++) {
             sub(/^[ \t]+/, "", part[i])
             if (part[i] !~ pd) continue
-            if (part[i] ~ pm || (part[i] !~ ph && (i == n || part[i + 1] !~ /^[ \t]*[a-z_]*rc=\$\?/))) return 1
+            if (part[i] ~ pm || part[i] !~ pa || (part[i] !~ ph && (i == n || part[i + 1] !~ /^[ \t]*[a-z_]*rc=\$\?/))) return 1
         }
         return 0
     }

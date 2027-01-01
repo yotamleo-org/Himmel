@@ -89,6 +89,11 @@ put scripts/hooks/g.sh '#!/usr/bin/env bash' 'local a="$(cat x 2>/dev/null)"; rc
 run
 if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && has "g.sh:4" && ! has "g.sh:5"; then pass "a result that local, a subshell or an emptiness test hides is refused"; else fail "masked -> rc=$RC: $OUT"; fi
 
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'printf "%s\n" "$(cat x 2>/dev/null)" || return 1' 'note "$(cat x 2>/dev/null)"; rc=$?' 'ok && d="$(cat x 2>/dev/null)" || return 1' \
+    'case "$k" in a) d="$(cat x 2>/dev/null)" || return 1 ;; esac'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && ! has "g.sh:4" && ! has "g.sh:5"; then pass "a look at the command around a read is no look at the read"; else fail "around a read -> rc=$RC: $OUT"; fi
+
 newroot handled
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 1' 'b="$(cat x 2>/dev/null)"; rc=$?' \
     'if ! c="$(cat x 2>/dev/null)"; then exit 1; fi' 'd="$(cat x 2>/dev/null)" || { echo no >&2; exit 2; }'
