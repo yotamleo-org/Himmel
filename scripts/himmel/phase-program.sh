@@ -10,20 +10,14 @@ sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
     else shasum -a 256 "$1" | awk '{ print $1 }'; fi
 }
-this_system() {
-    case "$(command -p uname -sm)" in
-        'Linux x86_64') echo linux_amd64 ;;
-        'Linux aarch64') echo linux_arm64 ;;
-        'Darwin arm64') echo darwin_arm64 ;;
-        'Darwin x86_64') echo darwin_amd64 ;;
-        *) return 1 ;;
-    esac
-}
-
-# The digest of this computer in a pin file of the form phase-entry.sh takes; exit 1 for another form, 3 for no line of this system.
 pinned_program() {
-    local system_name
-    system_name=$(this_system) || system_name=''
+    local system_name=''
+    case "$(command -p uname -sm)" in
+        'Linux x86_64') system_name=linux_amd64 ;;
+        'Linux aarch64') system_name=linux_arm64 ;;
+        'Darwin arm64') system_name=darwin_arm64 ;;
+        'Darwin x86_64') system_name=darwin_amd64 ;;
+    esac
     [ -z "$(tail -c 1 "$1")" ] || return 1
     LC_ALL=C awk -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }

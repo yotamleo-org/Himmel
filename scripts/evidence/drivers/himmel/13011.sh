@@ -86,7 +86,7 @@ values=$(sed 1d "$w/pin.sh" | wc -l)
 [ "$values" -gt 0 ] && [ "$(sed 1d "$w/pin.sh" | grep -c '^export PHASE_PIN_')" -eq "$values" ] || fail "a value of the pin file is not exported"
 handed=$(env -i PATH="$PATH" BASH_ENV="$w/pin.sh" bash -c env | grep -c '^PHASE_PIN_')
 [ "$handed" -eq "$values" ] || fail "a shell that reads the pin file hands on $handed of its $values values"
-eval "$(sed -n -e '/^this_system() {/,/^}/p' -e '/^pin_program() {/,/^}/p' scripts/himmel/phase-entry.sh)"
+eval "$(sed -n '/^pin_program() {/,/^}/p' scripts/himmel/phase-entry.sh)"
 takes() { name=shell-chain pin_program "$1" >/dev/null 2>&1; }
 takes "$w/pin.sh" || fail "the wrapper does not take the written pin file"
 sed 1d "$w/pin.sh" >"$w/pin.unnamed"
