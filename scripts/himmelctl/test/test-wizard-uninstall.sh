@@ -403,7 +403,7 @@ echo "ok: caseI5 dry-run advisory plan resolves a {HOME}\\.himmel\\qmd-fork mani
 
 binJ="$work/caseJ-bin"; mkdir -p "$binJ"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node git python3; do
+          basename dirname stat readlink mktemp uname date id find xargs jq node git python3; do
   link_hermetic_tool "$_t" "$binJ"
 done
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$binJ/claude"; chmod +x "$binJ/claude"
