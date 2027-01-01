@@ -64,8 +64,7 @@
       "error",
       {
         "allow": {
-          "scripts/config-ui/tests/e2e/agui.e2e.ts": 2,
-          "scripts/config-ui/tests/e2e/board.e2e.ts": 8
+          "scripts/config-ui/tests/e2e/agui.e2e.ts": 2
         }
       }
     ]

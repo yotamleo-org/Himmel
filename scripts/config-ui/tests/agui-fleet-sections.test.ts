@@ -288,12 +288,8 @@ test("a process orphan with no owner is in no chief's header count, one owned by
   expect(chiefCounts(rows, B, procs).orphaned).toBe(0);
 });
 
-test("the AG-UI rail list hides Board with no readable tracker, exactly as navLinks does", () => {
-  const ids = (sources?: string[]) => (nav as any).railItems("fleet", sources);
-  expect(ids([])).not.toContain("board");
-  expect(ids([])).toEqual((nav as any).navLinks({ here: "agui", token: "a".repeat(64), current: "fleet", run: null, sources: [] }).map((l: any) => l.id));
-  expect(ids(["jira"])).toContain("board");
-  expect(ids(undefined)).toContain("board");
+test("the AG-UI rail list is the one navLinks draws", () => {
+  expect((nav as any).railItems("fleet")).toEqual((nav as any).navLinks({ here: "agui", token: "a".repeat(64), current: "fleet", run: null }).map((l: any) => l.id));
 });
 
 test("the Running heading count is the number of running session rows, the same number the status line says", () => {

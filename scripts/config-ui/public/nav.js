@@ -15,21 +15,20 @@ export const AREAS = [
 export const PAGES = [
   { id: "status", label: "Status", group: "project", area: "status" },
   { id: "config", label: "Configure", group: "project", area: "configuration" },
-  { id: "board", label: "Board", group: "project", area: "status" },
-  { id: "judges", label: "Judges", group: "project", area: "status" },
   { id: "fleet", label: "Fleet", group: "chief", area: "telemetry" },
   { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
   { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
   { id: "health", label: "Health", group: "system", area: "telemetry" },
+  { id: "judges", label: "Judges", group: "system", area: "telemetry" },
   { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
 ];
 const areaOf = (id) => PAGES.find((p) => p.id === id)?.area ?? "telemetry";
 const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "board", "cost", "soaks", "judges"];
+const LANDS = ["status", "config", "health", "toolhealth", "agentsetup", "cost", "soaks", "judges"];
 
 export const TILES = ["secrets", "review", "tracker", "scope", "remote"];
-const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };
+const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, board: { id: "status", q: "view=breakdown" }, roadmap: { id: "status", q: "view=breakdown" }, kanban: { id: "status", q: "view=breakdown" }, workflow: { id: "status", q: "view=workflow" }, shift: { id: "status", q: "view=live" }, report: { id: "status", q: "view=now" } };
 
 export const STALE_LINK = "This link's key no longer works, usually because the page was restarted after the link was made. To open a new one, run himmelctl ui in a terminal (himmelctl ui --service url if the page runs as a service) and open the address it prints, or log in at /login";
 export const DOCS_URL = "https://yotamleo-org.github.io/Himmel/"; // env-literal-ok: link to the public docs site of the product itself
@@ -45,29 +44,38 @@ export function pageHref({ here, token, id, run, view }) {
   return "/" + frag({ t: token, page: id, ...(view ? { view } : {}) });
 }
 
-const TRACKER_PAGES = ["board"];
+/** Where an old address of the Board leads. */
+export function boardAddress(query, version) {
+  const p = new URLSearchParams(query), v = version ? new URLSearchParams("v=" + version).get("v") : p.get("v"), at = p.get("at"), tab = p.get("tab");
+  if (tab === "tidy") return "#/health";
+  const to = new URLSearchParams({ view: tab === "chains" && !at ? "waves" : "breakdown" });
+  if (tab === "nv") to.set("v", "none");
+  else if (v && v !== "all") to.set("v", v);
+  if (at) to.set("t", at);
+  return "#/status?" + to;
+}
 
-export const shownPage = (p, { sources, layers } = {}) =>
-  !(sources && sources.length === 0 && TRACKER_PAGES.includes(p.id)) && (!LAYERED.includes(p.group) || !!(layers && layers[p.id]));
+export const shownPage = (p, { layers } = {}) => !LAYERED.includes(p.group) || !!(layers && layers[p.id]);
 
-export function navLinks({ here, token, current, run, sources, layers }) {
+export function navLinks({ here, token, current, run, layers }) {
   const link = (p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current });
   const kept = current === "run" && !layers ? "fleet" : current;
-  const shown = PAGES.filter((p) => shownPage(p, { sources, layers }) || (p.id === kept && LAYERED.includes(p.group))).map(link);
+  const shown = PAGES.filter((p) => shownPage(p, { layers }) || (p.id === kept && LAYERED.includes(p.group))).map(link);
   if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief", area: "telemetry" }));
   return [...shown, { id: "docs", label: "Docs", group: "system", href: docsHref("/"), current: false, external: true }];
 }
 
-export const railItems = (current, sources, layers) =>
-  navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, sources, layers }).map((l) => l.id);
+export const railItems = (current, layers) =>
+  navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, layers }).map((l) => l.id);
 
-export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, theme = "dark" }) {
-  const links = navLinks({ here, token, current, run, sources, layers });
+export function railMarkup({ here = "console", token, current, layers, run, dots = {}, theme = "dark" }) {
+  const links = navLinks({ here, token, current, run, layers });
   const open = areaOf(current);
   const dot = (d) => (d ? `<span class="st-dot ${d.cls}" title="${d.title}"></span>` : "");
   const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
   const button = ({ id, label }) => `<button type="button" class="w21-area" data-open-area="${id}"${id === open ? ' aria-current="true"' : ""}>${label}${id === open ? "" : dot(worst(id))}</button>`;
-  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && l.area !== open ? " hidden" : ""}>${l.label}${dot(dots[l.id])}</a>`;
+  const alone = (l) => l.area && links.filter((x) => x.area === l.area).length === 1;
+  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && (l.area !== open || alone(l)) ? " hidden" : ""}>${l.label}${dot(dots[l.id])}</a>`;
   return `<div class="w21-areas" role="group" aria-label="Areas">${AREAS.map(button).join("")}</div>`
     + `<div class="w21-links">${links.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
 }

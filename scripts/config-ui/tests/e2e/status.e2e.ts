@@ -496,9 +496,8 @@ test("tables never break a word mid-letter in Breakdown, Live and Workflow at 14
     }
     await view(page, "workflow");
     if (VIEWS_READY) {
-      await page.getByRole("button", { name: "By short step", exact: true }).click();
-      await expect(page.locator(".w21-workflow .w21-kc").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow .w21-kc"))).toEqual([]);
+      await expect(page.locator(".w21-workflow .w21-rol").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-workflow .w21-rol"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);
@@ -591,7 +590,7 @@ test("resolving in the bell lowers the count on another page", async ({ page }) 
   await expect(notes(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
   await bell(page).click();
-  await page.evaluate(() => { location.hash = "#/board"; });
+  await page.evaluate(() => { location.hash = "#/health"; });
   await expect(status(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
   await page.reload();
