@@ -2860,6 +2860,8 @@ for w in 'cat plain.pub' 'cat ./plain.pub' 'cat known_hosts' 'cat config' 'ls -l
     assert_rc "14652 allowed: $w" 0 "$(here_rc .ssh "$w")"
 done
 assert_rc "14652 allowed: cat notes" 0 "$(here_rc .aws 'cat notes')"
+mkdir -p "$nf_dir/home/Config-Audit/backups" && echo made up > "$nf_dir/home/Config-Audit/backups/kept" || exit 1
+assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Audit/backups 'cat kept')"
 rm -rf "$nf_dir"
 
 echo ""
