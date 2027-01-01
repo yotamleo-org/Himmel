@@ -960,12 +960,14 @@ send_files() {
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
-    local answer rc=0
+    local answer url rc=0
     answer="$(tree_remote "$1" modes "$DEST")" || rc=$?
     if [ "$rc" != 127 ] || [ "$2" != full ]; then
         [ "$rc" = 0 ] && [ "$answer" = OK ] || { log "cannot record the synced checkout on $1: cannot set file modes"; return 1; }
     fi
-    boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && git init -q . && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+    url="$(public_url "$3")" || url=""
+    boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && git init -q . &&
+        { [ -z "$1" ] || { git remote add origin "$1" && git remote set-url --push origin no-push; }; } && git add -A && git -c maintenance.auto=false -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' sh "$url" \
         </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $1"; return 1; }
 }
 sync_difference() {
@@ -978,7 +980,7 @@ sync_difference() {
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
     send_files "$id" "$wt" "$w.need" || return $?
-    record_checkout "$id" warm || return 1
+    record_checkout "$id" warm "$wt" || return 1
     want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
     answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
     [ "$answer" = "$want" ] || { log "the checkout on $id differs from a full copy, or the compare gave no readable answer"; return 1; }
@@ -990,7 +992,7 @@ sync_whole() {
     boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return $?
-    record_checkout "$id" full || return 1
+    record_checkout "$id" full "$wt" || return 1
     log "synced $n changed, 0 removed to $id"
 }
 seed_checkout() {
