@@ -126,12 +126,12 @@ OUT="$(HOME_CANARY_TIMEOUT=1 TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCR
 [ "$RC" -ne 0 ] && ok "a hung runner is cut off and fails" || bad "hung runner passed"
 case "$OUT" in *"timed out"*) ok "timeout is named in the failure" ;; *) bad "timeout not named: $OUT" ;; esac
 
-mkfx waits 'cat "$HOME/.env"; echo "[START] scripts/test-hangs.sh"; for _ in $(seq 300); do [ ! -e "'"$SCRATCH"'/go-on" ] || { echo "the end"; exit 0; }; sleep 0.1; done; exit 1'
+mkfx waits 'cat "$HOME/.env"; echo "START scripts/test-hangs.sh"; for _ in $(seq 300); do [ ! -e "'"$SCRATCH"'/go-on" ] || { echo "the end"; exit 0; }; sleep 0.1; done; exit 1'
 TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/waits.sh" > "$SCRATCH/live.out" 2>&1 &
 waits_pid=$!
 early=""
 for _ in $(seq 150); do
-  if grep -qxF '[START] scripts/test-hangs.sh' "$SCRATCH/live.out"; then early="$(cat "$SCRATCH/live.out")"; break; fi
+  if grep -qxF 'START scripts/test-hangs.sh' "$SCRATCH/live.out"; then early="$(cat "$SCRATCH/live.out")"; break; fi
   sleep 0.1
 done
 : > "$SCRATCH/go-on"
@@ -139,7 +139,7 @@ wait "$waits_pid"; RC=$?
 { [ -n "$early" ] && ! grep -q 'the end' <<< "$early"; } && ok "a line of the runner is shown while it still runs" || bad "the runner's output came only at its end"
 { grep -q '^HIMMEL_HONEYTOKEN=<honeytoken>$' <<< "$early" && ! grep -qE 'hc-[0-9a-f]{16,}' "$SCRATCH/live.out" && [ "$RC" -eq 1 ]; } \
   && ok "the token is masked in the lines shown early, and the leak still fails" || bad "early lines: rc=$RC $(cat "$SCRATCH/live.out")"
-[ "$(grep -cxF '[START] scripts/test-hangs.sh' "$SCRATCH/live.out"):$(grep -cx 'the end' "$SCRATCH/live.out")" = 1:1 ] && ok "each line is shown once" || bad "lines lost or repeated: $(cat "$SCRATCH/live.out")"
+[ "$(grep -cxF 'START scripts/test-hangs.sh' "$SCRATCH/live.out"):$(grep -cx 'the end' "$SCRATCH/live.out")" = 1:1 ] && ok "each line is shown once" || bad "lines lost or repeated: $(cat "$SCRATCH/live.out")"
 
 mkfx home-is-temp 'case "$HOME" in "'"$HOME"'") echo "HOME not redirected" >&2; exit 9 ;; esac; [ -f "$HOME/.env" ] || exit 8; exit 0'
 run_canary home-is-temp
@@ -261,7 +261,7 @@ OUT="$(env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_STOP_ON_FAIL HOME_
   && ok "C-W1c: the default runner ignores a requirement of 0 and prints the witness line" || bad "C-W1c: (rc=$RC): $OUT"
 
 ACCT="$SCRATCH/acct"
-{ grep -qxF "[START] $SCRATCH/c1root/scripts/test-one.sh" <<< "$OUT" && [ "$(grep -nF '[START] ' <<< "$OUT" | cut -d: -f1)" -lt "$(grep -nF '[PASS] ' <<< "$OUT" | head -1 | cut -d: -f1)" ]; } \
+{ grep -qxF "START $SCRATCH/c1root/scripts/test-one.sh" <<< "$OUT" && [ "$(grep -n '^START ' <<< "$OUT" | cut -d: -f1)" -lt "$(grep -nF '[PASS] ' <<< "$OUT" | head -1 | cut -d: -f1)" ]; } \
   && ok "C-W1d: the runner names a suite when it starts it" || bad "C-W1d: no start line before the result: $OUT"
 mkdir -p "$ACCT"
 acct() {
