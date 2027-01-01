@@ -15,7 +15,6 @@ mkdir -p "$w/home" "$w/cache" "$w/proj" || fail "no scratch folders"
 git init -q "$w/proj" || fail "no scratch repository"
 export HIMMEL_SECRETS_KEYRING=off
 export HOME="$w/home"
-export USERPROFILE="$w/home"
 export HIMMELCTL_CACHE_DIR="$w/cache"
 export HIMMELCTL_INTERACTIVE=0
 export HIMMELCTL_REPO_ROOT="$repo"

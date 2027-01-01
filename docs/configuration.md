@@ -830,7 +830,7 @@ to `'0'`, or the CI range gate refuses every commit.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/cr/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
+| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
 | `himmel.coderabbit` (git config, not an env var) | unset | `git config --local` | arms the CodeRabbit App gates for this clone (`scripts/lib/coderabbit-available.sh`); a value in `~/.gitconfig` is ignored. States: `armed`, `not-configured`, `disabled`, `broken` ([what each does](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)). `CR_APP=1` or `CR_APP=0` overrides it for one shell. |
 | `CR_CLAUDE_AGENTS` | OFF | `himmel.conf` | Claude reviewers inside `/pr-check`: `1` = the opt-in Claude-agent fan-out; `blast-radius` = the blast-radius pass on any diff; `blast-radius-off` = skip the pass on guard/gate diffs. A guard/gate diff gets the pass by default, and the review marker does not clear until a `ledger-append.sh blast` row records it, or an `--status off --reason` row records why it was skipped (`scripts/cr/clear-review-marker.sh` gate 4f) |
 | `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | opt-in cross-model floor: require ≥1 non-Claude critic `avail … ok` at the SHA before the review-owed marker clears — makes the claude-only floor above insufficient. Read with `load_policy` by `scripts/cr/clear-review-marker.sh` (gate 3b); a live-env value is ignored |
@@ -841,7 +841,7 @@ to `'0'`, or the CI range gate refuses every commit.
 
 <a id="reviewer-modes"></a>
 **Reviewer modes — who must pass before a merge.** Every row of
-`scripts/cr/critics.json` is a reviewer with a `mode`, and the merge gate
+`scripts/handover/critics.json` is a reviewer with a `mode`, and the merge gate
 (`cr_reviewer_gate` in `scripts/lib/review-merge-gate.sh`, shared with the release
 check) holds each one to it at the PR's head:
 
@@ -869,7 +869,7 @@ exception is a clone armed for CodeRabbit: there an unreadable critic ledger
 (a torn line, a missing file) holds every hard or required critic, and a
 failed CodeRabbit read holds a hard CodeRabbit row, as `unreadable(<why>)`.
 
-The base is `scripts/cr/critics.json` as committed on `main` in the primary
+The base is `scripts/handover/critics.json` as committed on `main` in the primary
 checkout, so a branch's own edit to it never decides its own gate (it governs
 once merged). An overlay cannot `"drop": true` a `"required": true` row: that
 is a config error.
@@ -909,7 +909,7 @@ mode, required flag and on/off, validated by the resolver before anything is wri
 It also sets each dispatched reviewer's `model` and, for a Claude row you added, its `effort`
 (`low`, `medium`, `high`, `xhigh` or `max`; blank keeps the shared value). Only a Claude
 row reads an effort; the GPT/Codex reviewer has no effort setting yet, so the UI does not
-offer one. It never writes `scripts/cr/critics.json`. See [ui.md](ui.md).
+offer one. It never writes `scripts/handover/critics.json`. See [ui.md](ui.md).
 
 A Codex-only gate drops the other one:
 
@@ -1086,8 +1086,6 @@ the statusline segment):
 | `CLAUDE_END_SESSION_WIKI` | unset | `himmel.conf` / `.env` (bridged) | `0` disables the SessionEnd vault capture hook; `opt-in` captures listed projects only; an unknown value captures nothing |
 | `PERPLEXITY_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/research`, `/research-deep`; the readiness check looks for it in that file |
 | `XAI_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/x-read`, `/x-pulse`, `/youtube`; the readiness check looks for it in that file |
-| `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key |
-| `ALIBABA_OPENAI_BASE_URL` / `ALIBABA_ANTHROPIC_BASE_URL` / `ALIBABA_DASHSCOPE_BASE_URL` | blank | live env (export or `settings.json` `env`) | the three Alibaba Model Studio endpoint flavors (OpenAI-compatible, Anthropic-compatible, DashScope-native) used with `DASHSCOPE_API_KEY`; set the one your consumer needs |
 | `GRAFANA_TELEGRAM_BOT_TOKEN` / `GRAFANA_TELEGRAM_CHAT_ID` | unset | repo-root `.env` | the dedicated send-only alert bot and destination chat for the optional Grafana alerting stack. Separate from the Telegram bridge's token; a group chat id is negative |
 | `SKILL_INDEX_DIR`, `SKILL_TELEMETRY_DISABLE`/`_DIR` | `~/.claude/skill-index` / on | env / shell | skill index + telemetry |
 | `ubuntu_vm_user`/`ubuntu_vm_pass` | — | `.env` | test-VM credentials (deliberately lower-case names) |

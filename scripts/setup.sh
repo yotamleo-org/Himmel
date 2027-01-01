@@ -187,20 +187,20 @@ if command -v node &>/dev/null; then
     echo "  (force rebuild: rm -rf scripts/jira/node_modules scripts/jira/dist && bash scripts/setup.sh)"
   else
     (cd "$REPO_ROOT/scripts/jira" \
-      && npm install --silent \
+      && npm ci --silent \
       && npm run build --silent \
       && NPM_CONFIG_PREFIX="$HOME/.local" npm link)
     echo "  jira CLI installed. Run: jira --help"
   fi
 else
   echo "  node not found -- skipping Jira CLI. Install Node 18+ then run:"
-  echo "  cd scripts/jira && npm install && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
+  echo "  cd scripts/jira && npm ci && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
 fi
 
 if command -v node &>/dev/null && [ -f "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
   if [ -d "$REPO_ROOT/scripts/bitbucket/node_modules" ] && [ -f "$REPO_ROOT/scripts/bitbucket/dist/index.js" ]; then
     echo "  Bitbucket CLI already built (node_modules + dist present) -- skipping."
-  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm install --silent && npm run build --silent); then
+  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm ci --silent && npm run build --silent); then
     echo "  Bitbucket CLI built (used only when the repo origin is a Bitbucket Cloud remote)."
   else
     echo "  WARNING: Bitbucket CLI build failed -- continuing (only needed for a Bitbucket forge)." >&2
