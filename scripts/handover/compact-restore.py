@@ -171,8 +171,13 @@ def refused(doc, n, reason):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="compact-restore.py")
-    p.add_argument("--doc", required=True)
+    p = argparse.ArgumentParser(
+        prog="compact-restore.py",
+        description="The restore after a compaction (SessionStart hook, matcher compact). "
+        "The hook's JSON comes on stdin. Always exits 0, also on a refusal: "
+        "the gate reads the HIMMEL-RESTORE row on stdout, not the exit code.",
+    )
+    p.add_argument("--doc", required=True, help="the worker doc to restore from")
     a = p.parse_args(argv)
     end = time.monotonic() + deadline()
     try:
