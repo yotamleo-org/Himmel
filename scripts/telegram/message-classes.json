@@ -76,7 +76,7 @@
       "kind": "chief-ask",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/ask-mirror.sh",
+      "sender": "scripts/handover/ask-mirror.sh",
       "cap": "none"
     },
     {
@@ -622,7 +622,7 @@
       "kind": "cadence:api-credit",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/morning-report-cadence.sh",
+      "sender": "scripts/doctor-cadence.sh",
       "pin": "fail api-credit",
       "sample": "api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page"
     },

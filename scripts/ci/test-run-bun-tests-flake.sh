@@ -29,8 +29,8 @@ run_case() {
   fi
 }
 run_case 1
-if [ "$rc" -ne 0 ] || [ "$(<"$tmp/count")" != 2 ] || [ ! -s "$tmp/ledger.jsonl" ]; then
-  printf 'FAIL: bun fail-then-pass must retry once and record FLAKE (rc=%s)\n' "$rc"
+if [ "$rc" -ne 1 ] || [ "$(<"$tmp/count")" != 2 ] || [ ! -s "$tmp/ledger.jsonl" ]; then
+  printf 'FAIL: bun fail-then-pass must retry once, record FLAKE and be red (rc=%s)\n' "$rc"
   exit 1
 fi
 jq -e 'select(.v == 1 and .kind == "flake" and .source == "run-bun-tests" and .suite == "scripts/config-ui" and .repo == "fixture-repo" and .run == "424242" and .rc == 1 and (.host | length > 0) and (.sha | length == 40) and (.ts > 0) and (.retry_elapsed_ms >= 0) and (.case | contains("service-mode.test.ts")))' "$tmp/ledger.jsonl" > /dev/null || exit 1
@@ -65,10 +65,10 @@ grep -q '\[FAIL\]' "$tmp/output" || exit 1
 ! grep -q '\[PASS\]' "$tmp/output" || exit 1
 printf 'PASS: a run killed before its Ran line is FAIL, never PASS\n'
 run_exit_case 1
-[ "$rc" -eq 0 ] && [ "$(<"$tmp/count")" = 2 ] && [ -s "$tmp/ledger.jsonl" ] || { printf 'FAIL: exit-0-then-complete must retry once and pass as FLAKE (rc=%s)\n' "$rc"; exit 1; }
+[ "$rc" -eq 1 ] && [ "$(<"$tmp/count")" = 2 ] && [ -s "$tmp/ledger.jsonl" ] || { printf 'FAIL: exit-0-then-complete must retry once and end as FLAKE (rc=%s)\n' "$rc"; exit 1; }
 grep -q '\[FLAKE\]' "$tmp/output" || exit 1
 grep -q 'Ran 1 test' "$tmp/output" || exit 1
-printf 'PASS: a retry that prints its Ran line still passes as FLAKE\n'
+printf 'PASS: a retry that prints its Ran line is a FLAKE\n'
 mkdir -p "$tmp/stubbin" || exit 1
 cat > "$tmp/stubbin/bun" <<'STUB'
 #!/usr/bin/env bash
@@ -115,12 +115,12 @@ grep -q '^live-witness: on, bun:scripts/config-ui, 0 hits, cmd rc=0$' "$tmp/outp
 grep -q '^\[PASS\] scripts/config-ui$' "$tmp/output" || exit 1
 printf 'PASS: a bun that writes only its own temp passes with the witness line\n'
 run_stub_case rc86
-[ "$rc" -eq 0 ] && [ "$(<"$tmp/stub-count")" = 2 ] || { printf 'FAIL: a bun that exits 86 with no witness hit must be retried like any failure (rc=%s calls=%s)\n' "$rc" "$(cat "$tmp/stub-count" 2>/dev/null)"; exit 1; }
+[ "$rc" -eq 1 ] && [ "$(<"$tmp/stub-count")" = 2 ] || { printf 'FAIL: a bun that exits 86 with no witness hit must be retried like any failure (rc=%s calls=%s)\n' "$rc" "$(cat "$tmp/stub-count" 2>/dev/null)"; exit 1; }
 grep -q '^\[FLAKE\] scripts/config-ui — passed on single retry (first rc=86' "$tmp/output" || { printf 'FAIL: no FLAKE line for the retried bun exit 86\n'; exit 1; }
 ! grep -q 'live-state write' "$tmp/output" || { printf 'FAIL: a bun exit 86 with no witness hit was called a live-state write\n'; exit 1; }
 printf 'PASS: a bun exit 86 with no witness hit is retried, not called a live-state write\n'
 BUN_TEST_LIMIT_S=3 run_stub_case hangonce
-if [ "$rc" -ne 0 ] || [ "$(<"$tmp/stub-count")" != 2 ] || ! jq -e 'select(.kind == "flake" and (.case | contains("[TIMEOUT] scripts/config-ui")) and (.case | contains("last test file started")))' "$tmp/ledger.jsonl" > /dev/null; then printf 'FAIL: a hang that passes on the retry must be recorded with its [TIMEOUT] line (rc=%s)\n' "$rc"; cat "$tmp/ledger.jsonl" 2>/dev/null; exit 1; fi
+if [ "$rc" -ne 1 ] || [ "$(<"$tmp/stub-count")" != 2 ] || ! jq -e 'select(.kind == "flake" and (.case | contains("[TIMEOUT] scripts/config-ui")) and (.case | contains("last test file started")))' "$tmp/ledger.jsonl" > /dev/null; then printf 'FAIL: a hang that passes on the retry must be recorded with its [TIMEOUT] line (rc=%s)\n' "$rc"; cat "$tmp/ledger.jsonl" 2>/dev/null; exit 1; fi
 printf 'PASS: a hang that passes on the retry is recorded with its [TIMEOUT] line\n'
 run_stub_case failthenlive
 [ "$rc" -eq 86 ] && [ "$(<"$tmp/stub-count")" = 2 ] || { printf 'FAIL: a retry that writes the live state must exit 86 (rc=%s calls=%s)\n' "$rc" "$(cat "$tmp/stub-count" 2>/dev/null)"; exit 1; }
