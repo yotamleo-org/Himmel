@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # instabox-money.sh — says in plain words what is left of the money at InstaBox this month.
 # standalone-cli: operator — read it in place of `instabox usage --json`
-# Usage: instabox-money.sh [<workspace ID>]   without an ID: the org of the instabox entry in vm.places, or the workspace you are signed in to
-# Exit: 0 said, 1 InstaBox's answer cannot be read, 2 usage.
+# Usage: instabox-money.sh [<workspace ID>]   without an ID: the org of the instabox entry in vm.places, or the workspace you are signed in to | exit 0 said, 1 the answer of InstaBox cannot be read, 2 usage
 set -uo pipefail
 
 HERE="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
