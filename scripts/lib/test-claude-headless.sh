@@ -594,6 +594,8 @@ steal_run() {
       command mkdir "$1"; printf '%s' "$THIRD_PID" > "$1/pid"
       command mkdir -p "$1"
     }
+    # shellcheck source=scripts/lib/prim.sh
+    . "$REPO/scripts/lib/prim.sh"
     # shellcheck disable=SC1090
     . "${3:-$STEAL_FN}"
     steal_stale_reclaim_lock
@@ -771,17 +773,27 @@ rm -f "$LIVE_DIR"/*.json
 # shellcheck source=scripts/lib/testlib-late-mkdir.sh
 # shellcheck disable=SC1091
 . "$REPO/scripts/lib/testlib-late-mkdir.sh"
+FAKE_STAYS="$W/fake-claude-stays.sh"
+cat > "$FAKE_STAYS" <<'EOF'
+#!/usr/bin/env bash
+echo started >> "$FAKE_ARTIFACT.started"
+for _ in $(seq 300); do [ ! -e "${FAKE_ARTIFACT%/*}/end" ] || break; sleep 0.1; done
+exec bash "${0%/*}/fake-claude-ok.sh"
+EOF
+chmod +x "$FAKE_STAYS"
 race_start() {
   SEAM="$W/$1"; mkdir -p "$SEAM"
   late_mkdir "$SEAM/bin" "$2" "$3" "$SEAM/$4.*.arrived" || { check "45 $1: stand-in mkdir" made missing; return 1; }
-  PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$FAKE_OK" "$SEAM/a.txt" >"$SEAM/a.log" 2>&1 & RACE_A=$!
-  PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$FAKE_OK" "$SEAM/b.txt" >"$SEAM/b.log" 2>&1 & RACE_B=$!
+  PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/a.txt" >"$SEAM/a.log" 2>&1 & RACE_A=$!
+  PATH="$SEAM/bin:$PATH" HIMMEL_HEADLESS_NO_FLOCK=1 HIMMEL_HEADLESS_SEAM_DIR="$SEAM" run_sut "$RACE_BIN" "$SEAM/b.txt" >"$SEAM/b.log" 2>&1 & RACE_B=$!
 }
 race_pids() { find "$SEAM" -name "$1.*.arrived" | sed -e 's/\.arrived$//' -e 's/.*\.//'; }
 race_go() { local pid; for pid in $(race_pids "$2"); do : > "$SEAM/$1.$pid.go"; done; }
 race_end() {
-  wait "$RACE_A"; check "45 $1: the first dispatch succeeds" 0 "$?"
-  wait "$RACE_B"; check "45 $1: the second dispatch succeeds" 0 "$?"
+  local rcs
+  wait "$RACE_A"; rcs=$?
+  wait "$RACE_B"; rcs=$((rcs + $?))
+  check "45 $1: how many of the two dispatches are refused" "$2" "$rcs"
   check "45 $1: no lock is left behind" "" "$(find "$LIVE_DIR" -name '.admission.lock*' ! -name '*.flock')"
   rm -f "$LIVE_DIR"/*.json
   rm -rf "$LIVE_DIR/.admission.lock" "$LIVE_DIR/.admission.lock.reclaim" 2>/dev/null || true
@@ -789,6 +801,7 @@ race_end() {
 mk_bank_cache
 rm -f "$LIVE_DIR"/*.json
 for MODE45 in once late; do
+  RACE_BIN="$FAKE_STAYS"; export HIMMEL_DISPATCH_MAX_CONCURRENT=1
   if race_start "admission-$MODE45" .admission.lock "$MODE45" admitted; then
     seam_wait "$SEAM/admitted.*.arrived" 1 200
     seam_wait "$SEAM/admitted.*.arrived" 2 30
@@ -798,8 +811,15 @@ for MODE45 in once late; do
     race_go admitted admitted
     seam_wait "$SEAM/admitted.*.arrived" 2 200
     race_go admitted admitted
-    race_end "admission, $MODE45 mkdir"
+    for _ in $(seq 200); do
+      [ "$(grep -l 'concurrency cap reached' "$SEAM"/?.log | wc -l)" -eq 0 ] && [ "$(find "$SEAM" -name '*.started' | wc -l)" -lt 2 ] || break
+      sleep 0.1
+    done
+    : > "$SEAM/end"
+    race_end "admission, $MODE45 mkdir, one place left" 1
+    check "45 admission, $MODE45 mkdir, one place left: one job starts" 1 "$(find "$SEAM" -name '*.started' | wc -l | tr -d ' ')"
   fi
+  RACE_BIN="$FAKE_OK"; unset HIMMEL_DISPATCH_MAX_CONCURRENT
   mkdir -p "$LIVE_DIR/.admission.lock"
   printf '999999999' > "$LIVE_DIR/.admission.lock/pid"
   if race_start "reclaim-$MODE45" .admission.lock.reclaim "$MODE45" reclaim-prerm; then
@@ -812,7 +832,7 @@ for MODE45 in once late; do
     check "45 reclaim, $MODE45 mkdir: one of two clears the old lock" 1 "$(printf '%s\n' "$IN45" | grep -c .)"
     check "45 reclaim, $MODE45 mkdir: the marker names who clears it" "$IN45" "$(cat "$LIVE_DIR/.admission.lock.reclaim/pid" 2>/dev/null)"
     race_go reclaim-prerm stale-verdict
-    race_end "reclaim, $MODE45 mkdir"
+    race_end "reclaim, $MODE45 mkdir" 0
   fi
 done
 
