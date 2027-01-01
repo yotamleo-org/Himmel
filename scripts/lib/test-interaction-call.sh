@@ -552,7 +552,6 @@ check "IC8b reason" "$IC_REASON" blocked-retry:gate-timeout
 le "IC8b within 2 + 15" "$EL" 17
 check "IC8b groups gone" "$(pgone "$PGF" && echo yes)" yes; check "IC8b dir gone" "$(percall_gone && echo yes)" yes
 set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
-# The program's own waits and the signals that reached a process, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
 : > "$TOP/trace"
 sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
 kill() { builtin kill "$@" || return 1; echo "signal $1 ${!#}" >> "$TOP/trace"; return 0; }
