@@ -536,7 +536,6 @@ scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
 scripts/lib/test-policy.sh	gnu-flag	1	The test simulates absent procfs descriptors to select the policy fallback. Its capability stub is at scripts/lib/test-policy.sh:77.
-scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
@@ -563,7 +562,6 @@ scripts/lib/test-wire-luna-vault.sh	mktemp	1
 scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
-scripts/lib/test-worktree-inuse.sh	shellcheck	1
 scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1

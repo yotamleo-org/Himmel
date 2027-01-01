@@ -2209,6 +2209,22 @@ fi
 
 _test_kill_after
 
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv" | grep -qx shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
+
 printf '\nCase 24: baseline growth needs a reason\n'
 
 GR="$TMP_ROOT/growth"

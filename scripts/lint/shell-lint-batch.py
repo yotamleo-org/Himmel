@@ -162,7 +162,7 @@ def batches_for(files, deps):
 
 def is_shell(path):
     with path.open("rb") as source:
-        return path.suffix == ".sh" or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
+        return path.suffix in (".sh", ".bash") or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
 
 
 def dependents(root, changed):
