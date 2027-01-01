@@ -25,11 +25,9 @@ FIX="$SUITE/fixture"
 fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
 mkdir -p "$FIX/scripts/evidence/drivers/test" "$FIX/scripts/vm/boat" "$FIX/scripts/vm/google"
 git -C "$FIX" init -q -b main
-for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs; do
+for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs scripts/evidence/instabox-starts.jq; do
     [ -f "$ROOT/$p" ] && cp "$ROOT/$p" "$FIX/$p"
 done
-mkdir -p "$FIX/scripts/vm/boat/lib"
-cp "$ROOT/scripts/vm/boat/lib/instabox-starts.jq" "$FIX/scripts/vm/boat/lib/" 2>/dev/null
 cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'pool %s\n' "${*//$'\n'/ }" >> "$SUITE/calls"

@@ -3603,24 +3603,24 @@ POLICY
     done
     check "starts used up: no InstaBox start" test "$(grep -c '^create ' "$F/second")" = 0
     jq "$used_up" "$F/free" >"$F/after"
-    for why in 4 0; do
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    echo gone >"$F/limited"
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "the last start went to another: Boat takes it" said "provider=boat machine=bx_fake"
+    check "the last start went to another: reason" said "$today"
+    check "the last start went to another: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    for why in left unreadable; do
         cp "$F/free" "$F/usage"
-        : >"$F/second"
         echo "$why" >"$F/limited"
         (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
         rc=$?
-        check "the last start went to another, rm says $why: Boat takes it" said "provider=boat machine=bx_fake"
-        check "the last start went to another: reason" said "$today"
-        check "the last start went to another: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+        check "starts used up, rm finds nothing, the list is $why: no retry" said "no retry"
+        check "starts used up, rm finds nothing, the list is $why: Boat does not run it" not_said "provider=boat"
     done
-    cp "$F/free" "$F/usage"
-    echo 1 >"$F/limited"
-    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
-    rc=$?
-    check "starts used up, a machine that may be left: no retry" said "no retry"
-    check "starts used up, a machine that may be left: Boat does not run it" not_said "provider=boat"
     rm "$F/after"
-    echo 4 >"$F/limited"
+    echo gone >"$F/limited"
     cp "$F/free" "$F/usage"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?

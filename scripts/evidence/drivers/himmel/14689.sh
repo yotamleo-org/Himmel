@@ -15,9 +15,9 @@ d="$(mktemp -d "${TMPDIR:?}/ev-14689.XXXXXX")" || broken "no scratch directory" 
 trap 'rm -rf "$d"' EXIT
 r="$d/repo"
 export HOME="$d/home"
-mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat/lib" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || broken setup
+mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || broken setup
 cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || broken copy
-cp "$tree/scripts/vm/boat/lib/instabox-starts.jq" "$r/scripts/vm/boat/lib/" 2>/dev/null
+cp "$tree/scripts/evidence/instabox-starts.jq" "$r/scripts/evidence/" 2>/dev/null
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 printf '#!/bin/sh\nexit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 sum="$(printf 'a%.0s' $(seq 64))"
@@ -44,6 +44,7 @@ case "$1" in
     usage) cat "$HOME/usage" ;;
     create) [ ! -e "$HOME/after" ] || cp "$HOME/after" "$HOME/usage"; cat "$HOME/answer"; exit 5 ;;
     rm) exit 4 ;;
+    ls) echo "[]" ;;
 esac
 SH
 chmod +x "$d/bin/gh" "$d/bin/instabox" || broken "cannot mark the fixtures"
