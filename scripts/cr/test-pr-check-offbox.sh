@@ -1547,6 +1547,9 @@ ROWS
     printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: a failed copy is InstaBox's" nothing 75 "no result from a test machine (instabox: copy failed)"
+    printf '%s\n' '0 125 boat refused: vm.places keeps it off Boat\nboat-pool: started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125\nboat-pool: cannot delete pool-1; reap retries it' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: Boat's own refusal stays, and a line after the failed copy is no reason" nothing 75 "no result from a test machine (boat: boat refused: vm.places keeps it off Boat; instabox: copy failed)"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
