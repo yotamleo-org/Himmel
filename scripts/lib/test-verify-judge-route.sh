@@ -432,7 +432,8 @@ for mode in once late; do
     RACE="$(mk_route "$SHA")"
     late_mkdir "$TMP/race-$mode" "api-route-$RACE.claim" "$mode" || bad "30. $mode: no fixture"
     for n in 1 2; do
-        ( PATH="$TMP/race-$mode:$PATH" judge "race-$mode-$n" 201 "$SHA" feat/codex-work "$RACE" > "$TMP/race-$mode/out$n" ) &
+        ( cd "$FX" && PATH="$TMP/race-$mode:$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid "race-$mode-$n" --base main --head "$SHA" --question-file "$TMP/q.md" \
+            --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$RACE" > "$TMP/race-$mode/out$n" 2>&1 ) &
         racers[n]=$!
     done
     wait "${racers[1]}" "${racers[2]}"
