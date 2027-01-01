@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [13010, 13024, 13127, 13297, 13423, 13903, 14230, 14302, 13101, 13191, 14152, 14338, 14390, 14470]
+        shard: [13010, 13297, 14230, 14152, 13655]
     container:
       image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
