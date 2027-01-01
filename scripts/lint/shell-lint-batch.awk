@@ -2059,7 +2059,59 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
     return 0
 }
 
+function has_lang_fork(s,   i, c, d, buf, dq, esc) {
+    d = 0
+    esc = 0
+    buf[0] = ""
+    dq[0] = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "#" && !dq[d] && i - 1 != esc && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];&|(]/)) break
+        if (c == "\\") {
+            esc = ++i
+            c = "Q"
+        } else if (c == "\"") {
+            dq[d] = !dq[d]
+            if (dq[d]) buf[d] = buf[d] "Q"
+            continue
+        } else if (c == "\047" && !dq[d]) {
+            while (++i <= length(s) && substr(s, i, 1) != "\047") {}
+            c = "Q"
+        } else if (c == "$" && substr(s, i + 1, 1) == "(") {
+            i++
+            buf[++d] = "$("
+            dq[d] = 0
+            continue
+        } else if (c ~ /[<>]/ && !dq[d] && substr(s, i + 1, 1) == "(") {
+            continue
+        } else if (c == ">" && !dq[d] && substr(s, i + 1, 1) == "|") {
+            i++
+        } else if (c == "(" && !dq[d]) {
+            buf[++d] = "("
+            dq[d] = 0
+            continue
+        } else if (c == "$" && !dq[d] && substr(s, i + 1, 1) == "{") {
+            i++
+            buf[++d] = "${"
+            dq[d] = 0
+            continue
+        } else if (c == "}" && !dq[d] && substr(buf[d], 1, 2) == "${") {
+            d--
+            c = "Q"
+        } else if (c == ")" && !dq[d] && d > 0 && substr(buf[d], 1, 2) != "${") {
+            if ((buf[d] ")") ~ ENVIRON["LANG_FORK"]) return 1
+            d--
+            c = "Q"
+        }
+        if (!dq[d]) buf[d] = buf[d] c
+    }
+    for (; d > 0; d--) if (buf[d] ~ ENVIRON["LANG_FORK"]) return 1
+    return 0
+}
+
 FNR == 1 {
+    lang_at_start = 0
+    lang_first = 1
     finish_mkdir_claim("")
     mkdir_chain = ""
     for (v in tracked) delete tracked[v]
@@ -2188,6 +2240,11 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
+    if (lang_first && /^\[ -n "[$][{]LC_ALL:-[}][$][{]LANG:-[}]" \] [|][|] export LANG=C[[:space:]]*(#.*)?$/) lang_at_start = 1
+    if (/[^[:space:]]/) lang_first = 0
+    if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
+        if (has_lang_fork($0)) finding("lang-fork", FNR, $0)
+    }
     code = strip_prim_messages($0)
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
