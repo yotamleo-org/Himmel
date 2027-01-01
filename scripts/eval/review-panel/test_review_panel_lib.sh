@@ -11,6 +11,9 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/review-panel-test.XXXXXX")" || { echo "test-re
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never.jsonl"
+# Scratch repos hold thousands of files and live for seconds: no compression, no clean-up in the background.
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.compression GIT_CONFIG_VALUE_0=0 \
+  GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0 GIT_CONFIG_KEY_2=maintenance.auto GIT_CONFIG_VALUE_2=false
 
 PASS=0; FAIL=0
 FIX_ALL="$FIX"; KEY_ALL="$KEY"
