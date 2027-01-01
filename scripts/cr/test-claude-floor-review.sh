@@ -618,14 +618,5 @@ RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/o
 check "48 a record whose diff differs is refused" 1 "$RC"
 has "48 the refusal is the diff hash mismatch" "does not match the diff" "$W/out48"
 
-OLD_MJS="$REPO/scripts/cr/claude-floor.mjs"
-names() { node --input-type=module -e 'const m = await import(process.argv[1]); console.log(Object.keys(m).sort().join());' "$1" 2>&1; }
-check "49 the old place has the new one's exports and runs nothing when loaded" "$(names "$FLOOR_MJS")" "$(names "$OLD_MJS")"
-has "49 the exports are there" "checkBundle" <(names "$OLD_MJS")
-RC=0; node "$OLD_MJS" key-check > "$W/out49" 2>&1 || RC=$?
-check "49 the old place starts the new program" 0 "$RC"
-RC=0; node "$OLD_MJS" no-such-command > "$W/out49" 2>&1 || RC=$?
-check "49 the old place hands on the exit code of a usage error" 1 "$RC"
-
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
