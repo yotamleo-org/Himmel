@@ -9,8 +9,9 @@ value from your project. The row says why you see it and what to do.
 
 **Refused by a guardrail?** A hook or git gate that stops an edit, a commit on
 main or a push to main is covered on
-[When a guardrail stops you](internals/stuck-playbook.md). This page does not
-repeat those refusals.
+[When a guardrail stops you](internals/stuck-playbook.md). A command that
+deletes or overwrites is under
+[When the delete check stops your agent](#when-the-delete-check-stops-your-agent).
 
 **Want a health check?** Run `/himmel-doctor` in Claude Code. It prints a
 report grouped by severity, and each finding names its own fix. The findings a
@@ -20,7 +21,7 @@ starter install can show are in [Checking the install](#checking-the-install).
 
 | What you see | Why | The fix |
 | --- | --- | --- |
-| `WARN: 'bun' not found — qmd search will be skipped;` | qmd, the local search, runs on bun. A starter install sets up both; this line means bun is missing and could not be installed, so the search is left out. | Install bun from <https://bun.sh> and run the install again. If you do not want the search, add `--without-search` to the install command. |
+| `WARN: 'bun' not found — qmd search will be skipped;` | qmd, the local search, runs on bun. `--with-search` sets up both; this line means bun is missing and could not be installed, so the search is left out. | Install bun from <https://bun.sh> and run the install again. If you do not want the search, leave `--with-search` out, or add `--without-search` if an earlier install chose it. |
 | `The install is uncommitted on <branch>, which the git gates now refuse commits on.` | The install did not commit itself: you answered no, or it ran without a terminal and could not ask. The git gates it just installed refuse commits on the default branch the message names, apart from this one. | Run the command printed on the next line, `Commit it once with: …`. It makes the one allowed commit on that branch. |
 
 ## Starting a worktree
@@ -29,6 +30,35 @@ starter install can show are in [Checking the install](#checking-the-install).
 | --- | --- | --- |
 | `WARN new-worktree: no 'origin' remote - branching from local '<branch>'` | The project has no `origin` remote, so the new worktree branches from your local default branch (`main` or `master`), the one the warning names. | Nothing to do for a local project. Once the project has a remote that holds its default branch, run `git remote add origin <url>` and `git fetch origin`; later worktrees branch from the remote copy of that branch. |
 | `WARN new-worktree: uniqueness-vs-merged-PR check skipped (forge unreachable)` | Before it creates a branch, `scripts/worktree.sh` asks the forge whether a merged pull request already used the name, and got no answer: there is no GitHub remote, `gh` is missing or signed out, or the forge timed out. | Nothing to do: the check is skipped, not failed, and the worktree is still created unless a later step fails. The check runs again once the forge answers; for a GitHub project, `gh auth status` should show you signed in. |
+
+## When the delete check stops your agent
+
+The message begins with `block-destructive-commands: destructive command refused`.
+Your agent wanted to run a command that can lose work for good. That command did
+not run, and nothing is broken. Often the agent reads the message and takes
+another way by itself. You can also tell it which one:
+
+- **`git reset --hard`** could lose every change you have not committed.
+  `git stash -u` puts the changes aside, and `git stash pop` brings them back.
+  To take back the last commit and keep its changes: `git reset HEAD~1`.
+- **`git checkout -- <file>`, `git restore <file>`** could lose your changes in
+  that file. `git stash push <file>`: the file is as it was, and the changes
+  can still be brought back.
+- **`git clean -fd`** could lose new files and folders that Git does not
+  know yet. `git clean -nd` only lists them. Then delete the files you name,
+  one by one: `rm <file>`. Delete a whole new folder in your own terminal.
+- **`git push --force`** could lose commits of others on the server.
+  `git push --force-with-lease origin <branch>`, on a branch of your own.
+- **`rm -r <folder>`** could lose the folder and all that is in it. For a
+  folder in Git: `git rm -r <folder>`. It stays in the history, and Git stops
+  when a file in it has changes that are not committed.
+
+Do you want exactly the refused command? Read it, then type it in your own
+terminal. The check looks at the commands of the agent, never at yours.
+
+Shall the agent run such commands itself, for one session? Start it with the
+check off: `DESTRUCTIVE_OK=1 claude`. The check is off until you close that
+session.
 
 ## Committing
 

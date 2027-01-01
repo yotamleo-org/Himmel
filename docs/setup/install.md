@@ -31,7 +31,7 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
-- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
+- The installer also puts a few things in my home folder: its own state and a command in ~/.local/bin, and Bun with the local search only if I ask for the search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
@@ -47,14 +47,14 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
+c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
-    brew install node git jq python bash uv gitleaks
+    brew install node git jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
-    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 If git has no user.name or user.email yet, ask me for both and set them.
 
 4. Download Himmel, once, outside my projects:
@@ -114,13 +114,13 @@ installer does not check for it, and the guards and commit checks work without i
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 ```
 
 **On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
 
 ```bash
-brew install node git jq python bash uv gitleaks
+brew install node git jq python bash uv gitleaks shfmt
 ```
 
 A new Mac leaves three things for you to do:
@@ -417,7 +417,7 @@ deal, and most guards have an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
@@ -440,11 +440,11 @@ written tracks the tip.
 
 - **`USER_SLUG`:** your kebab-case handle. Skip it and himmel derives one from
   your login at the Git host, else from `git config user.name`. Nothing else is required.
-- **Everything else is opt-in.** The companion vault, Telegram and Jira
-  are all absent until you configure them; the harness runs fully without any of
-  them. A starter install through `himmelctl install` sets up qmd search unless
-  you pass `--without-search`; a re-run on an earlier install keeps what that
-  install chose. A direct `adopt.sh` run sets up neither qmd nor the Jira CLI
+- **Everything else is opt-in.** The companion vault, local search, Telegram and
+  Jira are all absent until you configure them; the harness runs fully without any of
+  them. A starter install through `himmelctl install` sets up qmd search only
+  when you pass `--with-search`; a re-run on an earlier install keeps what that
+  install chose, and `--without-search` takes the choice back. A direct `adopt.sh` run sets up neither qmd nor the Jira CLI
   unless asked with `--with-qmd` or `--with-jira`. The wizard also adds
   `--with-qmd` for the `luna` and `operator` presets and `--with-jira` for
   `operator` or a Jira tracker. Add Jira later: put

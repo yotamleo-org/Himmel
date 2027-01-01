@@ -192,7 +192,7 @@
       "title": "Command a fleet",
       "summary": "Many workers ship tickets in parallel under one chief, and you watch them live.",
       "audience": "Anyone running many tickets at once; most adopters never turn this track on.",
-      "turn_on": "<code>/chief new</code> starts a chief; <code>himmelctl ui</code> opens the fleet view.",
+      "turn_on": "<code>/chief new</code> starts a chief; <code>himmelctl ui --agui</code> opens the fleet view.",
       "outcome": "You hand the chief a list of tickets, and workers ship them in parallel, each through the same review and merge gate as your own changes.",
       "components": [
         { "id": "written-briefs-for-each-worker", "name": "Written briefs for each worker", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>A <em>worker</em> is one Claude session that owns one ticket, one worktree and one pull request. The chief writes each worker a brief with its scope and the files it may touch.</p>" },

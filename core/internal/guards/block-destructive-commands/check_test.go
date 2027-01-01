@@ -127,6 +127,35 @@ func TestNoAnswerWithoutTheSwitchNames(t *testing.T) {
 	}
 }
 
+func TestNoAnswerForBuildFolders(t *testing.T) {
+	for cmd, handed := range map[string]bool{
+		"rm -rf node_modules":                true,
+		"rm -rf ./dist/* && npm run build":   true,
+		"rm -rf /p/target/debug":             true,
+		"rm -rf notes node_modules":          true,
+		"rm -rf notes":                       false,
+		"rm -rf notes && rm -rf dist":        false,
+		"cd notes && rm -rf dist":            false,
+		"rm -rf distant":                     false,
+		"echo ok && rm -rf notes && ls dist": false,
+	} {
+		for _, cwd := range []string{"", "/p"} {
+			call := map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": cmd}}
+			if cwd != "" {
+				call["cwd"] = cwd
+			}
+			payload, err := json.Marshal(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := Check(guards.Input{Payload: payload, Env: []string{"PATH=" + os.Getenv("PATH")}, Script: suite(t).Script})
+			if want := handed && cwd != ""; errors.Is(err, guards.ErrNoAnswer) != want || d.Refuse == want {
+				t.Errorf("%q with cwd %q: %+v, %v; handed to the script = %v wanted", cmd, cwd, d, err, want)
+			}
+		}
+	}
+}
+
 func TestNoAnswerForOtherWhiteSpace(t *testing.T) {
 	spaces := []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2000, 0x2006, 0x2007, 0x2008, 0x200a, 0x2028, 0x202f, 0x205f, 0x3000}
 	for _, r := range spaces {
