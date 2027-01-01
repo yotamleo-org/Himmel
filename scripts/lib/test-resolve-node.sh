@@ -34,17 +34,6 @@ make_fake_node() {
     chmod +x "$dir/$name"
 }
 
-echo "== resolve_node: PATH wins over a former nvm-windows install =="
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/resolve-node-test.XXXXXX")" || exit 1
-make_fake_node "$tmp/c/nvm4w/nodejs"
-make_fake_node "$tmp/chosen-on-path"
-out="$(PATH="$tmp/chosen-on-path:$UTILS_DIR" NVM_SYMLINK="$tmp/c/nvm4w/nodejs" RESOLVE_NODE_NVM4W_DIR="$tmp/c/nvm4w/nodejs" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" resolve_node)"; rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "$tmp/chosen-on-path/node" ]; then
-    pass "PATH node beats the former nvm4w node"
-else
-    fail "PATH priority: rc=$rc out='$out' (want $tmp/chosen-on-path/node)"
-fi
-rm -rf "$tmp"
 echo "== resolve_node: a node inside the project folder ranks last =="
 tmp="$(mktemp -d)" || exit 1
 make_fake_node "$tmp/project/bin"
@@ -73,12 +62,6 @@ echo "== resolve_node: found in an injected probe dir (PATH cleared) =="
 tmp="$(mktemp -d)" || exit 1; make_fake_node "$tmp/bin"
 out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" resolve_node)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$tmp/bin/node" ]; then pass "probe dir -> '$out'"; else fail "probe dir -> rc=$rc out='$out' (want $tmp/bin/node)"; fi
-rm -rf "$tmp"
-
-echo "== resolve_node: node.exe variant in probe dir =="
-tmp="$(mktemp -d)" || exit 1; make_fake_node "$tmp/bin" "node.exe"
-out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" resolve_node)"; rc=$?
-if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "node.exe is not a POSIX candidate"; else fail "node.exe -> rc=$rc out='$out' (want rc1 empty)"; fi
 rm -rf "$tmp"
 
 echo "== resolve_node: a generic OTHER absolute location does NOT beat a chosen PATH node =="

@@ -97,12 +97,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
 | Set a chat id in Configure → Project scope → Telegram groups. Log in to save, then restart the bridge. | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
-| Re-run the status drift check (no page calls it) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
-| Move a ticket, set its Sector (no page calls it) | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
 `node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.
 
@@ -304,7 +302,7 @@ of the chosen version follow under **Dropped work on no line**. A search or a ti
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
-open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
+open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files; a time is shown only where the state database measures one, which
 today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
