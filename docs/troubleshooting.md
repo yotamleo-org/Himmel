@@ -44,9 +44,9 @@ another way by itself. You can also tell it which one:
 - **`git checkout -- <file>`, `git restore <file>`** could lose your changes in
   that file. `git stash push <file>`: the file is as it was, and the changes
   can still be brought back.
-- **`git clean -fd`** could lose new files that Git does not know yet.
-  `git clean -n` only lists them. Then delete the ones you name, one by one:
-  `rm <file>`.
+- **`git clean -fd`** could lose new files and folders that Git does not
+  know yet. `git clean -nd` only lists them. Then delete the files you name,
+  one by one: `rm <file>`. Delete a whole new folder in your own terminal.
 - **`git push --force`** could lose commits of others on the server.
   `git push --force-with-lease origin <branch>`, on a branch of your own.
 - **`rm -r <folder>`** could lose the folder and all that is in it. For a
@@ -55,6 +55,10 @@ another way by itself. You can also tell it which one:
 
 Do you want exactly the refused command? Read it, then type it in your own
 terminal. The check looks at the commands of the agent, never at yours.
+
+Shall the agent run such commands itself, for one session? Start it with the
+check off: `DESTRUCTIVE_OK=1 claude`. The check is off until you close that
+session.
 
 ## Committing
 
