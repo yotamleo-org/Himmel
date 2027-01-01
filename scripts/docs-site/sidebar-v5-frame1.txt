@@ -10,6 +10,7 @@ Get started
   Install profiles
   Updating, or undoing the install
   Moving from an older install
+  Something is wrong
 Use it
   The daily loop
   How a change ships
@@ -38,7 +39,6 @@ Reference
   Using it from Codex
   Jira integration
   Evals
-  Troubleshooting
   Glossary
 For contributors
   Contributing
