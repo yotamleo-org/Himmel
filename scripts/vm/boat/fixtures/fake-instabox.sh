@@ -52,7 +52,6 @@ case "$1" in
             nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
-    rm) [ ! -f "$f/limited" ] || exit 4
-        [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+    rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac

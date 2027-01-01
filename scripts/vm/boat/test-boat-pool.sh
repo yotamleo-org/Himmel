@@ -3610,14 +3610,16 @@ POLICY
     rc=$?
     check "the last start went to another: Boat takes it" said "provider=boat machine=bx_fake"
     check "the last start went to another: reason" said "$today"
-    check "the last start went to another: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    check "the last start went to another: nothing is deleted" test "$(grep -c '^rm ' "$F/second")" = 0
     for why in left nameless unreadable; do
         cp "$F/free" "$F/usage"
+        : >"$F/second"
         echo "$why" >"$F/limited"
         (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
         rc=$?
-        check "starts used up, rm finds nothing, the list is $why: no retry" said "no retry"
-        check "starts used up, rm finds nothing, the list is $why: Boat does not run it" not_said "provider=boat"
+        check "a refused start, the list is $why: no retry" said "no retry"
+        check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
     done
     rm "$F/after"
     echo gone >"$F/limited"
