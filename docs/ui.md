@@ -194,7 +194,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
+  does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
+  `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
   answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
@@ -256,10 +259,21 @@ it conflicts; without it the page says "CI not known" instead of a zero. The lin
 that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
 Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
-Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
-row per cause with how often and since when, those that need you first; what ended within a day is folded
-([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
+Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
+needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
+need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+
+Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
+hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
+in: it is built and proven, its checks run, it is green, it waits to be merged. Every open pull request stands in exactly one group,
+the longest wait first, with the time since it got there, or since it was opened where that is not known. A hold wins over
+green checks; a red check or a clash stays in its own group and names the hold. A piece of work with an open pull request
+has no row of its own: what it waits for stands on the row of that pull request. A group without rows is left out, and what could not be read is said.
+Where changes are handed in to be merged, the green ones that nobody handed in are a group of their own. The page knows
+them from the folder `merge-green` in the state folder: one file per pull request, named by its number, with the version
+in its first line.
+
+**In order** shows the same work in the order it is to be done, with its filters, its search and the pull requests on hold. Its lists are: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last

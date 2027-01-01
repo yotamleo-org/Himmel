@@ -500,7 +500,7 @@ test("the first view answers three questions in sentences", () => {
   const blind = withWork({ merged: [] });
   blind.sources.git = { state: "error", stale: false } as never;
   expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
-  expect((nowView(blind, { all: "" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+  expect((nowView(blind, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
 });
 
 test("a list that is missing, not read or old never reads as good news", () => {
@@ -518,7 +518,7 @@ test("a list that is missing, not read or old never reads as good news", () => {
   for (const [name, work, owed, asks, old, words] of cases) {
     const m = { ...withWork({ ...none, ...work }, asks), owed } as ReturnType<typeof withWork>;
     m.sources.git = { state: "ok", at: ago(20), stale: false };
-    const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El, part = (id: string) => el.marked("now", id)[0];
+    const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El, part = (id: string) => el.marked("now", id)[0];
     for (const [id, text] of Object.entries(words)) {
       expect([name, id, part(id).textContent]).toEqual([name, id, expect.stringContaining(text)]);
       if (id === "you") expect([name, part(id).textContent]).toEqual([name, expect.not.stringMatching(good)]);
@@ -558,7 +558,7 @@ test("rows that were left out give no all-clear for every piece of work", () => 
 
 const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
 const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}, ui: Patch = {}) => {
-  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "", ...ui }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "", nb: "order", ...ui }, (p: Patch) => went.push(p), NOW) as unknown as El;
   return { el, went, part: (id: string) => el.marked("now", id)[0], list: () => el.marked("block", "now-list")[0] };
 };
 
@@ -566,7 +566,7 @@ test("without the history of the order the top drawing says that what moved back
   expect(drawTop({ moved: null }).part("viz").textContent).toContain("What moved back is not recorded while a file owns the order of work.");
 });
 
-test("the redesigned Now view opens with the top drawing, Needs you, named holds, and one ordered list", () => {
+test("Now in order has the top drawing, Needs you, named holds, and one ordered list", () => {
   const { el, went, part, list } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
   expect(el.find((e) => !!e.dataset.now).map((e) => e.dataset.now)).toEqual(["viz", "you", "holds"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
@@ -607,7 +607,7 @@ test("the last change of the order has its time, its day when that is not today,
 
 test("the single unified list shows every piece once with its state mark, owner, details and merged list", () => {
   const drawNow = (work: object) => {
-    const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
+    const el = nowView(withWork(work), { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
     return { el, list: el.marked("block", "now-list")[0], merged: el.marked("block", "merged")[0] };
   };
   const fresh = drawNow({});
@@ -628,11 +628,11 @@ test("the single unified list shows every piece once with its state mark, owner,
 
 test("a long unified list shows twenty-five rows by default, and one press shows all", () => {
   const running = Array.from({ length: 30 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
-  const drawn = (all: string) => (nowView(withWork({ running, dropped: [], waiting: [], faster: [] }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "now-list")[0];
+  const drawn = (all: string) => (nowView(withWork({ running, dropped: [], waiting: [], faster: [] }), { all, nb: "order" }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "now-list")[0];
   expect(drawn("").tags("li").filter((li) => li.dataset.work)).toHaveLength(25);
   const toggle = drawn("").tags("button").find((b) => b.textContent === "Show all 30")!;
   toggle.onclick!();
-  expect(went).toEqual([{ all: "now-list" }]);
+  expect(went).toEqual([{ nb: "order", all: "now-list" }]);
   expect(drawn("now-list").tags("li").filter((li) => li.dataset.work)).toHaveLength(30);
 });
 
@@ -663,14 +663,14 @@ test("no answer says that every piece has somebody while a piece of an audit has
 });
 
 test("a row's More stays open when the page draws itself again", () => {
-  const details = () => (nowView(withWork({}), { all: "" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
+  const details = () => (nowView(withWork({}), { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("details")[0] as unknown as { open: boolean; ontoggle(): void };
   const press = (open: boolean) => { const d = details(); d.open = open; d.ontoggle(); return details().open; };
   expect([details().open, press(true), press(false)]).toEqual([false, true, false]);
 });
 
 test("outside text stays text in the first view, and ages and titles read as words", () => {
   const rows = [piece("x", { text: HOSTILE, who: HOSTILE, next: HOSTILE, waits: HOSTILE })];
-  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.textContent).toContain(HOSTILE);
   expect(el.tags("img")).toEqual([]);
   expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ageWords(m * 60_000))).toEqual(["less than a minute", "1 minute", "59 minutes", "1 hour", "47 hours", "2 days"]);
@@ -1068,7 +1068,7 @@ test("the total, the groups and a place filter are the same rows", () => {
   const work = { running: [piece("r1", { place: 5, busy: true, prs: [41] })], waiting: [piece("w1", { state: "waiting", wakes: "main:#9000", place: 2 })], dropped: [], unstarted: [], faster: [], merged: [], offRows: [9] };
   expect(listCounts(withWork(work).work, { place: "" })).toEqual({ total: 2, parts: [["running", 1], ["waiting", 1], ["not started", 0], ["without an owner", 0]], busy: 1 });
   expect(listCounts(withWork(work).work, { place: "5" }).total).toBe(1);
-  const el = nowView(withWork(work), { all: "", place: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(withWork(work), { all: "", place: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.marked("block", "now-list")[0].textContent).toContain("Place 5");
   expect(el.marked("block", "now-list")[0].textContent).toContain("A session works on it now");
   expect(el.marked("block", "offrows")[0].textContent).toContain("#9");
@@ -1076,7 +1076,7 @@ test("the total, the groups and a place filter are the same rows", () => {
 
 test("work rows with no order keep database place ordering in the single list", () => {
   const m = withWork({ running: [piece("r2", { place: 5 }), piece("r1", { place: 1 })], waiting: [], dropped: [], faster: [] });
-  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.marked("block", "now-list")[0].tags("li").filter((li) => li.dataset.work).map((li) => li.dataset.work)).toEqual(["r1", "r2"]);
 });
 
@@ -1415,7 +1415,7 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
     ["example/repo", 12, "Waiting for schema migration"],
     ["example/other", 12, "Needs your approval on export format"],
   ]);
-  const el = nowView(m, { all: "" }, () => {}, NOW) as unknown as El;
+  const el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   const holdsCard = el.marked("now", "holds")[0];
   expect(holdsCard.tags("h2")[0].textContent).toBe("Pull requests on hold 2");
   expect(holdsCard.textContent).toContain("PR #12");
@@ -1427,7 +1427,7 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
   expect(el.marked("block", "offrows")[0].textContent).not.toContain("#12");
 
   const unreadDb = { ...withWork({}), openPullRequests: [], sources: { ...model.sources, db: { state: "error", stale: false } } };
-  const unreadHolds = (nowView(unreadDb, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
+  const unreadHolds = (nowView(unreadDb, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
   expect(unreadHolds.tags("h2")[0].textContent).toBe("Pull requests on hold –");
   expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
 });
@@ -1450,7 +1450,7 @@ test("every count in the top drawing and filter bar opens the exact number of ma
   expect(summary).toMatchObject({ done: 6, runs: 2, waits: 2, nobody: 4, parked: 2, open: 8, total: 14 });
 
   const clicks: Patch[] = [];
-  const root = nowView(m, { all: "" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
+  const root = nowView(m, { all: "", nb: "order" }, (p: Patch) => clicks.push(p), NOW) as unknown as El;
   const viz = root.marked("now", "viz")[0];
   for (const [bucket, expected] of [["done", 6], ["runs", 2], ["waits", 2], ["nobody", 4]] as const) {
     const tile = viz.marked("bucket", bucket)[0];
@@ -1486,7 +1486,7 @@ test("every count in the top drawing and filter bar opens the exact number of ma
 
   clicks.length = 0;
   filterBar.marked("placeChip", "front")[0].onclick!();
-  expect(clicks[0]).toEqual({ np: "front", all: "now-list" });
+  expect(clicks[0]).toEqual({ nb: "order", np: "front", all: "now-list" });
   expect("place" in clicks[0]).toBe(false);
 
   const released = {
@@ -1593,7 +1593,7 @@ test("Now classifies version tickets using open blockers only, matches runningVe
     counts: { ...model.counts, done: 1, open: 0, total: 1 },
     top: { heading: "Goal", front: [], moved: [], parked: ["Parked only"], changed: null },
   };
-  const vizText = (nowView(unreadWithParked, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
+  const vizText = (nowView(unreadWithParked, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
   expect(vizText).toContain("Open work not read");
   expect(vizText).not.toContain("100% done");
 

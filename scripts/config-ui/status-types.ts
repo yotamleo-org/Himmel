@@ -8,7 +8,7 @@ export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owe
 export type StepId = `${string}/${string}`;
 export type PullStep = "Draft" | "Checks running" | "A check failed" | "Clashes with main" | "Checks passed" | "Queued to merge" | "On hold" | "Waiting for you" | "Merged";
 export type PrHold = { reason: string; who?: string; since?: string };
-export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; hold?: PrHold; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; hold?: PrHold; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true; handedIn?: true };
 export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
 export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
@@ -94,7 +94,9 @@ export type StatusModel = {
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
-  openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
+  openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked"; title?: string; opened?: string })[] | null;
+  /** Changes are handed in to be merged here, so a green pull request can be one that nobody handed in. */
+  handIn?: true;
   reviewFindings?: ReviewFinding[] | null;
   mainCi?: MainCi | null;
   otherLive?: OtherLive[];
