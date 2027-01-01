@@ -47,7 +47,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
+c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:

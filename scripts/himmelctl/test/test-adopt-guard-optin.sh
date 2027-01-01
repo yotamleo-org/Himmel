@@ -148,7 +148,7 @@ echo "ok: a ticked himmel-guard derives --with-guard-plugin, project scope only"
 
 out=$(run_wiz "$work/wh-st" 0 </dev/null) || fail "new starter: exited non-zero: $out"
 grepq "$out" -F -- '--with-qmd' && fail "new starter: local search derived unasked: $out"
-grepq "$out" -E 'install --scope project --with-search$' || fail "new starter: no line that says how to add the search: $out"
+grepq "$out" -E 'to add it: run the same install command again with --with-search$' || fail "new starter: no line that says how to add the search: $out"
 out=$(run_wiz "$work/wh-yes" 0 --with-search </dev/null) || fail "--with-search: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "--with-search: local search not derived: $out"
 grepq "$out" -F 'is not set up' && fail "--with-search: still said to be missing: $out"
