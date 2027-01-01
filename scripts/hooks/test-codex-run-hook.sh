@@ -581,6 +581,12 @@ for row in '|missing script name' 'c1.sh++c2.sh|malformed guardrail chain' 'none
   if text="$(refusal_text PreToolUse "$cout")" && grepq "$text" -F -e "$what"; then ok "tool call, before a check runs, $what: the refusal keeps its form"
   else bad "tool call, before a check runs, $what: the refusal keeps its form (rc=$crc, out=$cout)"; fi
 done
+for row in 'guard-leg-context-handoff.sh|' 'c1.sh+guard-leg-context-handoff.sh+c3.sh|c1.sh c3.sh '; do
+  IFS='|' read -r chain want <<< "$row"
+  CHAIN_STDIN="$PRE_EV" run_chain "$chain" --sandbox
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$want" ]; then ok "an old hook list names a deleted check, $chain: the call goes on with the rest"
+  else bad "an old hook list names a deleted check, $chain: the call goes on with the rest (rc=$crc, log='$clog', out=$cout)"; fi
+done
 cout="$(printf '%s' "$PERM_EV" | env -u CLAUDE_PROJECT_DIR HIMMEL_CODEX_HOOK_EVENT=PermissionRequest bash "$T/.codex/codex-hook-adapter.sh" c1.sh 2>/dev/null)"
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e 'CLAUDE_PROJECT_DIR unset'; then ok "permission request, before a check runs, no project folder: a refusal in Codex's form"
 else bad "permission request, before a check runs, no project folder: a refusal in Codex's form (out=$cout)"; fi
