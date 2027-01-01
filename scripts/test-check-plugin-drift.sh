@@ -311,6 +311,63 @@ bump_fixture "$W_REN/h" foo
 bump_run "$W_REN/h"
 if [ "$br_rc" -eq 0 ]; then ok "--bump-required (staged): control — rename with the entry repointed passes"; else bad "--bump-required (staged): proper rename failed: $br_out"; fi
 
+NO_PY="$W_REN/no-python"
+mkdir -p "$NO_PY"
+printf '#!/bin/sh\nexit 1\n' > "$NO_PY/python3"
+chmod +x "$NO_PY/python3"
+bump_fixture "$W_REN/np" foo
+(cd "$W_REN/np" && printf '{"name": "foo", "version": "0.1.0", "description": "new"}\n' > "$P/foo/.claude-plugin/plugin.json" && git add -A)
+bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "is not above 0.1.0"; then ok "--bump-required (staged): control — a manifest-only edit with no version change is refused"; else bad "--bump-required (staged): unbumped manifest-only edit passed: $br_out"; fi
+PATH="$NO_PY:$PATH" bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 does not start"; then ok "--bump-required (staged):RED — a manifest-only edit is refused when python3 does not start"; else bad "--bump-required (staged): manifest-only edit with a python3 that does not start (rc=$br_rc): $br_out"; fi
+PYTHONHOME="$NO_PY" bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "is not above 0.1.0"; then ok "--bump-required (staged):RED — a PYTHONHOME that stops python3 does not hide a manifest-only edit"; else bad "--bump-required (staged): manifest-only edit under a wrong PYTHONHOME (rc=$br_rc): $br_out"; fi
+LATE_PY="$W_REN/late-python"
+mkdir -p "$LATE_PY"
+cat > "$LATE_PY/python3" <<'PYSTUB'
+#!/bin/sh
+case "$*" in
+  *"$PY_FAILS_ON"*)
+    echo x >> "$PY_COUNT"
+    [ "$(wc -l < "$PY_COUNT")" -lt "${PY_FAILS_FROM:-1}" ] || exit 1
+    ;;
+esac
+exec "$REAL_PY" "$@"
+PYSTUB
+chmod +x "$LATE_PY/python3"
+REAL_PY="$(command -v python3)"
+PY_COUNT="$W_REN/late-python.count"
+export REAL_PY PY_COUNT
+PY_FAILS_ON=d.pop PATH="$LATE_PY:$PATH" bump_run "$W_REN/np"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 failed while it read"; then ok "--bump-required (staged):RED — a manifest-only edit is refused when python3 fails at the compare"; else bad "--bump-required (staged): manifest-only edit with a python3 that fails at the compare (rc=$br_rc): $br_out"; fi
+bump_fixture "$W_REN/nv" foo
+(cd "$W_REN/nv" && printf '{"name": "foo", "version": "0.1.1"}\n' > "$P/foo/.claude-plugin/plugin.json" && git add -A)
+bump_run "$W_REN/nv"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "no other file of foo changed"; then ok "--bump-required (staged): control — a version edit with no other change is refused"; else bad "--bump-required (staged): a bare version edit passed: $br_out"; fi
+PY_FAILS_ON='get("version"' PATH="$LATE_PY:$PATH" bump_run "$W_REN/nv"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 failed while it read"; then ok "--bump-required (staged):RED — a bare version edit is refused when python3 fails at the version read"; else bad "--bump-required (staged): bare version edit with a python3 that fails at the version read (rc=$br_rc): $br_out"; fi
+PY_FAILS_ON='["plugins"]' PATH="$LATE_PY:$PATH" bump_run "$W_REN/g"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 failed while it read marketplace.json"; then ok "--bump-required (staged):RED — a plugin removal names a python3 that fails at marketplace.json"; else bad "--bump-required (staged): plugin removal with a python3 that fails at marketplace.json (rc=$br_rc): $br_out"; fi
+bump_fixture "$W_REN/eq" foo
+(
+  set -e
+  cd "$W_REN/eq"
+  git checkout -q -b tip
+  printf '{"name": "foo", "version": "0.1.1"}\n' > "$P/foo/.claude-plugin/plugin.json"
+  printf '# tip\n' > "$P/foo/skill.md"
+  git commit -qam tip
+  git checkout -q -b change HEAD~1
+  printf '{"name": "foo", "version": "0.1.1"}\n' > "$P/foo/.claude-plugin/plugin.json"
+  printf '# change\n' > "$P/foo/skill.md"
+  git commit -qam change
+)
+br_out="$(cd "$W_REN/eq" && bash "$SCRIPT" --bump-required tip 2>&1)"; br_rc=$?
+if [ "$br_rc" -eq 0 ] && grepq "$br_out" "equals the base tip"; then ok "--bump-required (range): control — a version raised on both sides is accepted"; else bad "--bump-required (range): equal raise failed (rc=$br_rc): $br_out"; fi
+rm -f "$PY_COUNT"
+br_out="$(cd "$W_REN/eq" && PY_FAILS_ON='get("version"' PY_FAILS_FROM=4 PATH="$LATE_PY:$PATH" bash "$SCRIPT" --bump-required tip 2>&1)"; br_rc=$?
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 failed while it read"; then ok "--bump-required (range):RED — a python3 that fails at an older manifest of the base is named"; else bad "--bump-required (range): python3 that fails at an older manifest of the base (rc=$br_rc): $br_out"; fi
+
 bump_range_run() {
   local seed
   seed="$(git -C "$1" rev-parse -q --verify HEAD)" || { bad "--bump-required range fixture $1: no seed commit"; return; }
@@ -335,6 +392,11 @@ bump_fixture "$W_REN/rdc" "plügin"
 (cd "$W_REN/rdc" && printf '# edited\n' > "$P/plügin/skill.md" && git add -A)
 bump_range_run "$W_REN/rdc"
 if [ "$br_rc" -ne 0 ] && grepq "$br_out" "plügin changed but its plugin.json version 0.1.0 is not above 0.1.0"; then ok "--bump-required (range):RED — an unbumped edit to a non-ASCII-named plugin fails and names it"; else bad "--bump-required (range): unbumped non-ASCII plugin edit passed: $br_out"; fi
+
+bump_fixture "$W_REN/rnp" foo
+(cd "$W_REN/rnp" && printf '{"name": "foo", "version": "0.1.0", "description": "new"}\n' > "$P/foo/.claude-plugin/plugin.json" && git add -A)
+PATH="$NO_PY:$PATH" bump_range_run "$W_REN/rnp"
+if [ "$br_rc" -ne 0 ] && grepq "$br_out" "python3 does not start"; then ok "--bump-required (range):RED — a manifest-only edit is refused when python3 does not start"; else bad "--bump-required (range): manifest-only edit with a python3 that does not start (rc=$br_rc): $br_out"; fi
 
 bump_quoted_edit() {
   (cd "$1" && printf '# edited\n' > "$P/foo/a\"b.md" && git add -A)
