@@ -462,7 +462,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     start the waiter with `--workers-from "<that file>"` in place of `--workers`.
     On each dispatch run `bash "scripts/handover/fleet-manifest.sh" add "<manifest>"
     "<absolute worker doc>" --lane <lane>` (`--lane` is required: the lane
-    the worker was launched on, the same value as `headed-arm-worker.sh --lane`:
+    the worker was launched on:
     native, claudex, openrouter or deepseek; `relay-batch.sh` relays only native
     and claudex rows); on each wrap, `… remove "<manifest>" <N-label>`.
     The tick re-reads the manifest every sample and the waiter takes a silent
@@ -735,16 +735,15 @@ recorded included. An ask on settings or `.github/`
 
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
     `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
-    means no turn is coming from that worker: the tick lists `wakerstate=<worker>:capped`
-    (its bus mail went unread) and, with `--workers-from`, its doc has had no write for
-    `CHIEF_WAIT_WORKER_SILENT_MIN` minutes (default 45; the doc's mtime stands in for its
-    newest Results bullet), or a `--succession` tally still waits on it (the line follows
+    means no turn is coming from that worker: the tick still lists `wakerstate=<worker>:capped`
+    from a state file an earlier version left and, with `--workers-from`, its doc has had no write for
+    `CHIEF_WAIT_WORKER_SILENT_MIN` minutes, or a `--succession` tally still waits on it (the line follows
     the partial block). The waiter already appended a `WORKER-SILENT` bullet to your doc and
     sent the operator one page naming the worker, the signal and the action; it repeats
     neither while the worker's doc is unchanged (`<inbox>.wait.silent`). The waiter also runs
     `silent-worker-act.sh` at each sighting of that (worker, signal, doc write time), and each
     act below happens once per write time, so the wake is
-    not the only thing that happens: past `CHIEF_WAIT_WORKER_SILENT_MIN` minutes of silence it sends the
+    not the only thing that happens: past `CHIEF_WAIT_WORKER_SILENT_MIN` minutes (default 45) of silence it sends the
     worker's one live window a bus nudge (one per doc write); past twice that bound, and a
     5-minute grace after the nudge (`SILENT_ACT_NUDGE_GRACE_SECS`, default 300), it opens an owed row for a
     worker with no live window, once: nothing restarts it, so you start a new T3 thread for its doc; a

@@ -27,6 +27,7 @@ if [ -r "$LIB" ]; then
     . "$LIB" || exit 1
 else
     atomic_write() { return 97; }
+    claim_file() { return 97; }
     with_lock() { return 97; }
     canon_path() { return 97; }
     tmpdir() { return 97; }
@@ -164,6 +165,123 @@ atomic_failure() {
     for item in "$T/with space"/.[!.]* "$T/with space"/..?*; do
         [ ! -e "$item" ] || return 1
     done
+}
+
+claim_workers() {
+    local root="$1" i pid pids='' won=0 lost=0
+    for i in 1 2 3 4 5 6 7 8; do
+        claim_file "$root/claim" &
+        pids="$pids $!"
+    done
+    for pid in $pids; do
+        wait "$pid"
+        case "$?" in 0) won=$((won + 1)) ;; 1) lost=$((lost + 1)) ;; esac
+    done
+    [ "$won" -eq 1 ] && [ "$lost" -eq 7 ]
+}
+
+claim_second_loses() {
+    local rc
+    claim_file "$T/with space/claim" || return 1
+    printf 'owner\n' > "$T/with space/claim" || return 1
+    claim_file "$T/with space/claim"
+    rc=$?
+    [ "$rc" -eq 1 ] && [ "$(< "$T/with space/claim")" = owner ]
+}
+
+claim_directory_loses() {
+    local rc
+    mkdir "$T/claim-dir" || return 1
+    claim_file "$T/claim-dir"
+    rc=$?
+    [ "$rc" -eq 1 ] && [ -z "$(ls -A "$T/claim-dir")" ]
+}
+
+claim_relative_path() {
+    local rc
+    cd "$T/with space" || return 1
+    claim_file relative || return 1
+    claim_file relative
+    rc=$?
+    [ "$rc" -eq 1 ] && [ -f "$T/with space/relative" ]
+}
+
+claim_missing_parent() {
+    local rc
+    claim_file "$T/absent/claim" 2>/dev/null
+    rc=$?
+    [ "$rc" -eq 2 ] && [ ! -e "$T/absent" ]
+}
+
+claim_trailing_slash() {
+    local rc
+    claim_file "$T/no-folder/" 2>/dev/null
+    rc=$?
+    [ "$rc" -eq 2 ] && [ ! -e "$T/no-folder" ]
+}
+
+claim_overlong_name() {
+    local rc
+    claim_file "$T/$(printf 'x%.0s' {1..300})" 2>/dev/null
+    rc=$?
+    [ "$rc" -eq 2 ]
+}
+
+claim_special_file() {
+    local rc
+    mkfifo "$T/claim-fifo" || return 1
+    "$TIMEOUT" 5 "$BASH_BIN" -c ". '$LIB'; claim_file '$T/claim-fifo'"
+    rc=$?
+    [ "$rc" -eq 1 ] || return 1
+    claim_file /dev/null
+    rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+holder_rmdir() {
+    [ ! -e "$T/release/rmdir-done" ] || return 0
+    : >| "$T/release/rmdir-done"
+    rmdir "$T/release/lock" 2>/dev/null
+}
+
+holder_step() {
+    local step
+    step=$(cat "$T/release/step")
+    case "$step:$1" in
+        0:': >'*) echo held >| "$T/release/lock/owner"; echo 1 >| "$T/release/step" ;;
+        1:'[ -e'*) rm -f "$T/release/lock/owner"; echo 2 >| "$T/release/step" ;;
+        2:': >'*) [ "$RELEASE" != early ] || holder_rmdir; echo 3 >| "$T/release/step" ;;
+    esac
+}
+
+claim_during_release() {
+    local RELEASE="$1" rc
+    rm -rf "$T/release"
+    mkdir -p "$T/release/lock" || return 1
+    mkdir -p "$T/release-bin" || return 1
+    cat > "$T/release-bin/mktemp" <<EOF
+#!/bin/sh
+"$(command -v mktemp)" "\$@" || exit 1
+: > "$T/release/rmdir-done"
+rmdir "$T/release/lock" 2>/dev/null
+exit 0
+EOF
+    chmod +x "$T/release-bin/mktemp"
+    echo 0 > "$T/release/step"
+    (
+        PATH="$T/release-bin:$PATH"
+        set -T
+        trap 'holder_step "$BASH_COMMAND"' DEBUG
+        claim_file "$T/release/lock/owner" 2>/dev/null
+    )
+    rc=$?
+    holder_rmdir
+    [ "$(cat "$T/release/step")" -ge 2 ] || return 1
+    if [ "$RELEASE" = early ]; then
+        [ "$rc" -eq 2 ] && [ ! -e "$T/release/lock" ]
+    else
+        [ "$rc" -eq 0 ] && [ -f "$T/release/lock/owner" ]
+    fi
 }
 
 lock_result() {
@@ -353,6 +471,17 @@ check 'atomic_write allocates beside target, not TMPDIR' atomic_same_directory
 check 'atomic_write cleans up after input failure' atomic_failure cat
 check 'atomic_write cleans up after rename failure' atomic_failure mv
 check 'atomic_write never tears with four concurrent writers' "$TIMEOUT" 20 "$BASH_BIN" "$0" --atomic-workers "$T"
+mkdir "$T/claims" || exit 1
+check 'claim_file lets exactly one of eight callers win' claim_workers "$T/claims"
+check 'claim_file reports a lost claim as 1 and keeps the content' claim_second_loses
+check 'claim_file reports an existing directory as a lost claim' claim_directory_loses
+check 'claim_file takes a relative path' claim_relative_path
+check 'claim_file reports a missing parent as an error, not a lost claim' claim_missing_parent
+check 'claim_file reports a path that ends in a slash as an error' claim_trailing_slash
+check 'claim_file reports a name that is too long as an error' claim_overlong_name
+check 'claim_file never wins or waits on a pipe or a device' claim_special_file
+check 'claim_file leaves nothing in a lock folder that its holder removes' claim_during_release early
+check 'claim_file wins a lock folder whose holder let go of it' claim_during_release late
 check 'with_lock preserves argv, stdout and command status' lock_result
 check 'with_lock releases after command failure' lock_release
 check 'with_lock serializes four counter increments' "$TIMEOUT" 15 "$BASH_BIN" "$0" --lock-workers "$T"

@@ -695,6 +695,24 @@ check "RED37a: a named-index unit is not touched" "$([ -e "$U37/qmd-daemon-named
 check "RED37a: the user manager is reloaded once" "$(grep -c -e '--user daemon-reload' "$SC37")" "1"
 check "RED37a: nothing is stopped or disabled through systemctl" "$(grep -c -E 'stop|disable|--now' "$SC37")" "0"
 
+new_case red37k
+_red37_seed
+QMD_UNIT_DIR="$U37" bash "$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" --install-boot-unit >/dev/null 2>&1  # t13b-ok: writes a unit file in the scratch home, the stub systemd client starts nothing
+check "RED37k: the unit the installer writes today is the supervised one" "$(grep -c '^Restart=on-failure$' "$U37/qmd-daemon.service")" "1"
+out37k=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37k=$?
+check "RED37k: uninstall exit status" "$rc37k" "0"
+check "RED37k: the unit the installer writes today is removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+
+new_case red37l
+_red37_seed
+QMD_UNIT_DIR="$U37" QMD_WAIT_TRIES=40 QMD_MCP_URL=http://localhost:8181/mcp QMD_DAEMON_OFF_FLAG=/flags/qmd.off \
+  bash "$repo_root/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" --install-boot-unit >/dev/null 2>&1  # t13b-ok: writes a unit file in the scratch home, the stub systemd client starts nothing
+check "RED37l: the unit holds the optional settings" "$(grep -cE 'QMD_WAIT_TRIES=40|QMD_MCP_URL=|=/flags/qmd.off' "$U37/qmd-daemon.service")" "3"
+out37l=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37l=$?
+check "RED37l: uninstall exit status" "$rc37l" "0"
+check "RED37l: a unit with optional settings is removed" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37l: its enable link is removed" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+
 new_case red37b
 _red37_seed
 out37b=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc37b=$?

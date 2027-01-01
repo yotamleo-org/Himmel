@@ -1,40 +1,25 @@
 #!/usr/bin/env bash
-# scripts/ci/ledger-drift.sh — does scripts/ci/suite-durations.tsv still balance
-# the shell-unit shards against what CI measured lately?
-#
-# Reads the per-suite seconds from the last <runs> green main ci.yml runs, packs
-# those suites into <shards> bins with the committed ledger the way
-# run-shell-tests.sh --shard does (longest ledger duration first, ties by path,
-# each suite to the lightest bin, ties to the lowest index; a suite the ledger
-# lacks costs the ledger's median; durations floored at 1s), then sums the
-# MEASURED seconds per bin. Prints
-#   slowest/floor   slowest bin over max(total/shards, longest single suite):
-#                   the best any split could do
-#   max/min         slowest bin over fastest bin
-# and exits 1 when slowest/floor passes <threshold> (default 1.3).
-#
-# Every run first prints the tracked suites with no row in suite-tiers.tsv or no
-# row in the ledger, and their count. A suite with no tier row reads as tier pr
-# and its seconds are its ledger row or the median, so the cost of untiered
-# suites shows. The list never changes the exit code. One refresh PR adds the
-# rows in a batch (REFRESH recipe in the ledger's header).
-#
-# Usage: ledger-drift.sh [--no-row] [--logs <dir>] [--ledger <file>] [--tiers <file>] [--renew <file>]
-#                        [--tracked <file>] [--shards <n>] [--threshold <x>] [--runs <k>]
-#   --no-row      print that list and stop: read-only, needs no gh. Exit 0, or 2
-#                 when the list cannot be computed, never a false zero.
-#   --logs <dir>  read every <dir>/*.log (gh run view --log output) instead of
-#                 fetching: the test's input. Without it the last <k> green
-#                 main ci.yml runs are fetched with gh (GH_TOKEN, and -R from
-#                 $GITHUB_REPOSITORY when set).
-#   --tiers <f>   default suite-tiers.tsv beside this script.
-#   --tracked <f> tracked paths, one per line: the test's input. Default git ls-files.
-#   --shards <n>  default: the highest shard index in the logs (20 on a PR run), else 8.
-#   --runs <k>    default 3; 5 with --renew <file>, which writes a renewed list to <file>.
-# Exit: 0 balanced (--renew: 0 the list was written, balanced or not), 1 drift, 2 no usable input, a list that cannot be written or a usage error.
-#
 # Platform guard: bash + awk; Linux CI is the only caller.
+# Checks that suite-durations.tsv still balances the shell shards against what CI measured.
+# Exit: 0 balanced or renewed list written, 1 drift, 2 usage, no usable input or no write.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+ledger-drift.sh: does suite-durations.tsv still balance the shell shards against what CI measured?
+Usage: ledger-drift.sh [--no-row] [--logs <dir>] [--ledger <file>] [--tiers <file>] [--tracked <file>]
+                       [--shards <n>] [--threshold <x>] [--runs <k>] [--renew <file>]
+--no-row     only list tracked suites with no tier or ledger row; needs no gh (exit 0, or 2)
+--logs       read <dir>/*.log instead of fetching the last green main runs with gh
+--shards     default: the highest shard index in the logs, else 8
+--threshold  slowest bin over the best possible split (default 1.3)
+--runs       runs to read (default 3; 5 with --renew)
+--renew      write a renewed duration list to <file>
+Exit: 0 balanced (with --renew: the list was written), 1 drift, 2 no usable input, a list that cannot
+be written, or usage.
+EOF
+  exit 2 ;;
+esac
 
 here="$(cd "$(dirname "$0")" && pwd)"
 logs=""

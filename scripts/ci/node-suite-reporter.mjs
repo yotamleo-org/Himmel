@@ -1,12 +1,5 @@
 // scripts/ci/node-suite-reporter.mjs — a node:test reporter that writes one JSON
-// line per test:pass or test:fail event, for scripts/ci/js-suite-manifest.mjs:
-//   {"file","name","nesting","fail","skip","todo","kind"} then {"complete":true}
-// It fails the run when a test file did not report the end of its run, when no
-// file reported its start, and when it cannot read an event.
-//
-//   node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs \
-//        --test-reporter-destination=<file> \
-//        --test-reporter=spec --test-reporter-destination=stdout <globs>
+// line per test:pass or test:fail event, for scripts/ci/js-suite-manifest.mjs
 
 import { writeSync } from 'node:fs';
 import { relative, resolve } from 'node:path';

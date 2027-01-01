@@ -32,10 +32,6 @@
 ^scripts/hooks/test-block-edit-live-settings\.sh$	open\('/tmp/claude-1000/x/scratchpad/out\.txt'	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-block-fork-sync-pr\.sh$	--title 'chore\(deps\): \[ACME-8282\] sync core dev from upstream'	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-block-jira-compound-write\.sh$	/tmp/(a\.md|c\.md|s|t)	command-string fixtures piped to the hook classifier
-^scripts/hooks/test-block-primary-git-writes\.sh$	/tmp/acme-3(407|565)-outside-cfg|git archive read into /tmp is not a write	hook classifier test strings and section heading exercising outside-repo /tmp cases
-^scripts/hooks/test-block-terminal-write-fence\.sh$	mktemp -d /tmp/acme-2526-fence-tmpmain\.XXXXXX	deliberately places a fixture repo inside /tmp to assert the /tmp root itself
-^scripts/hooks/fixtures/block-write-into-main-checkout-forms\.sh$	/tmp/acme-4213-|/tmp archive relief excludes a primary under /tmp|/tmp symlink into the primary	hook classifier test strings and section headings exercising /tmp exemptions
-^scripts/hooks/test-block-write-into-main-checkout-wrappers\.sh$	/tmp/acme-(4329-f|9913\.bundle)	hook classifier test strings exercising wrapper and git-bundle /tmp cases
 ^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/hooks/test-guard-pr-check-literal\.sh$	node /tmp/x/scripts/jira/dist/index\.js comment ACME-1	command-string fixture piped to the hook classifier
@@ -44,7 +40,6 @@
 ^scripts/hooks/test-record-primary-baseline\.sh$	echo "== row \(codex-9\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/jira/src/commands/download\.test\.ts$	'--out', '/tmp/x'	mocked CLI argument test strings; never writes to /tmp
 ^scripts/jira/sync-versions\.test\.mjs$	'--v1-keys', '/tmp/k\.txt'	pure parseArgs unit test string; never touches /tmp
-^scripts/lanes/bench/scorecard/fixtures/tool-usage/basic/leg-a\.jsonl$		recorded scorecard fixture transcript
 ^scripts/telegram/alibaba-probe-once\.test\.ts$	expect\(override\)\.toBe\("/tmp/marker"\)	pure markerPath unit test string; never touches /tmp
 ^scripts/telegram/chief-route\.test\.ts$	/launch-bypass-worker /tmp/worker\.md	lockdown route classifier test string; never touches /tmp
 ^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
@@ -73,3 +68,9 @@
 ^scripts/lib/suite-semaphore\.sh$	^    printf '/tmp/himmel-suite-semaphore-%s\.d\\n' "\$\(id -u\)"$	Decision 2825: the old slot folder, where a run also takes its slot so older copies share one budget; goes again when no older copy can start any more
 ^scripts/vm/lib/vm-clone\.sh$	^    printf '/tmp\\n'$	Decision 2825: the old slot-lock location, where a run also locks its slot so older copies see it; goes again when no older copy can start any more
 ^scripts/cr/pr-check-offbox-keeper\.sh$	^for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do \[ ! -d "\$folder" \] \|\| shared\+=\("\$folder"\); done$	the folders the keeper clears of a run's files on the test machine; it uses none of them as scratch
+^scripts/handover/ask-mirror\.sh$	^token_dir="\$\{XDG_RUNTIME_DIR:-/tmp\}/himmel-queue-lock"$	the queue lock folder, the same fallback as queue-lock.sh; the line moves here with the file
+^scripts/handover/inbox-send\.sh$	^        ledger_base="\$\{TMPDIR:-/tmp\}/himmel-chief-\$\(id -u\)"$	the ledger folder its readers look in too; the line moves here with the file
+^scripts/handover/known-findings\.sh$	^  DIFF_FILE="\$\(mktemp "\$\{TMPDIR:-/tmp\}/known-findings\.XXXXXX"\)" \|\| \{ echo "known-findings\.sh: mktemp failed" >&2; exit 2; \}$	scratch file; the line moves here with the file
+^scripts/handover/known-findings\.json$	^      "canonical": "Use `mktemp -d \\"\$\{TMPDIR:-/tmp\}/<name>\.XXXXXX\\"` \(or `mktemp \\"\$\{TMPDIR:-/tmp\}/<name>\.XXXXXX\\"`\), and capture its failure before building paths on the result\. Same regex as shell-lint \[mktemp\], plus a trailing redirect \(`mktemp -d 2>/dev/null`\) as a terminator\.",$	the text of a finding about mktemp; no path is created
+^scripts/handover/standards-cadence\.sh$	^LADDER="\$\(mktemp "\$\{TMPDIR:-/tmp\}/standards-cadence\.XXXXXX"\)" \|\| exit 2$	scratch file; the line moves here with the file
+^scripts/handover/write-verdict\.sh$	^SCRATCH="/tmp/claude-\$\(id -u\)"$|^    bindbody=\$\(mktemp "\$\{TMPDIR:-/tmp\}/write-verdict-bind\.XXXXXX"\) \|\| \{ echo "write-verdict: cannot create a temp file" >&2; exit 5; \}$	Claude Code's own scratch folder, which the check compares against, and a scratch file; the lines move here with the file

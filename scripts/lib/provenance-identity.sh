@@ -1,30 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+, jq only.
-#
 # provenance-identity.sh -- the live-identity reader for register-kind
-# provenance units (register-identity design
-# §2-§3). One function answers "what is registered under this name right now":
-#
-#   prov_identity_live <kind> <unit-json>
-#       stdout: a 64-hex token | ABSENT | UNREADABLE ; rc 0
-#       rc 2, no output: this kind has no reader (the caller treats the row
-#       as legacy)
-#
-# The token is prov_sha_text "<kind>\n<canonical identity>". The SAME reader
-# runs at install (a read-back straight after the registration succeeds; the
-# writer records the token with --post-text + --field identity_v=1) and at
-# uninstall (prov_read_verdict), so the two sides cannot drift apart. ABSENT =
-# the registrar answered and the name is not registered; UNREADABLE = the
-# registrar could not be asked, never treated as absent or as a match.
-#
-# S16 shipped the collection reader; S17 added plugin/marketplace; S18 adds
-# job (scheduler cron only -- other schedulers still return rc 2).
-#
-# SOURCE it; it defines only prov_identity_* / _provid_* names and sets no
-# shell options. The reader for collection calls qmd_cmd, sourcing
-# qmd-bin.sh on first use when the caller has not already.
-
-# guard double-source
+# provenance units.
 # shellcheck disable=SC2317  # the exit is reached only when EXECUTED rather than sourced
 if [ -n "${_PROV_IDENTITY_LIB_LOADED:-}" ]; then return 0 2>/dev/null || exit 0; fi
 _PROV_IDENTITY_LIB_LOADED=1

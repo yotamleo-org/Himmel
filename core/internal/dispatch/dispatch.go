@@ -45,7 +45,7 @@ var mustRunMembers = map[string]bool{
 	"block-tail-pipe-on-gates.sh": true, "check-cr-marker-on-pr-create.sh": true, "guard-pr-check-literal.sh": true,
 	"guard-chief-ctl-role.sh": true, "guard-outside-issue-create.sh": true, "block-edit-live-settings.sh": true,
 	"block-write-into-main-checkout.sh": true, "guard-relay-writes.sh": true, "block-edit-on-main.sh": true,
-	"guard-memory-capture.sh": true, "block-bare-qmd-query.sh": true, "block-bank-lift-writes.sh": true,
+	"block-bare-qmd-query.sh": true, "block-bank-lift-writes.sh": true,
 	"block-himmel-config-writes.sh": true, "block-subagent-release-operator.sh": true, "guard-judge-write-scope.sh": true,
 	"guard-decision-number.sh": true, "block-agy-salus-egress.sh": true, "block-unexpanded-file-path.sh": true,
 	chain.ReadinessGuard: true,
@@ -912,6 +912,10 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		v.OK, v.Reason = false, "unwalkable: "+changed+" changed while the guard ran"
 		return r.memberIntegrityFailure(m, v, res)
 	}
+	warns := m.tier == config.TierWorkflow && m.mode == config.ModeWarn
+	if out.EndKind != "" && (r.opts.Lifecycle || warns) {
+		out.Kind, out.Reason = out.EndKind, out.EndReason
+	}
 	if r.opts.Lifecycle {
 		if out.Stderr != "" {
 			res.stderr = append(res.stderr, out.Stderr)
@@ -930,7 +934,7 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		if reason == "" {
 			reason = "himmel: " + m.base + " denied"
 		}
-		if m.tier == config.TierWorkflow && m.mode == config.ModeWarn {
+		if warns {
 			res.warnings = append(res.warnings, fmt.Sprintf("himmel: %s would deny (warn mode): %s", m.guard, firstLine(reason)))
 			return false
 		}

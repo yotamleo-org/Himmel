@@ -340,7 +340,7 @@ check "no --repo: the gh lookup carries no repo flag" "$(grep -c -e '--repo' "$g
 rrfx="$tmp/rrfx"
 mkdir -p "$rrfx/scripts/cr" "$rrfx/scripts/lib" || exit 1
 cp "$REPO/scripts/cr/review-round.sh" "$REPO/scripts/cr/anchor-handoff.sh" "$REPO/scripts/cr/ledger-amend-auth.js" "$rrfx/scripts/cr/" || exit 1
-cp "$REPO/scripts/lib/shared-branch-lock.sh" "$rrfx/scripts/lib/" || exit 1
+cp "$REPO/scripts/lib/shared-branch-lock.sh" "$REPO/scripts/lib/prim.sh" "$rrfx/scripts/lib/" || exit 1
 (
     cd "$prim" || exit 1
     git config user.email t@t.test && git config user.name tester && git config commit.gpgsign false || exit 1

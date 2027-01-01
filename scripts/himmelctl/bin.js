@@ -151,8 +151,9 @@ commands:
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
+                          (needs a T3 CLI with thread delete)
   t3-compact apply --plan <file> --confirm <sha>
-                          delete them through T3 (both need a T3 CLI with thread delete)
+                          refuses every plan: the usage store it needs is removed
   t3-update-compare --clone <dir> <old tag> <new tag>
                           what two T3 Code builds differ in, where himmel
                           depends on them. exit 0 nothing gone, 1 something is,
@@ -5611,7 +5612,7 @@ function parseConfigValue(keys, spec, text, asJson) {
 function setLeaf(doc, keys, value) {
   let node = doc;
   keys.slice(0, -1).forEach((key, i) => {
-    if (!Object.prototype.hasOwnProperty.call(node, key)) node[key] = {};
+    if (!Object.prototype.hasOwnProperty.call(node, key) || node[key] === null) node[key] = {};
     if (!isObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
     node = node[key];
   });
