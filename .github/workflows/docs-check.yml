@@ -20,7 +20,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: all pages }
+          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: docs/handover/worker-preface.md }
           - { name: test-check-taught-search-forms.sh, path: scripts/ci/test-check-taught-search-forms.sh, page: 2 pages }
           - { name: test-adoption-trail.sh, path: scripts/docs/test-adoption-trail.sh, page: 7 pages }
           - { name: test-check-diagram-paths.sh, path: scripts/docs/test-check-diagram-paths.sh, page: 2 pages }

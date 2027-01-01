@@ -6,7 +6,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/tick-wakerstate-test.XXXXXX")" || exit 1
+W="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_mkdir tick-wakerstate-test)" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 check() {

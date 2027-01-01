@@ -128,7 +128,6 @@ MEMBERS=()
 while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
     jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \
         | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
-# A stand-in text guard for one folder: it denies the folder's name, and a glob or an expansion in its place.
 cat > "$SANDBOX/folder-guard.sh" <<'GUARD'
 #!/usr/bin/env bash
 cmd=$(jq -r '.tool_input.command // empty')

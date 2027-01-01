@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-batch.sh - the chief's one-step GO for every green judged PR.
 # It decides per open PR whether a GO can be written now, fast-forwards the primary checkout once,
-# runs go.sh --no-deliver for every GO-able PR in parallel and prints each worker's GO message,
-# with that worker's token, for the chief to send.
+# runs go.sh --no-deliver for every GO-able PR in parallel and prints each worker's GO message.
 # git-env-ok: every git call goes through git_clean or cf_git (scripts/lib/git-clean.sh, loaded by close-facts.sh), which scrub GIT_* first
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac

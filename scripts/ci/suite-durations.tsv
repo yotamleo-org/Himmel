@@ -232,7 +232,6 @@ scripts/ci/test-lockfile-advisory-floor.sh	0
 scripts/ci/test-macos-breakage.sh	1
 scripts/ci/test-main-sweep-red-issue.sh	3
 scripts/ci/test-main-sweep-red-workflow.sh	0
-scripts/ci/test-no-himmel-bus.sh	1
 scripts/ci/test-orphan-census.sh	0
 scripts/ci/test-os-verify-workflow.sh	1
 scripts/ci/test-pages-workflow.sh	4

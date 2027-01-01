@@ -125,14 +125,8 @@ offer() {
 }
 
 drop_settings_key() {
-    local file="$SETTINGS" tmp
-    if [ -L "$file" ]; then file="$(readlink -f "$file")" || return 1; fi
-    tmp="$(mktemp "$file.XXXXXX")" || return 1
-    if cp -p "$file" "$tmp" && jq --arg s "$1" 'del(.enabledPlugins[$s])' "$file" > "$tmp" && mv -f "$tmp" "$file"; then
-        return 0
-    fi
-    rm -f "$tmp"
-    return 1
+    local rest
+    rest="$(jq --arg s "$1" 'del(.enabledPlugins[$s])' "$SETTINGS")" && [ -n "$rest" ] && printf '%s\n' "$rest" > "$SETTINGS"
 }
 
 remove_own() {

@@ -244,7 +244,7 @@ check "6d --relay-on-live is next-only" "$(chief new --bucket reldemo2 --relay-o
 check "6d --no-relay-on-live is next-only" "$(chief new --bucket reldemo2 --no-relay-on-live >/dev/null 2>&1; echo $?)" "1"
 rm -f "$doc6dB" "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md.handover" "$mark6d"
 chief next --bucket reldemo --no-relay-on-live >/dev/null
-check "6e --no-relay-on-live writes no marker""$([ -f "$mark6d" ] && echo yes || echo no)" "no"
+check "6e --no-relay-on-live writes no marker" "$([ -f "$mark6d" ] && echo yes || echo no)" "no"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6dA" "$token6da" >/dev/null 2>&1
 
 out6ba="$(chief new --bucket outsidesrc)"

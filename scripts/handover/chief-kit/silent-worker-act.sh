@@ -8,7 +8,6 @@
 # Output, one line, rc 0:
 #   SILENT-ACT <label> none|fresh|done
 #   SILENT-ACT <label> [nudge=no-window|nudge=failed] [restart=owed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
-# nudge=failed: the worker has a live window, and no script can message it; the owed row asks the chief to.
 # last= follows live-silent: the last assistant text of the newest session transcript written
 # since the worker's doc whose start names the worker (one line, at most 300 characters).
 # Exit 1: the worker's lock could not be opened or taken; stderr names why. Exit 2: usage.

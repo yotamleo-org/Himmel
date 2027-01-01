@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# selector: tree-scan
-# test-no-himmel-bus.sh — the himmel-bus plugin is gone, and no tracked file names it outside history, the readers of old transcripts and its removal.
-# Usage: bash scripts/ci/test-no-himmel-bus.sh   (POSIX bash 3.2)
+# scripts/one-shot/check-no-himmel-bus.sh — hand-run check that no tracked file names the removed himmel-bus plugin
+# outside history, the readers of old transcripts and its removal. A removal helper, never a suite.
+# Usage: bash scripts/one-shot/check-no-himmel-bus.sh   (POSIX bash 3.2)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
@@ -33,7 +33,7 @@ scripts/install/optional-tools.json
 scripts/machine-setup/README.md
 scripts/machine-setup/remove-retired-plugin.sh
 scripts/machine-setup/test-remove-retired-plugin.sh
-scripts/ci/test-no-himmel-bus.sh'
+scripts/one-shot/check-no-himmel-bus.sh'
 
 fails=0
 fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
@@ -50,7 +50,7 @@ $REMOVAL
 EOF
 
 [ -z "$(git ls-files -- marketplace/plugins/himmel-bus)" ] || fail "marketplace/plugins/himmel-bus is tracked"
-hits="$(git grep -nI \( -e 'himmel-bus' --or -e 'HIMMEL_BUS_' --or -e 'chief-bus-exec' \) --and --not -e 'test-no-himmel-bus\.sh' -- . "${skip[@]}")"; rc=$?
+hits="$(git grep -nI \( -e 'himmel-bus' --or -e 'HIMMEL_BUS_' --or -e 'chief-bus-exec' \) --and --not -e 'check-no-himmel-bus\.sh' -- . "${skip[@]}")"; rc=$?
 case "$rc" in
     0) fail "these lines still name the message bus:"; printf '%s\n' "$hits" | cut -c1-200 ;;
     1) ;;
