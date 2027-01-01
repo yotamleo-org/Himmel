@@ -1,7 +1,7 @@
 // The Setup page: which secrets are set (presence only, never a value), a form to set or remove one, the commit rules, and the Verify step.
 // A value lives in the password field until the request is sent and the field is cleared at once: it is never kept in
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
-import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReports, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
+import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
@@ -185,8 +185,8 @@ function tileValue(id, { setup, state, remote }) {
     const r = remote;
     return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
   }
-  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
-  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
+  const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data;
+  return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`].filter(Boolean).join(" · ");
 }
 
 function tileChip(id, { state, setup, remote }) {
@@ -254,7 +254,7 @@ function checkStrip(v) {
 const loading = (what) => `<p class="sub" role="status">loading ${what}…</p>`;
 const setupFailed = (setup) => (setup ? `<div class="nodata" role="alert">${esc(setup.error)}</div>` : loading("this install's setup"));
 
-const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
+const ROLE_NOTE = { graphify: "every configured account; himmel itself starts no such run", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
 const BANK_STYLE = { "not configured": "off", unknown: "warn", "marked exhausted": "fail", "no room": "fail", "last resort": "warn", "no reading": "warn", "stale reading": "warn", room: "ok" };
 const ROLES_FILE = "~/.himmel/state/api-credit/roles.json";
 
@@ -301,7 +301,7 @@ function accountRows(d) {
     const mapped = d.ROLES.filter((role) => (map.roles[role] || []).includes(r.account));
     const roles = mapped.length
       ? `<span class="chips">${mapped.map((role) => `<span class="ro">${esc(role)}</span>`).join(" ")}</span>${r.configured === false ? ` <span class="det">skipped at pick time</span>` : ""}`
-      : map.state === "absent" && r.configured ? `<span class="det">graph pass (default)</span>` : "—";
+      : map.state === "absent" && r.configured ? `<span class="det">default order</span>` : "—";
     const tag = `<span class="st ${BANK_STYLE[r.tag] || "warn"}">${esc(r.tag)}${r.reason ? ` (${esc(r.reason)})` : ""}</span>`;
     const cap = r.cap_usd == null ? "—" : `$${esc(String(Number(r.cap_usd)))} cap`;
     const key = typeof r.key === "string" ? `<code>${esc(r.key)}</code>` : "—";
@@ -341,7 +341,7 @@ function multiAccounts({ state }) {
   const ls = (d.letters || []).map(esc), named = ls.length > 1 ? `${ls.slice(0, -1).join(", ")} or ${ls[ls.length - 1]}` : ls.join("");
   const intro = `<p class="sub">Which API account may serve each kind of run when a caller asks for <code>auto</code>. A run that names its account (${named}) is not affected. Roles never widen auto beyond the himmel repo.</p>`;
   let card = "";
-  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">Only the himmel graph pass uses auto, on any configured account. The judge runs on the subscription. A run that names ${named} is not affected. To let an account serve a role, use Edit roles.</p></div>`;
+  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">A run on auto may use any configured account, in the default order. The judge runs on the subscription. A run that names ${named} is not affected. To let an account serve a role, use Edit roles.</p></div>`;
   else if (map.state === "partial" || map.state === "invalid") {
     const n = map.errors.length;
     card = `<div class="card crit role-card" role="alert"><h3>${map.state === "partial" ? `Role map: ${n} error${n === 1 ? "" : "s"}; the other entries still apply` : "Role map: the whole file is ignored, the defaults apply"}</h3>
@@ -419,7 +419,7 @@ function scopePanel({ setup, feed, state, msgs }) {
     ${category("source-host", "Source code host", host)}
     ${telegramGroups(setup?.telegram, msgs.telegram, true)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
-    ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
+    ${category("machine", "This machine: worker limit and VM mode", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}</div>`)}
     ${category("answers", "Saved answers", group(["install-answers"]))}
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }

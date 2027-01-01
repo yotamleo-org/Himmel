@@ -506,4 +506,4 @@ test('launcher: the installed claude CLI sends a request the relay accepts', { s
 });
 EOF
 export REPO WORK
-node --test "$WORK/budget.test.mjs"
+bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$WORK/budget.test.mjs"

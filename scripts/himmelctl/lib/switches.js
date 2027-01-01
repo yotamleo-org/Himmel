@@ -120,7 +120,7 @@ function stopRows(root) {
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
-  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'chief-kit', 'stop.sh'))}`;
+  const tool = `bash ${quote(path.join(root, 'scripts', 'handover', 'stop.sh'))}`;
   for (const name of stops) {
     const file = path.join(dir, name);
     const stop = fileState(file);

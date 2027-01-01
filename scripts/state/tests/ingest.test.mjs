@@ -828,6 +828,20 @@ test('IG13 an unreadable workers/ is incomplete while the holds register commits
 });
 
 test('IG14 queue holds through heldNames on real --held output', () => {
+  assert.equal(path.resolve(I.hooks.orphan), path.resolve(STATE, '..', 'handover', 'orphan-pr-check.sh'));
+  const kl = path.join(SCRATCH, 'kitless-orphan');
+  fs.mkdirSync(path.join(kl, 'scripts', 'handover'), { recursive: true, mode: 0o700 });
+  fs.symlinkSync(path.resolve(STATE, '..', 'lib'), path.join(kl, 'scripts', 'lib'));
+  fs.copyFileSync(path.resolve(STATE, '..', 'handover', 'orphan-pr-check.sh'), path.join(kl, 'scripts', 'handover', 'orphan-pr-check.sh'));
+  assert.equal(fs.existsSync(path.join(kl, 'scripts', 'handover', 'chief-kit')), false);
+  const klDoc = path.join(SCRATCH, `held-kl.${++entrySeq}.md`);
+  fs.writeFileSync(klDoc, '## Live state\nqueue: #12, acme-7 HELD wake=pr:9 resume=/abs/doc\n');
+  const klRel = path.relative(path.resolve(STATE, '..', '..'), I.hooks.orphan);
+  const klRun = spawnSync('bash', [path.join(kl, klRel), '--held', '--doc', klDoc], {
+    encoding: 'utf8', env: { ...process.env, TICKET_STATUS_STATE_DIR: SCRATCH },
+  });
+  assert.equal(klRun.status, 0, klRun.stderr);
+  assert.deepEqual(I.heldNames(klRun.stdout), ['12', 'ACME-7']);
   const t = (seg) => {
     const docFile = path.join(SCRATCH, `held-doc.${++entrySeq}.md`);
     fs.writeFileSync(docFile, `## Live state\nqueue: ${seg}\n`);

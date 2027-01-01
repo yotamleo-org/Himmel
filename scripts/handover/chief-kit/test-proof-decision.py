@@ -16,6 +16,8 @@ KP = "ACME"
 
 os.environ['HIMMEL_CORE_CHECK_BATCH'] = 'off'
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+MOVED_VALIDATE = REPO / 'scripts/handover/proof-validate.py'
 spec =importlib.util.spec_from_file_location('records', HERE / 'test-proof-validate.py')
 records = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(records)
@@ -58,7 +60,7 @@ class ChiefDecision(unittest.TestCase):
     def decide(self, mode='--check', status='Done', env=None, action_id='o1', decision_hash=None, **extra):
         data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': status,
                 'category': 'done' if status == 'Done' else 'new', **extra}
-        return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), mode, action_id,
+        return subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), mode, action_id,
             '--decision', str(self.decision), '--current-stdin', *(['--decision-hash', decision_hash] if decision_hash else [])],
             input=json.dumps(data), text=True, capture_output=True, timeout=5, env={**os.environ, **(env or {})})
 
@@ -103,7 +105,7 @@ class ChiefDecision(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
 
     def test_dry_run_never_settles_an_action(self):
-        result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b),
+        result = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b),
             '--settle', 'o1', '--decision', str(self.decision), '--current-stdin', '--dry-run'],
             input=json.dumps({'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}),
             text=True, capture_output=True)
@@ -215,7 +217,7 @@ class ChiefDecision(unittest.TestCase):
             new = self.rows()[-1]
             self.change_decision(identity=new['identity'])
             data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
-            response = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--settle', new['id'],
+            response = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--settle', new['id'],
                 '--decision', str(self.decision), '--current-stdin'], input=json.dumps(data), capture_output=True, text=True)
             self.assertNotEqual(response.returncode, 0)
             self.assertFalse(any(r['op'] == 'close' for r in self.rows()))
@@ -248,7 +250,7 @@ class ChiefDecision(unittest.TestCase):
 
     def check(self, row):
         data = {'key': f'{KP}-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
-        return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--check', row['id'],
+        return subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--check', row['id'],
             '--decision', str(self.decision), '--current-stdin'], input=json.dumps(data), capture_output=True, text=True)
 
     def test_every_qualified_unmet_or_error_format_blocks_the_mechanical_close_check(self):
@@ -553,7 +555,7 @@ class ChiefDecision(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
         r = self.decide('--check', description=self.changed() + '\n')
         self.assertNotEqual(r.returncode, 0)
-        dry = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--settle', 'o1', '--decision', str(self.decision),
+        dry = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--settle', 'o1', '--decision', str(self.decision),
                               '--current-stdin', '--dry-run'], input=json.dumps({'key': f'{KP}-9848', 'description': self.changed() + '\n', 'status': 'Done', 'category': 'done'}),
                              text=True, capture_output=True)
         self.assertNotEqual(dry.returncode, 0)
@@ -1586,11 +1588,11 @@ class ChiefDecision(unittest.TestCase):
         self.partial(77, self.SEAM_BODY)
         lib = HERE.parent.parent / 'lib'
         scripts = self.b / 'kit' / 'scripts'
-        for source, folder in ((HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'), (HERE / 'proof_wake.py', 'handover/chief-kit'),
+        for source, folder in ((MOVED_VALIDATE, 'handover'), (HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'), (HERE / 'proof_wake.py', 'handover/chief-kit'),
                                (lib / 'status_marker.py', 'lib'), (lib / 'pr_remainder.py', 'lib'), (lib / 'merge-rows-effective.py', 'lib')):
             (scripts / folder).mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, scripts / folder / source.name)
-        self.validator = scripts / 'handover' / 'chief-kit' / 'proof-validate.py'
+        self.validator = scripts / 'handover' / 'proof-validate.py'
         self.helper = scripts / 'lib' / 'gh-read.sh'
         self.path_gh = self.live / 'bin' / 'gh'
         self.stub(self.helper, self.HELPER_BODY, helper_exit)
@@ -1661,7 +1663,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_the_callers_wait_covers_the_readers_whole_budget(self):
         caller = int(re.search(r'timeout: (\d[\d_]*)', (HERE.parents[1] / 'jira' / 'src' / 'commands' / 'transition.ts').read_text())[1].replace('_', ''))
-        reader = float(re.search(r"PROOF_REMAINDER_BUDGET_SECS'\) or '(\d+)'", (HERE / 'proof-validate.py').read_text())[1])
+        reader = float(re.search(r"PROOF_REMAINDER_BUDGET_SECS'\) or '(\d+)'", MOVED_VALIDATE.read_text())[1])
         self.assertLess(reader * 1000 + 5000, caller)
 
     def test_a_proof_row_is_met_only_when_its_status_is_exactly_met(self):
@@ -1936,7 +1938,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(len([row for row in self.rows() if row['op'] == 'close']), 1)
 
     def replay(self, label):
-        return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--label', label, '--message-stdin', '--mirror', str(self.mirror)],
+        return subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--label', label, '--message-stdin', '--mirror', str(self.mirror)],
                               input=f'- 10:00 WRAPPED — proof {KP}-9848 verdict=CLOSE evidence=' + str(self.evidence) + '\n', text=True, capture_output=True)
 
     def test_a_replay_with_the_brief_gone_returns_the_stored_validation(self):

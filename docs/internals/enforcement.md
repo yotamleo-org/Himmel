@@ -45,7 +45,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   so it can only RECORD a headless call, never introduce one, and its own
   opt-in marker can't survive regeneration. A nested
   `some/dir/CHANGELOG.md` is still checked.
-- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers. **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`, allowed on `chore/graph-publish-*`) state their rules in their script headers.
+- **Fork/template drift guards (pre-commit):** telegram-fork-drift (`scripts/hooks/check-telegram-fork-drift.sh`; bypass `SKIP=telegram-fork-drift`), template-himmel-plugins (`scripts/hooks/check-template-himmel-plugins.sh`) and hud-drift (`scripts/statusline/check-hud-drift.sh`; himmel-dev only; bypass `HUD_DRIFT_OK=1`) state their rule, fail-open or fail-closed policy and pin in their script headers. **Repo-integrity guards (pre-commit):** hookspath-misconfig (`scripts/hooks/check-hookspath.sh`; bypass `HOOKSPATH_OK=1`), artifact-leakage (`scripts/hooks/check-artifact-leakage.sh`) and graph-artifact-branch (`scripts/hooks/check-graph-artifact-branch.sh`; scoped to `graphify-out/`; bypass `GRAPH_COMMIT_OK=1`) state their rules in their script headers.
 - **Settings portability (pre-commit):** settings-portability (a tracked
   `.claude/settings{,.local}.json` or `.codex/hooks.json` may carry no
   absolute user path — `C:/Users/`, `/Users/`, `/home/<name>/` — and no
@@ -900,12 +900,7 @@ runner spawns serially. The `Bash` figure is dominated by the 11-member
 irrelevant; it is the **only** extra spawn on `Read` and `Glob`, the
 highest-frequency tools, which is why pricing targets those.
 
-The gotcha: **`graphify install` re-adds the stock entries** (matchers
-`Bash|Grep` + `Read|Glob`, no timeout, absolute exe path) and upstream exposes
-no matcher/timeout knob. himmel never runs that installer itself, but the
-operator is told to run it by hand in several places, so re-apply the pricing
-afterwards with `bash scripts/lib/graphify-bin.sh price-hooks` (idempotent;
-also drops the Codex `hook-check` no-op). Reproduce the counts with
+Reproduce the counts with
 `node scripts/hooks/bench-hook-stack.mjs` for latency and by reading
 `.claude/settings.json` for the counts.
 
@@ -2700,10 +2695,10 @@ function body), and to a `find`/`fd` exec flag (`-exec`, `-execdir`, `-ok`,
 Routine git/gh/mv/cp, non-recursive `rm`, `curl` without a remote-exec pipe,
 and normal `git status`/`commit`/`push` are all allowed.
 
-Deliberately NOT a general shell parser: quoted-payload wrappers (`bash -c
-"rm -rf /"`, `su -c`, `env -S`) and the wrappers that `guard_cmdpos_grammar`
-does not model (`setsid`, `stdbuf`, `flock`, …) are an
-accepted residual gap — this
+Deliberately NOT a general shell parser: quoted payloads, wrappers and commands
+started by another program are read by the shared step
+([below](#command-guards-judge-what-another-program-starts)), and what that step
+does not list is an accepted residual gap — this
 hook plus the auto-mode classifier are the outer defense layers, not an
 arms race against every wrapper permutation. Fails CLOSED on missing `jq`
 or malformed/truncated JSON (a security floor, not a convenience hook — the
@@ -2987,7 +2982,7 @@ because the hook cannot tell whether it is a `pass-on`.
 
 ### `chief-target.sh pass-on` — the chief hands its registration on
 
-`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+`bash scripts/handover/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
 puts the new chief's entry in as primary and takes the outgoing chief's own entry
 out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
 proven by its T3 thread, and not with a setting that would choose T3's record or
@@ -4504,9 +4499,7 @@ cheaply fake:
   `graph.json` actually changed, the publish PR is a single file and is still in
   the class. A PR carrying any code touches at least one path outside that
   two-element set and is therefore never in the class, whatever it labels or
-  titles itself. (`graph-publish.sh` says so in its PR body and posts no
-  review-trigger comment on open, but that text is documentation for human
-  readers — the gate reads the diff, not the prose.)
+  titles itself.
 
 Any unreadable, erroring, sentinel-less **or truncated** classifier probe returns
 "not the class" and leaves the gates armed: the emitted path count must equal the
@@ -5416,8 +5409,8 @@ the plugin source with its log row on, so a himmel session whose plugin lane doe
 not fire (plugin disabled, or cached at a version without the hook) still logs the
 deny. When both lanes fire on one deny they claim it by its `tool_use_id`, and the
 first to claim it writes the row. The shim sources the plugin
-file instead of running it with `bash <file>`, because the launcher verifies a
-sourced file against the integrity pins and does not follow a `bash <file>` exec.
+file instead of running it with `bash <file>`; the launcher verifies both against
+the integrity pins.
 `marketplace/plugins/himmel-ops/hooks` is a pinned dir (`PIN_DIRS` in both
 `hook-integrity.js` copies and the loop in `record-hook-integrity.sh`), so an
 edited plugin source is denied at the launcher, whether the plugin file or the
@@ -6642,6 +6635,31 @@ for reading secrets, for infrastructure, for graph-tool egress and for `git stas
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
 
+### Command guards judge what another program starts
+
+`guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
+table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
+`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+program is a new row in the table, in both copies, never a rule in one guard.
+
+Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
+`podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
+own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
+are not in the table are not read. The table does not know every option of the programs in it.
+
+Five live guards judge command text without this step:
+
+- `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
+  model says that a program runs its arguments, the word `graphify` among them counts. A program the model does not
+  know as such a starter, and a command handed to such a starter as one quoted text, are not read.
+- `block-git-stash.sh`, in the Codex list, uses the same model, so a program it does not know is not read there either.
+- `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
+  `podman`; its text scan looks for that word at any place in each part of the command.
+- `peer-taint-gate.sh` looks for the folders of the peer bridge anywhere in the command, whoever starts it.
+- `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
+
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
 Not an enforcement hook — a fail-OPEN wrapper around the user-level
@@ -6935,7 +6953,7 @@ shapes one apiece (an unreadable denylist reading as empty; a null usage budget
 reading passing a `>=` refuse gate; a malformed transcript resolving at zero
 cost). `lint-fail-open.sh` lints the SHAPE over the guard surfaces
 (`scripts/guardrails/`, `scripts/hooks/`, lanes preflights + bench,
-the launcher family, `refresh-graph-map.sh`): a `-f`-gated
+the launcher family): a `-f`-gated
 read with no `-r` and no failure handling, a fallback classification
 literal with no hard-deny comparison, a `*pct*` threshold compare with no
 unknown branch, a money reading coalesced to `0` instead of `?? null`. A
@@ -7340,18 +7358,6 @@ third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
 
-### himmel-bus delivery hook
-
-`bus-deliver-hook.sh` (PostToolUse) and `bus-deliver-sessionstart.sh` deliver
-verified bus records into a session as `additionalContext`. **Dark** unless
-`HIMMEL_BUS_NAME` is set in the session's environment; fail-open on its own
-errors (a nudge, not a fence). Claude Code 2.1.295 caps hook `additionalContext`
-at 8000 chars and 200 lines, so a batch stops at 7500 chars / 190 lines and the
-cursor commits past the emitted records only. `record-hook-integrity.sh` also
-pins `marketplace/plugins/himmel-bus/lib/*.mjs`, and `bus-deliver-run.js` stays
-silent (fails closed) if one differs from its pin. `server/index.mjs` and
-`scripts/telegram/bus.ts` sit outside the pinned dirs (residual).
-
 ### himmel-bus store guard — a soft block, not a fence
 
 `guard-bus-store.sh` is a PreToolUse hook on the Bash chain and on the
@@ -7433,6 +7439,15 @@ on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
 worktree drift or a not-yet-merged hook edit does not.
+
+**A helper that a hook starts is checked like a file it sources.** The launcher
+follows a `.sh`, `.js`, `.mjs`, `.cjs` or `.py` file, or `test-run-guard`, that
+a hook or one of its libs names by a literal path behind its own folder, also
+through a folder variable, when the session record pins that file. Not every
+spelling of such a path is followed. A `.sh` file
+in a pinned folder is followed without a pin too, and then has to be on the
+anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
+`started helper`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

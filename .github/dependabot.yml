@@ -5,7 +5,7 @@
 #   Dependabot     npm manifests (above) and every workflow `uses:` (github-actions).
 #                  The CI image's base digest (docker, .github/ci-image/Dockerfile).
 #   drift loop     scripts/upstreams.json `version_pin` entries (the nightly
-#                  /drift-fix bump): .bun-version (bun-ci), graphify, ast-grep, ...
+#                  /drift-fix bump): .bun-version (bun-ci), ast-grep, ...
 #   pin-scan.py    reports (a chore(deps) PR bumps): pre-commit revs (Dependabot's
 #                  pre-commit ecosystem would ignore pin-holds.json), the gitleaks
 #                  ver= + sha, OXLINT_VERSION=.
@@ -46,6 +46,7 @@ updates:
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
       - "/scripts/luna-vitals"
+      - "/marketplace/plugins/himmel-ops/hooks"
       - "/marketplace/plugins/luna-correlate"
       - "/marketplace/plugins/obsidian-triage/tools"
       - "/marketplace/plugins/telegram-himmel"

@@ -730,11 +730,35 @@ if [ -f "$RECR1" ] \
   && [ "$(r1_pin scripts/hooks/lib/harness-tool-map.json)" = "$(git -C "$PR1" rev-parse HEAD:scripts/hooks/lib/harness-tool-map.json)" ] \
   && [ -z "$(r1_pin marketplace/plugins/himmel-ops/hooks/lib/harness-tool-translate.js)" ] \
   && [ -z "$(r1_pin marketplace/plugins/himmel-ops/hooks/lib/harness-tool-map.json)" ] \
-  && [ -z "$(r1_pin scripts/hooks/run-hook-with-bash.js)" ] \
+  && [ "$(r1_pin scripts/hooks/run-hook-with-bash.js)" = "$(git -C "$PR1" rev-parse HEAD:scripts/hooks/run-hook-with-bash.js)" ] \
   && [ -z "$(r1_pin scripts/hooks/lib/other.json)" ]; then
-  ok "rowR1: the two scripts/hooks/lib runner files are pinned to their HEAD blobs; the other four are not"
+  ok "rowR1: the runner and its two scripts/hooks/lib files are pinned to their HEAD blobs; the other three are not"
 else
   bad "rowR1: pins=$(jq -c '.pins' "$RECR1" 2>/dev/null || echo '<no record>')"
+fi
+
+PR3="$(new_fixture rowR3 main)"
+started_pinned="scripts/hooks/tool.js scripts/guardrails/tool.mjs scripts/lib/tool.cjs scripts/lib/deep/tool.py scripts/handover/kit/tool.py scripts/lanes/lib/tool.mjs scripts/lib/test-run-guard marketplace/plugins/himmel-ops/hooks/tool.mjs"
+started_other="scripts/hooks/tool.json scripts/lib/tool.txt scripts/lanes/tool.mjs scripts/other/tool.js marketplace/plugins/himmel-ops/hooks/lib/tool.js"
+for rel in $started_pinned $started_other; do
+  mkdir -p "$PR3/${rel%/*}"
+  printf '%s\n' "$rel" > "$PR3/$rel"
+done
+git -C "$PR3" -c user.email=t@t -c user.name=t add -A
+git -C "$PR3" -c user.email=t@t -c user.name=t commit -q -m started-helpers
+run_recorder "$PR3" "$T/rowR3/out" "sess-r3"
+r3_pin() { jq -r --arg k "$1" '.pins[$k] // empty' "$T/rowR3/out/sess-r3.json" 2>/dev/null; }
+r3_wrong=""
+for rel in $started_pinned; do
+  [ "$(r3_pin "$rel")" = "$(git -C "$PR3" rev-parse "HEAD:$rel")" ] || r3_wrong="$r3_wrong unpinned:$rel"
+done
+for rel in $started_other; do
+  [ -z "$(r3_pin "$rel")" ] || r3_wrong="$r3_wrong pinned:$rel"
+done
+if [ -f "$T/rowR3/out/sess-r3.json" ] && [ -z "$r3_wrong" ]; then
+  ok "rowR3: the node and python helpers in the pinned folders are pinned to their HEAD blobs; other files are not"
+else
+  bad "rowR3:$r3_wrong record=$(cat "$T/rowR3/out/sess-r3.json" 2>/dev/null || echo '<no record>')"
 fi
 
 all_pinned() {

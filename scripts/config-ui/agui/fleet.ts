@@ -9,7 +9,6 @@ import { Database } from "bun:sqlite";
 import { openReadOnly } from "../../state/open-readonly.mjs";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
-import { readActiveChief } from "../shift.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
 import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
@@ -515,6 +514,29 @@ function stateOfRun(id: string, run: string, prs: any[], waits: Waits): Pick<T3N
   if (BLOCKED_RUN.has(run)) return { state: "blocked" };
   const on = waits.of.get(id) ?? (prs.some(awaited) ? "monitor" : waitsOnPrs(prs) ?? (waits.blind || waits.unread.has(id) || run === "waiting" ? "unknown" : undefined));
   return on ? { state: "waiting", waits: on } : { state: "finished" };
+}
+
+export type ActiveChief = { id: string; threadId: string | null; doc: string | null; registeredAt: number | null };
+
+export function readActiveChief(env: Record<string, string | undefined>): ActiveChief | null {
+  const dir = env.CP_STATE_DIR || (env.HOME ? join(env.HOME, ".himmel", "state", "cp") : "");
+  if (!dir) return null;
+  try {
+    const reg = JSON.parse(readFileSync(join(dir, "chief-target.json"), "utf8"));
+    if (!reg || reg.v !== 1 || !reg.chiefs || typeof reg.chiefs !== "object") return null;
+    const at = (e: Record<string, unknown>) => { const t = Date.parse(String(e.registered_at ?? "")); return Number.isFinite(t) ? t : null; };
+    const top = Object.entries(reg.chiefs as Record<string, Record<string, unknown>>)
+      .filter(([, e]) => e && typeof e === "object" && e.state === "active")
+      .sort(([, a], [, b]) => Number(b.primary === true) - Number(a.primary === true) || (at(b) ?? 0) - (at(a) ?? 0))[0];
+    if (!top) return null;
+    const [id, e] = top;
+    return {
+      id,
+      threadId: typeof e.threadId === "string" && e.threadId ? e.threadId : null,
+      doc: typeof e.doc === "string" && e.doc ? basename(e.doc).replace(/\.md$/, "") : null,
+      registeredAt: at(e),
+    };
+  } catch { return null; }
 }
 
 function t3TreeOf({ rows, waits }: StoreRead, env: Record<string, string | undefined>, redact: (s: string) => string): T3Tree | null {
