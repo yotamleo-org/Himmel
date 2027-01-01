@@ -374,7 +374,8 @@ A check runs only where a hook list starts it:
   `auto-approve-safe-bash`, `block-edit-on-main`, `block-read-secrets` and
   `block-unresolved-cr-merge` into the Claude Code settings file ([§4.2](#42-claude-code-settings--hooks)).
 - **Where the plugin is on:** the hook files of `himmel-ops` and `himmel-guard`
-  (the rows marked *(plugin)*).
+  (the rows marked *(plugin)*; Codex and Antigravity start some of these in the
+  himmel checkout too).
 
 The table names only checks that one of these lists starts, so a check runs in
 some of these places and not in all. Other programs in `scripts/hooks/` stay in
@@ -732,7 +733,7 @@ for the future API lane and is not exported by these loaders.
 
 | Knob | Default | Set in | Read by |
 |---|---|---|---|
-| `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | handover bucket (`scripts/lib/user-slug.sh`) |
+| `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | names your handover folder and scratch folders, not worktrees (`scripts/lib/user-slug.sh`) |
 | `HANDOVER_DIR` | inline `<repo>/handovers/`, once that folder exists | `himmel.conf` | `scripts/lib/handover-path.sh` — external handover state repo (Mode B) |
 | `HANDOVER_DIRECT_MAIN` / `HANDOVER_PR_AUTO` / `HANDOVER_PR_BASE` | branched-PR flow ON | env | handover PR flow (`.claude/commands/handover-pr-open.md`) |
 | `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there |

@@ -111,8 +111,8 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 ## Update
 
 1. Run one of these; they are the same engine. `himmelctl update` takes no
-   `--check`, and its `--dry-run` only prints the command it would run: preview
-   with `bash ~/himmel/scripts/himmel-update.sh --check`.
+   `--check`, and its `--dry-run` prints the command and the launcher files it would
+   write, not what an update would change: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
    Inside Claude Code:
 
    ```
@@ -263,7 +263,7 @@ itself.
 - On a Mac, the Telegram bridge's start-up entry
   (`~/Library/LaunchAgents/com.himmel.telegram-bridge.plist`), only when the
   install record does not list it or you changed the file since. Otherwise it is
-  stopped and removed. For a kept one, run `himmelctl bridge disable` before you
+  stopped and removed, or your own earlier file is put back. For a kept one, run `himmelctl bridge disable` before you
   uninstall, or the bridge is started again.
 
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
