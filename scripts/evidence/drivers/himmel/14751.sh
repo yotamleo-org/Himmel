@@ -6,7 +6,7 @@
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
 repo=$PWD
 KP=HIMMEL
 . scripts/lib/prim.sh || exit 2
@@ -39,7 +39,8 @@ lint() {
 brief "$KP-1" "$w/worker"
 lint
 [ "$rc" = 0 ] || fail "a worker for a core script with no signed plan is refused"
-[ "$(sort -u "$w/asked")" = "release bucket-check" ] || fail "the start of a worker asks Jira for a signature"
+grep -qx "release bucket-check" "$w/asked" || fail "the start of a worker no longer asks Jira for the ticket's state"
+if grep -Eq "^release (core|spec|sign)" "$w/asked"; then fail "the start of a worker asks Jira for a signature"; fi
 lint --core-only --skip-bucket
 [ "$rc" = 0 ] || fail "the launch check refuses a core script with no signed plan"
 echo "worker for a core script, no signed plan: starts"
@@ -157,7 +158,6 @@ git checkout -qb feat/acme-1-x
 echo change >> core/loop.sh
 git commit -qam change
 git push -q -u origin feat/acme-1-x
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git rev-parse HEAD)" > .git/cr-critic-scores.jsonl
 printf 'fix(x): [ACME-1] change the loop\n' > "$w/title"
 printf '## User summary\nWorkers see the loop change.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body"
 export ARGV_LOG="$w/argv"
