@@ -176,6 +176,25 @@ test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced when s
   }
 });
 
+test('a check never starts with a remembered glob list from outside the call', () => {
+  const dir = makeTmpDir('hook-bash-memo-');
+  const hook = join(dir, 'hook.sh');
+  try {
+    writeFileSync(hook, '#!/usr/bin/env bash\ncat >/dev/null\nprintf \'MEMO=%s\\n\' "${RS_GLOB_MEMO-unset}" >&2\n');
+    chmodSync(hook, 0o755);
+    for (const args of [[hook], ['--chain', hook]]) {
+      const run = spawnSync(process.execPath, [LAUNCHER, ...args], {
+        encoding: 'utf8',
+        input: '{}',
+        env: { PATH: process.env.PATH, HOME: dir, RS_GLOB_MEMO: 'planted', GUARD_UNWRAP_DEPTH: '1' },
+      });
+      assert.match(run.stderr, /MEMO=unset\n/, args[0]);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('--optional exits zero before Bash resolution when the hook is absent', () => {
   const missing = join(tmpdir(), 'missing-optional-hook.sh');
   const result = spawnSync(process.execPath, [LAUNCHER, '--optional', missing], {

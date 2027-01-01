@@ -2,6 +2,7 @@
 # Codex reads refusals and context as JSON on stdout. Checks may also refuse with exit 2.
 set -u
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+unset RS_GLOB_MEMO
 
 started_for=PreToolUse
 [ "${HIMMEL_CODEX_HOOK_EVENT:-}" != PermissionRequest ] || started_for=PermissionRequest
