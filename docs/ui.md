@@ -277,7 +277,7 @@ list, the order of work or an audit), and gives no all-clear; for your own list 
 rows the page opens on Breakdown.
 
 Where the state database keeps branch rows, **Breakdown** lists under the pull requests every branch that waits: what it
-waits for, who has it and since when. Branches without an owner stand on top, the longest wait first.
+waits for, who has it, who does the next step and since when. Branches without an owner stand on top, the longest wait first.
 
 Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
 something, by state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go. **All**

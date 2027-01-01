@@ -15,13 +15,13 @@ test("14521: Breakdown lists what waits, branches without an owner on top, the o
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(`${h.url}&page=status`);
   const list = page.getByRole("region", { name: "Which branches wait" });
-  await expect(list.locator("h2")).toHaveText("10 branches wait, 7 with no owner. The longest wait is 12 days.");
+  await expect(list.locator("h2")).toHaveText("10 branches wait, 8 with no owner. The longest wait is 12 days.");
   const names = () => list.locator("[data-branch]").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.branch));
   expect((await names()).slice(0, 2)).toEqual(["docs/old-note", "feat/proj-3-repeat"]);
   const shot = async (name: string) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, name), fullPage: true }); };
   await shot("status-branches-wide.png");
-  await list.getByRole("button", { name: "Show all 7" }).click();
-  expect((await names()).slice(-3)).toEqual(["feat/proj-1-month", "fix/proj-7-print", "proj-2-review"]);
+  await list.getByRole("button", { name: "Show all 8" }).click();
+  expect((await names()).slice(-3)).toEqual(["feat/proj-11-speed", "proj-2-review", "feat/proj-1-month"]);
   await shot("status-branches-all.png");
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

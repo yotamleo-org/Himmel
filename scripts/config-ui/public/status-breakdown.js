@@ -761,7 +761,7 @@ function branchRow(model, row, go, now, hosts) {
   if (row.number) key.append(prLink(model, row));
   else if (row.ticket) key.append(jiraLink(model, row.ticket));
   since.append(ago(row.since, now));
-  el.append(name, key, make("span", "w21-said", row.who ? `With ${row.who}` : "No owner"), since, make("span", "", `Next: ${row.next}`));
+  el.append(name, key, make("span", "w21-said", row.who ? `With ${row.who}` : "No owner"), since, make("span", "", `Next: ${row.next}${row.by && `, by ${row.by}`}`));
   return el;
 }
 /** Every branch that waits. The rows come sorted: without an owner first, then the longest wait. */
@@ -797,7 +797,7 @@ export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
   if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
-  if (model.branches && !depth(ui)) el.append(branchWaits(model, ui, go, Date.now()));
+  if (model.branches && !depth(ui) && !buckets) el.append(branchWaits(model, ui, go, Date.now()));
   if (buckets) {
     el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));
   } else {

@@ -371,7 +371,7 @@ export function waiting(R = D.resolveRoot()) {
     const next = due(r);
     if (!next) return [];
     const [desk, wait, since] = next;
-    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host, pr: r.body.pr ?? '' }];
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, holder: r.body.holder ?? '', since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host, pr: r.body.pr ?? '' }];
   }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
 }
 

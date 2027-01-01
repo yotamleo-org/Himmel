@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openWriter, transact } from '../db.mjs';
 import { seedStatusDb } from './status-fixture.mjs';
 
 const TREE_ROWS = new URL('../tree-rows.mjs', import.meta.url);
@@ -19,6 +20,9 @@ export const BRANCHES = [
   ['proj-2-review', 1, 'pr', '12', 'thread-review'],
   ['fix/proj-7-print', 6, 'built'],
 ];
+
+/** Steps recorded at the newest head: branch, ticket, pull request or 0, step, hours ago. */
+const STEPS = [['proj-2-review', 'PROJ-2', 12, 'judge', 5], ['feat/proj-1-month', 'PROJ-1', 0, 'reviewed', 3]];
 
 export function seedBranches(scratch, { fill = true, now = new Date() } = {}) {
   const seeded = seedStatusDb(scratch, { now });
@@ -49,6 +53,11 @@ export function seedBranches(scratch, { fill = true, now = new Date() } = {}) {
     fs.writeFileSync(seed, `${lines.join('\n')}\n`);
     const fillIt = `import { readSeed, sync } from ${JSON.stringify(TREE_ROWS.href)}; sync({ repo: ${JSON.stringify(repo)}, seed: readSeed(${JSON.stringify(seed)}), key: 'PROJ', scan: () => {} });`;
     execFileSync('node', ['--input-type=module', '-e', fillIt], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+    const db = openWriter(seeded.dbPath);
+    transact(db, (tx) => {
+      for (const [name, key, number, step, hours] of STEPS) tx.append({ ts: new Date(now.getTime() - hours * 3_600_000).toISOString(), kind: 'pr.go_step', subject: key, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'branch-fixture', pid: 1, host: 'h', body: { number, head_sha: git(['rev-parse', name]), step } });
+    }, { fence: { generation: 1, run: 'seed-run' } });
+    db.close();
   }
   return seeded;
 }

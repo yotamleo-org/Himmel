@@ -179,21 +179,20 @@ export function readDbFacts(env: Env, onFile?: (file: string) => void, about?: s
   try { return factsOf(db, root, onFile, about); } finally { db.close(); }
 }
 
-export type BranchRow = { wait: string; who: string; since: string; name: string; ticket: string; head: string; host: string; pr: string };
+/** who = who does the next step, holder = the thread that has the branch. */
+export type BranchRow = { wait: string; who: string; holder: string; since: string; name: string; ticket: string; head: string; host: string; pr: string };
 
-/** null = no branch rows to show: no database, it is switched off, or the first pass has not run here. "unread" = there are rows and reading them failed. */
+/** null = no branch rows to show: no database, it is switched off, or the first pass has not run here. "unread" = there is a database and reading it failed. */
 export function readBranches(env: Record<string, string | undefined>): BranchRow[] | "unread" | null {
-  let kept = false;
   try {
     const root = resolveRoot({ env }), db = openReader(root.dbPath);
     try {
-      kept = !!(db.prepare("SELECT 1 FROM meta WHERE key = 'enabled' AND value = '1'").all().length
+      if (!(db.prepare("SELECT 1 FROM meta WHERE key = 'enabled' AND value = '1'").all().length
         && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length
-        && db.prepare("SELECT 1 FROM rows WHERE type = 'branch' LIMIT 1").all().length);
-      if (!kept) return null;
+        && db.prepare("SELECT 1 FROM rows WHERE type = 'branch' LIMIT 1").all().length)) return null;
     } finally { db.close(); }
     return waiting(root) as BranchRow[];
-  } catch {
-    return kept ? "unread" : null;
+  } catch (e) {
+    return (e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message)) ? null : "unread";
   }
 }

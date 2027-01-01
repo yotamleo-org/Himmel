@@ -2,7 +2,7 @@
 // The rows are written by the real tree-rows fill on a made-up repository, then read, modelled and drawn by the page's own code.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { breakdown } from "../public/status-breakdown.js";
@@ -50,14 +50,14 @@ test("every waiting branch is listed, those without an owner on top and the olde
   const { env } = seedBranches(scratch(), { now: NOW });
   const el = branches(env, { wayAll: { free: true } });
   expect(page(env).map((s) => s.attrs["aria-label"])).toEqual(["Which pull requests hang", "Which branches wait"]);
-  expect(el.find((e) => e.tag === "h2")[0].textContent).toBe("10 branches wait, 7 with no owner. The longest wait is 12 days.");
+  expect(el.find((e) => e.tag === "h2")[0].textContent).toBe("10 branches wait, 8 with no owner. The longest wait is 12 days.");
   expect(groups(el)).toEqual([
-    ["No owner: 7", "docs/old-note", "feat/proj-3-repeat", "fix/proj-4-escape", "feat/proj-5-import", "fix/proj-6-mail", "feat/proj-9-week", "feat/proj-11-speed"],
-    ["With an owner: 3", "feat/proj-1-month", "fix/proj-7-print", "proj-2-review"],
+    ["No owner: 8", "docs/old-note", "feat/proj-3-repeat", "fix/proj-4-escape", "fix/proj-7-print", "feat/proj-5-import", "fix/proj-6-mail", "feat/proj-9-week", "feat/proj-11-speed"],
+    ["With an owner: 2", "proj-2-review", "feat/proj-1-month"],
   ]);
-  expect(row(el, "proj-2-review")).toMatch(/PR #12With thread-reviewWaiting since .*, 25 hoursNext: not known$/);
-  expect(row(el, "feat/proj-1-month")).toContain("With thread-monthWaiting since");
-  expect(row(el, "fix/proj-7-print")).toContain("With the independent reviewer (judge)");
+  expect(row(el, "proj-2-review")).toMatch(/PR #12With thread-reviewWaiting since .*, 5 hoursNext: Sign the go, by the chief$/);
+  expect(row(el, "feat/proj-1-month")).toMatch(/With thread-monthWaiting since .*, 3 hoursNext: Run the checks$/);
+  expect(row(el, "fix/proj-7-print")).toMatch(/No ownerWaiting since .*, 6 daysNext: Review it, by the independent reviewer \(judge\)$/);
   expect(el.textContent).not.toContain("already-on-main");
   expect(el.textContent).not.toContain("hang");
 });
@@ -67,7 +67,7 @@ test("a long group shows its first five and a button for the rest", () => {
   const asked: object[] = [], el = branches(env, {}, (p) => asked.push(p));
   expect(groups(el)[0]).toHaveLength(6);
   const [more] = el.cls("w21-more");
-  expect(more.textContent).toBe("Show all 7");
+  expect(more.textContent).toBe("Show all 8");
   more.onclick!();
   expect(asked).toEqual([{ wayAll: { free: true } }]);
 });
@@ -78,7 +78,7 @@ test("a database without branch rows shows the pull request list alone", () => {
   expect(page(env).map((s) => s.attrs["aria-label"])).toEqual(["Which pull requests hang"]);
 });
 
-const given = (who: string, name: string) => [{ wait: "not known", who, since: NOW.toISOString(), name, ticket: "", head: "a".repeat(40), host: "h", pr: "" }];
+const given = (who: string, name: string) => [{ wait: "not known", who, holder: who, since: NOW.toISOString(), name, ticket: "", head: "a".repeat(40), host: "h", pr: "" }];
 function modelled(over: Partial<Facts>) {
   const sources = Object.fromEntries(IDS.map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
   const f: Facts = { jira: null, db: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, sources, slug: "o/n", ...over };
@@ -103,4 +103,18 @@ test("rows that are there and cannot be read are said", () => {
   db.close();
   expect(readBranches(env)).toBe("unread");
   expect(branches(env).textContent).toContain("could not be read");
+});
+
+test("a database that cannot be opened is said, and a machine without one shows no list", () => {
+  const { env, dbPath } = seedBranches(scratch(), { now: NOW });
+  rmSync(`${dbPath}-wal`, { force: true });
+  writeFileSync(dbPath, "not a database");
+  expect(readBranches(env)).toBe("unread");
+  rmSync(dbPath);
+  expect(readBranches(env)).toBeNull();
+});
+
+test("the filtered pull request list stands alone", () => {
+  const { env } = seedBranches(scratch(), { now: NOW });
+  expect(page(env, { step: ["wf/queue"] }).map((s) => s.attrs["aria-label"])).not.toContain("Which branches wait");
 });
