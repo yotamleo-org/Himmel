@@ -1030,13 +1030,13 @@ done
 mkf scripts/handover/chief-kit/grant-round.sh
 mkf scripts/hooks/lib/headless-spawn-join.sh
 mkf docs/plan-charter.md
-mkf scripts/handover/chief-kit/relay-batch.sh
+mkf scripts/handover/chief-kit/next-dispatchable.sh
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: real widening suites"
 for pair in scripts/handover/chief-kit/grant-round.sh:scripts/docs/test-dev-graph.sh \
             scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
             docs/plan-charter.md:scripts/docs/test-workflow-page-drift.sh \
-            scripts/handover/chief-kit/relay-batch.sh:scripts/docs/test-how-a-change-ships.sh; do
+            scripts/handover/chief-kit/next-dispatchable.sh:scripts/docs/test-how-a-change-ships.sh; do
     named="${pair%%:*}"; suite="${pair#*:}"
     change "$named"
     out="$( cd "$FX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$range" 2>/dev/null | awk '$1 == "LOCAL" { print $2 }' )"
@@ -3171,7 +3171,7 @@ flr_case bad-head
 flr_head=not-a-commit; flr_rec="$FLR/.git/fast-local/$flr_head.tsv"; flr_run
 if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ]; then pass 'FL3i unresolved head refused'; else fail "FL3i unresolved head rc=$rc"; fi
 flr_hold_mutex() {
-    local ready="$1" duration="$2" release="${3:-}" i
+    local ready="$1" duration="$2" release="${3:-}"
     . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
     local HIMMEL_SUITE_SEMAPHORE_DIR="$FLH/mutex" HIMMEL_SUITE_SLOTS=1
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS
@@ -3181,10 +3181,7 @@ flr_hold_mutex() {
     if [ -z "$release" ]; then
         sleep "$duration"
     else
-        for (( i=0; i<50; i++ )); do
-            if [ -e "$release" ]; then break; fi
-            sleep .1
-        done
+        until [ -e "$release" ] || ! kill -0 "$$" 2>/dev/null; do sleep .1; done
     fi
 }
 flr_case mutex
@@ -4029,12 +4026,31 @@ fi
 cat > "$FLH/head-lock-late.sh" <<'EOS'
 #!/usr/bin/env bash
 set -uo pipefail
-. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_acquire\(\) \{/p' "$1" | sed '$d')"
-fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; what="$3" contested="${4:-}"
+. /dev/stdin <<< "$(sed -n -E '/^fl_head_lock_(stale|acquire)\(\) \{/,/^fl_mutex_release\(\) \{/p' "$1" | sed '$d')"
+own_tree_done() { :; }
+fl_fast_local_slots() { echo 1; }
+stop() { kill -TERM "$$"; sh -c 'kill -TERM "$PPID"'; }
+fl_lock_dir="$2"; head_sha=deadbeef; FL_LOCK_WAIT=4; fl_from_run=1; work="$2/work"; what="$3" contested="${4:-}"
 trap ': > "$fl_lock_dir/done"' EXIT
 mkdir() {
     command mkdir "$@" || return
     [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
+    [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || stop
+}
+printf() {
+    [ "$what" != stop-number ] || stop
+    builtin printf "$@"
+}
+trap() {
+    if [ "$what" = stop-clearing ] && [ -z "$1" ] && [ -s "$fl_lock_dir/$contested/pid" ] && [ ! -e "$fl_lock_dir/sent.2" ]; then
+        if [ -e "$fl_lock_dir/sent.1" ]; then : > "$fl_lock_dir/sent.2"; else : > "$fl_lock_dir/sent.1"; fi
+        stop
+    fi
+    builtin trap "$@"
+}
+sleep() {
+    [ "$what" != stop-waiting ] || stop
+    command sleep "$@"
 }
 hold() {
     echo in >> "$fl_lock_dir/in"
@@ -4046,10 +4062,11 @@ hold() {
 }
 rm() {
     if [ "$*" = "-rf -- $fl_lock_dir/head-deadbeef.lock" ] && grep -qx 2147483646 "$3/pid"; then
-        case "$what" in reclaim) hold ;; killed) exit 0 ;; esac
+        case "$what" in reclaim) hold ;; killed) kill -KILL "$$"; exit 0 ;; esac
     fi
     command rm "$@"
 }
+case "$what" in stop-*) fl_mutex_acquire; echo "the stop was lost: $?"; exit 1 ;; esac
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
@@ -4106,6 +4123,32 @@ else
     fail "FLS10 left guard: made=$fls_left left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
 fi
 
+for fls_name in head-deadbeef.lock head-deadbeef.lock.reclaim; do
+    for fls_what in stop-folder stop-number stop-clearing; do
+        [ "$fls_name $fls_what" != 'head-deadbeef.lock stop-clearing' ] || continue
+        fls_rd="$FLH/$fls_what-$fls_name"
+        mkdir -p "$fls_rd"
+        case "$fls_name" in *.reclaim) mkdir "$fls_rd/head-deadbeef.lock"; printf '%s\n' 2147483646 > "$fls_rd/head-deadbeef.lock/pid" ;; esac
+        bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" "$fls_what" "$fls_name" > "$fls_rd.out" 2>&1; rc=$?
+        if [ "$rc" = 143 ] && [ ! -e "$fls_rd/$fls_name" ]; then
+            pass "FLS10 $fls_what: TERM in that step for $fls_name leaves nothing of it behind"
+        else
+            fail "FLS10 $fls_what: rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+        fi
+    done
+done
+for fls_number in "$$" ''; do
+    fls_rd="$FLH/stop-waiting-${fls_number:-none}"
+    mkdir -p "$fls_rd/head-deadbeef.lock"
+    [ -z "$fls_number" ] || printf '%s\n' "$fls_number" > "$fls_rd/head-deadbeef.lock/pid"
+    bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-waiting > "$fls_rd.out" 2>&1; rc=$?
+    if [ "$rc" = 143 ] && [ -d "$fls_rd/head-deadbeef.lock" ] && [ "$(cat "$fls_rd/head-deadbeef.lock/pid" 2>/dev/null)" = "$fls_number" ]; then
+        pass "FLS10 TERM while another caller has the lock (number: ${fls_number:-not written yet}) leaves it alone"
+    else
+        fail "FLS10 stop-waiting (number: ${fls_number:-none}): rc=$rc left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+    fi
+done
+
 flr_case fls-term
 (flr_hold_mutex "$FLH/term-ready" 0 "$FLH/term-release") &
 fls_term_holder=$!
@@ -4114,7 +4157,7 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     sleep .1
 done
 flr_runs="$FLH/fls-term.runs"; : > "$flr_runs"
-flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=60
+flq_bg fls-term "$FLR" "$flr_head" SUITE_LOCK_WAIT=600
 fls_term_pid=$flq_pid
 for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if compgen -G "$FLH/mutex/head-*.lock/pid" >/dev/null || ! kill -0 "$fls_term_pid" 2>/dev/null; then break; fi
