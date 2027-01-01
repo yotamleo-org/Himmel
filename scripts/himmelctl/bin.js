@@ -334,7 +334,9 @@ options:
                           --with-codex or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
-  --without-search       install: leave local search (qmd) out of starter or custom profiles
+  --with-search          install: also set up local search (qmd); downloads about 3 GB
+                          and keeps a small server running
+  --without-search       install: take an earlier choice of local search back
   --with-codex           install: additionally select the codex lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
                           applied install persists a resolver allowlist.
@@ -368,7 +370,7 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withoutSearch', 'askAll'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withSearch', 'withoutSearch', 'askAll'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
@@ -389,7 +391,7 @@ const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
   items: '--items', json: '--json', profile: '--profile', yes: '--yes', askAll: '--ask-all',
   withModels: '--with-models',
-  lanes: '--lanes', withCodex: '--with-codex', withoutSearch: '--without-search',
+  lanes: '--lanes', withCodex: '--with-codex', withSearch: '--with-search', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
   deep: '--deep',
@@ -411,7 +413,7 @@ const RETIRED_ITEM_IDS = ['hermes-checkout', 'hermes-lanes'];
 
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
-  withModels: false, withoutSearch: false,
+  withModels: false, withSearch: false, withoutSearch: false,
   lanes: null, withCodex: false,
   prune: false,
   writeTracked: false,
@@ -455,6 +457,7 @@ function parseArgs(argv) {
     afkVerb: null,
     afkId: null,
     withModels: false,
+    withSearch: false,
     withoutSearch: false,
     lanes: null,
     withCodex: false,
@@ -744,6 +747,9 @@ function parseArgs(argv) {
         args.lanes = parsed.lanes;
         break;
       }
+      case '--with-search':
+        args.withSearch = true;
+        break;
       case '--without-search':
         args.withoutSearch = true;
         break;
@@ -1453,7 +1459,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const guardPlugin = scope === 'project'
     && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
   if (profile === 'starter') {
-    answers.qmd = true;
+    answers.qmd = false;
   }
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
@@ -1470,7 +1476,7 @@ function defaultAnswers(defaultScope, laneOpts, devOverlay) {
     opts,
   );
   const answers = buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
-  answers.qmd = true;
+  answers.qmd = false;
   return answers;
 }
 
@@ -3297,6 +3303,10 @@ function claudeVersionOk() {
 }
 
 async function cmdInstall(args) {
+  if (args.withSearch && args.withoutSearch) {
+    console.error('himmelctl: --with-search and --without-search exclude each other');
+    return 2;
+  }
   if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
   let profileAnswers = null;
   if (args.fromProfile) {
@@ -3357,13 +3367,15 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
-  if (args.withoutSearch) {
+  if (args.withSearch) {
+    answers.qmd = true;
+  } else if (args.withoutSearch) {
     if (requiresSearch(answers.profile)) {
       console.error('himmelctl: --without-search conflicts with a profile that requires local search');
       return 2;
     }
     answers.qmd = false;
-  } else if (!args.fromProfile && answers.qmd === true && fs.existsSync(cachePath())) {
+  } else if (!args.fromProfile && answers.qmd === false && fs.existsSync(cachePath())) {
     let prior;
     try {
       prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
@@ -3425,6 +3437,10 @@ async function cmdInstall(args) {
     const bin = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
     console.log(`himmelctl: not asked, left at the default (${defaulted.length}): ${defaulted.join(', ')}`);
     console.log(`  to be asked all of them: node ${bin} install --ask-all`);
+  }
+  if (rc === 0 && !args.declined && !args.withoutSearch && answers.qmd === false) {
+    console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
+    console.log('  to add it: run the same install command again with --with-search');
   }
   return rc;
 }
