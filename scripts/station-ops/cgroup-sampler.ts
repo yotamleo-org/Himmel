@@ -255,6 +255,14 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
+const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh)|pre-commit)$/;
+function lintOf(x: Proc, list: Proc[]): number {
+  const at = new Map(list.map((y) => [y.pid, y]));
+  let root = x.ppid;
+  for (let up = at.get(x.ppid), n = 0; up && n < list.length; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;
+  return root;
+}
+
 type Running = { name: string; kind: string; total: number; by: { unit: string; n: number }[] };
 function running(procs: Procs): Running[] {
   const out = new Map<string, Running>();
@@ -262,7 +270,7 @@ function running(procs: Procs): Running[] {
     for (const name of new Set(list.filter((x) => x.kind).map((x) => x.name))) {
       const own = list.filter((x) => x.name === name);
       const kind = own[0].kind!;
-      const n = kind === "lint" ? new Set(own.map((x) => x.ppid)).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
+      const n = kind === "lint" ? new Set(own.map((x) => lintOf(x, list))).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
       const c = out.get(name) ?? { name, kind, total: 0, by: [] };
       c.total += n;
       c.by.push({ unit, n });
@@ -378,12 +386,12 @@ export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: 
 
 function sendChief(text: string, tries = SEND_TRIES) {
   const child = spawn("systemd-run", ["--user", "--collect", "--quiet", "--wait", "--slice=himmel.slice", "--", "bash", join(import.meta.dir, "..", "audits", "chief-alert.sh"), text], { stdio: ["ignore", "ignore", "inherit"] });
-  child.on("error", (e) => console.error(`cgroup-sampler: line to the chief not sent: ${e.message}`));
-  child.on("exit", (code) => {
-    if (code === 0) return;
-    console.error(`cgroup-sampler: line to the chief not sent: systemd-run exit ${code}`);
+  const failed = (why: string) => {
+    console.error(`cgroup-sampler: line to the chief not sent: ${why}`);
     if (tries > 1) setTimeout(sendChief, SEND_AGAIN_MS, text, tries - 1);
-  });
+  };
+  child.on("error", (e) => failed(e.message));
+  child.on("exit", (code) => { if (code !== 0) failed(`systemd-run exit ${code}`); });
 }
 
 export const telegramArgv = (text: string): string[] => ["reply", "operator", text];
@@ -538,12 +546,13 @@ export function tick(o: Options): Row {
   row.lag_ms = o.lagMs ?? null;
   row.fleet_ok = o.fleet ?? null;
   const events = signalEvents(eventsFile(o.env));
+  const lines: string[] = [];
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
     (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
     if (a.unit === "station") {
       const top = Object.entries(row.groups).filter(([, g]) => g.class).sort((x, y) => (y[1].current ?? 0) - (x[1].current ?? 0))[0];
-      if (top) (o.tellChief ?? sendChief)(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
+      if (top) lines.push(`Memory is short on this computer: ${a.reason}. The agent that holds most is ${ownerOf(owners, top[0])} with ${((top[1].current ?? 0) / 1024 ** 3).toFixed(1)} GB.`);
     }
   }
   const fresh = loadAlerts(prev, row, o.procs ?? {}, procs, owners, o.cpus ?? cpus().length).filter((a) =>
@@ -551,7 +560,8 @@ export function tick(o: Options): Row {
   for (const a of fresh) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
   }
-  if (fresh.length) (o.tellChief ?? sendChief)(fresh.map((a) => a.text).join(" "));
+  lines.push(...fresh.map((a) => a.text));
+  if (lines.length) (o.tellChief ?? sendChief)(lines.join(" "));
   append(samplesFile(o.env), row);
   return row;
 }

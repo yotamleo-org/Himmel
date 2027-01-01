@@ -231,9 +231,17 @@ linux("14719: four scans at once give one line that names thread and command and
 });
 
 const linting = (f: Fake, lints: number) => {
-  const pids = Array.from({ length: lints }, (_, i) => [2000 + 10 * i, 2001 + 10 * i]).flat();
+  const pids: number[] = [];
+  const add = (pid: number, ppid: number, argv: string) => { pids.push(pid); proc(f, pid, ppid, argv, 1, "R"); };
+  for (let i = 0; i < lints; i++) {
+    const top = 2000 + 10 * i;
+    add(top, 1, "bash scripts/ci/shellcheck-pr-range.sh abc");
+    for (const bin of [1, 2, 3]) {
+      add(top + bin, top, "python3 /h/bin/pre-commit run shellcheck --files a.sh");
+      add(top + bin + 3, top + bin, "shellcheck a.sh");
+    }
+  }
   f.files.set(`${HOME_SLICE}/${C}/cgroup.procs`, pids.join("\n") + "\n");
-  for (const pid of pids) proc(f, pid, 3000 + Math.floor(pid / 10), "shellcheck a.sh", 1, "R");
 };
 
 linux("14719: the parallel parts of one lint count as one, and different scans are not copies", () => {
@@ -293,8 +301,11 @@ linux("14719: when memory is short the chief is told which agent holds most", ()
   const at = (min: number) => ({ ...rows[0], ts: new Date(Date.parse(T0) + min * 60_000).toISOString() });
   writeFileSync(b.h.samples, [at(0), at(1)].map((x) => `${JSON.stringify(x)}\n`).join(""));
   p.set("/proc/pressure/memory", "some avg10=20 avg60=0 avg300=0 total=0\nfull avg10=20 avg60=0 avg300=0 total=0\n");
+  p.set("/proc/loadavg", "60.00 9.00 9.00 1/900 1\n");
   b.pass(2);
-  expect(b.told).toEqual(['Memory is short on this computer: PSI memory full avg10 above 10% for 3 samples. The agent that holds most is "e21-worktrees" (thread-w) with 6.0 GB.']);
+  expect(b.told.length).toBe(1);
+  expect(b.told[0]).toContain(" This computer is overloaded: load 60 ");
+  expect(b.told.map((x) => x.split(" This computer")[0])).toEqual(['Memory is short on this computer: PSI memory full avg10 above 10% for 3 samples. The agent that holds most is "e21-worktrees" (thread-w) with 6.0 GB.']);
   expect(b.sent.length).toBe(1);
 });
 
