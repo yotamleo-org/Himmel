@@ -767,7 +767,7 @@ cat > "$TMP/flip/git" <<'EOF'
 PATH=${PATH#*:}
 git "$@"
 rc=$?
-case " $* " in *" ls-tree "*scripts/handover/critics.json*) git -C "$FLIP_REPO" update-ref refs/heads/main "$FLIP_TO" ;; esac
+case " $* " in *scripts/handover/critics.json*) git -C "$FLIP_REPO" update-ref refs/heads/main "$FLIP_TO" ;; esac
 exit "$rc"
 EOF
 chmod +x "$TMP/flip/git"
