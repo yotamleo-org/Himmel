@@ -265,6 +265,14 @@ the matcher|.[$k].PreToolUse[0].matcher = "run_command"
 the command|.[$k].PreToolUse[0].hooks[0].command |= sub("could not run here"; "did not run")
 a second command|.[$k].PreToolUse[0].hooks += [{type: "command", command: "echo mine"}]
 EOF
+    jq --arg k "$KEY" '.[$k].PreToolUse[0].hooks[0].timeout = 5' "$X/hooks.ours" > "$P/.agents/hooks.json"
+    cp "$P/.agents/hooks.json" "$X/hooks.before"
+    ( cd "$P" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.stop" 2>&1
+    if cmp -s "$X/hooks.before" "$P/.agents/hooks.json" && [ -f "$P/scripts/harnesses/antigravity-checks.sh" ] && grep -q 'Take the entry out yourself' "$X/un.stop" && ! grep -q '^Uninstall complete\.' "$X/un.stop"
+    then ok "edited: the whole uninstall stops at it, and the checks it starts stay"; else bad "edited: the whole uninstall: $(tail -n 6 "$X/un.stop")"; fi
+    jq --arg k "$KEY" 'del(.[$k])' "$X/hooks.ours" > "$P/.agents/hooks.json"
+    uninstall_it "edited: with the entry taken out the uninstall goes through"
+    install_it
     jq --arg k "$KEY" '.[$k].PreToolUse[0].hooks[0].command += " \u0027Other=other.sh\u0027"' "$X/hooks.ours" > "$P/.agents/hooks.json"
     if install_it && cmp -s "$X/hooks.ours" "$P/.agents/hooks.json"; then ok "edited: an entry of ours with another list of checks is brought up to date"; else bad "edited: another list of checks"; fi
   fi
