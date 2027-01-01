@@ -41,14 +41,14 @@
       "done/wrapped": ["Agent finished, workspace cleared", "The agent has ended its session and its workspace is cleaned up."],
       "done/dropped": ["Closed without building it", "Closed as won’t do, duplicate or delivered elsewhere. Not counted as merged."],
       "agent/testing": ["Testing its own work", "The agent runs every test its change touches, before anyone reviews it. Next: they pass and its proof runs."],
-      "built/prepush": ["Ready to open pull request", "Tests, proof and review all pass on this exact change, and that is on record. Nothing can be pushed without it. Next: the pull request opens."],
+      "built/prepush": ["Ready to open pull request", "Tests and proof pass on this exact change, and that is on record. Nothing can be pushed without it. Next: the pull request opens."],
       "todo/backlog": ["Backlog", "Not yet pulled into the work. Jira has it in Backlog, ahead of To Do."],
       "go/queue": ["In the merge queue", "Its pull request is in the merge queue and waits for its turn. Next: it merges, or it leaves the queue."]
     },
     "gates": {
       "todo": ["Ready to hand out", "Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it."],
       "agent": ["Tests pass", "Passes when the change is written and every test it touches passes on the agent’s own machine."],
-      "built": ["Ready to open pull request", "Passes when the tests, the proof and the agent review all pass on this exact change. Only then can a pull request open."],
+      "built": ["Ready to open pull request", "Passes when the tests and the proof pass on this exact change. Only then can a pull request open."],
       "review": ["Review approved", "Passes when the review is approved and every comment is closed."],
       "checks": ["CI passed", "Passes when every CI check passes on the latest change."],
       "go": ["Go signed", "Passes when the final checklist is clean and the go is signed for this exact change. Nothing merges without it."],

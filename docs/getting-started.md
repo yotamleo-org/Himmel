@@ -423,7 +423,7 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 > paths and the retired `public` step are in
 > [configuration.md](configuration.md#41-env--the-file-based-config). The
 > directive also can't relax any safety rail. The guards your install has still
-> apply. In a himmel checkout, a review must also pass before a PR is opened,
+> apply. In a himmel checkout, a review must also pass before a change merges,
 > the branch's commits must carry the `Platforms tested:` line (for script
 > changes) and the `Security reviewed:` line (for anything but docs), and history
 > rewrites and edits to your own settings stay refused.
