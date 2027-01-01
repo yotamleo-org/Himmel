@@ -125,16 +125,23 @@ case "$NAME" in ''|*[!a-z0-9-]*) echo "ERR register-state: name must be kebab-ca
 
 STATE_ROOT="$STATE_HOST/$USER_ARG"
 
+# shellcheck source=../lib/prim.sh
+. "$SCRIPT_DIR/../lib/prim.sh"
 mkdir -p "$(dirname "$REG")"
 LOCK="$REG.lock"
 tries=0
 # prim-ok: a 10 s bounded wait ending in an explicit busy error naming the lock; with_lock waits without limit
-until mkdir "$LOCK" 2>/dev/null; do
+until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
+    if [ "$?" -eq 2 ]; then
+        rmdir "$LOCK" 2>/dev/null || true
+        echo "ERR register-state: cannot claim registry lock: $LOCK" >&2
+        exit 2
+    fi
     tries=$((tries + 1))
     [ "$tries" -le 100 ] || { echo "ERR register-state: registry lock busy: $LOCK (remove it if no other registration is running)" >&2; exit 2; }
     sleep 0.1
 done
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null || true' EXIT
 
 verdict="$(REG="$REG" RP="$REPO_PATH" NAME="$NAME" BUCKET="$BUCKET" node -e '
   const fs=require("fs"), e=process.env;
