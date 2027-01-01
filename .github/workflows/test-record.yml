@@ -1,11 +1,5 @@
 name: test-record
 
-# What each shell test reads, once a night (scripts/ci/record-reads.py). Parts 1 to 8
-# are the runner's full run, part "daily" is the daily tier the full run leaves out.
-# What every part leaves out stays without a usable record: the runner's fixed
-# SKIP_LIST (tests that need a real VM, the network, a key, the pinned claude CLI or
-# an Arch container), and a test whose tool the CI image lacks. left-out-<part>.txt
-# holds each with the runner's reason, and replay-record.py prints them.
 on:
   schedule:
     - cron: '47 3 * * *'
@@ -34,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, daily]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, daily]
     container:
       image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
@@ -68,7 +62,7 @@ jobs:
       - name: Record this part of the shell tests (chooses and gates nothing)
         env:
           PART: ${{ matrix.shard }}
-          SHARD: ${{ matrix.shard == 'daily' && '1/1' || format('{0}/8', matrix.shard) }}
+          SHARD: ${{ matrix.shard == 'daily' && '1/1' || format('{0}/16', matrix.shard) }}
           MANIFEST: records/manifest-${{ matrix.shard }}.txt
           RECORDS: records/records-${{ matrix.shard }}.jsonl
           HOME_CANARY_TIMEOUT: "9600"

@@ -198,9 +198,9 @@ printf 'scripts/test-plant.sh\n'
 EOF
 g add -A && g commit -qm "add stub selector" || exit 2
 printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
-today() { # <work tree> <tests> <size of today's list> <name> <wanted --reds row>...
-    local tree="$1" size="$3" name="$4" row good=1
-    printf 'HEAD\t%s\n' "$2" > "$TMP/reds"
+today() {
+    local tree="$1" tests="$2" size="$3" name="$4" row good=1
+    printf 'HEAD\t%s\n' "$tests" > "$TMP/reds"
     shift 4
     python3 -I "$REPLAY" --records "$out" --repo "$tree" --fixed "$TMP/fixed" \
         --merges "HEAD^..HEAD" --reds "$TMP/reds" > "$TMP/replay" 2>"$TMP/replay.err" || good=0
