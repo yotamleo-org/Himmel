@@ -54,6 +54,9 @@ q="$tmp/.cache/project"
 mkdir -p "$q"
 new_project "$q" || { echo "FAIL no project below a cache folder"; exit 1; }
 mkdir "$q/drafts" "$q/node_modules"
+mkdir "$tmp/bin" "$HOME/himmel_tmp/work"
+printf '%s\n' '#!/bin/sh' "cat '$tmp/mounts'" > "$tmp/bin/mount"
+chmod +x "$tmp/bin/mount"
 
 env_project() {
     mkdir -p "$1/shop/__pycache__" || return 1
