@@ -132,6 +132,36 @@ for (const [name, change] of [
   });
 }
 
+function checkBefore(matcher, change) {
+  return withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === matcher && readPhaseEntry(g.hooks[0].command));
+    change(group, group.hooks[0]);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    return invoke('--check', fixture);
+  }, { wired: true });
+}
+
+const recast = (flag) => (group, hook) => { hook.command = hook.command.replaceAll('--chain --entry-timeout-s=180 ', flag); };
+const MCP = JSON.parse(readFileSync(join(HERE, '..', 'himmel', 'phase', 'PreToolUse.mcp-policy.json'), 'utf8')).groups[0].matcher;
+for (const [name, matcher, change, said] of [
+  ['the shell chain without a stated limit', 'Bash', recast('--chain '), /outside its one form/],
+  ['the shell chain in lifecycle mode', 'Bash', recast('--chain --lifecycle '), /outside its one form/],
+  ['the read checks without a stated limit', 'Read|Grep', recast('--chain '), /outside its one form/],
+  ['the read checks as a single check', 'Read|Grep', recast(''), /outside its one form/],
+  ['the read checks for fewer tools', 'Read|Grep', (group) => { group.matcher = 'Read'; }, /wraps read-checks for Read, its list says Read\|Grep/],
+  ['a single check as a chain', MCP, (group, hook) => { hook.command = hook.command.replaceAll('run-hook-with-bash.js" "', 'run-hook-with-bash.js" --chain "'); }, /outside its one form/],
+  ['a single check for fewer tools', MCP, (group) => { group.matcher = 'mcp__.*delete.*'; }, /wraps mcp-policy for mcp__/],
+]) {
+  test(`a wrapped entry before a call is read unchanged, and refused with ${name}`, () => {
+    const same = checkBefore(matcher, () => {});
+    assert.equal(same.status, 0, same.stderr);
+    const result = checkBefore(matcher, change);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, said);
+  });
+}
+
 test('another wrapper path is not read as today\'s entry', () => {
   const result = checkPhased((c) => c.replace('phase-entry.sh', 'other-entry.sh'));
   assert.doesNotMatch(result.stdout, /already wired/);
