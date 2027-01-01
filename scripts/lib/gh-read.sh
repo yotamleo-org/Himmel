@@ -294,6 +294,12 @@ gh_read() {
             "$( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_bucket_of "$@")" >> "$GH_READ_REFUSED_FILE" 2>/dev/null
         return 124
     fi
+    local TMPDIR="${TMPDIR:-}"
+    if [ -z "$TMPDIR" ] && [ -r "$_GHR_HERE/himmel-tmp.sh" ]; then
+        export -n TMPDIR
+        # shellcheck source=scripts/lib/himmel-tmp.sh
+        TMPDIR="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && printf '%s\n' "$root")" || TMPDIR=""
+    fi
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
         errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }

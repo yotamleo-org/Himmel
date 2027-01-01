@@ -10,7 +10,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 HELPER="$REPO/scripts/lib/gh-read.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/gh-read-test.XXXXXX")" || exit 1
-trap 'rm -rf "$W"' EXIT
+DISK=""
+trap 'rm -rf "$W" ${DISK:+"$DISK"}' EXIT
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+DISK="$(. "$REPO/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir gh-read-test)" || { echo "FAIL - no disk folder for the temp folder rows"; exit 1; }
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
@@ -1195,6 +1199,25 @@ rm -f "$W/wallet-dn/first.leak"
 LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$MACSEC$W/wallet:$PATH" bash "$HELPER" run view 5
 check "X7 both names exported with fixture tokens on entry: the first child gh-read starts names neither (only the LEAK_PROBE control)" "LEAK_PROBE" "$(leaks "$W/wallet-dn/first.leak")"
 check "X7a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+mkdir -p "$W/tmpbin" "$W/home-tmp"
+cat > "$W/tmpbin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = "run view 5" ]; then
+    ls "$HIMMEL_TMP_ROOT" > "$TMPSEEN" 2>/dev/null
+    echo "child ${TMPDIR-unset}" >> "$TMPSEEN"
+fi
+exec "$REALSTUB" "$@"
+STUB
+chmod +x "$W/tmpbin/gh"
+for row in "root 2" "emptyroot 1"; do
+    : > "$W/tmpseen"
+    env -u TMPDIR HOME="$W/home-tmp" HIMMEL_TMP_ROOT="$DISK/root" REALSTUB="$W/bin/gh" TMPSEEN="$W/tmpseen" \
+        GH_READ_ENV_ROOT="$W/${row% *}" PATH="$W/tmpbin:$PATH" bash "$HELPER" run view 5 >/dev/null 2>&1
+    check "Y1 no TMPDIR (${row% *}): the buffers are in the disk temp folder while gh runs" "${row#* }" "$(grep -c '^gh-read\.' "$W/tmpseen")"
+    check "Y2 no TMPDIR (${row% *}): gh itself gets no TMPDIR" "child unset" "$(grep '^child ' "$W/tmpseen")"
+    check "Y3 no TMPDIR (${row% *}): no buffer stays behind" "" "$(ls "$DISK/root" 2>/dev/null)"
+done
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]
