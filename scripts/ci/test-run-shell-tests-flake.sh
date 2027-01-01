@@ -60,6 +60,25 @@ fi
 rm -rf "$sb"
 fi
 
+echo "== F1b: a flake is recorded as a failure, and stops a run that stops at a failure =="
+sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake1b.XXXXXX") || { fail "F1b: mktemp failed"; sb=""; }
+if [ -n "$sb" ]; then
+mk_flake_sandbox "$sb" "" 1
+run_flake "$sb" SUITE_STOP_ON_FAIL=1 SUITE_JOBS=1 SUITE_MANIFEST="$sb/manifest" HIMMEL_SUITE_LEDGER="$sb/runs"
+if [ "$rc" -eq 1 ] && grep -qE '^ran 1 .*test-flaky\.sh$' "$sb/manifest" \
+    && grep -q 'test-flaky\.sh.*"rc":1,' "$sb/runs" && ! grep -q 'test-flaky\.sh.*"rc":0,' "$sb/runs"; then
+  pass "F1b: the manifest and the run ledger hold the exit code of the first try"
+else
+  fail "F1b: rc=$rc manifest: $(cat "$sb/manifest") ledger: $(cat "$sb/runs") out: $out"
+fi
+if grepq "$out" 'STOPPED:' && ! grepq "$out" '^\[PASS\].*test-pass\.sh'; then
+  pass "F1b: SUITE_STOP_ON_FAIL=1 starts nothing after a flake"
+else
+  fail "F1b: the run went on after a flake: $out"
+fi
+rm -rf "$sb"
+fi
+
 echo "== F2: fail then fail is FAIL =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake2.XXXXXX") || { fail "F2: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then

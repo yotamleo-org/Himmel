@@ -182,7 +182,7 @@ if command -v bun >/dev/null 2>&1; then
   rc=0; m7 bunflaky/flaky.test.ts "$T/m7a.xml" || rc=$?
   if [ "$rc" = 1 ]; then ok "M7: a file that fails then passes on the retry: wrapper exits 1"; else bad "M7: flaky wrapper exit $rc: $(tail -3 "$T/m7.log")"; fi
   write_manifest "$T/m7a.txt" --report bun "$T/m7a.xml" .
-  same_lines "M7: the retry's report replaces the first, so the flaky file reads ran 0" "$T/m7a.txt" "ran 0 bunflaky/flaky.test.ts"
+  same_lines "M7: the first report stays, so the flaky file reads ran 1" "$T/m7a.txt" "ran 1 bunflaky/flaky.test.ts"
   rc=0; m7 bunflaky/always.test.ts "$T/m7b.xml" || rc=$?
   if [ "$rc" != 0 ]; then ok "M7: an always-failing file: wrapper exits nonzero"; else bad "M7: always-failing wrapper exit 0"; fi
   write_manifest "$T/m7b.txt" --report bun "$T/m7b.xml" .

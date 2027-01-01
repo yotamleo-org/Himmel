@@ -263,6 +263,11 @@ if [ "${#failed[@]}" -eq 0 ]; then
   exit 0
 fi
 start=$SECONDS
+report_of() { if [ "$nb" -eq 1 ]; then printf '%s' "$outfile"; else printf '%s' "$logs/$1.xml"; fi; }
+for i in "${failed[@]}"; do
+  report=$(report_of "$i")
+  [ -z "$report" ] || ! grep -q ' failures="[1-9]' "$report" || cp "$report" "$logs/$i.first.xml"
+done
 run_round 2 "${failed[@]}"
 for i in "${failed[@]}"; do
   if [ "$(bucket_rc "$i" 2)" -eq 86 ] && witness_hit "$i" 2; then
@@ -278,6 +283,9 @@ for i in "${failed[@]}"; do
   finish "$rc"
 done
 retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
+for i in "${failed[@]}"; do
+  [ ! -s "$logs/$i.first.xml" ] || cp "$logs/$i.first.xml" "$(report_of "$i")"
+done
 if ! merge_junit; then
   printf '[FAIL] %s — could not merge the bucket JUnit reports\n' "$suite"
   exit 1
