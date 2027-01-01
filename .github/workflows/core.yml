@@ -89,6 +89,14 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
+      - name: Install pinned shfmt (loop rows of the runner comparison)
+        run: |
+          shfmt_ver=3.15.0
+          shfmt_sha=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_amd64" -o "$RUNNER_TEMP/shfmt"
+          echo "${shfmt_sha}  $RUNNER_TEMP/shfmt" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
+
       - name: go test -race
         id: gotest
         working-directory: core
