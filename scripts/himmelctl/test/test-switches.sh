@@ -253,9 +253,22 @@ printf '{}' > "$HOME/.himmel/config.json"
 mkdir -p "$W/nojq"
 for tool in bash node git grep env dirname cat; do ln -s "$(command -v "$tool")" "$W/nojq/$tool"; done
 check "without jq the list shows what the check itself reads" [ "$(PATH="$W/bin:$W/nojq" by_station json_get guard:worktree-ceiling state)" = off ]
+mkdir -p "$W/nobash"
+for tool in node git env; do ln -s "$(command -v "$tool")" "$W/nobash/$tool"; done
+ALT="$(command -v bash)"
+printf '#!%s\nPATH=%q exec %q "$@"\n' "$ALT" "$PATH" "$ALT" > "$W/alt-bash"; chmod +x "$W/alt-bash"
+NODE="$(command -v node)"
+OUT="$(HIMMELCTL_BASH="$W/alt-bash" HIMMEL_CONFIG_DIR="$W/station" PATH="$W/nobash" "$NODE" "$BIN" switches --json 2>/dev/null \
+    | "$NODE" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).find((r)=>r.id==="guard:worktree-ceiling").state)')"
+check "the bash named in HIMMELCTL_BASH reads the older setting" [ "$OUT" = on ]
 rm "$W/station/config.json"; mkfifo "$W/station/config.json"
 OUT="$(HIMMEL_CONFIG_DIR="$W/station" timeout 60 node "$BIN" switches 2>&1)"; RC=$?
 check "a station setting that is no regular file does not stop the listing" [ "$RC" -eq 0 ]
+rm "$HOME/.himmel/config.json"; mkfifo "$HOME/.himmel/config.json"
+OUT="$(timeout 60 node "$BIN" switches 2>&1)"; RC=$?
+check "account settings that are no regular file do not stop the listing" [ "$RC" -eq 0 ]
+check "and they show as unreadable" has "$OUT" unreadable
+rm "$HOME/.himmel/config.json"
 printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
 check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on
 check "and its way back names the command that shows why" has "$(json_get guard:worktree-ceiling back)" "could not be read, so this check enforces; see what is wrong: himmelctl config list policy"

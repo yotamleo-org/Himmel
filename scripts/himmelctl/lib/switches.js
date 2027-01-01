@@ -160,7 +160,7 @@ function modeIsRead(guard) {
 
 function olderSetting(root, key) {
   const lib = path.join(root, 'scripts', 'lib', 'workflow-guards.sh');
-  return spawnSync('bash', ['-c', '. "$1" && _wg_config_lookup "$2"', 'switches', lib, key],
+  return spawnSync(resolveBash(), ['-c', '. "$1" && _wg_config_lookup "$2"', 'switches', lib, key],
     { encoding: 'utf8', timeout: 30000 }).stdout === '1';
 }
 
@@ -214,6 +214,7 @@ function policyRows(root) {
   const config = policyConfigPath();
   let policy;
   try {
+    if (!fs.statSync(config).isFile()) return [listed('policy', 'unreadable', config, 'himmelctl config list policy')];
     policy = JSON.parse(fs.readFileSync(config, 'utf8')).policy || {};
   } catch (e) {
     if (e.code !== 'ENOENT') return [listed('policy', 'unreadable', config, 'himmelctl config list policy')];
