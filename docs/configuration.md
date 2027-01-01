@@ -393,7 +393,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 |---|---|---|---|
 | `block-edit-on-main` *(only where the installer added it, to your project or your user)* | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
+| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
@@ -887,8 +887,12 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 The generated file carries a `_generated` note and an install with
 `--commit-install` commits it, so worktrees carry it too. An overlay you wrote yourself
 is never replaced or committed by the installer. A project that has `codex` on `PATH`
-at install time gets no overlay and keeps codex `hard` and `required: true`. To make
-codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
+at install time gets no overlay and keeps codex `hard` and `required: true`. When you
+get codex later, run the install again: it replaces the generated overlay with one that
+changes nothing, so codex is a hard reviewer again, and back when codex is gone. It does so
+only with an overlay that an install on this computer wrote in this folder and nobody changed.
+Any other one stays, for example in a fresh clone, and the install says so; delete it to make
+codex a hard reviewer.
 
 **Rows whose provider has no launcher.** The supported providers are `openai-codex`,
 `claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.

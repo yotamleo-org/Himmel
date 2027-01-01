@@ -2460,23 +2460,19 @@ test('the enrichment script default Claude model is the one the pending row keep
   assert.match(src, /"model": "haiku"/, 'the script default is no longer the routed Haiku');
 });
 
-test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
-  const ask = { lane: 'sonnet', model: 'claude-sonnet-5-5', modelClass: 'standard', effort: 'medium', named: true };
-  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
-    assert.ok(resolveModel(REGISTRY, { ...ask, chain, kind }).refusal, kind);
-  }
-  for (const chain of ['helper', 'api', 'one-shot']) assert.ok(!resolveModel(REGISTRY, { ...ask, chain, kind: chain }).refusal, chain);
-  for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, ask.model, 'high', REGISTRY), 'standard');
-});
-
-test('the Claude lane serves no Opus 5.5, on any chain or as a judge, and serves Opus 5.6', () => {
-  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief'], ['helper', 'helper'], ['api', 'api'], ['one-shot', 'one-shot']]) {
-    const ask = { lane: 'opus', modelClass: 'deep', chain, kind, effort: 'medium', named: true };
-    assert.ok(resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-5' }).refusal, `Opus 5.5 on ${chain}`);
-    assert.ok(!resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-6' }).refusal, `Opus 5.6 on ${chain}`);
-  }
-  for (const provider of ['anthropic', 'claude']) {
-    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-5', 'high', REGISTRY), null);
-    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-6', 'high', REGISTRY), 'deep');
-  }
-});
+for (const [lane, modelClass, older, latest] of [
+  ['sonnet', 'standard', 'claude-sonnet-5-5', 'claude-sonnet-5-6'],
+  ['opus', 'deep', 'claude-opus-5-5', 'claude-opus-5-6'],
+]) {
+  test(`the Claude lane serves no ${older}, on any chain or as a judge, and serves ${latest}`, () => {
+    for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief'], ['helper', 'helper'], ['api', 'api'], ['one-shot', 'one-shot']]) {
+      const ask = { lane, modelClass, chain, kind, effort: 'medium', named: true };
+      assert.ok(resolveModel(REGISTRY, { ...ask, model: older }).refusal, `${older} on ${chain}`);
+      assert.ok(!resolveModel(REGISTRY, { ...ask, model: latest }).refusal, `${latest} on ${chain}`);
+    }
+    for (const provider of ['anthropic', 'claude']) {
+      assert.equal(effectiveJudgeClass(provider, older, 'high', REGISTRY), null);
+      assert.equal(effectiveJudgeClass(provider, latest, 'high', REGISTRY), modelClass);
+    }
+  });
+}
