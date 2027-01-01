@@ -49,7 +49,8 @@ base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
 # shellcheck source=../lib/suite-semaphore.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite-semaphore.sh"
 if [ "$dry" = 0 ] && ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh $base"; then
-  echo "shellcheck-pr-range: no heavy-lint slot, running unqueued" >&2
+  echo "shellcheck-pr-range: NOT RUN, no heavy-lint slot (the line above says why)" >&2
+  exit 75
 fi
 [ "$dry" = 1 ] || trap 'suite_sem_heavy_release' EXIT
 

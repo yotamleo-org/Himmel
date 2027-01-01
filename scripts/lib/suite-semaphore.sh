@@ -379,14 +379,15 @@ SUITE_SEM_HEAVY_SLOT=''
 SUITE_SEM_HEAVY_OLD_SLOT=''
 
 suite_sem_heavy_acquire() {
-    local label="${1:-heavy-lint}" hint="${2:-}" dir n poll wait deadline rc=0
+    local label="${1:-heavy-lint}" hint="${2:-}" dir n poll wait began told now rc=0
     local sv_slot="$SUITE_SEM_SLOT" sv_old="$SUITE_SEM_OLD_SLOT" sv_owner="$SUITE_SEM_OWNER_PID" sv_held="${HIMMEL_SUITE_SLOT_HELD:-}" sv_set="${HIMMEL_SUITE_SLOT_HELD+x}"
     _suite_sem_heavy_held_ok && return 0
     dir="$(_suite_sem_first_dir)/heavy-lint"
     n=$(_suite_sem_heavy_slots)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
-    wait=$(_suite_sem_uint "${HIMMEL_HEAVY_LINT_WAIT:-}" 1800)
-    deadline=$(( $(date +%s) + wait ))
+    wait=$(_suite_sem_uint "${HIMMEL_HEAVY_LINT_WAIT:-}" 0)
+    began=$(date +%s)
+    told=$began
     while :; do
         if _suite_sem_try_all "$dir" "$n" "$label"; then
             SUITE_SEM_HEAVY_SLOT="$SUITE_SEM_SLOT"
@@ -398,7 +399,12 @@ suite_sem_heavy_acquire() {
             rc=$?
         fi
         [ "$rc" -eq 2 ] && break
-        if [ "$(date +%s)" -ge "$deadline" ]; then
+        now=$(date +%s)
+        if [ "$now" -ge "$told" ]; then
+            printf 'suite-semaphore: all %s heavy-lint slot(s) on this computer are busy; waiting (%ss so far)\n' "$n" "$((now - began))" >&2
+            told=$((now + 300))
+        fi
+        if [ "$wait" -gt 0 ] && [ "$((now - began))" -ge "$wait" ]; then
             printf 'ERR suite-semaphore: all %s heavy-lint slot(s) busy after %ss; retry: %s\n' "$n" "$wait" "$hint" >&2
             rc=75
             break
