@@ -1570,7 +1570,7 @@ upgrade QMD_MOCK_RELOAD_RC=1
 [ "$calls" = '--user daemon-reload' ] || fail "(z26) a failed reload: a unit was started or stopped ($calls)"
 
 two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
-kill "$gm_pid"; wait "$gm_pid" 2>/dev/null || true
+rm -f "$xdg3/qmd/mcp-gmail.pid"
 set_show SubState qmd-daemon.service dead
 set_show SubState qmd-daemon-gmail.service exited
 upgrade
