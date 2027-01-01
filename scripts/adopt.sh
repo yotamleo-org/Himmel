@@ -864,7 +864,11 @@ holds_expected() {
 }
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
-  if [[ $STEP_HASHED -ne 1 ]] || holds_expected; then remember_written "$STEP_FILE"; fi
+  if [[ $STEP_HASHED -ne 1 ]]; then
+    remember_written "$STEP_FILE"
+  elif holds_expected; then
+    will_hold "$STEP_FILE" <<< "$STEP_EXPECTS"
+  fi
   if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
   find_others_edits "$STEP_FILE"
   STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0; STEP_EXPECTS=""
@@ -884,11 +888,19 @@ track_seeded_critics() {
   return 0
 }
 shared_file_hashes() {
-  local f
+  local f i written
   track_seeded_critics
   for f in "${SHARED_FILES[@]}"; do
     edited_by_others "$f" && continue
-    [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
+    written=""
+    for i in "${!WRITTEN_FILES[@]}"; do
+      [[ "${WRITTEN_FILES[i]}" != "$f" ]] || written="${WRITTEN_HASHES[i]:-}"
+    done
+    if [[ -z "$written" ]]; then
+      [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
+    elif [[ "$written" != absent ]]; then
+      echo "${written% *}"
+    fi
   done
   return 0
 }

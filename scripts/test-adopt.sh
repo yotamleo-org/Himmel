@@ -543,6 +543,53 @@ out_tf=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target
 if grepq "$(git -C "$tf" show HEAD:.claude/settings.json)" MINE; then fail "the repeat committed an edit made before the hook wiring failed: $out_tf"; fi
 grepq "$out_tf" "sweep them in): .*.claude/settings.json" || fail "the repeat does not name the settings (wire-fails): $out_tf"
 echo "ok: settings saved right before the hook wiring fails are named by the repeat and stay out of the install commit"
+tg="$work/trial-fails-written"; new_trial "$tg" fails-written; mkdir -p "$tg/.claude"
+echo '{"env":{"OLD":"1"}}' > "$tg/.claude/settings.json"; git -C "$tg" add .claude; git -C "$tg" commit -q -m "chore: settings"
+cat > "$work/late-fails-written/mv" <<STUB
+#!/usr/bin/env bash
+"$(command -v mv)" "\$@" || exit 1
+if [ "\${!#}" = "$tg/.claude/settings.json" ]; then : > "$work/moved-fails-written"; exit 1; fi
+STUB
+cat > "$work/late-fails-written/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"hash-object -- .claude/settings.json")
+    if [ -e "$work/moved-fails-written" ] && [ ! -e "$work/edited-fails-written" ]; then
+      "$real_git" "\$@"; : > "$work/edited-fails-written"
+      echo '{"env":{"OLD":"1","MINE":"1"}}' > "$tg/.claude/settings.json"; exit 0
+    fi ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-fails-written/mv" "$work/late-fails-written/git"
+if out_tg=$(PATH="$work/late-fails-written:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tg" --commit-install 2>&1); then fail "fixture: the hook wiring that fails after its write did not stop the install: $out_tg"; fi
+[ -e "$work/edited-fails-written" ] || fail "fixture: the edit after the written settings were checked did not happen: $out_tg"
+out_tg=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tg" --commit-install 2>&1) || fail "the repeat failed (fails-written): $out_tg"
+if grepq "$(git -C "$tg" show HEAD:.claude/settings.json)" MINE; then fail "the repeat committed an edit made right after the written settings were checked: $out_tg"; fi
+grepq "$out_tg" "sweep them in): .*.claude/settings.json" || fail "the repeat does not name the settings (fails-written): $out_tg"
+echo "ok: settings saved right after a failed hook wiring is checked are named by the repeat and stay out of the install commit"
+tn2="$work/trial-late-note"; new_trial "$tn2" late-note; mkdir -p "$tn2/.git/hooks"
+echo node_modules/ > "$tn2/.gitignore"; git -C "$tn2" add .gitignore; git -C "$tn2" commit -q -m "chore: ignore"
+cat > "$tn2/.git/hooks/reference-transaction" <<'HOOK'
+#!/bin/sh
+[ "$1" != prepared ] || exit 1
+HOOK
+chmod +x "$tn2/.git/hooks/reference-transaction"
+cat > "$work/late-late-note/git" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"hash-object -- .gitignore") [ -e "$work/edited-late-note" ] || { : > "$work/edited-late-note"; echo my-late-notes.txt >> "$tn2/.worktreeinclude"; } ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-late-note/git"
+out_tn2=$(PATH="$work/late-late-note:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tn2" --commit-install 2>&1) || fail "the install failed (late note): $out_tn2"
+[ -e "$work/edited-late-note" ] || fail "fixture: the edit while the installer writes its note did not happen: $out_tn2"
+rm -f "$tn2/.git/hooks/reference-transaction"
+out_tn2=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tn2" --commit-install 2>&1) || fail "the repeat failed (late note): $out_tn2"
+if grepq "$(git -C "$tn2" log --oneline)" "add himmel"; then fail "the repeat committed although a file was edited while the installer wrote its note: $out_tn2"; fi
+grepq "$out_tn2" "sweep them in): .*.worktreeinclude" || fail "the repeat does not name .worktreeinclude (late note): $out_tn2"
+echo "ok: a file saved while the installer writes its note is named by the repeat and stays out of the install commit"
 tc="$work/trial-copy-fails"; new_trial "$tc" copy-fails
 cat > "$work/late-copy-fails/cat" <<STUB
 #!/usr/bin/env bash
