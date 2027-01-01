@@ -3923,10 +3923,18 @@ _bwimc_check_interp_body() {
                     esac ;;
             esac
         fi
-        kind=""; i=0
+        kind=""; i=0; t2=""
         while [ "$i" -lt "$n" ]; do
-            _bwimc_unqv "${toks[$i]}"; t=$_BWIMC_UNQ; t="${t##*/}"
+            _bwimc_unqv "${toks[$i]}"; t=$_BWIMC_UNQ
+            case "$t2:$t" in
+                split:*) t="${t%%[[:space:]]*}"; t2="env" ;;
+                env:--split-string=*) t="${t#*=}"; t="${t%%[[:space:]]*}" ;;
+                env:--s* | env:-S | env:-[!-]*S) t2="split" ;;
+                env:-S* | env:-[!-]*S*) t="${t#*S}"; t="${t%%[[:space:]]*}" ;;
+            esac
+            t="${t##*/}"
             _tolower_ascii "$t"; t="${_TOLOWER_OUT%.exe}"
+            [ "$t" != env ] || t2="env"
             case "$t" in
                 eval) kind="eval"; break ;;
                 bash|sh|zsh|dash|ksh|su|runuser|flock) kind=shc; break ;;
@@ -4387,7 +4395,7 @@ for _bwimc_afi in "${!_bwimc_readings[@]}"; do
     [ "$_BWIMC_AF" = "${_bwimc_readings[$_bwimc_afi]}" ] \
         || { _bwimc_readings+=("$_BWIMC_AF"); _bwimc_rmodes+=("${_bwimc_rmodes[$_bwimc_afi]}"); }
 done
-_BWIMC_WRAP_RE='(^|[[:space:]/])(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)'
+_BWIMC_WRAP_RE='(^|[[:space:]/]|[[:space:]]-[a-z]*s|[[:space:]]--split-string=)(bash|sh|zsh|dash|ksh|su|runuser|flock|eval)(\.exe)?([[:space:]]|$)'
 for _bwimc_ri in "${!_bwimc_readings[@]}"; do
 _bwimc_hb="${_bwimc_readings[$_bwimc_ri]}"
 _BWIMC_NLENC="${_bwimc_rmodes[$_bwimc_ri]}"
