@@ -78,7 +78,7 @@ resume_files() { find "$SB" -maxdepth 1 -name 'state.json.resume-*' | wc -l | tr
 
 echo ""
 echo "Case 0: the comparisons see a match at the start of a text that is longer than a pipe holds"
-long="$(printf 'early\n%0200000d' 0)"
+long="$(printf 'early\n%02000000d' 0)"
 case "$(assert_has probe early "$long")" in *PASS:*) pass "a text that is there is found" ;; *) fail "a text that is there is found" ;; esac
 case "$(assert_lacks probe early "$long")" in *FAIL:*) pass "a text that should be absent is found" ;; *) fail "a text that should be absent is found" ;; esac
 
