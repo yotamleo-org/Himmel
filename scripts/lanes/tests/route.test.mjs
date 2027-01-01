@@ -457,7 +457,7 @@ test('a grant file read error has no effect on a step preview', () => {
 test('a brief can key the route before its parent directory exists', () => {
   const { dir, grants, ask, run } = grantFixture();
   const alias = join(dir, 'alias');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const parent = join(dir, 'new');
   const path = join(parent, 'brief.md');
   assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
@@ -478,7 +478,7 @@ test('operator grant steps W5 one rung and binds both spellings of a brief to on
   assert.equal(asked.status, 0, asked.stdout);
   assert.deepEqual(out(asked).step, { from: 'deep:medium', to: 'deep:high', authority: 'operator', pointer: 'worker' });
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(checked.status, 0, checked.stdout);
   const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
