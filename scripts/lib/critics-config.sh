@@ -10,8 +10,7 @@
 #             {"review":"no_code_review"|null,"panel":[row,...],
 #              "files":{"base":<path>,"local":<path>|null}}
 #           every row carries effective `mode` (hard | best-effort | advisory),
-#           pre-promotion `configured_mode`, `required` (boolean), defaults filled in, and
-#           `shipped`: true when himmel's own list or its installer set the row, not the user.
+#           pre-promotion `configured_mode`, and `required` (boolean), defaults filled in.
 #   rc 0 = resolved; rc 2 = config error, `<file>: <why>` on stderr;
 #   rc 3 = cannot evaluate (no node found), reason on stderr.
 #
