@@ -3073,7 +3073,7 @@ function placeFastProgram() {
   const git = fs.statSync(path.join(root, '.git'), { throwIfNoEntry: false });
   if (!git || !git.isDirectory()) return;
   const r = spawnSync(resolveBash(), ['-p', path.join(root, 'scripts', 'himmel', 'phase-program.sh'), 'fetch'], { stdio: 'ignore' });
-  if (r.status === 0) console.log('himmelctl: placed the fast program for the safety checks');
+  if (r.status === 0) console.log('himmelctl: fetched the fast program for the safety checks into ~/.himmel/phase');
 }
 
 function applyPluginStep(answers) {
