@@ -182,7 +182,7 @@ scripts/evidence/drivers/himmel/12684.sh	gnu-flag	2	pre-existing GNU-only shell 
 scripts/evidence/drivers/himmel/12704.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
-scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	The bwrap proof compares Linux PID namespaces inside and outside the sandbox. The probe requires readable and distinct namespace IDs at scripts/evidence/drivers/himmel/12829.sh:20 and :21, and the driver rejects a failed probe at :30.
 scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
@@ -190,7 +190,7 @@ scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof re
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/14444.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/14444.sh	gnu-flag	1	The Linux Fleet memory proof reads the kernel peak RSS at scripts/evidence/drivers/himmel/14444.sh:98. It requires a positive peak at :99 and stops if the Bun probe fails at :117.
 scripts/evidence/drivers/himmel/6889.sh	bash32	2	pre-existing lint finding on main baselined after main merge regeneration
 scripts/evidence/test-record-on-boat.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/gen-changelog.sh	errexit	1
@@ -237,7 +237,6 @@ scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fi
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-focus-refresh-chains.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
@@ -249,7 +248,7 @@ scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	1	The caller 
 scripts/handover/chief-kit/test-tick-fields.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-parked.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-tick-pool-stale.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	12	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read the Linux boot ID and monotonic uptime to check state observation and drop ordering. The suite skips other platforms at scripts/handover/chief-kit/test-tick-state-db.sh:7.
 scripts/handover/chief-kit/test-wrap-merged.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/tick.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/tick.sh	mktemp	1
@@ -557,9 +556,9 @@ scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that 
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
 scripts/lib/test-go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/test-handover-path.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-handover-path.sh	gnu-flag	2	T10f compares the Bash path walk with GNU realpath. The suite probes realpath -m at scripts/lib/test-handover-path.sh:490 and skips the comparison if unsupported.
 scripts/lib/test-handover-path.sh	mktemp	1
-scripts/lib/test-interaction-call.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
 scripts/lib/test-load-config.sh	mktemp	1
 scripts/lib/test-load-dotenv.sh	bash32	1
 scripts/lib/test-load-dotenv.sh	mktemp	1
@@ -582,7 +581,7 @@ scripts/lib/test-shared-branch-lock.sh	mktemp	1
 scripts/lib/test-suite-bwrap.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-telemetry.sh	mktemp	1
 scripts/lib/test-ticket-status.sh	gnu-flag	5	The live-session fixtures read Linux process names to check ticket ownership. Procfs availability selects the corresponding cases at scripts/lib/test-ticket-status.sh:203 and :1126.
-scripts/lib/test-tracker-contract.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-tracker-contract.sh	gnu-flag	1	The test uses Linux procfs to force a read error when permission bits cannot make the fixture unreadable at scripts/lib/test-tracker-contract.sh:447. It skips if no suitable regular file remains at :451.
 scripts/lib/test-unchecked-mktemp.sh	mktemp	126
 scripts/lib/test-unwire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-unwire-singlekey.sh	mktemp	1
@@ -595,7 +594,7 @@ scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
 scripts/lib/test-worktree-inuse.sh	shellcheck	1
-scripts/lib/ticket-status.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:454 and the absence check refuses to certify a free document at :471.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
 scripts/lib/unwire-hud-config.sh	errexit	1
@@ -611,7 +610,7 @@ scripts/lib/wire-luna-vault.sh	errexit	1
 scripts/lib/wire-pretooluse-hooks.sh	errexit	1
 scripts/lib/wire-statusline.sh	errexit	1
 scripts/lib/wire-statusline.sh	mktemp	1
-scripts/lib/worktree-inuse.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/worktree-inuse.sh	gnu-flag	2	The Linux holder scan reads parent PIDs to exclude its own ancestry. It requires Linux and procfs at scripts/lib/worktree-inuse.sh:98. Darwin uses its lsof branch at :144.
 scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1

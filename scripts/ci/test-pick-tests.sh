@@ -149,6 +149,7 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json scripts/lint/test-list-enforced-rules.sh
 .claude/settings.json go:core
+scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
