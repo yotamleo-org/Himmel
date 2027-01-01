@@ -75,7 +75,7 @@ WIRE_CODEX_SPECS_JQ='
   [ $set[] | select(.name != $gate) as $e
     | codexcmd($e.script | sub("^.*/"; "")) as $cmd
     | { name: $e.name,
-        pat: ("[.]codex/run-hook[.]sh.* --sandbox (" + ([$e.name, $e.aliases[]] | join("|")) + ")[.]sh$"),
+        pat: ("^sh -c .for r in .*[.]codex/run-hook[.]sh.* --sandbox (" + ([$e.name, $e.aliases[]] | join("|")) + ")[.]sh$"),
         cmd: $cmd,
         stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: 60 } ] } } ]
 '
