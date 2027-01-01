@@ -2529,7 +2529,7 @@ fl_claim_dir() {
     case "$rc" in
         0) fl_owns "$1" || rc=1 ;;
         2) ;;
-        *) rmdir "$1" 2>/dev/null; rc=1 ;;
+        *) rc=1 ;;
     esac
     return "$rc"
 }

@@ -4038,6 +4038,14 @@ mkdir() {
     command mkdir "$@" || return
     [ "${1##*/}" != "$contested" ] || echo yes >> "$fl_lock_dir/made"
     [ "$what" != stop-folder ] || [ "${1##*/}" != "$contested" ] || stop
+    if [ "$what" = gone-folder ] && [ ! -e "$fl_lock_dir/gone" ]; then
+        : > "$fl_lock_dir/gone"
+        command rmdir "$1"
+    fi
+}
+rmdir() {
+    echo "$1" >> "$fl_lock_dir/removed"
+    command rmdir "$@"
 }
 printf() {
     [ "$what" != stop-number ] || stop
@@ -4091,7 +4099,7 @@ case "$what" in stop-*) fl_mutex_acquire; echo "the stop was lost: $?"; exit 1 ;
 rc=0
 fl_head_lock_acquire || rc=$?
 if [ "$rc" = 75 ]; then exit 0; elif [ "$rc" != 0 ]; then echo "acquire ended with $rc"; exit "$rc"; fi
-case "$what" in taken-*) echo 'got the lock' ;; next) : > "$fl_lock_dir/next-got-in" ;; esac
+case "$what" in taken-*) echo 'got the lock' ;; next | gone-folder) : > "$fl_lock_dir/next-got-in" ;; esac
 if [ "$what" = lock ]; then
     hold
     [ "$(cat "$fl_lock_dir/head-deadbeef.lock/pid")" = "$$" ] || echo 'lost the lock' >> "$fl_lock_dir/in"
@@ -4170,12 +4178,20 @@ for fls_what in taken-full taken-bare-full taken-late own-full; do
     case "$fls_what" in
         taken-bare-full) [ -e "$fls_rd/head-deadbeef.lock/other" ] || fls_got="$fls_got, the lock of the other run is gone" ;;
         own-full)
-            [ ! -d "$fls_rd/head-deadbeef.lock" ] || find "$fls_rd/head-deadbeef.lock" -exec touch -t 202001010000 {} +
+            if [ -d "$fls_rd/head-deadbeef.lock" ]; then find "$fls_rd/head-deadbeef.lock" -exec touch -t 202001010000 {} +; else fls_got="$fls_got, its lock was gone at once"; fi
             bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" next >> "$fls_rd.out" 2>&1
             if [ ! -e "$fls_rd/next-got-in" ] || compgen -G "$fls_rd/head-*" >/dev/null; then fls_got="$fls_got, the next run did not get in"; fi ;;
     esac
     if [ "$fls_got" = "$fls_want" ] && ! grep -q 'got the lock' "$fls_rd.out"; then pass "FLS10 $fls_label"; else fail "FLS10 $fls_what: $fls_got, want $fls_want; left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"; fi
 done
+fls_rd="$FLH/gone-folder"
+mkdir -p "$fls_rd"
+bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" gone-folder > "$fls_rd.out" 2>&1; rc=$?
+if [ "$rc" = 0 ] && [ -e "$fls_rd/gone" ] && [ -e "$fls_rd/next-got-in" ] && [ ! -e "$fls_rd/removed" ]; then
+    pass 'FLS10 a run whose folder is gone before it writes its number removes no folder and tries again'
+else
+    fail "FLS10 gone-folder: rc=$rc removed=$(cat "$fls_rd/removed" 2>/dev/null) left=$(ls -A "$fls_rd") $(cat "$fls_rd.out")"
+fi
 fls_rd="$FLH/stop-slot"
 mkdir -p "$fls_rd"
 env -u HIMMEL_SUITE_SLOT_HELD LIB="$REPO_ROOT/scripts/lib" bash "$FLH/head-lock-late.sh" "$IS" "$fls_rd" stop-slot > "$fls_rd.out" 2>&1; rc=$?
