@@ -407,15 +407,16 @@ function finish_mkdir_claim(following) {
     mkdir_line = 0
 }
 
-function lint_mkdir(raw, line,   code) {
-    code = strip_prim_messages(raw, 1)
+function lint_mkdir(raw, line,   code, continues) {
+    code = strip_prim_messages(raw)
+    continues = strip_unquoted_comment(raw) ~ /([|][|]|&&)[[:space:]]*$/
     if (code !~ /[^[:space:]]/) return
     if (mkdir_chain != "") {
         code = mkdir_chain " " code
         raw = mkdir_chain_raw " " raw
         line = mkdir_chain_line
     }
-    if (code ~ /([|][|]|&&)[[:space:]]*$/) {
+    if (continues) {
         mkdir_chain = code
         mkdir_chain_raw = raw
         mkdir_chain_line = line
