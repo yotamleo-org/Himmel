@@ -795,6 +795,10 @@
             "blob": "2eaff08e5eb7bc73ae9b3d5241b3d018ec60105e"
           },
           {
+            "path": "scripts/handover/chief-kit/write-verdict.sh",
+            "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
+          },
+          {
             "path": "scripts/handover/write-verdict.sh",
             "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
           },
