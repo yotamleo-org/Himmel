@@ -407,7 +407,7 @@ ts_await_due() {
         due=$((se + ttl))
     fi
     [ "$due" -le $((se + max)) ] || due=$((se + max))
-    env TZ=UTC LC_ALL=C date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || env TZ=UTC LC_ALL=C date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
+    TZ=UTC date -u -d "@$due" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC date -u -r "$due" +%Y-%m-%dT%H:%M:%SZ # swallow-ok: the BSD form follows
 }
 
 ts_worker_state() {

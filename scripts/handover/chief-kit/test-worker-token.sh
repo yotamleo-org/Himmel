@@ -600,8 +600,8 @@ eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
 
 bucket
 said="$(env LC_ALL=xx_NONE bash "$SUT" mint "$D" Y-N1 2>"$WORK/err")"; rc=$?
-case "$rc $said" in "0 Y-N1-"????????) said=minted ;; esac
-eq "with a missing language a mint still gives a token" "$said" minted
+case "$rc $said" in "0 Y-N1-"????????) said=yes ;; *) said="no: $rc $said" ;; esac
+eq "with a missing language a mint still gives a token" "$said" yes
 eq "a mint never switches the language of bash itself" "$(grep -c 'worker-token.sh: .*setlocale' "$WORK/err")" 0
 
 printf '\n%d failure(s)\n' "$fails"
