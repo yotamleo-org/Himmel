@@ -28,11 +28,8 @@ trap cleanup EXIT
 # shellcheck disable=SC1091
 . "$live_repo_root/scripts/lib/git-clean.sh"
 repo_root="$work/repo"; mkdir -p "$repo_root"
-( cd "$live_repo_root" && git_clean ls-files -z --cached --others --exclude-standard \
-    | while IFS= read -r -d '' _f; do
-        if [ -e "$_f" ] || [ -L "$_f" ]; then printf '%s\0' "$_f"; fi
-      done \
-    | python3 -c 'import os, shutil, sys
+copy_repo() {
+  ( cd "$1" && git_clean ls-files -z --cached --others --exclude-standard | python3 -c 'import os, shutil, sys
 dst = sys.argv[1]
 for rel in sys.stdin.buffer.read().split(b"\0"):
     if not rel:
@@ -40,13 +37,21 @@ for rel in sys.stdin.buffer.read().split(b"\0"):
     rel = os.fsdecode(rel)
     out = os.path.join(dst, rel)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    if os.path.islink(rel):
-        os.symlink(os.readlink(rel), out)
-    elif os.path.isdir(rel):
-        os.makedirs(out, exist_ok=True)
-    else:
-        shutil.copy2(rel, out)' "$repo_root" ) \
-  || fail "fixture: copying the repo into the private repo copy failed"
+    try:
+        if os.path.islink(rel):
+            os.symlink(os.readlink(rel), out)
+        elif os.path.isdir(rel):
+            os.makedirs(out, exist_ok=True)
+        else:
+            shutil.copy2(rel, out)
+    except FileNotFoundError:
+        if os.path.lexists(rel):
+            raise
+        if os.path.lexists(out):
+            os.remove(out)' "$2" )
+}
+copy_said=$(copy_repo "$live_repo_root" "$repo_root" 2>&1) \
+  || fail "fixture: copying the repo into the private repo copy failed: $copy_said"
 git_clean -C "$repo_root" init -q >/dev/null 2>&1 || fail "fixture: git init of the private repo copy failed"
 git_clean -C "$repo_root" add -A >/dev/null 2>&1 || fail "fixture: git add of the private repo copy failed"
 adopt="$repo_root/scripts/adopt.sh"
