@@ -14,7 +14,7 @@ mkdir -p "$t/tool/scripts/cr" "$t/tool/scripts/vm/boat" && cp -R "$root/scripts/
 cat > "$t/tool/scripts/vm/boat/boat-pool.sh" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$RENTED.asked"
-cat "$RENTED" || { echo "not for a rented machine" >&2; exit 125; }
+cat "$RENTED" 2> /dev/null || { echo "not for a rented machine" >&2; exit 125; }
 FAKE
 away=$t/tool/scripts/cr/shellcheck-away.sh pinned=$root/scripts/cr/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
 version=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$pins")
