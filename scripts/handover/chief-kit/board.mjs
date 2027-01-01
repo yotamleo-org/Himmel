@@ -12,6 +12,8 @@
 // board file on disk carried before this write.
 //
 // Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s) with no part finished; no board is written.
+// After a stalled tick with finished parts, every program the board starts ends within 2.5 times that limit (100 s) of the
+// board's start, its GitHub reads within 0.75 times (30 s) in all, so that the state job's 120 s are enough to write it.
 //
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
@@ -32,7 +34,7 @@
 // PLATFORM GUARD: The chief kit is Linux-only (tick.sh
 // reads pgrep, atq and the konsole launch logs). Node ESM, no dependencies.
 //
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync as execChild, spawnSync as spawnChild } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -45,6 +47,12 @@ import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
 import { redact, goalOf } from './redact.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const startedAt = Date.now();
+let readsUntil = Infinity;
+const capped = (o) => (readsUntil === Infinity ? o
+    : { ...o, timeout: Math.max(1, Math.floor(Math.min(o.timeout, readsUntil - Date.now()))), killSignal: 'SIGKILL' });
+const execFileSync = (cmd, cmdArgs, o) => execChild(cmd, cmdArgs, capped(o));
+const spawnSync = (cmd, cmdArgs, o) => spawnChild(cmd, cmdArgs, capped(o));
 
 function handoverRoot() {
     try {
@@ -231,6 +239,7 @@ try {
 } catch (e) {
     if (e && e.code === 'ETIMEDOUT') {
         timedOut = true;
+        readsUntil = startedAt + 2.5 * tickTimeoutMs;
         readTick(String(e.stdout || ''));
     }
 }
@@ -283,7 +292,7 @@ const projectLine = /The project this console is FOR is \*\*`([^`]*)`\*\*/.exec(
 const prRepo = projectLine && projectLine[1].startsWith('/') ? projectLine[1] : repo;
 const readHelper = fileURLToPath(new URL('../../lib/gh-read.sh', import.meta.url));
 const GH = process.env.BOARD_GH || (existsSync(readHelper) ? readHelper : 'gh');
-const ghUntil = timedOut ? Date.now() + 30000 : Infinity;
+const ghUntil = timedOut ? Date.now() + Math.floor(0.75 * tickTimeoutMs) : Infinity;
 const ghJson = (ghArgs) => {
     const left = Math.min(45000, ghUntil - Date.now());
     if (left <= 0) return null;
@@ -301,7 +310,7 @@ const mergedPrs = gh(['pr', 'list', '--state', 'merged', '--limit', '1000', '--s
 const primaryRoot = () => {
     try {
         const common = gitClean(['-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-            { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+            capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         if (common) return dirname(common);
     } catch { }
     return resolve(HERE, '..', '..', '..');
@@ -746,10 +755,10 @@ docResults.forEach((b, i) => {
 });
 const githubOf = (dir) => {
     try {
-        const url = gitClean(['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const url = gitClean(['-C', dir, 'remote', 'get-url', 'origin'], capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/.exec(url);
         if (!m) return null;
-        const top = gitClean(['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const top = gitClean(['-C', dir, 'rev-parse', '--show-toplevel'], capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         return { base: `https://github.com/${m[1]}/${m[2]}`, top };
     } catch { return null; }
 };
