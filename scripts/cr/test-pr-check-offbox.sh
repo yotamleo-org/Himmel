@@ -1322,15 +1322,26 @@ case_raw_kept() {
     printf '{"stdout":"a test line\\n","error":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: an error beside the output is shown, not the output" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"error":"made up","stderr":"cleaning up\\n"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error beside the error output is shown, not the error output" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"type":"error","data":"OFFBOX1 0123 half","message":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error is shown without the output in it" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up"}'
     printf '{"exitCode":1,"message":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: a message beside the exit code is shown" no_result "the run ended with exit 1" 'its last line: {"exitCode":1,"message":"made up"}'
     printf 'a line of text\n{"stdout":"","error":"made up"}\n' >"$STUB/boat.prints"
     again
     check "raw-kept: an error after a line of text is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
-    printf '{"stdout":"","error":"made up"}\n{"stdout":"cut o' >"$STUB/boat.prints"
+    for n in '{"stdout":"cut o' '{"error":"cut o'; do
+        printf '{"stdout":"","error":"made up"}\n%s' "$n" >"$STUB/boat.prints"
+        again
+        check "raw-kept: an error before the cut $n is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    done
+    printf '{"stdout":"cut o' >"$STUB/boat.prints"
     again
-    check "raw-kept: an error before a cut answer is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    check "raw-kept: a cut answer says nothing" no_result "the run ended with exit 1" "$none"
     : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
     again
     check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
@@ -1394,6 +1405,16 @@ case_raw_kept() {
     echo 'mkdir "$home/.himmel/state/offbox-lost/20990101T000000Z-bx_other-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: another client saves at the same time: 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | tail -n 1)" = "20 20990101T000000Z-bx_other-1"
+    true &
+    n=$!
+    wait "$n"
+    rm -rf "$lost" && mkdir -p "$lost/.20250101T000000Z-bx_ended-$n"
+    for n in $(seq 10 34); do mkdir "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    printf '%s\n' 'ls "$home/.himmel/state/offbox-lost" >"$home/stub/seen"' 'at="$home/.himmel/state/offbox-lost/.20250101T000000Z-bx_live-'"$$"'"' 'mkdir "$at" && echo one >"$at/stdout" && echo two >"$at/stderr"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a save has no name yet while it is written" test "$(wc -l <"$STUB/seen" | tr -d ' ') $(tail -n 1 "$STUB/seen")" = "25 20260134T000000Z-bx_old-1"
+    check "raw-kept: another client's unfinished save stays whole" test "$(cat "$lost/.20250101T000000Z-bx_live-$$"/std*)" = one$'\n'two
+    check "raw-kept: an unfinished save of an ended client goes, and 20 stay" test "$(kept_raw | grep -c bx_ended) $(kept_raw | grep -vc '^[.]')" = "0 20"
     rm -rf "$lost"
     for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
     mkdir "$lost/20260101T000000Z-notes" "$lost/20260101T000000Z-notes-1-copy" && : >"$lost/20260102T000000Z-bx_old-1"
@@ -1421,7 +1442,10 @@ case_raw_kept() {
     ask boat
     check "raw-kept: a file that has the name already: it is said" nothing 75 "no result from a test machine (boat: cannot look, its output could not be kept)"
     check "raw-kept: a file that has the name already stays" grep -qx mine "$lost/20260101T000000Z-bx_9-1"
-    rm "$lost/20260101T000000Z-bx_9-1" && ln -s "$CASE/elsewhere" "$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
+    rm "$lost/20260101T000000Z-bx_9-1" && mkdir "$lost/20260101T000000Z-bx_9-1" && echo mine >"$lost/20260101T000000Z-bx_9-1/stdout" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a folder that has the name already stays as it is" test "$(ls "$lost/20260101T000000Z-bx_9-1") $(cat "$lost/20260101T000000Z-bx_9-1/stdout") $rc" = "stdout mine 75"
+    rm -r "$lost/20260101T000000Z-bx_9-1" && ln -s "$CASE/elsewhere" "$lost/20260101T000000Z-bx_9-1" && : >"$STUB/boat.calls"
     ask boat
     check "raw-kept: a link that has the name already stays" test -L "$lost/20260101T000000Z-bx_9-1" -a -z "$(ls -A "$CASE/elsewhere")"
 }

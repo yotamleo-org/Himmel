@@ -116,7 +116,7 @@ fi
 mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
-tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved=""
+tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved="" begun=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
 pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) |^provider=/ { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
@@ -659,18 +659,17 @@ take_answer() {
     base64 --decode <"$tmp/frame" >"$answer" 2>/dev/null || { why="the result is malformed"; return 1; }
     answer_counts
 }
+answer_lines() { if jq -e . "$tmp/stdout" >/dev/null 2>&1; then jq -c . "$tmp/stdout"; else cat "$tmp/stdout"; fi; }
 last_line() {
-    local says='def says: if type != "object" then . elif .error // .message then del(.stdout, .stderr) elif has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else . end;'
     {
         decode stdout
         echo
-        if jq -e . "$tmp/stdout" >/dev/null 2>&1; then
-            jq -c "$says says" "$tmp/stdout"
-        else
-            jq -Rr "$says"' (fromjson? // null) as $it | if ($it | type) == "object" then $it | says | tojson elif test("^[{]\"(stdout|stderr|exitCode)\":|^[{]\"type\":\"(stdout|stderr|exit)\"") then empty else . end' "$tmp/stdout"
-        fi
+        answer_lines | jq -Rr '(fromjson? // null) as $it | if ($it | type) == "object" then $it | if (.error // .message) or has("stdout") or has("stderr") or has("exitCode") or .type == "stdout" or .type == "stderr" or .type == "exit" then empty else tojson end
+            elif test("^[{]\"(stdout|stderr|exitCode)\":|^[{]\"type\":\"(stdout|stderr|exit)\"") then empty else . end'
         grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
         decode stderr
+        echo
+        answer_lines | jq -Rr 'fromjson? | objects | select(.error // .message) | del(.stdout, .stderr, .data) | tojson'
     } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain
 }
 clip() {
@@ -684,23 +683,28 @@ read_machine() {
     case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
 }
 keep_raw() {
-    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at
+    local lost="$home/.himmel/state/offbox-lost" id=${machine//[!A-Za-z0-9_-]/_} name line at part form='^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$'
     local -a kept=()
     id=${id:0:60}
     name="$unsaved-$id-$$"
+    part="$lost/.$name"
     about="its output could not be kept"
     if [ ! -L "$lost" ] && (umask 077 && mkdir -p "$lost") 2>/dev/null; then
-        [ ! -d "$lost/$name" ] || [ -L "$lost/$name" ] || rm -rf "${lost:?}/$name"
-        if ! mkdir -m 700 "$lost/$name" 2>/dev/null; then
-            :
-        elif { clip "$tmp/stdout" >"$lost/$name/stdout" && clip "$tmp/stderr" >"$lost/$name/stderr"; } 2>/dev/null; then
-            about="its output is kept in ~/.himmel/state/offbox-lost/$name"
-            for at in "$lost"/*; do
-                [[ -d "$at" && ! -L "$at" && "$at" != "$lost/$name" && "${at##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9_-]{1,60}-[0-9]+$ ]] && kept+=("$at")
-            done
-            [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
-        else
-            rm -rf "${lost:?}/$name"
+        [ "$begun" = "$name" ] || { [ ! -e "$lost/$name" ] && mkdir -m 700 "$part" 2>/dev/null && begun=$name; }
+        if [ "$begun" = "$name" ]; then
+            [ -d "$lost/$name" ] || { clip "$tmp/stdout" >"$part/stdout" && clip "$tmp/stderr" >"$part/stderr" && mv "$part" "$lost/$name"; } 2>/dev/null
+            if [ -d "$lost/$name" ]; then
+                about="its output is kept in ~/.himmel/state/offbox-lost/$name"
+                for at in "$lost"/*; do
+                    [[ -d "$at" && ! -L "$at" && "$at" != "$lost/$name" && "${at##*/}" =~ $form ]] && kept+=("$at")
+                done
+                [ "${#kept[@]}" -le 19 ] || rm -rf "${kept[@]:0:${#kept[@]}-19}"
+                for at in "$lost"/.[0-9]*; do
+                    [[ ! -L "$at" && -d "$at" && "${at##*/.}" =~ $form ]] && ! kill -0 "${at##*-}" 2>/dev/null && rm -rf "$at"
+                done
+            else
+                rm -rf "${part:?}"
+            fi
         fi
     fi
     printf 'OFFBOX the run on %s has no result, %s\n' "$id" "$about" >&2
@@ -727,6 +731,7 @@ ask() {
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
+        begun=""
         unsaved=$(date -u +%Y%m%dT%H%M%SZ)
         "${pool[@]}" --timeout "$secs" --wait-secs "$((until > SECONDS ? until - SECONDS : 0))" --payload "$tmp/payload" -- bash keeper.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &
         pool_pid=$!
