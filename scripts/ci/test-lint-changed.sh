@@ -12,10 +12,11 @@ export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 SHELL_LINT_SKIP_SH
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
 repo=$t/repo
-mkdir -p "$repo/scripts/handover/chief-kit" "$repo/scripts/ci" "$repo/scripts/x" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
+mkdir -p "$repo/scripts/handover/chief-kit" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
 cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/chief-kit/platform-dropped.re" "$repo/scripts/handover/chief-kit/"
 cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$repo/scripts/ci/"
+cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/" && : > "$repo/scripts/guardrails/git-env-baseline.txt"
 for stub in hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do
     cat > "$repo/scripts/$stub.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -36,8 +37,15 @@ say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; sed 's/^/    
 lints() { bash scripts/ci/lint-changed.sh "$t/scratch" "$@" > "$t/out" 2>&1; }
 red() { grep -q "^FAIL $1 (exit 1):" "$t/out"; }
 
-git checkout -q -b clean && echo 'echo b' >> scripts/x/a.sh && echo more >> docs/x.md && git commit -qam clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 17 ]; say $? "a clean change passes the 17 lints"
+git checkout -q -b clean && echo 'echo b' >> scripts/x/a.sh && echo more >> docs/x.md || exit 2
+cat > scripts/handover/scrubbed.sh <<'EOF'
+#!/usr/bin/env bash
+. "$(dirname "$0")/../lib/git-clean.sh" || exit 2
+git_env_scrub
+git status
+EOF
+git add -A && git commit -qm clean || exit 2
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 18 ]; say $? "a clean change passes the 18 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -53,10 +61,11 @@ printf 'npx %s\n\nbash scripts/x/a.sh --no-such-flag\n' vitest > docs/x.md
 { printf -- '---\nname: y\ndescription: Use when y.\n---\n'; head -c 30000 /dev/zero | tr '\0' 'a' | fold -w 80; } > marketplace/plugins/x/skills/y/SKILL.md
 printf 'left-pad==1.0\n' > docs/requirements-x.txt
 printf '#!/usr/bin/env bash\necho a\n' > scripts/x/test-new.sh
+printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet; do
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
@@ -66,11 +75,16 @@ for name in history-comments new-ticket-ids new-comments go-comments env-values 
 done
 
 git checkout -q -b weaker main && printf 'new.%s\n' exe > scripts/x/list.txt && printf '#!/usr/bin/env bash\nexit 0\n' > scripts/lint/check-platform-dropped.sh &&
+    printf '#!/usr/bin/env bash\nexit 0\n' > scripts/guardrails/check-git-env-scrub.sh && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh &&
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/ci/lint-changed.sh && git add -A && git commit -qm weaker && git checkout -q main && git merge -q --no-ff -m merge weaker || exit 2
 awk '/^      - name: lints of the changed lines/ { f = 1; next } f && /run: \|/ { g = 1; next } g && NF && !/^          / { exit } g { sub(/^          /, ""); print }' "$root/.github/workflows/pr.yml" > "$t/step.sh"
 mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.11.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
 step() { PATH="$t/bin:$PATH" RUNNER_TEMP="$t/runner" bash -e "$t/step.sh" > "$t/out" 2>&1; }
-! step && red platform-dropped; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
+! step && red platform-dropped && red git-env-scrub; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
+git checkout -q -b pr-clean main~1 && git merge -q --no-ff -m merge clean || exit 2
+step; rc=$?
+if command -v go > /dev/null; then [ "$rc" = 0 ]; else grep -q '^PASS git-env-scrub' "$t/out"; fi
+say $? "GitHub's step passes a clean pull request"
 git checkout -q clean
 ! step && grep -q 'not a merge commit' "$t/out"; say $? "GitHub's step refuses a checkout that is not a merge"
 ! lints no-such-commit && grep -q 'missing or unreachable' "$t/out"; say $? "an unreadable base is red"

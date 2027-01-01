@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -62,6 +62,15 @@ run_lint() {
             bash "$gate/scripts/hooks/check-pip-hashes.sh" ${paths[@]+"${paths[@]}"} ;;
         test-ratchet)
             from_rules scripts/ci/check-test-ratchet.sh && bash "$gate/scripts/ci/check-test-ratchet.sh" --range "$base" ;;
+        git-env-scrub)
+            from_rules scripts/guardrails/check-git-env-scrub.sh || return
+            if [ "$whole" = 1 ] || grep -qzxE 'scripts/guardrails/(check-git-env-scrub\.sh|git-env-baseline\.txt)|scripts/lib/git-clean\.sh|scripts/lanes/git-clean\.mjs' "$tmp/touched"; then
+                bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --tree
+                return
+            fi
+            git diff --name-only --diff-filter=d -z "$base" HEAD > "$tmp/scrub" || return
+            while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/scrub"
+            bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --files ${paths[@]+"${paths[@]}"} ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }
