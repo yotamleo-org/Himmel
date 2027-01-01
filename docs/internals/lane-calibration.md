@@ -1292,8 +1292,8 @@ to gate new launches, not reads.
 ## Every launch path applies a role-matched plugin profile
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
-(`scripts/lanes/plugin-profiles.json`). The chief launch, `hop.sh`, `schedule-resume.sh`, the
-morning-briefing `--llm` call and the automated review critic launched claude with the
+(`scripts/lanes/plugin-profiles.json`). The chief launch, `hop.sh`, `schedule-resume.sh`
+and the automated review critic launched claude with the
 operator's FULL plugin set. They now all go through
 `scripts/lanes/profile-settings.sh <profile>` (writes
 `~/.himmel/launch-profiles/<profile>.json`, **exit 2 = refuse**, never a silent
@@ -1304,7 +1304,7 @@ fallback to the full set) and the profile is picked from the role:
 | `chief.sh` launch | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd) |
 | `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh` |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
-| `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` | `bare` (floor plugins only) |
+| `cr/hermes-critic.sh` | `bare` (floor plugins only) |
 
 `role-profile.sh` precedence: explicit `profile:` line, then chief doc, then a
 doc carrying a `RETASK token` or `your RETASK nonce is` (`worker-impl`), else `user`. Sites that deliberately

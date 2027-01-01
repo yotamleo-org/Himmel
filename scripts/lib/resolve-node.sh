@@ -78,7 +78,8 @@ resolve_node() {
             mise) _rn_root="${MISE_DATA_DIR:-${HOME:-}/.local/share/mise}/installs/node" ;;
         esac
         [ -d "$_rn_root" ] || continue
-        _rn_newest="$(printf '%s\n' "$_rn_root"/*/bin/node | sort -V | tail -1)"
+        _rn_newest="$(printf '%s\n' "$_rn_root"/[0-9]*/bin/node | sort -V | tail -1)"
+        { [ -f "$_rn_newest" ] && [ -x "$_rn_newest" ]; } || _rn_newest="$(printf '%s\n' "$_rn_root"/*/bin/node | sort -V | tail -1)"
         if [ -n "$_rn_newest" ] && [ -x "$_rn_newest" ]; then printf '%s\n' "$_rn_newest"; return 0; fi
     done
 

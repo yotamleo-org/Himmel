@@ -228,11 +228,14 @@ mkclaude() {
     [ "$cwd" = - ] || ln -s "$cwd" "$root/10/cwd"
     mkenv "$root/10/environ" "$@"
 }
+no_seams=()
+while IFS= read -r n; do no_seams+=(-u "$n"); done < <(jq -r '[.[].seam_env_vars[]?] | unique[]' "$REGISTRY")
+[ "${#no_seams[@]}" -gt 0 ] || { echo "FAIL no seam names in $REGISTRY"; exit 1; }
 gate() {
     local proc="$1" key="$2"
     shift 2
     # shellcheck disable=SC2016 # $1..$3 expand in the child bash, by design
-    env -u ARMAUTOMERGE -u MERGE_ON_GREEN_LOG -u HIMMEL_CONSOLE_LEG -u HANDOVER_DIR -u HIMMEL_REPO "$@" \
+    env "${no_seams[@]}" "$@" \
         bash -c '. "$1" && _csg_gate "$2" 20 "$3"' _ "$GA/scripts/lib/chokepoint-seam-guard.sh" "$proc" "$key" 2>"$TMP/gate.err"
     printf '%s' "$?"
 }

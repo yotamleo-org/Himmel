@@ -8,7 +8,7 @@ set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
 SEQS=(
-  "reinstall-reuninstall|xfail-reinstall|A U D A W"
+  "reinstall-reuninstall||A U D A W"
 )
 
 run_sequences
