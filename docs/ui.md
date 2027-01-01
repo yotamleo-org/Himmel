@@ -210,8 +210,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
-  (it needs bun and takes about a minute); if that build fails, `himmelctl ui`
-  prints the config page instead, and you can build the page by hand with
+  (it needs bun and takes about a minute); if that build fails, the
+  other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
 - **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
   `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
