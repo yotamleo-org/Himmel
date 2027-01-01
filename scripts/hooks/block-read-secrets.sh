@@ -974,7 +974,7 @@ rs_cd_add() { RS_CD[${#RS_CD[@]}]=$1 RS_CD_GLOB[${#RS_CD_GLOB[@]}]=$2; }
 
 rs_guarded_folder() {
     local g lower
-    lower=$(unset CDPATH; cd -P -- "$1" 2>/dev/null && pwd -P) || return 0
+    if ! lower=$(unset CDPATH; cd -P -- "$1" && pwd -P); then return 0; fi
     _tolower_ascii "$lower"; lower=$_TOLOWER_OUT
     if [[ $lower/ =~ /(\.ssh|\.aws|\.kube|\.docker|gh|gcloud|legacy_credentials|config-audit|\.himmel|userdata|proc|peer-bridge)/ ]]; then return 0; fi
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
