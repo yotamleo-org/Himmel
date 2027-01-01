@@ -1036,8 +1036,8 @@ for contender in read write; do
       write) HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$store" ;;
     esac
   ) > "$store/out" 2> "$store/err" || rc=$?
-  check "lock: a false mkdir success does not let a $contender caller in" "1/$$/yes" \
-    "$rc/$(cat "$store/.lock/pid" 2>/dev/null || true)/$(grep -q 'store locked:' "$store/err" && echo yes || echo no)"
+  check "lock: a false mkdir success does not let a $contender caller in" "1/$$/yes/empty" \
+    "$rc/$(cat "$store/.lock/pid" 2>/dev/null || true)/$(grep -q 'store locked:' "$store/err" && echo yes || echo no)/$([ ! -s "$store/out" ] && echo empty || echo output)"
 done
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
