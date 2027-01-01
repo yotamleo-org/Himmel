@@ -73,7 +73,7 @@ denial_unacked() {
 denial_record_problem() {
     local d pg class pts err
     d="$(denial_ack_dir)"; pg="$d/$1.page"
-    if ! err="$(LC_ALL=C ls -ld -- "$pg" 2>&1 >/dev/null)"; then
+    if ! err="$(export LC_ALL=C; ls -ld -- "$pg" 2>&1 >/dev/null)"; then
         case "$err" in *": No such file or directory") return 1 ;; esac
         printf 'unreadable %s' "$pg"; return 0
     fi

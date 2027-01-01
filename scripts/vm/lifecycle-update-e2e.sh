@@ -82,7 +82,7 @@ else
     if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
         GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
     else
-        GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
+        GUEST_USER=$("$HIMMEL_VM_PYTHON" -I -c '
 import json, sys
 u = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("user")
 sys.exit(1) if not u else print(u)
@@ -160,7 +160,7 @@ else
     vm_boot
 fi
 
-GUEST_TMP=$(vm_ssh "python3 -c 'import tempfile; print(tempfile.gettempdir())'" </dev/null) || fail "step guest-tmp failed"
+GUEST_TMP=$(vm_ssh "python3 -I -c 'import tempfile; print(tempfile.gettempdir())'" </dev/null) || fail "step guest-tmp failed"
 [[ "$GUEST_TMP" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || fail "unusable guest temp folder '$GUEST_TMP'"
 SRC=$GUEST_TMP/rt-src
 STAGE=$GUEST_TMP/rt-stage

@@ -293,6 +293,18 @@ func payloads(t *testing.T, w world) map[string][]string {
 	return out
 }
 
+func TestNoAnswerForSpecialBlanks(t *testing.T) {
+	w := build(t)
+	if _, err := Check(w.input(bash("cat README.md"))); err != nil {
+		t.Errorf("an ordinary space: err = %v, want an answer", err)
+	}
+	for _, r := range []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2003, 0x2007, 0x2028, 0x202f, 0x205f, 0x3000} {
+		if _, err := Check(w.input(bash("cat README.md" + string(r) + "x"))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("U+%04X: err = %v, want no answer", r, err)
+		}
+	}
+}
+
 // TestSameAnswerAsScript compares every answer that Go gives. A call without one
 // has none to compare: its answer is the script's, which the program then runs.
 // TestBothRunnersWithTheLivePorts in the cli package compares such calls.

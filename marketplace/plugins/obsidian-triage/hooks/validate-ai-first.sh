@@ -55,12 +55,12 @@ check_enabled() {
 osb_python() {
   local candidate
   for candidate in python3 python "py -3"; do
-    if $candidate -c "import sys" >/dev/null 2>&1; then
+    if $candidate -I -c "import sys" >/dev/null 2>&1; then
       printf '%s' "$candidate"
       return 0
     fi
   done
-  if uv run --no-project python -c "import sys" >/dev/null 2>&1; then
+  if uv run --no-project python -I -c "import sys" >/dev/null 2>&1; then
     printf '%s' "uv run --no-project python"
     return 0
   fi
@@ -218,7 +218,7 @@ if check_enabled 4 && ! printf '%s\n' "$BODY" | grep -qE "$PREAMBLE_RE" ; then
 fi
 
 if check_enabled 5 && [[ -n "$PYTHON" ]]; then
-  NON_ASCII_HITS=$($PYTHON - "$FILE" <<'PYEOF'
+  NON_ASCII_HITS=$($PYTHON -I - "$FILE" <<'PYEOF'
 import re
 import sys
 
@@ -297,7 +297,7 @@ PYEOF
 fi
 
 if check_enabled 6 && [[ -n "$PYTHON" ]]; then
-  SECRET_HITS=$($PYTHON - "$FILE" <<'PYEOF'
+  SECRET_HITS=$($PYTHON -I - "$FILE" <<'PYEOF'
 import re
 import sys
 
@@ -334,7 +334,7 @@ PYEOF
 fi
 
 if check_enabled 7 && [[ -n "$PYTHON" ]]; then
-  TAG_HITS=$(AI_FIRST_FRONTMATTER="$FRONTMATTER" $PYTHON - <<'PYEOF'
+  TAG_HITS=$(AI_FIRST_FRONTMATTER="$FRONTMATTER" $PYTHON -I - <<'PYEOF'
 import os
 import re
 

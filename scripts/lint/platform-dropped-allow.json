@@ -187,13 +187,6 @@
       "    (\"rogue-scheduler-arm\", \"block-rogue-claude-schedule\", \"scheduler\", \"Bash\", {\"command\": \"schtasks /create /tn X /tr \\\"claude.exe go\\\" /sc ONCE /st 03:00\"}, \"feat\"),"
     ]
   },
-  "scripts/himmel-doctor.sh": {
-    "reason": "C99 detector: names the obsolete graphify.EXE path so stale untracked Gemini settings are flagged, never a Windows code path",
-    "lines": [
-      "            if (/(^|[/\\\\])graphify\\.exe$/i.test(executable) ||",
-      "            emit WARN C99-gemini-local \"untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths\" \\"
-    ]
-  },
   "scripts/himmelctl/lib/bypass-flags.json": {
     "reason": "bypass flag of the cadence-deny-powershell detector",
     "lines": [
