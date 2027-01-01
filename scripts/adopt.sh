@@ -380,13 +380,14 @@ seed_merge_trust_paths() {
 CLAUDE_ONLY_CRITICS_MARKER='"_generated": "adopt.sh found no codex CLI'
 recorded_sha() {
   local path
+  [[ -f "$(prov_ledger_path)" ]] || return 1
   path="$(_prov_abs_path "$1")" || return 1
   jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
 }
 
 relax_claude_only_critics() {
   local dest="$1" sha before built
-  if ! sha="$(recorded_sha "$dest" 2>/dev/null)" || [[ -z "$sha" || "$sha" != "$(prov_sha_file "$dest")" ]]; then
+  if ! sha="$(recorded_sha "$dest")" || [[ -z "$sha" || "$sha" != "$(prov_sha_file "$dest")" ]]; then
     echo "  kept scripts/cr/critics.local.json: it was written when this project had no codex CLI, but it is not as this install recorded it. Delete it if Codex should review here."
     return 0
   fi
@@ -414,7 +415,7 @@ relax_claude_only_critics() {
 seed_claude_only_critics() {
   local dest="$TARGET/scripts/cr/critics.local.json"
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
-  if command -v codex >/dev/null 2>&1 && [[ -f "$dest" && ! -L "$dest" ]] && { seeded_critics || [[ -n "$(recorded_sha "$dest" 2>/dev/null)" ]]; } \
+  if command -v codex >/dev/null 2>&1 && [[ -f "$dest" && ! -L "$dest" ]] && { seeded_critics || [[ -n "$(recorded_sha "$dest")" ]]; } \
     && jq -e '.panel | length > 0' "$dest" >/dev/null 2>&1; then
     relax_claude_only_critics "$dest"
     return
