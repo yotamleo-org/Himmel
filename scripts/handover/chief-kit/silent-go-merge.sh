@@ -1,57 +1,31 @@
 #!/usr/bin/env bash
 # silent-go-merge.sh — merge a GO'd PR whose worker went silent.
-#
-#   silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file> | --go-scan [--dry-run [--pr <n>]] --state <file>
-#
-# Only the worker merges (merge-on-green.sh); the chief only writes the GO file.
-# A worker that goes silent after its READY leaves a GO'd PR unmerged. For each
-# manifest worker this checks the following, in order, and stops at the first
-# that fails:
-#   - the newest marker bullet is `READY <pr> <head40> GREEN`, or the last bullet
-#     is a hand-off (it names its brief: `RESUME written: <…-RESUME.md>`), or the
-#     worker parked at PR-open (`LIVE — PR-OPEN-PARKED pr=N head=SHA`, optionally
-#     followed by a matching WRAPPED park marker and no intervening status),
-#     with no newer status; the READY or park marker gives pr and head;
-#   - the GO file <GO root>/.locks/go/<pr>.<head> exists and carries head=<head>;
-#   - neither the worker doc nor the GO file has been written for
-#     CHIEF_WAIT_WORKER_SILENT_MIN minutes (default 45), or CHIEF_WAIT_PARKED_SILENT_MIN
-#     minutes (default 1, 0 allowed) only for an explicitly parked worker whose
-#     matching process has exited and whose queue lock is no longer held;
-#   - no process carries the doc's stem in its argv, unless the worker handed off.
-#     A parked worker with a live process or held queue lock is never merged.
-#     Alive and only quiet: one alert, no merge.
-# Then ready-check.sh <pr> <head> must PASS, and either print `TRUST-PATH: no` or,
-# with `TRUST-PATH: yes`, find a trust-reviewed= line in the GO file.
-# If all of that holds, it runs, from the root of the himmel checkout this helper
-# lives in (the cwd must be that root, else it holds as not-checkout-root), the bare
-# relative form the merge allow rule matches (any other spelling is classifier-denied):
-#   bash scripts/handover/merge-on-green.sh <pr> [--jira-transition] --worker-doc <doc> --go <GO file>
-# --jira-transition is added only when the worker doc says `completes-ticket: yes`
-# above its Results, and no line there says no. merge-on-green.sh and the GO
-# verification it runs stay the authority; this only decides when to ask.
-#
-# Every merge, failed merge or refusal sends one operator alert through the
-# waiter's page sender (CHIEF_WAIT_PAGE_CMD, else merge-block-alert's bridge
-# send) and appends one bullet to --doc. It also prints the same line on stdout:
-#   SILENT-WORKER-MERGE <label> pr=<n> head=<sha> silent=<m>m
-#   SILENT-WORKER-MERGE-FAILED <label> pr=<n> head=<sha> rc=<rc>
-#   SILENT-WORKER-HELD <label> pr=<n> head=<sha> reason=<alive|ready-check|trust-path|not-checkout-root>
-# Each happens once per (worker, pr, head, outcome). --state keeps the keys, so a
-# re-arm neither re-merges nor re-alerts. A held worker that later dies still merges.
-#
-# Exit 0 when it printed a line; 1 when there was nothing new; 2 on a usage error or a failed scan read.
-# Seams (tests): CHIEF_SILENT_GO_READY_CHECK (replaces ready-check.sh),
-# CHIEF_SILENT_GO_PS (prints `<pid> <args>` lines instead of ps),
-# CHIEF_SILENT_GO_QUEUE_LOCK (replaces queue-lock.sh), CHIEF_SILENT_GO_CLOCK and CP_STATE_DIR (fixture only).
-# CHIEF_SILENT_GO_TIMEOUT bounds the merge (seconds, default 900). On expiry the
-# merge's process group and descendants are killed and it is reported as rc=124.
-#
 # PLATFORM GUARD: the chief kit is Linux-only. bash 3.2-safe.
+# Exit: 0 a result line was printed, 1 nothing new or an unreadable manifest, 2 usage or a failed scan read.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERE_REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+silent-go-merge.sh: MERGE a PR that has a GO file but whose worker went silent.
+Usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file>
+       silent-go-merge.sh --go-scan [--dry-run [--pr <n>]] --state <file>
+Run it from the root of its own himmel checkout. It merges through merge-on-green.sh only,
+after ready-check passes. With --doc it alerts the operator on every merge, failure or hold.
+--go-scan only records an ordinary merge (one that is a slice of a larger ticket also asks for the next
+slice); a hold of 15 minutes or a failure it will not retry
+goes to the live chief, else to the operator.
+--state keeps what already happened, so a re-run neither merges nor alerts twice.
+Env: CHIEF_WAIT_WORKER_SILENT_MIN (default 45), CHIEF_WAIT_PARKED_SILENT_MIN (default 1),
+CHIEF_WAIT_PAGE_CMD (alert sender), CHIEF_SILENT_GO_TIMEOUT (merge bound, seconds, default 900).
+Exit: 0 a result line was printed, 1 nothing new or an unreadable manifest,
+2 usage or a failed scan read.
+EOF
+  exit 2 ;;
+esac
 usage() {
     echo "usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file> | --go-scan [--dry-run [--pr <n>]] --state <file>" >&2
     exit 2
@@ -478,7 +452,6 @@ while IFS=$'\t' read -r label wdoc; do
     # shellcheck disable=SC2016  # the backtick is a literal Markdown quote around the path
     printf '%s\n' "$last" | grep -qE 'RESUME written:[[:space:]]*`?[^[:space:]`"<>():,;]+-RESUME\.md' && handoff=1
     if [ "$handoff" -eq 1 ]; then
-        # The waiver holds only when no stop marker is newer than the newest READY.
         ready_ln="$(printf '%s\n' "$worker_text" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' | tail -n 1 | cut -d: -f1)"
         stop_ln="$(printf '%s\n' "$worker_text" | grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED|LIVE[[:space:]]+—[[:space:]]+PR-OPEN-PARK-PENDING)([^A-Za-z0-9_]|$)' | tail -n 1 | cut -d: -f1)"
         if [ -n "$ready_ln" ] && [ "${stop_ln:-0}" -lt "$ready_ln" ]; then

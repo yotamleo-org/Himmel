@@ -165,7 +165,7 @@ for s in "${KF_G2_SUITES[@]}"; do
   mkdir -p "$G2/$(dirname "$s")"
   printf 'echo %s >> "%s"\n' "$s" "$G2/ran" > "$G2/$s"
 done
-LAST="${KF_G2_SUITES[11]}"
+LAST="${KF_G2_SUITES[${#KF_G2_SUITES[@]} - 1]}"
 
 g2_run() (
   KF_REPO="$G2"

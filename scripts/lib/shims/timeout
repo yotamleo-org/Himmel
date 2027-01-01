@@ -1,37 +1,21 @@
 #!/usr/bin/env bash
-# scripts/lib/shims/timeout — a GNU `timeout` stand-in for hosts with neither
-# `timeout` nor `gtimeout` (stock macOS). Put on PATH by scripts/lib/portable-timeout.sh,
-# only when no real one exists.
-#
-# Supports the GNU surface the suites use: [-k DUR|--kill-after=DUR]
-# [-s SIG|--signal=SIG] [--preserve-status] [--foreground] [-v] DURATION CMD...
-# DURATION is a number with an optional s/m/h/d suffix; 0 means no bound.
-# Exit: CMD's status; 124 when the bound fired (137 when -k had to KILL);
-# 125 usage; 127 CMD not found. --version prints a line, exit 0, so a
-# `--version` probe accepts it.
-#
-# bash 3.2-safe. CMD runs in its own process group (set -m) and the whole group
-# is signalled, like GNU timeout without --foreground; with --foreground CMD stays
-# in the caller's group and only CMD is signalled.
+# scripts/lib/shims/timeout — a GNU `timeout` stand-in for hosts with neither `timeout` nor `gtimeout`.
+# Exit: CMD's status; 124 when the bound fired (137 after a -k KILL; CMD's own status with --preserve-status); 125 usage; 127 CMD not found.
 
 set -u
 
 usage() { echo "timeout: $1" >&2; exit 125; }
 
 _secs() {
-    # digits with at most one dot, then one optional s/m/h/d suffix
     local num="${1%[smhd]}" mult=1 int frac micro
     case "$num" in
         ''|*[!0-9.]*|*.*.*|.) return 1 ;;
     esac
     case "$1" in *m) mult=60 ;; *h) mult=3600 ;; *d) mult=86400 ;; esac
-    # pure bash: a test fixture's stub PATH may hold no awk. Microsecond integers, bash 3.2-safe.
     int="${num%%.*}"; frac=""
     case "$num" in *.*) frac="${num#*.}" ;; esac
     frac="${frac}000000000000"; frac="${frac:0:12}"
-    # whole units scale first; the fraction keeps 12 digits so a d/h/m multiplier cannot amplify the cut
     micro=$(( 10#${int:-0} * mult * 1000000 + 10#$frac * mult / 1000000 ))
-    # a nonzero interval finer than a microsecond is still a bound, not "no bound"
     case "$num" in *[1-9]*) [ "$micro" -gt 0 ] || micro=1 ;; esac
     if [ $((micro % 1000000)) -eq 0 ]; then
         printf '%s' "$((micro / 1000000))"
@@ -80,7 +64,6 @@ flag="$(mktemp "${TMPDIR:-/tmp}/portable-timeout.XXXXXX")" || usage "cannot crea
 trap 'rm -f "$flag" "$flag.done"' EXIT
 
 if [ "$foreground" = 1 ]; then
-    # the explicit <&0 stops bash redirecting an async command's stdin from /dev/null
     ${dfl[@]+"${dfl[@]}"} "$@" <&0 &
 else
     set -m
@@ -89,8 +72,6 @@ fi
 pid=$!
 set +m
 
-# the watcher's stdio is detached: a lingering `sleep` must not hold the
-# caller's pipe (e.g. `$(timeout ...)`) open past the command's exit
 (
     sleep "$secs"
     [ -e "$flag.done" ] && exit 0
@@ -114,7 +95,6 @@ trap 'got_sig=1; echo term > "$flag"; kill -s "$sig" -- "-$pid" 2>/dev/null || k
 rc=0
 wait "$pid" 2>/dev/null || rc=$?
 if [ "$got_sig" = 1 ]; then
-    # a signal sent to this wrapper interrupted wait: keep waiting for CMD, escalating to KILL after -k like the bound does
     esc=""
     if [ "$kill_secs" != "0" ]; then
         ( sleep "$kill_secs"; kill -s KILL -- "-$pid" 2>/dev/null || kill -s KILL "$pid" 2>/dev/null ) >/dev/null 2>&1 </dev/null &

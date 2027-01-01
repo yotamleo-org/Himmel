@@ -70,7 +70,7 @@ safety claim there is worse than the residual risk it describes.
 
 ## The PR form
 
-Usage and grant conditions are in the header of `scripts/handover/chief-kit/grant-round.sh`.
+Usage is in `scripts/handover/chief-kit/grant-round.sh --help`. A round is granted only to an open same-repository `type/slug` branch that has reached the cap, on a signed record for its live head or for the branch's local tip on top of it, once per record.
 
 ## The branch form: a capped branch with no PR yet
 

@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
 # scripts/ci/lint-required-check-cancel.sh -- a workflow that provides a required
 # check must not let one run replace another that nothing re-triggers.
-#
-# A cancelled run leaves a CANCELLED context behind. GitHub's merge gate wants the
-# required context green, so a superseded run is only harmless when a later run
-# posts the SAME context on the SAME head. Two ways that fails, both recorded in
-# scripts/ci/check-run-timelines/testdata/:
-#   cancel   a concurrency group with cancel-in-progress that can be true, on a
-#            workflow whose cancelled run is not on a stale head (recorded in
-#            3588-pr1226-cancelled-contexts: PR 1226 sat BLOCKED on three CANCELLED
-#            codeowner-review-gate contexts while the latest runs were green). The one accepted shape is the
-#            ci.yml one, cancel-in-progress: ${{ github.event_name == 'pull_request' }},
-#            where a cancelled run only ever belongs to a superseded head.
-#   shared   several triggering events share one concurrency group that carries
-#            no github.event_name, so GitHub's single pending slot per group lets
-#            a pull_request_review run replace the pending pull_request run, the
-#            only one that satisfies the check (recorded in
-#            6562-pr3194-review-event-expected: PR 3194 stayed Expected and BLOCKED).
-#
-# Usage: lint-required-check-cancel.sh --required FILE WORKFLOW.yml...
-#   FILE   the rules/branches response (required_status_checks rules), or a text
-#          file with one required context per line
-# Exit: 0 clean; 1 at least one finding (printed as `path: kind: detail`);
-#       2 usage, unreadable input or PyYAML missing.
+# Exit: 0 clean; 1 at least one finding (printed as `path: kind: detail`); 2 usage, unreadable input or PyYAML missing.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+lint-required-check-cancel.sh: a workflow that provides a required check must not let one run replace
+another that nothing re-triggers.
+Usage: lint-required-check-cancel.sh --required FILE WORKFLOW.yml...
+FILE: the rules/branches response, or a text file with one required context per line.
+Flags cancel-in-progress unless it is false or exactly github.event_name == 'pull_request', and a
+concurrency group shared by several events that names neither github.event_name nor github.run_id.
+Exit: 0 clean, 1 findings (path: kind: detail), 2 usage, unreadable input or PyYAML missing.
+EOF
+  exit 2 ;;
+esac
 
 REQ=""
 FILES=()

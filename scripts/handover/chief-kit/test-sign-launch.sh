@@ -4,6 +4,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 REPO="$(cd "$HERE/../../.." && pwd)"
 SL="$REPO/scripts/handover/sign-launch.sh"
 OLD_SL="$HERE/sign-launch.sh"
@@ -94,7 +96,7 @@ bash "$SL" list --bucket "$E/no-such-bucket" >/dev/null 2>&1; rc=$?
 check 'T6 list returns rc 2 for a bucket that does not exist' 2 "$rc"
 fresh
 printf '# T\n\n## Results\n\n- 09:00 LIVE — READY-TO-SIGN spec=/s/a\\b plan=/s/b spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-121,FIXT-122 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-121-N1-design-2026-12-08.md"
-touch -d '2 days ago' "$B/FIXT-121-N1-design-2026-12-08.md"
+portable_touch_ago 2880 "$B/FIXT-121-N1-design-2026-12-08.md"
 wdoc FIXT-121
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/c plan=/s/d spec-return=/s/r1 plan-return=/s/r2 keys=NOKEY-123 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/NOKEY-123-N1-design-2026-12-09.md"
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a\n' > "$B/scratch-note.md"
@@ -114,13 +116,13 @@ echo "== T6: the same key in two documents, keyless bullets, a bounded spec-chec
 fresh
 wdoc FIXT-131
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/other/spec.md plan=/other/plan.md spec-return=/s/r1 plan-return=/s/r2 keys=FIXT-131 spec-sha=%s plan-sha=%s\n' "$SHA_S" "$SHA_P" > "$B/FIXT-131-N2-design-2026-12-10.md"
-touch -d '3 days ago' "$B/FIXT-131-N2-design-2026-12-10.md"
+portable_touch_ago 4320 "$B/FIXT-131-N2-design-2026-12-10.md"
 wdoc FIXT-132; cp "$B/FIXT-132-N1-design-2026-12-09.md" "$B/FIXT-132-N2-design-2026-12-10.md"
 printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a\n- 10:05 LIVE — READY-TO-SIGN spec=/s/b\n' > "$B/scratch-two.md"
 out="$(bash "$SL" list --bucket "$B" 2>&1)"
 has 'T6 documents that disagree on a key print CONFLICT, whatever their file times' "$out" "CONFLICT FIXT-131 $B/FIXT-131-N1-design-2026-12-09.md $B/FIXT-131-N2-design-2026-12-10.md"
 hasnt 'T6 a conflicted key has no plain row' "$out" "$(printf 'FIXT-131\t')"
-touch -d '3 days ago' "$B/FIXT-131-N1-design-2026-12-09.md"; touch "$B/FIXT-131-N2-design-2026-12-10.md"
+portable_touch_ago 4320 "$B/FIXT-131-N1-design-2026-12-09.md"; touch "$B/FIXT-131-N2-design-2026-12-10.md"
 check 'T6 the CONFLICT row does not depend on file times' "$(printf '%s\n' "$out" | grep '^CONFLICT')" "$(bash "$SL" list --bucket "$B" 2>&1 | grep '^CONFLICT')"
 has 'T6 documents that agree on a key list it once, from the first document by name' "$out" "$(printf 'FIXT-132\t%s/FIXT-132-N1-design-2026-12-09.md' "$B")"
 hasnt 'T6 documents that agree on a key print no CONFLICT' "$out" 'CONFLICT FIXT-132'

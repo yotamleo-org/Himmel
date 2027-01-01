@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic smoke test for scripts/guardrails/lesson-write-fence.sh
-# Builds a temp git repo fixture with the
-# repo-relative layout enforcement-paths.json's entries target, a copy of
-# the real policy file, and drives both the CLI `check` mode and the
-# PreToolUse hook mode (JSON on stdin) against it. Never touches the real
-# repo, real HOME, or any real vault. Mirrors the test-graphify-fence.sh
-# harness style (temp dirs, pass/fail counters, explicit bash invocation).
+# Hermetic smoke test for scripts/guardrails/lesson-write-fence.sh.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
