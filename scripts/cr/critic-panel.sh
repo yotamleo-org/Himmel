@@ -102,6 +102,11 @@ elif [ -r "$SCRIPT_DIR/../lib/critics-config.sh" ] && . "$SCRIPT_DIR/../lib/crit
         REG="$_MERGED_REG"
         grep -q '"local":null' "$REG" || echo "critic-panel.sh: merged critics.local.json over critics.json" >&2
     else
+        case "$_reg_err" in
+            *" on main cannot be read")
+                echo "critic-panel.sh: ${_reg_err} - dispatching nothing (exit 9)" >&2
+                exit 9 ;;
+        esac
         echo "critic-panel.sh: critics config error (${_reg_err}) — using $_REG_BASE" >&2
         rm -f "$_MERGED_REG"; _MERGED_REG=""; REG="$_REG_BASE"
     fi

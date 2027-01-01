@@ -80,7 +80,7 @@ _ccfg_local_path() {
 critics_config_resolve() {
     local node
     node=$(_ccfg_node) || { echo "node not found" >&2; return 3; }
-    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common rel entry base_text="" from_main=0
+    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common main rel entry base_text="" from_main=0
     if [ -n "${CRITICS_JSON:-}" ]; then
         base="$CRITICS_JSON"; local_path=""
     else
@@ -89,16 +89,19 @@ critics_config_resolve() {
             base="$crdir/../handover/critics.json"
             [ -f "$base" ] || base="$crdir/critics.json"
             common=$(git -C "$_ccfg_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-            if [ -n "$common" ] && git --git-dir="$common" rev-parse -q --verify refs/heads/main >/dev/null 2>&1; then
+            if [ -n "$common" ] && main=$(git --git-dir="$common" rev-parse -q --verify "refs/heads/main^{commit}" 2>/dev/null); then
                 for rel in scripts/handover/critics.json scripts/cr/critics.json; do
-                    if entry=$(git --git-dir="$common" ls-tree --full-tree refs/heads/main -- "$rel" 2>/dev/null) && [ -z "$entry" ]; then continue; fi
-                    if [ -z "$entry" ] || ! base_text=$(git --git-dir="$common" show "refs/heads/main:$rel" 2>/dev/null); then
+                    if entry=$(git --git-dir="$common" ls-tree --full-tree "$main" -- "$rel" 2>/dev/null) && [ -z "$entry" ]; then continue; fi
+                    if [ -z "$entry" ] || ! base_text=$(git --git-dir="$common" show "$main:$rel" 2>/dev/null); then
                         echo "$rel on main cannot be read" >&2
                         return 2
                     fi
                     base="${common%/.git}/$rel@main"; from_main=1
                     break
                 done
+            elif [ -n "$common" ] && { [ -e "$common/refs/heads/main" ] || grep -qs ' refs/heads/main$' "$common/packed-refs"; }; then
+                echo "the reviewer list on main cannot be read" >&2
+                return 2
             fi
         fi
         local_path=$(_ccfg_local_path "$crdir")
