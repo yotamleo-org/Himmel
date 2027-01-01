@@ -123,7 +123,6 @@ MARKERS = {
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
     'platform': ('dispatcher', 'platform (', ("'platform (dropped-platform title)'",)),
     'residual-depth': ('dispatcher', 'residual-depth ', ("'residual-depth %d (",)),
-    'cloud-only': ('dispatcher', 'cloud-only', ("'cloud-only on the priority line'",)),
     'classification-blocked': ('dispatcher', 'classification BLOCKED', ("'classification ' + (", "('BLOCKED: ' + ")),
     'live-status': ('dispatcher', 'live status ', ("drop(i, 'live status ' + st)",)),
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
@@ -267,7 +266,7 @@ def read_snapshot(now):
 KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
             ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
-            ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('cloud-only', 'cloud-only'),
+            ('platform', 'platform'), ('residual-depth', 'residual-depth'),
             ('classification-blocked', 'classifier'), ('live-status', 'live-status'),
             ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))

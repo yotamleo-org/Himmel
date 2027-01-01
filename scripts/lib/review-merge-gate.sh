@@ -154,6 +154,7 @@ const atHead = (o, head) => {
     if (!HEX.test(h) || !head.startsWith(h)) return false;
     return resolve(h) === head;
 };
+const mayBeAt = (o, head) => atHead(o, head) || (HEX.test(String(o.head || "")) && head.startsWith(o.head) && resolve(o.head) === null);
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
 let counted = lines, broken = false;
@@ -178,7 +179,9 @@ for (const l of lines) {
     }
     recs.push(o);
 }
+const ofPrCheck = (slug) => slug === "reader" || slug === "judge";
 if (e.RG_WRITER_BRANCH) {
+    const rows = recs.filter((o) => !ofPrCheck(String(o.model || "").trim()));
     if (malformed > 0) {
         process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
         process.exit(0);
@@ -188,16 +191,16 @@ if (e.RG_WRITER_BRANCH) {
         const x = String(o.head || "");
         return x === h || (/^[0-9a-f]{7,40}$/.test(x) && h.startsWith(x) && resolve(x) === h);
     };
-    const atTip = recs.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
+    const atTip = rows.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
     const row = atTip.map((o) => String(o.detail || "").match(CARRIED)).find(Boolean);
     const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
     const carry = row && e.RG_OWN_GO ? row[1] : (own ? "" : e.RG_CARRY);
     const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
     const avail = [];
-    for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
+    for (const head of [...heads].reverse()) for (const o of rows) if (o.kind === "avail" && at(o, head)) avail.push(o);
     let w;
     try {
-        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
+        w = require(e.RG_MF).writerReview({ rows, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
             recordFile: e.RG_WRITER_RECORD, avail, floorRead: e.RG_FLOOR_READ === "1",
             fallback: e.RG_FALLBACK === "claude-only", requireCross: e.RG_REQUIRE_CROSS !== "0",
             emptyPanel: e.RG_EMPTY_PANEL === "1" });
@@ -228,7 +231,7 @@ const avail = (slug, head) => recs.filter((o) => o.kind === "avail" && model(o) 
 const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
-const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
+const ownRound = recs.some((o) => !ofPrCheck(model(o)) && (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
 const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
@@ -237,10 +240,10 @@ if (carried) out.push("@carry\t" + carried);
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
     let rows = own(avail(slug, head));
-    if (rows.length === 0 && carry) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
+    if (rows.length === 0 && carry && !ofPrCheck(slug)) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
     let state, detail = "";
     const unsettled = recs.filter((o) => o.kind === "finding" && model(o) === slug
-        && (atHead(o, head) || atHead(o, e.RG_HEAD))
+        && (mayBeAt(o, head) || mayBeAt(o, e.RG_HEAD))
         && (o.severity === "crit" || o.severity === "imp") && o.verdict !== "disproved"
         && !(o.verdict === "deferred" && /^[A-Z][A-Z0-9]*-[0-9]+$/.test(str(o.deferred_to)) && str(o.reason)));
     const fixedBelow = (o) => o.verdict === "fixed" && head !== e.RG_HEAD && !atHead(o, e.RG_HEAD)
@@ -274,6 +277,12 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (ofPrCheck(slug) && state === "pass") {
+        const by = str(okRows[okRows.length - 1].responding_model);
+        let family = null;
+        try { family = require(e.RG_MF).familyOf(by); } catch (_) { family = null; }
+        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), family || "-"].join("\t"));
+    }
     if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
@@ -628,6 +637,31 @@ _crg_pair() {
     return 0
 }
 
+_crg_own_review_slugs() {
+    local common
+    [ -z "${_CRG_FAM:-}" ] || return 0
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || return 0
+    [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 0
+    if git cat-file -e HEAD:scripts/handover/chief-kit 2>/dev/null; then return 0; fi
+    printf '%s' "$1" | jq -r '[.panel[] | select(.mode == "hard" and (.slug == "codex" or .slug == "claude")) | .slug + (if .shipped then "" else " " + .slug + "!" end)] | join(" ")' 2>/dev/null
+}
+
+_crg_own_review() {
+    local states="$1" role policy
+    _CRG_OWN_MISSING=""; _CRG_OWN_MUST=0
+    _CRG_OWN_FAMS=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@by" && $3 != "" { printf "%s ", $4 }')
+    for role in reader judge; do
+        printf '%s\n' "$states" | awk -F'\t' -v s="$role" '$1 == "@by" && $2 == s && $3 != "" { f = 1 } END { exit !f }' \
+            || _CRG_OWN_MISSING="${_CRG_OWN_MISSING:+$_CRG_OWN_MISSING and }$role"
+    done
+    policy=$(_crg_policy) || policy="1|"
+    [ "${policy%%|*}" != 0 ] || return 0
+    _CRG_OWN_MUST=1
+    case "$_CRG_OWN_MISSING:$(printf '%s' "$_CRG_OWN_FAMS" | sed -E 's/(anthropic|-) //g')" in
+        :) _CRG_OWN_MISSING="a model that is not Claude, which CR_REQUIRE_CROSS_MODEL asks for" ;;
+    esac
+}
+
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
@@ -644,6 +678,9 @@ _crg_eval() {
             case " $crit " in *" $slug "*) ;; *) stby="$stby $slug"; crit="$crit $slug" ;; esac
         done
     fi
+    local own_slugs="" own_need="" own_must=0 own_file="" _CRG_OWN_MISSING="" _CRG_OWN_MUST=0 _CRG_OWN_FAMS=""
+    own_slugs=$(_crg_own_review_slugs "$cfg")
+    [ -z "$own_slugs" ] || crit="$crit reader judge"
     if [ -n "$crit" ]; then
         local _CRG_CARRY="" _CRG_OWN_GO=""
         # shellcheck disable=SC2086  # one word per slug, by construction
@@ -664,6 +701,14 @@ _crg_eval() {
                 printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == s { f = 1 } END { exit !f }' \
                     || { crit_deg="no ledger state for $slug"; break; }
             done
+        fi
+    fi
+    if [ -n "$own_slugs" ]; then
+        _crg_own_review "$states"
+        if own_file=$(git rev-parse --path-format=absolute --git-common-dir); then
+            own_file="$own_file/cr-critic-scores.jsonl"
+        else
+            own_slugs=""
         fi
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
@@ -738,6 +783,26 @@ _crg_eval() {
             [ -n "$state" ] || { state=degraded; detail="no ledger state"; }
         fi
         [ "$state" = absent ] && [ "$req" = true ] && state=unavailable
+        case " $own_slugs :$state" in
+            *" $slug "*":unreadable") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug! "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || [ "$_CRG_OWN_MUST" = 0 ] || state=not-yet-run ;;
+        esac
+        case " $own_slugs :$state" in
+            *" $slug "*:not-yet-run|*" $slug "*:unavailable|*" $slug "*:absent|*" $slug "*:not-selected)
+                own_need="$_CRG_OWN_MISSING"; own_must="$_CRG_OWN_MUST"
+                case " $own_slugs " in *" $slug! "*)
+                    own_must=1
+                    case "$own_need:$slug $_CRG_OWN_FAMS" in
+                        ?*:*|":codex "*openai*|":claude "*anthropic*) ;;
+                        *) own_need="a reading by $slug, which your own reviewer list requires" ;;
+                    esac ;;
+                esac
+                detail="$own_need"
+                if [ -z "$own_need" ]; then state=pass
+                elif [ "$own_must" = 1 ]; then state=unreviewed
+                else state=review-note; fi ;;
+        esac
         if [ "$state" = findings-fixed ] && [ "$prov" != github-app ]; then
             [ -n "$jg_checked" ] || { jg_src=$(_crg_judge_source "$owner" "$name" "$num" "$states"); jg_checked=1; }
             if [ -n "$jg_src" ]; then
@@ -798,6 +863,10 @@ _crg_eval() {
                 note="${note}NOTE: signed judge GO ($jg_src) at head $head of PR #$num stands in for $slug (hard) at the release — ci:go spends runner minutes and never satisfies a gate; the merge gate still reads $slug itself."$'\n' ;;
             dependabot-go)
                 note="${note}NOTE: Dependabot dependency-only PR #$num: signed judge GO ($db_src) at head $head stands in for $slug (hard) — scripts/cr/dependabot-go.sh checked the author, the manifest-only diff and the head."$'\n' ;;
+            review-note)
+                note="${note}NOTE: no finished /pr-check is recorded for commit $head of PR #$num (missing: $detail) - this does not hold the merge. To have it reviewed first, run /pr-check on this branch."$'\n' ;;
+            unreviewed)
+                hold="${hold}HOLD: no finished /pr-check is recorded for commit $head of PR #$num (missing: $detail). Run /pr-check on this branch; it works with the models you have and records its result. To merge without a review: merge the PR yourself on GitHub, or set CR_MERGE_GATE_OK=1 in the shell that starts the session."$'\n' ;;
             unreadable)
                 hold="${hold}HOLD: $slug ($mode) cannot be read at head $head of PR #$num: $detail — this clone is armed, so a reviewer that cannot be read holds; repair the read (the CR ledger, or the GitHub query) and re-run, or bypass with CR_MERGE_GATE_OK=1."$'\n' ;;
             findings-open)
@@ -938,7 +1007,7 @@ cr_merge_gate() {
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
-        printf '%s\n' "$crg_out" | grep '^NOTE: .* (advisory)' >&2 || true
+        printf '%s\n' "$crg_out" | grep -E '^NOTE: (.* \(advisory\)|no finished /pr-check)' >&2 || true
     fi
 
     local body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok

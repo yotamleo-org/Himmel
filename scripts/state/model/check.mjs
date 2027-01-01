@@ -209,7 +209,7 @@ async function driveIngest(state, steps) {
     const dir = path.join(R.root, 'spool', `1-${obs}.obs`);
     const prs = numbers(e.snap);
     fs.mkdirSync(dir, { mode: 0o700 });
-    const files = { owner_keys: '', cloud_keys: '', tick_unowned: '', 'queue.line': '',
+    const files = { owner_keys: '', tick_unowned: '', 'queue.line': '',
       'prs.tsv': prs.map((p) => `${[p, `acme-${p}`, 'false', 'human', 'false', iso, '0', 'a'.repeat(40), iso, ''].join('\t')}\n`).join(''),
       'meta.json': JSON.stringify({ generation: 1, obs, lo: ms(e.lo), hi: ms(e.hi), boot: 'b0', mono0: e.lo * 6000, mono1: e.hi * 6000, mono2: e.hi * 6000, elapsed: 1,
         repo_id: 'o/n', repo_dir: R.root, read_ok: 1, limit: 200, rows: prs.length, grace: 15, doc: '', doc_read: 'none' }) };
