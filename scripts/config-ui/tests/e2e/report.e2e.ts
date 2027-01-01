@@ -83,7 +83,7 @@ test("the Cost page shows each rule's over-100k shares and marks a Haiku rule ov
 
 test("neither Cost nor Status shows API credit beside a reading that is about to lapse", async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), "no-api-credit-e2e-"));
-  const keys = ["HIMMEL_API_CREDIT_CONFIG", "HIMMEL_API_CREDIT_SNAPSHOT"], before = keys.map((k) => process.env[k]);
+  const keys = ["HIMMEL_API_CREDIT_CONFIG", "HIMMEL_API_CREDIT_SNAPSHOT", "HIMMEL_USAGE_STORE"], before = keys.map((k) => process.env[k]);
   try {
     const now = Math.floor(Date.now() / 1000), day = 86400, identity = { organization_id: "org-B", cycle_id: "c" };
     const files = [
@@ -91,12 +91,13 @@ test("neither Cost nor Status shows API credit beside a reading that is about to
       { version: 1, accounts: { B: { ...identity, grant_usd: "50.00", remaining_usd: "20.00", starts_at: now - 21 * day, expires_at: now + 9 * day, observed_at: now,
         reconciled_spent_usd: "0", exclusive_org: true, discrepancy: false, source: "operator-console-snapshot" } } },
     ];
-    keys.forEach((k, i) => { const file = join(dir, `${i}.json`); writeFileSync(file, JSON.stringify(files[i])); process.env[k] = file; });
-    h = await boot();
-    const store = join(h.home, ".himmel", "state", "usage");
-    mkdirSync(store, { recursive: true });
+    const store = join(dir, "usage"), paths = [join(dir, "config.json"), join(dir, "snapshot.json"), store];
+    files.forEach((file, i) => writeFileSync(paths[i], JSON.stringify(file)));
+    mkdirSync(store);
     writeFileSync(join(store, "records.jsonl"), jsonl([call("a", 3)]));
     writeFileSync(join(store, "route-ledger.jsonl"), jsonl([{ event: "ask", route_id: "a", rule: "H1" }]));
+    keys.forEach((k, i) => { process.env[k] = paths[i]; });
+    h = await boot();
     await page.goto(h.url);
     for (const [id, drawn] of [["cost", 'table[aria-label="Asked against effective, by rule"]'], ["status", '.w21-status[data-ready="true"]']]) {
       await openPage(page, id);
@@ -104,6 +105,10 @@ test("neither Cost nor Status shows API credit beside a reading that is about to
       await page.screenshot({ path: join(process.env.E2E_SHOTS ?? dir, `api-credit-${id}.png`), fullPage: true });
       await expect.soft(page.getByText("API credit")).toHaveCount(0);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPage(page, "cost");
+    await expect(page.locator('table[aria-label="Asked against effective, by rule"]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
     keys.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; });
     rmSync(dir, { recursive: true, force: true });
