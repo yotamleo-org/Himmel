@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"himmel/core/internal/guards"
@@ -31,6 +32,7 @@ type call struct {
 	home, cwd string
 	sid       string
 	paths     []string
+	unsure    bool
 }
 
 // Check marks the session when a tool call touches a path under a private root.
@@ -43,6 +45,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	}
 	parsed, ok := input.Call()
 	if !ok {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	if strings.Contains(parsed.Tool, "\n") {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	switch parsed.Tool {
@@ -99,13 +104,26 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	case len(c.paths) > maxPaths:
 		return c.mark(), nil
 	}
+	if slices.ContainsFunc(c.paths, func(p string) bool { return strings.Contains(p, "\n") }) {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
 	for _, p := range c.paths {
-		if c.salusAbove(p) || c.salusAbove(c.canon(p)) {
+		if c.salusAbove(p) {
+			return c.mark(), nil
+		}
+		canon := c.canon(p)
+		if c.unsure {
+			return guards.Decision{}, guards.ErrNoAnswer
+		}
+		if c.salusAbove(canon) {
 			return c.mark(), nil
 		}
 		listed, ok := c.listed(p)
 		if listed || !ok {
 			return c.mark(), nil
+		}
+		if c.unsure {
+			return guards.Decision{}, guards.ErrNoAnswer
 		}
 	}
 	return guards.Decision{}, nil
@@ -270,6 +288,7 @@ func (c *call) canon(path string) string {
 	for p != "" {
 		if c.exists(p) {
 			if real, err := filepath.EvalSymlinks(c.at(p)); err == nil {
+				c.unsure = c.unsure || strings.Contains(real, "\n")
 				return strings.TrimSuffix(real, "/") + rest
 			}
 		}
@@ -344,6 +363,10 @@ func (c *call) listed(path string) (hit, ok bool) {
 				return false, false
 			}
 			for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\x00", ""), "\n") {
+				if c.loc.Unsure(line) {
+					c.unsure = true
+					continue
+				}
 				line = c.loc.TrimSpaceRight(c.loc.TrimSpaceLeft(line))
 				if line == "" || line[0] == '#' {
 					continue

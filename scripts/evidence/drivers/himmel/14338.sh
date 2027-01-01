@@ -2,7 +2,7 @@
 # evidence: The installer and CI image agree on Bun 1.5.0 or later and its checksum. Changing HOME alone leaves the settings path at the account home under the recorder's Bun.
 # verify: fix
 # tools: bun
-# mutate: scripts/machine-setup/installer-pins.sh::1.5.0) echo
+# mutate: scripts/machine-setup/installer-pins.sh::1.5.0:bun-linux-x64) echo
 # not-shown: Downloading tools, the image rebuild, other package updates and worktree cleanup.
 set -uo pipefail
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a branch that brings its own ignore list for a secret finding is refused before its upload, paid starts not yet rated count toward the credit limit, and a start stopped by a signal has its machine deleted, all against fake instabox and gitleaks programs.
 # verify: fix
-# mutate: scripts/vm/boat/boat-pool.sh::.gitleaksignore" ] || mv
+# mutate: scripts/vm/boat/boat-pool.sh::$SCRATCH/tree/.gitleaksignore" ] || mv
 # not-shown: a real InstaBox account; nothing was started or bought there (https://github.com/yotamleo-org/Himmel)
 # not-shown: the real gitleaks; the stand-in obeys an ignore file in the scanned folder, as gitleaks does (https://github.com/gitleaks/gitleaks)
 set -u
