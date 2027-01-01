@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 # check-ci-watch.sh — cache-backed PR watch and foreground
-# workflow/job watch. Both share one adaptive backoff.
-# Usage: check-ci-watch.sh [PR selector]
-#        check-ci-watch.sh --run <id> <job-name-or-empty> <max-wait>
-# PR contract: 0 + success text; 1 + X rows on red; 2 + stderr on unreadable.
-# Run contract: 0 success; 1 red/cancelled; 2 unreadable/deadline (7 opt-in).
-# Env: CHECK_CI_CACHE_TTL (120), CHECK_CI_DECIDE_TTL (5),
-# CHECK_CI_WATCH_INTERVAL (30), CHECK_CI_WATCH_INTERVAL_MAX (120),
-# CHECK_CI_WATCH_SLEEP_CMD (test seam), CHECK_CI_RUN_HEARTBEAT (optional path),
-# plus gh-ci-cache.sh knobs. Run heartbeat uses chief-wait.sh's shape.
-# PR cancel remains neither red nor pending (the required-check gate handles
-# cancellation); run cancellation cannot certify success and is red.
+# workflow/job watch.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

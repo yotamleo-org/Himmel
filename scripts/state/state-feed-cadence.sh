@@ -231,7 +231,9 @@ check_worktree_growth() {
 daily_report() {
     local repo="$1" prs="$2" now="$3" stamp="$STATE_DIR/report-last" count="$STATE_DIR/report-timeouts" rrc=0 n=0
     [ -z "$(find "$stamp" -mmin -1435 2>/dev/null)" ] || return 0
-    touch -d "@$now" "$stamp" || return 1
+    local stamp_time
+    stamp_time=$(date -u -d "@$now" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$now" +%Y%m%d%H%M.%S) || return 1
+    TZ=UTC0 touch -t "$stamp_time" "$stamp" || return 1
     (cd "$repo" && timeout -k 5 1800 bash "$WORKTREE" prune --accounting-only --pr-cache "$prs" </dev/null) || rrc=$?
     case "$rrc" in
         0) rm -f "$count"; bash "$ROOT/scripts/luna/cadence-alert.sh" clear state-chores-report ;;

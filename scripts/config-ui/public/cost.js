@@ -150,7 +150,7 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderDaily(model) + renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+  return renderDaily(model) + renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable);
 }
 
 function renderDaily(model) {
@@ -168,15 +168,8 @@ function renderDaily(model) {
     (model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : "") + `</section>`;
 }
 
-function gapNote(model) {
-  const gaps = model && model.telemetry ? [model.t3, model.route].map((s) => s && s.reason).filter(Boolean) : [];
-  return gaps.length ? `<section class="card">${gaps.map((g) => `<p class="sub" data-note="gap">${esc(g)}.</p>`).join("")}</section>` : "";
-}
-
 function renderCostPhases(model, view) {
   if (!model) return view.err ? "" : `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">loading…</p></section>`;
-  if (model.state === "nostore" && model.telemetry)
-    return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">no rows to show from the telemetry store</p>${basisNote(model)}</section>`;
   if (model.state === "nostore")
     return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">the usage store has not been built yet: run ` +
       `<code>bash scripts/usage/usage-compute.sh</code>, and again until it says no window remains</p>${basisNote(model)}</section>`;

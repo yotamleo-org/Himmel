@@ -1,29 +1,19 @@
 #!/usr/bin/env bash
 # run-suite.sh — Run ONE scan root of the shell-suite tree per
-# call, then return. A worker blocked in one long foreground command cannot read
-# its inbox, so a chief HALT queues until the command ends; calling this once
-# per root turns every root boundary into a turn boundary, where the inbox is
-# drained. The worker types each call as its own Bash command and follows `next=`.
-#
-# Usage:
-#   bash scripts/handover/chief-kit/run-suite.sh --plan   # print the roots, run nothing
-#   bash scripts/handover/chief-kit/run-suite.sh          # run the FIRST root
-#   bash scripts/handover/chief-kit/run-suite.sh <root>   # run exactly that root
-#
-# Roots are the first-level directories under scripts/ holding a test-*.sh,
-# in sorted order, then the pseudo-root `top` (the scripts/test-*.sh files at
-# the top level, which no directory root covers). Each root runs through
-# scripts/ci/run-shell-tests.sh (its own lock, SKIP_LIST and budget apply) under
-# scripts/quiet-run.sh; --runner PATH swaps the scan runner (tests). `top` runs
-# the runner over scripts with every nested suite --skip-extra'd, so only the
-# scripts/test-*.sh files run, under the runner's lock, SKIP_LIST and budget.
-#
-# Output: the quiet-run OK/ERR line, then one line
-#   CHECKPOINT <i>/<n> <root> rc=<rc> next=<root|none>
-# and the exit code is the root's own (2 = bad usage, an unknown root).
-#
+# call, then return.
 # Platform guard: chief kit is Linux-only by design; bash 3.2-safe.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+run-suite.sh: run ONE root of the shell-test tree, so a worker can read its inbox between roots.
+Usage: run-suite.sh --plan                      print the roots, run nothing
+       run-suite.sh [--runner <path>] [<root>]  run that root (default: the first)
+Prints "CHECKPOINT <i>/<n> <root> rc=<rc> next=<root|none>".
+Exit: the root's own status; 2 this help, bad usage or unknown root.
+EOF
+  exit 2 ;;
+esac
 
 RUNNER=""
 ROOT=""

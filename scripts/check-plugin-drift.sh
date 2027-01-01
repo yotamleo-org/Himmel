@@ -6,17 +6,16 @@
 # Two plugin classes are checked, each against its TRUE upstream via `gh api`:
 #   1. Pinned remotes — any plugin in marketplace.json whose source is a git
 #      remote with a ref or sha: {github, repo, ref} or {url, url, ref|sha}
-#      (the explicit HTTPS url form claude-obsidian and plannotator-effective-html
-#      use after). Two sub-cases:
+#      (the explicit HTTPS url form plannotator-effective-html uses). Two sub-cases:
 #        a. Plain pin (no override): drift = the pinned `ref`/`sha` (a 40-hex SHA)
-#           != the marketplace repo's default-branch HEAD. (kepano/obsidian.)
+#           != the marketplace repo's default-branch HEAD.
 #        b. Fork-with-upstream override (scripts/plugin-upstreams.json): the
 #           marketplace `repo` is OUR fork, so a HEAD compare would only catch
 #           fork-vs-pin drift, never the real signal. The override names the TRUE
 #           upstream and `track:release` compares its latest VERSION TAG (highest
 #           semver, not the GitHub Releases API which omits tag-only/prereleases)
 #           against our recorded `synced_base`. Drift = upstream tagged a newer
-#           version than the one our fork is merged to. (claude-obsidian -> AgriciDaniel.)
+#           version than the one our fork is merged to.
 #           This sub-case also makes tag-name refs (e.g. v1.9.2-himmel.1) work —
 #           we never compare a tag name to a SHA.
 #      Sidecar entries with standalone:true also track reviewed
@@ -40,9 +39,8 @@
 #           (hermes-agent). Drift = the tracked repo advanced past our commit.
 #        b. tag_release — compare a local version to the tracked repo's latest
 #           STABLE version tag (highest semver via sort -V, prereleases excluded —
-#           same discipline as the claude-obsidian fork override). mode `base`
-#           takes the version from `synced_base` (carried forks and the six
-#           third-party Obsidian assets bundled in the luna template); mode
+#           same discipline as the fork override in 1b). mode `base`
+#           takes the version from `synced_base` (carried forks); mode
 #           `probe` runs `version_command` and extracts the version via
 #           `version_regex` — for installed binaries/CLIs (rtk).
 #           Optional `latest_source:
@@ -53,7 +51,7 @@
 #           `tag_prefix` (with latest_source: release) strips a tag stream's prefix
 #           from the release tag before comparing — bun tags `bun-v1.4.4`, so the
 #           entry keeps a bare synced_base and a bare BEHIND version.
-#      Installed marketplaces (obsidian-skills, openai-codex,
+#      Installed marketplaces (openai-codex,
 #      claude-video, claude-plugins-official, …) are NOT listed in the registry:
 #      they are discovered dynamically from ~/.claude/plugins/known_marketplaces.json
 #      (DRIFT_KNOWN_MARKETPLACES-overridable) so the guard auto-covers any future
@@ -67,7 +65,7 @@
 # `fork` block is mechanically rebased + classified by
 # scripts/upstreams/resync-fork.sh on the nightly /fork-resync cadence — qmd
 # carries one again (launcher signal forwarding until
-# tobi/qmd#1030 lands; claude-obsidian retired at v2.2.0). An
+# tobi/qmd#1030 lands). An
 # ADDITIVE result is expected for a well-behaved fork; a NON-ADDITIVE result is
 # a regression worth investigating unless the entry's own note says the delta
 # modifies upstream files (qmd's does), and the unattended cadence stops after
@@ -672,7 +670,7 @@ if os.path.exists(sys.argv[2]):
     ups = json.load(open(sys.argv[2]))   # malformed -> raises -> class UNCHECKED
 def repo_of(s):
     # github source carries owner/repo directly; the explicit-https url source
-    # (claude-obsidian) encodes it in the url. repo is only used
+    # (plannotator-effective-html) encodes it in the url. repo is only used
     # for the plain-pin HEAD compare + message text — fork overrides ignore it.
     if s.get("source") == "github":
         return s.get("repo", "")

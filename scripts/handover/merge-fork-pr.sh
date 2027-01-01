@@ -1,36 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/merge-fork-pr.sh - the chief's one way to merge a PR on a
 # himmel adapter (a fork we own, scripts/guardrails/himmel-adapters.json).
-#
-# Usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>
-#
-# --jira-transition (the brief's completes-ticket: yes) moves the first [KEY] of the PR
-# title to Done after the merge lands, as merge-on-green.sh --jira-transition does, and
-# prints one `jira-transition=<result>` line; without it the ticket is left alone.
-#
-# Chief only: refuses (exit 3) from a chief-spawned worker or a chief relay,
-# like go.sh. Merges only on the trust-reviewed GO that go.sh --repo wrote for
-# THIS repo, PR and head (the mac signs all three, plus the judge's qid), then
-# re-reads the live PR and runs
-#     gh pr merge <pr> --repo <nwo> --squash --match-head-commit <head>
-# Just before the merge it prints the evidence it checked (repo, PR, full head, GO file,
-# judge verdict and qid, live PR state) so the transcript carries the review.
-# The bare form stays refused by block-unresolved-cr-merge.sh (it merges only
-# into the project repo), so this script is the single path to a fork.
-#
-# Exit codes:
-#   0  merged
-#   1  handover root unresolvable, or scripts/lib/go-gate.sh failed to load
-#   2  usage
-#   3  refused: run from a chief-spawned worker or a chief relay
-#   6  refused: <owner/repo> is not an allowlisted himmel adapter (merge_allowed)
-#   7  refused: the live PR is not OPEN at <head> on the adapter's GO base (pin_branch
-#      when the row has one, else himmel_branch),
-#      is not CLEAN (checks green) with every review thread resolved, or the
-#      merge itself failed
-#   8  refused: no valid trust-reviewed GO for this repo, PR and head
-#
 # Platform guard: POSIX bash 3.2+, same as go.sh.
+# Exit: 0 merged, 1 root or go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no GO.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../cr/anchor-handoff.sh" || exit 2
@@ -46,6 +18,20 @@ chokepoint_seam_guard scripts/handover/merge-fork-pr.sh || exit 96
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
 usage() { echo "usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>" >&2; }
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+merge-fork-pr.sh: SQUASH-MERGE a PR on a himmel adapter (a fork we own) on a signed GO. Chief only.
+Usage: merge-fork-pr.sh [--jira-transition] <owner/repo> <pr-number> <full-40-hex-head-sha>
+It needs the trust-reviewed GO that go.sh --repo wrote for this repo, PR and head.
+--jira-transition tries to move the first [KEY] of the PR title to Done after the merge; the exit
+stays 0 when it cannot.
+Exit: 0 merged; 1 handover root or go-gate.sh unavailable; 2 usage; 3 chief worker or relay;
+6 repo not an allowlisted adapter; 7 PR not open, clean and resolved at that head, or the
+merge failed; 8 no valid GO.
+EOF
+  exit 2 ;;
+esac
 
 JIRA_TRANSITION=0
 if [ "${1:-}" = "--jira-transition" ]; then JIRA_TRANSITION=1; shift; fi

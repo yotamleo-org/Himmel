@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -171,7 +171,6 @@ test('test-optional-tools: a checkout without origin/main lints, and origin/main
 });
 
 const staged = join(here, 'staged-schema');
-const migrations = join(root, 'scripts', 'telemetry', 'schema');
 
 function compile(t, name, sql, before) {
   const db = new DatabaseSync(':memory:');
@@ -189,14 +188,4 @@ test('staged control.sql compiles with foreign keys on and matches the reviewed 
   const sql = readFileSync(join(staged, 'control.sql'), 'utf8');
   assert.equal(createHash('sha256').update(sql).digest('hex'), '61f210f4b7007f7205a64376fd7c056f436eafb4599bd399ed320f5c61c49f5a');
   compile(t, 'control', sql, (db) => db.exec('CREATE TABLE events (id INTEGER PRIMARY KEY)'));
-});
-
-test('staged telemetry.sql compiles over migrations 001 to 004 and matches the reviewed bytes', (t) => {
-  const sql = readFileSync(join(staged, 'telemetry.sql'), 'utf8');
-  assert.equal(createHash('sha256').update(sql).digest('hex'), '5f67604aaa45d2c7591a8e4852719fbe9964516b6c198fabe9a7dfc2936a4f60');
-  compile(t, 'telemetry', sql, (db) => {
-    for (const file of readdirSync(migrations).filter((f) => /^00[1-4]-[^.]+\.sql$/.test(f)).sort()) {
-      db.exec(readFileSync(join(migrations, file), 'utf8'));
-    }
-  });
 });

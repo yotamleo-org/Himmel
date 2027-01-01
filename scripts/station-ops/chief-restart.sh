@@ -1,18 +1,19 @@
 #!/bin/bash
-# chief-restart v2: send the operator's registered T3 chief thread a message to reload its handover doc. It stops
-# nothing and starts no session.
-# Run by the afk-sudo helper as the OPERATOR USER (never root) after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/.
-#
-#   chief-restart.sh [--check] --id ID --operator-user U --session S --chief NAME --doc DOC --repo REPO
-#
-# A request whose session equals --chief or the chief's thread id fails with "self-restart" and sends nothing.
-# A settled thread is not revived (t3-send.sh --refuse-settled). --check reports result=would-change and sends nothing.
-# A failure says "nothing sent" or "may have been sent, look at the thread before you repeat".
-# Last stdout line: op=chief-restart id=ID result=changed|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
+# chief-restart v2: send the operator's registered T3 chief thread a message to reload its handover doc.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+chief-restart.sh: send the operator's registered T3 chief thread a message to reload its handover doc.
+It stops nothing and starts no session. Run by the afk-sudo helper as the operator user, never root.
+Usage: chief-restart.sh [--check] --id ID --operator-user U --session S --chief NAME --doc DOC --repo REPO
+--check sends nothing. A request from the chief itself is refused (self-restart); a settled thread is
+not revived. A failure says whether something may have been sent; look before repeating.
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=chief-restart ... result=...
+EOF
+  exit 2 ;;
+esac
 
 id=- check=0 user='' session='' chief='' doc='' repo=''
 say() {

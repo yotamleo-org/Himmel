@@ -1,58 +1,6 @@
 #!/usr/bin/env bash
 # review-ledger-evidence.sh — does the CR critic panel carry the gate at this SHA?
-#
-# WHY THIS EXISTS. CodeRabbit's App review is rate limited at times, and when it
-# is it posts state=success + description="Review rate limited" — a DECLINED
-# review that coderabbit-signal.sh projects to state=skipped. Both the
-# certifier (check-ci.sh) and the merge hook (review-merge-gate.sh, the CR gate
-# behind block-unresolved-cr-merge.sh) fail CLOSED on that, so a rate-limited
-# App blocks a merge even when the critic PANEL (codex+glm) had already reviewed
-# the exact head cleanly and recorded that in the CR ledger. The operator's
-# standing rule (stated 3x since 2026-07-30): when the App is rate-limited, a
-# CLEAN panel at the PR's CURRENT head + 0 unresolved threads carries the gate.
-#
-# This lib is the ONE reader for that evidence. The verdict it derives MIRRORS
-# scripts/cr/clear-review-marker.sh gates 3-4 exactly — the same amend application,
-# the same atHead resolution (short SHAs resolved through git, never prefix
-# match — the prefix step only SKIPS heads that cannot match,
-# it never accepts one), the same responder floor (>=1 `avail ... status=ok`), and the same
-# blocking definition (crit|imp whose verdict is neither `disproved` nor a
-# TRACKED `deferred`). clear-cr-marker is the reference; this is the same
-# evaluation factored for the two MERGE gates. A future unification would move
-# clear-cr-marker onto this reader too — left out to keep that
-# change off the most-sensitive surface (clear-cr-marker is untouched here).
-#
-# Evidence-gated, fail-closed, NEVER a free pass: this only ANSWERS the question
-# "did the panel carry the gate at this head". The caller decides whether that
-# answer lets a rate-limited CodeRabbit skip stand, and ONLY ever asks it on the
-# rate-limited description (the sole skip wording that is panel-carriable). A
-# clean ledger never waves through an ABSENT, pending, failed, or
-# auto-reviews-disabled CodeRabbit review — those keep their current verdict.
-#
-# cr_ledger_carries_gate <full-sha>
-#   rc 0 = the panel CARRIES the gate at this SHA: >=1 responder recorded
-#          `avail ... status=ok` here AND no blocking finding AND no malformed
-#          ledger line. stdout: "carried responders=<N> models=<comma list>"
-#          (the responder models, for the merge-gate audit line).
-#   rc 1 = the panel does NOT carry the gate here, OR the evidence cannot be
-#          read reliably (no git dir / no node / ledger unreadable / malformed
-#          line / zero responders / a blocking finding). stdout: a short
-#          machine reason (no-git-dir|no-node|ledger-unreadable|malformed:N|
-#          no-responders|blocking:<ids>). The caller treats rc 1 uniformly as
-# "evidence absent -> current verdict stands": for
-#          check-ci that is exit 2, for cr-merge-gate it is rc 2 (block).
-#
-# GATE INTEGRITY (mirrors clear-review-marker.sh / merge-on-green.sh): the ledger
-# path is FIXED at `<git-common-dir>/cr-critic-scores.jsonl` and is NOT
-# environment-overridable here. ledger-append.sh honors a CR_LEDGER override for
-# its WRITES, but this GATE must never read a caller-pointed ledger — that would
-# let a contaminated environment forge the evidence the carry depends on.
-# check-ci.sh / review-merge-gate.sh / gh are likewise not overridable from here.
-#
-# Sourceable from check-ci.sh and review-merge-gate.sh: uses only `return`, never
-# `exit`; does not toggle set -e. bash 3.2-safe.
-
-# Past the cutover only a signed lowering amend counts; resolved once, at source time.
+# rc 0 = the panel carries it; rc 1 = it does not, or the evidence cannot be read.
 _CR_LEDGER_AMEND_AUTH="$(cd "$(dirname "${BASH_SOURCE[0]}")/../cr" 2>/dev/null && pwd)/ledger-amend-auth.js"
 
 cr_ledger_carries_gate() {
