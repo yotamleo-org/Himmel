@@ -85,6 +85,9 @@ check "race: a false mkdir success does not start the second writer" "$?" 1
 [ ! -e "$td/race.tsv" ] && ok "race: no scorecard was written" || bad "race: no scorecard was written"
 check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock/owner")" first
 
+mkdir "$td/release.tsv.lock"
+printf '%s\n' first > "$td/release.tsv.lock/owner"
+RACE_SCORE_LOCK="$td/release.tsv.lock"
 (
     # shellcheck disable=SC2329
     mkdir() {
@@ -98,11 +101,11 @@ check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock
     # shellcheck disable=SC2329
     sleep() { :; }
     export -f mkdir sleep
-    SCORECARD_TSV="$td/race.tsv" bash "$tool" run --date 2026-10-25
+    SCORECARD_TSV="$td/release.tsv" bash "$tool" run --date 2026-10-25
 ) > "$td/race-release.log" 2>&1
 check "race: the waiter succeeds if the holder releases after mkdir" "$?" 0
 check "race: the waiter takes the lock on a second try" "$(grep -c try "$RACE_SCORE_LOCK.tries")" 2
-[ -s "$td/race.tsv" ] && ok "race: the waiter writes its scorecard after release" || bad "race: the waiter writes its scorecard after release"
+[ -s "$td/release.tsv" ] && ok "race: the waiter writes its scorecard after release" || bad "race: the waiter writes its scorecard after release"
 
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
