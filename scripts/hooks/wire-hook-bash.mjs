@@ -131,9 +131,12 @@ const LEGACY_WIRED_RE = new RegExp(
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
 const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
-const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; 127) echo "himmel: install Bash outside the project, in your own terminal, then run the call again" >&2 ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused. In your own terminal: if no bash was found, install it outside the project; otherwise restore the entry (this drops your own changes to it): git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const EARLIER_PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_RE = new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`);
 const PHASE_FORMS = [
-  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`) },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: PHASE_RE },
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: EARLIER_PHASE_END, re: PHASE_RE },
   { head: '', end: ' || exit 2', re: FIRST_PHASE_RE },
 ];
 

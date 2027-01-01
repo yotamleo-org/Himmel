@@ -21,9 +21,10 @@ const WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>
 export const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
 export const CHAINS = { 'PreToolUse Bash': 'shell-chain', 'PreToolUse PowerShell': 'powershell-checks', 'PreToolUse Read|Grep': 'read-checks' };
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wrapped = () => new RegExp(`^(?:${literal(ENTRY_VERDICT)})?(?:${literal(WRAPPER)}|${literal(FIRST_WRAPPER)}) \\w+ ([\\w.-]+) (\\d+) '([\\s\\S]*)'(?:${literal(REFUSE_UNKNOWN_END)}| \\|\\| exit 2)?$`);
+const wrapped = () => new RegExp(`^(?:${literal(ENTRY_VERDICT)})?(?:${literal(WRAPPER)}|${literal(FIRST_WRAPPER)}) \\w+ ([\\w.-]+) (\\d+) '([\\s\\S]*)'(?:${literal(REFUSE_UNKNOWN_END)}|${literal(EARLIER_END)}| \\|\\| exit 2)?$`);
 export const ENTRY_VERDICT = 'HIMMEL_ENTRY_VERDICT=1 ';
-export const REFUSE_UNKNOWN_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; 127) echo "himmel: install Bash outside the project, in your own terminal, then run the call again" >&2 ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+export const REFUSE_UNKNOWN_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused. In your own terminal: if no bash was found, install it outside the project; otherwise restore the entry (this drops your own changes to it): git checkout HEAD -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const EARLIER_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 
 const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);

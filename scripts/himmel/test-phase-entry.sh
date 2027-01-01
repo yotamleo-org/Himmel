@@ -829,7 +829,7 @@ git -C "$whole" -c user.name=t -c user.email=t@example.invalid commit -qm t
 for tool in bash sh cat jq mkdir rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
 wired=$(jq -r '.hooks.PreToolUse[].hooks[].command // empty | select(contains("PreToolUse shell-chain "))' "$whole/.claude/settings.json")
 wired_call() {
-    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$whole" "$1" |
+    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"%s","cwd":"%s","tool_use_id":"t1","tool_input":{"%s":"%s"}}' "${kind:-Bash}" "$whole" "${field:-command}" "$1" |
         (cd "$whole" && PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$whole" /bin/sh -c "$wired") > /dev/null 2>"$tmp/err"
     rc=$?
 }
@@ -870,21 +870,33 @@ wired_call 'git push --force origin main'
 check "the wired entry, only run-node.sh missing: a refused call stays refused by its check" "$rc $(grep -c 'block-destructive-commands: ' "$tmp/err")" "2 1"
 
 shell_entry=$wired
-for entry in PowerShell 'Read|Grep' mcp__; do
+while read -r entry kind field harmless denied; do
     wired=$(jq -r --arg m "$entry" '.hooks.PreToolUse[] | select(.matcher | startswith($m)) | .hooks[0].command' "$whole/.claude/settings.json")
     git -C "$whole" checkout -q HEAD -- scripts
-    wired_call 'echo hi'
-    check "the $entry entry, whole: a harmless call passes" "$rc" "0"
+    wired_call "$harmless"
+    check "the $entry entry, whole: a harmless $kind call passes" "$rc" "0"
+    case $entry in
+        PowerShell) wired_call 'git push --force origin main' ;;
+        Read*) wired_call "$whole/.env" ;;
+        mcp__) kind=mcp__claude_ai_Gmail__send_message; wired_call made-up ;;
+    esac
+    check "the $entry entry, whole: $denied refuses a $kind call" "$rc $(grep -c "$denied" "$tmp/err" | sed 's/^[1-9][0-9]*$/named/')" "2 named"
     cut_short scripts/lib/run-node.sh
-    wired_call 'echo hi'
+    wired_call "$harmless"
     check "the $entry entry, run-node.sh cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
     rm -f "$whole/scripts/lib/run-node.sh"
-    wired_call 'echo hi' "$tmp/no-node"
+    wired_call "$harmless" "$tmp/no-node"
     check "the $entry entry, run-node.sh missing and no Node: refused, with the repair" "$rc $(repair_said)" "2 1"
     printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.js"
-    wired_call 'echo hi'
+    wired_call "$harmless"
     check "the $entry entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
-done
+done <<'ENTRIES'
+PowerShell PowerShell command Get-Date block-destructive-commands
+Read|Grep Read file_path README.md block-read-secrets
+Read|Grep Grep path scripts block-read-secrets
+mcp__ mcp__claude_ai_Gmail__list_labels query made-up mcp-policy
+ENTRIES
+unset kind field
 wired=$shell_entry
 git -C "$whole" checkout -q HEAD -- scripts
 cat > "$whole/scripts/hooks/auto-approve-safe-bash.sh" <<'APPROVE'
