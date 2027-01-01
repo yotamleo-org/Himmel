@@ -517,7 +517,7 @@ scripts/install/test-operator-profile-staleness.sh	errexit	1
 scripts/judge-dir.sh	gnu-flag	2	The judge directory checks Linux process start time and parent PID. If the procfs reads fail at scripts/judge-dir.sh:70 and :84, it queries ps at :71 and :85.
 scripts/lane-mirror-seed.sh	gnu-flag	2	The seed process records Linux start ticks where procfs is readable at scripts/lane-mirror-seed.sh:164. It queries ps for process start time otherwise at :173.
 scripts/lanes/gc-launch-profiles.sh	gnu-flag	2	Profile cleanup checks Linux process arguments for live references when procfs is available at scripts/lanes/gc-launch-profiles.sh:39. Otherwise it lists commands with ps at :45.
-scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	The Windows process fixtures require a readable winpid entry, checked at scripts/lanes/tests/test-stop-worker.sh:322 and :400.
+scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lib/adopt-test-fixture.sh	mktemp	1
 scripts/lib/branch-shipped.sh	mktemp	1
