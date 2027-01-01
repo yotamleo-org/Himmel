@@ -148,7 +148,7 @@ changes with their readers, refused commands and next steps. A null list means "
 
 `GET /api/status?part=history&t=<KEY>` (`ticket-history.ts`) answers the stage moves of one Jira ticket, oldest first:
 `{key, events: [{at, who, from, to}]}`. It runs the Jira command line `history <KEY> --json` for the project of the key
-and only reads. A key of the wrong shape or of a project without a copy on this machine answers 400, a project whose
+and only reads. A key of the wrong shape or of a project the page does not show answers 400, a project whose
 tickets are not in Jira 403, and a failed read 502 `history unavailable`, never an empty list. Ask for it when one
 ticket is opened, not for a list of tickets.
 
