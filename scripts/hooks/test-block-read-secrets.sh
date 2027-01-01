@@ -2335,6 +2335,9 @@ assert_rc "11982 R22" 2 "$(run_case "$(j_bash "awk -f prog.awk -i inplace .env")
 assert_rc "11982 R23" 2 "$(run_case "$(j_bash "awk -i inplace '{while ((getline x) > 0) print x}' .env")")"
 assert_rc "11982 R24" 2 "$(run_case "$(j_bash "cd $TMP11982 && awk -i inplace 1 .env")")"
 assert_rc "11982 R25" 2 "$(run_case "$(j_bash "env -C $TMP11982 awk --in-place 1 .env")")"
+assert_rc "11982 R26" 2 "$(run_case "$(j_bash "cd $TMP11982 && gawk --include=inplace 1 .env")")"
+assert_rc "11982 R27" 2 "$(run_case "$(j_bash "sed -ni 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed -i with a comment that names an option" 0 "$(run_case "$(j_bash "sed -i 's/a/b/' .env # --debug")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl sed -i on a non-secret file" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ README.md')")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl awk -i inplace on a non-secret file" 0 "$(run_case "$(j_bash 'awk -i inplace 1 README.md')")"
 assert_rc "11982 ctl awk on a non-secret file after cd" 0 "$(run_case "$(j_bash 'cd docs && awk -i inplace 1 README.md')")"
