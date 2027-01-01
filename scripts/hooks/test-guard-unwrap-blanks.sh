@@ -17,7 +17,7 @@ ask() {
   printf '%s\n' "$rc" > "$T/rc.$5"
 }
 
-blanks=('C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' 'E2 80 85' 'E2 80 86' 'E2 80 87'
+blanks=(09 0B 0C 'C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' 'E2 80 85' 'E2 80 86' 'E2 80 87'
   'E2 80 88' 'E2 80 89' 'E2 80 8A' 'E2 80 A8' 'E2 80 A9' 'E2 80 AF' 'E2 81 9F' 'E3 80 80')
 blank() { printf '%b' "\\x${1// /\\x}"; }
 
@@ -31,11 +31,8 @@ row() {
 
 while IFS='|' read -r hook tool text; do
   row "$hook, $tool, ordinary spaces" 2 "$hook" "$tool" "${text//@/ }" LANG=en_US.UTF-8
-  for hex in "${blanks[@]}"; do
-    row "$hook, $tool, blank $hex" 2 "$hook" "$tool" "${text//@/$(blank "$hex")}" LANG=en_US.UTF-8
-  done
-  for lang in '' LC_ALL=C; do
-    for hex in 'C2 A0' 'E2 80 83' 'E2 80 87' 'E3 80 80'; do
+  for lang in '' LC_ALL=C LANG=en_US.UTF-8; do
+    for hex in "${blanks[@]}"; do
       row "$hook, $tool, blank $hex, ${lang:-no language}" 2 "$hook" "$tool" "${text//@/$(blank "$hex")}" "$lang"
     done
   done
@@ -54,9 +51,21 @@ CASES
 wait
 for ((i = 1; i <= n; i++)); do
   got="$(cat "$T/rc.$i")"
+  case "$got:${names[i]}" in
+    2:*ordinary\ spaces* | 2:*'blank 09'* | 0:*) ;;
+    *) grep -qF 'special blanks read as ordinary spaces' "$T/err.$i" || got="$got for another reason" ;;
+  esac
   if [ "$got" = "${wants[i]}" ]; then ok "${names[i]}"
   else bad "${names[i]} (want ${wants[i]}, got $got: $(head -c 200 "$T/err.$i"))"; fi
 done
+
+call() { jq -nc --arg c "$1" '{tool_name:"PowerShell",tool_input:{command:$c}}'; }
+rc=0
+{ echo null; call "Write-Output$(blank 'C2 A0')made-up"; } | HOME="$T/home" bash "$HOOKS/block-docker-privesc.sh" >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 0 ]; then ok "a harmless command behind another JSON text runs"; else bad "a harmless command behind another JSON text runs (got $rc)"; fi
+rc=0
+call "git$(blank 'C2 A0')stash$(blank 'C2 A0')drop" | HOME="$T/home" bash -c 'sed() { cat; }; export -f sed; exec bash "$1"' _ "$HOOKS/block-git-stash.sh" >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 2 ]; then ok "an inherited sed function does not stop the second reading"; else bad "an inherited sed function does not stop the second reading (got $rc)"; fi
 
 mkdir -p "$T/hooks/lib"
 cp "$HOOKS/block-git-stash.sh" "$T/hooks/" && cp "$HOOKS/lib/hook-jq.sh" "$T/hooks/lib/"

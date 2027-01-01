@@ -2516,12 +2516,19 @@ case "$tool" in
     Bash|PowerShell)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
-        case "$cmd" in *[![:ascii:]]*)
+        has_special_blank() {
+            local LC_ALL=C
+            case "$1" in
+                *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
+            esac
+            return 1
+        }
+        if has_special_blank "$cmd"; then
             case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
             # shellcheck source=lib/guard-unwrap.sh
             if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
-            guard_plain_blanks "${BASH_SOURCE[0]}" "$cmd" "$input" || exit 2 ;;
-        esac
+            guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
+        fi
         if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;

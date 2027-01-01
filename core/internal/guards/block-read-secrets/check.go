@@ -83,7 +83,7 @@ func allows(in guards.Input) bool {
 		return c.path == "" || p.path(c.path)
 	case "Bash":
 		cmd := strings.TrimRight(c.command, "\n")
-		return p.command(cmd, unwrap.Settings{QuoteArgs: true})
+		return !strings.ContainsAny(cmd, "\v\f") && p.command(cmd, unwrap.Settings{QuoteArgs: true})
 	case "PowerShell":
 		return c.command == ""
 	}

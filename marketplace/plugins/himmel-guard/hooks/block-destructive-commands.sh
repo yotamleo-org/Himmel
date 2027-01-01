@@ -62,7 +62,7 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
-guard_plain_blanks "${BASH_SOURCE[0]}" "$cmd" "$input" || exit 2
+guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
 if [ "$tool" != PowerShell ]; then
     guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
     guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2

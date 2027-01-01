@@ -76,7 +76,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if tool != "Bash" && tool != powerShell && tool != "" {
 		return guards.Decision{}, nil
 	}
-	if loc.Unsure(cmd) {
+	if loc.Unsure(cmd) || strings.ContainsAny(cmd, "\v\f") {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	if libs.switchWords == nil || libs.switchRepos == nil {

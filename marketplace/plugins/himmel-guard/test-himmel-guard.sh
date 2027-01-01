@@ -158,11 +158,13 @@ want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq li
 printf '%s\n' '{}' > "$tmp/jq-project/.claude/settings.json"
 rm -f "$tmp/jq-home/.jq"
 for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GUARD/hooks/fences/hooks/block-infra-destroy.sh|terraform@destroy"; do
-    for hex in 20 'C2 85' 'C2 A0' 'E2 80 83' 'E2 80 AF' 'E3 80 80'; do
-        for lang_set in LC_CTYPE=C LANG=en_US.UTF-8 LC_ALL=C; do
+    for hex in 20 0B 0C 'C2 85' 'C2 A0' 'E2 80 83' 'E2 80 AF' 'E3 80 80'; do
+        for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
             text=${row#*|}
             blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
-            want 2 "$(export "${lang_set?}"; translate "$blank_call" --himmel-skip "${row%%|*}")" "14646 ${row##*/}, blank $hex, $lang_set"
+            rc=$(unset LC_ALL LANG LC_CTYPE; [ -z "$lang_set" ] || export "${lang_set?}"; translate "$blank_call" --himmel-skip "${row%%|*}")
+            [ "$hex" = 20 ] || grep -qF 'special blanks read as ordinary spaces' "$tmp/dg.err" || rc="$rc for another reason"
+            want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
         done
     done
 done

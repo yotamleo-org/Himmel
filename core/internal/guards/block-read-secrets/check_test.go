@@ -276,7 +276,7 @@ func TestNoAnswerForSpecialBlanks(t *testing.T) {
 	if _, err := Check(w.input(bash("cat README.md"))); err != nil {
 		t.Errorf("an ordinary space: err = %v, want an answer", err)
 	}
-	for _, r := range []rune{0x85, 0xa0, 0x1680, 0x2003, 0x2007, 0x2028, 0x202f, 0x205f, 0x3000} {
+	for _, r := range []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2003, 0x2007, 0x2028, 0x202f, 0x205f, 0x3000} {
 		if _, err := Check(w.input(bash("cat README.md" + string(r) + "x"))); !errors.Is(err, guards.ErrNoAnswer) {
 			t.Errorf("U+%04X: err = %v, want no answer", r, err)
 		}
