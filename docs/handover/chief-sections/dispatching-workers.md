@@ -248,10 +248,9 @@ line and no per-ticket reason.
     line for a key is named `release signer-check unread` or `release spec-check
     unread` in the Waiting on you header, and its rows stay where they were.
   - **What a mark does not stop.** A worker already launched on your
-    signature, and that worker's merge. `spec-check` is read at dispatch and
-    launch only (`gen-briefs.py`, `brief-lint.sh`, `next-dispatchable.sh`; no
-    merge gate reads it), so halt such a worker yourself when the operator
-    asks.
+    signature, and that worker's merge. `spec-check` is read at dispatch only
+    (`gen-briefs.py`, `next-dispatchable.sh`), never at launch or merge, so
+    halt such a worker yourself when the operator asks.
   - **Standing rule 18, whole.** The chief signs specs after the critic
     rounds; send the operator only a spend grant, a ToS or account change,
     public policy, a reversal of his own ruling, a change to a `CLAUDE.md`

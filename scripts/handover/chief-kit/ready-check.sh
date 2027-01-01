@@ -175,8 +175,9 @@
 #
 # 23. Ticket key: the PR title names a ticket as [KEY] (ticket_keys_from_title). A title with no
 #      key passes only for a Dependabot dependency-only PR (dep_pr_generated) and FAILs
-#      otherwise; a title that cannot be read FAILs as unread. Nothing written. Not part of
-#      `--only 7`; `--observe` does not demote it.
+#      otherwise. A key the Jira mirror (jira_mirror_dir) has no file for FAILs, naming it; a title
+#      that cannot be read FAILs as unread. No mirror sync, nothing written. Not part of `--only 7`;
+#      `--observe` does not demote it.
 #
 # 24. User summary: the PR body (cov_body) must open with a `## User summary` of at least 5
 #      plain words (scripts/lib/pr_user_summary.py); a rejection or a missing helper FAILs, a Dependabot
@@ -1109,7 +1110,7 @@ esac
 if [ "$ONLY7" -eq 0 ]; then
     key_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
     key_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || key_title=""
-    key_out=""; key_rc=0; key_names=""
+    key_out=""; key_rc=0; key_names=""; key_mirror=""; key_missing=""
     if [ -z "$key_title" ]; then
         key_out="FAIL unread (cannot read the PR title)"
     elif [ ! -f "$key_lib/ticket-status.sh" ]; then
@@ -1128,7 +1129,17 @@ if [ "$ONLY7" -eq 0 ]; then
         elif [ "$key_rc" -ne 0 ] || [ -z "$key_names" ]; then
             key_out="FAIL unread (cannot read the title's keys with $key_lib/ticket-status.sh)"
         else
-            key_out="PASS ${key_names//$'\n'/ }"
+            # shellcheck source=/dev/null
+            key_mirror=$(. "$key_lib/jira-project.sh" && jira_mirror_dir) || key_mirror=""
+            while IFS= read -r key_name; do
+                key_name=$(tr '[:lower:]' '[:upper:]' <<< "$key_name")
+                [ -n "$key_mirror" ] && [ -f "$key_mirror/$key_name.md" ] || key_missing="$key_missing $key_name"
+            done <<< "$key_names"
+            if [ -n "$key_missing" ]; then
+                key_out="FAIL$key_missing is not in the Jira mirror (check the key in the title, or refresh the mirror: jira mirror)"
+            else
+                key_out="PASS ${key_names//$'\n'/ }"
+            fi
         fi
     fi
     echo "[${key_out%% *}] 23. ticket key: ${key_out#* }"

@@ -391,6 +391,24 @@ update_body_check() {
     return 1
 }
 
+fetch_base() {
+    # shellcheck source=../lib/portable-timeout.sh
+    # shellcheck disable=SC1091
+    . "$HERE/../lib/portable-timeout.sh"
+    git check-ref-format --branch "$BASE" >/dev/null &&
+        GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" && return 0
+    echo "ERR worker-pr-open: could not fetch origin/$BASE, so the change cannot be measured against it; check the base and the remote, then run this again" >&2
+    return 1
+}
+title_names_ticket() {
+    # shellcheck source=../lib/ticket-status.sh
+    # shellcheck disable=SC1091
+    ! git cat-file -e "refs/remotes/origin/$BASE:scripts/ci/core-paths.txt" 2>/dev/null ||
+        (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
+    echo "ERR worker-pr-open: no ticket key in the title; put it there as [KEY]" >&2
+    return 1
+}
+
 existing_pr=""
 find_open_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-find-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
 if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
@@ -403,6 +421,8 @@ rm -f "$find_open_err"
 existing_pr=${existing_pr%%$'\n'*}
 
 if [ -z "$existing_pr" ]; then
+    fetch_base || exit 1
+    title_names_ticket || exit 1
     if ! measure_pr_size; then
         echo "ERR worker-pr-open: $PR_SIZE_ERR" >&2
         exit 1

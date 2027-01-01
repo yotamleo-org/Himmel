@@ -15,6 +15,7 @@
 # an empty or whitespace-only `>` line).
 #
 # --core-only runs the guard-lib and bucket rules alone, for a launch that skips the prior-art check.
+# --skip-bucket leaves the version question out; the mirror rule then still refuses a ticket key the Jira mirror lacks.
 #
 # The guard-lib rule also runs on every brief but a judge's, --core-only included, in resume_cwd or else --guard-root, and ends in a refusal or one `guard-lib <ok|bypass=|skipped=>` line. A worker that saves an edit to a file a
 # guard runs or sources is locked out by the hook-integrity pin, so Writes naming one needs
@@ -22,7 +23,7 @@
 # run-hook-with-bash.js command on an event where a failed check stops the next action, plus all they source, walked with
 # this checkout's hook-integrity.js; nothing from the brief's resume_cwd runs.
 #
-# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the bucket rule, the guard-lib
+# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the bucket rule, the mirror rule, the guard-lib
 # rule, a salus-marked brief that names a search, a resume_cwd the classifier cannot answer for, front matter that does not parse as YAML, or a
 # worker brief whose resume_cwd is in a primary checkout.
 set -u
@@ -192,6 +193,26 @@ PY
 )" || bucket_rc=$?
     if [ "$bucket_rc" -ne 0 ]; then
         echo "brief-lint: $doc: $bucket_err" >&2
+        exit 3
+    fi
+}
+
+mirror_rule() {
+    local missing
+    [ "$judge" -eq 0 ] || return 0
+    [ "$skip_bucket" -eq 1 ] || return 0
+    [ -n "$key_re" ] || key_re="$(title_key_re)"
+    missing="$(python3 -I - "$doc" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
+import os, sys
+
+sys.path.insert(0, sys.argv[2])
+from mirror_heal import brief_keys, mirror_root
+
+print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not os.path.isfile(os.path.join(mirror_root(k), k + '.md'))))
+PY
+)" || missing="the ticket of this brief"
+    if [ -n "$missing" ]; then
+        echo "brief-lint: $doc: $missing is not in the Jira mirror; check the ticket key, refresh the mirror (jira mirror), then re-run" >&2
         exit 3
     fi
 }
@@ -613,6 +634,7 @@ if [ "$core_only" -eq 1 ]; then
     guard_lib_rule
     mirror_heal
     bucket_rule
+    mirror_rule
     exit 0
 fi
 
@@ -703,4 +725,5 @@ fi
 guard_lib_rule
 mirror_heal
 bucket_rule
+mirror_rule
 exit 0
