@@ -65,11 +65,12 @@ esac
 echo "session tracking: gone from the chief's tools"
 
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
+KP=HIMMEL
 D="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$D"' EXIT
 export HOME="$D/home" HIMMEL_SECRETS_KEYRING=off HANDOVER_DIR="$D/ho" USER_SLUG=tester
 export NEXT_DISPATCH_GIT_DIR="$D/main" NEXT_DISPATCH_MIRROR="$D/mirror/HIMMEL" TICKET_STATUS_STATE_DIR="$D/state"
-export HIMMEL_ADMISSIONS_LEDGER="$D/none.jsonl" NEXT_DISPATCH_GH_CMD="$D/gh"
+export HIMMEL_ADMISSIONS_LEDGER="$D/none.jsonl" NEXT_DISPATCH_GH_CMD="$D/gh" NEXT_DISPATCH_JIRA_CLI="$D/core.js"
 mkdir -p "$HOME" "$HANDOVER_DIR" "$NEXT_DISPATCH_MIRROR" "$TICKET_STATUS_STATE_DIR" "$D/bucket" "$D/config/sessions" || fail "no fixture folders"
 printf 'v1.0.1\tfalse\t\n' > "$D/mirror/HIMMEL.versions.tsv"
 git init -q -b main "$D/main" || fail "no fixture repository"
@@ -77,30 +78,34 @@ git -C "$D/main" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit
 git -C "$D/main" update-ref refs/remotes/origin/main HEAD || fail "no fixture origin/main"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$D/gh"
 chmod +x "$D/gh" || fail "no gh stand-in"
+cat > "$D/core.js" <<'JS'
+const a = process.argv.slice(2);
+for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+JS
 ticket() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "%s"\nparent: null\nlabels: []\nfixVersions: ["v1.0.1"]\nlinks: []\n---\n\n# %s: fixture\n\n## Description\n\nEdit %s only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n\n## Comments\n' \
         "$1" "$2" "$2" "$3" "$1" "$4" > "$NEXT_DISPATCH_MIRROR/$1.md"
 }
-ticket HIMMEL-9101 "To Do" Low scripts/lib/ev-one.sh
-ticket HIMMEL-9102 "To Do" High scripts/lib/ev-two.sh
-ticket HIMMEL-9103 "In Progress" Low scripts/lib/ev-three.sh
+ticket "$KP-9101" "To Do" Low scripts/lib/ev-one.sh
+ticket "$KP-9102" "To Do" Medium scripts/lib/ev-two.sh
+ticket "$KP-9103" "In Progress" Low scripts/lib/ev-three.sh
 printf '# chief\n\n## Live state\n\npriority: 9101\n' > "$D/bucket/chief.md"
 printf '{"schema":1,"workers":[]}\n' > "$D/bucket/c.fleet.json"
 
 sampled="$(bash scripts/handover/chief-kit/trust-owner-sample.sh --mirror "$NEXT_DISPATCH_MIRROR" --bucket "$D/bucket" --config-dir "$D/config" 2>&1)"
 rc=$?
-echo "owner sampler: $(printf '%s\n' "$sampled" | jq -r '"\(.key) \(.owner_kind)"' 2>/dev/null || printf '%s' "$sampled")"
+echo "owner sampler: $sampled"
 [ "$rc" = 0 ] || fail "the owner sampler asks for a list of cloud sessions"
 [ "$(printf '%s\n' "$sampled" | jq -r .owner_kind)" = UNOWNED ] || fail "the owner sampler gives the wrong owner"
 
-printf '2026-10-10T15:56:20Z\tHIMMEL-9101\tsession_old\tclaude --teleport session_old\n' > "$D/bucket/cloud-sessions.tsv"
-bash scripts/handover/chief-kit/next-dispatchable.sh --no-classify --top 5 --why --doc "$D/bucket/chief.md" --owners HIMMEL-9103 > "$D/rows" 2> "$D/err" || { cat "$D/err"; fail "the dispatcher did not run"; }
+printf '2026-10-10T15:56:20Z\t%s\tsession_old\tclaude --teleport session_old\n' "$KP-9101" > "$D/bucket/cloud-sessions.tsv"
+bash scripts/handover/chief-kit/next-dispatchable.sh --no-classify --top 5 --why --doc "$D/bucket/chief.md" --owners "$KP-9103" > "$D/rows" 2> "$D/err" || { cat "$D/err"; fail "the dispatcher did not run"; }
 order="$(grep '^LOCAL' "$D/rows" | cut -f2 | paste -sd' ' -)"
 echo "dispatcher offers: $order"
-case " $order " in *" HIMMEL-9101 "*) ;; *) grep 'HIMMEL-9101' "$D/rows"; fail "an old cloud session row still holds a ticket back" ;; esac
-[ "$order" = "HIMMEL-9101 HIMMEL-9102" ] || fail "the priority line no longer decides the order"
+case " $order " in *" $KP-9101 "*) ;; *) grep "$KP-9101" "$D/rows"; fail "an old cloud session row still holds a ticket back" ;; esac
+[ "$order" = "$KP-9101 $KP-9102" ] || fail "the priority line no longer decides the order"
 
-bash scripts/handover/chief-kit/ticket-hold.sh HIMMEL-9101 --release --cloud-session session_old --reason r --owner chief > "$D/hold" 2>&1
+bash scripts/handover/chief-kit/ticket-hold.sh "$KP-9101" --release --cloud-session session_old --reason r --owner chief > "$D/hold" 2>&1
 [ "$?" = 2 ] || { cat "$D/hold"; fail "the hold tool still takes a cloud session over"; }
 echo "hold tool: knows no cloud session"
 

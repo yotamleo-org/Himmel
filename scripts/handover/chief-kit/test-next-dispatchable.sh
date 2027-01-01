@@ -438,7 +438,7 @@ o7b="$(run7 --doc "$CDOC" --priority-pool-only --owners "$KP-999" | grep -v '^#'
 lacks "--priority-pool-only prints no RESUME row" "$(run7 --doc "$CDOC" --priority-pool-only)" "RESUME"$'\t'
 printf '# chief\n\n## Live state\n\n**priority:** K1 | 112 SCORECARD | 111 | [PR 170] since 10.171\nqueue: none\n' > "$WORK/chief-doc-bold.md"
 o7d="$(run7 --doc "$WORK/chief-doc-bold.md" --priority-pool-only --owners "$KP-999" | grep -v '^#' | cut -f2 | paste -sd, -)"
-[ "$o7d" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-112,HIMMEL-111,HIMMEL-110" ] && pass "a bold **priority:** line with '113 (CLOUD)' and bracketed or dotted numbers ranks as written" || fail "bold-line pool is '$o7d'"
+[ "$o7d" = "$KP-131,$KP-120,$KP-130,$KP-140,$KP-112,$KP-111,$KP-110" ] && pass "a bold **priority:** line with bracketed or dotted numbers ranks as written" || fail "bold-line pool is '$o7d'"
 o7c="$(run7 --priority-pool-only --owners "$KP-999" |grep -v '^#' | cut -f2 | paste -sd, -)"
 [ "$o7c" = "HIMMEL-131,HIMMEL-120,HIMMEL-130,HIMMEL-140,HIMMEL-110" ] && pass "without --doc the pool is the labels, tiers 2-3 and the rest of the earliest version" || fail "no-doc pool is '$o7c'"
 M31="$WORK/jira-mirror31/HIMMEL"; mkdir -p "$M31"
@@ -496,7 +496,7 @@ lacks "pool-only: a tier-5 In Progress ticket is not a pool row" "$o11" "HIMMEL-
 lacks "pool-only: a worker-less pool key with a live worker is not a RESUME row" "$o11" "HIMMEL-410"
 printf '# chief\n\n## Live state\n\n**priority:** 408\n\n## Later\n\npriority: 409\n' > "$D11"
 b11="$(run11 --doc "$D11" --workers-from "$WORK/fleet11.json" --priority-pool-only | rows11)"
-[ "$b11" = "LOCAL:HIMMEL-408,RESUME:HIMMEL-403,LOCAL:HIMMEL-404" ] && pass "a bold **priority:** line is read, a 'NNN (CLOUD)' token is excluded, a priority: under a later heading is not" || fail "bold-line pool is '$b11'"
+[ "$b11" = "LOCAL:$KP-408,RESUME:$KP-403,LOCAL:$KP-404" ] && pass "a bold **priority:** line is read, a priority: under a later heading is not" || fail "bold-line pool is '$b11'"
 printf '# chief\n\n## Live state\n\npriority: 413(NOTE +411 414) 400(verify 415 HIMMEL-416) 412x\n' > "$D11"
 p11="$(run11 --doc "$D11" --workers-from "$WORK/fleet11.json" --priority-pool-only | rows11)"
 has "a number right after a plus inside parens is a key" "$p11" "HIMMEL-411"

@@ -2372,7 +2372,7 @@ leg_forked() {
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
     [ -n "$newest" ] || return 1
-    grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1 | grep -q '"type":"continued-in"'  # pipefail-ok: tail reads its input to EOF and grep -q sees one line, so no SIGPIPE upstream
+    grep -q '"type":"continued-in"' < <(grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1)
 }
 
 leg_cachettl() {
@@ -2498,7 +2498,7 @@ for leg in $WORKERS_SPLIT; do
         hold_age=""
         case "$tail_status" in
             BLOCKED) hold_age=1 ;;
-            FINDING) worker_actionable_bullet "$leg_doc" | grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' && hold_age=1 ;;  # pipefail-ok: one extracted line
+            FINDING) grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' < <(worker_actionable_bullet "$leg_doc") && hold_age=1 ;;
         esac
         if [ -n "$hold_age" ]; then
             hold_age=""
@@ -2511,9 +2511,9 @@ for leg in $WORKERS_SPLIT; do
         fi
         if [ "$tail_status" = LIVE ]; then
             newest_bullet="$(worker_status_lines "$leg_doc" 2>/dev/null | sed -nE '/^- /p' | tail -n 1)" || newest_bullet=""  # pipefail-ok: sed reads the doc to EOF
-            if printf '%s\n' "$newest_bullet" | grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' \
-                && printf '%s\n' "$newest_bullet" | grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}'; then  # pipefail-ok: one extracted line
-                if ! printf '%s\n' "$newest_bullet" | grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY"; then  # pipefail-ok: one extracted line
+            if grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' <<< "$newest_bullet" \
+                && grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}' <<< "$newest_bullet"; then
+                if ! grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY" <<< "$newest_bullet"; then
                     tail_status=READY
                 fi
             fi
