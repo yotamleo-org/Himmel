@@ -1,5 +1,6 @@
 import collections
 import concurrent.futures
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,12 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 HERE = Path(__file__).parent
@@ -202,10 +209,44 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
+@contextlib.contextmanager
+def place():
+    """Runs of several agents meet on one computer, and one ShellCheck can hold 1 GB: all runs share one place for each 4 GB of memory. A lock ends with its process."""
+    if fcntl is None or os.environ.get("CI"):
+        yield
+        return
+    folder = Path.home() / ".himmel" / "locks"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        count = max(1, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**32)
+        locks = [(folder / f"shellcheck-{n}").open("a") for n in range(count)]
+    except OSError:
+        yield
+        return
+    told = False
+    try:
+        while True:
+            for lock in locks:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield
+                return
+            if not told:
+                print("shell-lint: other runs use all places for ShellCheck on this computer; waiting", file=sys.stderr)
+                told = True
+            time.sleep(0.2)
+    finally:
+        for lock in locks:
+            lock.close()
+
+
 def shellcheck_findings(files, extra_sources, shellcheck_dir, sc_env, follow):
     sc_files = [*files, *extra_sources]
-    result = subprocess.run(["shellcheck", *(["--external-sources"] if follow else []), "--format=json", "--", *sc_files],
-                            cwd=shellcheck_dir, env=sc_env, stdout=subprocess.PIPE)
+    with place():
+        result = subprocess.run(["shellcheck", *(["--external-sources"] if follow else []), "--format=json", "--", *sc_files],
+                                cwd=shellcheck_dir, env=sc_env, stdout=subprocess.PIPE)
     if not result.returncode:
         return {}
     if result.returncode != 1:
