@@ -7,8 +7,9 @@
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
   mac-run.py --load-unsaid              the last --load line did not arrive: say it again at the next look
-  mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
-                                        folders outside the line work; once per overload, again only when it grew by half or after an hour
+  mac-run.py --load                     asked once a minute: one line when memory is short, when no processor was free for ten minutes and a run
+                                        has waited a quarter of an hour, or when work outside the line took a third of the processors for
+                                        ten minutes; each of these reasons at most once an hour
 
 Room is: macOS does not call memory short, the system itself took at most 35 % of the processors over the last minute, and at least one
 processor did nothing, both over that minute and since the last start. While fewer runs than a third of the processors work, only
@@ -35,12 +36,14 @@ MAX_SYSTEM_PERCENT = 35
 FEW = int(os.environ.get("HIMMEL_MAC_RUN_FEW") or os.cpu_count() // 3)
 NOTE_S = 300
 ALERT_S = 3600
+LONG_S = 600
+LONG_WAIT_S = 900
 MIN_OUTSIDE_PERCENT = 20
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && ! $ZSH_EXECUTION_STRING =~ '(^|[ /;&|])tart ' && $ZSH_EXECUTION_STRING =~ "
-              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make)[^;|&]*(test|prove|suite|lint|mut)"
+              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make|cargo)[^;|&]*(test|prove|suite|lint|mut)"
               "|(^|[;&|[:cntrl:]]) *([A-Za-z0-9_]+=[^ ;|&[:cntrl:]]* +|(env|nice|timeout|gtimeout|caffeinate|exec)( +(-[a-z]+|[0-9]+[smh]?))* +)*"
-              "[^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)([ ;|&[:cntrl:]]|$)' ]] && "
+              "([^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)|([^ ;|&]*/)?pytest|([^ ;|&]*/)?python[0-9.]* -m (pytest|unittest))([ ;|&[:cntrl:]]|$)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")
 FOLDER = re.compile(r"/(?:inner_tmp|himmel_tmp)(?:\.noindex)?/([^/\s'\";]+)")
 NAMED = re.compile(r"mac-run(?:\.py)?\s+(?:--since\s+(\d+)\s+)?([^-\s]\S*)\s+--\s")
@@ -308,13 +311,8 @@ def in_line():
     return below(inside, table())
 
 
-def load_line():
-    cpus, load, short = os.cpu_count(), os.getloadavg()[1], memory_short()
-    stamp = os.path.join(STATE, "alerted")
-    if load <= 2 * cpus and not short:
-        if load <= cpus and os.path.exists(stamp):
-            os.unlink(stamp)
-        return
+def folders():
+    """{True: work folders of the runs that have a place, False: all others}, each {name: [percent of a processor, processes]}"""
     inside, rows = in_line(), table()
     where = {True: collections.defaultdict(lambda: [0.0, 0]), False: collections.defaultdict(lambda: [0.0, 0])}
     out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
@@ -328,28 +326,57 @@ def load_line():
                 one = where[pid in inside][m.group(1)]
                 one[0] += rows[pid][1]
                 one[1] += 1
+    return where
+
+
+def longest_wait(now):
+    """seconds; a run whose own ticket is at work waits for that, not for the Mac"""
+    with locked():
+        line = entries()
+    busy = {e["ticket"] for _, e in line if e["runs"]}
+    return max([now - e["came"] for _, e in line if not e["runs"] and e["ticket"] not in busy] or [0])
+
+
+def kept(name, empty):
+    try:
+        with open(os.path.join(STATE, name)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return empty
+
+
+def keep(name, what):
+    with open(os.path.join(STATE, name), "w") as f:
+        json.dump(what, f)
+
+
+def load_line():
+    cpus, now, where = os.cpu_count(), time.time(), folders()
+    top = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    used = [s for s in map(shares, top.splitlines()) if s][-1]
+    looks = [x for x in kept("looks", []) if now - x[0] <= LONG_S + 30] + [[now, used[2], sum(c[0] for c in where[False].values())]]
+    keep("looks", looks)
+    why = {}
+    if memory_short():
+        why["memory"] = "memory is short"
+    if now - looks[0][0] >= LONG_S - 60:
+        waited, outside = longest_wait(now), mean(looks, 2) / 100
+        if mean(looks, 1) * cpus < 100 and waited >= LONG_WAIT_S:
+            why["wait"] = "no processor was free for ten minutes and a run has waited %d minutes for its turn" % (waited // 60)
+        if outside >= FEW:
+            why["outside"] = "work outside the waiting line took %d of %d processors for ten minutes" % (outside, cpus)
+    said = kept("alerted", {})
+    if all(now - said.get(w, 0) < ALERT_S for w in why):
+        return
 
     def names(of):
-        top = sorted(of.items(), key=lambda x: x[1], reverse=True)[:4]
-        return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in top) or "none"
+        first = sorted(of.items(), key=lambda x: x[1], reverse=True)[:4]
+        return ", ".join("%s (%d %% of a processor, %d processes)" % (n, cpu, count) for n, (cpu, count) in first) or "none"
 
-    outside = {n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}
-    if not outside and not short:
-        return
-    try:
-        with open(stamp) as f:
-            known = json.load(f)
-        if time.time() - os.path.getmtime(stamp) < ALERT_S and load < 1.5 * known:
-            return
-    except (OSError, ValueError, TypeError):
-        pass
-    top = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
-    now = [s for s in map(shares, top.splitlines()) if s]
-    used = " Right now %d %% of the processors work for programs, %d %% for the system (starting and ending programs, files), %d %% do nothing." % now[-1] if now else ""
-    print("The Mac is overloaded: %sload %d on %d processors over five minutes.%s Outside the waiting line: %s. In it: %s. Turns: %s."
-          % ("memory is short, " if short else "", load, cpus, used, names(outside), names(where[True]), summary()))
-    with open(stamp, "w") as f:
-        json.dump(load, f)
+    print("The Mac is overloaded: %s. Right now %d %% of the processors work for programs, %d %% for the system (starting and ending programs, files), %d %% do nothing."
+          " Outside the waiting line: %s. In it: %s. Turns: %s."
+          % ("; ".join(why.values()), *used, names({n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}), names(where[True]), summary()))
+    keep("alerted", {**said, **dict.fromkeys(why, now)})
 
 
 def main(words):

@@ -176,11 +176,9 @@ check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "r
 
 load() { python3 -I -c '
 import os, runpy, sys
-load = float(sys.argv[2])
-os.getloadavg, os.cpu_count = (lambda: (1.0, load, 1.0)), (lambda: 12)
+os.cpu_count = lambda: 12
 sys.argv = [sys.argv[1], "--load"]
-runpy.run_path(sys.argv[0], run_name="__main__")' "$HERE/mac-run.py" "$1"; }
-check "twice the processors gives no line" "$(load 24)" ""
+runpy.run_path(sys.argv[0], run_name="__main__")' "$HERE/mac-run.py"; }
 mkdir -p "$W/bin"
 cat > "$W/bin/ps" <<'SH'
 #!/bin/sh
@@ -190,33 +188,50 @@ SH
 cat > "$W/bin/lsof" <<'SH'
 #!/bin/sh
 printf 'p990001\nn/Users/x/inner_tmp/OUT-1/repo\np990002\nn/Volumes/S/himmel_tmp/IDLE-1\np990003\nn/Users/x/inner_tmp.noindex/IN-1/a\n'
-[ ! -e "$MORE" ] || printf 'p990001\nn/Users/x/inner_tmp/OUT-2\n'
 SH
 chmod +x "$W/bin/ps" "$W/bin/lsof"
 idle 0.5
 echo 50.0 > "$W/system"
-export IN_PID="$W/h1.up" MORE="$W/more"
+export IN_PID="$W/h1.up"
 hold H h1
 check "a run has a place" "$(until_true test -s "$W/h1.up")" yes
-seen() { PATH="$W/bin:$PATH" load "${1:-62}"; }
-check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
-    "The Mac is overloaded: load 62 on 12 processors over five minutes. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
+seen() { PATH="$W/bin:$PATH" load; }
+ten_minutes_idle_and_outside() { python3 -I -c 'import json, sys, time
+json.dump([[time.time() - 60 * i, float(sys.argv[1]), float(sys.argv[2])] for i in range(10, 0, -1)], open(sys.argv[3], "w"))' "$1" "$2" "$W/state/looks"; }
+OUT_IDLE=30
+export OUT_IDLE
+check "a first look gives no line" "$(seen)" ""
+SINCE=$(($(date +%s) - 965)) hold I i1
+check "one waits long" "$(until_true waits I)" yes
+i1=$LAST
+ten_minutes_idle_and_outside 27 30
+check "a busy Mac with processors free is not overloaded, at any load and any wait" "$(seen)" ""
+ten_minutes_idle_and_outside 0.5 30
+check "no free processor for ten minutes while one waits long is" "$(seen | sed 's/ Turns.*//')" \
+    "The Mac is overloaded: no processor was free for ten minutes and a run has waited 16 minutes for its turn. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Outside the waiting line: OUT-1 (30 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
 mr --load-unsaid
-check "unless the chief did not get it" "$(seen | grep -c 'load 62')" 1
-check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
+check "unless the chief did not get it" "$(seen | grep -c 'has waited')" 1
+echo 2 > "$W/memory"
+check "a second reason is said too" "$(seen | grep -c 'overloaded: memory is short; no processor')" 1
 echo 1 > "$W/memory"
-rm "$W/state/alerted"
-check "after that the overload is said" "$(seen | grep -c 'load 62')" 1
-: > "$MORE"
-check "a new folder outside in the same overload gives no line" "$(seen)" ""
-check "nor does a short dip under the limit" "$(seen 20)$(seen)" ""
-check "an overload that grew by half gives one" "$(seen 93 | grep -c 'load 93 .*Outside the waiting line: .*OUT-2')" 1
-check "and only one" "$(seen 93)" ""
-touch -t 202001010000 "$W/state/alerted"
-check "after an hour it says it again" "$(seen | grep -c 'load 62')" 1
-check "an overload after a calm time is a new one" "$(seen 12)$(seen | grep -c 'load 62')" 1
-check "a high load of runs in the line alone gives no line" "$(rm "$W/state/alerted"; OUT_IDLE=1 seen)" ""
+ten_minutes_idle_and_outside 27 30
+check "calm again" "$(seen)" ""
+echo 2 > "$W/memory"
+check "memory that is short again within the hour gives no second line" "$(seen)" ""
+echo 1 > "$W/memory"
+: > "$W/i1.stop"
+kill "$i1"
+wait "$i1" 2>/dev/null
+mr --load-unsaid
+SINCE=$(($(date +%s) - 965)) hold H h2
+check "a run that waits for its own ticket is there" "$(until_true waits H)" yes
+ten_minutes_idle_and_outside 0.5 30
+check "no free processor while nobody else waits gives no line" "$(seen)" ""
+OUT_IDLE=150
+ten_minutes_idle_and_outside 27 150
+check "much work outside the line gives one, and names the folder" "$(seen | grep -c 'overloaded: work outside the waiting line took 1 of 12 processors for ten minutes. .*Outside the waiting line: OUT-1 (150 %')" 1
+: > "$W/h2.stop"
 : > "$W/h1.stop"
 wait "$LAST"
 
@@ -232,6 +247,11 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     for form in "X=1 P" "env X=1 P" "timeout 600 P" "cd /
 P" "P|cat" "P&&true"; do
         check "and this form of it: $form" "$(over_ssh "timeout() { shift; \"\$@\"; }; ${form//P/$W/inner_tmp/TICKET-2/prove.sh}")" "$(folder "$W/inner_tmp/TICKET-2")"
+    done
+    mkdir "$W/inner_tmp/TICKET-2/bin"
+    for tool in pytest cargo python3; do cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/bin/$tool"; done
+    for form in "pytest -q" "cargo test" "python3 -m pytest"; do
+        check "and $form" "$(over_ssh "PATH=$W/inner_tmp/TICKET-2/bin:\$PATH; $form")" "$(folder "$W/inner_tmp/TICKET-2")"
     done
     cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/inner_tmp/TICKET-2/test-restart.sh"
     check "and one with 'start' in its name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/test-restart.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
