@@ -76,12 +76,15 @@ escalate() {
         return 0
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
-    [ ! -e "$sentinel" ] || return 0
+    if ! (set -C; : > "$sentinel") 2>/dev/null; then
+        [ ! -e "$sentinel" ] || return 0
+        echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
+    fi
+    trap 'rm -f "$sentinel"; exit 1' HUP INT TERM
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
-    [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
-    : > "$sentinel" 2>/dev/null \
-        || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
+    [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || rm -f "$sentinel"
+    trap - HUP INT TERM
 }
 
 case "${1:-}" in

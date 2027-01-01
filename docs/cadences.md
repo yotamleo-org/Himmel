@@ -85,7 +85,10 @@ Before its checks, each `doctor` run reads the API credit and sends one
 with more than a tenth of its grant projected to go unused.
 
 The daily `morning-report` job is retired. If `crontab -l` still shows a
-`# HIMMEL-MorningReport` line, delete that line with `crontab -e`.
+`# HIMMEL-MorningReport` line, delete that line with `crontab -e`. That job also
+sent the API credit alert. `doctor` sends it now, so without a scheduled `doctor`
+there is no alert: run `bash scripts/doctor-cadence.sh arm`. `himmel-update` names
+both as drift while the old line is there.
 
 `history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
 the registry, so the install wizard does not offer it, and nothing

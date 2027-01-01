@@ -1174,6 +1174,14 @@ EOF
         fi
     fi
 
+    local cron_tab
+    cron_tab="$("${DOCTORCAD_CRONTAB:-crontab}" -l 2>/dev/null | grep -v '^[[:space:]]*#')" || cron_tab=""
+    if grep -qF '# HIMMEL-MorningReport' <<< "$cron_tab"; then
+        _drift_add "the morning-report job is retired and its crontab line does nothing" "crontab -e, then delete the line that ends in # HIMMEL-MorningReport"
+        grep -qF '# HIMMEL-Doctor' <<< "$cron_tab" \
+            || _drift_add "nothing sends the API credit alert any more: the daily health check does it now and is not scheduled" "bash scripts/doctor-cadence.sh arm"
+    fi
+
     if [ -z "$DRIFT_LINES" ]; then
         echo "    no unconverged drift."
         return 0

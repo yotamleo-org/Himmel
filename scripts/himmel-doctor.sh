@@ -1383,7 +1383,7 @@ check_c24() {
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
-            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename; the morning report is retired: delete a HIMMEL-MorningReport line with crontab -e"
+            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename; the morning report is retired: delete a HIMMEL-MorningReport line with crontab -e, and arm scripts/doctor-cadence.sh, which sends the API credit alert now"
     fi
     local registry; registry="$(observability_registry_path)"
     if [ ! -f "$registry" ]; then

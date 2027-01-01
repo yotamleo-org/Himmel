@@ -50,6 +50,30 @@ for worker in qmd-reindex graphmap-luna; do
     done
 done
 
+cat >"$TMP/slow-sender.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >>"$TMP/slow.msgs"
+i=0
+while [ ! -e "$TMP/slow.go" ] && [ "\$i" -lt 100 ]; do sleep 0.1; i=\$((i + 1)); done
+[ ! -e "$TMP/slow.fail" ]
+EOF
+chmod +x "$TMP/slow-sender.sh"
+slow_alert() {
+    CADENCE_ALERT_FILE=/dev/null CADENCE_ALERT_DEDUPE_DIR="$TMP/slow-sent" CADENCE_ALERT_SEND_CMD="$TMP/slow-sender.sh" \
+        CADENCE_ALERT_SEND_FAILED_MARK="$TMP/send-failed" bash "$SINK" fail api-credit "lapses on a day" log cause todo >/dev/null 2>&1
+}
+: >"$TMP/slow.msgs"
+slow_alert & slow_pid=$!
+i=0
+while [ ! -s "$TMP/slow.msgs" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+slow_alert
+: >"$TMP/slow.go"
+wait "$slow_pid"
+assert_has "A2 two runs at the same moment send one alert" "|1|" "|$(grep -c . "$TMP/slow.msgs")|"
+rm -rf "$TMP/slow-sent"; : >"$TMP/slow.msgs"; : >"$TMP/slow.fail"
+slow_alert; rm -f "$TMP/slow.fail"; slow_alert; slow_alert
+assert_has "A2 a failed send gives the marker back, a good one keeps it" "|2|" "|$(grep -c . "$TMP/slow.msgs")|"
+
 cat >"$TMP/bad-sender.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >"$TMP/sent.msg"

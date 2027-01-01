@@ -458,7 +458,7 @@ new_runs="$(new_real_runs)"
 DW="$W/docs"
 mkdir -p "$DW"
 printf 'browser\n' > "$DW/active"
-printf 'scripts/config-ui/public/cost.js\n' > "$DW/changed"
+printf 'scripts/config-ui/public/report.js\n' > "$DW/changed"
 for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/handover/worker-sections/live-proof.md; do
     for want in 'E2E: browser <id>[, <id>…]' 'E2E: vm <id>[, <id>…]' 'A POC is valid only at ticket time' \
         'Every registered browser journey whose coverage matches a changed path is required' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
