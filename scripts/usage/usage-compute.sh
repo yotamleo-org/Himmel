@@ -128,8 +128,8 @@ if [ "$PRINT" != 1 ]; then
   recover_compaction
   LOCK="$CD/.lock"; n=0
   tries=600
-  # prim-ok: readers share this directory lock; preserve the 300-second writer deadline instead of with_lock's blocking file protocol.
-  until mkdir "$LOCK" 2>/dev/null; do
+  # prim-ok: readers share this directory lock and PID claim; preserve the 300-second deadline.
+  until mkdir "$LOCK" 2>/dev/null && ( set -C; printf '%s\n' "$$" > "$LOCK/pid" ) 2>/dev/null; do
     n=$((n + 1))
     if [ "$n" -ge "$tries" ]; then
       owner="owner unknown"; op="$(cat "$LOCK/pid" 2>/dev/null || true)"
@@ -140,7 +140,6 @@ if [ "$PRINT" != 1 ]; then
     fi
     sleep 0.5
   done
-  echo "$$" > "$LOCK/pid"
   trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
   [ ! -e "$CF.journal.json" ] || die "a compaction journal appeared for $CF; rerun to recover it"
   if command -v flock >/dev/null 2>&1; then
