@@ -2093,12 +2093,12 @@ else
 fi
 rm -rf "$c44d_t"
 
-echo "== C45-qmd-boot-unit: enabled but the older form that never restarts qmd -> WARN with the install command =="
+echo "== C45-qmd-boot-unit: older units that never restart qmd -> WARN naming each and the upgrade command =="
 c44d_setup; c45b_stub
-printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$c44d_t/qmd-daemon.service"
+printf 'Type=oneshot\nRemainAfterExit=yes\n' > "$c44d_t/qmd-daemon-gmail.service"
 out="$(QMD_UNIT_DIR="$c44d_t" C45B_ENABLED=1 c45b_run)"
-if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'older form' && grepq "$out" -F -- '--install-boot-unit'; then
-    pass "C45-qmd-boot-unit older form -> WARN naming the --install-boot-unit remedy"
+if grepq "$out" 'WARN C45-qmd-boot-unit' && grepq "$out" -F 'when it dies: qmd-daemon-gmail.service' && grepq "$out" -F -- '--upgrade-boot-units'; then
+    pass "C45-qmd-boot-unit older named unit -> WARN naming it and --upgrade-boot-units"
 else
     fail "C45-qmd-boot-unit older form -> $(printf '%s' "$out" | grep -A1 C45-qmd-boot-unit)"
 fi

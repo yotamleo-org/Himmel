@@ -212,9 +212,18 @@ from the environment you ran it in. Token paths must be absolute there.
 systemd owns the server while that unit is installed: a session that finds it down runs
 `systemctl --user start` on the unit instead of starting its own copy, so closing the session does
 not stop search. After a crash systemd starts the server again in about 5 seconds. A deliberate stop (`qmd mcp stop`,
-SIGTERM) stays stopped until the next session start. An older unit (`Type=oneshot`) is upgraded in
-place, settings kept, by the next himmel update, or by the next session that finds the server down.
-A unit with edits of your own is left alone; the doctor names it.
+SIGTERM) stays stopped until the next session start. The install moves a server that already runs
+into the unit, which interrupts search for a moment.
+
+An older unit (`Type=oneshot`) keeps its old behaviour, closing a session can still stop search,
+until you run this once; the doctor names such units:
+
+```bash
+bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --upgrade-boot-units
+```
+
+It rewrites the units of all indexes with their settings kept, moves each running server into its
+unit, and leaves a stopped server stopped. A unit with edits of your own is left alone and reported.
 
 `luna-mcp` reaches this index through `LUNA_MCP_INDEXES` (see its README), with the url
 `http://localhost:8183`, the token file and `gmail.yml`; it searches `gmail` alone and never as part

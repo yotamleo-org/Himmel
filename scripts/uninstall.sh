@@ -3265,8 +3265,7 @@ qmd_boot_unit_is_ours() {
   _line=$(LC_ALL=C grep -m1 '^ExecStart=' "$1" 2>/dev/null) || return 1
   [[ "$_line" =~ $_re ]] || return 1
   for _var in QMD_MCP_URL QMD_HTTP_TOKEN_FILE QMD_HTTP_AUTH_FILE QMD_WAIT_TRIES QMD_DAEMON_OFF_FLAG; do  # t13b-ok: names of settings only, starts nothing
-    _one=$(LC_ALL=C grep -E "^Environment=\"$_var=([^\"\\]|\\\\.)*\"\$" "$1" 2>/dev/null \
-      | LC_ALL=C grep -vxF 'Environment="QMD_DAEMON_OFF_FLAG=%h/.himmel/state/qmd-daemon.off"' | head -n 1)  # t13b-ok: text to compare a unit file with, starts nothing
+    _one=$(LC_ALL=C grep -E "^Environment=\"$_var=([^\"\\]|\\\\.)*\"\$" "$1" 2>/dev/null | head -n 1)
     [ -z "$_one" ] || _env="$_env$_one"$'\n'
   done
   for _form in supervised oneshot; do
@@ -3280,9 +3279,8 @@ qmd_boot_unit_is_ours() {
         printf '%s\n' '' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'TimeoutStartSec=120'
       fi
       printf '%s\n' 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin'
-      [ "$_form" = oneshot ] || printf '%s\n' 'Environment="QMD_DAEMON_OFF_FLAG=%h/.himmel/state/qmd-daemon.off"'  # t13b-ok: text to compare a unit file with, starts nothing
       printf '%s' "$_env"
-      [ "$_form" = oneshot ] || printf '%s\n' "ExecCondition=/usr/bin/env test ! -e \"\${QMD_DAEMON_OFF_FLAG}\""  # t13b-ok: text to compare a unit file with, starts nothing
+      [ "$_form" = oneshot ] || printf '%s\n' "ExecCondition=/bin/sh -c 'test ! -e \"\$\${QMD_DAEMON_OFF_FLAG:-\$\$HOME/.himmel/state/qmd-daemon.off}\"'"  # t13b-ok: text to compare a unit file with, starts nothing
       printf '%s\n' "$_line" '' '[Install]' 'WantedBy=default.target'
     } | cmp -s - "$1" && return 0
   done
