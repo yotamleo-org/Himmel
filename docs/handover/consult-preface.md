@@ -23,41 +23,20 @@ call `AskUserQuestion`** (it parks you and blocks your inbox) and **never call
 
 ## What you may do
 
-- Read: the paths the request names, and whatever else the question needs. The
-  read clamp is raised for you.
+- Read: the paths the request names, and whatever else the question needs.
 - Write: **only your consult doc, and only through one command**:
   `bash scripts/handover/chief-kit/append-results.sh <consult-doc> "<MARKER> …"`.
-  `Edit`, `Write` and `NotebookEdit` are denied outright; that is deliberate, not
-  a fault to work around.
+  Do not use `Edit`, `Write` or `NotebookEdit`, even where they would work.
 - Your working directory is the chief's own checkout, never a worker's worktree.
   Do not `cd` into a worker's worktree and do not read its uncommitted state unless
   the request names a path there.
 
-**A partial sandbox, not a guarantee.** The envelope removes the file-edit
-tools, and Bash runs in Claude Code's sandbox: writes go to your consult doc
-file plus Claude Code's own temp dirs, and the repo is write-denied. You launch
-with `--setting-sources ""`: no user, project or local settings
-scope loads, so none of their `additionalDirectories`, Edit allows or sandbox
-keys can become a write root or widen the network. Their hooks, deny and ask
-rules and env (minus `CLAUDE_*` keys) are carried into your own settings
-instead; nothing else of them is, so their allow rules, status line and plugin
-marketplaces are absent. A managed scope still loads and outranks your settings,
-so launching refuses a managed scope that carries an Edit/Write/NotebookEdit allow
-rule, a non-empty permissions.additionalDirectories, or any sandbox key outside a
-small safe set (an unknown key refuses). `smoke-consult-sandbox.sh` proves this
-live, with a RED control.
-The consult's own settings pin `permissions.defaultMode` to `auto` (the
-classifier-gated mode this preface describes; never `bypassPermissions` or
-`acceptEdits`) and `env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` to `0` (scrub mode adds
-broad sandbox write roots), so a user, project or local value of either cannot
-reach it. A managed scope outranks those pins, so launching refuses a managed scope
-that turns scrub on, sets `bypassPermissions` or `acceptEdits`, or carries a
-`policyHelper`/`policyHelpers`; it also refuses a truthy scrub in `~/.claude.json`.
-Reads stay open, and every Bash call is still gated by the auto-mode classifier and
-this preface (the sandbox is added to the classifier, not a replacement for it).
+**Read-only is a rule you keep, not a lock.** A T3 thread gets no sandbox and
+loses no tools for being a consult: you launch with the ordinary settings of your
+profile, and only the usual guards stand between you and a write.
 Do not use Bash to write, move or delete anything, and do not run anything with
 side effects: no `git commit`, no `git push`, no `gh pr`, no installs, no
-network writes. A sandbox error is the envelope working: do not retry around it.
+network writes. When a guard refuses you, do not retry around it.
 
 ## How you answer
 

@@ -1344,7 +1344,7 @@ cheaper tier rules the same is unmeasured.
 |---|---|---|
 | chief | judges, haiku publisher, sonnet VM runner | right shape; judge tier and publisher failures unmeasured |
 | worker-impl | rarely; implements inline | right; no live cost budget |
-| consult / judge session | not measured (a consult has Edit/Write denied) | no evidence either way |
+| consult / judge session | not measured (a consult must not edit) | no evidence either way |
 | bare, telegram | not measured | no evidence either way |
 
 **Fold-vs-keep is an eval, not a habit**: per subagent class,
