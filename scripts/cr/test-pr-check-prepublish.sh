@@ -27,7 +27,7 @@ cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 state=$(cd "$(dirname "$0")/../../.." && pwd)
 work=${PWD##*/}
 echo asked > "$state/$work.asked"
-while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; esac; shift; done
+while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; esac; shift; done
 case "$work" in
     nomachine | busynotests) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
@@ -48,14 +48,14 @@ while IFS=$'\t' read -r kind name; do
             lintclash) code=2; echo 'the change cannot be merged with main at 0123' ;;
             *) code=0; echo 'PASS one' ;;
         esac > "$out/logs/$name.log"
-        if [ "$work" = lintcut ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
+        if [ "$work" = lintcut ] || [ "$work" = redcut ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
         elif [ "$code" = 0 ]; then printf '%s\tpass\t0\t-\t\n' "$name"
         else printf '%s\tred\t%s\t-\t\n' "$name" "$code"; fi
     elif [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
-    elif [ "$work" = red ]; then
+    elif [ "$work" = red ] || [ "$work" = redcut ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
         printf '    | %s (x.log)\n    | expected 2, got 3\n' "$name" > "$out/logs/batch.log"
     else printf '%s\tpass\t0\t1\t\n' "$name"; fi
@@ -105,6 +105,7 @@ for w in notests busynotests; do
     git clone -q "$t/origin.git" "$t/$w" && cd "$t/$w" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 done
 make red
+make redcut
 make hang
 make dirty
 make nocopy
@@ -116,14 +117,15 @@ make silent
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
-runs="long clean secret private lint lintbroke lintclash lintcut notests busynotests red hang dirty nocopy nocopynorun othercopy nomachine"
+newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
+runs="long clean secret private lint lintbroke lintclash lintcut notests busynotests red redcut hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
 if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & fi
 wait
 
-[ -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check leaves an old mark that a review is owed"
+grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
@@ -135,8 +137,10 @@ done
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
 ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN; say $? "a change without tests is linted too" notests
 ended busynotests 0 && told busynotests 'UPLOAD ALLOWED, LINT NOT RUN:' && ! told busynotests 'TESTS NOT RUN'; say $? "without a machine only the missing lint is named for it" busynotests
+[ "$(cat "$t/clean.main")" = "$newer" ]; say $? "the lint gets the newest main, also when the branch is older"
 [ ! -e "$t/lint.ran" ]; say $? "the lint never starts on this computer"
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3'; say $? "a red test is refused and its output shown" red
+ended redcut 1 && told redcut 'RED, LINT NOT RUN:' && ! told red 'LINT NOT RUN'; say $? "a red last line names the missing lint too" redcut
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
 ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'

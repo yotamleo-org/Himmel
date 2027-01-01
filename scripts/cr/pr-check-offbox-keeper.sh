@@ -503,14 +503,13 @@ fi
 if [ -n "$(names lint)" ]; then
     jobs=$((jobs + 1))
     job "$jobs" lint "$(names lint)" bash -c '
-main=$2 base=$3 commit=$4
+main=$2 commit=$3
 work=$TMPDIR/lint && mkdir "$work" && git clone -q --shared --no-checkout . "$work/merged" && cd "$work/merged" &&
     printf "%s\n" "$1/.git/objects" >>.git/objects/info/alternates || exit 2
-git merge-base --is-ancestor "$base" "$main" || main=$base
 git checkout -q --detach "$main" && git -c user.name=offbox -c user.email=offbox@localhost merge -q --no-ff -m offbox "$commit" ||
     { echo "the change cannot be merged with main at ${main:0:12}"; exit 2; }
 git show HEAD^1:scripts/ci/lint-changed.sh >"$work/lint-changed.sh" || exit 2
-exec bash "$work/lint-changed.sh" "$work/scratch" HEAD^1' _ "$anchor" "$(sed -n 's/^anchor=//p' "$own/setup")" "$base" "$commit"
+exec bash "$work/lint-changed.sh" "$work/scratch" HEAD^1' _ "$anchor" "$(sed -n 's/^main=//p' "$own/setup")" "$commit"
     end_all
 fi
 batch shell batch list all ""

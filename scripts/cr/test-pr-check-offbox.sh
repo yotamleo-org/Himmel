@@ -1790,30 +1790,31 @@ case_red_jobs() {
     check "red-jobs: documented commands with exit 1" says commands red 1
 }
 case_lint_job() {
+    local newer
     real_places
     jobs_are ok lint
     write note.txt fine
     ask google
+    check "lint-job: without the commit of main nothing is sent" nothing 75 "the lint job needs --main"
+    ask google --main "$BASE"
     check "lint-job: a clean change passes" says lint pass 0
     check "lint-job: it is compared with its base" test "$(grep -c '^on the newer main$' "$OUT/logs/changed-lines.log")" = 0
     check "lint-job: the test beside it passes" says ok pass 0
-    own_anchor
-    git -C "$ANCHOR" fetch -q "$WORK/public.git" main && git -C "$ANCHOR" reset -q --soft FETCH_HEAD && mkdir -p "$ANCHOR/scripts/ci" &&
-        cp "$WORK/tree/scripts/ci/lint-changed.sh" "$ANCHOR/scripts/ci/" && echo main >"$ANCHOR/clash.txt" || exit 1
-    publish "$CASE_NAME"
+    git clone -q "$WORK/public.git" "$CASE/newer" && echo main >"$CASE/newer/clash.txt" && git -C "$CASE/newer" add -A && git_as -C "$CASE/newer" commit -qm newer &&
+        git -C "$CASE/newer" push -q origin "HEAD:refs/heads/$CASE_NAME" && newer=$(git -C "$CASE/newer" rev-parse HEAD) || exit 1
     jobs_are lint
-    ask google
+    ask google --main "$newer"
     check "lint-job: a newer main passes" says lint pass 0
     check "lint-job: it is compared with the newer main" grep -qx 'on the newer main' "$OUT/logs/changed-lines.log"
     write says-nothing.txt ''
-    ask google
+    ask google --main "$newer"
     check "lint-job: exit 0 without a word is no pass" says lint red 125 "stopped early"
     write fault.txt 'a made-up fault'
-    ask google
+    ask google --main "$newer"
     check "lint-job: a finding is red" says lint red 1
     check "lint-job: the finding is here" grep -q '^+a made-up fault' "$OUT/logs/changed-lines.log"
     write clash.txt other
-    ask google
+    ask google --main "$newer"
     check "lint-job: a clash with main is no finding" says lint red 2
     check "lint-job: the clash is named" grep -q '^the change cannot be merged with main at ' "$OUT/logs/changed-lines.log"
     check "lint-job: the machine is clean" clean_machine "$M1"

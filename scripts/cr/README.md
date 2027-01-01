@@ -50,10 +50,10 @@ your computer. A red lint makes the check red and shows the finding.
 `scripts/ci/pick-tests.sh` chooses the tests. Without a free machine within a minute, and for a
 suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
 they run on the pull request. The lint is left to GitHub too when no machine gives an answer.
-Main is the commit of the himmel copy in use, or the base of the branch when that is newer.
+Main is the one GitHub has at that moment, whatever commit your himmel copy is at.
 
 The last line says `GREEN` when the lint and every chosen test ran and passed, and `UPLOAD
-ALLOWED, TESTS NOT RUN`, `SOME TESTS NOT RUN` or `LINT NOT RUN` when GitHub has to run them.
+ALLOWED, TESTS NOT RUN`, `SOME TESTS NOT RUN` or `LINT NOT RUN` when GitHub has to run them. A `RED` line says `LINT NOT RUN` too when the lint gave no answer.
 
 A green check writes a record for this exact commit. The push hook asks for it, and
 opening the pull request also needs the same title and text. After a new commit, run the
