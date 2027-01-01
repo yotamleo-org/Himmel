@@ -7,6 +7,7 @@ DISPATCH="${DISPATCH_LANE_UNDER_TEST:-$SCRIPT_DIR/dispatch-lane.sh}"
 case "$DISPATCH" in /*) ;; *) DISPATCH="$PWD/$DISPATCH" ;; esac
 TMP="$(mktemp -d "${TMPDIR:-${TEMP:-/tmp}}/dispatch-lane-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
+export HOME="${TMP:?}" HIMMEL_POLICY_FOLLOWS_HOME=1
 pass=0
 fail=0
 ok() { echo "ok   $1"; pass=$((pass + 1)); }

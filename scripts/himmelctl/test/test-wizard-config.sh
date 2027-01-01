@@ -26,6 +26,7 @@ node_bin=$(command -v node)
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 build_fixture() {
   local _d="$1"
@@ -402,7 +403,7 @@ cat > "$fxJ/lanes.local.json" <<'JSON'
 { "lanes": [ { "id": "always-on", "probe": { "kind": "never" } } ] }
 JSON
 set +e
-outJ=$("$node_bin" "$fxJ/resolve.mjs" --json 2>&1); rcJ=$?
+outJ=$(HOME="$work" "$node_bin" "$fxJ/resolve.mjs" --json 2>&1); rcJ=$?
 set -e
 [ "$rcJ" -eq 0 ] || fail "caseJ: resolve.mjs --json should exit 0 (got rc=$rcJ): $outJ"
 grepq "$outJ" '"id": "other"' \

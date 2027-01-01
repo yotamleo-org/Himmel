@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CFP_REAL="$HERE/critic-first-pass.sh"
 CFP="$CFP_REAL"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export HOME="${tmp:?}" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"
 export CR_LEDGER="$tmp/default-ledger.jsonl"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/no-claude"; chmod +x "$tmp/no-claude"

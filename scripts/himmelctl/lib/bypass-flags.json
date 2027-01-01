@@ -383,14 +383,6 @@
       "remedy": "MCP_JIRA_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "MEMORY_CAPTURE_OK",
-      "hooks": [
-        "scripts/hooks/guard-memory-capture.sh"
-      ],
-      "bypasses": "Skips the \"guard memory capture\" guard (scripts/hooks/guard-memory-capture.sh).",
-      "remedy": "MEMORY_CAPTURE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "MERGED_PR_COMMIT_OK",
       "hooks": [
         "scripts/hooks/block-merged-pr-commit.sh"

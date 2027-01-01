@@ -147,14 +147,11 @@ while read -r path wants; do
 done << 'ROWS'
 .gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
-.claude/settings.json scripts/lint/test-list-enforced-rules.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
-scripts/state/CLAUDE.md scripts/agents-md/test-pointers.sh
-scripts/state/_CLAUDE.md scripts/agents-md/test-pointers.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
@@ -185,6 +182,7 @@ scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 scripts/lint/shell-lint-baseline.tsv scripts/luna/test-post-merge-refresh.sh
+scripts/hooks/test-block-destructive-commands-c.sh scripts/ci/test-corpus-sandbox.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib/zz-new-lib.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/block-read-secrets.sh scripts/hooks/bench-hook-stack.test.mjs
