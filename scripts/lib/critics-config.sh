@@ -114,7 +114,7 @@ critics_config_resolve() {
         [ -f "$local_path" ] || local_path=""
     fi
     CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
-    CCFG_LOCAL="$local_path" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
+    CCFG_LOCAL="$local_path" CCFG_OWN_LIST="${CRITICS_JSON:-}${CRITICS_BASE_JSON:-}" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
 const read = (p) => {
@@ -153,6 +153,8 @@ const note = (slug, r, file) => {
     for (const k of Object.keys(r)) m[k] = file;
     setBy.set(slug, m);
 };
+const seeded = (r) => String(local._generated).startsWith("adopt.sh found no codex CLI") && ((r.slug === "codex" && r.mode === "best-effort") || (r.slug === "claude" && r.mode === "hard" && r.required !== true));
+const users = new Set(lp.filter((r) => r && !seeded(r) && (r.mode !== undefined || r.required !== undefined || !bp.some((b) => b && b.slug === r.slug))).map((r) => r.slug));
 const out = [], idx = new Map();
 for (const r of bp) {
     if (!r || typeof r !== "object" || typeof r.slug !== "string") continue;
@@ -176,6 +178,7 @@ return out.filter(Boolean).map((r) => {
     else if (r.mode !== "hard" && r.mode !== "best-effort" && r.mode !== "advisory")
         fail(from("mode"), "row " + r.slug + " has mode " + JSON.stringify(r.mode) + " (want hard, best-effort or advisory)");
     r.configured_mode = r.mode;
+    r.shipped = !e.CCFG_OWN_LIST && (r.slug === "codex" || r.slug === "claude") && !users.has(r.slug);
     if (r.precision !== undefined) fraction(r.precision, from("precision"), "row " + r.slug + " precision");
     if (r.mode === "advisory" && r.precision !== undefined && r.precision >= advisory_precision_floor)
         r.mode = "hard";

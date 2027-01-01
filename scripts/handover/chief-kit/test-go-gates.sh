@@ -557,7 +557,7 @@ check    "8918 b3: contract yes with no remainder -> exit 0" "$rc" "0"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 'fix(x): no ticket key in this title' - --contract no 77 "$SHA")" || rc=$?
 contains "8918 b5: an unkeyed title is not a partial merge" "$out" "[PASS] 17. partial-merge remainder: not applicable"
-check    "8918 b5: an unkeyed title is refused by item 23 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check    "8918 b5: an unkeyed title is refused by item 23 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. ticket key: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
