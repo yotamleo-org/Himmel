@@ -337,7 +337,6 @@ scripts/eval/test-session-retro.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/eval/test-stability-scorecard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-weekly-rollup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-worktree-latency-curve.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/git/test-classify-branches.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/git/test-delete-approved-branch.sh	local	new, behaviour suite for the approved remote-branch delete script, no gate role
 scripts/git/test-restore-to-head.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/guardrails/test-check-git-env-scrub.sh	pr	guard
@@ -795,7 +794,6 @@ scripts/lib/test-merge-block-alert.sh	pr	trust-path
 scripts/lib/test-mode-single-owner.sh	pr	trust-path
 scripts/lib/test-native-auth-pin.sh	pr	trust-path
 scripts/lib/test-observability-registry.sh	pr	static-gate
-scripts/lib/test-orphan-branches.sh	pr	trust-path
 scripts/lib/test-outside-contributors.sh	pr	trust-path
 scripts/lib/test-override-env.sh	pr	trust-path
 scripts/lib/test-prim.sh	pr	trust-path
@@ -815,7 +813,6 @@ scripts/lib/test-red-control.sh	pr	trust-path
 scripts/lib/test-register-auto-arm-hook.sh	pr	trust-path
 scripts/lib/test-release-check-slug.sh	pr	static-gate
 scripts/lib/test-rename-aliases.sh	pr	trust-path
-scripts/lib/test-render-lease.sh	pr	trust-path
 scripts/lib/test-resolve-hermes-py.sh	pr	trust-path
 scripts/lib/test-resolve-node.sh	pr	trust-path
 scripts/lib/test-resolve-user-home.sh	pr	trust-path
@@ -846,7 +843,6 @@ scripts/lib/test-vault-resolve.sh	pr	trust-path
 scripts/lib/test-vbox-path.sh	pr	trust-path
 scripts/lib/test-vm-guest-excludes.sh	pr	trust-path
 scripts/lib/test-vm-mode.sh	pr	trust-path
-scripts/lib/test-watch-loop.sh	pr	trust-path
 scripts/lib/test-wire-handover-dir.sh	pr	trust-path
 scripts/lib/test-wire-himmel-repo.sh	pr	trust-path
 scripts/lib/test-wire-luna-vault.sh	pr	trust-path
@@ -877,7 +873,6 @@ scripts/luna/test-qmd-cadence.sh	local	behaviour suite, 0 catches in the 400-PR 
 scripts/luna/test-qmd-embed-model.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-qmd-reindex.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-qmd-staleness.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/luna/test-sweep.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-synth-input-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-vault-stall-alert.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-vault-stall-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -911,7 +906,6 @@ scripts/observability/test-dashboard-lint.sh	local	behaviour suite, 0 catches in
 scripts/observability/test-exit-codes.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/observability/test-install-grafana.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/observability/test-install-stack.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/observability/test-ledger-prune.sh	pr	static-gate
 scripts/observability/test-ledgers-registry.sh	pr	catch:2851
 scripts/observability/test-promtool-validation.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/observability/test-suite-flake-summary.sh	local	behaviour suite, 0 catches in the 400-PR audit window

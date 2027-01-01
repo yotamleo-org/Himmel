@@ -146,6 +146,19 @@ scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
+scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
+scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
+scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
+scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
+marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
+scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
+scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
+marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
+scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
 scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
@@ -199,6 +212,7 @@ marketplace/plugins/obsidian-triage/tools/ensure-deps.sh scripts/hooks/test-hook
 docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
 scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
+scripts/jira/README.md scripts/ci/test-pr-plan.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 

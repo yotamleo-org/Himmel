@@ -217,7 +217,6 @@ scripts/evidence/record-on-boat.sh	mkdir-claim	1	pre-existing directory creation
 scripts/evidence/record.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/test-record-on-boat.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/gen-changelog.sh	errexit	1
-scripts/git/classify-branches.sh	mktemp	1
 scripts/guardrails/check-git-env-scrub.sh	errexit	1
 scripts/guardrails/fixtures/red-control/leak-classes.pre-2831-1.sh	errexit	1
 scripts/guardrails/git-env-scrub-cases/backslash-git-unscrubbed.sh	errexit	1
@@ -596,7 +595,6 @@ scripts/lib/host-caps.sh	mkdir-claim	2	pre-existing directory creation flagged w
 scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/native-auth-pin.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/observability-registry.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/orphan-branches.sh	kill-after	1
 scripts/lib/own-test-run.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/own-tree.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/proc-query.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -604,7 +602,6 @@ scripts/lib/proc-tree.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined 
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
-scripts/lib/render-lease.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/sandbox-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/session-name.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/set-env-var.sh	errexit	1
@@ -646,7 +643,6 @@ scripts/lib/test-load-dotenv.sh	mktemp	1
 scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
-scripts/lib/test-orphan-branches.sh	mktemp	1
 scripts/lib/test-policy.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
@@ -671,7 +667,6 @@ scripts/lib/test-unwire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-unwire-singlekey.sh	mktemp	1
 scripts/lib/test-vault-resolve.sh	mktemp	1
 scripts/lib/test-vm-places.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
-scripts/lib/test-watch-loop.sh	mktemp	1
 scripts/lib/test-wire-handover-dir.sh	mktemp	1
 scripts/lib/test-wire-himmel-repo.sh	mktemp	1
 scripts/lib/test-wire-luna-vault.sh	mktemp	1
@@ -691,7 +686,6 @@ scripts/lib/unwire-user-claude-md.sh	errexit	1
 scripts/lib/usage-attribution.sh	errexit	1
 scripts/lib/usage-preflight.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/usage-preflight.sh	mkdir-claim	8	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/watch-loop.sh	kill-after	1
 scripts/lib/wire-handover-dir.sh	errexit	1
 scripts/lib/wire-himmel-repo.sh	errexit	1
 scripts/lib/wire-luna-vault.sh	errexit	1
@@ -714,7 +708,6 @@ scripts/luna/qmd-embed-model.sh	mkdir-claim	3	existing shell command lists and c
 scripts/luna/qmd-reindex.sh	errexit	1
 scripts/luna/qmd-reindex.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/luna/qmd-staleness.sh	errexit	1
-scripts/luna/sweep-himmel.sh	errexit	1
 scripts/luna/test-backfill-sessions.sh	mktemp	1
 scripts/luna/test-crystallize-note.sh	mktemp	20
 scripts/luna/test-fetch-health.sh	errexit	1
@@ -728,8 +721,6 @@ scripts/luna/test-qmd-reindex.sh	errexit	1
 scripts/luna/test-qmd-reindex.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/luna/test-qmd-reindex.sh	mktemp	1
 scripts/luna/test-qmd-staleness.sh	errexit	1
-scripts/luna/test-sweep.sh	errexit	1
-scripts/luna/vault-clutter-size.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/machine-setup/install-code-kit-clis.sh	errexit	1
 scripts/machine-setup/install-plugins.sh	errexit	1
 scripts/machine-setup/macos.sh	errexit	1
@@ -893,7 +884,6 @@ scripts/usage/usage-compute.sh	mkdir-claim	1	pre-existing directory creation fla
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/usage/usage-read.sh	mktemp	1
-scripts/verify/cgroup-run-vm.sh	gnu-flag	5	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/verify/t1.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/verify/t3-lifecycle-vm.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
