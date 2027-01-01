@@ -371,6 +371,32 @@ for row in 'ctwolines.sh|two lines' 'cescaped.sh|escaped words' 'cmarked.sh|behi
   else bad "a refusal is read as the shared runner reads it: ${row#*|} (rc=$crc, log='$clog', out=$cout)"; fi
 done
 
+mk_member clate.sh '(sleep 0.3; echo "late text") &' 'echo "the real reason" >&2' 'exit 2'
+mk_member clatestderr.sh '(sleep 0.3; echo "late text" >&2) &' 'echo "the real reason" >&2' 'exit 2'
+mk_member auto-arm-on-cap.sh '(sleep 0.3; echo "late text") &' 'echo "the real reason" >&2' 'exit 2'
+for row in PreToolUse:clate.sh PreToolUse:clatestderr.sh PermissionRequest:clate.sh PostToolUse:clate.sh PostToolUse:clatestderr.sh PreToolUse:auto-arm-on-cap.sh; do
+  ev="${row%%:*}" member="${row#*:}"
+  CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member"
+  case "$ev" in
+    PostToolUse) text="$(jq -er '.hookSpecificOutput | select(.hookEventName == "PostToolUse") | .additionalContext' <<< "$cout")" || text="" ;;
+    *) text="$(refusal_text "$ev" "$cout")" || text="" ;;
+  esac
+  if grepq "$text" -F -x -e 'the real reason' && ! grepq "$text" -F -e 'no verdict'; then ok "$ev, $member: a child that writes after the check has ended changes no answer"
+  else bad "$ev, $member: a child that writes after the check has ended changes no answer (out=$cout)"; fi
+done
+mk_member auto-arm-on-cap.sh 'exit 1'
+
+mk_member cbothlong.sh 'echo "the reason on stdout"' 'head -c 20000 /dev/zero | tr "\000" x >&2' 'exit 2'
+mk_member cbothlong2.sh 'echo "the reason on stderr" >&2' 'head -c 20000 /dev/zero | tr "\000" x' 'exit 2'
+for ev in PreToolUse PermissionRequest; do
+  for row in 'cbothlong.sh|the reason on stdout' 'cbothlong2.sh|the reason on stderr'; do
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "${row%%|*}"
+    if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "${row#*|}" && [ "${#text}" -lt 8100 ]; then ok "$ev, ${row#*|}: a long other output does not push it out"
+    else bad "$ev, ${row#*|}: a long other output does not push it out (${cout:0:200})"; fi
+  done
+done
+
+mk_member cnan.sh 'echo "{\"systemMessage\":NaN}"'
 mk_member ccut.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecision\":\"de"'
 mk_member ccutspaced.sh 'printf "\n  %s" "{\"decision\":"' 'echo "a warning" >&2'
 mk_member cextra.sh 'printf "%s\n" "{\"systemMessage\":\"one\"}" "and more"'
@@ -379,14 +405,16 @@ mk_member ctext.sh 'echo "a text with { in it"'
 mk_member clist.sh 'echo "[1, 2"'
 mk_member cblank.sh 'printf "\n  \n"'
 mk_member cbrace2.sh 'echo "{a,b} is a word of the shell"'
+mk_member cindent.sh 'printf "%300s%s\n" "" "a text with { behind a long indent"'
+mk_member ccutindent.sh 'printf "%300s%s" "" "{\"decision\":"'
 for ev in PreToolUse PermissionRequest; do
-  for member in ccut.sh ccutspaced.sh cextra.sh; do
+  for member in ccut.sh ccutspaced.sh ccutindent.sh cextra.sh cnan.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
     if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "no verdict from $member (its answer is not complete); the call was not run." && [ "$clog" = "$member c2.sh " ]; then
       ok "$ev, $member: an answer that breaks off is no answer, and the check is named"
     else bad "$ev, $member: an answer that breaks off is no answer (rc=$crc, log='$clog', out=$cout)"; fi
   done
-  for member in callow.sh cquotes.sh ctext.sh clist.sh cblank.sh cbrace2.sh; do
+  for member in callow.sh cquotes.sh ctext.sh clist.sh cblank.sh cbrace2.sh cindent.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
     if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "$ev, $member: a complete answer and a plain text let the call run"
     else bad "$ev, $member: a complete answer and a plain text let the call run (rc=$crc, log='$clog', out=$cout)"; fi
@@ -407,16 +435,16 @@ for row in PreToolUse:cbigtext.sh: PreToolUse:cbigremark.sh: PreToolUse:cbigallo
   PermissionRequest:cbigremark.sh: PermissionRequest:cbigtwo.sh:deny PermissionRequest:cbigdeny.sh:deny PostToolUse:cbigtwo.sh:context; do
   IFS=: read -r ev member want <<< "$row"
   : > "$CHAIN_LOG"
-  began=$SECONDS
+  began="$(node -p 'Date.now()')"
   cout="$(printf '{"hook_event_name":"%s"}' "$ev" | timeout 20 bash "$T/.codex/run-hook.sh" --sandbox "$member" 2>/dev/null)"; crc=$?
-  took=$((SECONDS - began)); right=0
+  took=$(($(node -p 'Date.now()') - began)); right=0
   case "$want" in
     deny) text="$(refusal_text "$ev" "$cout")" && [ -n "$text" ] && right=1 ;;
-    context) [ "${#cout}" -gt 1000000 ] && right=1 ;;
+    context) jq -e --arg ev "$ev" '.hookSpecificOutput | .hookEventName == $ev and (.additionalContext | length) == 1000000' <<< "$cout" >/dev/null 2>&1 && right=1 ;;
     *) [ -z "$cout" ] && right=1 ;;
   esac
-  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 2 ]; then ok "an answer of a million characters, $ev, $member: right and fast"
-  else bad "an answer of a million characters, $ev, $member (rc=$crc, $took s, ${#cout} characters: ${cout:0:160})"; fi
+  if [ "$right" -eq 1 ] && [ "$crc" -eq 0 ] && [ "$took" -le 1000 ]; then ok "an answer of a million characters, $ev, $member: right, in $took ms"
+  else bad "an answer of a million characters, $ev, $member (rc=$crc, $took ms, ${#cout} characters: ${cout:0:160})"; fi
 done
 
 RUNNER="$HOOKS/run-hook-with-bash.js"

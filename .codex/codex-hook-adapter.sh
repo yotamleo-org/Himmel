@@ -313,43 +313,54 @@ judge_answer() {
   fi
   start="${start#$'\xef\xbb\xbf'}"
   start="${start#"${start%%[![:space:]]*}"}"
+  [ -n "$start" ] || start="$(printf '%s' "$1" | tr -d '[:space:]' 2>/dev/null | head -c 200)"
   if [ -n "$start" ]; then
     [ "${start:0:1}" = '{' ] || return 0
     start="${start:1}"
     start="${start#"${start%%[![:space:]]*}"}"
     case "${start:0:1}" in '"'|'}'|'') ;; *) return 0 ;; esac
   fi
-  found="$(printf '%s' "$1" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0]
+  found="$(printf '%s' "$1" | jq -rs 'if length == 1 and (.[0] | type) == "object" and (any(.. | numbers; isnan) | not) then .[0]
       | if .decision == "block" or ((.hookSpecificOutput | type) == "object" and .hookSpecificOutput.permissionDecision == "deny")
         then "deny" else "pass" end
     else "unread" end' 2>/dev/null)"
   case "$found" in pass|deny) verdict=$found ;; *) verdict=unread ;; esac
 }
+end_mark=$'\036'"$RANDOM$RANDOM$RANDOM:"
+split_end() {
+  local rest
+  body="${1%"$end_mark"*}"; end=""; late=""
+  [ "${#body}" -lt "${#1}" ] || return 0
+  rest="${1:$((${#body} + ${#end_mark}))}"
+  end="${rest%%$'\036'*}"
+  late="${rest:$((${#end} + 1))}"
+}
 ask_check() {
-  local said end
+  local said body end late
   exec 3>&1
-  said="$( { printf '%s' "$input" | bash "$script" 2>&3 3>&-; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-  end="$said"
-  [ "${#said}" -le 8 ] || end="${said: -8}"
-  end="${end##*EXIT:}"
-  said="${said%EXIT:"$end"}"
+  said="$( { printf '%s' "$input" | bash "$script" 2>&3 3>&-; printf '%s%s\036' "$end_mark" "${PIPESTATUS[1]}"; } )"
+  split_end "$said"
+  said="$body$late"
   verdict=pass
   case "$ev" in PreToolUse|PermissionRequest) judge_answer "$said" ;; esac
-  printf '%sEXIT:%s:%s' "$said" "$end" "$verdict"
+  printf '%s%s%s:%s:%s\036' "$said" "$end_mark" "$end" "$verdict" "${#said}"
 }
 restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
-  captured="$(ask_check)"
-  end="$captured"
-  [ "${#captured}" -le 15 ] || end="${captured: -15}"
-  case "$end" in
-    *EXIT:*:*)
-      end="${end##*EXIT:}"
-      out="${captured%EXIT:"$end"}"
-      code="${end%:*}"; verdict="${end##*:}" ;;
-    *) out="$captured"; code=none; verdict=pass ;;
+  split_end "$(ask_check)"
+  IFS=: read -r code verdict length <<< "$end"
+  case "$length" in
+    ''|*[!0-9]*) remarked="$body$late"; said=""; code=none; verdict=pass ;;
+    *)
+      remarked="${body:0:$((${#body} - length))}$late"
+      said="${body:$((${#body} - length))}" ;;
+  esac
+  case "$said" in
+    '') out="$remarked" ;;
+    *) case "$remarked" in ''|*$'\n') ;; *) remarked="$remarked$nl" ;; esac
+       out="$remarked$said" ;;
   esac
   case "$out" in *$'\n') out="${out%?}" ;; esac
   case "$out" in *$'\r') out="${out%?}" ;; esac
@@ -392,6 +403,11 @@ for script in "${scripts[@]}"; do
     run_log 2
     case "$ev" in
       PreToolUse|PermissionRequest)
+        if [ "${#out}" -gt 8000 ] && [[ $remarked =~ [^[:space:]] ]] && [[ $said =~ [^[:space:]] ]]; then
+          [ "${#remarked}" -le 3900 ] || remarked="${remarked:0:3900} [shortened]$nl"
+          [ "${#said}" -le 3900 ] || said="${said:0:3900} [shortened]"
+          out="$remarked$said"
+        fi
         emit_deny "$out" "$ev"
         ;;
       *)
