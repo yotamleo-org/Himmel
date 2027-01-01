@@ -3,6 +3,7 @@
 # backfill-sessions.sh — Render past Claude, Codex, and Antigravity transcripts into the luna vault.
 # Exit: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).
 
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -8,9 +8,9 @@ LW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 declare -F tmpdir >/dev/null 2>&1 || . "$LW_DIR/../lib/prim.sh"
 
 LW_ROOTS=".himmel .claude .claude.json .codex .config .local/share/himmel .local/state/himmel .local/bin"
-LW_SEED_FILES=".himmel/himmel.conf .himmel/config.json .claude/settings.json .claude.json .codex/config.toml"
-LW_SEED_DIRS=".himmel .claude .codex"
-LW_ABSENT=".config .local/share/himmel .local/state/himmel .local/bin"
+LW_SEED_FILES=".himmel/himmel.conf .himmel/config.json .claude/settings.json .claude.json .codex/config.toml .config/go/telemetry/mode"
+LW_SEED_DIRS=".himmel .claude .codex .config .config/go .config/go/telemetry"
+LW_ABSENT=".local/share/himmel .local/state/himmel .local/bin"
 LW_ACCOUNT_ROOTS=".himmel .claude .claude.json .local/share/himmel .local/state/himmel"
 LW_SEED_MTIME=197001010016.40
 LW_STAMP_MTIME=197001010033.20
@@ -30,12 +30,13 @@ $2
 
 live_witness_seed() {
   local _lane="$1" _home="$2" _hroot="$3" _env="${4:-}" _p
-  mkdir -p "$_lane" "$_home/.himmel" "$_home/.claude" "$_home/.codex" "$_hroot" || return 1
+  mkdir -p "$_lane" "$_home/.himmel" "$_home/.claude" "$_home/.codex" "$_home/.config/go/telemetry" "$_hroot" || return 1
   printf 'HANDOVER_DIR=%s\n' "$_hroot" > "$_home/.himmel/himmel.conf" || return 1
   printf '{}\n' > "$_home/.himmel/config.json" || return 1
   printf '{}\n' > "$_home/.claude/settings.json" || return 1
   printf '{}\n' > "$_home/.claude.json" || return 1
   printf '# live-witness seed\n' > "$_home/.codex/config.toml" || return 1
+  printf 'off\n' > "$_home/.config/go/telemetry/mode" || return 1
   [ -z "$_env" ] || ln -sf "$_env" "$_home/.env" || return 1
   for _p in $LW_SEED_FILES; do _lw_age "$_home/$_p" || return 1; done
   for _p in $LW_SEED_DIRS; do _lw_age "$_home/$_p" || return 1; done
@@ -71,7 +72,7 @@ live_witness_check() {
   witness_msgs="${witness_msgs:-}"
   for _p in $LW_SEED_FILES; do
     _r="${_p%%/*}"
-    if [ ! -f "$_home/$_p" ]; then
+    if [ ! -f "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1
@@ -80,7 +81,7 @@ live_witness_check() {
     fi
   done
   for _p in $LW_SEED_DIRS; do
-    if [ ! -d "$_home/$_p" ]; then
+    if [ ! -d "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1
