@@ -99,7 +99,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # First: a part that broke off on a re-run leaves its older report behind, and that one must not be attested.
       - name: Every part is green
         env:
           PARTS: ${{ needs.part.result }}
