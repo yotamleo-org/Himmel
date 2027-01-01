@@ -19,6 +19,7 @@ Use it
   Settings & configuration
   Scheduled jobs
   The local dashboard
+  Lead agent and workers
   Review by a second model
   Telegram bridge
   Second brain (notes vault)
@@ -32,6 +33,7 @@ Run many sessions
   Handover notes
   Usage and cost
 Reference
+  What holds for your agent
   Every guardrail and gate
   When a guardrail stops you
   What data leaves your machine

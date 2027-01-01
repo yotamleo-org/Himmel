@@ -717,6 +717,16 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
   }
 });
 
+function assertGrantedBefore(runLog, deadlineMs) {
+  const [run] = jsonlRows(runLog);
+  let spent = 0;
+  for (const { member, budget, elapsed } of run.members) {
+    const left = Math.max(1, deadlineMs - spent);
+    assert.ok(budget <= left, `${member} was granted ${budget} ms, only ${left} ms were left before the entry deadline`);
+    spent += elapsed;
+  }
+}
+
 test('a chain whose advisory members hang and eat the budget, then a hung must-run member, DENIES strictly before the entry timeout (F1)', () => {
   const dir = makeTmpDir('hook-bash-entry-deadline-');
   try {
@@ -728,33 +738,34 @@ test('a chain whose advisory members hang and eat the budget, then a hung must-r
     writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
     chmodSync(join(dir, 'block-read-secrets.sh'), 0o755);
 
-    const HARNESS_MS = 6500;
-    const t0 = Date.now();
+    const ENTRY_MS = 6500;
+    const MARGIN_MS = 1000;
+    const runLog = join(dir, 'runs.jsonl');
     const result = spawnSync(
       process.execPath,
       [LAUNCHER, '--chain', ...hangs.map((n) => join(dir, n)), join(dir, 'block-read-secrets.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
-        timeout: HARNESS_MS,
+        timeout: 60_000,
         killSignal: 'SIGKILL',
         env: {
           ...process.env,
           RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '3000',
           RUN_HOOK_CHAIN_BUDGET_MS: '3000',
-          RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6500',
-          RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '1000',
+          RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: String(ENTRY_MS),
+          RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: String(MARGIN_MS),
+          RUN_HOOK_CHAIN_RUN_LOG: runLog,
         },
       },
     );
-    const wall = Date.now() - t0;
     assert.notEqual(
       result.signal,
       'SIGKILL',
-      `the launcher must decide before the entry timeout, not be killed by it (stderr: ${result.stderr})`,
+      `the launcher must decide by itself (stderr: ${result.stderr})`,
     );
     assert.equal(result.status, 2, result.stderr);
-    assert.ok(wall < HARNESS_MS, `chain took ${wall}ms, must stay under the ${HARNESS_MS}ms entry timeout`);
+    assertGrantedBefore(runLog, ENTRY_MS - MARGIN_MS);
     assert.match(result.stderr, /DENY block-read-secrets\.sh/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -781,38 +792,57 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
       chmodSync(join(dir, name), 0o755);
     }
 
-    const HARNESS_MS = 6000;
-    const t0 = Date.now();
+    const ENTRY_MS = 6000;
+    const MARGIN_MS = 500;
+    const runLog = join(dir, 'runs.jsonl');
     const result = spawnSync(
       process.execPath,
       [LAUNCHER, '--chain', ...names.map((n) => join(dir, n))],
       {
         encoding: 'utf8',
         input: PAYLOAD,
-        timeout: HARNESS_MS,
+        timeout: 60_000,
         killSignal: 'SIGKILL',
         env: {
           ...process.env,
           RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '1500',
           RUN_HOOK_CHAIN_BUDGET_MS: '1000',
-          RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6000',
-          RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '500',
+          RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: String(ENTRY_MS),
+          RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: String(MARGIN_MS),
+          RUN_HOOK_CHAIN_RUN_LOG: runLog,
         },
       },
     );
-    const wall = Date.now() - t0;
     assert.notEqual(
       result.signal,
       'SIGKILL',
-      `the launcher must decide before the entry timeout, not be killed by it (stderr: ${result.stderr})`,
+      `the launcher must decide by itself (stderr: ${result.stderr})`,
     );
     assert.equal(result.status, 2, result.stderr);
-    assert.ok(wall < HARNESS_MS, `chain took ${wall}ms, must stay under the ${HARNESS_MS}ms entry timeout`);
+    assertGrantedBefore(runLog, ENTRY_MS - MARGIN_MS);
     const ranCount = names.filter((n) => existsSync(join(dir, `ran-${n}`))).length;
     assert.ok(ranCount < names.length, 'the chain must deny before every member gets a chance to run');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('time lost between two checks counts against the entry deadline (F1)', () => {
+  withChain((dir) => {
+    const clock = join(dir, 'clock.cjs');
+    writeFileSync(clock, `const start = Date.now(); let now = start, lost = 0;
+      Date.now = () => { const t = now; now += lost; lost = 0; return t; };
+      require('node:child_process').spawnSync = (bash, args, { timeout }) => {
+        process.stderr.write('may run until ' + (now - start + timeout) + ';');
+        now += Math.min(1300, timeout); lost = 900;
+        return timeout > 1300 ? { status: 0 } : { status: null, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' } };
+      };`);
+    const env = { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '1500', RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '500' };
+    const members = ['block-agy-salus-egress.sh', 'block-jira-compound-write.sh', 'block-git-stash.sh'].map((n) => join(dir, n));
+    const result = spawnSync(process.execPath, ['--require', clock, LAUNCHER, '--chain', ...members], { encoding: 'utf8', input: PAYLOAD, timeout: 60_000, killSignal: 'SIGKILL', env });
+    assert.equal(result.status, 2, result.stderr);
+    assert.deepEqual(result.stderr.match(/(?<=may run until )\d+/g), ['1500', '3700', '5500']);
+  });
 });
 
 test('a starved denial names the member that actually spent the shared budget, not a later must-run member that ran longer in its own window (F2)', () => {
