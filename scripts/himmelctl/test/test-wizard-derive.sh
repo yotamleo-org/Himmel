@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 derive_cwd="$work/suite-cwd"; mkdir -p "$derive_cwd"; cd "$derive_cwd"
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -126,9 +126,9 @@ fixtureB="$work/caseB-fixture"; build_fixture "$fixtureB"
 cacheB="$work/caseB-profile.json"
 write_cache "$cacheB" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cB" HOME="$hB" USERPROFILE="$(winpath "$hB")" HIMMELCTL_CACHE_DIR="$(winpath "$hB.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hB.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureB")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheB")" \
+out=$(PATH="$cB" HOME="$hB" HIMMELCTL_CACHE_DIR="$hB.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hB.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureB" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheB" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseB: dry-run should succeed (got rc=$rc): $out"
@@ -146,11 +146,11 @@ hC="$work/hC"; mkdir -p "$hC"
 fixtureC="$work/caseC-fixture"; build_fixture "$fixtureC"
 lunaC="$work/caseC-luna"
 cacheC="$work/caseC-profile.json"
-write_cache "$cacheC" adopter project default-template "$(winpath "$lunaC")" inline "" lean
+write_cache "$cacheC" adopter project default-template "$lunaC" inline "" lean
 set +e
-out=$(PATH="$cC" HOME="$hC" USERPROFILE="$(winpath "$hC")" HIMMELCTL_CACHE_DIR="$(winpath "$hC.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hC.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheC")" \
+out=$(PATH="$cC" HOME="$hC" HIMMELCTL_CACHE_DIR="$hC.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hC.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureC" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheC" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseC: dry-run should succeed (got rc=$rc): $out"
@@ -176,11 +176,11 @@ hC2="$work/hC2"; mkdir -p "$hC2"
 fixtureC2="$work/caseC2-fixture"; build_fixture "$fixtureC2"
 lunaC2="$work/caseC2-luna"
 cacheC2="$work/caseC2-profile.json"
-write_cache "$cacheC2" adopter project default-template "$(winpath "$lunaC2")" external "$(winpath "$work/caseC2-handover-target")" lean
+write_cache "$cacheC2" adopter project default-template "$lunaC2" external "$work/caseC2-handover-target" lean
 set +e
-outC2=$(PATH="$cC2" HOME="$hC2" USERPROFILE="$(winpath "$hC2")" HIMMELCTL_CACHE_DIR="$(winpath "$hC2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hC2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC2")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheC2")" \
+outC2=$(PATH="$cC2" HOME="$hC2" HIMMELCTL_CACHE_DIR="$hC2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hC2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureC2" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheC2" \
       </dev/null 2>&1); rcC2=$?
 set -e
 [ "$rcC2" -eq 0 ] || fail "caseC2: dry-run should succeed (got rc=$rcC2): $outC2"
@@ -193,11 +193,11 @@ cD=$(build_path "$stubD" bash git jq python3 npm -- )
 hD="$work/hD"; mkdir -p "$hD"
 fixtureD="$work/caseD-fixture"; build_fixture "$fixtureD"
 cacheD="$work/caseD-profile.json"
-write_cache "$cacheD" adopter project existing "$(winpath "$work/caseD-vault")" inline "" lean
+write_cache "$cacheD" adopter project existing "$work/caseD-vault" inline "" lean
 set +e
-out=$(PATH="$cD" HOME="$hD" USERPROFILE="$(winpath "$hD")" HIMMELCTL_CACHE_DIR="$(winpath "$hD.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hD.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheD")" \
+out=$(PATH="$cD" HOME="$hD" HIMMELCTL_CACHE_DIR="$hD.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureD" \
+      "$node_bin" "$wizard" install --from-profile "$cacheD" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseD: vault=existing unstamped (non-dry-run) should exit non-zero (got rc=$rc): $out"
@@ -210,9 +210,9 @@ grepq "$out" '^derived:' \
 [ -f "$fixtureD/luna-upgrade-all-calls.log" ] \
   && fail "caseD: unstamped must NOT invoke luna-upgrade-all.sh (got: $(cat "$fixtureD/luna-upgrade-all-calls.log"))"
 set +e
-out2=$(PATH="$cD" HOME="$hD" USERPROFILE="$(winpath "$hD")" HIMMELCTL_CACHE_DIR="$(winpath "$hD.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hD.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
-       "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheD")" \
+out2=$(PATH="$cD" HOME="$hD" HIMMELCTL_CACHE_DIR="$hD.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+       HIMMELCTL_REPO_ROOT="$fixtureD" \
+       "$node_bin" "$wizard" install --dry-run --from-profile "$cacheD" \
        </dev/null 2>&1); rc2=$?
 set -e
 [ "$rc2" -eq 0 ] || fail "caseD: vault=existing unstamped --dry-run should exit 0 (got rc=$rc2): $out2"
@@ -224,11 +224,11 @@ hL="$work/hL"; mkdir -p "$hL"
 fixtureL="$work/caseL-fixture"; build_fixture "$fixtureL"
 vaultL="$work/caseL-vault"; stamp_vault "$vaultL"
 cacheL="$work/caseL-profile.json"
-write_cache "$cacheL" adopter user existing "$(winpath "$vaultL")" inline "" lean
+write_cache "$cacheL" adopter user existing "$vaultL" inline "" lean
 set +e
-out=$(PATH="$cL" HOME="$hL" USERPROFILE="$(winpath "$hL")" HIMMELCTL_CACHE_DIR="$(winpath "$hL.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hL.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureL")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheL")" \
+out=$(PATH="$cL" HOME="$hL" HIMMELCTL_CACHE_DIR="$hL.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureL" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheL" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseL: stamped dry-run should exit 0 (got rc=$rc): $out"
@@ -267,11 +267,11 @@ hM="$work/hM"; mkdir -p "$hM"
 fixtureM="$work/caseM-fixture"; build_fixture "$fixtureM"
 vaultM="$work/caseM-vault"; stamp_vault "$vaultM"
 cacheM="$work/caseM-profile.json"
-write_cache "$cacheM" adopter user existing "$(winpath "$vaultM")" inline "" lean
+write_cache "$cacheM" adopter user existing "$vaultM" inline "" lean
 set +e
-out=$(PATH="$cM" HOME="$hM" USERPROFILE="$(winpath "$hM")" HIMMELCTL_CACHE_DIR="$(winpath "$hM.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hM.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureM")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheM")" \
+out=$(PATH="$cM" HOME="$hM" HIMMELCTL_CACHE_DIR="$hM.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hM.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureM" \
+      "$node_bin" "$wizard" install --from-profile "$cacheM" \
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseM: stamped accept should exit 0 (got rc=$rc): $out"
@@ -289,7 +289,7 @@ grep -q 'hM' "$fixtureM/wire-luna-vault-calls.log" \
   || fail "caseM: user-scope wire-luna-vault.sh should target the FAKE HOME's settings.json, not the real one (got: $(cat "$fixtureM/wire-luna-vault-calls.log"))"
 grepq "$out" -F 'BACKUP' \
   || fail "caseM: expected the apply BACKUP line to be surfaced verbatim (got: $out)"
-grepq "$out" -F "To uninstall later: $(nodehint "$(winpath "$wizard")") uninstall" \
+grepq "$out" -F "To uninstall later: $(nodehint "$wizard") uninstall" \
   || fail "caseM: expected the uninstall footer after a successful stamped install (got: $out)"
 grepq "$out" -E -- 'via .*adopt\.sh --profile core --scope user' \
   || fail "caseM: epilogue must credit adopt.sh as the command that installed himmel (got: $out)"
@@ -305,11 +305,11 @@ hN="$work/hN"; mkdir -p "$hN"
 fixtureN="$work/caseN-fixture"; build_fixture "$fixtureN"
 vaultN="$work/caseN-vault"; stamp_vault "$vaultN"
 cacheN="$work/caseN-profile.json"
-write_cache "$cacheN" adopter user existing "$(winpath "$vaultN")" inline "" lean
+write_cache "$cacheN" adopter user existing "$vaultN" inline "" lean
 set +e
-out=$(PATH="$cN" HOME="$hN" USERPROFILE="$(winpath "$hN")" HIMMELCTL_CACHE_DIR="$(winpath "$hN.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hN.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureN")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheN")" \
+out=$(PATH="$cN" HOME="$hN" HIMMELCTL_CACHE_DIR="$hN.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hN.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureN" \
+      "$node_bin" "$wizard" install --from-profile "$cacheN" \
       <<<"n" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseN: stamped decline should exit 0 (got rc=$rc): $out"
@@ -339,12 +339,12 @@ fixtureQ="$work/caseQ-fixture"; build_fixture "$fixtureQ"
 vaultQ="$work/caseQ-vault"; stamp_vault "$vaultQ"
 handoverTargetQ="$work/caseQ-handover-target"
 cacheQ="$work/caseQ-profile.json"
-write_cache "$cacheQ" adopter user existing "$(winpath "$vaultQ")" external "$(winpath "$handoverTargetQ")" full
+write_cache "$cacheQ" adopter user existing "$vaultQ" external "$handoverTargetQ" full
 
 set +e
-outDry=$(PATH="$cQ" HOME="$hQ" USERPROFILE="$(winpath "$hQ")" HIMMELCTL_CACHE_DIR="$(winpath "$hQ.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hQ.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureQ")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheQ")" \
+outDry=$(PATH="$cQ" HOME="$hQ" HIMMELCTL_CACHE_DIR="$hQ.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hQ.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureQ" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheQ" \
       </dev/null 2>&1); rcDry=$?
 set -e
 [ "$rcDry" -eq 0 ] || fail "caseQ(dry): should exit 0 (got rc=$rcDry): $outDry"
@@ -354,9 +354,9 @@ grepq "$outDry" 'claude plugin' \
   && fail "caseQ(dry): a legacy pluginSet=full profile must NOT preview any plugin-enable DRY line (got: $outDry)"
 
 set +e
-out=$(PATH="$cQ" HOME="$hQ" USERPROFILE="$(winpath "$hQ")" HIMMELCTL_CACHE_DIR="$(winpath "$hQ.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hQ.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureQ")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheQ")" \
+out=$(PATH="$cQ" HOME="$hQ" HIMMELCTL_CACHE_DIR="$hQ.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hQ.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureQ" \
+      "$node_bin" "$wizard" install --from-profile "$cacheQ" \
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseQ: accept should exit 0 (got rc=$rc): $out"
@@ -382,9 +382,9 @@ hQ2="$work/hQ2"; mkdir -p "$hQ2/.himmel"
 printf 'HANDOVER_DIR=/old/local/handovers\n' > "$hQ2/.himmel/himmel.conf.local"
 fixtureQ2="$work/caseQ2-fixture"; build_fixture "$fixtureQ2"
 set +e
-out=$(PATH="$cQ" HOME="$hQ2" USERPROFILE="$(winpath "$hQ2")" HIMMELCTL_CACHE_DIR="$(winpath "$hQ2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hQ2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureQ2")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheQ")" \
+out=$(PATH="$cQ" HOME="$hQ2" HIMMELCTL_CACHE_DIR="$hQ2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hQ2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureQ2" \
+      "$node_bin" "$wizard" install --from-profile "$cacheQ" \
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseQ2: accept should exit 0 (got rc=$rc): $out"
@@ -399,9 +399,9 @@ fixtureE="$work/caseE-fixture"; build_fixture "$fixtureE"
 cacheE="$work/caseE-profile.json"
 write_cache "$cacheE" contributor user none "" inline "" lean
 set +e
-out=$(PATH="$cE" HOME="$hE" USERPROFILE="$(winpath "$hE")" HIMMELCTL_CACHE_DIR="$(winpath "$hE.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hE.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureE")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheE")" \
+out=$(PATH="$cE" HOME="$hE" HIMMELCTL_CACHE_DIR="$hE.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hE.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureE" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheE" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseE: dry-run should succeed (got rc=$rc): $out"
@@ -420,9 +420,9 @@ fixtureF="$work/caseF-fixture"; build_fixture "$fixtureF"
 cacheF="$work/caseF-profile.json"
 write_cache "$cacheF" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cF" HOME="$hF" USERPROFILE="$(winpath "$hF")" HIMMELCTL_CACHE_DIR="$(winpath "$hF.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hF.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureF")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheF")" \
+out=$(PATH="$cF" HOME="$hF" HIMMELCTL_CACHE_DIR="$hF.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hF.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureF" \
+      "$node_bin" "$wizard" install --from-profile "$cacheF" \
       <<<"n" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseF: decline should exit 0 (got rc=$rc): $out"
@@ -443,9 +443,9 @@ fixtureG="$work/caseG-fixture"; build_fixture "$fixtureG"
 cacheG="$work/caseG-profile.json"
 write_cache "$cacheG" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cG" HOME="$hG" USERPROFILE="$(winpath "$hG")" HIMMELCTL_CACHE_DIR="$(winpath "$hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheG")" \
+out=$(PATH="$cG" HOME="$hG" HIMMELCTL_CACHE_DIR="$hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureG" \
+      "$node_bin" "$wizard" install --from-profile "$cacheG" \
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseG: accept should exit 0 (got rc=$rc): $out"
@@ -453,7 +453,7 @@ set -e
   || fail "caseG: a blank-Enter accept should invoke adopt.sh (no adopt-calls.log; out: $out)"
 grep -q -- '--profile core --scope project' "$fixtureG/adopt-calls.log" \
   || fail "caseG: adopt.sh should have been called with --profile core --scope project (got: $(cat "$fixtureG/adopt-calls.log"))"
-grepq "$out" -F "To uninstall later: $(nodehint "$(winpath "$wizard")") uninstall" \
+grepq "$out" -F "To uninstall later: $(nodehint "$wizard") uninstall" \
   || fail "caseG: expected the uninstall footer after a successful install (got: $out)"
 echo "ok: caseG interactive confirm accept (blank Enter) -> adopt.sh invoked with the exact derived argv, footer printed"
 
@@ -469,17 +469,17 @@ fixtureG2="$work/caseG2-fixture"; build_fixture "$fixtureG2"
 cacheG2="$work/caseG2-profile.json"
 write_cache "$cacheG2" adopter project none "" inline "" lean
 set +e
-out=$(cd "$hG2" && PATH="$cG2" HOME="$hG2" USERPROFILE="$(winpath "$hG2")" HIMMELCTL_CACHE_DIR="$(winpath "$hG2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG2")" \
-      "$node_bin" "$(winpath "$spaced/scripts/himmelctl/bin.js")" install --from-profile "$(winpath "$cacheG2")" \
+out=$(cd "$hG2" && PATH="$cG2" HOME="$hG2" HIMMELCTL_CACHE_DIR="$hG2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureG2" \
+      "$node_bin" "$spaced/scripts/himmelctl/bin.js" install --from-profile "$cacheG2" \
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseG2: a clone path with a space should install (got rc=$rc): $out"
 hint=$(printf '%s\n' "$out" | sed -n 's/^To uninstall later: //p')
 [ -n "$hint" ] || fail "caseG2: no uninstall footer to check (got: $out)"
 set +e
-hintOut=$(cd "$hG2" && PATH="$cG2" HOME="$hG2" USERPROFILE="$(winpath "$hG2")" HIMMELCTL_CACHE_DIR="$(winpath "$hG2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG2.himmelctl-cache/luna-config.json")" \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG2")" \
+hintOut=$(cd "$hG2" && PATH="$cG2" HOME="$hG2" HIMMELCTL_CACHE_DIR="$hG2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG2.himmelctl-cache/luna-config.json" \
+      HIMMELCTL_REPO_ROOT="$fixtureG2" \
       bash -c "$hint --dry-run" </dev/null 2>&1); hintRc=$?
 set -e
 grep -q 'himmelctl: this will offboard' <<< "$hintOut" \
@@ -491,7 +491,7 @@ g3=$("$node_bin" -e '
   const { nodeScriptCmd } = require(process.argv[1]);
   for (const p of ["/opt/h/bin.js", "/o k/bin.js", "/a$b/bin.js", "/a;b/bin.js", "/it'"'"'s/bin.js"])
     console.log(nodeScriptCmd(p));
-' "$(winpath "$repo_root/scripts/himmelctl/lib/helpers.js")")
+' "$repo_root/scripts/himmelctl/lib/helpers.js")
 g3want=$(printf '%s\n' "node /opt/h/bin.js" "node '/o k/bin.js'" "node '/a\$b/bin.js'" "node '/a;b/bin.js'" "node '/it'\\''s/bin.js'")
 [ "$g3" = "$g3want" ] \
   || fail "caseG3: nodeScriptCmd must single-quote a path with shell metacharacters (want: $g3want; got: $g3)"
@@ -510,9 +510,9 @@ chmod +x "$fixtureP/scripts/adopt.sh"
 cacheP="$work/caseP-profile.json"
 write_cache "$cacheP" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cP" HOME="$hP" USERPROFILE="$(winpath "$hP")" HIMMELCTL_CACHE_DIR="$(winpath "$hP.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hP.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureP")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheP")" \
+out=$(PATH="$cP" HOME="$hP" HIMMELCTL_CACHE_DIR="$hP.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hP.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureP" \
+      "$node_bin" "$wizard" install --from-profile "$cacheP" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 1 ] || fail "caseP: a failed adopt.sh should propagate rc=1 (got rc=$rc): $out"
@@ -529,9 +529,9 @@ fixtureH="$work/caseH-fixture"; build_fixture "$fixtureH"
 cacheH="$work/caseH-profile.json"
 write_cache "$cacheH" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cH" HOME="$hH" USERPROFILE="$(winpath "$hH")" HIMMELCTL_CACHE_DIR="$(winpath "$hH.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hH.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureH")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheH")" \
+out=$(PATH="$cH" HOME="$hH" HIMMELCTL_CACHE_DIR="$hH.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hH.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureH" \
+      "$node_bin" "$wizard" install --from-profile "$cacheH" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseH: non-interactive automation should exit 0 (got rc=$rc): $out"
@@ -548,9 +548,9 @@ fixtureO="$work/caseO-fixture"; build_fixture "$fixtureO"
 cacheO="$work/caseO-profile.json"
 write_cache "$cacheO" adopter project none "" inline "" lean
 set +e
-out=$(PATH="$cO" HOME="$hO" USERPROFILE="$(winpath "$hO")" HIMMELCTL_CACHE_DIR="$(winpath "$hO.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hO.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureO")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheO")" \
+out=$(PATH="$cO" HOME="$hO" HIMMELCTL_CACHE_DIR="$hO.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hO.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureO" \
+      "$node_bin" "$wizard" install --from-profile "$cacheO" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseO: closed-stdin decline should exit 0 (got rc=$rc): $out"
@@ -574,9 +574,9 @@ fixtureI="$work/caseI-fixture"; build_fixture "$fixtureI"
 cacheIFull="$work/caseI-full-profile.json"
 write_cache "$cacheIFull" adopter project none "" inline "" full
 set +e
-out=$(PATH="$cI" HOME="$hI" USERPROFILE="$(winpath "$hI")" HIMMELCTL_CACHE_DIR="$(winpath "$hI.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hI.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheIFull")" \
+out=$(PATH="$cI" HOME="$hI" HIMMELCTL_CACHE_DIR="$hI.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hI.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureI" \
+      "$node_bin" "$wizard" install --from-profile "$cacheIFull" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseI(full): should exit 0 (got rc=$rc): $out"
@@ -600,10 +600,10 @@ cp "$repo_root/scripts/machine-setup/remove-retired-plugin.sh" \
 cacheRPFull="$work/caseRP-full-profile.json"
 write_cache "$cacheRPFull" adopter project none "" inline "" full
 set +e
-outRP=$(PATH="$cRP" HOME="$hRP" USERPROFILE="$(winpath "$hRP")" HIMMELCTL_CACHE_DIR="$(winpath "$hRP.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hRP.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
+outRP=$(PATH="$cRP" HOME="$hRP" HIMMELCTL_CACHE_DIR="$hRP.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hRP.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
        HIMMEL_UPDATE_CLAUDE_BIN="$stubRP/claude" \
-       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRP")" \
-       "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheRPFull")" \
+       HIMMELCTL_REPO_ROOT="$fixtureRP" \
+       "$node_bin" "$wizard" install --from-profile "$cacheRPFull" \
        </dev/null 2>&1); rcRP=$?
 set -e
 [ "$rcRP" -eq 0 ] || fail "caseRP: should exit 0 (got rc=$rcRP): $outRP"
@@ -627,9 +627,9 @@ fixtureI2="$work/caseI2-fixture"; build_fixture "$fixtureI2"
 cacheILean="$work/caseI-lean-profile.json"
 write_cache "$cacheILean" adopter project none "" inline "" lean
 set +e
-out2=$(PATH="$cI2" HOME="$hI2" USERPROFILE="$(winpath "$hI2")" HIMMELCTL_CACHE_DIR="$(winpath "$hI2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hI2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI2")" \
-       "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheILean")" \
+out2=$(PATH="$cI2" HOME="$hI2" HIMMELCTL_CACHE_DIR="$hI2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hI2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+       HIMMELCTL_REPO_ROOT="$fixtureI2" \
+       "$node_bin" "$wizard" install --from-profile "$cacheILean" \
        </dev/null 2>&1); rc2=$?
 set -e
 [ "$rc2" -eq 0 ] || fail "caseI(lean): should exit 0 (got rc=$rc2): $out2"
@@ -651,9 +651,9 @@ fixtureS="$work/caseS-fixture"; build_fixture "$fixtureS"
 cacheS="$work/caseS-profile.json"
 write_cache "$cacheS" adopter project none "" inline "" full
 set +e
-out=$(PATH="$cS" HOME="$hS" USERPROFILE="$(winpath "$hS")" HIMMELCTL_CACHE_DIR="$(winpath "$hS.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hS.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureS")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheS")" \
+out=$(PATH="$cS" HOME="$hS" HIMMELCTL_CACHE_DIR="$hS.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hS.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureS" \
+      "$node_bin" "$wizard" install --from-profile "$cacheS" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseS: no plugin step means nothing to fail — should exit 0 (got rc=$rc): $out"
@@ -673,11 +673,11 @@ hJ="$work/hJ"; mkdir -p "$hJ"
 fixtureJ="$work/caseJ-fixture"; build_fixture "$fixtureJ"
 handoverTargetJ="$work/caseJ-handover-target"
 cacheJExt="$work/caseJ-ext-profile.json"
-write_cache "$cacheJExt" adopter project none "" external "$(winpath "$handoverTargetJ")" lean
+write_cache "$cacheJExt" adopter project none "" external "$handoverTargetJ" lean
 set +e
-out=$(PATH="$cJ" HOME="$hJ" USERPROFILE="$(winpath "$hJ")" HIMMELCTL_CACHE_DIR="$(winpath "$hJ.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hJ.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureJ")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheJExt")" \
+out=$(PATH="$cJ" HOME="$hJ" HIMMELCTL_CACHE_DIR="$hJ.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hJ.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureJ" \
+      "$node_bin" "$wizard" install --from-profile "$cacheJExt" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseJ(external): should exit 0 (got rc=$rc): $out"
@@ -698,9 +698,9 @@ fixtureJ2="$work/caseJ2-fixture"; build_fixture "$fixtureJ2"
 cacheJInline="$work/caseJ-inline-profile.json"
 write_cache "$cacheJInline" adopter project none "" inline "" lean
 set +e
-out2=$(PATH="$cJ2" HOME="$hJ2" USERPROFILE="$(winpath "$hJ2")" HIMMELCTL_CACHE_DIR="$(winpath "$hJ2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hJ2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureJ2")" \
-       "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheJInline")" \
+out2=$(PATH="$cJ2" HOME="$hJ2" HIMMELCTL_CACHE_DIR="$hJ2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hJ2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+       HIMMELCTL_REPO_ROOT="$fixtureJ2" \
+       "$node_bin" "$wizard" install --from-profile "$cacheJInline" \
        </dev/null 2>&1); rc2=$?
 set -e
 [ "$rc2" -eq 0 ] || fail "caseJ(inline): should exit 0 (got rc=$rc2): $out2"
@@ -708,7 +708,7 @@ grepq "$out2" 'HANDOVER_DIR ->' \
   && fail "caseJ(inline): handover.mode=inline must be a no-op (got: $out2)"
 [ -f "$hJ2/.himmel/himmel.conf" ] \
   || fail "caseJ(inline): config step must create himmel.conf"
-[ "$(grep '[^[:space:]]' "$hJ2/.himmel/himmel.conf")" = "HIMMEL_REPO=$(winpath "$fixtureJ2")" ] \
+[ "$(grep '[^[:space:]]' "$hJ2/.himmel/himmel.conf")" = "HIMMEL_REPO=$fixtureJ2" ] \
   || fail "caseJ(inline): handover.mode=inline must write no config key but the project install's HIMMEL_REPO (got: $(cat "$hJ2/.himmel/himmel.conf"))"
 [ -f "$fixtureJ2/.env" ] \
   && fail "caseJ(inline): handover.mode=inline must not write .env (got: $(cat "$fixtureJ2/.env"))"
@@ -721,11 +721,11 @@ fixtureR="$work/caseR-fixture"; build_fixture "$fixtureR"
 printf 'not a directory\n' > "$hR/.himmel"
 handoverTargetR="$work/caseR-handover-target"
 cacheR="$work/caseR-profile.json"
-write_cache "$cacheR" adopter project none "" external "$(winpath "$handoverTargetR")" lean
+write_cache "$cacheR" adopter project none "" external "$handoverTargetR" lean
 set +e
-out=$(PATH="$cR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureR")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheR")" \
+out=$(PATH="$cR" HOME="$hR" HIMMELCTL_CACHE_DIR="$hR.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureR" \
+      "$node_bin" "$wizard" install --from-profile "$cacheR" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseR: a failed config write should abort with non-zero rc (got rc=$rc): $out"
@@ -743,11 +743,11 @@ handoverParentR2="$work/caseR2-handover-parent"
 printf 'not a directory\n' > "$handoverParentR2"
 handoverTargetR2="$handoverParentR2/state"
 cacheR2="$work/caseR2-profile.json"
-write_cache "$cacheR2" adopter project none "" external "$(winpath "$handoverTargetR2")" lean
+write_cache "$cacheR2" adopter project none "" external "$handoverTargetR2" lean
 set +e
-out=$(PATH="$cR2" HOME="$hR2" USERPROFILE="$(winpath "$hR2")" HIMMELCTL_CACHE_DIR="$(winpath "$hR2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureR2")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheR2")" \
+out=$(PATH="$cR2" HOME="$hR2" HIMMELCTL_CACHE_DIR="$hR2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hR2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureR2" \
+      "$node_bin" "$wizard" install --from-profile "$cacheR2" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseR2: a failed handover directory should abort with non-zero rc (got rc=$rc): $out"
@@ -773,9 +773,9 @@ write_cache "$badT3" adopter project none "" external "" lean
 
 runT() {
   set +e
-  outT=$(PATH="$cT" HOME="$hT" USERPROFILE="$(winpath "$hT")" HIMMELCTL_CACHE_DIR="$(winpath "$hT.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hT.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fixtureT")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$1")" \
+  outT=$(PATH="$cT" HOME="$hT" HIMMELCTL_CACHE_DIR="$hT.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hT.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fixtureT" \
+        "$node_bin" "$wizard" install --from-profile "$1" \
         </dev/null 2>&1); rcT=$?
   set -e
 }
@@ -816,11 +816,11 @@ fixtureK="$work/caseK-fixture"; build_fixture "$fixtureK"
 lunaK="$work/caseK-luna"
 handoverTargetK="$work/caseK-handover-target"
 cacheK="$work/caseK-profile.json"
-write_cache "$cacheK" adopter project default-template "$(winpath "$lunaK")" external "$(winpath "$handoverTargetK")" full
+write_cache "$cacheK" adopter project default-template "$lunaK" external "$handoverTargetK" full
 set +e
-out=$(PATH="$cK" HOME="$hK" USERPROFILE="$(winpath "$hK")" HIMMELCTL_CACHE_DIR="$(winpath "$hK.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hK.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureK")" \
-      "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheK")" \
+out=$(PATH="$cK" HOME="$hK" HIMMELCTL_CACHE_DIR="$hK.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hK.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureK" \
+      "$node_bin" "$wizard" install --dry-run --from-profile "$cacheK" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseK: dry-run should exit 0 (got rc=$rc): $out"
@@ -851,7 +851,7 @@ settingsU="$hU/.claude/settings.json"; printf '{}\n' > "$settingsU"
 fixtureU="$work/caseU-fixture"; build_fixture "$fixtureU"
 vaultU="$work/caseU-vault"; stamp_vault "$vaultU"
 cacheU="$work/caseU-profile.json"
-write_cache "$cacheU" adopter user existing "$(winpath "$vaultU")" inline "" lean
+write_cache "$cacheU" adopter user existing "$vaultU" inline "" lean
 denyU="$work/deny-settings-write.js"
 cat > "$denyU" <<'JS'
 const fs = require('fs');
@@ -867,11 +867,11 @@ fs.accessSync = function (p, mode) {
 };
 JS
 set +e
-out=$(PATH="$cU" HOME="$hU" USERPROFILE="$(winpath "$hU")" HIMMELCTL_CACHE_DIR="$(winpath "$hU.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hU.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureU")" \
-      DENY_SETTINGS_PATH="$(winpath "$settingsU")" \
-      NODE_OPTIONS="--require=$(winpath "$denyU")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheU")" \
+out=$(PATH="$cU" HOME="$hU" HIMMELCTL_CACHE_DIR="$hU.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hU.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureU" \
+      DENY_SETTINGS_PATH="$settingsU" \
+      NODE_OPTIONS="--require=$denyU" \
+      "$node_bin" "$wizard" install --from-profile "$cacheU" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "caseU: simulated EACCES should fail before wiring (got rc=0): $out"
@@ -894,9 +894,9 @@ cat > "$cacheV" <<'JSON'
 {"schemaVersion":2,"profile":"custom","devOverlay":true,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 set +e
-out=$(PATH="$cV" HOME="$hV" USERPROFILE="$(winpath "$hV")" HIMMELCTL_CACHE_DIR="$(winpath "$hV.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hV.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureV")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheV")" \
+out=$(PATH="$cV" HOME="$hV" HIMMELCTL_CACHE_DIR="$hV.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hV.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureV" \
+      "$node_bin" "$wizard" install --from-profile "$cacheV" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseV: devOverlay=true applied install should succeed (got rc=$rc): $out"
@@ -917,9 +917,9 @@ exit 1
 STUB
 chmod +x "$fixtureV2/scripts/adopt.sh"
 set +e
-out2=$(PATH="$cV2" HOME="$hV2" USERPROFILE="$(winpath "$hV2")" HIMMELCTL_CACHE_DIR="$(winpath "$hV2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hV2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureV2")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$cacheV")" \
+out2=$(PATH="$cV2" HOME="$hV2" HIMMELCTL_CACHE_DIR="$hV2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hV2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureV2" \
+      "$node_bin" "$wizard" install --from-profile "$cacheV" \
       </dev/null 2>&1); rc2=$?
 set -e
 [ "$rc2" -eq 1 ] || fail "caseV2: a failed adopt.sh should propagate rc=1 (got rc=$rc2): $out2"
@@ -932,8 +932,8 @@ cW=$(build_path "$stubW" bash git jq python3 npm -- )
 hW="$work/hW"; mkdir -p "$hW"
 fixtureW="$work/caseW-fixture"; mkdir -p "$fixtureW/scripts"
 set +e
-outW=$(PATH="$cW" HOME="$hW" USERPROFILE="$(winpath "$hW")" HIMMELCTL_CACHE_DIR="$(winpath "$hW.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hW.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureW")" \
+outW=$(PATH="$cW" HOME="$hW" HIMMELCTL_CACHE_DIR="$hW.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hW.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureW" \
       "$node_bin" "$wizard" install --dry-run --contribute \
       </dev/null 2>&1); rcW=$?
 set -e
@@ -948,12 +948,12 @@ hX="$work/hX"; mkdir -p "$hX"
 cacheX="$work/caseX-profile.json"
 write_cache "$cacheX" adopter user none "" inline "" lean
 set +e
-outX=$(HOME="$hX" USERPROFILE="$(winpath "$hX")" HIMMELCTL_CACHE_DIR="$(winpath "$hX.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hX.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-       "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheX")" \
+outX=$(HOME="$hX" HIMMELCTL_CACHE_DIR="$hX.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hX.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+       "$node_bin" "$wizard" install --dry-run --from-profile "$cacheX" \
        </dev/null 2>&1); rcX=$?
 set -e
 [ "$rcX" -eq 0 ] || fail "caseX: dry-run should succeed (got rc=$rcX): $outX"
-directX=$(HOME="$hX" USERPROFILE="$(winpath "$hX")" bash "$repo_root/scripts/adopt.sh" --profile core --scope user --dry-run 2>&1)
+directX=$(HOME="$hX" bash "$repo_root/scripts/adopt.sh" --profile core --scope user --dry-run 2>&1)
 wizardAdoptBlockX=$(printf '%s\n' "$outX" | awk '/^==> himmel adopt —/{f=1} f{print} /──── Done ────/{if(f) exit}')
 [ -n "$wizardAdoptBlockX" ] \
   || fail "caseX: expected an embedded 'adopt.sh --dry-run' plan in the wizard's output (got: $outX)"
@@ -974,9 +974,9 @@ chmod +x "$fixtureY/scripts/adopt.sh"
 cacheY="$work/caseY-profile.json"
 write_cache "$cacheY" adopter project none "" inline "" lean
 set +e
-outY=$(PATH="$cY" HOME="$hY" USERPROFILE="$(winpath "$hY")" HIMMELCTL_CACHE_DIR="$(winpath "$hY.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hY.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureY")" \
-       "$node_bin" "$wizard" install --dry-run --from-profile "$(winpath "$cacheY")" \
+outY=$(PATH="$cY" HOME="$hY" HIMMELCTL_CACHE_DIR="$hY.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hY.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+       HIMMELCTL_REPO_ROOT="$fixtureY" \
+       "$node_bin" "$wizard" install --dry-run --from-profile "$cacheY" \
        </dev/null 2>&1); rcY=$?
 set -e
 [ "$rcY" -eq 3 ] || fail "caseY: a failing adopt.sh --dry-run should propagate its rc (got rc=$rcY): $outY"

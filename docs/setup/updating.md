@@ -205,7 +205,11 @@ release yet reads `n/a` and does not change the exit code. Then:
   the copies in `~/.himmel` can stay: they hold the same values. After a
   `MISMATCH` on a value `~/.himmel` already held, restoring `.env` does not
   change that value: make the two agree yourself.
-- **The pull refused a dirty tree.** Commit or stash, then re-run. To keep
+- **The pull refused a dirty tree.** If you changed nothing yourself and
+  `git -C ~/himmel status --short` names only `scripts/jira/package-lock.json`, an
+  older installer changed it. Run
+  `git -C ~/himmel checkout -- scripts/jira/package-lock.json` and update again.
+  Changes of your own: commit or stash, then re-run. To keep
   local tracked diffs on purpose, autostash them for one run:
   `HIMMEL_UPDATE_AUTOSTASH=1 bash ~/himmel/scripts/himmel-update.sh`. If the
   reapply conflicts, your changes stay in `git stash list`. Autostash does not

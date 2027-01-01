@@ -372,7 +372,7 @@ git -C "$UCM_REPO" remote add origin https://github.com/o/r.git
 git -C "$UCM_REPO" config --local himmel.coderabbit true
 printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
     '{"kind":"avail","head":"abc123","model":"claude","status":"ok"}' > "$UCM_REPO/.git/cr-critic-scores.jsonl"
-UCM_CFG="CRITICS_BASE_JSON=$SCRIPT_DIR/../cr/critics.json"
+UCM_CFG="CRITICS_BASE_JSON=$SCRIPT_DIR/../handover/critics.json"
 UCM_OVERLAY="CRITICS_LOCAL_JSON=$TMP/no-overlay.json"
 
 UCM_BIN="$TMP/ucm-bin"

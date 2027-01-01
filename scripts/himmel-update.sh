@@ -1772,7 +1772,7 @@ update_jira_cli() {
         return 0
     fi
     if [ "$pm" = "npm" ]; then
-        if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
+        if ( cd "$jira_dir" && npm ci --silent && npm run build --silent ); then
             _rs_stamp_built jira_cli "$rs_pre"
             STATUS_jira_cli="updated"; DETAIL_jira_cli="rebuilt via npm"
             return 0
@@ -1785,7 +1785,7 @@ update_jira_cli() {
         fi
     fi
     STATUS_jira_cli="failed"
-    DETAIL_jira_cli="build failed — (cd scripts/jira && $pm install && $pm run build)"
+    DETAIL_jira_cli="build failed — (cd scripts/jira && $([ "$pm" = npm ] && echo 'npm ci' || echo 'bun install') && $pm run build)"
     return 1
 }
 
@@ -1940,12 +1940,12 @@ update_luna_mcp() {
         return 0
     fi
     if ! command -v npm >/dev/null 2>&1; then
-        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="npm not on PATH — $unit still runs the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        STATUS_luna_mcp="skipped"; DETAIL_luna_mcp="npm not on PATH — $unit still runs the old build; by hand: (cd marketplace/plugins/luna-mcp && npm ci && npm run build), then systemctl --user try-restart $unit"
         return 0
     fi
-    if ! log=$( (cd "$dir" && npm install --silent && npm run build --silent) 2>&1 ); then
+    if ! log=$( (cd "$dir" && npm ci --silent && npm run build --silent) 2>&1 ); then
         printf '%s\n' "$log" | tail -20 | sed 's/^/    /'
-        STATUS_luna_mcp="failed"; DETAIL_luna_mcp="build failed — $unit left running on the old build; by hand: (cd marketplace/plugins/luna-mcp && npm install && npm run build), then systemctl --user try-restart $unit"
+        STATUS_luna_mcp="failed"; DETAIL_luna_mcp="build failed — $unit left running on the old build; by hand: (cd marketplace/plugins/luna-mcp && npm ci && npm run build), then systemctl --user try-restart $unit"
         return 1
     fi
     if systemctl --user try-restart "$unit" >/dev/null 2>&1; then

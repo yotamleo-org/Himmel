@@ -15,22 +15,13 @@ case "${1:-}" in
     # shellcheck source=../../lib/crontab-locked-rmw.sh
     . "$_CADENCE_SCRIPT_DIR/../../lib/crontab-locked-rmw.sh"
 
-    resolve_user_home() {
-        if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-            cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE"
-        else
-            printf '%s' "${HOME:-${USERPROFILE:-/tmp}}"
-        fi
-    }
-    BAT_DIR="${PULLCADENCE_BAT_DIR:-$(resolve_user_home)/.claude/pull-cadence}"
-
     resolve_himmel_root() {
         local common_dir
         command -v git >/dev/null 2>&1 || return 1
         common_dir="$(git -C "$_CADENCE_SCRIPT_DIR" rev-parse --git-common-dir 2>/dev/null)" || return 1
         [ -n "$common_dir" ] || return 1
         case "$common_dir" in
-            /*|[A-Za-z]:[/\\]*) : ;;
+            /*) : ;;
             *) common_dir="$_CADENCE_SCRIPT_DIR/$common_dir" ;;
         esac
         (cd "$(dirname "$common_dir")" 2>/dev/null && pwd)
@@ -48,6 +39,7 @@ case "${1:-}" in
     # shellcheck source=../../lib/cadence-format.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/cadence-format.sh"
+    BAT_DIR="${PULLCADENCE_BAT_DIR:-$(cadence_user_home)/.claude/pull-cadence}"
     # shellcheck source=../../cadence-cron.sh
     . "$_CADENCE_SCRIPT_DIR/../../cadence-cron.sh" || exit 4
     # shellcheck source=../../lib/observability-registry.sh

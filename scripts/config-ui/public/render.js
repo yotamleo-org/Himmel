@@ -6,7 +6,6 @@ const ST = { ok: "● ok", warn: "◐ warn", fail: "✕ fail", off: "○ off", i
 const READ_ONLY = {
   "launch-shell variable": "set in launching shell",
   "secrets are presence-only": "presence probe",
-  "Windows only": "Windows only",
   "probe failure": "probe failure",
 };
 

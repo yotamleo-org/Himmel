@@ -137,7 +137,7 @@ fi
 
 SCRATCH="${TMPDIR:-}"
 if [ -z "$SCRATCH" ] && [ -n "${TEMP:-}" ]; then
-    if command -v cygpath >/dev/null 2>&1; then SCRATCH="$(cygpath -u "$TEMP" 2>/dev/null || true)"; else SCRATCH="$TEMP"; fi
+    SCRATCH="$TEMP"
 fi
 [ -n "$SCRATCH" ] && [ -d "$SCRATCH" ] || SCRATCH=/tmp
 SCRATCH="$(cd "$SCRATCH" && pwd -P)" || { echo "hook-smoke-demo: cannot resolve the scratch root" >&2; exit 2; }

@@ -24,7 +24,7 @@ PREFER UPGRADING CODEX to >= rust-v0.143.0 over running this. It is retained
 only as a manual escape hatch for installs pinned below that version: it
 MUTATES external upstream plugin files, which is not something to do by default
 to fix a bug upstream has already fixed. Removing the automatic invocation from
-install-himmel-codex.{sh,ps1} phase 3 is tracked separately.
+install-himmel-codex.sh phase 3 is tracked separately.
 
 Strip the top-level `description` key from external-plugin `hooks.json` files
 under the Codex plugin cache. Codex versions BEFORE rust-v0.143.0 reject a
