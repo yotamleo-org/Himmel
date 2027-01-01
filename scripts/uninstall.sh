@@ -135,8 +135,8 @@ Flags:
   --skip-hooks           Keep the repo's pre-commit git hooks.
   --skip-settings        Keep user- and current-project settings.json wiring
                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
-                         The current project's Codex checks still go together
-                         with the scripts they run.
+                         The current project's Codex and Antigravity checks
+                         still go together with the scripts they run.
   --source-only          Test seam: define the functions, then
                          stop before any action — `. uninstall.sh --source-only`.
 
@@ -2752,7 +2752,7 @@ drop_created_local_settings() {
   while IFS= read -r u; do
     [ -n "$u" ] || continue
     path=$(printf '%s' "$u" | jq -r '.path // empty')
-    case "$path" in */.claude/settings.local.json|*/.codex/hooks.json) ;; *) continue ;; esac
+    case "$path" in */.claude/settings.local.json|*/.codex/hooks.json|*/.agents/hooks.json) ;; *) continue ;; esac
     [ "$(printf '%s' "$u" | jq -r '.eff_pre.state? // empty')" = absent ] || continue
     [ -f "$path" ] && [ ! -L "$path" ] && [ ! -L "$(dirname -- "$path")" ] || continue
     jq -e '. == {}' "$path" >/dev/null 2>&1 || continue
@@ -2850,6 +2850,47 @@ unwire_codex_projects() {
     unwire_codex_project "$dir"
   done <<EOF
 $(prov_read_units --row project-settings --kind json-elem | jq -r '.path // empty' | sed -n 's#/[.]codex/hooks[.]json$##p' | sort -u)
+EOF
+}
+
+unwire_antigravity_project() {
+  local dir="$1" f="$1/.agents/hooks.json" id=0 u
+  grep -q '"himmel-project-checks"' "$f" 2>/dev/null || return 0
+  project_is_himmel_checkout "$dir" || id=$?
+  [ "$id" -ne 0 ] || return 0
+  if [ "$id" -ne 1 ]; then
+    echo "  Antigravity checks: cannot resolve checkout identity of $dir — refusing to change $f" >&2
+    fail_step "[6/8] Antigravity checks: checkout identity unresolved for $dir"
+    return 0
+  fi
+  if [ -L "$dir/.agents" ] || [ -L "$f" ] || [ ! -f "$f" ] || ! rh_helper_ok "Antigravity checks" "$f"; then
+    echo "  Antigravity checks: refusing non-regular, symlinked or protected target $f" >&2
+    fail_step "[6/8] Antigravity checks: unsafe target $f"
+    return 0
+  fi
+  if ! bash "$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --antigravity "$f" "$DRY_RUN"; then
+    fail_step "[6/8] Antigravity checks: himmel's entry is still in $f"
+    return 0
+  fi
+  [ "$DRY_RUN" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] || return 0
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    prov_read_outcome removed "$u" ours "$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')"
+  done <<EOF
+$(prov_read_units --path "$f" --kind json-key)
+EOF
+}
+
+unwire_antigravity_projects() {
+  local dir
+  unwire_antigravity_project "$PWD"
+  [ "$SKIP_SETTINGS" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] || return 0
+  while IFS= read -r dir; do
+    [ "$HALTED" -eq 0 ] || return 0
+    [ -n "$dir" ] && [ ! "$dir" -ef "$PWD" ] || continue
+    unwire_antigravity_project "$dir"
+  done <<EOF
+$(prov_read_units --row project-settings --kind json-key | jq -r '.path // empty' | sed -n 's#/[.]agents/hooks[.]json$##p' | sort -u)
 EOF
 }
 
@@ -3111,6 +3152,7 @@ else
 fi
 if [ "$HALTED" -eq 0 ] && class_removes "$_ix_pset" && { [ "$SKIP_SETTINGS" -eq 0 ] || [ "$LEDGER_OK" -eq 1 ]; }; then
   unwire_codex_projects
+  [ "$HALTED" -eq 1 ] || unwire_antigravity_projects
 fi
 if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   _adopter_units="$(prov_read_units --row adopter-scripts)"
@@ -3552,7 +3594,7 @@ else
         remove_own_file "$_proj/.claude/logs/hook-runs.jsonl"
         remove_if_empty "$_proj/.claude/logs"
       fi
-      if _made="$(jq -R -r --arg root "$_proj/" '(try fromjson catch null) | select(type == "object") | select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
+      if _made="$(jq -R -r --arg root "$_proj/" '(try fromjson catch null) | select(type == "object") | select(((.path // "") | startswith($root)) and (.manifest_row == "adopter-scripts" or .path == $root + ".agents/hooks.json")) | .made_dirs[]?' \
         "$(prov_ledger_path)" 2>/dev/null)"; then
         _real="$(cd "$_proj" && pwd -P)"
         while IFS= read -r _rel; do

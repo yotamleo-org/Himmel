@@ -96,7 +96,7 @@ case_checks() {
   if install_it --commit-install; then
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
-    says "checks: the closing text names the agents without checks" '^Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
+    says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
 
     ask Bash 'cat .env' "$P"
     denied "checks: a shell command that reads a secrets file is denied"
