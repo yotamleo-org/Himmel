@@ -37,6 +37,7 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
+^\.github/workflows/[^/]+\.yml$	scripts/ci/test-ci-container-jobs.sh
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
@@ -52,5 +53,6 @@
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
+^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core

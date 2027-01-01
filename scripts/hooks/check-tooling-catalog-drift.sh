@@ -61,7 +61,7 @@ for directory in directories:
         named.update(p for p in deleted if p.startswith(prefix))
 check(["bash", tooling], [
     page, "marketplace/*", ".claude/settings.json", "scripts/lanes/plugin-profiles.json",
-    "scripts/plugin-upstreams.json", "scripts/handover/chief-kit/platform-dropped.re", *scripts,
+    "scripts/plugin-upstreams.json", "scripts/handover/platform-dropped.re", *scripts,
 ], existence=named)
 
 profiles = "scripts/docs/gen-profiles-catalog.sh"

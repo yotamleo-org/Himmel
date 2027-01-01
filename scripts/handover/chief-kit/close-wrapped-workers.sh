@@ -81,7 +81,7 @@ n=0; failed=0; gone=0
 for m in "$@"; do
     n=$((n + 1))
     # shellcheck disable=SC2086
-    out=$(bash "$HERE/close-wrapped-worker.sh" $check --sweep --fleet "$m" 2>&1); rc=$?
+    out=$(bash "$HERE/../close-wrapped-worker.sh" $check --sweep --fleet "$m" 2>&1); rc=$?
     g=$(printf '%s\n' "$out" | grep -c -E '^sweep: refused .* \(rc=5\): .* - 0 live session\(s\) matched')
     gone=$((gone + g))
     printf '%s\n' "$out" | grep -v -E '^sweep: refused .* \(rc=5\): .* - 0 live session\(s\) matched'

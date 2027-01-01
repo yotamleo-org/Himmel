@@ -207,6 +207,7 @@ docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/
 docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
+.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
@@ -310,6 +311,8 @@ cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
 echo "folder $1 $2" >> "$CALLS"
 STUB
 starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
+mkdir -p "$fx/scripts/pack"
+GITHUB_WORKSPACE="$fx" starts "a package that npm tests is asked for the end of its test files" 'npm ci --ignore-scripts|ends <--> npm test|' package:scripts/pack
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 mkdir -p "$fx/scripts/jira"
 starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
@@ -420,6 +423,7 @@ cat > "$fx/stubs/bash" << 'STUB'
 #!/bin/sh
 case "${0##*/} $*" in
     *"$BREAK"*) echo broken; exit 1 ;;
+    "node --test"*) echo "nobody asks for the end of this test file"; exit 1 ;;
     *test-tick-state-db.sh*) [ "${TK_ROWS:-}" = TK5 ] ;;
     *version-write-lists*) echo '[]' ;;
 esac
