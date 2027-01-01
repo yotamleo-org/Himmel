@@ -510,7 +510,6 @@ rbfix native NONCE-UNKNOWN; t1="$(recmint)"
 o="$(STUB_WARN="worker-token: a late warning" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
 check "RB9: a stderr line after the token never replaces the quoted token" "$t1" "$(quoted "$o")"
 rbfix native tok-span; recmint >/dev/null
-# Give this invocation a private scratch directory so the stub finds its stderr capture by name.
 mkdir "$WORK/lockout-tmp" || exit 1
 o="$(TMPDIR="$WORK/lockout-tmp" STUB_LOCKOUT=1 HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
 check "RB9b: a record read whose stderr cannot be captured is unreadable, never a span fallback" "1 0" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=- cannot write ') $(cnt "$o" '^SENDMESSAGE')"
