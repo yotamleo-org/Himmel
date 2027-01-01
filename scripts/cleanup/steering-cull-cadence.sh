@@ -213,7 +213,6 @@ cmd_arm() {
     elif [ -n "$acct" ]; then
         echo "ERR steering-cull: --api-account only applies to --backend claude-api" >&2; return 1
     fi
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR steering-cull: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR steering-cull: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR steering-cull: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

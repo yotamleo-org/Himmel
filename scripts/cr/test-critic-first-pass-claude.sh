@@ -119,9 +119,9 @@ if [ "${1:-}" = --native-auth-skip ]; then
     [ "$FAIL" -eq 0 ]; exit "$?"
 fi
 
-row="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.panel.some(r=>r.slug==="claude")?"PRESENT":"none")' "$REPO/scripts/cr/critics.json")"
+row="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.panel.some(r=>r.slug==="claude")?"PRESENT":"none")' "$REPO/scripts/handover/critics.json")"
 check "0 critics.json has no standing claude panel row" none "$row"
-row="$(node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).claude_floor||{};process.stdout.write([f.slug,f.model,f.provider,f.effort,f.when].join(" "))' "$REPO/scripts/cr/critics.json")"
+row="$(node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).claude_floor||{};process.stdout.write([f.slug,f.model,f.provider,f.effort,f.when].join(" "))' "$REPO/scripts/handover/critics.json")"
 check "0 the claude_floor field: claude, opus, claude-subscription, medium, codex-exhausted" "claude claude-opus-5-6 claude-subscription medium codex-exhausted" "$row"
 
 fresh_rec 1; unset FAKE_REFUSE FAKE_FAIL
@@ -202,22 +202,22 @@ has "7 CR_CLAUDE_CRITIC_EFFORT overrides the row" "high" "$REC/argv"
 unset CR_CLAUDE_CRITIC_EFFORT CRITICS_JSON
 printf '%s\n' '{"panel":[{"slug":"claude","effort":"xhigh"}]}' > "$W/local-effort.json"
 fresh_rec 7b; unset FAKE_REFUSE
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-effort.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-effort.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
 effort_of() { awk 'p{print;exit} $0=="--effort"{p=1}' "$REC/argv"; }
 check "7b the run succeeds" 0 "$RC"
 check "7b an overlay effort reaches the claude critic as --effort" xhigh "$(effort_of)"
 fresh_rec 7c; unset FAKE_REFUSE
-RC=0; printf '%s\n' "$DIFF" | CR_CLAUDE_CRITIC_EFFORT=low CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-effort.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+RC=0; printf '%s\n' "$DIFF" | CR_CLAUDE_CRITIC_EFFORT=low CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-effort.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
 check "7c the run succeeds" 0 "$RC"
 check "7c CR_CLAUDE_CRITIC_EFFORT still wins over the overlay" low "$(effort_of)"
 printf '%s\n' '{"panel":[{"slug":"claude","effort":"extreme"}]}' > "$W/local-bad.json"
 fresh_rec 7d; unset FAKE_REFUSE
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-bad.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-bad.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
 check "7d the run succeeds" 0 "$RC"
 check "7d an unknown overlay effort falls to medium" medium "$(effort_of)"
 printf '%s\n' '{"panel":[{"slug":"claude","drop":true}]}' > "$W/local-drop.json"
 fresh_rec 7e; unset FAKE_REFUSE
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-drop.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-drop.json" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
 check "7e the run succeeds" 0 "$RC"
 check "7e a dropped claude row falls to medium" medium "$(effort_of)"
 
@@ -453,7 +453,7 @@ has "14a stderr says no claude row" "no claude row in the merged critics registr
 check "14a no API launcher and no subscription claude call" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
 check "14a no alert" 0 "$(alerts)"
 fresh_rec 14b; bank 10
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/none14.json" \
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/none14.json" \
     bash "$CFP" --model claude-opus-5-5 >"$W/out" 2>"$W/err" || RC=$?
 check "14b the shipped registry: a claude model with no --provider exits 5" 5 "$RC"
 check "14b no Claude critic ran" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
@@ -464,7 +464,7 @@ check "14c control: a base claude row defaults the provider and reviews" 0 "$RC"
 has "14c the provider came from the registry" "--provider defaulted to 'claude-api'" "$W/err"
 printf '%s\n' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","tier":"paid"}]}' > "$W/local-readd14.json"
 fresh_rec 14d; reset_alerts; bank 10
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-readd14.json" \
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-readd14.json" \
     bash "$CFP" --model claude-opus-5-5 --slug claude >"$W/out" 2>"$W/err" || RC=$?
 check "14d an adopter overlay row on the subscription reviews" 0 "$RC"
 has "14d the provider came from the overlay" "--provider defaulted to 'claude-subscription'" "$W/err"
@@ -485,7 +485,7 @@ for sp in api subscription; do
 done
 printf '%s\n' '{"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"high","when":"codex-exhausted"}}' > "$W/local-floor14.json"
 fresh_rec 14f; bank 10
-RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/local-floor14.json" \
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-floor14.json" \
     bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-subscription >"$W/out" 2>"$W/err" || RC=$?
 check "14f the floor run reviews" 0 "$RC"
 check "14f an overlay floor effort reaches --effort" high "$(effort_of)"
@@ -650,7 +650,7 @@ check "I7 Test: a canary placed in the result text of the replayed envelope is i
     "0:1:$ONE_LAUNCH:[true,1000,null]:0|0:1:$ONE_LAUNCH:[true,1000,null]:0" "$i7"
 
 RD="$W/rcpt.noprovider"; rm -rf "$RD"; mkdir -p "$RD"; fresh_rec rnoprovider
-RC=0; printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/none14.json" \
+RC=0; printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/none14.json" \
     bash "$CFP" --model claude-opus-5-5 --slug claude >"$W/out" 2>"$W/err" || RC=$?
 check "receipt: a Claude row with no provider (exit 5 before the loop) leaves the directory empty" "5::no" "$RC:$(rnames):$([ -e "$REC/argv" ] && echo yes || echo no)"
 
