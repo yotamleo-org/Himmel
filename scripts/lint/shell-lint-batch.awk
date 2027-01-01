@@ -393,16 +393,22 @@ function mkdir_claim_list(s,   start, stop, n) {
     start = 1
     for (stop = scan_simple_cmd_end(s, 1, n); stop <= n; stop = scan_simple_cmd_end(s, stop + 1, n)) {
         if (substr(s, stop, 1) != ";") continue
-        if (mkdir_claim(substr(s, start, stop - start))) return 1
+        if (mkdir_claim(substr(s, start, stop - start)) &&
+            !guarded_claim(substr(s, stop + 1))) return 1
         start = stop + 1
     }
     return mkdir_claim(substr(s, start))
 }
 
+function guarded_claim(s) {
+    sub(/^[[:space:]]*then[[:space:]]+/, "", s)
+    return s ~ /^[[:space:]]*if[[:space:]]+(![[:space:]]+)?claim_file[[:space:]]/ ||
+        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*([|][|]|&&)[[:space:]]*(exit|return|break|continue)([[:space:];]|$)/ ||
+        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{/
+}
+
 function finish_mkdir_claim(following) {
-    if (mkdir_line && following !~ /^[[:space:]]*if[[:space:]]+claim_file[[:space:]]/ &&
-        following !~ /^[[:space:]]*if[[:space:]]+![[:space:]]+claim_file[[:space:]][^;]*;[[:space:]]*then[[:space:]]+(exit|return)([[:space:];]|$)/ &&
-        following !~ /^[[:space:]]*claim_file[[:space:]][^;]*([|][|][[:space:]]*(exit|return)|&&[[:space:]]*(break|return))([[:space:];]|$)/)
+    if (mkdir_line && !guarded_claim(following))
         print file[mkdir_file], "mkdir-claim", mkdir_line, mkdir_raw
     mkdir_line = 0
 }
@@ -427,6 +433,7 @@ function lint_mkdir(raw, line,   code, continues) {
     if (index(code, "=")) scratch_vars(code)
     if (!index(code, "mkdir") || !mkdir_claim_list(code)) return
     if (code ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]*$/ ||
+        code ~ /^[[:space:]]*if[[:space:]]+![[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]+(exit|return|break|continue)([[:space:]]+[0-9]+)?[[:space:]]*;[[:space:]]*fi[[:space:]]*$/ ||
         code ~ /^[[:space:]]*mkdir[[:space:]][^;&|]*[|][|][[:space:]]*(exit|return)([[:space:]]+[0-9]+)?[[:space:]]*$/) {
         mkdir_file = FILENAME
         mkdir_line = line
@@ -2084,6 +2091,7 @@ FNR == 1 {
         next
     }
     hd_skip_cur = 0
+    mkdir_seen = 0
     if (hd_head <= hd_tail) {
         hd_skip_cur = hd_skip_q[hd_head]
         if (!hd_quoted_q[hd_head]) {
@@ -2097,6 +2105,7 @@ FNR == 1 {
                 if (hd_cmp == hd_q[hd_head]) {
                     hd_head++
                     gnu_buf = ""
+                    finish_mkdir_claim("")
                     next
                 }
             }
@@ -2106,6 +2115,7 @@ FNR == 1 {
             if (hd_cmp == hd_q[hd_head]) {
                 hd_head++
                 gnu_buf = ""
+                finish_mkdir_claim("")
                 next
             }
         }
@@ -2144,7 +2154,10 @@ FNR == 1 {
             } else {
                 gnu_raw = gnu_buf $0
                 gnu_buf = ""
-                if (mkdir_advisory && hd_head > hd_tail) lint_mkdir(gnu_raw, gnu_start_ln)
+                if (mkdir_advisory) {
+                    lint_mkdir(gnu_raw, gnu_start_ln)
+                    mkdir_seen = 1
+                }
                 gnu_code = strip_prim_messages(gnu_raw, 1)
                 if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
                 if (hd_head > hd_tail || hd_skip_q[hd_head]) scan_multiline_quote(gnu_raw)
@@ -2158,6 +2171,7 @@ FNR == 1 {
         }
     }
     if (/^[[:space:]]*#/) next
+    if (mkdir_advisory && !mkdir_seen && gnu_buf == "") lint_mkdir($0, FNR)
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)

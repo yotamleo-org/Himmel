@@ -890,11 +890,12 @@ scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined
 scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/boat/lib/boat-ledger.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/boat/lib/boat-model.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/vm/boat/lib/provider-instabox.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
+scripts/vm/boat/lib/provider-instabox.sh	mkdir-claim	3	existing embedded commands counted by the lock-claim check
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/builder-vm-loop.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
+scripts/vm/google/google-pool.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/install-update-e2e.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/vm/lib/lifecycle-guest.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/vm/lib/seed-provenance.sh	errexit	1
