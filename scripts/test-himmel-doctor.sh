@@ -3677,6 +3677,16 @@ c48_row "RAM disk at 40% is OK" 40 tmpfs "OK   C48-tmp-usage: /tmp is 40% full (
 c48_row "disk at 60% is OK" 60 btrfs "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
 c48_row "disk at 80% warns" 80 btrfs "WARN C48-tmp-usage: /tmp is 80% full (warn at 80%)"
 c48_row "disk at 85% warns" 85 btrfs "WARN C48-tmp-usage"
+c48_own="/tmp/claude-$(id -u)"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\ncase "$2" in /tmp) echo "x 100 0 0 10%% /tmp" ;; *) echo "y 100 0 0 ${C48_PCT}%% $2" ;; esac\n' > "$t/df-own"
+chmod +x "$t/df-own"
+for c48_case in "85 WARN" "40 OK  "; do
+    out="$(C48_PCT="${c48_case%% *}" C48_TYPE=btrfs HIMMEL_DOCTOR_TMP_DF="$t/df-own" HIMMEL_DOCTOR_TMP_STAT="$t/stat" HOME="$t/home" bash "$DOC" --only C48 --no-color 2>&1)"
+    if grepq "$out" -F "OK   C48-tmp-usage: /tmp is 10% full" && grepq "$out" -F "${c48_case#* } C48-tmp-usage: $c48_own is ${c48_case%% *}% full (warn at 80%)"; then
+        pass "C48 a scratch folder on a disk of its own gets its own line (${c48_case%% *}%)"
+    else fail "C48 own scratch disk ${c48_case%% *}% -> $(printf '%s' "$out" | grep C48)"; fi
+done
 c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
 c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
 c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
