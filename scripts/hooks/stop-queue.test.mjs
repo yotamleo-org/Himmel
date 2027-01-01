@@ -1475,14 +1475,19 @@ test('the queue hides a curl login', () => {
   assert.equal(redactSecrets(madeUpSecrets().curl), 'curl -u <redacted> end');
 });
 
-test('the queue hides a curl login in every way it can be written', () => {
+test('the queue hides a curl login glued, quoted, escaped or cut off', () => {
   const login = ['alice', 'demo999'].join(':');
   for (const [written, kept] of [
     [`-u${login}`, '-u<redacted>'], [`--user=${login}`, '--user=<redacted>'], [`--user ${login}`, '--user <redacted>'],
     [`-u "${login} tail999"`, '-u <redacted>'], [`-u '${login} tail999'`, '-u <redacted>'], [`-u alice:"demo999 tail999"`, '-u <redacted>'],
+    [`-u ${login}\\ tail999`, '-u <redacted>'], [`-u "${login}\\\ntail999"`, '-u <redacted>'],
   ]) assert.equal(redactSecrets(`curl ${written} end`), `curl ${kept} end`);
   assert.equal(redactSecrets(`curl -u "${login} tail999`), 'curl -u <redacted>');
+  assert.equal(redactSecrets(`curl -u "${login}\\`), 'curl -u <redacted>');
   assert.equal(redactSecrets('date -u+%H:%M'), 'date -u+%H:%M');
+  const long = '"-u'.repeat(20000), start = process.cpuUsage().user;
+  redactSecrets(long);
+  assert.ok(process.cpuUsage(undefined).user - start < 2e6, 'a long line without a login took over two seconds');
 });
 
 test('the queue hides a login inside a web address', () => {

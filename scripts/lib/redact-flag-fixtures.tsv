@@ -42,3 +42,5 @@ git push -u origin HEAD:main	git push -u origin HEAD:main
 date -u +%H:%M	date -u +%H:%M
 date -u "+%H:%M"	date -u "+%H:%M"
 sort -u "list" | grep ":x"	sort -u "list" | grep ":x"
+SECRET_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=hunter2 run	SECRET_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=[REDACTED] run
+SECRET_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=hunter2 run	SECRET_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=hunter2 run

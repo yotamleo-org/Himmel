@@ -538,9 +538,9 @@ const SECRET_NAME_SHAPES = 'TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|COOKIE|A
 const NAMED_SECRET_ASSIGNMENT = new RegExp(
   `([A-Za-z0-9_]*(?:${SECRET_NAME_SHAPES})[A-Za-z0-9_]*\\s*[=:]\\s*)\\S+`, 'gi',
 );
-const LOGIN_VALUE = String.raw`(?:"(?:\\.|[^"\\\n])*(?:"|$)|'[^'\n]*(?:'|$)|[^\s"'])+`;
+const LOGIN_VALUE = String.raw`(?:"(?:\\[^]|[^"\\\n])*\\?"?|'[^'\n]*'?|\\[^]?|[^\s"'\\])+`;
 const LOGIN_FLAG = new RegExp(String.raw`(^|[\s"'])(-u|--user)(\s+|=)${LOGIN_VALUE}`, 'gim');
-const LOGIN_GLUED = new RegExp(String.raw`(^|[\s"'])(-u)(?=[^\s+:]*:)${LOGIN_VALUE}`, 'gm');
+const LOGIN_GLUED = new RegExp(String.raw`(^|[\s"'])(-u)(?=["']?[^\s"'+:]*:)${LOGIN_VALUE}`, 'gm');
 function redactSecrets(text) {
   return String(text)
     .replace(/\b(Bearer|Basic|Token)\s+\S+/gi, '$1 <redacted>')
