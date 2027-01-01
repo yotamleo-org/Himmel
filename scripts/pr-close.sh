@@ -67,10 +67,12 @@ on_main() {
 
 list() {
     local closed refs silent branches name state author when oid rows="" common_dir common_obj
+    # shellcheck source=lib/prim.sh
+    . "$here/lib/prim.sh" || exit 1
     git rev-parse --verify -q origin/main >/dev/null || { echo "pr-close: no origin/main here" >&2; exit 1; }
     common_dir="$(git rev-parse --git-common-dir 2>/dev/null)" || { echo "pr-close: cannot find git common dir" >&2; exit 1; }
     common_obj="$(cd "$common_dir" && pwd -P)/objects" || { echo "pr-close: cannot resolve objects dir" >&2; exit 1; }
-    _pr_close_obj="$(mktemp -d "${TMPDIR:-/tmp}/pr-close-obj.XXXXXX")" || { echo "pr-close: cannot create temp object dir" >&2; exit 1; }
+    _pr_close_obj="$(tmpdir)" || { echo "pr-close: cannot create temp object dir" >&2; exit 1; }
     trap 'rm -rf "${_pr_close_obj:-}"' EXIT
     mkdir -p "$_pr_close_obj/info" || { echo "pr-close: cannot configure temp object dir" >&2; exit 1; }
     printf '%s\n' "$common_obj" > "$_pr_close_obj/info/alternates" || { echo "pr-close: cannot configure temp object dir" >&2; exit 1; }
