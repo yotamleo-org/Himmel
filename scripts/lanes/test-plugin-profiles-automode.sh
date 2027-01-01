@@ -51,8 +51,7 @@ grep -Eiq 'bypass|any command|all commands|all scripts|all of scripts|everything
 TOOLING=$(jq -r '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not)' "$TMP/impl.json" 2>/dev/null)
 extract_paths() { grep -oE '[A-Za-z0-9._/+-]*/[A-Za-z0-9._/+-]*' | sed 's/\.$//' | sort -u; }
 GOT_PATHS=$(extract_paths <<<"$TOOLING")
-WANT_PATHS=$(printf '%s\n' "$ANCHOR/.claude/worktrees/" "$ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
-    "$ANCHOR/scripts/check-ci.sh" "$ANCHOR/scripts/handover/chief-kit/append-results.sh" "$ANCHOR/scripts/lib/vmsdk.py" \
+WANT_PATHS=$(printf '%s\n' "$ANCHOR/.claude/worktrees/" "$ANCHOR/scripts/check-ci.sh" "$ANCHOR/scripts/handover/chief-kit/append-results.sh" "$ANCHOR/scripts/lib/vmsdk.py" \
     "$ANCHOR/scripts/quiet-run.sh" "$ANCHOR/scripts/vm/guest-exec.sh" "$ANCHOR/scripts/vm/vm-lock.sh" | sort -u)
 [ -n "$GOT_PATHS" ] && [ "$GOT_PATHS" = "$WANT_PATHS" ] && ok "T2 the trust text names exactly the expected anchor-absolute paths" \
     || bad "T2 named paths drifted: got [$(printf '%s' "$GOT_PATHS" | tr '\n' ' ')]"
@@ -61,13 +60,13 @@ jq -e '[.autoMode.environment[] | select(startswith("Trusted repo tooling:"))] |
     || bad "T2 the tooling entry's Not covered clause misses a required exclusion"
 jq -e '[.autoMode.environment[] | select(. != "$defaults" and (startswith("Source control:") | not))] | length > 0 and all(contains("Not covered:"))' "$TMP/impl.json" >/dev/null 2>&1 \
     && ok "T2 every tooling entry states what is not covered" || bad "T2 a tooling entry has no Not covered clause"
-jq -e '([.autoMode.environment[] | select(startswith("Trusted repo tooling:"))] | length == 1 and all(test("Not covered:.*secrets reader.*bus send that claims a GO.*quiet-run.sh argv after --, which is judged on its own.*TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix")))
+jq -e '([.autoMode.environment[] | select(startswith("Trusted repo tooling:"))] | length == 1 and all(test("Not covered:.*secrets reader.*quiet-run.sh argv after --, which is judged on its own.*TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix")))
     and ([.autoMode.environment[] | select(startswith("Test VMs:"))] | length == 1 and all(test("Not covered:.*push of a host file other than a handover doc")))
     and ([.autoMode.allow[] | select(startswith("Running one of the exact scripts"))] | length == 1 and all(test("with no environment variable prefix, is not Code from External.*does not cover the command that script runs.*quiet-run.sh argv after --.*TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV.*judged on its own")))' "$TMP/impl.json" >/dev/null 2>&1 \
     && ok "T2 the exact-scripts exception leaves a wrapper's payload, env-named scripts and env prefixes to the classifier" \
-    || bad "T2 the exact-scripts exception or a Not covered clause misses the payload, env-prefix, secrets-reader, push or bus-claim carve-out"
+    || bad "T2 the exact-scripts exception or a Not covered clause misses the payload, env-prefix, secrets-reader or push carve-out"
 PIN=$(jq -r --arg a "$ANCHOR" '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not) | split($a) | join("ANCHOR")' "$TMP/impl.json" 2>/dev/null | git hash-object --stdin)
-[ "$PIN" = "2d8c2ff4d1c14f431df4e9535480853f33de1919" ] && ok "T2 the tooling trust text matches its pinned digest" \
+[ "$PIN" = "5e3138dd0f81231a8d042a5d6f467dbdcd705127" ] && ok "T2 the tooling trust text matches its pinned digest" \
     || bad "T2 the tooling trust text changed (digest $PIN): re-read it for a widening, then re-pin"
 
 gen worker-impl,code-ui >"$TMP/composed.json"; rc=$?
@@ -77,8 +76,7 @@ gen worker-impl,code-ui >"$TMP/composed.json"; rc=$?
 PLUS_ANCHOR="/scratch/himmel+1"
 PLUS_TOOLING=$(jq -r --arg a "$ANCHOR" --arg p "$PLUS_ANCHOR" '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not) | split($a) | join($p)' "$TMP/impl.json" 2>/dev/null)
 PLUS_GOT=$(extract_paths <<<"$PLUS_TOOLING")
-PLUS_WANT=$(printf '%s\n' "$PLUS_ANCHOR/.claude/worktrees/" "$PLUS_ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
-    "$PLUS_ANCHOR/scripts/check-ci.sh" "$PLUS_ANCHOR/scripts/handover/chief-kit/append-results.sh" "$PLUS_ANCHOR/scripts/lib/vmsdk.py" \
+PLUS_WANT=$(printf '%s\n' "$PLUS_ANCHOR/.claude/worktrees/" "$PLUS_ANCHOR/scripts/check-ci.sh" "$PLUS_ANCHOR/scripts/handover/chief-kit/append-results.sh" "$PLUS_ANCHOR/scripts/lib/vmsdk.py" \
     "$PLUS_ANCHOR/scripts/quiet-run.sh" "$PLUS_ANCHOR/scripts/vm/guest-exec.sh" "$PLUS_ANCHOR/scripts/vm/vm-lock.sh" | sort -u)
 [ -n "$PLUS_GOT" ] && [ "$PLUS_GOT" = "$PLUS_WANT" ] && ok "T2+ path extraction accepts a plus sign in the anchor path" \
     || bad "T2+ plus-sign anchor path drifted: got [$(printf '%s' "$PLUS_GOT" | tr '\n' ' ')]"

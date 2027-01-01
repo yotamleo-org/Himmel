@@ -808,9 +808,9 @@ def live_test_gate(l):
         own = ','.join(l['keys'])
         if not own_keys_ok(own):
             die('worker %s: live_test "jira" own=%s is not a comma list of KEY-n ticket keys (the HIMMEL_JIRA_LIVE_TEST marker grammar); fix keys' % (label, own))
-        l['live_line'] = ("> **Live test:** jira %s own=%s — every Jira write this session makes goes to %s; the jira CLI refuses any "
-                          "other project except this brief's own tickets. Create with --project %s. "
-                          "Before the test, run the jira CLI's `live-test --require`: if it refuses, write nothing and report it." % (test, own, test, test))
+        l['live_line'] = ("> **Live test:** jira %s own=%s — first run the jira CLI's `live-test --mark own=%s`, then `live-test --require`: "
+                          "if either refuses, write nothing and report it. Every Jira write this session makes goes to %s; the jira CLI refuses any "
+                          "other project except this brief's own tickets. Create with --project %s." % (test, own, own, test, test))
         return
     tier = l.get('tier')
     texts = [(k, l.get(k, '')) for k in ('title', 'desc', 'why', 'prior', 'scope', 'writes', 'extra')]

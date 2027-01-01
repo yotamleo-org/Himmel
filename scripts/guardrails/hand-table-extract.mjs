@@ -93,7 +93,6 @@ const DIRECT = [
   [/\/scripts\/trust\/shadow-ledger\.mjs" (\w+)$/, (m) => `shadow-ledger-${m[1]}`],
   [/stop-queue\.mjs" enqueue --key [\w-]+ -- bun "[^"]*\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
   [/^bun "[^"]*\/scripts\/observability\/session-run-hook\.ts" ([\w-]+)$/, (m) => `session-run-${m[1]}`],
-  [/^command -v graphify >\/dev\/null 2>&1 && exec graphify hook-guard (\w+); exit 0$/, (m) => `graphify-hook-guard-${m[1]}`],
 ];
 
 function claudeEntry(command) {
@@ -106,9 +105,7 @@ function claudeEntry(command) {
   const translate = ws.findIndex((w) => w.endsWith('/translate-tool-call.sh'));
   if (translate >= 0) {
     const rest = ws.slice(translate + 1);
-    const g = { options: rest.filter((w) => w.startsWith('--')), members: rest.filter((w) => !w.startsWith('--')).map((w) => basename(w)) };
-    const dedupe = command.match(/^if grep -qs '([^']+)' "\$CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"; then exit 0; fi;/);
-    return dedupe ? { ...g, dedupeOn: dedupe[1] } : g;
+    return { options: rest.filter((w) => w.startsWith('--')), members: rest.filter((w) => !w.startsWith('--')).map((w) => basename(w)) };
   }
   for (const [re, name] of DIRECT) {
     const m = command.match(re);

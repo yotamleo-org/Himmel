@@ -1,28 +1,15 @@
 ---
-description: Any repo; start or hand over a chief. Use when asked to run or hand over a chief session.
-argument-hint: new|next [--bucket <slug>] [--name <slug>] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
+description: Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session.
+argument-hint: new|start|recover|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]
 ---
 
-Starts or hands over a chief (defined in `docs/glossary.md` in the himmel
-checkout). Background + the operating contract: `docs/handover/running-a-chief.md`.
-
-This command runs from **any directory**: first resolve the himmel checkout —
-`$HIMMEL_REPO` → canonical install paths → error, never the cwd's own git
-toplevel (a foreign repo shipping its own `chief.sh` must never win over
-himmel's) — then point `chief.sh` at the PROJECT this session is actually
-running in via `--project`. That is the whole point of this plugin copy over
-the project-local `.claude/commands/chief.md`: a chief started from e.g.
-`~/Websites` or a Websites repo gets THAT project's own bucket/prefix derived
-from the handover registry (or its basename, unregistered) — never himmel's
-own `JIRA_PROJECT_KEY`. The chief itself always runs in the himmel
-checkout: `--project` is recorded as data in the chief doc, and a worker for
-the project is dispatched into it explicitly with `WORKER_SESSION_REPO=<path>`.
+Starts or recovers a chief from its handover page from **any directory**
+(`docs/handover/running-a-chief.md` in the Himmel checkout). Resolves Himmel
+through the trusted path (`$HIMMEL_REPO`, else canonical install paths — never
+the cwd) and passes `--project` for `new` so the handover folder and naming
+follow the current project while the chief runs in Himmel.
 
 ```bash
-# Resolve the himmel checkout: $HIMMEL_REPO -> canonical paths -> error. Never
-# the cwd's own git toplevel: a foreign repo shipping its own
-# scripts/handover/chief/chief.sh would otherwise get ITS script executed
-# in preference to himmel's (change 5, F6).
 REPO="${HIMMEL_REPO:-}"
 if [ -z "$REPO" ] || [ ! -f "$REPO/scripts/handover/chief/chief.sh" ]; then
   for c in "$HOME/Documents/github/himmel" "$HOME/Documents/github/Himmel" "$HOME/github/himmel" "$HOME/github/Himmel" "$HOME/Himmel" "$HOME/himmel"; do
@@ -31,12 +18,6 @@ if [ -z "$REPO" ] || [ ! -f "$REPO/scripts/handover/chief/chief.sh" ]; then
 fi
 [ -n "$REPO" ] && [ -f "$REPO/scripts/handover/chief/chief.sh" ] || { echo "ERR: cannot locate himmel checkout — set HIMMEL_REPO to your himmel clone" >&2; exit 1; }
 
-# The chief is FOR the project this session runs in: git toplevel, mapped
-# from a linked worktree to its MAIN worktree (git worktree list's first
-# entry) so a worktree checkout still resolves to the repo's own registry
-# entry. --git-common-dir's dirname is wrong for submodules (yields
-# super/.git/modules/<name>) and --separate-git-dir checkouts (yields the
-# parent of the git dir) -- change 6, F7.
 PROJECT="$PWD"
 if TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   PROJECT="$TOPLEVEL"
@@ -44,26 +25,6 @@ if TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   [ -n "$MAIN_WT" ] && PROJECT="$MAIN_WT"
 fi
 
-# A bare /himmel-ops:chief (no subcommand) must print usage, not
-# "unknown command: --project" (change 9, F11).
-#
-# --project is only ever DERIVED for `new`. A running chief always lives
-# in $REPO by design (see above), so deriving it the same way for `next`
-# would force --project=$REPO on every handover of a foreign-project chain
-# -- chief.sh's `next` already inherits the predecessor doc's own
-# recorded project when none is passed, and an operator's own explicit
-# --project in $ARGUMENTS is passed through untouched either way (codex-1,
-# pr-check round 1).
-#
-# Two more fixes here (codex-1, codex-2, pr-check round 2):
-# the derived --project is appended only when $ARGUMENTS carries none of its
-# own, so an operator's explicit `/chief new --project <dir>` still wins
-# (chief.sh keeps the LAST --project, so appending ours unconditionally
-# always clobbered theirs); and chief.sh is invoked by absolute path with
-# no `cd "$REPO"` first, since it resolves its own script dir from
-# `${BASH_SOURCE[0]}` and never needs cwd == $REPO, and a `cd` before
-# expanding $ARGUMENTS resolved any relative --doc/--project the operator
-# passed against the himmel checkout instead of their own cwd.
 case "$ARGUMENTS" in
   new|"new "*)
     case "$ARGUMENTS" in
@@ -80,29 +41,18 @@ case "$ARGUMENTS" in
 esac
 ```
 
-- `/chief new` — write `<handover-root>/<user>/<bucket>/<PREFIX>-nextleg-<date>A-chief.md`
-  from `docs/handover/chief-template.md`, acquire the queue lock on it, and
-  print the launch line. A second `new` the same day bumps the letter; it never
-  overwrites.
-- `/chief next` — from a running chief, write the successor stub (letter
-  bumped, pointed at this chief and its HANDOFF) plus this chief's
-  `-HANDOFF.md` skeleton. Run it on the turn or cache-read budget
-  (`chief-budget.sh`), never for context fill.
-- `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
-- `--bucket <slug>` / `--prefix <P>` — override the project-derived defaults
-  (e.g. `/chief new --bucket websites`); the resolved `--project`
-  above only supplies the DEFAULT bucket/prefix, it never forces one.
-- `--project <dir>` — this plugin copy derives one from the cwd this session
-  is running in, but ONLY for `new`, and only when your own arguments carry
-  no `--project` of their own — an explicit `/chief new --project <dir>`
-  always wins over the derived one (codex-1, pr-check round 2).
-  `next` derives nothing here: with no `--project` of your own, chief.sh
-  inherits the predecessor doc's own recorded project instead (codex-1,
-  pr-check round 1); an explicit `--project`/`--bucket`/`--prefix`
-  on `next` still wins. To target a different repo on `new` without passing
-  `--project`, start the session there, or override just the naming with
-  `--bucket`/`--prefix`.
+- `/chief new` — create a new handover page for this project, acquire its queue
+  lock (`queue-lock.sh`, one chief per page), and print the launch line.
+- `/chief start <page>` (or `--doc <page>`) — start a chief on an existing
+  handover page; refuses if another chief already holds that page's lock.
+- `/chief recover <page>` (or `--doc <page>`) — carry open work and running
+  workers into the next handover page, acquire its lock, and print the launch
+  line.
+- `/chief next [--doc <page>]` — successor handover keeping predecessor
+  artifacts; inherits the recorded project path unless `--project` is passed.
+- `--project <dir>` / `--bucket <slug>` / `--prefix <P>` / `--dry-run` —
+  override the derived project or naming, or preview without writing handover
+  pages or acquiring queue locks.
 
-Record the printed `release-token: ` line — now backticked around the token
-itself — in the chief's first Results bullet verbatim:
-releasing the lock at wrap requires it.
+Record the printed `release-token:` line in the chief's first `## Results`
+bullet; releasing the lock at wrap requires it.

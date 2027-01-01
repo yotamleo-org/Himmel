@@ -261,7 +261,7 @@ Stage 2 (kind `spec`) or Stage 4 (kind `plan`) dispatch, take the round R that t
 and counter propose, and write a REQUEST file:
 `{"schema":1,"operation_id":"<fresh id>","kind":"<spec|plan>","spec_path":"<absolute spec>","source_repo":"<absolute repo under review>","source_head":"<its HEAD, 40 hex>","artifacts":[{"path":"<absolute spec>","sha256":"<hash>"}],"requested_round":R}`
 (for kind `plan`, `artifacts` lists the spec, then the exact plan). Immediately before the dispatch run
-`bun <HIMMEL_REPO>/scripts/handover/chief-kit/critic-policy.ts check <REQUEST.json>`. Continue past this
+`bun <HIMMEL_REPO>/scripts/handover/critic-policy.ts check <REQUEST.json>`. Continue past this
 step only on exit 0 with `"action":"eligible"` in its JSON. Any other exit, or a missing or malformed
 reply, stops that dispatch: keep the refusal as printed and do not retry or call anything to work
 around it. Exit 3 means the existing operator record for that round is missing. Exit 0 describes the
@@ -284,7 +284,7 @@ reviewer_id: minerva-${K}-r${R}
 
 The advisory panel and any dispatch that did not opt in receive neither the format nor these lines. Save
 the return under its usual name, seal it where the existing workflow already seals, then run
-`python3 <HIMMEL_REPO>/scripts/handover/chief-kit/critic-findings.py normalize --spec <spec> --kind K --round n --verdict <return file> --out <return file>.finding-index.json`.
+`python3 <HIMMEL_REPO>/scripts/handover/critic-findings.py normalize --spec <spec> --kind K --round n --verdict <return file> --out <return file>.finding-index.json`.
 A refusal is final for that attempt: do not edit the return, write the index by hand or retry.
 <!-- critic-readiness-recipe-end -->
 
@@ -530,7 +530,7 @@ before any fix and whatever its verdict, run one command per file under review,
 typed as one literal line, with the sha from that file's `READ-SHA256` line the critic handed back:
 
 ```bash
-bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file under review> <sha the critic quoted>
+bash <himmel>/scripts/handover/critic-seal.sh <verdict-file> <file under review> <sha the critic quoted>
 ```
 
 It adds `CONTENT-SHA256 <sha> <relative path>` above the verdict line, and
@@ -653,7 +653,7 @@ CHARTER="$REPO/marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md"
 #    free rows, fall back to the PAID rows rather than an empty panel — an empty
 #    advisory panel silently degrades minerva to claude-only).
 #    Reads the UNIVERSAL critics.json (adopter-neutral), NOT the operator overlay.
-bash "$CR/advisory-rows.sh" "$CR/critics.json"
+bash "$REPO/scripts/handover/advisory-rows.sh"
 # 2. Per row, critique the spec artifact (dead row exits non-zero → FAIL OPEN, note + continue):
 #    bash "$CR/artifact-critic.sh" --artifact <spec-file> --charter "$CHARTER" --model <model> --slug <slug>
 ```

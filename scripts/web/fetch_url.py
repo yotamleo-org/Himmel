@@ -59,9 +59,6 @@ FULL_STAMP = re.compile(r"\d{1,2}:\d\d [AP]M · [A-Z][a-z]{2} \d{1,2}, \d{4}")
 
 
 class Posts(HTMLParser):
-    """Top-level <article>s in order: author, handle, date, text, media. A
-    nested <article> (a quoted post) is ignored rather than merged."""
-
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.posts = []
@@ -191,7 +188,6 @@ META_ATTR = re.compile(r'\b([\w:-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 
 
 def render_meta(page_html):
-    """Instagram (and any walled page without <article> posts): the og: tags."""
     keep = ("og:title", "og:description", "og:image", "og:video", "og:url")
     seen, out = set(), []
     for m in META.finditer(page_html):
@@ -248,7 +244,6 @@ def render_walled(page_html, url=""):
 
 
 def fetch_walled(url):
-    """(html, final_url, status). ImportError when scrapling is missing."""
     from scrapling.fetchers import StealthyFetcher
     page = StealthyFetcher.fetch(url, headless=True, network_idle=True, timeout=TIMEOUT_MS)
     return (getattr(page, "html_content", None) or "", str(getattr(page, "url", "") or url),
