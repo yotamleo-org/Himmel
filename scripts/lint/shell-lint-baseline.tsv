@@ -251,8 +251,8 @@ scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
-scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh:852.
+scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh:861.
 scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifies cgroup membership. The probe requires readable cgroup data at scripts/handover/fleet-slice-exec.sh:21.
 scripts/handover/flush.sh	errexit	1
 scripts/handover/generate-morning-briefing.sh	errexit	1
