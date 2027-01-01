@@ -4,7 +4,7 @@ set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/cr-tune.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; SCRIPT="$REPO/scripts/handover/cr-tune.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 fails=0
 

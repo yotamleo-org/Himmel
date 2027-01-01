@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { countReviews } from './coderabbit-count.mjs';
+import { countReviews } from '../handover/coderabbit-count.mjs';
 import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, judgeDisposition, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
@@ -428,7 +428,7 @@ test('the count names unreviewed heads when CodeRabbit wrote no row at all', () 
   writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
   const env = gitCleanEnv();
   delete env.CR_LEDGER;
-  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), '../handover/coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /heads another reviewer saw with no CodeRabbit row: 1/);
 });

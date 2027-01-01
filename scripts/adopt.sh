@@ -247,6 +247,8 @@ PORTABLE_FILES=(
   scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
+  scripts/handover/cr-scores.sh
+  scripts/handover/cr-tune.sh
   scripts/cr/known-findings.sh
   scripts/cr/known-findings.json
   scripts/cr/standards-cadence.sh
@@ -1759,7 +1761,7 @@ do_luna() {
     echo "  $dest already exists — skipping copy (re-run the vault's own setup to update)"
   else
     run mkdir -p "$(dirname "$dest")"
-    run cp -r "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
+    run cp -R "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
   fi
   wire_luna_vault_path "$dest"
   wire_handover_dir_luna "$dest"

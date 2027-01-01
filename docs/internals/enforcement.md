@@ -4571,7 +4571,7 @@ waited for, up to 9 minutes; then the review reads `busy`.
 ends, with the head and either the findings by rank and line or the reason it did
 not run. A head with only the start row counts as `interrupted`. No gate reads the
 file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
-under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+under the other reviewers' tables; `node scripts/handover/coderabbit-count.mjs` prints
 it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit

@@ -133,7 +133,7 @@ out=$(PATH="$pcbin:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" \
       --profile core --scope project --target "$crtarget" 2>&1) \
   || fail "adopt failed: $out"
 for f in .claude/commands/cr-scores.md .claude/commands/cr-tune.md .claude/commands/cr-learnings-refresh.md \
-         scripts/cr/cr-scores.sh scripts/cr/cr-tune.sh scripts/cr/known-findings.sh scripts/cr/known-findings.json \
+         scripts/cr/cr-scores.sh scripts/cr/cr-tune.sh scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/cr/known-findings.sh scripts/cr/known-findings.json \
          scripts/cr/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh; do
   [ -f "$crtarget/$f" ] || fail "$f was not copied into the project"
   cmp -s "$repo_root/$f" "$crtarget/$f" || fail "the project's $f differs from himmel's"
@@ -154,7 +154,7 @@ for f in .claude/commands/afk-shift.md scripts/afk/build-plan.sh scripts/afk/sel
   cmp -s "$repo_root/$f" "$crtarget/$f" || fail "the project's $f differs from himmel's"
 done
 echo "ok: the adopted project gets /afk-shift and its shift scripts"
-for f in scripts/cr/anchor-handoff.sh scripts/cr/cr-scores.sh scripts/cr/known-findings.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh; do
+for f in scripts/cr/anchor-handoff.sh scripts/cr/cr-scores.sh scripts/handover/cr-scores.sh scripts/cr/known-findings.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh; do
   mkdir -p "$crclone/$(dirname "$f")"; cp "$repo_root/$f" "$crclone/$f"
 done
 HOME="$pchome" git -C "$crclone" add scripts
@@ -169,7 +169,7 @@ cr_run() {
 }
 out=$(cr_run cr-scores.sh) || fail "the project's cr-scores.sh failed: $(cat "$work/crloop-6999.err")"
 grepq "$out" 'crloop-modelA' || fail "cr-scores.sh did not print the project ledger's rows: $out"
-out=$(cr_run cr-tune.sh) || fail "the project's cr-tune.sh failed: $(cat "$work/crloop-6999.err")"
+out=$(cr_run ../handover/cr-tune.sh) || fail "the project's cr-tune.sh failed: $(cat "$work/crloop-6999.err")"
 grepq "$out" 'crloop-modelA' || fail "cr-tune.sh did not mine the project ledger: $out"
 echo "ok: the adopted review-loop commands and scripts read the project's own ledger"
 
