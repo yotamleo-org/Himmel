@@ -106,7 +106,7 @@ class Idle:
         for s in found:
             self.looks.append((time.time(), s[1], s[2]))
 
-    def room(self, runs):
+    def room(self, runs, inside):
         if not self.top:
             self.top = subprocess.Popen(["top", "-l", "0", "-n", "0", "-s", "%g" % STEP_S], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
             threading.Thread(target=self.read, daemon=True).start()
@@ -114,7 +114,8 @@ class Idle:
         since = [x for x in every if x[0] - STEP_S >= max(e["began"] for e in runs)]
         if len(since) < LOOKS_SINCE_START or memory_short():
             return False
-        short_checks = any(name == "shellcheck" for _, _, name in table().values())
+        rows = table()
+        short_checks = any(rows[p][2] == "shellcheck" for p in set(rows) - below(inside, rows))
         if len(runs) + short_checks < FEW:
             return True
         return mean(every, 1) <= MAX_SYSTEM_PERCENT and all(mean(x, 2) * os.cpu_count() >= 100 for x in (every, since))
@@ -138,6 +139,10 @@ def entries():
                 continue
         os.unlink(path)
     return found
+
+
+def holders(line):
+    return {int(name.split("-")[1]) for name, e in line if e["runs"]}
 
 
 def locked():
@@ -170,7 +175,7 @@ class Turn:
             runs = [e for _, e in line if e["runs"]]
             busy = {e["ticket"] for e in runs}
             first = next((n for n, e in line if not e["runs"] and e["ticket"] not in busy), None)
-            if first != self.name or runs and not self.idle.room(runs):
+            if first != self.name or runs and not self.idle.room(runs, holders(line)):
                 return False
             self.me.update(runs=True, began=time.time())
             self.write()
@@ -299,8 +304,8 @@ def show():
 def in_line():
     """the processes of the runs that have a place"""
     with locked():
-        holders = [int(name.split("-")[1]) for name, e in entries() if e["runs"]]
-    return below(holders, table())
+        inside = holders(entries())
+    return below(inside, table())
 
 
 def load_line():

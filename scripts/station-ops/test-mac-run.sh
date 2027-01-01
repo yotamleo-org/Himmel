@@ -102,8 +102,8 @@ echo "990009 1 90.0 /opt/homebrew/bin/shellcheck" > "$W/checks"
 PATH="$W/checking:$PATH" hold L l1
 sleep 2
 check "the short checks outside the line count as one of the few" "$([ -e "$W/l1.up" ] && echo started || echo waits)" waits
-: > "$W/checks"
-check "so does another while only few runs work" "$(until_true test -s "$W/l1.up")" yes
+echo "990009 $(cat "$W/k1.up") 90.0 /opt/homebrew/bin/shellcheck" > "$W/checks"
+check "one that a run in the line started is not counted again, so the next run starts" "$(until_true test -s "$W/l1.up")" yes
 hold N n1
 sleep 2
 check "but no more than that" "$([ -e "$W/n1.up" ] && echo started || echo waits)" waits
