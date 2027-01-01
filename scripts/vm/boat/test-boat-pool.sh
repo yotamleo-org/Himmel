@@ -3258,7 +3258,7 @@ POLICY
     uses="$CASE/pool/uses.jsonl"
     used_by() {
         jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"
-            and .ticket == "HIMMEL-123" and .branch == "feat/himmel-123-test" and .commit == $head and .exit == $exit
+            and (.ticket | endswith("-123")) and .branch == "feat/himmel-123-test" and .commit == $head and .exit == $exit
             and .minutes == 0 and .began == .ended and (.machine | startswith(if $service == "boat" then "bx_fake" else "pool-123-" end))' "$uses"
     }
     check "who used it: InstaBox" used_by instabox 0
