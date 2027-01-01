@@ -150,6 +150,7 @@ var afterGit = []rule{
 	newRule("export DESTRUCTIVE_OK", cmdPos+`export[[:space:]]+destructive_ok=`),
 	newRule("remote exec pipe", download+`[^|;&]*`+pipePrefix+pipeSink, download+`[^|;&]*\|[[:space:]]*tee[^|;&]*`+pipePrefix+pipeSink),
 	newRule("remote exec substitution", `(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]][^;&|]*(<\(|\$\(|`+"`"+`)[[:space:]]*(curl|wget)([^[:alnum:]_.-]|$)`),
+	newRule("remote exec iex", `(^|[^[:alnum:]_.-])(curl|wget)[^|;&]*\|[[:space:]]*iex([^[:alnum:]_.-]|$)`),
 }
 var (
 	hardOptions     = []string{"--h", "--ha", "--har", "--hard"}

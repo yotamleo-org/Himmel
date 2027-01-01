@@ -119,7 +119,16 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
-pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk 'over || /^(started|reused|leased|starting instabox|the watcher stays|cannot claim the pool)/ { next } /^instabox refused: / { second = $0; next } /^provider=instabox .*exit=125$/ { $0 = "instabox " $0 } /^instabox / { over = 1 } { last = $0 } /^start refused: / { exit } END { print (last == "" ? second : last) }' | plain; }
+instabox_said() {
+    local said
+    said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | awk '/^instabox refused: / { sub(/^instabox refused: /, ""); said = $0 } /^instabox (start unclear|copy failed)/ { sub(/^instabox /, ""); said = $0; over = 1 } /^provider=instabox .*exit=125$/ && !over { said = "the run ended with exit 125" } END { print said }' | plain)
+    case "$said" in
+        "unpublished change to guard or trust files" | "vm.places keeps unpublished commits off InstaBox") said="$said; use the Mac, or ask again after the push" ;;
+        "barred ticket" | "unknown ticket or internal change" | "shared guard policy or barred list denied the change"*) said="$said; use the Mac" ;;
+    esac
+    printf '%s' "$said"
+}
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -159,7 +168,7 @@ refuse() {
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 decode() { jq -rj --arg k "$1" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$tmp/stdout" 2>/dev/null; }
 
-why="" to="" log="" log_rc=125 log_why="" cut=false
+why="" second="" to="" log="" log_rc=125 log_why="" cut=false
 unpack() { base64 --decode 2>/dev/null | gzip -dc 2>/dev/null | head -c "$((LOG_BYTES_MOST + 1))" >"$tmp/raw" && [ "$(wc -c <"$tmp/raw")" -le "$LOG_BYTES_MOST" ]; }
 row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
 sent_value() { sed -n "s/^$1=//p" "$sent/meta"; }
@@ -504,7 +513,7 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums ruff_v ruff_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
     node_v=$(pin "$pins" NODE_VERSION)
     node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
     go_v=$(pin "$pins" GO_VERSION)
@@ -516,17 +525,20 @@ pin_rows() {
     shfmt_sum=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_sha)
     check_v=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt")
     check_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" | paste -sd, -)
+    ruff_v=$(sed -n 's/^ruff==\([0-9.]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt")
+    ruff_sums=$(sed -n 's/^ *--hash=sha256:\([0-9a-f]*\).*/\1/p' "$HIMMEL_REPO/.github/ci-image/requirements-ruff.txt" | paste -sd, -)
     printf '%s\t%s\t%s\t%s\n' \
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
         shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        ruff "$ruff_v" "https://files.pythonhosted.org/packages/py3/r/ruff/ruff-$ruff_v-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl" "$ruff_sums" \
         go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
         uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
         'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 8 ] || refuse "cannot read the tool pins"
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
@@ -599,7 +611,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=19
+    local kind name pins=20
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -621,7 +633,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=21
+            pins=22
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
@@ -661,12 +673,12 @@ take_answer() {
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
-    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off=""
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit off="" closed="" insta
     local -a pool
-    place=$1 why=""
+    place=$1 why="" second=""
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
-        boat_open || { ! grep -q $'^replay\t' "$jobs_file" && "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/lib/vm-places.sh" list </dev/null 2>/dev/null | grep -x instabox >/dev/null && off=--no-boat; } || return 1
+        boat_open || { ! grep -q $'^replay\t' "$jobs_file" && "${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/lib/vm-places.sh" list </dev/null 2>/dev/null | grep -x instabox >/dev/null && off=--no-boat closed=$why; } || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default ${off:+"$off"})
         ! grep -q $'^replay\t' "$jobs_file" || pool+=(--boat-only)
     else
@@ -685,6 +697,7 @@ ask() {
         rc=$?
         pool_pid=""
         said=$(pool_said "$place")
+        [ "$place" != boat ] || { insta=$(instabox_said) second=${insta:-$second}; }
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
@@ -709,6 +722,7 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
+    case "$said" in "instabox "*) why=${closed:-$(sed -n -e 's/^boat-pool: \(admission refused: .*\)/\1/p' -e 's/^boat-pool: \(boat refused: .*\)/\1/p' "$tmp/stderr" | tail -n 1 | plain)}; return 1 ;; esac
     why="${said:-the run ended with exit $rc}"
     return 1
 }
@@ -728,10 +742,11 @@ if [ "$mode" = all ]; then
         rc=0
         ask "$next" "$until_secs" || rc=$?
         [ "$rc" != 0 ] || break
-        [[ "$why" != "start refused: "* ]] || refuse "$why"
+        [[ "$why" != "start refused: "* ]] || refuse "$why${second:+; instabox: $second}"
         [ "$rc" != 2 ] || refusal=76
-        printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
-        told="${told:+$told; }$next: $why" place="" machine="" address=""
+        why="${why:+$next: $why}${second:+${why:+; }instabox: $second}"
+        printf 'OFFBOX not run at %s\n' "$why" >&2
+        told="${told:+$told; }$why" place="" machine="" address=""
         until_secs=2400
     done
     [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"

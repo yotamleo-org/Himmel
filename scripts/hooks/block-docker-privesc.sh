@@ -97,6 +97,10 @@ esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || jq_rc=$?
 refuse_unread "$jq_rc"
 [ -z "$cmd" ] && exit 0
+if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+    echo "    (denied with its special blanks read as ordinary spaces)" >&2
+    exit 2
+fi
 
 HOME_RESOLVED="${HOME:-}"
 HOME_RESOLVED="${HOME_RESOLVED//\\//}"

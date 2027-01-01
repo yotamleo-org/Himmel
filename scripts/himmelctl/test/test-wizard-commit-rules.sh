@@ -21,7 +21,7 @@ export HIMMELCTL_BASH=bash
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-commit-rules.XXXXXX") || fail "mktemp -d failed"
 trap 'rm -rf "$work"' EXIT
 cwd="$work/cwd"; mkdir -p "$cwd"; cd "$cwd" || exit 1
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 stub="$work/stub"; mkdir -p "$stub"
@@ -35,9 +35,9 @@ chmod +x "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh"
 
 run_wizard() {
   local _h="$1"; shift
-  PATH="$tpath" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixture")" \
+  PATH="$tpath" HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$_h.cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+    HIMMELCTL_REPO_ROOT="$fixture" \
     "$node_bin" "$wizard" install "$@" 2>&1
 }
 
@@ -46,10 +46,10 @@ run_apply() {
   _p="$work/profile-$(basename "$1").json"
   [ -n "$_cr" ] && _extra=",\"commitRules\":$_cr"
   printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable"%s}\n' "$_extra" > "$_p"
-  PATH="$tpath" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixture")" \
-    "$node_bin" "$wizard" install --from-profile "$(winpath "$_p")" </dev/null 2>&1
+  PATH="$tpath" HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$_h.cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$fixture" \
+    "$node_bin" "$wizard" install --from-profile "$_p" </dev/null 2>&1
 }
 
 h1="$work/h1"; mkdir -p "$h1"
@@ -185,7 +185,7 @@ out=$(run_apply "$h4" '')
 rc=$?
 [ "$rc" -eq 0 ] || fail "case4: install should succeed (rc=$rc): $out"
 [ -f "$h4/.himmel/himmel.conf" ] || fail "case4: config step must create himmel.conf"
-[ "$(grep '[^[:space:]]' "$h4/.himmel/himmel.conf")" = "HIMMEL_REPO=$(winpath "$fixture")" ] || fail "case4: declined commit-rule consent must write only the install anchor"
+[ "$(grep '[^[:space:]]' "$h4/.himmel/himmel.conf")" = "HIMMEL_REPO=$fixture" ] || fail "case4: declined commit-rule consent must write only the install anchor"
 echo "ok: case4 declining commit-rule consent writes only the install anchor, no commit-rule keys"
 
 h6="$work/h6"; mkdir -p "$h6"

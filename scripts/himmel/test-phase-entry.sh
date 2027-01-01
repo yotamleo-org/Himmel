@@ -557,7 +557,7 @@ check "a refusal the launcher can't take: today's command decides" "$rc" "0"
 ONE=PreToolUse.one
 one_pin() {
     local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
-    live PreToolUse one "$ONE"
+    live PreToolUse "${ONE#PreToolUse.}" "$ONE"
     write_pin "export PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
     rm -f "$NOTE"
 }
@@ -624,6 +624,49 @@ for hung in jq awk date; do
     check "a single check, a 2 MB call and a hanging $hung: today's command gets all of it, on time" "$rc ${out//[!0-9]/} $([ $((SECONDS - started)) -le 6 ] && echo yes || echo "no, $((SECONDS - started))")" "2 $((${#big} + 27)) yes"
     pkill -f "^sleep 297[.]$MARK\$"
 done
+ONE=read-checks
+install_fake; one_pin
+told() {
+    rm -f "$ARGS"
+    # shellcheck disable=SC2016
+    printf '%s' "$PAYLOAD" | FAKE=one_allow bash -p -c 'unset EPOCHREALTIME; EPOCHREALTIME=1000000000.000000; . "$0" "$@"' "$1" PreToolUse read-checks 180 "$TODAY" > /dev/null 2>&1
+    sed -n 's/.*--left-ms \([0-9][0-9]*\)$/\1/p' "$ARGS" 2>/dev/null
+}
+counted() {
+    HIMMEL_TREE="$1" node --input-type=module -e '
+const at = (file) => import(process.env.HIMMEL_TREE + "/scripts/" + file);
+const { readFileSync } = await import("node:fs");
+const table = JSON.parse(readFileSync(process.argv[1], "utf8")).hooks.PreToolUse;
+const { shareSeconds } = await at("himmel/phase-share.mjs");
+const { checkTimeMs } = await at("himmel/go-phase.mjs");
+const { readPhaseEntry } = await at("hooks/wire-hook-bash.mjs");
+console.log(shareSeconds("PreToolUse", "read-checks", 180), checkTimeMs("PreToolUse", "read-checks", 180), readPhaseEntry(table.find((e) => e.matcher === "Read|Grep").hooks[0].command).declared);
+' "$HERE/fixtures/go-phase/hooks.chain.expected.json"
+}
+moved="$tmp/moved/scripts"
+mkdir -p "$moved/himmel" "$moved/hooks"
+cp -R "$HERE/../lib" "$moved/"
+cp -R "$HERE/phase" "$HERE/phase-share.mjs" "$HERE/go-phase.mjs" "$HERE/registry-effective.mjs" "$moved/himmel/"
+cp "$HERE/../hooks/wire-hook-bash.mjs" "$HERE/../hooks/hook-integrity.js" "$moved/hooks/"
+sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
+check "read-checks: the generator and the wirer count ten seconds" "$(counted "$HERE/../..")" "10 9500 192"
+check "read-checks: with seven in that one line, the generator and the wirer count seven" "$(counted "$tmp/moved")" "7 6500 189"
+sed 's/ read-checks=2-10 / read-checks=2-10 read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
+check "read-checks: a line that names it twice is refused" "$(counted "$tmp/moved" 2>&1 | grep -c '^Error: .*names one entry twice')" "1"
+sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
+# shellcheck disable=SC2016
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
+    check "read-checks: the program is told ten seconds" "$(told "$WRAP")" "10000"
+    check "read-checks: with seven in that one line, the program is told seven" "$(told "$moved/himmel/phase-entry.sh")" "7000"
+else
+    told_ms=$(told "$WRAP")
+    check "read-checks on bash below 5: the program is told more than seven seconds, one is left unused" "$([ "${told_ms:-0}" -gt 7000 ] && [ "$told_ms" -le 9000 ] && echo yes || echo "no, ${told_ms:-nothing}")" "yes"
+fi
+started=$SECONDS
+one hang 180
+took=$((SECONDS - started))
+check "read-checks: a program that gives no answer is stopped after ten seconds, then today's command decides" "$rc [$out] $(times_run) $([ "$took" -ge 8 ] && [ "$took" -le 12 ] && echo yes || echo "no, $took s")" "2 [today-out] 1 yes"
+ONE=PreToolUse.one
 rm -f "$LIVE"
 install_fake
 
@@ -829,7 +872,7 @@ git -C "$whole" -c user.name=t -c user.email=t@example.invalid commit -qm t
 for tool in bash sh cat jq mkdir rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
 wired=$(jq -r '.hooks.PreToolUse[].hooks[].command // empty | select(contains("PreToolUse shell-chain "))' "$whole/.claude/settings.json")
 wired_call() {
-    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$whole" "$1" |
+    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"%s","cwd":"%s","tool_use_id":"t1","tool_input":{"%s":"%s"}}' "${kind:-Bash}" "$whole" "${field:-command}" "$1" |
         (cd "$whole" && PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$whole" /bin/sh -c "$wired") > /dev/null 2>"$tmp/err"
     rc=$?
 }
@@ -868,6 +911,44 @@ wired_call 'echo hi'
 check "the wired entry, only run-node.sh missing: the checks run and a harmless call passes" "$rc" "0"
 wired_call 'git push --force origin main'
 check "the wired entry, only run-node.sh missing: a refused call stays refused by its check" "$rc $(grep -c 'block-destructive-commands: ' "$tmp/err")" "2 1"
+
+shell_entry=$wired
+while read -r entry kind field harmless denied; do
+    wired=$(jq -r --arg m "$entry" --arg k "$kind" '.hooks.PreToolUse[] | select(.matcher | startswith($m)) | select(.matcher as $e | $k | test("^(" + $e + ")$")) | .hooks[0].command' "$whole/.claude/settings.json")
+    git -C "$whole" checkout -q HEAD -- scripts
+    wired_call "$harmless"
+    check "the $entry entry, whole: a harmless $kind call passes" "$rc" "0"
+    case $entry in
+        Read*) wired_call "$whole/.env" ;;
+        mcp__) kind=mcp__claude_ai_Gmail__send_message; wired_call made-up ;;
+    esac
+    check "the $entry entry, whole: $denied refuses a $kind call" "$rc $(grep -c "$denied" "$tmp/err" | sed 's/^[1-9][0-9]*$/named/')" "2 named"
+    cut_short scripts/lib/run-node.sh
+    wired_call "$harmless"
+    check "the $entry entry, run-node.sh cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
+    rm -f "$whole/scripts/lib/run-node.sh"
+    wired_call "$harmless" "$tmp/no-node"
+    check "the $entry entry, run-node.sh missing and no Node: refused, with the repair" "$rc $(repair_said)" "2 1"
+    printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.js"
+    wired_call "$harmless"
+    check "the $entry entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
+done <<'ENTRIES'
+Read|Grep Read file_path README.md block-read-secrets
+Read|Grep Grep path scripts block-read-secrets
+mcp__ mcp__claude_ai_Gmail__untrash_message message_id made-up mcp-policy
+ENTRIES
+unset kind field
+wired=$shell_entry
+git -C "$whole" checkout -q HEAD -- scripts
+cat > "$whole/scripts/hooks/auto-approve-safe-bash.sh" <<'APPROVE'
+#!/usr/bin/env bash
+echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
+APPROVE
+wired_call 'echo hi'
+check "the wired entry, a call the automatic approval allows: passes" "$rc" "0"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$whole/scripts/hooks/block-whole-disk-search.sh"
+wired_call 'echo hi'
+check "the wired entry, the whole-disk check breaks after the automatic approval: refused, and named" "$rc $(grep -c 'DENY block-whole-disk-search.sh' "$tmp/err")" "2 1"
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

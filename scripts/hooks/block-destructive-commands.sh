@@ -70,6 +70,10 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
+if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+    echo "    (denied with its special blanks read as ordinary spaces)" >&2
+    exit 2
+fi
 guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
@@ -1149,6 +1153,9 @@ if contains "$_re_dl"'[^|;&]*'"$_re_pre$_re_sink" \
 fi
 if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)([^[:alnum:]_.-]|$)'; then
     deny "remote exec substitution"
+fi
+if contains '(^|[^[:alnum:]_.-])(curl|wget)[^|;&]*\|[[:space:]]*iex([^[:alnum:]_.-]|$)'; then
+    deny "remote exec iex"
 fi
 _remote_dl_run() {
     local s re run1 run2 x xr rest t i c q='["'"'"']?'

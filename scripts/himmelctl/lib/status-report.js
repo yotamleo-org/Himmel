@@ -15,6 +15,13 @@ const OPT_IN_ITEM_FLAGS = {
   'jira-cli-dist-build': '--with-jira',
 };
 
+const CLAUDE_CODE_ITEMS = new Set(['claude-plugins-pluginSet', 'himmel-ops-plugin', 'wiring-statusline', 'session-history-period']);
+
+function claudeCodeHere(env) {
+  const home = process.env.HOME || os.homedir();
+  return Boolean(which('claude', env)) || [home, process.env.CLAUDE_CONFIG_DIR].some((d) => d && fs.existsSync(path.join(d, '.claude.json')));
+}
+
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
 }
@@ -24,7 +31,6 @@ function expandHome(p) {
   const home = process.env.HOME || os.homedir();
   if (p === '~') return home;
   if (p.slice(0, 2) === '~/') return path.join(home, p.slice(2));
-  if (p.slice(0, 2) === '~\\') return path.join(home, p.slice(2).replace(/\\/g, '/'));
   return p;
 }
 
@@ -127,6 +133,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
   const fork = process.env.QMD_FORK_DIR || path.join(process.env.HOME || os.homedir(), '.himmel', 'qmd-fork');
   const triedSearch = selected.includes('--with-qmd') || fs.existsSync(fork);
   const searchOff = scopedAnswers.qmd === false && !selected.includes('--with-qmd') && !explicitSearch(target);
+  const recordedProject = Boolean(given) || stateLib.listTargets({ forDir: targetPath }).length > 0;
   const results = [];
   for (const item of items) {
     if (configLoadError && CONFIG_OVERRIDE_ITEM_IDS.has(item.id)) {
@@ -196,7 +203,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
       }
       if (item.id === 'bitbucket-cli-build' && !targetUsesBitbucket(targetPath)) {
         severity = 'n/a';
-        detail = `${probe.detail} — opt-in (Bitbucket CLI: needed only when the repo origin is a Bitbucket Cloud remote; build with: cd scripts/bitbucket && npm install && npm run build)`;
+        detail = `${probe.detail} — opt-in (Bitbucket CLI: needed only when the repo origin is a Bitbucket Cloud remote; build with: cd scripts/bitbucket && npm ci && npm run build)`;
       }
       if (item.id === 'handover-wiring' && probe.cleanAbsence
           && answers && typeof answers === 'object' && answers.handover && answers.handover.mode === 'inline') {
@@ -264,6 +271,10 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         && (scopedAnswers.profile === 'starter' || ['jira-cli-dist-build', 'qmd-binary', 'qmd-daemon'].includes(item.id))) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
+    }
+    if (recordedProject && CLAUDE_CODE_ITEMS.has(item.id) && severity !== 'green' && !claudeCodeHere(ctx.env)) {
+      severity = 'n/a';
+      detail = `${probe.detail} — only for Claude Code, which is not on this computer`;
     }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';

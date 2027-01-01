@@ -26,13 +26,12 @@ trap '[ -n "${tmp:-}" ] && [ -d "$tmp" ] && rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd -P)" || { echo "FAIL: pwd -P" >&2; exit 1; }
 mkdir -p "$tmp/home" "$tmp/w"
 export HOME="$tmp/home"
-USERPROFILE="$(winpath "$tmp/home")"; export USERPROFILE
-HIMMELCTL_CACHE_DIR="$(winpath "$tmp/home/.claude/himmel")"; export HIMMELCTL_CACHE_DIR
-HIMMEL_LUNA_CONFIG_PATH="$(winpath "$tmp/home/.himmel/config.json")"; export HIMMEL_LUNA_CONFIG_PATH
+HIMMELCTL_CACHE_DIR="$tmp/home/.claude/himmel"; export HIMMELCTL_CACHE_DIR
+HIMMEL_LUNA_CONFIG_PATH="$tmp/home/.himmel/config.json"; export HIMMEL_LUNA_CONFIG_PATH
 export HIMMEL_PROVENANCE_NOW=2026-09-21T00:00:00Z
 unset HIMMEL_PROVENANCE_IID DRY_RUN CLAUDE_CONFIG_DIR HIMMEL_PROVENANCE_DIR
 w="$tmp/w"
-jsw="$(winpath "$repo/scripts/himmelctl/lib/provenance.js")"
+jsw="$repo/scripts/himmelctl/lib/provenance.js"
 # shellcheck source=scripts/lib/provenance.sh
 . "$repo/scripts/lib/provenance.sh"
 
@@ -131,7 +130,7 @@ rm -rf "$tmp/pu"; mkdir -p "$tmp/pu"; printf '{"t":"2026' > "$tmp/pu/provenance.
 check "node: torn line stays its own line" "$(head -n1 "$tmp/pu/provenance.jsonl")" '{"t":"2026'
 check "node: rows after a torn line parse" "$(tail -n +2 "$tmp/pu/provenance.jsonl" | jq -c . >/dev/null 2>&1; echo $?)" "0"
 
-( unset HIMMEL_PROVENANCE_DIR HOME USERPROFILE; "$node_bin" "$jsw" record create file "$w/f1" 2>"$tmp/err2"; echo "rc=$?" > "$tmp/rc2" )
+( unset HIMMEL_PROVENANCE_DIR HOME; "$node_bin" "$jsw" record create file "$w/f1" 2>"$tmp/err2"; echo "rc=$?" > "$tmp/rc2" )
 check "node: no HOME → rc 1" "$(cat "$tmp/rc2")" "rc=1"
 
 mkdir -p "$tmp/nodeonly"; ln -s "$node_bin" "$tmp/nodeonly/node"
@@ -176,7 +175,7 @@ p.provEnd('ok');
 console.log('closed=' + (process.env.HIMMEL_PROVENANCE_IID || 'unset'));
 RETRY_EOF
 check "node: a failed provEnd throws, keeps the session, and the retry closes it" \
-    "$(HIMMEL_PROVENANCE_DIR="$tmp/pu" "$node_bin" "$(winpath "$tmp/retry.js")" "$jsw" | paste -sd' ' -)" "threw=true open=E1 closed=unset"
+    "$(HIMMEL_PROVENANCE_DIR="$tmp/pu" "$node_bin" "$tmp/retry.js" "$jsw" | paste -sd' ' -)" "threw=true open=E1 closed=unset"
 check "node: retry wrote install-end" "$(tail -n1 "$tmp/pu/provenance.jsonl" | jq -c '[.op,.iid,.status]')" '["install-end","E1","ok"]'
 
 rm -rf "$tmp/pu"
@@ -198,23 +197,13 @@ HIMMEL_PROVENANCE_IID='../evil' "$node_bin" "$jsw" record replace file "$w/f1" -
 check "node: unsafe iid + --backup → rc 1" "$?" "1"
 check "node: unsafe iid wrote no backup outside the ledger dir" "$([ -e "$tmp/pu/evil" ] && echo yes || echo no)" "no"
 
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: a backslash is a path separator here" ;;
-    *)
-        rm -rf "$tmp/pu"
-        "$node_bin" "$jsw" record create file "$w"'/a\b' --post-json '"x"'
-        check "node: POSIX backslash filename is recorded as given" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$w"'/a\b'
-        ;;
-esac
+rm -rf "$tmp/pu"
+"$node_bin" "$jsw" record create file "$w"'/a\b' --post-json '"x"'
+check "node: POSIX backslash filename is recorded as given" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$w"'/a\b'
 
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: 'C:/' is a real drive root here" ;;
-    *)
-        rm -rf "$tmp/pu" "$tmp/drv"; mkdir -p "$tmp/drv/C:"
-        ( cd "$tmp/drv" && "$node_bin" "$jsw" record register mcp 'C:/' --unit m --post-json '"x"' )
-        check "node: drive root 'C:/' is recorded as the root itself" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)/"
-        ;;
-esac
+rm -rf "$tmp/pu" "$tmp/drv"; mkdir -p "$tmp/drv/C:"
+( cd "$tmp/drv" && "$node_bin" "$jsw" record register mcp 'C:/' --unit m --post-json '"x"' )
+check "node: drive root 'C:/' is recorded as the root itself" "$(grep -v install- "$tmp/pu/provenance.jsonl" | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)/"
 
 rm -rf "$tmp/pu"; mkdir -p "$tmp/pu"; : > "$tmp/pu/provenance.jsonl"; chmod 644 "$tmp/pu/provenance.jsonl"
 "$node_bin" "$jsw" record register mcp - --unit m --post-json '"x"'
@@ -228,19 +217,14 @@ rm -rf "$tmp/sb" "$tmp/sn"
 ( export HIMMEL_PROVENANCE_DIR="$tmp/sn"; cd "$w" && n_rec create file "$w/dst" --post-file "$w/lnk" )
 check "bash-vs-node: symlink rows are byte-identical" "$(sed 's#"iid":"[^"]*"#"iid":"X"#' "$tmp/sn/provenance.jsonl" | _prov_sha256)" "$(sed 's#"iid":"[^"]*"#"iid":"X"#' "$tmp/sb/provenance.jsonl" | _prov_sha256)"
 
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) echo "SKIP - Windows: chmod 000 does not block reads here" ;;
-    *)
-        if [ "$(id -u)" = 0 ]; then echo "SKIP - root reads a mode-000 file"; else
-            rm -rf "$tmp/pu"; printf 'x' > "$w/unread"; chmod 000 "$w/unread"
-            out=$("$node_bin" "$jsw" record create file "$w/dst" --post-file "$w/unread" 2>&1); rc=$?
-            check "node: unreadable --post-file → rc 1" "$rc" "1"
-            check "node: unreadable --post-file is a provenance: diagnostic" "${out%%:*}" "provenance"
-            check "node: unreadable --post-file leaves no stack trace" "$(printf '%s' "$out" | grep -c 'node:internal')" "0"
-            chmod 600 "$w/unread"
-        fi
-        ;;
-esac
+if [ "$(id -u)" = 0 ]; then echo "SKIP - root reads a mode-000 file"; else
+    rm -rf "$tmp/pu"; printf 'x' > "$w/unread"; chmod 000 "$w/unread"
+    out=$("$node_bin" "$jsw" record create file "$w/dst" --post-file "$w/unread" 2>&1); rc=$?
+    check "node: unreadable --post-file → rc 1" "$rc" "1"
+    check "node: unreadable --post-file is a provenance: diagnostic" "${out%%:*}" "provenance"
+    check "node: unreadable --post-file leaves no stack trace" "$(printf '%s' "$out" | grep -c 'node:internal')" "0"
+    chmod 600 "$w/unread"
+fi
 
 rm -rf "$tmp/pu" "$w/victim" "$w/nowhere"; mkdir -p "$tmp/pu"
 printf 'keep\n' > "$w/victim"; chmod 644 "$w/victim"; ln -s "$w/victim" "$tmp/pu/provenance.jsonl"

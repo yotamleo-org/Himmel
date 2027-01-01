@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Focused acceptance tests for the branch-scoped /pr-check round cap.
 # Bash 3.2-safe; no network or paid critic calls.
-# Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Platform guard: requires POSIX Bash 3.2+.
 set -uo pipefail
 rounds_part=a
 if [ "${1:-}" = --part ]; then
@@ -22,7 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 pass() { printf 'ok - %s\n' "$1"; }
@@ -51,7 +51,8 @@ cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
 cp "$HERE/blast-scope.cjs" "$fx/scripts/cr/blast-scope.cjs"
 cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
-cp "$HERE/known-findings.sh" "$HERE/known-findings.json" "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$fx/scripts/handover/"
+cp "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
 cp "$HERE/../lib/chokepoint-seam-guard.sh" "$fx/scripts/lib/chokepoint-seam-guard.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"

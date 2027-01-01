@@ -861,6 +861,19 @@ assert_rc "185 X=v; less \$X (assigned value reaches a less word) denies (contro
     "$(bash_rc_of "$PRIMARY" "X=+!touch; less \$X .claude/settings.json")"
 
 now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
+cpu_rc_of() {
+    local TIMEFORMAT='%U %S'
+    { time rc=$(bash_rc_of "$@"); } 2>"$SANDBOX/cpu"
+    ms=$(tr , . < "$SANDBOX/cpu" | awk 'END { printf "%d", $0 ~ /^[0-9]+\.[0-9]+ [0-9]+\.[0-9]+$/ ? ($1 + $2) * 1000 : 0 }')
+}
+assert_cpu() {
+    if [ "$2" -gt 0 ] && [ "$2" -lt "$3" ]; then
+        echo "PASS $1 within $3 ms of processor time"
+    else
+        echo "FAIL $1 used $2 ms of processor time (budget $3 ms)"
+        FAILED=$((FAILED + 1))
+    fi
+}
 rep() { local n=$1 out='' i=0; while [ "$i" -lt "$n" ]; do out=$out$2; i=$((i + 1)); done; printf '%s' "$out"; }
 pad_to() {
     local n=$(( ($4 - ${#1} - ${#3}) / ${#2} ))
@@ -881,18 +894,11 @@ if command -v node >/dev/null 2>&1; then
         assert_rc "186/$sz padded settings write through run-hook-with-bash --chain is blocked (J1242)" 2 "$rc"
     done
     timed_row() {
-        local t0 rc ms
-        t0=$(now_ms)
-        rc=$(bash_rc_of "$PRIMARY" "$2" HOME="$FAKEHOME")
-        ms=$(( $(now_ms) - t0 ))
+        local rc ms
+        cpu_rc_of "$PRIMARY" "$2" HOME="$FAKEHOME"
         echo "  $1 timing: ${#2} bytes, ${ms} ms"
         assert_rc "$1 denies" 2 "$rc"
-        if [ "$ms" -lt "$TIMING_BUDGET_MS" ]; then
-            echo "PASS $1 within ${TIMING_BUDGET_MS} ms"
-        else
-            echo "FAIL $1 took ${ms} ms (budget ${TIMING_BUDGET_MS} ms)"
-            FAILED=$((FAILED + 1))
-        fi
+        assert_cpu "$1" "$ms" "$TIMING_BUDGET_MS"
     }
     for sz in 8190 16300; do
         timed_row "187/$sz x=y; padding then cp into live settings" \
@@ -920,17 +926,10 @@ if command -v node >/dev/null 2>&1; then
     LONG_ALLOW="python3 - <<'EOF'
 import re
 ${LONG_BODY}EOF"
-    t0=$(now_ms)
-    rc=$(bash_rc_of "$WT2" "$LONG_ALLOW" HOME="$FAKEHOME")
-    ms=$(( $(now_ms) - t0 ))
+    cpu_rc_of "$WT2" "$LONG_ALLOW" HOME="$FAKEHOME"
     echo "  7912a timing: ${#LONG_ALLOW} bytes, ${ms} ms"
     assert_rc "7912a long heredoc repeating settings.json in a worktree allows" 0 "$rc"
-    if [ "$ms" -lt "$LONG_BUDGET_MS" ]; then
-        echo "PASS 7912a within ${LONG_BUDGET_MS} ms"
-    else
-        echo "FAIL 7912a took ${ms} ms (budget ${LONG_BUDGET_MS} ms)"
-        FAILED=$((FAILED + 1))
-    fi
+    assert_cpu 7912a "$ms" "$LONG_BUDGET_MS"
     assert_rc "7912b long heredoc then a cp into the live settings.json denies" 2 \
         "$(bash_rc_of "$WT2" "$LONG_ALLOW"$'\n'"cp /tmp/evil ~/.claude/settings.json" HOME="$FAKEHOME")"
     assert_rc "7912c a live-settings word repeated before and after still denies" 2 \
@@ -2673,18 +2672,11 @@ echo $'\x41' > claude.txt
 ROWS
 if command -v node >/dev/null 2>&1; then
     timed_rc() {
-        local t0 rc ms
-        t0=$(now_ms)
-        rc=$(bash_rc_of "$PRIMARY" "$3" HOME="$FAKEHOME")
-        ms=$(( $(now_ms) - t0 ))
+        local rc ms
+        cpu_rc_of "$PRIMARY" "$3" HOME="$FAKEHOME"
         echo "  $1 timing: ${#3} bytes, ${ms} ms"
         assert_rc "$1 rc" "$2" "$rc"
-        if [ "$ms" -lt "$TIMING_BUDGET_MS" ]; then
-            echo "PASS $1 within ${TIMING_BUDGET_MS} ms"
-        else
-            echo "FAIL $1 took ${ms} ms (budget ${TIMING_BUDGET_MS} ms)"
-            FAILED=$((FAILED + 1))
-        fi
+        assert_cpu "$1" "$ms" "$TIMING_BUDGET_MS"
     }
     # shellcheck disable=SC2088 # literal ~ is payload text the hook must see
     for nw in 1500 3000 6000; do

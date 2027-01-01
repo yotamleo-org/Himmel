@@ -52,6 +52,7 @@ j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf
 j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 j_grep()  { printf '{"tool_name":"Grep","tool_input":{"path":%s}}'      "$(printf '%s' "$1" | jq -Rs .)"; }
 
+assert_rc "env -S split at a form feed" 2 "$(run_case "$(j_bash $'env -S "cat\f.env"')")"
 assert_rc "Bash cat .env"                  2 "$(run_case "$(j_bash 'cat .env')")"
 assert_rc "Bash cat /abs/path/.env"        2 "$(run_case "$(j_bash 'cat /home/user/proj/.env')")"
 assert_rc "Bash grep TOKEN .env"           2 "$(run_case "$(j_bash 'grep TOKEN .env')")"

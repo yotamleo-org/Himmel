@@ -328,6 +328,19 @@ p=$(payload_for "$d")
 want 1 "$(runs "$own" Bash "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once"
 own_says Bash "$p" "$d" "11625 and it is $d that refuses"
 want 0 "$(runs "$own" Bash "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d a second time"
+earlier_bash=$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "")')
+if [ "$earlier_bash" != "$own_bash" ]; then ok "14666 the earlier ending differs from today's"; else bad "14666 the earlier ending is not another text"; fi
+hook_for "$earlier_bash" "$own"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook with the earlier ending: the plugin does not run $d a second time"
+hook_for "$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "127) exit 0 ;; ")')" "$own"
+want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook that lets a call through when no bash is found: the guard still runs"
+# shellcheck disable=SC2016 # jq text, not shell
+for said in '${gone?}' '$(exit 1)' '`exit 1`' '$cause'; do
+    for place in 'is missing, so this call' 'this call is refused[.]' 'the hook entry ended'; do
+        hook_for "$(jq -rn --arg c "$own_bash" --arg p "$place" --arg s "$said" '$c | sub($p; $s)')" "$own"
+        want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook whose message holds $said instead of '$place': the guard still runs"
+    done
+done
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
 hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
@@ -419,9 +432,9 @@ hang="sleep 40 & echo \"\$\$ \$!\" > '$mark'; wait"
 
 for f in $FENCES; do
     p=$(benign_for "$f")
-    stand_in "$broken" "$f" 'kill -s SEGV $$'
+    stand_in "$broken" "$f" 'kill -s TERM $$'
     call "$broken" "$f" "$p"
-    refused "$f" "it ended with code 139" "no answer: $f killed by signal 11 is refused"
+    refused "$f" "it ended with code 143" "no answer: $f killed by signal 15 is refused"
     stand_in "$broken" "$f" 'exit 1'
     call "$broken" "$f" "$p"
     refused "$f" "it ended with code 1" "no answer: $f ending with 1 is refused"
@@ -539,9 +552,9 @@ unchanged 'echo no >&2; exit 2' "$p" 2 '' 'no' "control: a check that refuses pa
 unchanged "printf '%s\\n' '$json'; exit 0" "$p" 0 "$json" '' "control: a check that allows and prints JSON passes unchanged"
 unchanged 'cat' "$p" 0 "$p" '' "control: a check that reads its input passes unchanged"
 unchanged 'cat' '[1]' 0 '[1]' '' "control: a check that reads a payload that is no tool call passes unchanged"
-stand_in "$broken" "$f" "printf '%s\\n' '$json'; kill -s SEGV \$\$"
+stand_in "$broken" "$f" "printf '%s\\n' '$json'; kill -s TERM \$\$"
 call "$broken" "$f" "$p"
-refused "$f" "it ended with code 139" "no answer: a check that prints and then dies is refused"
+refused "$f" "it ended with code 143" "no answer: a check that prints and then dies is refused"
 rm -f "$mark"
 unchanged "sleep 40 >/dev/null 2>&1 & echo \$! > '$mark'; exit 0" "$p" 0 '' '' "control: an allow with a child left behind passes"
 if gone "$mark"; then ok "no answer: the child an ended check left behind is ended"; else bad "no answer: the child an ended check left behind still runs"; fi
@@ -564,9 +577,9 @@ IFS= read -r code_passed <<'SED'
 s/refuse "it ended with code \$rc"$/verdict=$rc; exit "$rc"/
 SED
 mutate "$code_passed"
-stand_in "$tmp/nm" "$f" 'kill -s SEGV $$'
+stand_in "$tmp/nm" "$f" 'kill -s TERM $$'
 call "$tmp/nm" "$f" "$p"
-want 139 "$call_rc" "mutant: with the code passed on, a crash lets the call run"
+want 143 "$call_rc" "mutant: with the code passed on, a killed check lets the call run"
 IFS= read -r one_process <<'SED'
 s/kill -KILL -- "-\$group"/kill -KILL "$group"/
 SED

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-suite-hermeticity.sh: structural guard; static checks that suites pin HOME/USERPROFILE for node children and share winpath(),
+# test-suite-hermeticity.sh: structural guard; static checks that suites pin HOME and the two himmelctl paths for node children,
 # plus an opt-in runtime canary. A static check cannot enumerate every leak shape.
 set -uo pipefail
 
@@ -53,33 +53,15 @@ canary_run() {
   [ "$drift" -eq 0 ] && [ "$rc" -eq 0 ]
 }
 
-real_home_dir() {
-  local up="${USERPROFILE-}"
-  if [ -n "$up" ]; then
-    case "$(uname -s 2>/dev/null)" in
-      MINGW*|MSYS*|CYGWIN*)
-        local posix
-        posix=$(cygpath -u "$up" 2>/dev/null) || posix=""
-        if [ -n "$posix" ]; then
-          printf '%s\n' "$posix"
-          return 0
-        fi
-        ;;
-    esac
-  fi
-  printf '%s\n' "$HOME"
-}
-
 check_real_canary() {
   local dir="$1"
   local sandbox
   sandbox=$(mktemp -d "${TMPDIR:-/tmp}/hermeticity-real-canary.XXXXXX") || return 1
   mkdir -p "$sandbox/.himmel" "$sandbox/.claude/himmel"
-  local real_home; real_home="$(real_home_dir)"
+  local real_home="$HOME"
   [ -f "$real_home/.himmel/config.json" ] && cp "$real_home/.himmel/config.json" "$sandbox/.himmel/config.json"
   [ -f "$real_home/.claude/himmel/state.json" ] && cp "$real_home/.claude/himmel/state.json" "$sandbox/.claude/himmel/state.json"
   [ -f "$real_home/.claude/himmel/install-profile.json" ] && cp "$real_home/.claude/himmel/install-profile.json" "$sandbox/.claude/himmel/install-profile.json"
-  local sandbox_win; sandbox_win="$(winpath "$sandbox")"
   local p1="$sandbox/.himmel/config.json"
   local p2="$sandbox/.claude/himmel/state.json"
   local p3="$sandbox/.claude/himmel/install-profile.json"
@@ -96,9 +78,9 @@ check_real_canary() {
     total=$((total+1))
     before=$(canary_snapshot "$p1" "$p2" "$p3")
     realBefore=$(canary_snapshot "$r1" "$r2" "$r3")
-    HOME="$sandbox" USERPROFILE="$sandbox_win" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$sandbox/.claude/himmel")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$sandbox/.himmel/config.json")" \
+    HOME="$sandbox" \
+      HIMMELCTL_CACHE_DIR="$sandbox/.claude/himmel" \
+      HIMMEL_LUNA_CONFIG_PATH="$sandbox/.himmel/config.json" \
       bash "$f" >/dev/null 2>&1
     suite_rc=$?
     after=$(canary_snapshot "$p1" "$p2" "$p3")
@@ -146,25 +128,6 @@ check_sources_helper() {
   return 0
 }
 
-check_no_local_winpath() {
-  local dir="$1"
-  local f base offenders=()
-  for f in "$dir"/*.sh; do
-    [ -f "$f" ] || continue
-    base="$(basename "$f")"
-    [ "$base" = "_hermetic-home.sh" ] && continue
-    [ "$base" = "test-suite-hermeticity.sh" ] && continue
-    if grep -qE '^winpath[[:space:]]*\(\)' "$f"; then
-      offenders+=("$base")
-    fi
-  done
-  if [ "${#offenders[@]}" -gt 0 ]; then
-    echo "LOCAL WINPATH STILL DEFINED (consolidation incomplete): ${offenders[*]}"
-    return 1
-  fi
-  return 0
-}
-
 check_dir() {
   local dir="$1"
   python3 - "$dir" << 'PYEOF'
@@ -187,47 +150,12 @@ for path in sorted(glob.glob(os.path.join(target, '*.sh'))):
         raw_lines = f.readlines()
     full_text = ''.join(raw_lines)
 
-    # PRESENCE-OF-ASSIGNMENT-TEXT IS NOT PROOF OF A NON-EMPTY RUNTIME VALUE
-    # (Chief Ruling 38, live incident): cacheDir()/configPath() are both
-    # `process.env.X || <real homedir path>`, and an empty string is falsy in
-    # JS, so `HIMMELCTL_CACHE_DIR="$(winpath ...)"` that resolves to "" is
-    # INDISTINGUISHABLE, to this grep-based check, from one that resolves
-    # correctly -- the guard went green over exactly this shape once already.
-    # This function can only prove the assignment TEXT exists; it cannot
-    # prove the VALUE is non-empty at runtime (that needs check_real_canary(),
-    # or hermetic assertions inside winpath() itself -- see
-    # _hermetic-home.sh). One cheap, sound thing IS checkable here without
-    # executing anything: every value in this directory's convention is
-    # `$(winpath "...")`, and winpath must be a defined shell FUNCTION for
-    # that to ever produce a non-empty result. Post-consolidation
-    # (item 1), every real suite gets winpath by SOURCING _hermetic-home.sh
-    # (the single shared definition) rather than carrying its own local copy
-    # -- 34 hand-copied definitions was itself the bug shape, since one file
-    # simply not getting its copy is exactly what happened to
-    # test-wizard-preflight.sh. A file that uses $(winpath ...) but neither
-    # sources that helper NOR still carries an old-style local definition has
-    # NO winpath function in scope at all -- every computed
-    # HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH/USERPROFILE in it is empty
-    # at runtime regardless of what the source text says. (See also
-    # check_no_local_winpath(), which asserts the STRICTER positive that no
-    # suite still carries its own copy at all -- this check stays permissive,
-    # accepting either shape, because it also has to judge synthetic fixtures
-    # written in the old, pre-consolidation style.)
-    # same mention-vs-source bug fixed in
-    # check_sources_helper survived here as a SECOND, still-bare
-    # substring check -- a comment or heredoc merely mentioning
-    # _hermetic-home.sh satisfied it without an actual source line. Anchored
-    # the same way: a `.`/`source` statement at the start of a line, not a
-    # substring anywhere in the file.
-    _sources_helper = re.search(r'^[ \t]*(\.|source)[ \t]+.*_hermetic-home\.sh', full_text, re.M) is not None
-    _has_local_winpath = re.search(r'^winpath\(\)', full_text, re.M) is not None
-    if '$(winpath ' in full_text and not _sources_helper and not _has_local_winpath:
+    # The path helper winpath() is gone. A call to it gives an empty value, and an
+    # empty HIMMELCTL_CACHE_DIR falls through to the operator's real home.
+    if re.search(r'(\$\(|`)\s*winpath\b', full_text):
         violations_total += 1
         offenders.add(os.path.basename(path))
-        print(f'WINPATH-UNDEFINED in {path}: uses $(winpath ...) but neither sources '
-              f'_hermetic-home.sh nor defines its own local winpath() -- every value computed '
-              f'with it resolves EMPTY at runtime (silent fallthrough to the operator\'s real '
-              f'home; this check cannot see a value, only text)')
+        print(f'WINPATH-UNDEFINED in {path}: uses $(winpath ...), which is gone; write the plain path')
 
     groups = []
     i = 0
@@ -250,26 +178,9 @@ for path in sorted(glob.glob(os.path.join(target, '*.sh'))):
         # content never runs).
         if not re.search(r'"\$node_bin"\s+"\$wizard"', text):
             continue
-        # USERPROFILE is the keystone seam (os.homedir() can follow it, not HOME)
-        # -- required alongside the two HIMMELCTL_* vars, but only
-        # for a block that is ITSELF faking a HOME: a block with no HOME
-        # override at all isn't attempting home-directory isolation in the
-        # first place (several real suites in this directory pin every
-        # state-touching path explicitly -- CLAUDE_USER_SETTINGS,
-        # HIMMELCTL_CACHE_DIR, HIMMEL_LUNA_CONFIG_PATH -- and never consult
-        # os.homedir() at all, so there is nothing for USERPROFILE to guard
-        # there; verified empirically against this directory's real corpus
-        # before landing this condition). A block that DOES fake HOME but
-        # omits USERPROFILE is exactly the codex-panel gap this check closes:
-        # it would pass the two HIMMELCTL_* checks and still leak any OTHER
-        # os.homedir() consumer to the operator's real home.
-        has_home = re.search(r'(^|[^A-Za-z_])HOME=', text) is not None
-        has_userprofile = 'USERPROFILE=' in text
         has_cache = 'HIMMELCTL_CACHE_DIR=' in text
         has_luna = 'HIMMEL_LUNA_CONFIG_PATH=' in text
         missing = []
-        if has_home and not has_userprofile:
-            missing.append('USERPROFILE')
         if not has_cache:
             missing.append('HIMMELCTL_CACHE_DIR')
         if not has_luna:
@@ -305,10 +216,9 @@ mkdir -p "$work/bad"
 cat > "$work/bad/test-fake-noniso.sh" << 'EOF'
 #!/usr/bin/env bash
 # Deliberately non-isolated: HOME= alone, no HIMMELCTL_CACHE_DIR or
-# HIMMEL_LUNA_CONFIG_PATH -- the exact no-op-on-Windows pattern this guard
-# exists to catch.
+# HIMMEL_LUNA_CONFIG_PATH -- the exact pattern this guard exists to catch.
 wizard="$repo_root/scripts/himmelctl/bin.js"
-out=$(PATH="$c" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_INTERACTIVE=0 \
+out=$(PATH="$c" HOME="$h" HIMMELCTL_INTERACTIVE=0 \
       "$node_bin" "$wizard" install --dry-run </dev/null 2>&1); rc=$?
 EOF
 set +e
@@ -320,38 +230,13 @@ grepq "$badOut" 'MISSING HIMMELCTL_CACHE_DIR+HIMMEL_LUNA_CONFIG_PATH' \
   || fail "case a: expected fixture to be flagged for BOTH missing vars: $badOut"
 echo "ok: case a — positive control: a non-isolated bin.js invocation IS flagged"
 
-mkdir -p "$work/nouserprofile"
-cat > "$work/nouserprofile/test-fake-nouserprofile.sh" << 'EOF'
-#!/usr/bin/env bash
-# Fakes HOME, sets both HIMMELCTL_CACHE_DIR and HIMMEL_LUNA_CONFIG_PATH --
-# but never sets USERPROFILE. Any OTHER os.homedir() consumer this
-# invocation's code path reaches (not routed through the two pinned seams)
-# still resolves the operator's REAL home.
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
-wizard="$repo_root/scripts/himmelctl/bin.js"
-out=$(PATH="$c" HOME="$h" HIMMELCTL_CACHE_DIR="$(winpath "$h.cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      "$node_bin" "$wizard" install --dry-run </dev/null 2>&1); rc=$?
-EOF
-set +e
-noupOut=$(check_dir "$work/nouserprofile" 2>&1); noupRc=$?
-set -e
-[ "$noupRc" -ne 0 ] \
-  || fail "case a2: a HOME-faking bin.js invocation missing USERPROFILE must FAIL the check (got rc=0): $noupOut"
-grepq "$noupOut" -F 'MISSING USERPROFILE' \
-  || fail "case a2: expected a MISSING USERPROFILE finding (got: $noupOut)"
-echo "ok: case a2 — positive control: a HOME-faking bin.js invocation missing USERPROFILE IS flagged even with both HIMMELCTL_* vars set -- USERPROFILE is the keystone seam"
-
 mkdir -p "$work/good"
 cat > "$work/good/test-fake-iso.sh" << 'EOF'
 #!/usr/bin/env bash
-# Properly isolated: both seams redirected into the suite's own work dir,
-# AND winpath is actually defined (unlike case c2's deliberate omission) --
-# the OLD-style local definition, still a valid shape for check_dir() alone.
-winpath() { printf '%s' "$1"; }
+# Properly isolated: both seams redirected into the suite's own work dir.
 wizard="$repo_root/scripts/himmelctl/bin.js"
-out=$(PATH="$c" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
+out=$(PATH="$c" HOME="$h" HIMMELCTL_CACHE_DIR="$h.cache" \
+      HIMMEL_LUNA_CONFIG_PATH="$h.cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
       "$node_bin" "$wizard" install --dry-run </dev/null 2>&1); rc=$?
 EOF
 set +e
@@ -360,24 +245,6 @@ set -e
 [ "$goodRc" -eq 0 ] \
   || fail "case b: a properly isolated fixture must PASS (got rc=$goodRc): $goodOut"
 echo "ok: case b — negative control: a fully-isolated bin.js invocation is NOT flagged"
-
-mkdir -p "$work/good2"
-cat > "$work/good2/test-fake-iso-sourced.sh" << 'EOF'
-#!/usr/bin/env bash
-# Properly isolated via the SHARED winpath() (sourced, not locally defined) --
-# the post-consolidation shape every real suite now uses.
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
-wizard="$repo_root/scripts/himmelctl/bin.js"
-out=$(PATH="$c" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      "$node_bin" "$wizard" install --dry-run </dev/null 2>&1); rc=$?
-EOF
-set +e
-good2Out=$(check_dir "$work/good2" 2>&1); good2Rc=$?
-set -e
-[ "$good2Rc" -eq 0 ] \
-  || fail "case b2: a suite sourcing _hermetic-home.sh (no local winpath()) must PASS check_dir() (got rc=$good2Rc): $good2Out"
-echo "ok: case b2 — negative control: sourcing the shared helper (no local winpath()) satisfies check_dir(), the post-consolidation shape"
 
 mkdir -p "$work/empty"
 cat > "$work/empty/test-fake-noinvoke.sh" << 'EOF'
@@ -397,9 +264,8 @@ echo "ok: case c — a bare \$wizard reference (existence check) is not mistaken
 mkdir -p "$work/nowinpath"
 cat > "$work/nowinpath/test-fake-nowinpath.sh" << 'EOF'
 #!/usr/bin/env bash
-# Looks fully covered by check_dir()'s text-presence check -- both vars are
-# assigned -- but winpath is never defined or sourced, so both resolve empty
-# at runtime.
+# Both vars are assigned, but through a helper that no longer exists, so both
+# resolve empty at runtime.
 wizard="$repo_root/scripts/himmelctl/bin.js"
 out=$(PATH="$c" HOME="$h" HIMMELCTL_CACHE_DIR="$(winpath "$h.cache")" \
       HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
@@ -409,10 +275,19 @@ set +e
 nowpOut=$(check_dir "$work/nowinpath" 2>&1); nowpRc=$?
 set -e
 [ "$nowpRc" -ne 0 ] \
-  || fail "case c2: a file using \$(winpath ...) with no local winpath() and no source line must FAIL even with both vars textually present (got rc=0): $nowpOut"
+  || fail "case c2: a file using \$(winpath ...) must FAIL even with both vars textually present (got rc=0): $nowpOut"
 grepq "$nowpOut" 'WINPATH-UNDEFINED' \
   || fail "case c2: expected a WINPATH-UNDEFINED finding (got: $nowpOut)"
-echo "ok: case c2 — positive control: \$(winpath ...) with no defined/sourced winpath() is flagged even though both vars are textually present"
+echo "ok: case c2 — positive control: \$(winpath ...) is flagged even though both vars are textually present"
+for call in "\$( winpath h)" "\$(winpath"$'\t'"h)" "\`winpath h\`"; do
+  printf '#!/usr/bin/env bash\nx="%s"\n' "$call" > "$work/nowinpath/test-fake-nowinpath.sh"
+  set +e
+  nowpOut=$(check_dir "$work/nowinpath" 2>&1); nowpRc=$?
+  set -e
+  { [ "$nowpRc" -ne 0 ] && grepq "$nowpOut" 'WINPATH-UNDEFINED'; } \
+    || fail "case c2: the call $call must be flagged too (rc=$nowpRc): $nowpOut"
+done
+echo "ok: case c2 — the call is flagged with other spacing and in backticks"
 
 set +e
 realOut=$(check_dir "$REAL_TEST_DIR" 2>&1); realRc=$?
@@ -450,9 +325,7 @@ mkdir -p "$work/nosrc"
 cat > "$work/nosrc/test-fake-nosource.sh" << 'EOF'
 #!/usr/bin/env bash
 # Sets a fake HOME but never sources the shared hermetic-env helper --
-# USERPROFILE stays real, so os.homedir() in any node child this suite
-# spawns is unprotected regardless of what HIMMELCTL_CACHE_DIR/
-# HIMMEL_LUNA_CONFIG_PATH say.
+# its writes reach the real install record.
 h="$(mktemp -d "${TMPDIR:-/tmp}/nosource-fixture.XXXXXX")" || exit 1
 out=$(HOME="$h" node -e "console.log(1)")
 EOF
@@ -463,29 +336,11 @@ set -e
   || fail "case g: a suite faking HOME without sourcing the helper must FAIL (got rc=0): $nosrcOut"
 echo "ok: case g — a suite that fakes HOME without sourcing _hermetic-home.sh is flagged"
 
-mkdir -p "$work/dupwinpath"
-cat > "$work/dupwinpath/test-fake-dupwinpath.sh" << 'EOF'
-#!/usr/bin/env bash
-# Sources the shared helper AND still carries its own local winpath() --
-# the exact "consolidation incomplete" shape check_no_local_winpath() exists
-# to catch.
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
-winpath() { printf '%s' "$1"; }
-EOF
-set +e
-dupOut=$(check_no_local_winpath "$work/dupwinpath" 2>&1); dupRc=$?
-set -e
-[ "$dupRc" -ne 0 ] \
-  || fail "case g2: a suite still defining its own winpath() must FAIL (got rc=0)"
-grepq "$dupOut" -F 'test-fake-dupwinpath.sh' \
-  || fail "case g2: expected the offending file named: $dupOut"
-echo "ok: case g2 — positive control: a suite that still defines its own winpath() (consolidation incomplete) is flagged"
-
 mkdir -p "$work/mentiononly"
 cat > "$work/mentiononly/test-fake-mention-only.sh" << 'EOF'
 #!/usr/bin/env bash
-# NOTE: winpath() comes from _hermetic-home.sh in this directory -- see that
-# file for details. (This comment is the ONLY mention in this fixture; there
+# NOTE: the install record comes from _hermetic-home.sh in this directory -- see
+# that file for details. (This comment is the ONLY mention in this fixture; there
 # is no actual `.`/`source` line below.)
 h="$(mktemp -d "${TMPDIR:-/tmp}/mention-only-fixture.XXXXXX")" || exit 1
 out=$(HOME="$h" node -e "console.log(1)")
@@ -502,8 +357,7 @@ echo "ok: case g3 — positive control: a suite that fakes HOME and only MENTION
 mkdir -p "$work/divergent"
 cat > "$work/divergent/test-fake-divergent.sh" << 'EOF'
 #!/usr/bin/env bash
-# Sets HOME but deliberately never touches USERPROFILE -- the HOME/
-# USERPROFILE divergence this case exists to prove the canary still catches.
+# Writes into the home folder it is given.
 node -e "
 const fs = require('fs');
 const path = require('path');
@@ -524,14 +378,14 @@ set +e
 divergentOut=$(check_real_canary "$work/divergent" 2>&1); divergentRc=$?
 set -e
 [ "$divergentRc" -ne 0 ] \
-  || fail "case h: check_real_canary must FAIL when a suite writes cacheDir()/install-profile.json via an unoverridden USERPROFILE, i.e. HOME/USERPROFILE divergence (got rc=0)"
+  || fail "case h: check_real_canary must FAIL when a suite writes cacheDir()/install-profile.json (got rc=0)"
 grepq "$divergentOut" -F 'test-fake-divergent.sh' \
   || fail "case h: expected the offending file named: $divergentOut"
 grepq "$divergentOut" -iF 'vacuity' \
   || fail "case h: expected a VACUITY line for the crashed sibling suite: $divergentOut"
 grepq "$divergentOut" -F 'test-fake-crashes.sh' \
   || fail "case h: expected the crashed suite named in the vacuity line: $divergentOut"
-echo "ok: case h — positive control: check_real_canary()'s sandbox still fires when HOME and USERPROFILE diverge (the exact os.homedir()-follows-USERPROFILE condition this ticket exists to catch), the real operator files were never WRITTEN to prove it (watched read-only as a tripwire, per round 5, but this fixture never touches them), and a sibling suite that crashed before writing anything is called out by name as vacuous evidence rather than silently read as clean"
+echo "ok: case h — positive control: check_real_canary()'s sandbox fires on a write into the home folder, the real operator files were never WRITTEN to prove it (watched read-only as a tripwire, per round 5, but this fixture never touches them), and a sibling suite that crashed before writing anything is called out by name as vacuous evidence rather than silently read as clean"
 
 mkdir -p "$work/allcrash"
 cat > "$work/allcrash/test-fake-crash-a.sh" << 'EOF'
@@ -551,111 +405,29 @@ grepq "$allcrashOut" -iF 'no evidence' \
   || fail "case h2: expected a NO-EVIDENCE / refuse-to-certify line (got: $allcrashOut)"
 echo "ok: case h2 — positive control: check_real_canary() refuses to certify PASS when every suite in the corpus crashed and produced zero hermeticity evidence"
 
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    h3fakeHome=$(mktemp -d "${TMPDIR:-/tmp}/h3-fakehome.XXXXXX") || fail "case h3: mktemp -d failed (fakeHome)"
-    h3realUp=$(mktemp -d "${TMPDIR:-/tmp}/h3-realup.XXXXXX") || fail "case h3: mktemp -d failed (realUp)"
-    h3expectUp="$(cygpath -u "$h3realUp")"
-    h3gotDivergent=$(
-      HOME="$h3fakeHome" USERPROFILE="$h3realUp"
-      export HOME USERPROFILE
-      real_home_dir
-    )
-    h3gotFallback=$(
-      HOME="$h3fakeHome"
-      export HOME
-      unset USERPROFILE
-      real_home_dir
-    )
-    rm -rf "$h3fakeHome" "$h3realUp"
-    [ "$h3gotDivergent" = "$h3expectUp" ] \
-      || fail "case h3: real_home_dir() must follow USERPROFILE, not \$HOME, when they diverge (HOME=$h3fakeHome USERPROFILE=$h3realUp): got '$h3gotDivergent', expected '$h3expectUp'"
-    [ "$h3gotFallback" = "$h3fakeHome" ] \
-      || fail "case h3: real_home_dir() must fall back to \$HOME when USERPROFILE is unset (HOME=$h3fakeHome): got '$h3gotFallback', expected '$h3fakeHome'"
-    echo "ok: case h3 — positive control: real_home_dir() follows USERPROFILE over \$HOME when they diverge (the exact defect check_real_canary()'s operator-file tripwire had), and falls back to \$HOME when USERPROFILE is unset"
-    ;;
-  *)
-    echo "SKIP: case h3 — real_home_dir()'s cygpath branch only runs on MINGW/MSYS/Cygwin (uname -s here: $(uname -s)); nothing to assert about USERPROFILE-vs-HOME divergence on this platform"
-    ;;
-esac
-
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    set +e
-    cygpathOut=$(
-      # shellcheck disable=SC2317,SC2329
-      cygpath() { echo "cygpath: simulated failure for the control" >&2; return 1; }
-      winpath "/c/Users/testuser" 2>&1
-    ); cygpathRc=$?
-    set -e
-    [ "$cygpathRc" -ne 0 ] \
-      || fail "case i: winpath() must FAIL when cygpath fails, not silently return the untranslated MSYS path (got rc=0): $cygpathOut"
-    grepq "$cygpathOut" -iF 'FATAL' \
-      || fail "case i: expected a FATAL message (got: $cygpathOut)"
-    grepq "$cygpathOut" -F '/c/Users/testuser' \
-      || fail "case i: expected the failing input path named in the FATAL message (got: $cygpathOut)"
-    echo "ok: case i — positive control: winpath() fails loud when cygpath fails, rather than silently returning the untranslated MSYS path a native node.exe/pwsh.exe child cannot resolve"
-    ;;
-  *)
-    echo "SKIP: case i — winpath()'s cygpath branch only runs on MINGW/MSYS/Cygwin (uname -s here: $(uname -s)); nothing to shadow or assert on this platform"
-    ;;
-esac
-
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    set +e
-    i2Out=$(
-      exec 2>&1
-      # shellcheck disable=SC2317,SC2329
-      cygpath() { echo "cygpath: simulated failure for the control" >&2; return 1; }
-      i2UP="$(winpath "/c/Users/testuser")" bash -c 'echo CONTINUED; echo "USERPROFILE_VALUE=[$i2UP]"'
-    ); i2Rc=$?
-    set -e
-    grepq "$i2Out" -iF 'FATAL' \
-      || fail "case i2: expected winpath()'s FATAL to survive the env-prefix shape on stderr (got: $i2Out)"
-    grepq "$i2Out" -F 'CONTINUED' \
-      || fail "case i2: expected the command AFTER the failing prefix assignment to still run, not be aborted by winpath's exit 1 (got: $i2Out)"
-    [ "$i2Rc" -eq 0 ] \
-      || fail "case i2: expected the overall rc to stay 0 in the env-prefix shape (winpath's exit 1 does not propagate to it) (got rc=$i2Rc): $i2Out"
-    grepq "$i2Out" -F 'USERPROFILE_VALUE=[]' \
-      || fail "case i2: expected the prefix-assigned variable to come out EMPTY (got: $i2Out)"
-    echo "ok: case i2 — positive control: in the env-prefix shape (USERPROFILE=\"\$(winpath ...)\" ... cmd, the shape every real suite here uses), a failing winpath() does NOT abort the suite -- rc stays 0 and the following command still runs -- and the assigned variable comes out empty, but the FATAL line still reaches stderr; that surviving FATAL is the loud-failure mitigation the known residual's merge argument rests on"
-    ;;
-  *)
-    echo "SKIP: case i2 — winpath()'s cygpath branch only runs on MINGW/MSYS/Cygwin (uname -s here: $(uname -s)); nothing to assert about the env-prefix swallowed-exit-1 shape on this platform"
-    ;;
-esac
-
 set +e
 srcOut=$(check_sources_helper "$REAL_TEST_DIR" 2>&1); srcRc=$?
 set -e
 [ "$srcRc" -eq 0 ] \
-  || fail "case g(real)(a): $REAL_TEST_DIR has suites faking HOME without sourcing _hermetic-home.sh: $srcOut"
-echo "ok: case g(real)(a) — every scripts/himmelctl/test/*.sh that fakes HOME sources _hermetic-home.sh"
-
-set +e
-noLocalOut=$(check_no_local_winpath "$REAL_TEST_DIR" 2>&1); noLocalRc=$?
-set -e
-[ "$noLocalRc" -eq 0 ] \
-  || fail "case g(real)(b): $REAL_TEST_DIR has a suite still defining its own winpath() -- consolidation incomplete: $noLocalOut"
-echo "ok: case g(real)(b) — no scripts/himmelctl/test/*.sh defines its own winpath() any more (the 34-copies-to-one consolidation held)"
+  || fail "case g(real): $REAL_TEST_DIR has suites faking HOME without sourcing _hermetic-home.sh: $srcOut"
+echo "ok: case g(real) — every scripts/himmelctl/test/*.sh that fakes HOME sources _hermetic-home.sh"
 
 if [ "${HERMETICITY_REAL_CANARY:-0}" = "1" ]; then
   set +e
   realCanaryOut=$(check_real_canary "$REAL_TEST_DIR" 2>&1); realCanaryRc=$?
   set -e
   [ "$realCanaryRc" -eq 0 ] \
-    || fail "case g(real)(c): running the real suite corpus wrote outside its sandbox: $realCanaryOut"
+    || fail "case g(real canary): running the real suite corpus wrote outside its sandbox: $realCanaryOut"
   [ -n "$realCanaryOut" ] && echo "$realCanaryOut"
-  echo "ok: case g(real)(c) — behavioral canary: every real suite in $REAL_TEST_DIR actually ran (against a sandbox seeded from the three real files, never the live ones), and none wrote outside it (HERMETICITY_REAL_CANARY=1)"
+  echo "ok: case g(real canary) — behavioral canary: every real suite in $REAL_TEST_DIR actually ran (against a sandbox seeded from the three real files, never the live ones), and none wrote outside it (HERMETICITY_REAL_CANARY=1)"
   ran_real_canary=1
 else
-  echo "SKIP: case g(real)(c) — the sandboxed real-suite-corpus canary is opt-in (HERMETICITY_REAL_CANARY=1); this run only proves the synthetic canary mechanism (case e/f/h) and the two static checks (a)/(b), NOT that running the real corpus stays inside its sandbox -- run with HERMETICITY_REAL_CANARY=1, or scripts/ci/run-shell-tests.sh scripts/himmelctl with a before/after sha256 of the three real files, for that proof"
+  echo "SKIP: case g(real canary) — the sandboxed real-suite-corpus canary is opt-in (HERMETICITY_REAL_CANARY=1); this run only proves the synthetic canary mechanism (case e/f/h) and the static check, NOT that running the real corpus stays inside its sandbox -- run with HERMETICITY_REAL_CANARY=1, or scripts/ci/run-shell-tests.sh scripts/himmelctl with a before/after sha256 of the three real files, for that proof"
   ran_real_canary=0
 fi
 
 if [ "$ran_real_canary" -eq 1 ]; then
-  echo "ok - hermeticity guard fires on a bad fixture, stays silent on a good one (both the old local-winpath() shape and the current sourced-helper shape), the synthetic AND sandboxed-real canaries both catch what the static check can't (including under HOME/USERPROFILE divergence), the winpath consolidation held (no suite defines its own copy any more), and the real suite tree is clean across ALL layers, including the sandboxed real-suite-corpus run (HERMETICITY_REAL_CANARY=1)"
+  echo "ok - hermeticity guard fires on a bad fixture, stays silent on a good one, the synthetic AND sandboxed-real canaries both catch what the static check can't, and the real suite tree is clean across ALL layers, including the sandboxed real-suite-corpus run (HERMETICITY_REAL_CANARY=1)"
 else
-  echo "ok - hermeticity guard fires on a bad fixture, stays silent on a good one (both the old local-winpath() shape and the current sourced-helper shape), the synthetic canary catches what the static check can't (including under HOME/USERPROFILE divergence, case h), and the winpath consolidation held (no suite defines its own copy any more) -- the sandboxed real-suite-corpus canary (case g(real)(c)) was SKIPPED this run (opt-in via HERMETICITY_REAL_CANARY=1), so this PASS does NOT itself prove the real suite corpus stays inside its sandbox, only that every layer which DID run is clean"
+  echo "ok - hermeticity guard fires on a bad fixture, stays silent on a good one, and the synthetic canary catches what the static check can't (case h) -- the sandboxed real-suite-corpus canary (case g(real canary)) was SKIPPED this run (opt-in via HERMETICITY_REAL_CANARY=1), so this PASS does NOT itself prove the real suite corpus stays inside its sandbox, only that every layer which DID run is clean"
 fi

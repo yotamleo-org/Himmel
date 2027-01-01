@@ -962,7 +962,7 @@ describe('C0s2 adopted ownership', () => {
     const w = world();
     const startup = loadStartup(w.attempt().startupPath);
     const hang = join(w.root, 'hang.sh'); writeFileSync(hang, '#!/usr/bin/env bash\nsleep 30\n', { mode: 0o755 });
-    const crash = join(w.root, 'crash.sh'); writeFileSync(crash, '#!/usr/bin/env bash\nkill -SEGV $$\n', { mode: 0o755 });
+    const crash = join(w.root, 'crash.sh'); writeFileSync(crash, '#!/usr/bin/env bash\nkill -KILL $$\n', { mode: 0o755 });
     assert.equal((await checkAdopted(startup, { env: w.env, sessionTool: hang, timeoutMs: 300 })).code, 'not-adopted');
     assert.equal((await checkAdopted(startup, { env: w.env, sessionTool: crash })).code, 'not-adopted');
     assert.equal((await finishAttempt(startup, { env: w.env, sessionTool: join(w.root, 'absent.sh') })).code, 'not-adopted');

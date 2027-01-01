@@ -20,7 +20,7 @@ function chainText(rows: object[]): string {
 const chain = <T>(rows: object[]) => parseChain<T>(chainText(rows), KEY);
 
 const decl: Declaration = {
-  project: 'HIMMEL', release: 'R1', versions: ['v1', 'v2'], current: 'v1', mode: 'observe', decision: '106', ts: TS,
+  project: 'HIMMEL', release: 'R1', versions: ['v1', 'v2'], current: 'v1', decision: '106', ts: TS,
 };
 const base: Baseline = { release: 'R1', version: 'v1', gen: 1, keys: ['K-1'], decision: '104', ts: TS };
 

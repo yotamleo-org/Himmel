@@ -301,8 +301,15 @@ try { remarkDocs({ base: '/Himmel', allow: [], html: [] })(t, { path: '$repo/doc
 catch (e) { console.log('threw: ' + e.message); }")
 case "$broken" in threw:*broken\ link*) ok "criterion 2: a broken link fails the build ($broken)" ;; *) ko "criterion 2: a broken link fails the build (got: $broken)" ;; esac
 
-check "criterion 3: bare <name> renders as visible text" grep -qE 'Chief (&#x3C;|&lt;)name(>|&gt;) is live' "$(route_of telegram-bridge.md)"
-check "criterion 3: no <name> element swallowed into the DOM" absent 'Chief <name>' "$(route_of telegram-bridge.md)"
+placeholder=$(cd "$here" && node --input-type=module -e "
+import { createMarkdownProcessor } from '@astrojs/markdown-remark';
+import config from './astro.config.mjs';
+const md = await createMarkdownProcessor(config.markdown);
+const { code } = await md.render('Chief <name> is live<br>now', { fileURL: new URL('../docs/getting-started.md', 'file://$here/') });
+console.log(code);")
+case "$placeholder" in *'Chief &#x3C;name> is live'* | *'Chief &lt;name&gt; is live'*) ok "criterion 3: bare <name> renders as visible text" ;; *) ko "criterion 3: bare <name> renders as visible text (got: $placeholder)" ;; esac
+case "$placeholder" in *'live<br>now'*) ok "control: a real tag stays a tag" ;; *) ko "control: a real tag stays a tag (got: $placeholder)" ;; esac
+case "$placeholder" in '' | *'<name>'*) ko "criterion 3: no <name> element swallowed into the DOM (got: $placeholder)" ;; *) ok "criterion 3: no <name> element swallowed into the DOM" ;; esac
 
 diagram_pages=0
 for f in $allow; do
@@ -393,7 +400,7 @@ check "control: the frame 1 fixture differs from a sidebar with one entry moved"
 check "IA v5: Plugins lists himmel-guard and handover only" is "$(sidebar_of "$(route_of getting-started.md)" Plugins | paste -sd'|' -)" "himmel-guard|handover"
 check "IA v5: Internals… is collapsed on a page outside it" grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Internals…<' "$(route_of getting-started.md)"
 check "control: an open group does not match the collapsed pattern" fails grep -qE '<details( data-[a-z0-9-]+(="[^"]*")?)*><summary[^>]*><span class="group-label[^"]*"[^>]*><span class="large[^"]*"[^>]*>Get started<' "$(route_of getting-started.md)"
-for r in setup/new-machine launchers setup/codex setup/cloud-environment jarvis-subsystems himmel-bus orchestration-patterns security/npm-policy security/python-policy tool-adoption/rubric tool-adoption/lane-adoption-playbook; do
+for r in setup/new-machine launchers setup/codex jarvis-subsystems himmel-bus orchestration-patterns security/npm-policy security/python-policy tool-adoption/rubric tool-adoption/lane-adoption-playbook; do
   check "IA v5: /$r/, moved under Internals…, still resolves at its old URL" test -f "$dist/$r/index.html"
 done
 home="$dist/index.html"
@@ -407,10 +414,10 @@ proof_has() {
   p=$(proof_item "$1" "$2") || return 1
   case "$p" in *"$3"*) ;; *) return 1 ;; esac
 }
-printf '<li><strong>One road for every change.</strong> x</li>\n<li><strong>Next.</strong> y<br><em><a href="/Himmel/adoption-trail.html">How a change ships</a></em></li>' >"$ctl/proof-untagged"
-check "control: proof_has fails a proof whose tag sits in another item" fails proof_has "$ctl/proof-untagged" 'One road for every change' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
-check "control: proof_has passes the tag in its own item" proof_has "$ctl/proof-untagged" 'Next' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
-check "IA: Home proof 1 with its How a change ships tag" proof_has "$home" 'One road for every change' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
+printf '<li><strong>One road for every change.</strong> x</li>\n<li><strong>Next.</strong> y<br><em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em></li>' >"$ctl/proof-untagged"
+check "control: proof_has fails a proof whose tag sits in another item" fails proof_has "$ctl/proof-untagged" 'One road for every change' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
+check "control: proof_has passes the tag in its own item" proof_has "$ctl/proof-untagged" 'Next' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
+check "IA: Home proof 1 with its How a change ships tag" proof_has "$home" 'One road for every change' '<em><a href="/Himmel/guide/how-a-change-ships.html">How a change ships</a></em>'
 check "IA: Home proof 2 with its reach tag" proof_has "$home" 'Guardrails that hold' '<em>Level 1 · in your project</em>'
 check "IA: Home proof 3 with its reach tag" proof_has "$home" 'Cost you can see' '<em>Level 5</em>'
 review_proof_clean() {
@@ -424,7 +431,7 @@ check "control: review_proof_clean fails a page with no review proof" fails revi
 check "IA: the review proof never claims it runs in your project" review_proof_clean "$home"
 check "IA: Home leaves out the measured line" absent '2,000 pull requests' "$home"
 check "IA: Home primary CTA is Quickstart" grep -qE 'class="sl-link-button[^"]* primary" href="getting-started/"[^>]*>Quickstart' "$home"
-check "IA: Home secondary CTA is How a change ships" grep -qE 'class="sl-link-button[^"]* minimal" href="adoption-trail\.html"[^>]*>How a change ships' "$home"
+check "IA: Home secondary CTA is How a change ships" grep -qE 'class="sl-link-button[^"]* minimal" href="guide/how-a-change-ships\.html"[^>]*>How a change ships' "$home"
 check "IA: Home has exactly one h1" is "$(grep -o '<h1' "$home" | wc -l | tr -d ' ')" 1
 check "IA: the docs map is still built" test -f "$dist/docs-map/index.html"
 

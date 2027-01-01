@@ -2181,7 +2181,7 @@ write_ledger "$tmp" \
 mkdir -p "$tmp/.git/cr-review-rounds/feat"
 printf '2\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
 cp "$SCRIPT_DIR/../lib/"{go-gate,load-dotenv,project-mode}.sh "$tmp/scripts/lib/" || exit 1
-cp "$SCRIPT_DIR/"{known-findings.json,write-verdicts.sh} "$tmp/scripts/cr/" || exit 1
+mkdir -p "$tmp/scripts/handover" && cp "$SCRIPT_DIR/../handover/known-findings.json" "$tmp/scripts/handover/" && cp "$SCRIPT_DIR/write-verdicts.sh" "$tmp/scripts/cr/" || exit 1
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -2916,7 +2916,8 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_floor_artifact "$tmp" "$sha"
-printf '{"panel":[]}\n' > "$tmp/scripts/cr/critics.json"
+mkdir -p "$tmp/scripts/handover" || exit 1
+printf '{"panel":[]}\n' > "$tmp/scripts/handover/critics.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "5v empty panel (critics.json panel=[]) + claude-floor -> exit 0"
@@ -2928,7 +2929,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_floor_artifact "$tmp" "$sha"
-printf '{"panel":[{"slug":"codex"}]}\n' > "$tmp/scripts/cr/critics.json"
+printf '{"panel":[{"slug":"codex"}]}\n' > "$tmp/scripts/handover/critics.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")"
 run_clear "$tmp" 14 "5w non-empty panel, zero non-Claude rows + claude-floor -> exit 14"
 if marker_exists "$tmp"; then pass; else fail "5w silence: marker must REMAIN"; fi
@@ -3771,12 +3772,12 @@ done
 family_repo() {
     make_repo || return 1
     local lib="$SCRIPT_DIR/../lib" policy=""
-    mkdir -p "$tmp/scripts/guardrails" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
+    mkdir -p "$tmp/scripts/guardrails" "$tmp/scripts/handover" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
     cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$lib/pair-scope.sh" "$lib/go-gate.sh" "$lib/git-clean.sh" "$tmp/scripts/lib/" || return 1
     cp "$SCRIPT_DIR/blast-scope.cjs" "$SCRIPT_DIR/critic-pair.cjs" "$SCRIPT_DIR/finding-fingerprint.js" "$tmp/scripts/cr/" || return 1
     cp "$SCRIPT_DIR/../guardrails/lib.sh" "$tmp/scripts/guardrails/lib.sh" || return 1
     printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}],"standby":[{"slug":"gemini","provider":"google"}]}\n' \
-        > "$tmp/scripts/cr/critics.json"
+        > "$tmp/scripts/handover/critics.json"
     printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
     [ -z "${1:-}" ] || policy="\"CR_IMPL_FAMILY_SINCE\":\"$1\""
     [ -z "${2:-}" ] || policy="$policy${policy:+,}\"CR_REQUIRE_CROSS_MODEL\":\"$2\""
@@ -4206,7 +4207,7 @@ pair_repo() {
     cp -R "$PAIR_TPL"/. "$tmp"/ || return 1
     (
         cd "$tmp" || exit 1
-        printf '%s\n' "$reg" > scripts/cr/critics.json
+        printf '%s\n' "$reg" > scripts/handover/critics.json
         git commit -qam registry --allow-empty
         git update-ref refs/remotes/origin/main HEAD
         git push -q origin main

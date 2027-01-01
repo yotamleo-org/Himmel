@@ -60,8 +60,8 @@ The comparison is within one model family and has three outcomes:
 | Newer than that guide | Launches with one `prompt-target: note:` line |
 
 A model of another family, or a prompt with no record, launches with nothing
-printed. An alias such as `opus` is compared as the id in the `alias` table of
-`scripts/lanes/routing-table.json`; the launch still passes the alias. A launch
+printed. An alias such as `opus` is compared as the id it stands for in
+`scripts/models/supported-models.json`; the launch still passes the alias. A launch
 whose model names no version prints a note that nothing was compared. A record
 that cannot be read refuses the launch.
 

@@ -23,7 +23,7 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -60,8 +60,8 @@ cA=$(build_path "$stubA" bash git jq python3 npm -- )
 hA="$work/hA"; mkdir -p "$hA"
 fixtureA="$work/caseA-fixture"; build_fixture "$fixtureA" 0
 set +e
-out=$(PATH="$cA" HOME="$hA" USERPROFILE="$(winpath "$hA")" HIMMELCTL_CACHE_DIR="$(winpath "$hA.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hA.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureA")" \
+out=$(PATH="$cA" HOME="$hA" HIMMELCTL_CACHE_DIR="$hA.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hA.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureA" \
       "$node_bin" "$wizard" update --dry-run \
       </dev/null 2>&1); rc=$?
 set -e
@@ -77,8 +77,8 @@ cB=$(build_path "$stubB" bash git jq python3 npm -- )
 hB="$work/hB"; mkdir -p "$hB"
 fixtureB="$work/caseB-fixture"; build_fixture "$fixtureB" 0
 set +e
-out=$(PATH="$cB" HOME="$hB" USERPROFILE="$(winpath "$hB")" HIMMELCTL_CACHE_DIR="$(winpath "$hB.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hB.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureB")" \
+out=$(PATH="$cB" HOME="$hB" HIMMELCTL_CACHE_DIR="$hB.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hB.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureB" \
       "$node_bin" "$wizard" update \
       </dev/null 2>&1); rc=$?
 set -e
@@ -97,8 +97,8 @@ cOut=$(build_path "$stubOut" bash git jq python3 npm -- )
 hOut="$work/hOut"; mkdir -p "$hOut"
 fixtureOut="$work/caseOut-fixture"; build_fixture "$fixtureOut" 0
 set +e
-out=$(PATH="$cOut" HOME="$hOut" USERPROFILE="$(winpath "$hOut")" HIMMELCTL_CACHE_DIR="$(winpath "$hOut.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hOut.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureOut")" \
+out=$(PATH="$cOut" HOME="$hOut" HIMMELCTL_CACHE_DIR="$hOut.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hOut.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureOut" \
       "$node_bin" "$wizard" update -vvv --no-color --no-sudo \
       </dev/null 2>&1); rc=$?
 set -e
@@ -113,8 +113,8 @@ cC=$(build_path "$stubC" bash git jq python3 npm -- )
 hC="$work/hC"; mkdir -p "$hC"
 fixtureC="$work/caseC-fixture"; build_fixture "$fixtureC" 42
 set +e
-out=$(PATH="$cC" HOME="$hC" USERPROFILE="$(winpath "$hC")" HIMMELCTL_CACHE_DIR="$(winpath "$hC.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hC.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
+out=$(PATH="$cC" HOME="$hC" HIMMELCTL_CACHE_DIR="$hC.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hC.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureC" \
       "$node_bin" "$wizard" update \
       </dev/null 2>&1); rc=$?
 set -e
@@ -128,8 +128,8 @@ cD=$(build_path "$stubD" bash git jq python3 npm -- )
 hD="$work/hD"; mkdir -p "$hD"
 fixtureD="$work/caseD-fixture"; build_fixture "$fixtureD" 0
 set +e
-out=$(PATH="$cD" HOME="$hD" USERPROFILE="$(winpath "$hD")" HIMMELCTL_CACHE_DIR="$(winpath "$hD.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hD.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureD")" \
+out=$(PATH="$cD" HOME="$hD" HIMMELCTL_CACHE_DIR="$hD.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureD" \
       "$node_bin" "$wizard" update --items foo \
       </dev/null 2>&1); rc=$?
 set -e
@@ -145,8 +145,8 @@ cF=$(build_path "$stubF" bash git jq python3 npm -- )
 hF="$work/hF"; mkdir -p "$hF"
 fixtureF="$work/caseF-fixture"; build_fixture "$fixtureF" 0
 set +e
-out=$(PATH="$cF" HOME="$hF" USERPROFILE="$(winpath "$hF")" HIMMELCTL_CACHE_DIR="$(winpath "$hF.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hF.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureF")" \
+out=$(PATH="$cF" HOME="$hF" HIMMELCTL_CACHE_DIR="$hF.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hF.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureF" \
       "$node_bin" "$wizard" update --dry-run \
       </dev/null 2>&1); rc=$?
 set -e
@@ -164,8 +164,8 @@ hG="$work/hG"; mkdir -p "$hG"
 fixtureG="$work/caseG-fixture"; build_fixture "$fixtureG" 0
 printf 'third-party\n' > "$work/isolated-bin/himmelctl.js"
 set +e
-out=$(PATH="$cG" HOME="$hG" USERPROFILE="$(winpath "$hG")" HIMMELCTL_CACHE_DIR="$(winpath "$hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG")" \
+out=$(PATH="$cG" HOME="$hG" HIMMELCTL_CACHE_DIR="$hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \
+      HIMMELCTL_REPO_ROOT="$fixtureG" \
       "$node_bin" "$wizard" update \
       </dev/null 2>&1); rc=$?
 set -e
