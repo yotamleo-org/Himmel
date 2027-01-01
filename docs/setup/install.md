@@ -192,8 +192,9 @@ the secrets in the terminal instead.
 ## Which agents are checked in your project
 
 The checks look at what an agent is about to do. They refuse a call that reads
-a secrets file or edits your project's own checkout. At the end, the installer
-says what each agent has in this project:
+a secrets file, edits your project's own checkout, or merges a pull request
+with open review comments or red tests. At the end, the installer says what
+each agent has in this project:
 
 | Agent | What the install sets up | What you still do |
 |---|---|---|
@@ -201,8 +202,8 @@ says what each agent has in this project:
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
-Two things are set up for Claude Code only: open review comments stop a merge,
-and harmless commands run without a question to you.
+One thing is set up for Claude Code only: harmless commands run without a
+question to you.
 
 For Codex the installer adds its files to the `.codex` folder of your project
 and changes no setting of Codex outside it. What it wrote is noted with the
@@ -257,7 +258,7 @@ and its libraries. The install commit adds `scripts/ci/ci-trust-paths.txt`,
 seeded only when absent; your existing trust list is never overwritten. Until
 that list is on your default branch, the gate refuses every merge from a
 session that loads the new settings, including the adoption PR. You merge
-that first adoption PR yourself, outside Claude, in your Git host's web UI
+that first adoption PR yourself, outside your agent, in your Git host's web UI
 (GitHub or Bitbucket) or your own terminal; no agent session merges it.
 
 A **trust path** is a file that decides whether other changes are safe: your
