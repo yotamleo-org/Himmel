@@ -9,7 +9,8 @@
 # shellcheck disable=SC2016  # the stubs' bodies are single-quoted on purpose: they expand when the stub runs
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SGM="${SILENT_GO_MERGE:-$HERE/silent-go-merge.sh}"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+SGM="${SILENT_GO_MERGE:-$REPO_ROOT/scripts/handover/silent-go-merge.sh}"
 # shellcheck source=../../lib/portable-timeout.sh
 . "$HERE/../../lib/portable-timeout.sh"
 # shellcheck source=../../lib/portable-time.sh
@@ -56,9 +57,10 @@ CO="$WORK/checkout"
 mkdir -p "$CO/scripts/handover"
 git -C "$CO" init -q
 SGM_DIR="$(cd "$(dirname "$SGM")" && pwd)"
-ln -s "$SGM_DIR" "$CO/scripts/handover/chief-kit"
-ln -s "$(cd "$SGM_DIR/../../lib" && pwd)" "$CO/scripts/lib"
-SGM="$CO/scripts/handover/chief-kit/${SGM##*/}"
+ln -s "$SGM_DIR/chief-kit" "$CO/scripts/handover/chief-kit"
+ln -s "$SGM_DIR/${SGM##*/}" "$CO/scripts/handover/${SGM##*/}"
+ln -s "$(cd "$SGM_DIR/../lib" && pwd)" "$CO/scripts/lib"
+SGM="$CO/scripts/handover/${SGM##*/}"
 cat > "$CO/scripts/handover/merge-on-green.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "$0" "$*" >> "$STUB/merges"
@@ -235,7 +237,7 @@ else
 fi
 
 WSTEM="$(basename "$WD" .md)"
-REAL_QL="$SGM_DIR/../queue-lock.sh"
+REAL_QL="$SGM_DIR/queue-lock.sh"
 
 reset yes "- 00:45 LIVE — PR-OPEN-PARKED — slot released"
 portable_touch_ago 46 "$WD"
@@ -479,7 +481,7 @@ check "(gs19) a press past the bound alerts once" "1" "$(n "$STUB/pages" "^SILEN
 check "(gs19) and its child is gone" "gone" "$(if kill -0 "$(cat "$STUB/child")" 2>/dev/null; then echo alive; else echo gone; fi)"
 cp "$STUB/doc-merge.sh" "$CO/scripts/handover/merge-on-green.sh"
 
-LIB="$SGM_DIR/../../lib"
+LIB="$SGM_DIR/../lib"
 SH="$WORK/scan-home"
 SROOT="$WORK/scan-root"
 SST="$SH/.himmel/state/cp/merge-runner.log"
@@ -491,7 +493,7 @@ git clone -q --bare "$CO" "$WORK/bare.git"
 git -C "$CO" remote add origin https://github.com/owner/repo
 git -C "$CO" config "url.$WORK/bare.git.insteadOf" https://github.com/owner/repo
 mkdir -p "$CO/scripts/t3"
-ln -s "$(cd "$SGM_DIR/../../t3" && pwd)/thread-list.sh" "$CO/scripts/t3/thread-list.sh"
+ln -s "$(cd "$SGM_DIR/../t3" && pwd)/thread-list.sh" "$CO/scripts/t3/thread-list.sh"
 
 cat > "$CO/scripts/t3/t3-send.sh" <<'EOF'
 #!/usr/bin/env bash

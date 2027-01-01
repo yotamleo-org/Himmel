@@ -98,7 +98,7 @@ pass() {
     (cd "$co" && env HOME="$home" PATH="$st/bin:$PATH" HANDOVER_DIR="$root" USER_SLUG=ev HIMMEL_TEST_FIXTURE=1 JIRA_CMD="$st/jira.sh" \
         T3_SEND_BIN="$st/t3-cli.sh" T3_USERDATA="$home/.t3/userdata" CHIEF_SILENT_GO_READY_CHECK="$st/ready.sh" \
         CHIEF_WAIT_PAGE_CMD=true GH_READ_ENV_ROOT="$w/no-env" GH_READ_QUIET=1 CP_STATE_DIR="$cp" \
-        bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
+        bash scripts/handover/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
 }
 
 pass
