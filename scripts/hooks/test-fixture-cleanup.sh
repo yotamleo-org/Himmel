@@ -2,6 +2,7 @@
 # test-fixture-cleanup.sh - a suite's home-dir fixture folder is gone after pass, fail, INT and TERM, and a dead run's folder is swept.
 # Promise: a killed or finished suite leaves no fixture folder, and the next run removes only its own dead runs folders.
 # selector: tree-scan
+# The real suite gets INT again each second: bash can lose one that lands while a $( ) runs.
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -167,8 +168,9 @@ else
         done
         check "$sig: e2e made its folder" "$([ -n "$own" ] && echo present || echo gone)" present
         kill -"$sig" "$pid"
-        for _ in $(seq 1 600); do
+        for n in $(seq 1 600); do
             kill -0 "$pid" 2>/dev/null || break  # swallow-ok: a dead pid ends the wait
+            if [ "$sig" = INT ] && [ $((n % 10)) -eq 0 ]; then kill -INT "$pid" 2>/dev/null; fi
             sleep 0.1
         done
         kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"  # swallow-ok: a dead pid is the passing case
