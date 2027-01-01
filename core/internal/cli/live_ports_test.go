@@ -60,7 +60,8 @@ func (tr *trial) liveIndex(name string, more ...string) string {
 
 // Today's runner starts the three scripts. The program answers in Go where it
 // can and starts the unchanged script where it can't; its own count says which
-// of the two it did, so a row that took the other way is seen.
+// of the two it did, so a row that took the other way is seen. The second list
+// has a trigger that nobody compared with the scripts and that no call meets.
 func TestBothRunnersWithTheLivePorts(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("today's runner needs node")
@@ -69,7 +70,6 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 	safe := filepath.Join(tr.home, ".himmel", "secrets")
 	tr.write(filepath.Join(safe, "x"), "x\n")
 	index := tr.liveIndex("live")
-	// A trigger that nobody compared with the scripts and that no call meets.
 	missed := tr.liveIndex("missed", `,"when":{"programs":["absent"]}`)
 	tr.git("add", ".")
 	tr.git("commit", "-qm", "the scripts of this checkout")

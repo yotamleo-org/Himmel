@@ -12,7 +12,9 @@ import (
 )
 
 // The script runs for every row, and the row says which answer it must give and
-// whether Go gives one too. Go never has an answer where the script refuses.
+// whether Go gives one too. Go never has an answer where the script refuses. The
+// last two rows bring a remembered glob as the script writes it, with one
+// harmless folder only: a first reading does not believe it, a nested one does.
 func TestLargeFoldersAndLongCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the script")
@@ -21,8 +23,6 @@ func TestLargeFoldersAndLongCommands(t *testing.T) {
 	many := w.root + "/many"
 	cases := scripttest.ManyFolders(t, many, w.home+"/.himmel/secrets")
 
-	// An entry as the script writes it, that holds one harmless folder only. It
-	// counts in a nested reading, so the refusal in a first one is no accident.
 	glob := many + "/linked/*/"
 	entry, err := exec.Command("/bin/bash", "-c", `cd "$1" || exit 1; g=($2); IFS=' '; sum=$(printf '%s' "${g[*]}" | cksum)
 printf '\002%s|%s|%s\003%s\003' "$PWD" "$2" "$sum" "$3"`, "-", w.work, glob, many+"/linked/run-1/").Output()
