@@ -98,10 +98,13 @@ Behavior:
     still apply.
   - Codex profile instances (codex_<p>) are added—or have their launchArgs
     updated while preserving operator launch policy—when codex-profiles.sh
-    --check --profile <p> exits 0 with "OK codex_<p>" (entries with a custom
-    homePath or shadowHomePath are left alone; rc 1 "NOT OK" skips after an
-    --apply refresh attempt unless a Codex session is busy; other failures
-    exit 2).
+    --check --profile <p> exits 0 with "OK codex_<p>". An entry with a custom
+    homePath or shadowHomePath keeps its config, but its generated
+    displayName label, worker HIMMEL_CONSOLE_LEG and TMPDIR env entries
+    still apply. With --apply, stale shared Codex role skills are refreshed
+    once first (not when run from a Codex thread's own home; it waits while
+    a session uses the shared Codex home, unless --close-working-sessions),
+    and a profile that then checks OK is added or updated. rc 1 "NOT OK" skips the entry; other failures exit 2.
   - Retired profile entries written by this tool are dropped unless open
     threads still reference them (or open thread state is unreadable).
 
