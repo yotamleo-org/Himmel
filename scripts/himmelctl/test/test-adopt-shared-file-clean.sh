@@ -125,7 +125,6 @@ user_settings() {
 user_file="$CLAUDE_CONFIG_DIR/settings.json"
 
 S1="$work/fresh"; new_repo "$S1"
-user_before=$(sha "$user_file")
 adopt_into "$S1" --profile core
 SH="$S1/.claude/settings.json"; LO="$S1/.claude/settings.local.json"
 shared_clean "one" "$SH" "$(jq -c '.starterPlugins' "$template")"
@@ -137,7 +136,7 @@ jq -e '.extraKnownMarketplaces.himmel.source.source == "directory"' "$LO" >/dev/
 jq -e '[.hooks.SessionStart[]?.hooks[].command | select(test("inject-initiative"))] | length == 1' "$LO" >/dev/null 2>&1 && pass "one: the local file has the SessionStart hook" || fail "one: the local file has the SessionStart hook"
 jq -e '(.enabledPlugins // null) == null' "$LO" >/dev/null 2>&1 && pass "one: the local file has no enabledPlugins" || fail "one: the local file has no enabledPlugins"
 git -C "$S1" check-ignore -q .claude/settings.local.json && pass "one: the local file is gitignored" || fail "one: the local file is gitignored"
-[ "$(sha "$user_file")" = "$user_before" ] && pass "one: the user file is byte-identical" || fail "one: the user file is byte-identical"
+[ "$(jq -c . "$user_file")" = '{"cleanupPeriodDays":180}' ] && pass "one: the user file gains only the history period" || fail "one: the user file gains only the history period" "$(jq -c . "$user_file")"
 
 jq -e '(.enabledPlugins // null) == null' "$user_file" >/dev/null 2>&1 && pass "guard: the sandbox user file gained no enabledPlugins key" || fail "guard: the sandbox user file gained no enabledPlugins key" "$(jq -c .enabledPlugins "$user_file")"
 cat > "$user_file" <<JSON
@@ -157,10 +156,10 @@ cat > "$user_file" <<JSON
   }
 }
 JSON
-user_seeded=$(sha "$user_file")
+user_seeded=$(jq -c '. + {cleanupPeriodDays: 180}' "$user_file")
 S1b="$work/seeded"; new_repo "$S1b"
 adopt_into "$S1b" --profile core
-[ "$(sha "$user_file")" = "$user_seeded" ] && pass "guard: a seeded user file (himmel-ops, himmel's marketplace, a third-party plugin) is byte-identical after the adopt" || fail "guard: a seeded user file is byte-identical after the adopt" "$(jq -c . "$user_file")"
+[ "$(jq -c . "$user_file")" = "$user_seeded" ] && pass "guard: a seeded user file (himmel-ops, himmel's marketplace, a third-party plugin) gains only the history period in the adopt" || fail "guard: a seeded user file gains only the history period in the adopt" "$(jq -c . "$user_file")"
 printf '{}\n' > "$user_file"
 }
 

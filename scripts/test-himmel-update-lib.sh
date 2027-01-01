@@ -214,6 +214,7 @@ printf '#!/bin/sh\necho "17 * * * * /x/q.sh # HIMMEL-Qmd-Reindex"\n' > "$tmp/rr-
 out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab-hourly" PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
   UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "qmd armed --hourly falls back to the nudge" "qmd-cadence runners are STALE" "$out"
+check "the nudge for an hourly qmd names the frequency flags" "hourly or --every-hours <N>" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: hourly qmd is not re-armed at the daily default"; else echo "FAIL: hourly qmd re-armed"; cat "$rr/arm.log"; fail=1; fi
 printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 09 * * 2 /x/h.sh # HIMMEL-Pipeline-Harvest\n08 08 * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n30 09 * * 3 /x/l.sh # HIMMEL-Pipeline-Health\nEOT\n' > "$tmp/rr-crons/crontab-weekly"; chmod +x "$tmp/rr-crons/crontab-weekly"
 : > "$rr/arm.log"

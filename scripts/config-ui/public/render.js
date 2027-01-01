@@ -336,7 +336,6 @@ const PLUGIN_WHY = {
   "himmel-guard": "Blocks risky actions such as editing the main branch or reading secret files.",
   "himmel-bus": "Lets Claude sessions send each other messages.",
   "lean-skills": "Everyday engineering skills: planning, debugging and review.",
-  graphify: "Builds a map of the code to answer questions about its structure.",
 };
 function plainFed(r, g) {
   const [kind, rest = ""] = r.id.split(":");

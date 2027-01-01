@@ -9,7 +9,7 @@ _ENGINE = os.environ.get("VAULT_LINT_ENGINE") or os.path.join(
 
 
 class TestCliEncoding(unittest.TestCase):
-    """Regression: non-ASCII output must not crash when stdout is cp1252 (Windows)."""
+    """Regression: non-ASCII output must not crash when stdout is cp1252."""
 
     def test_non_ascii_output_survives_cp1252_stdout(self):
         d = tempfile.mkdtemp()
@@ -307,7 +307,7 @@ class TestDotDirSkip(unittest.TestCase):
 
 class TestReportPathContainment(unittest.TestCase):
     """A config-supplied report_path must not be able to write
-    outside the vault — by absolute path, traversal, or symlink/junction.
+    outside the vault — by absolute path, traversal, or symlink.
     Containment is proven positively (both sides resolved to real paths, then
     ancestor-or-equal), never inferred from the string shape of the value."""
 
@@ -342,19 +342,10 @@ class TestReportPathContainment(unittest.TestCase):
         r = self._run_engine(vault, "../outside/pwned.md")
         self._assert_refused(r, outside / "pwned.md")
 
-    def test_symlink_or_junction_escape_refused(self):
+    def test_symlink_escape_refused(self):
         _, vault, outside = self._dirs()
         link = vault / "linked"
-        try:
-            os.symlink(outside, link)
-        except OSError:
-            try:
-                import _winapi
-                _winapi.CreateJunction(str(outside), str(link))
-            except (ImportError, OSError) as e:
-                raise unittest.SkipTest(
-                    "cannot create a symlink or junction in this envelope "
-                    f"({e}); symlink-escape case NOT verified")
+        os.symlink(outside, link)
         r = self._run_engine(vault, "linked/pwned.md")
         self._assert_refused(r, outside / "pwned.md")
 
