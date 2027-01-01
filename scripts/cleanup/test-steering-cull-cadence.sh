@@ -271,8 +271,8 @@ chmod +x "$W/lane.sh"
 export STEERING_CULL_API_LANE="$W/lane.sh"
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [LOW] CLAUDE.md:1 - x\n"}))' > "$W/claude.json"
 rm -f "$W/argv" "$W/lane-argv"
-: > "$INB_B"; : > "$W/alerts.log"
-printf 'slug=u__himmel__new-chief session=s host=h age=40s status=OK\n' > "$W/sweep.txt"
+: > "$INBOX"; : > "$W/alerts.log"
+printf '{"chiefs":{"new-chief":{"mode":"t3","state":"active","primary":true,"threadId":"thread-new"}}}\n' > "$CP_STATE_DIR/chief-target.json"
 
 rm -f "$W/cred"
 env -u STEERING_CULL_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=dummy-not-a-key ANTHROPIC_AUTH_TOKEN=dummy-not-a-token ANTHROPIC_ORG_A_KEY=dummy-not-a-key ANTHROPIC_ORG_B_KEY=dummy-not-a-key ANTHROPIC_ORG_C_KEY=dummy-not-a-key ANTHROPIC_ORG_D_KEY=dummy-not-a-key LQ_API_KEY=dummy-not-a-key bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8d.out" 2>&1
@@ -313,7 +313,7 @@ has "lane runs on the chosen account" "acct=B" "$W/lane-argv"
 hasnt "lane argv never carries bypassPermissions" "bypassPermissions" "$W/lane-argv"
 hasnt "lane argv never carries --tools (the lane adds its own)" "arg=--tools" "$W/lane-argv"
 [ ! -e "$W/argv" ] && pass "api backend never runs the subscription claude" || fail "subscription claude ran on the api backend"
-has "api run still delivers to the chief" "[steering-cull]" "$INB_B"
+has "api run still delivers to the chief" "thread-new	steering-cull: proposal" "$INBOX"
 rm -f "$W/lane-argv"
 HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=D STEERING_CULL_BACKEND=api bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8dd.out" 2>&1
 check "api backend on account D exits 0" 0 $?

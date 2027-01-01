@@ -141,6 +141,11 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
         bash "$ALERT" fail steering-cull no-chief "$doc"
         return 1
     fi
+    guard_rc=0
+    bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-send "${CP_STATE_DIR:-${HOME:-}/.himmel/state/cp}/chief-target.json" || guard_rc=$?
+    if [ "$guard_rc" = 77 ]; then
+        return 1
+    fi
     if printf 'steering-cull: proposal %s: %s low, %s escalated\n' "$doc" "$low" "$esc" \
         | bash "$SCRIPT_DIR/../t3/t3-send.sh" --refuse-settled --idempotency-key "steering-cull-$date" "$chief" -; then
         bash "$ALERT" clear steering-cull
