@@ -132,6 +132,8 @@ Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. Himmel takes
 
 An id that is not a current GPT model falls back to `gpt-6.2-sol` in the model list and in lane routing, with a warning naming `models.gpt`.
 
+Himmel's own default is one line, `gpt` under `family_defaults` in `scripts/models/supported-models.json`. Your key wins over it.
+
 A Codex thread that is started without a model does not ask Himmel. It takes the `model` line of Codex's own settings, `~/.codex/config.toml`.
 
 ### Codex spent limit
