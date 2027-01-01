@@ -2060,10 +2060,14 @@ ms3_build() {
     ms_gen "$1" "$MS3K" "$2"
     { [ "$rc" = 0 ] && [ "$(lk_lines "$(cg_brief "$1")")" = "$LK_BUILD" ]; } && pass "R3 control: $3 makes a build leg" || fail "R3 control $3 rc=$rc: $cgo"
 }
+ms3_refused() {
+    ms_gen "$1" "$MS3K" "$2"
+    { [ "$rc" = 1 ] && [ -z "$(cg_brief "$1")" ] && ms_has "$cgo" "brief-lint refuses the brief"; } && pass "R3 control: $3 is refused" || fail "R3 control $3 rc=$rc: $cgo"
+}
 ms3_build ms3data "$MS3.md $MS_DIR/$MS3K-data.json" "a non-sibling .json beside the spec"
 ms3_build ms3list "$MS_DIR/ ($MS3K-x.md, $MS3K-x.estimate.json)" "the absolute dir/ (a, b) list form"
-ms3_build ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
-ms3_build ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
+ms3_refused ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
+ms3_refused ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
 ms3_build ms3sym "$MS_DIR/$MS3K-sym.md $MS_DIR/$MS3K-sym.estimate.json" "an estimate that is a symlink to a file outside the root"
 cg_mirror "$KP"-9469 Task Medium '["core"]'
 ms_gen ms3flip "$KP"-9469 "docs/foo.md; grep scripts/ (x.sh, y.sh) -n"
