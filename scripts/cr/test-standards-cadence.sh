@@ -5,7 +5,7 @@
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
-HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/standards-cadence.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; SCRIPT="$REPO/scripts/handover/standards-cadence.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sc-test.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
 fails=0
 check()        { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -105,5 +105,15 @@ out="$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --since 7x 2>&1)"; rc=$?
 check "usage: bad --since exits 2" "$rc" "2"
 out="$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --bogus 2>&1)"; rc=$?
 check "usage: unknown flag exits 2" "$rc" "2"
+
+place() {
+  mkdir -p "$tmp/$2"
+  HANDOVER_DIR="$tmp/$2" KNOWN_FINDINGS_FILE="$tmp/kf.json" CR_LEDGER="$tmp/ledger.jsonl" STANDARDS_CADENCE_TODAY="$TODAY" bash "$1" --since 7d > "$tmp/$2.out" 2>&1
+  echo "rc=$?"; sed "s#$tmp/$2#RECORDS#g" "$tmp/$2.out" "$tmp/$2/cr-tune/proposals-$TODAY.md"
+}
+old_run="$(place "$HERE/standards-cadence.sh" old-place)"
+check "the old place writes the same proposals" "$old_run" "$(place "$SCRIPT" new-place)"
+contains "the old place writes proposals" "$old_run" "- [jq-bool] target: lint or check"
+check "the old place refuses an unknown option" "$(HANDOVER_DIR="$tmp/handovers" bash "$HERE/standards-cadence.sh" --bogus 2>&1; echo "rc=$?")" "$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --bogus 2>&1; echo "rc=2")"
 
 [ "$fails" -eq 0 ] && { echo "all ok"; exit 0; } || { echo "$fails failure(s)"; exit 1; }
