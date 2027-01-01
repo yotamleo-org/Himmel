@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: Reject missing or unreadable lists, permission-request events and options.
+# Promise: Reject missing or unreadable lists and permission-request entries that can't refuse in Codex's form.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
@@ -73,14 +73,20 @@ for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
     except (OSError, ValueError) as error:
         unreadable(rel, error)
 
-def inspect(command, rel):
+answer = re.compile(r'hookSpecificOutput:\s*\{\s*hookEventName:\s*PermissionRequest,\s*decision:\s*\{\s*behavior:\s*deny\b')
+
+def inspect(command, rel, permission):
     if not isinstance(command, str) or not command.strip():
         raise ValueError('missing command')
     # Check literal words even inside quoted commands, without running a shell.
     text = re.sub(r'\\\n|[\\\'"]', '', command)
-    for word in re.split(r'[\s;&|()<>]+', text):
-        if word == '--permission-request':
-            problems.append(f'UNKNOWN-OPTION {rel}: --permission-request is not supported')
+    option = '--permission-request' in re.split(r'[\s;&|()<>]+', text)
+    if option and not permission:
+        problems.append(f'WRONG-OPTION {rel}: --permission-request on another event')
+    if permission and not option:
+        problems.append(f'NO-OPTION {rel}: a permission request without --permission-request')
+    if permission and not answer.search(text):
+        problems.append(f'NO-FALLBACK {rel}: a permission request without a refusal of its own form')
 
 count = 0
 for rel in lists.values():
@@ -89,8 +95,7 @@ for rel in lists.values():
         if not isinstance(events, dict):
             raise ValueError('no hooks object')
         for event, blocks in events.items():
-            if re.fullmatch('permission_?request', event, re.I):
-                problems.append(f'PERMISSION-ENTRY {rel}: {event}')
+            permission = bool(re.fullmatch('permission_?request', event, re.I))
             if not isinstance(blocks, list):
                 raise ValueError('expected a list of matchers')
             for block in blocks:
@@ -101,7 +106,7 @@ for rel in lists.values():
                 for hook in block['hooks']:
                     if hook['type'] != 'command':
                         raise ValueError('unsupported hook type')
-                    inspect(hook['command'], rel)
+                    inspect(hook['command'], rel, permission)
                     count += 1
     except (OSError, ValueError, KeyError, TypeError) as error:
         unreadable(rel, error)
@@ -157,9 +162,12 @@ only_problem_in_copy() {
 }
 
 only_problem_in_copy none "an unchanged copy passes" ''
+FALLBACK="'[ -f run-hook.sh ] || { echo ' + JSON.stringify(JSON.stringify({hookSpecificOutput:{hookEventName:'PermissionRequest',decision:{behavior:'deny',message:'no checkout'}}})) + '; exit 0; }; '"
 python3 -I "$T/lists.py" "$ROOT" --names > "$T/names" || exit 1
 while read -r p missing; do
-  only_problem_in_copy PERMISSION-ENTRY "a permission request in the list of $p is refused" "add('$p', 'PermissionRequest', 'true')"
+  only_problem_in_copy none "a permission request in the list of $p, with option and fallback" "add('$p', 'PermissionRequest', $FALLBACK + 'run-hook.sh --permission-request a.sh')"
+  only_problem_in_copy NO-OPTION "a permission request in the list of $p needs the option" "add('$p', 'PermissionRequest', $FALLBACK + 'run-hook.sh a.sh')"
+  only_problem_in_copy NO-FALLBACK "a permission request in the list of $p needs its fallback" "add('$p', 'PermissionRequest', 'run-hook.sh --permission-request a.sh')"
   only_problem_in_copy "$missing" "a missing list of $p gives $missing" "fs.rmSync(at(list('$p')))"
 done < "$T/names"
 only_problem_in_copy UNREADABLE "a list that is not JSON is refused" "fs.writeFileSync(at(list('himmel-ops')), '{')"
@@ -176,9 +184,11 @@ only_problem_in_copy UNREADABLE "a supplied optional list is read" "fs.mkdirSync
 only_problem_in_copy UNREADABLE "a broken optional link is unreadable" "const f = at(list('handover')); fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.rmSync(f, {force:true}); fs.symlinkSync('missing.json', f)"
 only_problem_in_copy none "unselected plugins are ignored" "const f = at('scripts/codex/himmel-plugin-set.conf'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\\blean-skills\\b/g, '')); fs.rmSync(at(list('lean-skills')), {force:true})"
 
-only_problem_in_copy UNKNOWN-OPTION "--permission-request is refused" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
-only_problem_in_copy UNKNOWN-OPTION "a continued command receives the same check" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
-only_problem_in_copy UNKNOWN-OPTION "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
+only_problem_in_copy WRONG-OPTION "--permission-request on a tool call is refused" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
+only_problem_in_copy WRONG-OPTION "a continued command receives the same check" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
+only_problem_in_copy WRONG-OPTION "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
+
+only_problem_in_copy NO-FALLBACK "a tool call's fallback does not count for a permission request" "add('project', 'PermissionRequest', 'echo ' + JSON.stringify(JSON.stringify({decision:'block',reason:'x'})) + '; run-hook.sh --permission-request a.sh')"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

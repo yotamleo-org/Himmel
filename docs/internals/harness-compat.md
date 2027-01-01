@@ -238,7 +238,7 @@ hand-written `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…` resolves to
 `.codex/hooks.json` routes `command` through `.codex/run-hook.sh --sandbox`,
 which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
-for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
+for exit 2 before a tool call, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
 **A guardrail that gives no verdict refuses the call too:** before a tool call
 or a permission request, any exit code other than 0 and 2 becomes the same deny

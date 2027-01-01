@@ -35,6 +35,9 @@ fail_precondition() {
     printf '%s; advisory hook did not run\n' "$1" >&2
     exit 1
   fi
+  if [ "$(jq -rs 'select(length == 1) | .[0].hook_event_name? // empty' 2>/dev/null)" = PermissionRequest ]; then
+    started_for=PermissionRequest
+  fi
   emit_deny "$1"
 }
 
@@ -294,7 +297,9 @@ for script in "${scripts[@]}"; do
   if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
-  if [ "$ev" = PermissionRequest ] && [[ ${out//$'\n'/X} =~ $deny_behavior_pattern ]]; then
+  if [ "$ev" = PermissionRequest ] && { [[ $out =~ $deny_behavior_pattern ]] ||
+     printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' |
+       jq -en 'input | .hookSpecificOutput.decision.behavior == "deny"' >/dev/null 2>&1; }; then
     is_deny=1
   fi
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch

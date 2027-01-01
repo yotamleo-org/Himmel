@@ -385,7 +385,9 @@ EOF
 chmod +x "$T/fmtjq/jq"
 
 old_form='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","permissionDecision":"deny","permissionDecisionReason":"x"}}'
-if ! refusal_text PermissionRequest "$old_form" >/dev/null && refusal_text PreToolUse "${old_form/PermissionRequest/PreToolUse}" >/dev/null; then
+printf '%s' "$old_form" > "$T/old-form.json"
+if ! node "$SCHEMA_CHECK" "$SCHEMAS/permission-request.command.output.schema.json" "$T/old-form.json" >/dev/null 2>&1 &&
+   refusal_text PreToolUse "${old_form/PermissionRequest/PreToolUse}" >/dev/null; then
   ok "control: Codex's schema takes the form of a tool call only for a tool call"
 else bad "control: Codex's schema takes the form of a tool call only for a tool call"; fi
 
@@ -420,9 +422,14 @@ done
 
 for row in '|missing script name' 'c1.sh++c2.sh|malformed guardrail chain' 'nonexistent-guardrail.sh|not found at'; do
   IFS='|' read -r chain what <<< "$row"
-  CHAIN_STDIN="$PERM_EV" run_chain "$chain" --permission-request
-  if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$what"; then ok "permission request, before a check runs, $what: a refusal in Codex's form"
-  else bad "permission request, before a check runs, $what: a refusal in Codex's form (rc=$crc, out=$cout)"; fi
+  for start in --permission-request --sandbox; do
+    CHAIN_STDIN="$PERM_EV" run_chain "$chain" "$start"
+    if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$what"; then ok "permission request, $start, before a check runs, $what: a refusal in Codex's form"
+    else bad "permission request, $start, before a check runs, $what: a refusal in Codex's form (rc=$crc, out=$cout)"; fi
+  done
+  CHAIN_STDIN="$PRE_EV" run_chain "$chain" --sandbox
+  if text="$(refusal_text PreToolUse "$cout")" && grepq "$text" -F -e "$what"; then ok "tool call, before a check runs, $what: the refusal keeps its form"
+  else bad "tool call, before a check runs, $what: the refusal keeps its form (rc=$crc, out=$cout)"; fi
 done
 cout="$(printf '%s' "$PERM_EV" | env -u CLAUDE_PROJECT_DIR HIMMEL_CODEX_HOOK_EVENT=PermissionRequest bash "$T/.codex/codex-hook-adapter.sh" c1.sh 2>/dev/null)"
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e 'CLAUDE_PROJECT_DIR unset'; then ok "permission request, before a check runs, no project folder: a refusal in Codex's form"
@@ -434,6 +441,14 @@ CHAIN_STDIN="$PERM_EV" run_chain 'c1.sh+cpermdeny.sh+c3.sh' --permission-request
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e 'perm-reason-xyz' && [ "$clog" = "c1.sh cpermdeny.sh " ]; then
   ok "permission request: a check that answers behavior deny refuses, and the later checks do not run"
 else bad "permission request: a check that answers behavior deny refuses (log='$clog', out=$cout)"; fi
+mk_member cpermlines.sh 'printf "%s\n" "{\"hookSpecificOutput\": {\"decision\": {" "\"behavior\":" "\"deny\"," "\"message\": \"perm-lines-xyz\"}}}"' 'exit 0'
+mk_member cpermescape.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"\\u0064eny\",\"message\":\"perm-escape-xyz\"}}}"' 'exit 0'
+for row in 'cpermlines.sh|perm-lines-xyz|over several lines' 'cpermescape.sh|perm-escape-xyz|with an escaped letter'; do
+  IFS='|' read -r member want how <<< "$row"
+  CHAIN_STDIN="$PERM_EV" run_chain "$member" --permission-request
+  if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$want"; then ok "permission request: a check that answers behavior deny $how refuses"
+  else bad "permission request: a check that answers behavior deny $how refuses (out=$cout)"; fi
+done
 CHAIN_STDIN="$PERM_EV" run_chain 'cpermallow.sh+c2.sh' --permission-request
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cpermallow.sh c2.sh " ]; then ok "permission request: a check that allows leaves the question to Codex"
 else bad "permission request: a check that allows leaves the question to Codex (log='$clog', out=$cout)"; fi
