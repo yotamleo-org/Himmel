@@ -57,7 +57,7 @@ done
 
 fixture() {
   X="$work/$1"
-  export HOME="$X/home" USERPROFILE="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel" \
+  export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel" \
     HIMMEL_LUNA_CONFIG_PATH="$X/home/luna-config.json" HIMMEL_PROVENANCE_DIR="$X/home/prov" \
     HIMMEL_MCP_ONDEMAND_FILE="$X/home/mcp-on-demand.json" GIT_CONFIG_GLOBAL="$X/home/.gitconfig"
   mkdir -p "$CLAUDE_CONFIG_DIR" "$X/proj" || die "mkdir $X"

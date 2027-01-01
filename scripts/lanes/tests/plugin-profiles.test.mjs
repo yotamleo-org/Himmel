@@ -832,7 +832,7 @@ test('CLI: node plugin-profiles.mjs bare prints exactly the three shipped floor 
   const run = spawnSync(process.execPath, [cli, 'bare'], {
     encoding: 'utf8',
     cwd,
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir },
+    env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configDir },
   });
   assert.equal(run.status, 0, run.stderr);
   const p = JSON.parse(run.stdout).enabledPlugins;
@@ -1069,7 +1069,7 @@ test('CLI: --mcp-config resolves worker-impl\'s qmd definition from the marketpl
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const cwd = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const home = makeTmpDir('pp-cli-mcp-home-');
-  const run = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config'], { encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const run = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config'], { encoding: 'utf8', cwd, env: { ...process.env, HOME: home } });
   assert.equal(run.status, 0, run.stderr);
   const qmd = JSON.parse(run.stdout).mcpServers.qmd;
   assert.deepEqual({ ...qmd, headersHelper: undefined }, { type: 'http', url: 'http://localhost:8181/mcp', headersHelper: undefined });
@@ -1079,7 +1079,7 @@ test('CLI: --mcp-config resolves worker-impl\'s qmd definition from the marketpl
 test('CLI: --mcp-servers / --mcp-config reject trailing argv instead of silently ignoring it', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const home = makeTmpDir('pp-cli-mcp-trailing-home-');
-  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const env = { ...process.env, HOME: home };
   const mcpConfigRun = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config', '--add-plugins', 'x@y'], { encoding: 'utf8', env });
   assert.equal(mcpConfigRun.status, 2);
   assert.match(mcpConfigRun.stderr, /unknown argument/);
@@ -1092,7 +1092,7 @@ test('CLI: --mcp-config alone (no trailing argv) still succeeds', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const cwd = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const home = makeTmpDir('pp-cli-mcp-trailing-ok-home-');
-  const run = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config'], { encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const run = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config'], { encoding: 'utf8', cwd, env: { ...process.env, HOME: home } });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(JSON.parse(run.stdout).mcpServers);
 });
@@ -1109,7 +1109,7 @@ test('CLI: --mcp-config resolves the repo placeholder from a non-git copy with H
   registry.profiles.chief.mcpServers = ['probe'];
   writeFileSync(join(copy, 'scripts', 'lanes', 'plugin-profiles.json'), JSON.stringify(registry));
   const home = makeTmpDir('pp-cli-nongit-home-');
-  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const env = { ...process.env, HOME: home };
   delete env.HIMMEL_REPO;
   const run = spawnSync(process.execPath, [join(copy, 'scripts', 'lanes', 'plugin-profiles.mjs'), 'chief', '--mcp-config'], { encoding: 'utf8', cwd: copy, env });
   assert.equal(run.status, 0, run.stderr);
@@ -1196,7 +1196,7 @@ test('validateRegistry: mcpCatalog url/command/args — ordinary filesystem path
     mcpCatalog: {
       x: {
         command: '/usr/local/lib/nodemodules/someserver/dist/index.js',
-        args: ['/home/user/documents/mcpservers/server.js', 'C:/Users/user/Documents/github/himmel/scripts/x.js'],
+        args: ['/home/user/documents/mcpservers/server.js', '/srv/user/Documents/github/himmel/scripts/x.js'],
       },
     },
   }), []);
@@ -1213,7 +1213,7 @@ test('regression (finding 1, codex-adv-1): CLI uses the child effective CLAUDE_C
   const run = spawnSync(process.execPath, [cli, 'bare'], {
     encoding: 'utf8',
     cwd,
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir },
+    env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configDir },
   });
   assert.equal(run.status, 0, run.stderr);
   const p = JSON.parse(run.stdout).enabledPlugins;
@@ -1482,7 +1482,7 @@ for (const key of ['GIT_DIR', 'GIT_COMMON_DIR']) {
     const { repo: evil } = primaryWithWorktree();
     const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
     const run = spawnSync(process.execPath, [cli, 'worker-impl'], {
-      encoding: 'utf8', cwd: wt, env: { ...process.env, HOME: root, USERPROFILE: root, HIMMEL_REPO: wt, [key]: join(evil, '.git') },
+      encoding: 'utf8', cwd: wt, env: { ...process.env, HOME: root, HIMMEL_REPO: wt, [key]: join(evil, '.git') },
     });
     assert.equal(run.status, 0, run.stderr);
     const { allow } = JSON.parse(run.stdout).permissions;
@@ -1495,7 +1495,7 @@ test('CLI run from a worker worktree emits the PRIMARY absolute merge literal, n
   const { root, repo, wt } = primaryWithWorktree();
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const run = spawnSync(process.execPath, [cli, 'worker-impl'], {
-    encoding: 'utf8', cwd: wt, env: { ...process.env, HOME: root, USERPROFILE: root, HIMMEL_REPO: wt },
+    encoding: 'utf8', cwd: wt, env: { ...process.env, HOME: root, HIMMEL_REPO: wt },
   });
   assert.equal(run.status, 0, run.stderr);
   const { allow } = JSON.parse(run.stdout).permissions;
@@ -1805,7 +1805,7 @@ test('CLI reads the fork registry from the anchor, never the worktree copy', () 
   put(repo, 'yotamleo-org/qmd');
   put(wt, 'yotamleo-org/evil');
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
-  const env = { ...process.env, HOME: root, USERPROFILE: root, HIMMEL_REPO: wt };
+  const env = { ...process.env, HOME: root, HIMMEL_REPO: wt };
   delete env.PLUGIN_PROFILES_ADAPTERS;
   const run = spawnSync(process.execPath, [cli, 'worker-impl'], { encoding: 'utf8', cwd: wt, env });
   assert.equal(run.status, 0, run.stderr);
@@ -1824,7 +1824,7 @@ test('PLUGIN_PROFILES_ADAPTERS reads the fork registry of the tree under test; u
   const treeRegistry = put(wt, 'yotamleo-org/qmd');
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const run = (override) => {
-    const env = { ...process.env, HOME: root, USERPROFILE: root, HIMMEL_REPO: wt };
+    const env = { ...process.env, HOME: root, HIMMEL_REPO: wt };
     delete env.PLUGIN_PROFILES_ADAPTERS;
     if (override) env.PLUGIN_PROFILES_ADAPTERS = override;
     return spawnSync(process.execPath, [cli, 'worker-impl'], { encoding: 'utf8', cwd: wt, env });
@@ -2003,7 +2003,7 @@ for (const list of ['worker-impl,code', 'code,worker-impl,code-ui', 'worker-impl
     const run = spawnSync(process.execPath, [CLI, list], {
       encoding: 'utf8',
       cwd: home,
-      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+      env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
     });
     assert.equal(run.status, 0, run.stderr);
     const settings = JSON.parse(run.stdout);

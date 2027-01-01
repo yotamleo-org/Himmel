@@ -638,16 +638,14 @@ function runStubbedProbe(args) {
   }
 }
 
-const noShStub = process.platform === 'win32';
-
-test('billed gate: without --billed or the variable the probe refuses, names both and calls no model', { skip: noShStub }, () => {
+test('billed gate: without --billed or the variable the probe refuses, names both and calls no model', () => {
   const r = runStubbedProbe(['--profile', 'no-such-profile']);
   assert.equal(r.status, 3, r.out);
   assert.match(r.out, /--billed or set HIMMEL_BILLED_OK=1/);
   assert.equal(r.called, 0);
 });
 
-test('billed gate: --billed alone passes it and the stubbed model is called', { skip: noShStub }, () => {
+test('billed gate: --billed alone passes it and the stubbed model is called', () => {
   const r = runStubbedProbe(['--billed', '--profile', 'no-such-profile']);
   assert.equal(r.status, 2, r.out);
   assert.match(r.out, /unknown profile/);

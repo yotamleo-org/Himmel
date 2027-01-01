@@ -236,7 +236,7 @@ assert_not_has "M2 the built-in default path is NOT re-derived" "channels/telegr
 fixture d1
 before="$FX/before.txt"; after="$FX/after.txt"
 snap "$FX_HOME" "$FX_PROJ" > "$before"
-out=$(cd "$FX_PROJ" && HOME="$FX_HOME" USERPROFILE="$FX_HOME" PATH="$STUB:$HBIN" \
+out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" \
     node "$BIN_JS" uninstall --dry-run </dev/null 2>&1); rc=$?
 snap "$FX_HOME" "$FX_PROJ" > "$after"
 assert_rc "D1 himmelctl uninstall --dry-run" 0 "$rc"
@@ -261,8 +261,6 @@ assert_has "D1 says it is a dry run" "dry-run" "$out"
 fixture e06
 run_uninstall --dry-run --skip-plugins
 assert_rc "E06 dry-run on a host without an AUR payload" 0 "$rc"
-assert_not_has "E06 no Windows logon task is listed" "logon task" "$out"
-assert_not_has "E06 the Windows task name is not named either" "HimmelTelegramBridge" "$out"
 e06_aur="$FX_HOME/no-such-aur-prefix"
 awk -F'\t' -v OFS='\t' -v p="$e06_aur" '$1 == "aur-package" { $6 = p } { print }' "$MANIFEST" > "$FX/e06-manifest.tsv"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIFEST="$FX/e06-manifest.tsv" \
@@ -270,10 +268,6 @@ out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_MANIF
 assert_rc "E06 dry-run with an AUR payload path that is absent" 0 "$rc"
 assert_not_has "E06 no AUR payload row when its path is absent" "$e06_aur" "$out"
 assert_has "E06 the scheduled-jobs row itself stays" "HIMMEL-Resume-*" "$out"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/schtasks"; chmod 755 "$STUB/schtasks"
-run_uninstall --dry-run --skip-plugins
-rm -f "$STUB/schtasks"
-assert_not_has "E06 a host with schtasks on PATH still lists no logon task" "logon task" "$out"
 
 fixture s1
 printf '%s\n' "$SETTINGS_JSON" | jq '. + {cleanupPeriodDays: 180}' > "$FX_HOME/.claude/settings.json"
@@ -449,7 +443,7 @@ mkdir -p "$HREPO/scripts"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/uninstall-args.log"\nexit 0\n' "$FX" > "$HREPO/scripts/uninstall.sh"
 chmod 755 "$HREPO/scripts/uninstall.sh"
 himmelctl_stub() {
-    out=$(cd "$FX_PROJ" && HOME="$FX_HOME" USERPROFILE="$FX_HOME" PATH="$STUB:$HBIN" HIMMELCTL_REPO_ROOT="$HREPO" \
+    out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMELCTL_REPO_ROOT="$HREPO" \
         HIMMELCTL_BIN_DIR="$FX/bin" node "$BIN_JS" uninstall "$@" </dev/null 2>&1); rc=$?
 }
 : > "$FX/uninstall-args.log"

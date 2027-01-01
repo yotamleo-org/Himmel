@@ -1040,7 +1040,7 @@ test("quiet-run orphan gauge is linux-only, reads the injected proc root, and fa
 });
 
 function sessionStart(sessionId: string, startedAt: string, transcriptPath: string | null, host = "test-host"): SessionRunRow {
-  return { v: 1, kind: "session", ev: "start", session_id: sessionId, cwd: "C:\\repo", transcript_path: transcriptPath, host, started_at: startedAt, pid: null };
+  return { v: 1, kind: "session", ev: "start", session_id: sessionId, cwd: "/srv/repo", transcript_path: transcriptPath, host, started_at: startedAt, pid: null };
 }
 
 function sessionEndRow(sessionId: string, endedAt: string, reason: SessionEndReason): SessionRunRow {
@@ -1592,10 +1592,10 @@ test("exporter follows a moved ledgers.json default_path for flow-runs, session-
   expect(body).toContain("himmel_eval_* partial: 1 unparseable eval-runs row");
 });
 
-test("registryLedgerPath keeps USERPROFILE-first home for census and eval-runs, HOME-first for flow-runs", () => {
-  const env = { HOME: "/h", USERPROFILE: "/u" };
-  expect(registryLedgerPath("tool-call-census", env)).toBe(join("/u", ".himmel", "tool-call-census.jsonl"));
-  expect(registryLedgerPath("eval-runs", env)).toBe(join("/u", ".himmel", "eval-runs.jsonl"));
+test("registryLedgerPath resolves census, eval-runs and flow-runs under HOME", () => {
+  const env = { HOME: "/h" };
+  expect(registryLedgerPath("tool-call-census", env)).toBe(join("/h", ".himmel", "tool-call-census.jsonl"));
+  expect(registryLedgerPath("eval-runs", env)).toBe(join("/h", ".himmel", "eval-runs.jsonl"));
   expect(registryLedgerPath("flow-runs", env)).toBe(join("/h", ".himmel", "flow-runs.jsonl"));
 });
 
