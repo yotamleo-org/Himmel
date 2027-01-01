@@ -48,6 +48,8 @@ case "${1:-}" in
     # shellcheck source=../../lib/cadence-format.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/cadence-format.sh"
+    # shellcheck source=../../cadence-cron.sh
+    . "$_CADENCE_SCRIPT_DIR/../../cadence-cron.sh" || exit 4
     # shellcheck source=../../lib/observability-registry.sh
     # shellcheck disable=SC1091
     . "$_CADENCE_SCRIPT_DIR/../../lib/observability-registry.sh"
@@ -233,11 +235,12 @@ cmd_status() {
         }
         cron_read
         echo "pull-cadence status:"
-        local entry sched n_entries dup=""
-        entry=$(cron_existing | head -1)
+        local entries entry sched n_entries dup=""
+        entries=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")
+        entry=${entries%%$'\n'*}
         if [ -n "$entry" ]; then
             sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-            n_entries=$(cron_existing | grep -c . || true)
+            n_entries=$(printf '%s\n' "$entries" | grep -c .)
             [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
             echo "ARMED      $TASK_NAME (cron: $sched)$dup"
         else

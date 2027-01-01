@@ -15,6 +15,7 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/config"
+	"himmel/core/internal/guards"
 	"himmel/core/internal/integrity"
 	"himmel/core/internal/telemetry"
 )
@@ -148,6 +149,9 @@ type run struct {
 
 	// ctx ends when the join timer abandons the groups.
 	ctx context.Context
+
+	// shared is what the Go checks of this event have read of the call.
+	shared guards.Shared
 }
 
 type groupResult struct {

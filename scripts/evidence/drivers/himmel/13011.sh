@@ -272,6 +272,9 @@ tried merged-commit 0 proj "git commit -m x" "$tree/scripts/hooks/block-merged-p
 tried plugin-wrapper 2 proj "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
 tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destroy"
 tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
+live="$tree/scripts/hooks/block-edit-live-settings.sh"
+tried finished-heredoc 0 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json\nEOF' "$live"
+tried unfinished-heredoc 2 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json' "$live"
 
 [ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"

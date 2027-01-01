@@ -481,3 +481,9 @@ func Compare(t *testing.T, s Suite, record bool) {
 		save(t, path, cases)
 	}
 }
+
+// Marked reports whether a check left a file, named from the plain layout's root.
+func (w *World) Marked(name string) bool {
+	_, err := os.Stat(filepath.Join(w.roots["plain"], name))
+	return err == nil
+}

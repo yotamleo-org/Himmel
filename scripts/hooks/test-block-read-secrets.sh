@@ -2850,6 +2850,18 @@ assert_rc "14638 allowed: the same with the full name of sed" 0 "$(nf_rc "$(j_ba
 assert_rc "14638 allowed: every folder after a folder change" 0 "$(cd "$nf_dir/docs" && run_case "$(j_bash 'cd sub && grep -r x */')")"
 assert_rc "14638 Read of a link to a page" 0 "$(nf_rc "$(j_read "$nf_dir/readme")")"
 assert_rc "14638 Grep in a linked folder of pages" 0 "$(nf_rc "$(j_grep "$nf_dir/pages/")")"
+for n in home/.ssh/config home/.ssh/known_hosts home/.aws/config home/.aws/notes; do echo made up > "$nf_dir/$n"; done
+here_rc() { (cd "$nf_dir/home/$1" && run_case "$(j_bash "$2")"); }
+for w in 'cat plain' 'cat ./plain' 'cat "plain"' 'cat pla*n' 'cat < plain' 'cp plain /x/' 'gh api x -F a=@pla*n' "bash -c 'cat plain'" 'grep -r x .' 'cat plain.pub plain'; do
+    assert_rc "14652 refused: $w" 2 "$(here_rc .ssh "$w")"
+done
+assert_rc "14652 refused: cat config" 2 "$(here_rc .aws 'cat config')"
+for w in 'cat plain.pub' 'cat ./plain.pub' 'cat known_hosts' 'cat config' 'ls -l plain'; do
+    assert_rc "14652 allowed: $w" 0 "$(here_rc .ssh "$w")"
+done
+assert_rc "14652 allowed: cat notes" 0 "$(here_rc .aws 'cat notes')"
+mkdir -p "$nf_dir/home/Config-Audit/backups" && echo made up > "$nf_dir/home/Config-Audit/backups/kept" || exit 1
+assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Audit/backups 'cat kept')"
 rm -rf "$nf_dir"
 
 echo ""

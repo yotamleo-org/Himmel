@@ -59,7 +59,7 @@ review() {
 review "no record"
 [ "$rc" = 2 ] || fail "an unadjudicated major finding did not exit 2"
 
-bash "$own/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$own" >/dev/null || fail "author lineage"
+bash "$own/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$own" >/dev/null || fail "author lineage"
 route=$(node "$own/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | sed -n 's/.*"route_id": *"\([0-9a-f]*\)".*/\1/p') || fail "judge route"
 bash "$own/scripts/handover/launch-record.sh" w1 bare claude-t3 judge t3:judge-1 claude-opus-5-5 "$route" high --provider claudeAgent --head "$head" --branch feat || fail "launch record"
 echo adjudicated > "$evd/ev.md"

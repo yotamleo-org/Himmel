@@ -45,13 +45,26 @@ trap '' TERM
 echo $$ > "$1"
 while :; do sleep 1; done
 SHEOF
+cat > "$t/parent.sh" <<'SHEOF'
+echo $$ > "$2"
+bash "$1" "$3" &
+wait
+SHEOF
+mkdir "$t/bin" || exit 1
+cat > "$t/bin/ps" <<'SHEOF'
+#!/usr/bin/env bash
+if [ -s "$LEAD" ] && ! kill -0 "$(cat "$LEAD")" 2>/dev/null && mkdir "$LEAD.once" 2>/dev/null; then exit 143; fi
+exec "$REAL_PS" "$@"
+SHEOF
+chmod +x "$t/bin/ps" || exit 1
 
-alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
+alive() { case "$(ps -o stat= -p "$(cat "$1")")" in ''|Z*) echo no ;; *) echo yes ;; esac; }
 look slow 3 60 bash "$t/slow.sh" &
 look hung 08 60 bash "$t/hung.sh" &
 look spin 3 60 bash "$t/spin.sh" &
 look endless 3 6 bash "$t/endless.sh" &
 look deaf 3 60 bash "$t/deaf.sh" "$t/deaf.pid" &
+REAL_PS=$(command -v ps) LEAD=$t/lead.pid PATH="$t/bin:$PATH" look orphan 3 60 bash "$t/parent.sh" "$t/deaf.sh" "$t/lead.pid" "$t/orphan.pid" &
 look asks 3 60 bash "$t/asks.sh" "$t/asks.look" "$t/seen" &
 look killed 20 60 bash "$t/killed.sh" &
 printf 'typed\n' | look input 20 60 cat &
@@ -75,6 +88,11 @@ check "a command that writes without end is stopped" "$(cat "$t/endless.code")" 
 says "at the most it may take" '^\[LOOK\] endless after [67]s .*the run has no time left, stopping it' endless
 check "a command that ignores TERM is stopped" "$(cat "$t/deaf.code")" 124
 check "and is gone" "$(alive "$t/deaf.pid")" no
+check "a command whose child ignores TERM is stopped" "$(cat "$t/orphan.code")" 124
+check "after it had begun to ignore TERM" "$([ -s "$t/orphan.pid" ] && echo yes)" yes
+check "while ps itself was stopped once" "$([ -d "$t/lead.pid.once" ] && echo yes)" yes
+check "and the child is gone" "$(alive "$t/orphan.pid")" no
+if [ "$(alive "$t/orphan.pid")" = yes ]; then kill -KILL "$(cat "$t/orphan.pid")"; fi
 check "what was seen is written before the stop reaches the command" "$(grep -c 'no sign of progress, stopping it' "$t/seen")" 1
 check "a command that ends with 0 on the stop still counts as stopped" "$(cat "$t/asks.code")" 124
 check "a killed command gives its own code" "$(cat "$t/killed.code")" 137

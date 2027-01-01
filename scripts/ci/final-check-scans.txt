@@ -93,6 +93,7 @@ scripts/lanes/tests/pstack-plugin.test.mjs	long	-	not a shell suite: the check c
 scripts/lib/api-credit-state.test.mjs	long	-	not a shell suite: the check cannot run it
 scripts/lib/test-go-gate.sh	long	230	over 5 seconds
 scripts/lib/test-override-env.sh	run	2
+scripts/lib/test-python-start-folder.sh	run	3
 scripts/lib/test-red-control-extraction-lint.sh	long	8	over 5 seconds
 scripts/lib/test-seed-worktree-local.sh	long	84	over 5 seconds
 scripts/lib/test-subagent-caps.sh	long	7	over 5 seconds

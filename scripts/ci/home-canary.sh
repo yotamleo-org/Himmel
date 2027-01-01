@@ -13,7 +13,8 @@ Variables: HOME_CANARY_TIMEOUT (seconds, default 1500), HOME_CANARY_RUNNER_FAIL_
 rc 1, is only a note), HOME_CANARY_REQUIRE_ATIME=1 (fail when a silent read cannot be seen),
 HOME_CANARY_REQUIRE_WITNESS (ask a --runner stub for the live-witness line), PYTHONUSERBASE (kept if set).
 A timeout passes with a CAP-ALERT line only when the runner had printed its `== Summary ==` with FAIL: 0,
-its report names no suites that never ran, and SUITE_IMPACTED_FROM_BASE is unset or empty.
+its report names no suites that never ran, and the run is not one of a pull request (--only-list given, or
+SUITE_IMPACTED_FROM_BASE set).
 Exit: 0 clean, 1 leak, runner failure or timeout, 2 usage or setup error.
 EOF
   exit 2 ;;
@@ -29,6 +30,8 @@ fi
 [ -f "$RUNNER" ] || { echo "home-canary: runner not found: $RUNNER" >&2; exit 2; }
 
 TIMEOUT_S="${HOME_CANARY_TIMEOUT:-1500}"
+of_a_pr="${SUITE_IMPACTED_FROM_BASE:-}"
+case " $* " in *" --only-list "*) of_a_pr=1 ;; esac
 case "$TIMEOUT_S" in ''|*[!0-9]*) echo "home-canary: HOME_CANARY_TIMEOUT must be a positive integer" >&2; exit 2 ;; esac
 [ "$((10#$TIMEOUT_S))" -gt 0 ] || { echo "home-canary: HOME_CANARY_TIMEOUT must be a positive integer" >&2; exit 2; }
 
@@ -136,7 +139,7 @@ elif [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
 fi
 cap_alerts="$(grep -E '^CAP-ALERT ' "$LOG" || true)" # swallow-ok: no alert line is the common case
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG" && grep -qx ' FAIL: 0' "$LOG" \
-   && ! grep -qE '^(ERROR|STOPPED): .*these suites never ran:$' "$LOG" && [ -z "${SUITE_IMPACTED_FROM_BASE:-}" ]; then
+   && ! grep -qE '^(ERROR|STOPPED): .*these suites never ran:$' "$LOG" && [ -z "$of_a_pr" ]; then
   timeout_alert="CAP-ALERT home-canary: the runner was stopped by HOME_CANARY_TIMEOUT=${TIMEOUT_S}s (rc=$rc) after its Summary printed FAIL: 0; every suite ran, no FAIL row; not failing the run"
   echo "$timeout_alert"
   cap_alerts="${cap_alerts:+$cap_alerts

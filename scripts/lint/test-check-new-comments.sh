@@ -377,12 +377,12 @@ stage; want "a base baseline row that is no count" 2
 raw_name="caf$(printf '\351').sh"
 mkdir -p "$T/namefs" || fail "could not create the probe directory for the non-UTF-8 file name row"
 : > "$T/namefs/$raw_name" 2>/dev/null
-if [ "$(QUOTING_STYLE=literal LC_ALL=C ls -1 "$T/namefs" 2>/dev/null)" = "$raw_name" ]; then
+if { [ "$(env QUOTING_STYLE=literal LC_ALL=C ls -1 "$T/namefs")" = "$raw_name" ]; } 2>/dev/null; then
     mkrepo
     base="$(git -C "$R" rev-parse HEAD)"
     printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/src/$raw_name"
     git -C "$R" add -A; git -C "$R" commit -q -m "a file name that is not UTF-8"
-    OUT="$(cd "$R" && LC_ALL=C.UTF-8 bash scripts/lint/check-new-comments.sh --range "$base" 2>&1)"; RC=$?
+    OUT="$(cd "$R" && env LC_ALL=C.UTF-8 bash scripts/lint/check-new-comments.sh --range "$base" 2>&1)"; RC=$?
     want "a comment in a file whose name is not UTF-8, under a UTF-8 locale" 1
 else
     echo "  SKIP: a comment in a file whose name is not UTF-8 - this $(uname -s) file system ($(df -P "$T" | awk 'NR==2 {print $1}')) does not keep a non-UTF-8 file name byte-exact"

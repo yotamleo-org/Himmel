@@ -331,7 +331,7 @@ else
   case "$rec" in /*) path="$rec";; *) path="$(dirname "$spec")/$rec";; esac
   if [ ! -f "$path" ]; then
     add "estimate record: file not found: $rec"
-  elif ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("dod",{}).get("passed") is True and "median_seq" in d and "sigma" in d else 1)' "$path" 2>/dev/null; then
+  elif ! python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("dod",{}).get("passed") is True and "median_seq" in d and "sigma" in d else 1)' "$path" 2>/dev/null; then
     add "estimate record: $rec is not a passing effort-assess record (needs median_seq, sigma, dod.passed=true)"
   fi
 fi
