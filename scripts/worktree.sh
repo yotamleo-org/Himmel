@@ -87,6 +87,9 @@ Flags:
                         once the work is confirmed gone for good.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
+  --merged-idle-hours <n>
+                        (prune) Keep a merged tree until it had no git activity
+                        for <n> hours. Without it a merged tree goes at once.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -171,6 +174,7 @@ ACCOUNTING_ONLY=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
+MERGED_IDLE_HOURS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -212,6 +216,11 @@ while [ $# -gt 0 ]; do
             MAX_REMOVALS="$((10#$2))"
             [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
             shift 2 ;;
+        --merged-idle-hours)
+            case "${2:-}" in
+                ''|*[!0-9]*|??????*) echo "ERR worktree: --merged-idle-hours: needs whole hours (at most 5 digits)" >&2; exit 2 ;;
+            esac
+            MERGED_IDLE_HOURS="$((10#$2))"; shift 2 ;;
         --lock-wait)
             case "${2:-}" in
                 ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
@@ -285,6 +294,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
 fi
 if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
     echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ -n "$MERGED_IDLE_HOURS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
+    echo "ERR worktree: --merged-idle-hours belongs to a fleet prune (worktree.sh prune ...)" >&2
     exit 2
 fi
 if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
@@ -2159,6 +2172,9 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_IGNORED=1
 
+        # Read before the scan: git status may rewrite the index and make the tree look used.
+        idle_secs=0
+        [ -z "$MERGED_IDLE_HOURS" ] || idle_secs=$(wt_idle_secs "$wt")
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2198,6 +2214,12 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
             keep_class "$wt" live
             echo "KEEP clean-garden: $br ($wt): landed, but it had git activity within WORKTREE_ORPHAN_HOURS or a RESUME brief or live worker doc names it" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ -n "$MERGED_IDLE_HOURS" ] && [ "$tier_b" -eq 0 ] && [ "$idle_secs" -lt $((MERGED_IDLE_HOURS * 3600)) ]; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): merged, but it had git activity within $MERGED_IDLE_HOURS hours" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
