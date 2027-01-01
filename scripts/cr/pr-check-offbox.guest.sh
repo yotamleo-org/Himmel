@@ -56,6 +56,7 @@ tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
     unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
     install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
     unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" &&
+    unzip -q "$root/dl/ruff" -d "$run/unzip" && install -m 755 "$run"/unzip/ruff-*/scripts/ruff "$run/bin/ruff" &&
     tar -xzf "$root/dl/go" --no-same-owner -C "$run/bin/goroot" --strip-components=1 && ln -s goroot/bin/go "$run/bin/go" && ln -s goroot/bin/gofmt "$run/bin/gofmt" &&
     { [ ! -f "$run/bin/goroot/go.env" ] || sed '/^GOTOOLCHAIN=/d; /^GOMODCACHE=/d' "$run/bin/goroot/go.env"; } >"$run/go.env" &&
     printf '\nGOMODCACHE=%s\nGOTOOLCHAIN=local\n' "$run/bin/gomod" >>"$run/go.env" && cp "$run/go.env" "$run/bin/goroot/go.env" &&
