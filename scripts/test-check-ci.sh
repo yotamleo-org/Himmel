@@ -3332,6 +3332,12 @@ crp_run_printed "$DR_REPO" 1 || fail "CRT12b the severity amend is accepted"
 crp_prior "$DR_REPO" "$OD_BQ_BODY"
 assert_rc 3 "CRT12b correcting the severity alone does not allow fixed"
 assert_err_has "SUGGESTION-DEFER $OD_SUG_ID" "CRT12b the refusal is SUGGESTION-DEFER"
+printf 'process.stderr.write("a note from node\\n");\n' > "$STUBDIR/node-note.cjs"
+export NODE_OPTIONS="--require=$STUBDIR/node-note.cjs"
+crp_prior "$DR_REPO" "$OD_BQ_BODY"
+unset NODE_OPTIONS
+assert_rc 3 "CRT12b a note node prints beside the answer does not open the gate"
+assert_err_has "SUGGESTION-DEFER $OD_SUG_ID" "CRT12b and the refusal is still SUGGESTION-DEFER"
 
 dr_repo
 la_in "$DR_REPO" "$DR_HOME" finding --head "$DR_P" --branch feat/x --model coderabbit-outside --id "$OD_IMP_ID" --severity crit \
