@@ -991,8 +991,8 @@ rs_search_word() {
 }
 
 rs_search_kind() {
-    case "$1" in
-        '!'*) ;;
+    case "$prog:$1" in
+        rg:'!'*) ;;
         *) if misses_logins "$1"; then kinds="$kinds ${1##*.}"; else other=1; fi ;;
     esac
 }
