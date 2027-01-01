@@ -63,7 +63,7 @@ _hist_low() {
 
 history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
-    local main dir days low="" main_low=0 managed main_managed="" managed_low="" project project_days="" own=0 helper="" fix=""
+    local main dir days low="" main_low=0 lane_low=0 managed main_managed="" managed_low="" project project_days="" own=0 helper="" fix=""
     main="$(claude_config_dir)"
     case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
     set -- "$main"
@@ -90,18 +90,16 @@ history_check_retention() {
         if [ "$dir" = "$main" ]; then
             main_low=1
             [ -z "$project" ] || [ -n "$project_days" ] || days="$days, in sessions started outside this project"
+        else
+            lane_low=1
         fi
         low="$low${low:+, }$dir ($days)"
     done
     [ "$own" -eq 1 ] || project_days=""
     [ -z "$project_days" ] || low="$low${low:+, }$project ($project_days, it stands over your own number in this project)"
-    if [ "$main_low" -eq 1 ]; then
-        fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again${project_days:+; also raise it in $project, or remove it there}"
-    elif [ -n "$project_days" ]; then
-        fix="raise cleanupPeriodDays to 180 in $project, or remove it there"
-    elif [ -n "$low" ]; then
-        fix="seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
-    fi
+    [ "$main_low" -eq 0 ] || fix="set \"cleanupPeriodDays\": 180 in $main/settings.json; the extra homes take it over when they are seeded again"
+    [ -z "$project_days" ] || fix="$fix${fix:+; }raise cleanupPeriodDays to 180 in $project, or remove it there"
+    [ "$main_low" -eq 1 ] || [ "$lane_low" -eq 0 ] || fix="$fix${fix:+; }seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
     if [ -n "$managed_low" ]; then
         emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it${fix:+. For the rest: $fix}"
     elif [ -n "$low" ]; then

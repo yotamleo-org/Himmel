@@ -394,7 +394,10 @@ days_in "$proj/.claude/settings.json" 30
 out="$(in_proj)"
 has "a project's own 30 stands over the user's 180: WARN" "$out" "$proj/.claude/settings.json (30 days, it stands over your own number in this project)"
 has "its repair names that file" "$out" "180 in $proj/.claude/settings.json, or remove it there"
-retention 30; has "with both below 180 the repair names both files" "$(in_proj)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again; also raise it in $proj/.claude/settings.json"; retention 180
+retention 30; has "with both below 180 the repair names both files" "$(in_proj)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again; raise cleanupPeriodDays to 180 in $proj/.claude/settings.json"; retention 180
+mkdir -p "$HOME/.claude-openrouter"; days_in "$HOME/.claude-openrouter/settings.json" 30
+has "a low project and a low launcher's home both get their repair" "$(in_proj)" "180 in $proj/.claude/settings.json, or remove it there; seed that home again"
+rm -rf "${HOME:?}/.claude-openrouter"
 has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
 days_in "$proj/.claude/settings.local.json" 3650
 has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
