@@ -117,8 +117,7 @@ _rb_target() {
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    found=$(mount) || return 1
-    case "$found" in *" $at "*|*" $at/"*) return 1 ;; esac
+    ! _rb_mounted "$at/" || return 1
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
 _rb_start() {
@@ -230,7 +229,7 @@ _rm_scratch_only() {
     done
     [ "$nops" -ge 1 ]
 }
-if _rm_scratch_only "$cmd"; then
+if [ -z "$_rb_cut" ] && _rm_scratch_only "$cmd"; then
     exit 0
 fi
 
