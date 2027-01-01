@@ -16,9 +16,9 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[
 mkdir -p "$tmp/bin" "$tmp/p"
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/sh
-head=${2#*compare/}
-[ -n "$ANSWERS" ] || exit 1
-git merge-base "${head%...main}" main
+head=$(git rev-parse HEAD)
+[ -n "$ANSWERS" ] && [ "$*" = "api repos/o/r/compare/$head...main --jq .merge_base_commit.sha" ] || exit 1
+git merge-base "$head" main
 GH
 chmod +x "$tmp/bin/gh"
 g() { git -C "$tmp/p" -c user.name=t -c user.email=t@invalid "$@"; }
@@ -62,7 +62,7 @@ join 'HEAD^'
 check "joined onto a commit that is not on main: refused" "$(ask)" "1"
 
 reads=$(awk '/^  [a-z-]+:$/ { job = $1 } /HEAD\^1|scan-scope\.sh/ { print job }' "$ROOT/.github/workflows/pr.yml" | sort -u)
-asks=$(awk '/^  [a-z-]+:$/ { job = $1 } /check-started-head\.sh/ { print job }' "$ROOT/.github/workflows/pr.yml" | sort -u)
+asks=$(awk '/^  [a-z-]+:$/ { job = $1; asked = 0 } /^        if: [$][{][{] github\.event_name == .workflow_dispatch. [}][}]$/ { at = NR } /check-started-head\.sh$/ { asked = (NR - at == 3) } /HEAD\^1|scan-scope\.sh/ && !seen[job]++ && asked { print job }' "$ROOT/.github/workflows/pr.yml" | sort -u)
 check "every job that reads the change asks first" "$asks" "$reads"
 for started in pr.yml lockfile-release-age.yml; do
     check "$started can be started" "$(grep -c '^  workflow_dispatch:$' "$ROOT/.github/workflows/$started")" "1"
