@@ -3002,6 +3002,19 @@ test("a process that loads the plugin-profiles module leaves no cachebust dir be
   expect(cachebustDirs(tmp)).toEqual([]);
 });
 
+test("without TMPDIR the cachebust copy goes to himmel_tmp in the home folder", () => {
+  const home = mk("poller-cachebust-home-");
+  const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");
+  writeFileSync(fixture, "export function validateRegistry() { return []; }\n");
+  const script = `import { readdirSync } from "node:fs"; import { loadPluginProfilesModule } from ${JSON.stringify(join(import.meta.dir, "poller.ts"))}; await loadPluginProfilesModule(${JSON.stringify(fixture)}); console.log(readdirSync(${JSON.stringify(join(home, "himmel_tmp"))}).join());`;
+  const env: Record<string, string | undefined> = { ...process.env, HOME: home };
+  delete env.TMPDIR;
+  const r = spawnSync(process.execPath, ["-e", script], { env, encoding: "utf8" });
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain("plugin-profiles-cachebust-");
+  expect(cachebustDirs(join(home, "himmel_tmp"))).toEqual([]);
+});
+
 test("a poller stopped by SIGTERM after loading the plugin-profiles module leaves no cachebust dir behind", () => {
   const tmp = mk("poller-cachebust-sigterm-");
   const fixture = join(mk("plugin-profiles-fixture-"), "fixture.mjs");

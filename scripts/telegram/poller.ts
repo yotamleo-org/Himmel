@@ -2,7 +2,7 @@ import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, re
 import { existsSync, readFileSync, rmSync, constants } from "node:fs";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
@@ -1150,7 +1150,9 @@ export async function loadPluginProfilesModule(modulePath: string = join(REPO_RO
   let cached = pluginProfilesModuleCache.get(cacheKey);
   if (!cached) {
     cached = (async () => {
-      const dir = await mkdtemp(join(tmpdir(), "plugin-profiles-cachebust-"));
+      const tmpRoot = process.env.TMPDIR || join(homedir(), "himmel_tmp");
+      await mkdir(tmpRoot, { recursive: true, mode: 0o700 });
+      const dir = await mkdtemp(join(tmpRoot, "plugin-profiles-cachebust-"));
       pluginProfilesTempDirs.set(cacheKey, dir);
       removePluginProfilesTempDirsOnExit();
       const lanes = join(dir, "lanes");

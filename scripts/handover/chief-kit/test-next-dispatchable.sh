@@ -13,7 +13,11 @@ KP=HIMMEL
 
 REAL_HOME="$HOME"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/next-dispatch-test.XXXXXX")" || exit 1
-trap 'rm -rf "$WORK"' EXIT
+DISK=""
+trap 'rm -rf "$WORK" ${DISK:+"$DISK"}' EXIT
+# shellcheck source=scripts/lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+DISK="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_mkdir next-dispatch-test)" || { echo "FAIL - no disk folder for the temp folder rows"; exit 1; }
 { . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$WORK"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/h" USER_SLUG=tester
 unset HIMMEL_FILL_ORDER
@@ -104,6 +108,21 @@ order="$(printf '%s\n' "$out" | grep -v '^#' | cut -f2 | paste -sd, -)"
 
 top1="$(run --top 1 --workers-from "$WORK/fleet.json" | grep -vc '^#')"
 [ "$top1" = 1 ] && pass "--top caps the list" || fail "--top 1 printed $top1 lines"
+
+cat > "$WORK/gh-tmp" <<'EOF'
+#!/usr/bin/env bash
+ls "$HIMMEL_TMP_ROOT" >> "$TMPSEEN" 2>/dev/null
+echo "child ${TMPDIR-unset}" >> "$TMPSEEN"
+exec "$REALSTUB" "$@"
+EOF
+chmod +x "$WORK/gh-tmp"
+env -u TMPDIR HIMMEL_TMP_ROOT="$DISK/root" TMPSEEN="$WORK/tmpseen" REALSTUB="$WORK/gh" \
+    NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh-tmp" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" \
+    bash "$SUT" --classify --workers-from "$WORK/fleet.json" >/dev/null 2>&1
+tmpseen="$(cat "$WORK/tmpseen")"
+has "no TMPDIR: the output buffer is in the disk temp folder" "$tmpseen" "next-dispatch-out."
+has "no TMPDIR: the flags file is in the disk temp folder" "$tmpseen" "next-dispatch-flags."
+has "no TMPDIR: the programs it starts get the disk temp folder" "$tmpseen" "child $DISK/root"
 
 : > "$GH_FAIL"
 unk="$(run --workers-from "$WORK/fleet.json")"

@@ -111,6 +111,11 @@ _ii_sid_safe=$(printf '%s' "$_ii_sid" | tr -c 'A-Za-z0-9._-' '-')
 if [ -n "$_ii_sid_safe" ]; then
     _ii_window=60
     _ii_now=$(date +%s)
+    _ii_tlib="$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh"
+    if [ -z "${TMPDIR:-}" ] && [ -r "$_ii_tlib" ]; then
+        # shellcheck source=/dev/null
+        TMPDIR="$(. "$_ii_tlib" && _root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$_root" && printf '%s\n' "$_root")" || TMPDIR=""
+    fi
     _ii_marker_dir="${TMPDIR:-/tmp}/himmel-inject-initiative-${_ii_sid_safe}"
     _ii_ts_file="$_ii_marker_dir/ts"
 
