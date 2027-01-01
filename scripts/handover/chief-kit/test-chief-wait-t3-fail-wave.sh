@@ -53,7 +53,7 @@ printf 'PROCEED\n' > "$STUB/bank"
 printf 'auto_go\toff\tfeature\tA-1\tA-2\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"
 
 T0=1000000
-set_now() { printf '%s\n' "$1" > "$STUB/now"; }
+set_now() { printf '%s\n' "$1" > "$STUB/now.new" && mv -f "$STUB/now.new" "$STUB/now"; }
 wait_exit() {
     local n=0
     while [ "$n" -lt 150 ]; do

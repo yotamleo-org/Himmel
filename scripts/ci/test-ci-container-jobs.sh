@@ -260,7 +260,7 @@ while IFS= read -r -d $'\036' step; do
     bad "K10 namespace step $n is red although a sandbox opens"
   fi
 done < <(k10_steps "$CI_YML"; k10_steps "$WF_DIR/proofs-nightly.yml"; k10_steps "$WF_DIR/pr.yml")
-if [ "$n" -eq 5 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the five namespace steps"; else bad "K10 ci.yml, proofs-nightly.yml and pr.yml have $n namespace steps, not 5"; fi
+if [ "$n" -eq 6 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the six namespace steps"; else bad "K10 ci.yml, proofs-nightly.yml and pr.yml have $n namespace steps, not 6"; fi
 rm -rf "$k10_tmp"
 
 shell_start() {
