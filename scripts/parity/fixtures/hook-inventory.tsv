@@ -22,6 +22,7 @@ block-read-secrets	PreToolUse	Bash	closed
 block-read-secrets	PreToolUse	PowerShell	closed
 block-read-secrets	PreToolUse	Read|Grep	closed
 block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	closed
+block-whole-disk-search	PreToolUse	Bash	closed
 check-update-available	SessionStart	*	open
 chief-compact-reinject	SessionStart	compact	open
 detect-token-in-output	PostToolUse	Bash|Read	open

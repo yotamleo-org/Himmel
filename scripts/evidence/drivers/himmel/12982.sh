@@ -18,6 +18,7 @@ cp="$w/cp"
 mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel" "$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
 cp -R "$ROOT/scripts/lib" "$co/scripts/lib" || setup "copy lib"
 cp -R "$ROOT/scripts/handover/chief-kit" "$co/scripts/handover/chief-kit" || setup "copy chief kit"
+cp "$ROOT/scripts/handover/silent-go-merge.sh" "$co/scripts/handover/" || setup "copy the merge program"
 cp "$ROOT/scripts/t3/thread-list.sh" "$co/scripts/t3/thread-list.sh" || setup "copy thread list"
 export ST="$st"
 
@@ -98,7 +99,7 @@ pass() {
     (cd "$co" && env HOME="$home" PATH="$st/bin:$PATH" HANDOVER_DIR="$root" USER_SLUG=ev HIMMEL_TEST_FIXTURE=1 JIRA_CMD="$st/jira.sh" \
         T3_SEND_BIN="$st/t3-cli.sh" T3_USERDATA="$home/.t3/userdata" CHIEF_SILENT_GO_READY_CHECK="$st/ready.sh" \
         CHIEF_WAIT_PAGE_CMD=true GH_READ_ENV_ROOT="$w/no-env" GH_READ_QUIET=1 CP_STATE_DIR="$cp" \
-        bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
+        bash scripts/handover/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
 }
 
 pass

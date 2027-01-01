@@ -269,6 +269,7 @@ GAVE UP: waited 120s for the machine lock of scan root "scripts" — still behin
  PASS: 42
  SKIP: 3
  FAIL: 0
+ FLAKE: 1 (failed once, passed on the single retry; red unless quarantined)
 EXITCODE=0
 LOGEOF
 
@@ -519,8 +520,9 @@ if [ -n "$PYTHON_BIN" ]; then
         printf '%s\n' "$t3_out" | sed 's/^/    /'
     fi
     if grep -q 'pr comment 4242' "$FAKE_GH_CALLS" 2>/dev/null && grep -q 'PASS: 42' "$FAKE_GH_CALLS" 2>/dev/null \
+       && grep -q ' FLAKE: 1 (failed once' "$FAKE_GH_CALLS" 2>/dev/null \
        && grep -q ' scanning: root=/home/testuser/himmel branch=feat/example sha=abc1234' "$FAKE_GH_CALLS" 2>/dev/null; then
-        pass "T3b after-report comment posted from the HOST with the run's PASS/SKIP/FAIL tally"
+        pass "T3b after-report comment posted from the HOST with the run's PASS/SKIP/FAIL/FLAKE tally"
     else
         fail_case "T3b gh pr comment not called as expected: $(cat "$FAKE_GH_CALLS" 2>/dev/null)"
     fi

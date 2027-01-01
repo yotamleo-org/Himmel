@@ -1142,6 +1142,7 @@ case "$RAW_TOOL" in
             block-agy-salus-egress.sh \
             block-destructive-commands.sh \
             block-git-stash.sh \
+            block-whole-disk-search.sh \
             block-docker-privesc.sh \
             block-infra-destroy.sh \
             peer-taint-gate.sh

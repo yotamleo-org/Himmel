@@ -257,6 +257,9 @@ check "(v) BLOCKED retry" "$(kv result):$(kv kind)" BLOCKED:retry
 hx prove 1 "$H"
 check "(v) second flaky escalates to timeout" "$(sv scripts/x/test-st.sh status)" timeout
 check "(v) BLOCKED structural" "$(kv result):$(kv kind)" BLOCKED:structural
+mk_stub_pair flake-cap
+hx prove 1 "$H"
+check "(v) a first try over its cap is flaky too" "$(sv scripts/x/test-st.sh status)" flaky
 mk_stub_pair flake-once
 hx prove 1 "$H"
 check "(z) first run flaky" "$(sv scripts/x/test-st.sh status)" flaky

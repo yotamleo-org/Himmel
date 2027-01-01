@@ -501,6 +501,10 @@ run_suite() {
                         return 2
                     fi ;;
             esac
+            case "$cmd" in
+                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && " ${NODE_OPTIONS:-} " = *" --test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER "* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
+                *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
+            esac
             eval "$cmd"
             return $? ;;
         *)
@@ -2845,6 +2849,8 @@ fl_phase_rows() {
             elif grep -Fxq "$s" "$p/flakes"; then
                 state=flaky detail=in-pool-retry
             fi
+        elif [ "$state" = fail ] && grep -Fxq "$s" "$p/flakes"; then
+            state=flaky detail=in-pool-retry
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&

@@ -211,6 +211,7 @@ if grep -q '^== Summary ==' "$LOCAL_LOG"; then
     fail_count=$(grep -oE '^ FAIL: [0-9]+' "$LOCAL_LOG" | tail -n1 | awk '{print $2}')
     timed_out=$(grep -oE '^ TIMED OUT: [0-9]+' "$LOCAL_LOG" | tail -n1 | awk '{print $3}')
     cap_exceeded=$(grep -oE '^ CAP EXCEEDED \(assertions passing\): [0-9]+' "$LOCAL_LOG" | tail -n1 | awk '{print $NF}')
+    flakes=$(grep -oE '^ FLAKE: [0-9]+' "$LOCAL_LOG" | tail -n1 | awk '{print $2}')
     budget_expired=0
     grep -q '^ERROR: run budget of' "$LOCAL_LOG" && budget_expired=1
 
@@ -223,6 +224,10 @@ $(printf ' TIMED OUT: %s (counted in FAIL)' "$timed_out")"
     if [ -n "$cap_exceeded" ] && [ "$cap_exceeded" -gt 0 ] 2>/dev/null; then
         summary_block="${summary_block}
 $(printf ' CAP EXCEEDED (assertions passing): %s' "$cap_exceeded")"
+    fi
+    if [ -n "$flakes" ]; then
+        summary_block="${summary_block}
+$(printf ' FLAKE: %s (failed once, passed on the single retry; red unless quarantined)' "$flakes")"
     fi
     if [ "$budget_expired" -eq 1 ]; then
         summary_block="${summary_block}
