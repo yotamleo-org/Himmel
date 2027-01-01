@@ -122,7 +122,7 @@ func TestWiredChecksAreRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, line := range slices.Concat(cl.Unresolved, cl.Further) {
+		for _, line := range cl.Unresolved {
 			hit++
 			t.Errorf("%s: unresolved source statement: %s", file, line)
 		}

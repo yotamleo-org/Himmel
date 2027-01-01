@@ -295,17 +295,12 @@ func (s *closureScan) resolveSourceArg(arg string) (hits []string, bad bool) {
 type Closure struct {
 	Libs       []string
 	Unresolved []string
-	// Further holds the statements the program leaves unresolved on top of
-	// today's runner, so that Unresolved stays comparable with it.
-	Further []string
 }
 
 // undecided gives the first statement the program does not resolve.
 func (c Closure) undecided() (string, bool) {
-	for _, lines := range [][]string{c.Unresolved, c.Further} {
-		if len(lines) > 0 {
-			return lines[0], true
-		}
+	if len(c.Unresolved) > 0 {
+		return c.Unresolved[0], true
 	}
 	return "", false
 }
@@ -449,18 +444,15 @@ func scanSources(raw []byte, file, root string, isFile func(string) bool, every 
 			// file of that name lies beside the check or in the project root.
 			variable := strings.Contains(word, "$")
 			if !variable && !strings.HasSuffix(word, ".sh") {
-				if isFile(resolvePath(s.fileDir, word)) || isFile(resolvePath(root, word)) {
+				if isFile(resolvePath(s.fileDir, word)) || isFile(resolvePath(root, word)) ||
+					isStatement(word) && ruleStart.MatchString(l[:m[1]]) {
 					out.Unresolved = append(out.Unresolved, jsTrim(l))
-				} else if isStatement(word) && ruleStart.MatchString(l[:m[1]]) {
-					out.Further = append(out.Further, jsTrim(l))
 				}
 				continue
 			}
 			hits, bad := s.resolveSourceArg(arg)
-			if bad || len(hits) == 0 {
+			if bad || len(hits) == 0 || !variable && !filepath.IsAbs(word) && ruleStart.MatchString(l[:m[1]]) {
 				out.Unresolved = append(out.Unresolved, jsTrim(l))
-			} else if !variable && !filepath.IsAbs(word) && ruleStart.MatchString(l[:m[1]]) {
-				out.Further = append(out.Further, jsTrim(l))
 			}
 			add(hits)
 		}

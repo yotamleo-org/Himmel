@@ -185,6 +185,23 @@ func (p proof) guarded(lower string) bool {
 		})
 }
 
+// login says that a search over the folder s may read a login token in it.
+func (p proof) login(s string) bool {
+	if s == "~" || strings.HasPrefix(s, "~/") {
+		s = p.home + s[1:]
+	}
+	if !strings.HasPrefix(s, "/") {
+		s = p.dir + "/" + s
+	}
+	real, err := filepath.EvalSymlinks(s)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	lower := strings.ToLower(real)
+	return strings.Contains(lower+"/", "/userdata/providers/") ||
+		slices.ContainsFunc(p.tokens, func(g string) bool { return shell.Glob(filepath.Dir(g), lower) })
+}
+
 func (p proof) token(path string) bool {
 	lower := strings.ToLower(path)
 	return slices.ContainsFunc(p.tokens, func(g string) bool { return shell.Glob(g, lower) })

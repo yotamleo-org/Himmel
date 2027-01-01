@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,17 @@ func TestAllowGetsTheSameAnswerAsTodaysRunner(t *testing.T) {
 		tr.want(c.label, got, c.rc, c.report...)
 		if c.rc == 44 && !strings.Contains(got.err, "scripts/hooks/two.sh changed while the check ran") {
 			t.Errorf("%s: the cause %q", c.label, got.err)
+		}
+
+		script := newTrial(t, map[string]string{"one": "exit 0\n", "two": c.body})
+		script.vouch()
+		today, err := script.today(bothRow{names: c.names, alone: len(c.names) == 1, input: payload("PreToolUse")}, filepath.Join(t.TempDir(), "seen"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := strings.Contains(today.err, "scripts/hooks/two.sh changed while the check ran")
+		if (today.rc != 0) != (c.rc != 0) || changed != (c.rc == 44) {
+			t.Errorf("%s: today exit %d, %q", c.label, today.rc, today.err)
 		}
 	}
 }

@@ -2169,7 +2169,14 @@ to it too); a worktree's own copy stays editable.
 while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them.
+edit unfences them. When `CODEX_HOME` is set where the hook runs, the
+`auth.json` in that folder counts as a token path too.
+
+A search over a whole folder that directly holds such a token is refused: the
+Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
+subfolder or of a named file is allowed, and so is one that is held to another
+kind of file that is never a token, such as Markdown, `jsonl` or code
+(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
@@ -7361,6 +7368,18 @@ spelling of such a path is followed. A `.sh` file
 in a pinned folder is followed without a pin too, and then has to be on the
 anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
 `started helper`.
+
+**The files of a hook have to stay the same until it has answered.** The
+launcher looks at them once more when the hook has ended. If one is different,
+a call that the hook let through is refused, and the refusal names the file. A
+refusal of the hook itself stays as it is. At the end of a turn the session goes
+on with a notice; at the start of a session the hook's output is left out. An
+update that arrives in this moment does the same; the next try passes. Suite:
+the same file, rows `changed while it ran`.
+
+**A hook names each file it sources behind its own folder.** A bare name or a
+relative path is refused as an unresolved source statement. Suite: the same
+file, rows `load statement`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

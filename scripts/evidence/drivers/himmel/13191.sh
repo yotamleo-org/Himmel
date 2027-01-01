@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: every Bun pin reads the .bun-version value, 1.5.0 or later, with the installer's checksum for it, the bun-ci hold is gone, and a changed HOME alone does not move the settings file.
 # verify: fix
-# mutate: scripts/machine-setup/installer-pins.sh::1.5.0) echo
+# mutate: scripts/machine-setup/installer-pins.sh::1.5.0:bun-linux-x64) echo
 # not-shown: the config UI browser tests, a rebuild of the CI image, and the download of Bun from its release page (https://bun.com/docs/installation)
 set -u
 
