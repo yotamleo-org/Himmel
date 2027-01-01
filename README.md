@@ -220,6 +220,13 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
+To install one named version, clone it by its tag:
+`git clone --branch <tag> https://github.com/yotamleo-org/Himmel ~/himmel`, for example
+`--branch v1.1.3-pre.3`. The [releases page](https://github.com/yotamleo-org/Himmel/releases)
+lists the tags. The clone stays on that version until you run `himmel update`, which
+moves a new install to the newest release, pre-releases included
+([release channels](docs/setup/updating.md#release-channels)).
+
 No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run

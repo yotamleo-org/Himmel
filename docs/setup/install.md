@@ -31,6 +31,15 @@ git clone https://github.com/yotamleo-org/Himmel ~/himmel
 cd <your-project>
 ```
 
+To install one named version, clone it by its tag:
+`git clone --branch <tag> https://github.com/yotamleo-org/Himmel ~/himmel`, for example
+`--branch v1.1.3-pre.3`. The [releases page](https://github.com/yotamleo-org/Himmel/releases)
+lists the tags. The clone stays on that version until you run `himmel update`, which
+moves a new install to the newest release, pre-releases included. An install set to the
+`stable` channel moves only to a newer full release. An older install with no channel
+recorded cannot update a clone made by tag: set one first
+([release channels](updating.md#release-channels)).
+
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
 your `PATH`, version 2.1.295 or newer (an older one stops the install before it writes a file:
