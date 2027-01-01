@@ -2,6 +2,7 @@ package readsecrets
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -215,21 +216,50 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 	if !ok {
 		return false
 	}
-	searches := slices.ContainsFunc(segments, func(words []string) bool {
-		return slices.ContainsFunc(words, func(w string) bool { return strings.HasSuffix(w, "grep") || w == "rg" })
-	})
+	searches := slices.ContainsFunc(segments, searching)
+	here := slices.ContainsFunc(segments, readsHere)
 	for _, piece := range pieces {
 		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
 		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) {
 			return false
 		}
 		for _, d := range visits {
-			if !p.from(d).candidates(piece) || searches && (p.from(d).login("") || p.from(d).login(piece)) {
+			if !p.from(d).candidates(piece) || searches && (here && p.from(d).login("") || p.from(d).login(piece)) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+var plainSearch = regexp.MustCompile(`^-[rnilRcowEFhHq]+$`)
+
+// searching says that the segment may go through a folder: grep does it only
+// with an option.
+func searching(words []string) bool {
+	deep := slices.ContainsFunc(words, func(w string) bool {
+		return strings.HasPrefix(w, "--") || strings.HasPrefix(w, "-") && strings.ContainsAny(w, "rRd")
+	})
+	return slices.ContainsFunc(words, func(w string) bool {
+		return w == "rg" || w == "xargs" || strings.HasSuffix(w, "rgrep") || deep && strings.HasSuffix(w, "grep")
+	})
+}
+
+// readsHere says that the segment may search the folder it runs in: it is no
+// plain search with a pattern and a path.
+func readsHere(words []string) bool {
+	if !searching(words) {
+		return false
+	}
+	named := 0
+	for _, w := range words {
+		if !strings.HasPrefix(w, "-") {
+			named++
+		} else if !plainSearch.MatchString(w) {
+			return true
+		}
+	}
+	return named < 3 || !strings.HasSuffix(words[0], "grep") && words[0] != "rg"
 }
 
 // known steps to a segment's command word as the script's g4_scan does.

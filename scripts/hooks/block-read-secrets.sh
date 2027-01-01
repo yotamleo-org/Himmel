@@ -357,29 +357,119 @@ login_token_path() {
     return 1
 }
 
-login_folder() {
-    local dir=$1 kinds=${2:-} lower g found
-    [ -d "$dir" ] || return 1
+codex_home() {
+    [ -e "$1/auth.json" ] || [ -L "$1/auth.json" ] || return 1
+    [ -e "$1/config.toml" ] || [ -e "$1/installation_id" ] || [ -e "$1/auth.json.lock" ] || [ -d "$1/sessions" ]
+}
+
+login_add() {
+    local d=${1%/*} f
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    if ! _canon_parent "${d:-/}"; then LOGINS[${#LOGINS[@]}]='?'; return 0; fi
+    f=${_CP_OUT%/}/${1##*/}
+    _tolower_ascii "$f"
+    if [[ $_TOLOWER_OUT != "$lower"/* ]]; then
+        [ "$follow" = 1 ] || return 0
+        f=$1
+        _tolower_ascii "$f"
+        [[ $_TOLOWER_OUT == "$lower"/* ]] || return 0
+    fi
+    LOGINS[${#LOGINS[@]}]=${f:$((${#dir} + 1))}
+}
+
+unset KNOWN_LOGINS RS_HERE
+KNOWN_LOOKED=0
+known_logins() {
+    local home=${HOME:-/} g f noglob=0
+    [ "$KNOWN_LOOKED" = 0 ] || return 0
+    home=${home%/} KNOWN_LOGINS=() KNOWN_LOOKED=1
+    case $- in *f*) noglob=1 ;; esac
+    set +f
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        case "$g" in '*/'*) ;; *) continue ;; esac
+        for f in "$home"/${g#??}; do
+            if [ -e "$f" ] || [ -L "$f" ]; then KNOWN_LOGINS[${#KNOWN_LOGINS[@]}]=$f; fi
+        done
+    done
+    if [ -n "${CODEX_HOME:-}" ]; then KNOWN_LOGINS[${#KNOWN_LOGINS[@]}]=${CODEX_HOME%/}/auth.json; fi
+    for f in "$home"/.himmel/codex-profiles/*/auth.json; do
+        if codex_home "${f%/*}"; then KNOWN_LOGINS[${#KNOWN_LOGINS[@]}]=$f; fi
+    done
+    [ "$noglob" = 0 ] || set -f
+}
+
+logins_in() {
+    local dir=$1 follow=${2:-0} home=${HOME:-/} lower g f d found seen='' noglob=0
+    local -a links keep
+    LOGINS=()
+    [ -d "$dir" ] || return 0
     case "$dir" in . | ./) dir=$PWD ;; /*) ;; *) dir=$PWD/${dir#./} ;; esac
     case "$dir" in /*[!/]/) dir=${dir%/} ;; esac
-    _canon_parent "$dir" || return 1
-    dir=$_CP_OUT
+    _canon_parent "$dir" || return 0
+    dir=${_CP_OUT%/} home=${home%/}
+    known_logins
     _tolower_ascii "$dir"; lower=$_TOLOWER_OUT
+    case $- in *f*) noglob=1 ;; esac
+    set +f
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
         # shellcheck disable=SC2053 # a descriptor token path is a glob
-        [[ $lower == ${g%/*} ]] || continue
-        [ -z "$kinds" ] || [[ "$kinds " == *" ${g##*.} "* ]] || continue
-        [ ! -e "$dir/${g##*/}" ] || return 0
-        if ! found=$(find "$dir" -maxdepth 1 -name "${g##*/}" 2>/dev/null) || [ -n "$found" ]; then return 0; fi
+        if [[ $lower == ${g%/*} ]]; then
+            if [ ! -r "$dir" ] || [ ! -x "$dir" ]; then LOGINS[${#LOGINS[@]}]='?'; fi
+            for f in "$dir"/${g##*/}; do
+                if [ -e "$f" ] || [ -L "$f" ]; then LOGINS[${#LOGINS[@]}]=${f##*/}; fi
+            done
+        fi
+        case "$g" in
+            '*/'*) for f in "$dir"/${g#??}; do login_add "$f"; done ;;
+        esac
     done
-    [[ $lower/ == */userdata/providers/* ]] || return 1
-    if ! found=$(find "$dir" -maxdepth 3 ! -type d \( -iname auth.json -o -iname '*token*' -o -iname '*oauth*' -o -iname '*credentials*' \) 2>/dev/null); then return 0; fi
-    [ -n "$found" ] || return 1
-    [ -n "$kinds" ] || return 0
-    _tolower_ascii "$found"
-    while IFS= read -r g; do
-        if [[ "$kinds " == *" ${g##*.} "* ]]; then return 0; fi
-    done <<<"$_TOLOWER_OUT"
+    for f in ${KNOWN_LOGINS[@]+"${KNOWN_LOGINS[@]}"}; do login_add "$f"; done
+    for f in "$dir"/auth.json "$dir"/*/auth.json "$dir"/.[!.]*/auth.json; do
+        if codex_home "${f%/*}"; then login_add "$f"; fi
+    done
+    links=()
+    if [ "$follow" = 1 ]; then
+        for f in "$dir"/* "$dir"/.[!.]*; do
+            if [ -L "$f" ] && [ -d "$f" ]; then links[${#links[@]}]=$f; fi
+        done
+    fi
+    [ "$noglob" = 0 ] || set -f
+    case "$lower/" in
+        */userdata/providers/*) g=$dir ;;
+        */userdata/) g=$dir/providers ;;
+        *) g=$dir/userdata/providers ;;
+    esac
+    for d in "$g" "$home/.t3/userdata/providers"; do
+        [ -d "$d" ] && _canon_parent "$d" && [ "$_CP_OUT" != "$seen" ] || continue
+        case "$_CP_OUT/" in "$dir"/*) ;; *) continue ;; esac
+        d=$_CP_OUT seen=$_CP_OUT
+        if ! found=$(find "$d" -maxdepth 3 ! -type d \( -iname auth.json -o -iname '*token*' -o -iname '*oauth*' -o -iname '*credentials*' \) 2>/dev/null); then
+            LOGINS[${#LOGINS[@]}]='?'
+        fi
+        while IFS= read -r f; do
+            if [ -n "$f" ]; then LOGINS[${#LOGINS[@]}]=${f#"$dir"/}; fi
+        done <<<"$found"
+    done
+    [ "${#links[@]}" -gt 0 ] || return 0
+    keep=(${LOGINS[@]+"${LOGINS[@]}"})
+    for d in "${links[@]}"; do
+        logins_in "$d"
+        for f in ${LOGINS[@]+"${LOGINS[@]}"}; do keep[${#keep[@]}]=${d##*/}/$f; done
+    done
+    LOGINS=(${keep[@]+"${keep[@]}"})
+}
+
+login_folder() {
+    local f
+    logins_in "$1" "${4:-0}"
+    for f in ${LOGINS[@]+"${LOGINS[@]}"}; do
+        if [ "$f" != '?' ]; then
+            if [ "${3:-1}" = 0 ]; then case "$f" in */*) case "/${f%/*}" in */.*) continue ;; esac ;; esac; fi
+            _tolower_ascii "$f"
+            [ -z "${2:-}" ] || [[ "$2 " == *" ${_TOLOWER_OUT##*.} "* ]] || continue
+        fi
+        return 0
+    done
     return 1
 }
 
@@ -472,6 +562,7 @@ g4_secret_path() {
         case "$c" in */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*) return 0 ;; esac
         _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
+        case "$_TOLOWER_OUT" in */auth.json) codex_home "${c%/*}" && return 0 ;; esac
         cloud_cred_path "$_TOLOWER_OUT" && return 0
         d="$raw"
         if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/ ]]; then
@@ -966,7 +1057,7 @@ rs_shift_glob_secret() {
 }
 
 # shellcheck disable=SC2016 # the written forms of $HOME and $PWD
-rs_search_word() {
+rs_word_paths() {
     local f=$1
     local -a g
     case "$f" in
@@ -978,14 +1069,361 @@ rs_search_word() {
         '$PWD' | '$PWD/'*) f=.${f#'$PWD'} ;;
         '${PWD}' | '${PWD}/'*) f=.${f#'${PWD}'} ;;
     esac
+    case "$f" in /* | [~$]*) ;; *) f=${RS_HERE:-}$f ;; esac
     g=("$f")
     if [ "$2" = 1 ]; then
         local IFS=''
         rs_expand "$f"
         IFS=$' \t\n'
     fi
-    for f in "${g[@]}"; do
-        if login_folder "$f" "$3"; then RS_LOGIN=$f; return 0; fi
+    RS_PATHS=(${g[@]+"${g[@]}"}) RS_PATTERN=$f
+}
+
+rs_look_at() { RS_LOOK[${#RS_LOOK[@]}]=$1; }
+
+rs_expand_path() {
+    local IFS=''
+    rs_expand "$1"
+}
+
+rs_near() {
+    near=$names
+    if ! _canon_parent "${up:-/}"; then near=all; return 0; fi
+    up=${_CP_OUT%/}
+    case "$up/" in */userdata/providers/*) near=all; return 0 ;; esac
+    for k in ${above[@]+"${above[@]}"}; do
+        # shellcheck disable=SC2053 # a descriptor token path is a glob
+        if [[ $up == $k ]]; then near=all; return 0; fi
+    done
+    for k in "${known[@]}"; do
+        case "$k" in "$up"/*) k=${k:$((${#up} + 1))}; near="$near${k%%/*}|" ;; esac
+    done
+}
+
+rs_look() {
+    local follow=$1 sep='//|//' pattern=${RS_PATTERN%/} names='|.|..|userdata|providers|' heads='|auth.json|userdata|' near='' up='' last='' f k b listed nc=0 dots=0
+    local -a g known above
+    RS_LOOK=(${RS_PATHS[@]+"${RS_PATHS[@]}"})
+    [ "${#RS_PATHS[@]}" -gt 8 ] || return 0
+    RS_LOOK=() known=() above=()
+    for f in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        b=${f%/*}
+        case "${b##*/}" in
+            *[][*?\\]*) above[${#above[@]}]=${b%/*} ;;
+            *) case "$names" in *"|${b##*/}|"*) ;; *) names="$names${b##*/}|" ;; esac ;;
+        esac
+        case "$f" in
+            '*/'*)
+                f=${f#??}
+                if [ "${f#*/}" = auth.json ]; then continue; fi
+                case "$heads" in *"|${f%%/*}|"*) ;; *) heads="$heads${f%%/*}|" ;; esac ;;
+        esac
+    done
+    known_logins
+    for f in ${KNOWN_LOGINS[@]+"${KNOWN_LOGINS[@]}"} "${HOME:-}/.t3/userdata/providers/x"; do
+        known[${#known[@]}]=$f
+        b=${f%/*}
+        if _canon_parent "${b:-/}"; then known[${#known[@]}]=$_CP_OUT/${f##*/}; fi
+    done
+    if shopt -q nocasematch; then nc=1; fi
+    shopt -s nocasematch
+    heads=${heads#|}
+    while [ -n "$heads" ]; do
+        rs_expand_path "$pattern/${heads%%|*}"
+        heads=${heads#*|}
+        for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then rs_look_at "${f%/*}"; fi; done
+    done
+    listed=$sep$(printf "%s$sep" "${RS_PATHS[@]}")
+    if shopt -q dotglob; then dots=1; fi
+    shopt -s dotglob
+    rs_expand_path "$pattern/*/auth.json"
+    [ "$dots" = 1 ] || shopt -u dotglob
+    for f in ${g[@]+"${g[@]}"}; do if [ -e "$f" ] || [ -L "$f" ]; then
+        f=${f%/*}
+        f=${f%/*}
+        [[ $listed != *"$sep$f$sep"* && $listed != *"$sep$f/$sep"* ]] || rs_look_at "$f"
+    fi; done
+    if [ "$follow" = 1 ]; then
+        for b in "$pattern/*" "$pattern/.[!.]*"; do
+            rs_expand_path "$b"
+            for f in ${g[@]+"${g[@]}"}; do if [ -L "$f" ]; then rs_look_at "${f%/*}"; fi; done
+        done
+    fi
+    case "$pattern" in */*) up=${pattern%/*} b=/ ;; *) up=. b=$sep ;; esac
+    case "$up" in
+        *[][*?\{\\]*) ;;
+        *)
+            rs_near
+            if [ "$near" != all ]; then
+                last=one near=${near#|}
+                while [ -n "$near" ]; do
+                    if [[ $listed == *"$b${near%%|*}$sep"* || $listed == *"$b${near%%|*}/$sep"* ]]; then last=''; break; fi
+                    near=${near#*|}
+                done
+            fi ;;
+    esac
+    if [ "$last" = one ]; then
+        for f in "${RS_PATHS[@]}"; do [ ! -L "${f%/}" ] || rs_look_at "$f"; done
+    else
+        for f in "${RS_PATHS[@]}"; do
+            b=${f%/}
+            case "$b" in */*) up=${b%/*} b=${b##*/} ;; *) up=. ;; esac
+            if [ "$up" != "$last" ]; then last=$up; rs_near; fi
+            case "$near" in all | *"|$b|"*) rs_look_at "$f"; continue ;; esac
+            if [ -L "${f%/}" ]; then rs_look_at "$f"; fi
+        done
+    fi
+    [ "$nc" = 1 ] || shopt -u nocasematch
+}
+
+rs_few() {
+    local -a g
+    rs_look "$1"
+    [ "${#RS_PATHS[@]}" -gt 8 ] || return 0
+    g=("${RS_PATHS[@]}")
+    rs_glob_thin_once "$RS_PATTERN"
+    RS_LOOK=("${RS_THIN[@]}" ${RS_LOOK[@]+"${RS_LOOK[@]}"})
+}
+
+rs_here_folder() {
+    local sep
+    local -a at
+    local re=$'(^|[^A-Za-z0-9_])(cd|chdir|pushd|popd|eval|source|CDPATH)|[;&|({\n][[:space:]]*([.][[:space:]]|["$`])'
+    RS_HERE=''
+    for sep in ${ST_SEP[@]+"${ST_SEP[@]}"}; do
+        case "$sep" in '' | '&&' | '||' | ';' | '|' | '|&' | nl) ;; *) return 0 ;; esac
+    done
+    read -r -a at <<<"${GU_SW[0]:-}"
+    [ "${#at[@]}" = 2 ] && [ "${ST_W[at[0]]}" = cd ] && [ "${ST_SEP[0]:-}" = '&&' ] && [ "${ST_G[at[1]]:-0}" = 0 ] && [ -z "${CDPATH:-}" ] || return 0
+    [[ ! ${cmd#*cd} =~ $re ]] || return 0
+    case "${ST_W[at[1]]}" in -*) return 0 ;; esac
+    rs_word_paths "${ST_W[at[1]]}" 0
+    if [ -d "${RS_PATHS[0]}" ] && [ -x "${RS_PATHS[0]}" ]; then RS_HERE=${RS_PATHS[0]%/}/; fi
+}
+
+rs_search_word() {
+    local f
+    rs_word_paths "$1" "$2"
+    rs_look "${5:-0}"
+    for f in ${RS_LOOK[@]+"${RS_LOOK[@]}"}; do
+        if login_folder "$f" "$3" "${4:-1}" "${5:-0}"; then RS_LOGIN=$f; return 0; fi
+    done
+    return 1
+}
+
+rs_takes_files() {
+    local w b by='' wrapped=0 rest
+    RS_DEEP=0
+    for w in ${RS_BODY[@]+"${RS_BODY[@]}"}; do
+        b=${w##*/}
+        if [ -z "$by" ]; then
+            case "$b" in
+                env | command | builtin | exec | nohup | setsid | nice | ionice | timeout | time | stdbuf | sudo | doas | xargs) wrapped=1; continue ;;
+                -* | *=* | [0-9]*) continue ;;
+            esac
+            if is_reader_cmd "$b" || is_interp_cmd "$b"; then
+                by=$b
+            else
+                case "$b" in zgrep | ugrep | rgrep | perl | python | python[0-9]* | ruby | node) by=$b ;; *) [ "$wrapped" = 1 ] || return 1 ;; esac
+            fi
+            continue
+        fi
+        case "$by:$w" in
+            *grep:--rec* | *grep:--deref* | *grep:--d*=rec* | *grep:-d*) RS_DEEP=1 ;;
+            *grep:--*) ;;
+            *grep:-*[rR]*) RS_DEEP=1 ;;
+        esac
+    done
+    [ -n "$by" ] || return 1
+    rest=" ${RS_BODY[*]}"
+    case "$by" in rg | ripgrep | ag | rgrep) RS_DEEP=1 ;; esac
+    if is_interp_cmd "$by" && [[ $rest =~ [^A-Za-z0-9_-](rg|ag|rgrep)[[:space:]]|grep[[:space:]](.*[[:space:]])?-[A-Za-z]*[rR] ]]; then RS_DEEP=1; fi
+    return 0
+}
+
+rs_hands_on() {
+    local s=$1 k
+    local -a at
+    while case "${ST_SEP[s]:-}" in '|' | '|&') true ;; *) false ;; esac; do
+        s=$((s + 1))
+        [ -n "${GU_XA[s]:-}" ] || continue
+        read -r -a at <<<"${GU_SW[s]:-}"
+        RS_BODY=()
+        k=${GU_CORE[s]:-0}
+        while [ "$k" -lt "${#at[@]}" ]; do RS_BODY[${#RS_BODY[@]}]=${ST_W[at[k]]}; k=$((k + 1)); done
+        if rs_takes_files; then return 0; fi
+    done
+    return 1
+}
+
+rs_find_names() {
+    local not=$1 f b p hit
+    shift
+    RS_KEPT=()
+    for f in "$@"; do
+        b=${f##*/} hit=0
+        for p in "${RS_ALTS[@]}"; do
+            if [ "$not" = 0 ]; then _tolower_ascii "$p"; p=$_TOLOWER_OUT; _tolower_ascii "$b"; b=$_TOLOWER_OUT; fi
+            # shellcheck disable=SC2053 # find's pattern
+            if [[ $b == $p ]]; then hit=1; fi
+        done
+        if [ "$f" = '?' ] || [ "$hit" != "$not" ]; then RS_KEPT[${#RS_KEPT[@]}]=$f; fi
+    done
+}
+
+rs_find_from() {
+    local i=$2 w f not=0 named=0 was=0 kind q out='' outdeep=''
+    local -a reach left deep
+    logins_in "$1" "$follow"
+    reach=(${LOGINS[@]+"${LOGINS[@]}"})
+    if is_secret_path "$1"; then was=1; named=1; fi
+    left=(${reach[@]+"${reach[@]}"}) deep=(${reach[@]+"${reach[@]}"})
+    while [ "$i" -lt "$n" ]; do
+        w=${ST_W[idx[i]]}
+        i=$((i + 1))
+        RS_ALTS=() q=$i
+        case "$w" in
+            -name | -iname)
+                if [ "$i" -lt "$n" ]; then RS_ALTS=("$i"); i=$((i + 1)); fi ;;
+            '(')
+                while [ "$((q + 1))" -lt "$n" ]; do
+                    case "${ST_W[idx[q]]}" in -name | -iname) ;; *) break ;; esac
+                    RS_ALTS[${#RS_ALTS[@]}]=$((q + 1))
+                    q=$((q + 2))
+                    case "${ST_W[idx[q]]:-}" in
+                        -o | -or) q=$((q + 1)) ;;
+                        ')') i=$((q + 1)); break ;;
+                        *) break ;;
+                    esac
+                done
+                if [ "$i" != "$((q + 1))" ]; then RS_ALTS=(); fi ;;
+            -path | -ipath | -wholename | -iwholename)
+                if [ "$i" -lt "$n" ] && [ "$not" = 0 ] && is_secret_path "${ST_W[idx[i]]}"; then named=1; fi
+                i=$((i + 1)) ;;
+            '!' | -not) not=$((1 - not)); continue ;;
+            -a | -and) ;;
+            -o | -or | , | ')') left=(${reach[@]+"${reach[@]}"}) deep=(${LOGINS[@]+"${LOGINS[@]}"}) named=$was ;;
+            -maxdepth)
+                f=${ST_W[idx[i]]:-}
+                i=$((i + 1))
+                if [[ $f =~ ^[0-9]{1,4}$ ]]; then
+                    q=$((10#$f))
+                    rs_find_depth "$q" ${reach[@]+"${reach[@]}"}; reach=(${RS_KEPT[@]+"${RS_KEPT[@]}"})
+                    rs_find_depth "$q" ${left[@]+"${left[@]}"}; left=(${RS_KEPT[@]+"${RS_KEPT[@]}"})
+                fi ;;
+            -print | -print0 | -printf | -ls | -fprint | -fprint0 | -fprintf)
+                out="$out ${left[0]:-}${RS_NAMED[named]}" outdeep="$outdeep ${deep[0]:-}" ;;
+            -exec | -execdir | -ok | -okdir)
+                RS_BODY=() q=0 f=''
+                while [ "$i" -lt "$n" ]; do
+                    w=${ST_W[idx[i]]}
+                    i=$((i + 1))
+                    case "$w" in ';') break ;; *'{}'*) q=1 ;; +) if [ "$f" = '{}' ]; then break; fi ;; esac
+                    RS_BODY[${#RS_BODY[@]}]=$w f=$w
+                done
+                if [ "$q" = 1 ] && rs_takes_files; then
+                    if [ "${#left[@]}" -gt 0 ] || [ "$named" = 1 ]; then return 0; fi
+                    if [ "$RS_DEEP" = 1 ] && [ "${#deep[@]}" -gt 0 ]; then return 0; fi
+                fi ;;
+        esac
+        if [ "${#RS_ALTS[@]}" -gt 0 ]; then
+            kind=1 q=0
+            for f in "${!RS_ALTS[@]}"; do
+                w=${ST_W[idx[RS_ALTS[f]]]}
+                if [ "$not" = 0 ] && is_secret_path "$w"; then named=1; fi
+                if misses_logins "$w"; then :; elif [ "${ST_G[idx[RS_ALTS[f]]]:-0}" = 1 ]; then q=1; else kind=0; fi
+                case "$w" in *[\$\`\(\\]*) q=1 ;; esac
+                RS_ALTS[f]=$w
+            done
+            if [ "$q" = 0 ]; then
+                rs_find_names "$not" ${left[@]+"${left[@]}"}; left=(${RS_KEPT[@]+"${RS_KEPT[@]}"})
+                if [ "$not$kind" = 01 ]; then rs_find_names 0 ${deep[@]+"${deep[@]}"}; deep=(${RS_KEPT[@]+"${RS_KEPT[@]}"}); fi
+            fi
+        fi
+        not=0
+    done
+    if [ -z "$out" ]; then out="${left[0]:-}${RS_NAMED[named]}" outdeep=${deep[0]:-}; fi
+    rs_hands_on "$seg" || return 1
+    [ -n "${out// /}" ] || { [ "$RS_DEEP" = 1 ] && [ -n "${outdeep// /}" ]; }
+}
+RS_NAMED=('' '?')
+
+rs_find_depth() {
+    local max=$1 f s
+    shift
+    RS_KEPT=()
+    for f in "$@"; do
+        s=${f//[!\/]/}
+        if [ "$f" = '?' ] || [ "${#s}" -lt "$max" ]; then RS_KEPT[${#RS_KEPT[@]}]=$f; fi
+    done
+}
+
+rs_find_pass() {
+    local seg=$1 i=$(($2 + 1)) follow=0 k f
+    local -a roots=()
+    k=$i f=0
+    while [ "$k" -lt "$n" ]; do
+        case "${ST_W[idx[k]]}" in -follow) follow=1 ;; -exec | -execdir | -ok | -okdir) f=1 ;; esac
+        k=$((k + 1))
+    done
+    [ "$f" = 1 ] || rs_hands_on "$seg" || return 1
+    while [ "$i" -lt "$n" ]; do
+        case "${ST_W[idx[i]]}" in
+            -H | -P | -O* | -E | -X | -x | -s | -d) ;;
+            -L) follow=1 ;;
+            -D) i=$((i + 1)) ;;
+            -f) i=$((i + 1)); roots[${#roots[@]}]=$i ;;
+            *) break ;;
+        esac
+        i=$((i + 1))
+    done
+    while [ "$i" -lt "$n" ]; do
+        case "${ST_W[idx[i]]}" in -* | '(' | '!' | ,) break ;; esac
+        roots[${#roots[@]}]=$i
+        i=$((i + 1))
+    done
+    if [ "${#roots[@]}" -eq 0 ]; then
+        RS_LOGIN=${RS_HERE:-.}
+        rs_find_from "$RS_LOGIN" "$i"
+        return
+    fi
+    for k in "${roots[@]}"; do
+        [ "$k" -lt "$n" ] || continue
+        rs_word_paths "${ST_W[idx[k]]}" "${ST_G[idx[k]]:-0}"
+        rs_few "$follow"
+        for f in ${RS_LOOK[@]+"${RS_LOOK[@]}"}; do
+            RS_LOGIN=$f
+            if rs_find_from "$f" "$i"; then return 0; fi
+        done
+    done
+    return 1
+}
+
+rs_named_pass() {
+    local i=$2 f w some=0
+    rs_hands_on "$1" || return 1
+    while i=$((i + 1)); [ "$i" -lt "$n" ]; do
+        f=${ST_W[idx[i]]}
+        case "$f" in -*) continue ;; esac
+        some=1
+        rs_word_paths "$f" "${ST_G[idx[i]]:-0}"
+        rs_few 0
+        for f in ${RS_LOOK[@]+"${RS_LOOK[@]}"}; do
+            RS_LOGIN=$f
+            if is_secret_path "$f"; then return 0; fi
+            if [ "$RS_DEEP" = 1 ]; then
+                if login_folder "$f"; then return 0; fi
+            elif [ "$prog" = ls ]; then
+                logins_in "$f"
+                for w in ${LOGINS[@]+"${LOGINS[@]}"}; do case "$w" in */*) ;; *) return 0 ;; esac; done
+            fi
+        done
+    done
+    [ "$prog$some" = ls0 ] || return 1
+    RS_LOGIN=${RS_HERE:-.}
+    logins_in "$RS_LOGIN"
+    for f in ${LOGINS[@]+"${LOGINS[@]}"}; do
+        case "$RS_DEEP:$f" in 0:*/*) ;; *) return 0 ;; esac
     done
     return 1
 }
@@ -993,36 +1431,54 @@ rs_search_word() {
 rs_search_kind() {
     case "$prog:$1" in
         rg:'!'*) ;;
-        *) if misses_logins "$1"; then kinds="$kinds ${1##*.}"; else other=1; fi ;;
+        *) if misses_logins "$1"; then kinds="$kinds ${1##*.}"; else other=1; case "$prog" in rg | ag) hidden=1 ;; esac; fi ;;
     esac
 }
 
+RS_SEEKS='grep|rg|ag|find|bfs'
 rs_search_pass() {
-    local s=0 i n w prog rec take ends named kinds other
+    local s=0 i n w prog rec take ends named kinds other hidden follow files un from
     local -a idx at
-    [[ $cmd == *grep* || $cmd == *rg* || $cmd == *ag* ]] || return 1
+    [[ $cmd =~ $RS_SEEKS ]] || return 1
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then
-        [[ $cmd =~ (^|[^A-Za-z0-9_-])(rg|ripgrep|ag|[a-z]*grep)[[:space:]] ]] || return 1
+        [[ $cmd =~ (^|[^A-Za-z0-9_-])(rg|ripgrep|ag|xargs|[a-z]*grep|-exec|-execdir|-ok|-okdir)[[:space:]] ]] || return 1
         set -f
         for w in ${cmd//[\'\"\;\|\&\(\)]/ }; do
-            if rs_search_word "$w" 0 ''; then set +f; return 0; fi
+            rs_word_paths "$w" 0
+            logins_in "${RS_PATHS[0]}"
+            for n in ${LOGINS[@]+"${LOGINS[@]}"}; do
+                case "$n" in */*) ;; *) RS_LOGIN=${RS_PATHS[0]}; set +f; return 0 ;; esac
+            done
         done
         set +f
         return 1
     fi
+    rs_here_folder
     while [ "$s" -lt "$ST_NSEG" ]; do
         read -r -a idx <<<"${GU_SW[s]:-}"
-        n=${#idx[@]} i=${GU_CORE[s]:-0} rec=0 take='' ends=0 named=0 kinds='' other=0 at=()
+        n=${#idx[@]} i=${GU_CORE[s]:-0} rec=0 take='' ends=0 named=0 kinds='' other=0 hidden=1 follow=0 files=0 un=0 from='' at=()
         s=$((s + 1))
         [ "$i" -lt "$n" ] || continue
         prog=${ST_W[idx[i]]##*/}
         case "$prog" in
             grep | egrep | fgrep | zgrep | ugrep) prog="grep" ;;
-            rg | ripgrep) prog=rg rec=1 ;;
-            ag) rec=1 ;;
+            rg | ripgrep) prog=rg rec=1 hidden=${RIPGREP_CONFIG_PATH:+1}; hidden=${hidden:-0} ;;
+            ag) rec=1 hidden=0 ;;
             rgrep) prog="grep" rec=1 ;;
             git)
-                while [ "$i" -lt "$n" ] && [ "${ST_W[idx[i]]}" != grep ]; do i=$((i + 1)); done ;;
+                while [ "$i" -lt "$n" ] && [ "${ST_W[idx[i]]}" != grep ]; do
+                    if [ "${ST_W[idx[i]]}" = -C ] && [ "$((i + 1))" -lt "$n" ]; then
+                        i=$((i + 1))
+                        case "${ST_W[idx[i]]}" in [/~\$]*) from=${ST_W[idx[i]]%/}/ ;; *) from=$from${ST_W[idx[i]]%/}/ ;; esac
+                    fi
+                    i=$((i + 1))
+                done ;;
+            find | gfind | bfs)
+                if rs_find_pass "$((s - 1))" "$i"; then return 0; fi
+                continue ;;
+            echo | printf | ls)
+                if rs_named_pass "$((s - 1))" "$i"; then return 0; fi
+                continue ;;
             *) continue ;;
         esac
         while i=$((i + 1)); [ "$i" -lt "$n" ]; do
@@ -1032,6 +1488,8 @@ rs_search_pass() {
                     rs_search_kind "$w"
                 elif [[ $take:$w == mode:rec* ]]; then
                     rec=1
+                elif [ "$take" = hide ] && [ "${ST_G[idx[i]]:-0}" != 1 ]; then
+                    case "$w" in '.*' | '.?*' | '.[!.]*') hidden=0 ;; esac
                 fi
                 take=''
                 continue
@@ -1041,11 +1499,19 @@ rs_search_pass() {
                 grep:--exclude-d*) ;;
                 grep:--exc*) [ -n "$kinds" ] || other=1 ;;
             esac
+            case "$prog:$w" in
+                git:--no-ind* | git:--unt*) rec=1 ;;
+                grep:--exclude-dir='.*' | grep:--exclude-dir='.?*' | grep:--exclude-dir='.[!.]*') hidden=0 ;;
+                grep:--exclude-dir) take=hide; continue ;;
+                grep:--deref*) follow=1 ;;
+                [ra]g:--hidden) hidden=1 ;;
+                [ra]g:--unrestricted) un=$((un + 1)) ;;
+                [ra]g:--follow) follow=1 ;;
+            esac
             case "$w" in
                 --) ends=1 ;;
-                --no-index) rec=1 ;;
                 --rec* | --deref* | --d*=rec*) if [ "$prog" = grep ]; then rec=1; fi ;;
-                --files) continue 2 ;;
+                --files) files=1 named=1 ;;
                 --directories) take=mode ;;
                 --include=* | --glob=* | --iglob=*) rs_search_kind "${w#*=}" ;;
                 --include | --glob | --iglob) take=glob ;;
@@ -1058,7 +1524,11 @@ rs_search_pass() {
                     w=${w#-}
                     while [ -n "$w" ]; do
                         case "$prog:${w:0:1}" in
-                            grep:[rR]) rec=1 ;;
+                            grep:R) rec=1 follow=1 ;;
+                            grep:r) rec=1 ;;
+                            rg:.) hidden=1 ;;
+                            [ra]g:u) un=$((un + 1)) ;;
+                            rg:L | ag:f) follow=1 ;;
                             grep:d) take=mode ;;
                             *:[ef]) named=1 take=skip ;;
                             rg:g) take=glob ;;
@@ -1080,13 +1550,21 @@ rs_search_pass() {
         done
         [ "$rec" = 1 ] || continue
         [ "$other" = 0 ] || kinds=''
+        case "$prog:$un" in ag:[1-9]* | rg:[2-9]* | rg:1[0-9]*) hidden=1 ;; esac
+        if [ "$files" = 1 ] && ! rs_hands_on "$((s - 1))"; then continue; fi
         if [ "$named" = 0 ] && [ "${#at[@]}" -gt 0 ]; then at=("${at[@]:1}"); fi
         if [ "${#at[@]}" -eq 0 ]; then
-            if [[ $prog == [ra]g ]] && [ "$s" -gt 1 ] && [ "${ST_SEP[s - 2]:-}" = '|' ]; then continue; fi
-            if rs_search_word . 0 "$kinds"; then return 0; fi
+            if [[ $prog$files == [ra]g0 ]] && [ "$s" -gt 1 ] && [ "${ST_SEP[s - 2]:-}" = '|' ]; then continue; fi
+            if rs_search_word "${from:-.}" 0 "$kinds" "$hidden" "$follow"; then return 0; fi
         fi
         for i in ${at[@]+"${at[@]}"}; do
-            if rs_search_word "${ST_W[idx[i]]}" "${ST_G[idx[i]]:-0}" "$kinds"; then return 0; fi
+            w=${ST_W[idx[i]]}
+            case "$prog:$w" in
+                git:*)
+                    if [[ $w == :* || $w == *[*?[]* ]] && ! misses_logins "$w"; then w=.; fi
+                    case "$w" in [/~\$]*) ;; *) w=$from$w ;; esac ;;
+            esac
+            if rs_search_word "$w" "${ST_G[idx[i]]:-0}" "$kinds" "$hidden" "$follow"; then return 0; fi
         done
     done
     return 1
@@ -1172,7 +1650,7 @@ rs_guarded_folder() {
         # shellcheck disable=SC2254 # a descriptor token path is a glob
         case "$lower" in $g | $g/*) return 0 ;; esac
     done
-    floor_key_dir_path "$lower"
+    codex_home "$1" || floor_key_dir_path "$lower"
 }
 
 rs_visit() {
@@ -1203,13 +1681,13 @@ rs_visit() {
         for a in "${RS_AT[@]}"; do [ "$a" != "$logical" ] || continue 2; done
         [ "${#RS_AT[@]}" -lt "$RS_FOLDER_CAP" ] || return 1
         RS_AT[${#RS_AT[@]}]=$logical
-        if [ "$2" = 1 ] || rs_guarded_folder "$real"; then RS_FOLDERS[${#RS_FOLDERS[@]}]=$logical; fi
+        if [ "$2" = 1 ] || rs_guarded_folder "$real" || { [ "$seek" = 1 ] && login_folder "$real"; }; then RS_FOLDERS[${#RS_FOLDERS[@]}]=$logical; fi
     done
 }
 
 # shellcheck disable=SC2016 # the written forms of $HOME and $PWD
 rs_folders() {
-    local i=0 k n t f all=0 re
+    local i=0 k n t f all=0 seek=0 re
     local -a g
     RS_AT=("$PWD") RS_FOLDERS=()
     rs_cd_targets "$1"
@@ -1219,6 +1697,7 @@ rs_folders() {
     if [[ $_TOLOWER_OUT =~ $re ]]; then all=1; fi
     re='(^|[^A-Za-z0-9_-])(cd|pushd)[[:space:]]|-C|--chdir'
     if [[ "${GU_V[*]-} ${GU_ST:-} ${GU_RT:-}" =~ $re ]]; then all=1; fi
+    if [[ $1 =~ $RS_SEEKS ]]; then seek=1; fi
     while [ "$i" -lt "${#RS_CD[@]}" ]; do
         t=${RS_CD[i]}
         case "$t" in
@@ -2908,8 +3387,8 @@ case "$tool" in
         _rd_kind=''
         if misses_logins "$_rd_glob"; then _rd_kind=" ${_rd_glob##*.}"; fi
         if [ "${READ_SECRETS_OK:-0}" != 1 ] && login_folder "$_rd_folder" "$_rd_kind"; then
-            echo "⛔ block-read-secrets: refusing a search over a whole login folder: $_rd_folder" >&2
-            echo "    It would read the login token in it. Search one of its subfolders or files, or set glob to one kind of file, such as *.md." >&2
+            echo "⛔ block-read-secrets: refusing a search that reads a login token: $_rd_folder" >&2
+            echo "    The token lies in this folder or below it. Search one of its subfolders or files, or set glob to one kind of file, such as *.md." >&2
             bypass_hint
             exit 2
         fi
@@ -3054,7 +3533,7 @@ EOF
         fi
 
         if [ "$block" != 1 ] && rs_search_pass; then
-            block=1; g4_note="a search over a whole login folder reads the token in it: $RS_LOGIN; search a subfolder or a file, or add --include='*.md' (rg: -g '*.md')"
+            block=1; g4_note="it reads a login token or another secret in or below $RS_LOGIN; take a subfolder or a file, or one kind of file: --include='*.md' (rg: -g '*.md', find: -name '*.md'); grep --exclude-dir='.*' leaves hidden folders out"
         fi
 
         if [ "$block" != 1 ]; then
