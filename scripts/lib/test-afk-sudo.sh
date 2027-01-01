@@ -2032,6 +2032,8 @@ done
 keywords=$(python3 -I -c 'print("token" * 14000)')
 assert_eq "a long line of key words is read within ten seconds" "$keywords" "$(printf '%s' "$keywords" | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
 
+assert_eq "a long line of key block openings is read within ten seconds" "[REDACTED-PEM]" "$(python3 -I -c 'print(("-----BEGIN PRIVATE" + " KEY-----") * 30000, end="")' | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
+
 echo "== one approval lets one exact command skip the classifier once =="
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
 GW="$tmp/grant-work"; mkdir -p "$GW"; printf 'echo hi\n' > "$GW/s.sh"

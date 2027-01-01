@@ -59,8 +59,17 @@ redact() {
                     if (sub(/^.*-----END[A-Z ]*PRIVATE KEY-----/, "", line)) inkey = (line ~ /-----BEGIN[A-Z ]*PRIVATE KEY-----/)
                     next
                 }
-                sub(/-----BEGIN[A-Z ]*PRIVATE KEY-----.*-----END[A-Z ]*PRIVATE KEY-----/, "[REDACTED-PEM]", line)
-                if (sub(/-----BEGIN[A-Z ]*PRIVATE KEY-----.*/, "[REDACTED-PEM]", line)) inkey = 1
+                if (match(line, /-----BEGIN[A-Z ]*PRIVATE KEY-----/)) {
+                    rest = substr(line, RSTART + RLENGTH)
+                    line = substr(line, 1, RSTART - 1) "[REDACTED-PEM]"
+                    inkey = !sub(/^.*-----END[A-Z ]*PRIVATE KEY-----/, "", rest)
+                    if (inkey) rest = ""
+                    else if (match(rest, /-----BEGIN[A-Z ]*PRIVATE KEY-----/)) {
+                        rest = substr(rest, 1, RSTART - 1) "[REDACTED-PEM]"
+                        inkey = 1
+                    }
+                    line = line rest
+                }
                 print line
             }
         ' | sed -E "${_args[@]}"
