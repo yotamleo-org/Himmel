@@ -2203,7 +2203,7 @@ EOF
           fi
         fi
       fi
-    elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
+    elif [ "$_cron_rc" -eq 1 ] && [ -z "$_cron_out" ] && [[ "$(cat "$_cron_err")" =~ ^([^[:space:]]*crontab:\ )?no\ crontab\ for\ [^[:space:]]+$ ]]; then
       :
     else
       _query_failed=1
@@ -3264,7 +3264,7 @@ remove_command_shim() {
     fail_step "[8/8] command shim $_name: $_f could not be removed"
   fi
 }
-for _shim in himmelctl himmelctl.js himmel; do
+for _shim in himmelctl himmelctl.js himmel himmel-secrets; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 qmd_boot_unit_is_ours() {

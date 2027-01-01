@@ -155,10 +155,8 @@ fi
 read_rc=0
 CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" || read_rc=$?
 if [ "$read_rc" -ne 0 ]; then
-    case "$CRON_TAB" in
-        *"no crontab"*) CRON_TAB="" ;;
-        *) say "WARNING: the crontab cannot be read, so nothing was changed; the next update tries again: ${CRON_TAB%%$'\n'*}"; exit 0 ;;
-    esac
+    crontab_is_empty "$read_rc" "$CRON_TAB" || { say "WARNING: the crontab cannot be read, so nothing was changed; the next update tries again: ${CRON_TAB%%$'\n'*}"; exit 0; }
+    CRON_TAB=""
 fi
 
 plan

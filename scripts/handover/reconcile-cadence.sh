@@ -37,6 +37,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../cadence-cron.sh
 . "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
 TAG="HIMMEL-ReconcileCadence"
 CRONTAB_BIN="${RECONCILE_CADENCE_CRONTAB:-crontab}"
 LOG="${RECONCILE_CADENCE_LOG:-$HOME/.claude/handover/reconcile-cadence.log}"
@@ -77,7 +79,7 @@ cron_read() {
     CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err")
     rc=$?
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 1 ] && { [ ! -s "$err" ] || grep -qi 'no crontab' "$err"; }; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err")"; then
             CRON_TAB=""
         else
             echo "ERR reconcile-cadence: crontab -l failed (rc=$rc); refusing to treat it as empty:" >&2

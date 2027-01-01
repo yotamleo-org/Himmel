@@ -1313,7 +1313,7 @@ sq4r() {
 rq_unsignalable_pid() {
     local p err
     for p in $(ps -e -o pid= 2>/dev/null); do
-        err=$(LC_ALL=C kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
+        err=$(export LC_ALL=C; kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
             *"not permitted"*) printf '%s\n' "$p"; return 0 ;;
         esac
     done

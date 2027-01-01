@@ -50,7 +50,7 @@ if [ -f "$stamp" ]; then
 fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-sender="$here/../handover/chief-kit/inbox-send.sh"
+sender="$here/../handover/inbox-send.sh"
 [ -r "$sender" ] || exit 0
 worker="$(basename "${cwd:-unknown}")"
 case "$worker" in ""|*[!0-9A-Za-z._+-]*) worker=unknown ;; esac
