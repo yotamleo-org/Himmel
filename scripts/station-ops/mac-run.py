@@ -6,11 +6,12 @@
   mac-run.py --auto <shell command>     the same for a command that came over ssh; the ticket is the folder it names
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
+  mac-run.py --load-unsaid              the last --load line did not arrive: say it again at the next look
   mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
                                         folders outside the line work; once per overload, again only when it grew by half or after an hour
 
-Room is: at least one processor did nothing, both over the last minute and since the last start, and macOS itself does not call memory
-short. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
+Room is: at least one processor did nothing, both over the last minute and since the last start, one more for each
+ShellCheck outside the line, the system itself took at most 35 % of them, and macOS does not call memory short. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
