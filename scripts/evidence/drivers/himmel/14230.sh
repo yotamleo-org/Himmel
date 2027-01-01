@@ -20,6 +20,9 @@ exec "$real" "\$@"
 WRAPPER
     chmod +x "$w/bin/$name" || fail wrapper
 done
+cat > "$w/scripts/hooks/talk.sh" <<'CHECK'
+printf 'a refusal carries "permissionDecision"\nand the word "deny"\n'
+CHECK
 cat > "$w/scripts/hooks/split.sh" <<'CHECK'
 printf '"permissionDecision":\n"deny"\n'
 CHECK
@@ -29,13 +32,17 @@ CHECK
 echo 'echo unexpected >&2; exit 2' > "$w/scripts/hooks/late.sh"
 
 answer="$(printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' |
-    PATH="$w/bin:$PATH" bash .codex/codex-hook-adapter.sh split.sh+refuse.sh+late.sh)" || fail adapter
+    PATH="$w/bin:$PATH" bash .codex/codex-hook-adapter.sh talk.sh+refuse.sh+late.sh)" || fail adapter
 printf '%s' "$answer" | jq -e '.hookSpecificOutput |
     .permissionDecision == "deny" and .permissionDecisionReason == "notice\n{\"permissionDecision\"\t: \"deny\"}"' >/dev/null || fail reason
 jq -e '.exit == 2 and (.ts | sub("\\.[0-9]{3}Z$";"Z") | fromdateiso8601 | (. - now | fabs) < 60)
     and [.members[].outcome] == ["allow","deny"]
     and (.elapsed >= 0 and .elapsed < 60000) and all(.members[]; (.elapsed | type) == "number" and .elapsed >= 0)' "$w/runs" >/dev/null || fail log
-echo "Split text passed through, the next check refused, and the log stops there."
+echo "Text that only speaks of a refusal passed through, the next check refused, and the log stops there."
+answer="$(printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' |
+    PATH="$w/bin:$PATH" RUN_HOOK_CHAIN_RUN_LOG="$w/runs-split" bash .codex/codex-hook-adapter.sh split.sh)" || fail adapter
+printf '%s' "$answer" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || fail split-refusal
+echo "A refusal whose words stand on two lines is refused too."
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
     [ ! -s "$STARTS" ] || fail "adapter started date or grep"
 else
