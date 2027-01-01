@@ -42,7 +42,7 @@ usage() {
 safe_name() { case "$1" in ''|-*|*[!A-Za-z0-9_.-]*) return 1 ;; esac; return 0; }
 absent() {
     local e
-    e="$(LC_ALL=C ls -d -- "$1" 2>&1)" && return 1
+    e="$(export LC_ALL=C; ls -d -- "$1" 2>&1)" && return 1
     case "$e" in *": No such file or directory") return 0 ;; esac
     return 1
 }

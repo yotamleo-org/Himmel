@@ -210,7 +210,7 @@ list_diff() {
     [ -s "$2" ] || { echo "no list in $2"; return; }
     guard_list "$1" | LC_ALL=C sort > "$tmp/ld-script"
     grep -qx 'scripts/cr' "$tmp/ld-script" || { echo "no list in $1"; return; }
-    LC_ALL=C sort "$2" > "$tmp/ld-copy"
+    env LC_ALL=C sort "$2" > "$tmp/ld-copy"
     LC_ALL=C comm -23 "$tmp/ld-script" "$tmp/ld-copy" | sed 's/^/only in the script: /'
     LC_ALL=C comm -13 "$tmp/ld-script" "$tmp/ld-copy" | sed 's/^/only in the copy: /'
 }

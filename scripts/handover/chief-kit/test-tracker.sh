@@ -543,7 +543,7 @@ kfp2="$(krender --emit-fp --jira-base-url "https://jira.example.test/")"
 if [[ "$kfp1" =~ ^[0-9a-f]{16}$ ]] && [ "$kfp1" = "$kfp2" ]; then pass 'the kanban leaves the fingerprint semantics alone'; else fail "fingerprint moved with the base URL or failed: '$kfp1' vs '$kfp2'"; fi
 
 bplan="$W/bplan" bmir="$W/bmirror" bh="$W/bluna/handovers/tester/himmel"
-cp -r "$plan" "$bplan"
+cp -R "$plan" "$bplan"
 mkdir -p "$bmir" "$bh"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v2/v3 0 0 0 0 0 0 0 > "$bplan/stage3/versions.tsv"
@@ -749,7 +749,7 @@ contains 'the lane lists the in-flight ticket' "$jhtml" 'flight one'
 not_contains 'the lane leaves out an unversioned To Do ticket' "$jhtml" 'idle unversioned one'
 cu="$W/cu"
 mkdir -p "$cu"
-cp -r "$plan" "$W/plan4"
+cp -R "$plan" "$W/plan4"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.2 0.1 0 0 0 0 0.1 1 > "$W/plan4/stage3/versions.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason \
@@ -1059,6 +1059,7 @@ if TRACKER_GH="$W/vpnogh" python3 "$HERE/tracker.py" --version v1.1.3 --repo exa
 else
     pass 'a missing mirror fails the --version render'
 fi
+mkdir "$W/vfp"
 vfout="$W/vfp/roadmap-tracker.html"
 TRACKER_GH="$W/vpnogh" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" --out "$vfout" --plan-dir "$plan" \
     --luna-root "$W/luna" --handovers "$W/luna/handovers/tester/himmel" >/dev/null 2>&1
@@ -2042,7 +2043,7 @@ qvariant pline 's/pline=59e73a8a/pline=00000000/'
 qvariant title "s/${TAB}q highest\$/${TAB}q highest renamed/"
 for v in prio swap pline other; do
     r4_got="$(qvfp "$v" "$W/$v.queue")"
-    if printf '%s' "$r4_got" | grep -qE '^[0-9a-f]{16}$' && [ "$r4_got" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp (got '$r4_got')"; fi
+    if grep -qE '^[0-9a-f]{16}$' <<<"$r4_got" && [ "$r4_got" != "$vfp0" ]; then pass "R4: a changed $v moves .vfp"; else fail "R4: a changed $v moves .vfp (got '$r4_got')"; fi
 done
 equals 'R4: a queue line title alone leaves .vfp' "$(qvfp title "$W/title.queue")" "$vfp0"
 sed "s/owners=known/owners=unknown/; s/${TAB}incoming${TAB}/${TAB}owner-unknown${TAB}/" "$QF/expected.txt" > "$W/prod.queue"

@@ -138,7 +138,7 @@ mkdir -p "$tmp/jq-home" "$tmp/jq-project/.claude"
 translate() {
     local rc=0 payload=$1
     shift
-    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
+    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER ${LANG_ROW+-u LC_ALL -u LANG -u LC_CTYPE} ${LANG_ROW:+"$LANG_ROW"} HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
         bash "$GUARD/hooks/translate-tool-call.sh" "$@" >/dev/null 2>"$tmp/dg.err" || rc=$?
     if grep -qF 'could not answer' "$tmp/dg.err"; then rc="$rc for another reason"; fi
     echo "$rc"
@@ -155,6 +155,25 @@ want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder
 # shellcheck disable=SC2016 # jq text, not shell
 printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
 want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
+printf '%s\n' '{}' > "$tmp/jq-project/.claude/settings.json"
+rm -f "$tmp/jq-home/.jq"
+for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GUARD/hooks/fences/hooks/block-infra-destroy.sh|terraform@destroy"; do
+    for hex in 20 09 0B 0C 'C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' \
+        'E2 80 85' 'E2 80 86' 'E2 80 87' 'E2 80 88' 'E2 80 89' 'E2 80 8A' 'E2 80 A8' 'E2 80 A9' 'E2 80 AF' 'E2 81 9F' 'E3 80 80'; do
+        for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
+            text=${row#*|}
+            blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
+            rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
+            tr '\t' ' ' < "$tmp/dg.err" | grep -E '^(⛔ )?block-|^    ' > "$tmp/said.err"
+            case $hex in
+                20) cp "$tmp/said.err" "$tmp/plain.err"; [ -s "$tmp/plain.err" ] || rc="$rc without a reason" ;;
+                09) cmp -s "$tmp/plain.err" "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+                *) { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } | cmp -s - "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+            esac
+            want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
+        done
+    done
+done
 fence_rc() {
     local rc=0
     printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?
