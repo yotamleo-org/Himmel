@@ -138,6 +138,10 @@ row "red suite: exit 1" rc_is 1
 row "red suite: it is reported by name" has "$ALERTS" "fail daily-suites 1 red: test-one.sh"
 row "red suite: it is kept as red" verdict_is scripts/a/test-one.sh red
 
+printf '[FLAKE] scripts/a/test-one.sh (first run rc=1, passed on retry, 1s)\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
+RUNNER_RC=1 run_job run --runner "$runner" --ticket TEST-1
+row "passed only on the second try: reported by name" has "$ALERTS" "fail daily-suites 1 red: test-one.sh"
+
 printf 'no machine\n[PASS] scripts/a/test-one.sh (1s)\n' >"$RUNNER_OUT"
 RUNNER_RC=125 run_job run --runner "$runner" --ticket TEST-1
 row "broken runner: exit 2" rc_is 2

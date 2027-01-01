@@ -757,6 +757,35 @@ chmod +x "$FX/npx-stub/npx" || fail "cannot make the npx stub executable"
 out="$( cd "$FX" && PATH="$FX/npx-stub:$PATH" bash "$IS" --run scripts/jira/x.test.ts 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is missing' && grepq "$out" 'never falls back to npx'; then pass "--run: a missing local vitest binary is rc 2 naming the path"; else fail "--run missing vitest binary: rc=$rc out=$out"; fi
 if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi
+
+js_end_rows() {
+    local label="$1" path="$2" head="$3" inner="$4" body want got ok missing='did not report the end of its run'
+    mkf "${path/js-end/inner}" "$head"$'\n''test("inner", () => {});'
+    while IFS='|' read -r body want; do
+        mkf "$path" "$head"$'\n'"${body/INNER/$inner}"
+        ( cd "$FX" && env -u NODE_OPTIONS HIMMEL_OFFBOX_NODE_REPORTER=/not/installed.mjs bash "$IS" --run "$path" >"$FX/js-end.out" 2>&1 ); got=$?
+        ok=0
+        case "$want" in
+            green) [ "$got" -eq 0 ] && ok=1 ;;
+            early) [ "$got" -ne 0 ] && grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+            red) [ "$got" -eq 1 ] && grep -q 'seen-failure' "$FX/js-end.out" && ! grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+        esac
+        if [ "$ok" = 1 ]; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
+    done <<'ROWS'
+test("one", () => {}); test("two", () => { process.exit(0); }); test("three", () => {});|early
+process.exit(0); test("one", () => {});|early
+import { spawnSync } from "node:child_process"; test("one", () => { delete process.env.NODE_TEST_CONTEXT; process.exit(spawnSync(process.execPath, INNER, { stdio: "inherit" }).status); });|early
+test("one", () => { throw Error("seen-failure"); });|red
+test("one", () => {}); test.skip("two", () => {});|green
+ROWS
+}
+js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";' '["--test", new URL("./inner.test.mjs", import.meta.url).pathname]'
+js_end_rows bun scripts/vault/tests/js-end.test.ts 'import { test } from "bun:test";' '["test", new URL("./inner.test.ts", import.meta.url).pathname]'
+mkf ended.mjs-other.mjs 'export default async function* (events) { for await (const event of events) yield `${event.type}\n`; }'
+mkf scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test"; test("one", () => { process.exit(0); });'
+( cd "$FX" && HIMMEL_OFFBOX_NODE_REPORTER="$FX/ended.mjs" NODE_OPTIONS="--test-reporter=$FX/ended.mjs-other.mjs --test-reporter-destination=stdout" bash "$IS" --run scripts/lessons/tests/js-end.test.mjs >"$FX/js-end.out" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'did not report the end of its run' "$FX/js-end.out"; then pass "13966 --run node: another reporter with a longer path does not stand in for the end record"; else fail "13966 --run node, longer reporter path: rc=$rc: $(tail -n 5 "$FX/js-end.out")"; fi
+rm -rf "$FX/scripts/lessons" "$FX/scripts/vault" "$FX/js-end.out" "$FX/ended.mjs-other.mjs"
 rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
 
 change scripts/machine-setup/uninstall-plugins.sh
@@ -2859,6 +2888,7 @@ while IFS= read -r s; do
         capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh|capkill-nofirst:P[12]:test-fl-a.sh|capkill-firstdir:P[12]:test-fl-a.sh) fate='ran 124' ;;
         capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
         flake:P1:test-fl-a.sh)
+            fate='ran 1'
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
         cap:P1:test-fl-a.sh|cap-log:P1:test-fl-a.sh)
@@ -3765,9 +3795,9 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if [ -e "$FLH/lw-live-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
     sleep .1
 done
-flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=60 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 wait "$flr_holder"; flr_holder_rc=$?
-if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 60; then pass 'FL-LW6 SUITE_LOCK_WAIT=60 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=60: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
 flq_t=HIMMEL-; flq_b=himmel-

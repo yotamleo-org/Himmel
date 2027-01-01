@@ -109,6 +109,7 @@ D_CODEX="cod""ex exec --sandbox workspace-write do-the-thing"
 D_BUS="bus regis""ter x --role worker"
 D_HCFG="echo x > ~/.himmel/con""fig.json"
 D_OUTSIDE_ISSUE="gh issue create --repo someone/else --title \"x y\""
+D_DISK="fi""nd ~/.cache -type f"
 A_OK="git status"
 
 printf '\nSingle-line command text\n'
@@ -131,6 +132,8 @@ check block-himmel-config-writes  Bash 2 "$D_HCFG"  "deny a redirect onto the hi
 check block-himmel-config-writes  Bash 0 "$A_OK"     "allow git status"
 check guard-bus-store             Bash 2 "$D_BUS"    "deny bus register"
 check guard-bus-store             Bash 0 "$A_OK"     "allow git status"
+check block-whole-disk-search     Bash 2 "$D_DISK"   "deny a walk of a huge tree in home"
+check block-whole-disk-search     Bash 0 "$A_OK"     "allow git status"
 
 printf '\nMulti-line command text (the #2005 per-record class)\n'
 for _pair in \
@@ -140,7 +143,8 @@ for _pair in \
     "block-docker-privesc|$D_DOCKER" \
     "block-infra-destroy|$D_INFRA" \
     "block-rogue-codex-exec|$D_CODEX" \
-    "block-himmel-config-writes|$D_HCFG"
+    "block-himmel-config-writes|$D_HCFG" \
+    "block-whole-disk-search|$D_DISK"
 do
     _h="${_pair%%|*}"; _c="${_pair#*|}"
     check "$_h" Bash 2 "$(printf 'echo hello\n%s' "$_c")"   "deny on a second line"

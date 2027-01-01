@@ -71,7 +71,7 @@ marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
-scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
+scripts/handover/ask-mirror.sh	pending	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	pending	-	-
 scripts/hooks/afk-prompt-to-request.sh	pending	-	-
@@ -111,6 +111,7 @@ scripts/hooks/block-terminal-write-fence.sh	pending	-	-
 scripts/hooks/block-unbounded-tmp-walk.sh	pending	-	-
 scripts/hooks/block-unexpanded-file-path.sh	pending	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
+scripts/hooks/block-whole-disk-search.sh	pending	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
 scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
@@ -224,8 +225,6 @@ scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcem
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
-scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
-scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
@@ -237,7 +236,7 @@ scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
-scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
+scripts/handover/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
