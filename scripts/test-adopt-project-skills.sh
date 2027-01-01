@@ -93,7 +93,7 @@ linked() {
   else bad "$1: $(tail -n 5 "$X/adopt.out")"; fi
   if grep -q "$3" "$X/adopt.out"; then ok "$1: the install says what it did"; else bad "$1: the install is silent about the link"; fi
 }
-linked one-folder ../.claude/skills "is a link to the other skills folder"
-linked shared-folder "$X/shared" "no skills placed in .agents/skills"
+linked one-folder ../.claude/skills "If it leads to .claude/skills, the agents find them there"
+linked shared-folder "$X/shared" "no skills placed through the link .agents/skills"
 if [ -z "$(ls -A "$X/shared")" ]; then ok "nothing is written into a folder outside the project"; else bad "written outside the project"; fi
 exit "$BAD"

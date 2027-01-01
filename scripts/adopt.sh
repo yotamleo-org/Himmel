@@ -306,15 +306,16 @@ skill_as_himmel_wrote_it() {
   [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev -- "templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md" | awk '{printf "%s ", $4}')" == *" $(git hash-object --no-filters "$f") "* ]]
 }
 plan_project_skills() {
-  local name place f places=()
+  local name place f note=" Make it a folder and run the install again." places=()
   for place in .claude/skills .agents/skills; do
     if [[ ! -L "$TARGET/$place" && ! -L "$TARGET/${place%/*}" ]]; then
       places+=("$place")
-    elif [[ "$TARGET/.claude/skills" -ef "$TARGET/.agents/skills" ]]; then
-      echo "  $place is a link to the other skills folder, so the agents find Himmel's skills there too"
-    else
-      echo "  no skills placed in $place: it is a link, and the install writes through none. For the agents that look there, make it a folder and run the install again."
+      note=" If it leads to $place, the agents find them there. Otherwise make it a folder and run the install again."
     fi
+  done
+  for place in .claude/skills .agents/skills; do
+    if [[ " ${places[*]:-} " == *" $place "* ]]; then continue; fi
+    echo "  no skills placed through the link $place.$note"
   done
   [[ ${#places[@]} -gt 0 ]] || return 0
   for name in "${PROJECT_SKILLS[@]}"; do
