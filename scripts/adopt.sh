@@ -292,6 +292,7 @@ PORTABLE_FILES=(
 
 recorded_sha() {
   local path
+  [[ -f "$(prov_ledger_path)" ]] || return 1
   path="$(_prov_abs_path "$1")" || return 1
   jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
 }
@@ -301,7 +302,7 @@ project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename 
 skill_as_himmel_wrote_it() {
   local f="$TARGET/$1" sha
   cmp -s "$f" "$(project_skill_source "$1")" && return 0
-  sha="$(recorded_sha "$f" 2>/dev/null)" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
+  sha="$(recorded_sha "$f")" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
   git -C "$HIMMEL_ROOT" cat-file -e "$(git hash-object --no-filters "$f")" 2>/dev/null
 }
 plan_project_skills() {
