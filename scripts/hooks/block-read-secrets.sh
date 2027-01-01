@@ -429,7 +429,12 @@ g4_secret_path() {
         _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
-        if [ "$c" != "$raw" ]; then
+        d="$raw"
+        case "$_TOLOWER_OUT:$d" in
+            */.ssh/*:* | */.aws/*:* | */.kube/*:* | */.docker/*:* | */gh/*:* | /proc/*:* | *:/*) ;;
+            *) d="$PWD/${d#./}" ;;
+        esac
+        if [ "$c" != "$d" ]; then
             is_secret_basename "$c" && return 0
             g4_secret_path "$c" resolved && return 0
         fi
