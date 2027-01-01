@@ -1,10 +1,10 @@
 // Promise: a point is written once, sent once and closed without touching the rest of the list
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needRows } from "../state/import-work.mjs";
-import { addPoint, closePoint, parse, refusal, notePath } from "./needs-you";
+import { addPoint, answeredBefore, closePoint, mirroredAsks, notePath, oldAnswers, parse, refusal } from "./needs-you";
 
 const LIST = "# Title\n\nIntro.\n\n## Questions\n1. **First?** More.\n   and more\n6a. Desk step.\n\n## Later\n9. Later one.\n\n## Done\n- 29 Dec 07:21 (point 12) Old. Answer: yes\n";
 const standing = (body: string) => parse(body).points.map((p) => p.no);
@@ -44,6 +44,76 @@ test("a chief whose questions are put on the list for it may write them once, in
     expect(refusal(reply, ["1"])).not.toBeNull();
   }
   for (const reply of ["Shall I go on?", "Needs you: approve it\n\nShall I also go on?", "Needs you 4: approve it"]) expect(refusal(reply, ["1"], true)).not.toBeNull();
+});
+
+const ANSWERED = `## Questions
+
+## Done
+- 1 Jan 19:16 (point 70) Please turn off auto top-up in your Rentbox account (billing page). It could charge your card later. Answer: No action, it is a spending cap
+- 1 Jan 18:16 (point 63) Rentbox can charge 5 cents for a machine start beyond the 900 your plan includes. May extra starts be refused? Answer: yes
+- 1 Jan 17:00 (point 61) Should the check against deleting folders and servers be on by default for a new user? Answer: replaced by the next number: a repair comes first
+- 31 Dec 21:10 (point 60) May the clean-up on the Mac remove 944 old work folders of finished threads? Answer: yes
+- 31 Dec 20:34: the bigger plan is active.
+`;
+const RULINGS = [
+  { id: 7, date: "2026-12-30", line: "Night builds of the phone app stay switched off until the signing certificate is renewed", status: "in-force" },
+  { id: 8, date: "2026-12-30", line: "Weekly report mails about broken links go to the editor list", status: "done" },
+].map((r) => JSON.stringify(r)).join("\n");
+const earlier = (text: string) => answeredBefore(text, oldAnswers(ANSWERED, RULINGS)).map((a) => a.text);
+
+test("a question answered before is found in other words, with its date", () => {
+  const again = earlier('Switch off the automatic top-up in the Rentbox account ("auto top-up" in the billing settings at Rentbox). Nothing was charged so far.');
+  expect(again[0]).toStartWith("1 Jan 19:16 (point 70)");
+  expect(again[0]).toEndWith("Answer: No action, it is a spending cap");
+  expect(again.length).toBeLessThanOrEqual(3);
+  expect(earlier("May the night builds of the phone app be switched on, or wait for the signing certificate?")).toEqual([`2026-12-30 (decision 7) ${JSON.parse(RULINGS.split("\n")[0]).line}`]);
+});
+
+test("an ordinary question is not held back by old answers", () => {
+  for (const text of [
+    "May the drawings of the old start page be removed from the website?",
+    "Should the check against deleting folders and servers be on by default for a new user?",
+    "Should weekly report mails about broken links go to the editor list?",
+    "Please look at the new start page: is the text right?",
+    "Update the desktop app on the Mac: click the update button and confirm.",
+    "Who are the first users? My advice: people with a Mac.",
+    "May we build the two drawings of the workflow page with the new text?",
+    "One click at GitHub: open the change of the robot and press Approve.",
+    "Second reviewer for a new user: on or off at the start?",
+    "Rentbox has used all of today's included starts. Shall the proofs wait until tomorrow?",
+  ]) expect(earlier(text)).toEqual([]);
+});
+
+test("the questions a reply holds are read without their commands", () => {
+  expect(mirroredAsks("Done.\n1. Needs you: may I go on?\nReply yes.\n\n```\nNeeds you: no\n```\nNeeds you: buy it?")).toEqual(["may I go on? Reply yes.", "buy it?"]);
+});
+
+test("the command stops an answered question and adds it with what is new", () => {
+  const root = mkdtempSync(join(tmpdir(), "needs-you-"));
+  try {
+    const dir = join(root, "status"), sent = join(root, "sent");
+    mkdirSync(dir);
+    mkdirSync(join(root, "decisions"));
+    writeFileSync(join(root, "decisions", "rulings-in-force.jsonl"), RULINGS);
+    writeFileSync(join(dir, "work-import.json"), '{"needs":"list.md"}');
+    writeFileSync(join(dir, "list.md"), ANSWERED);
+    const route = join(root, "route.sh");
+    writeFileSync(route, `#!/bin/sh\necho "$5" >> "${sent}"\necho escalate\n`);
+    chmodSync(route, 0o755);
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), ...args], { env: { ...process.env, NEEDS_YOU_DIR: dir, NEEDS_YOU_ROUTE: route, BRIDGE_ROOT: root } });
+    const text = "Switch off the automatic top-up in the Rentbox account?";
+    const stopped = run("add", text);
+    expect(stopped.exitCode).toBe(3);
+    expect(stopped.stderr.toString()).toContain("1 Jan 19:16 (point 70)");
+    expect(stopped.stderr.toString()).toContain("--new-since");
+    expect(existsSync(sent)).toBe(false);
+    expect(readFileSync(join(dir, "list.md"), "utf8")).toBe(ANSWERED);
+    expect(run("add", text, "--new-since", "").exitCode).toBe(2);
+    expect(run("add", text, "--new-since", "a charge came today").exitCode).toBe(0);
+    expect(readFileSync(sent, "utf8")).toBe(`Needs you 71: ${text} New since your last answer: a charge came today\n`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("the command writes, sends the same text once and closes", () => {

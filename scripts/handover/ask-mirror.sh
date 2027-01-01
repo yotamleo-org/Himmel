@@ -254,14 +254,17 @@ post() {
 put_on_list() {
     [ -n "$own" ] || return 1
     grep -qxF "list-$okey" "$sent" 2>/dev/null && return 0
-    local text t=$((budget - SECONDS))
+    local text rc t=$((budget - SECONDS))
     [ "$t" -lt 1 ] && t=1
     text="$(printf '%s' "${ask#*Needs you:}" | tr '\n\t' '  ')"
     if [ -n "${ASK_MIRROR_ADD:-}" ]; then
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" >/dev/null </dev/null || return 1
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" >/dev/null </dev/null
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null || return 1
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null
     fi
+    rc=$?
+    [ "$rc" != 3 ] || answered=1
+    [ "$rc" = 0 ] || return 1
     printf 'list-%s\n' "$okey" >> "$sent"
 }
 
@@ -320,7 +323,8 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if { put_on_list || post_ask; } && post_codes; then
+    answered=0
+    if { put_on_list || [ "$answered" = 1 ] || post_ask; } && { [ "$answered" = 1 ] || post_codes; }; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0

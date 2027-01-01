@@ -466,6 +466,11 @@ ASK_MIRROR_TEST_FAIL_CODE=1 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! b
 export ASK_MIRROR_ADD="$ADD_UP"
 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
 check "T7 a question that went out without the list is not sent again" "$(ncalls) $(grep -c 'T7 list down' "$ADDS")" "1 0"
+ANSWERED="$TMP/answered-stub.sh"; printf '#!/usr/bin/env bash\nexit 3\n' > "$ANSWERED"; chmod +x "$ANSWERED"
+export ASK_MIRROR_ADD="$ANSWERED"
+t3run "$LIVE" $'Needs you: T7 answered before.\n\n```\n! bash /home/u/t7d.sh\n```'
+check "T7 a question that was answered before is not sent" "$(ncalls)" "0"
+export ASK_MIRROR_ADD="$ADD_UP"
 printf '["%s"]' "$LIVE" > "${POINTER%/*}/retired-chiefs.json"
 t3run "$LIVE" 'Needs you: T7 retired.'
 check "T7 a chief that handed over posts nothing" "$(ncalls) $(grep -c 'T7 retired' "$ADDS")" "0 0"
