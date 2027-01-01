@@ -58,7 +58,7 @@ marketplace/plugins/obsidian-triage/tests/test-ig-media-enrich.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-migrate-clip-lifecycle.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-playwright-crawl.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-roadmap-aggregate.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh	gnu-flag	1	The stub lists the Linux network interfaces when that table is readable at marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh:38. Other hosts write the no-proc marker.
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	mktemp	2
@@ -96,7 +96,7 @@ scripts/ci/check-commit-range.sh	mktemp	1
 scripts/ci/check-host-file-read-sinks.sh	gnu-flag	1
 scripts/ci/fork-drift-issue.sh	mktemp	1
 scripts/ci/jira-cli-smoke.sh	errexit	1
-scripts/ci/orphan-census.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/orphan-census.sh	gnu-flag	8	The session and scope lines read Linux process data only when procfs is there, checked at scripts/ci/orphan-census.sh:256. The program path comes from procfs only when the link exists at scripts/ci/orphan-census.sh:334, otherwise from ps at scripts/ci/orphan-census.sh:337.
 scripts/ci/orphan-census.sh	mktemp	1
 scripts/ci/run-shell-tests.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/ci/run-shell-tests.sh	mktemp	3
@@ -107,7 +107,7 @@ scripts/ci/test-check-no-secrets.sh	mktemp	3
 scripts/ci/test-fork-drift-issue.sh	mktemp	6
 scripts/ci/test-home-canary.sh	mktemp	1
 scripts/ci/test-impacted-selection.sh	mktemp	1
-scripts/ci/test-orphan-census.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/ci/test-orphan-census.sh	gnu-flag	3	The live session cases need setsid and Linux process data. They are skipped without them at scripts/ci/test-orphan-census.sh:342.
 scripts/ci/test-orphan-census.sh	mktemp	1
 scripts/ci/test-run-shell-tests-flake.sh	mktemp	1
 scripts/ci/test-run-shell-tests.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -140,7 +140,7 @@ scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
 scripts/cr/file-deferred-issues.sh	errexit	1
 scripts/cr/lane-classify.sh	errexit	1
-scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
 scripts/cr/test-advisory-rows.sh	mktemp	1
 scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
@@ -255,7 +255,7 @@ scripts/handover/flush.sh	errexit	1
 scripts/handover/generate-morning-briefing.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already on main
-scripts/handover/merge-on-green.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2407.
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/queue-lock.sh	gnu-flag	1	The stale-lock scan supplements command arguments with Linux process environment when readable at scripts/handover/queue-lock.sh:722.
@@ -277,7 +277,7 @@ scripts/handover/test-generate-morning-briefing.sh	errexit	1
 scripts/handover/test-generate-morning-briefing.sh	mktemp	1
 scripts/handover/test-hop.sh	mktemp	1
 scripts/handover/test-lessons-sweep.sh	mktemp	1
-scripts/handover/test-merge-on-green.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/test-merge-on-green.sh	gnu-flag	2	The live holder case reads the command line and folder of a Linux process. It runs only on Linux, chosen at scripts/handover/test-merge-on-green.sh:1896.
 scripts/handover/test-merge-on-green.sh	mktemp	3
 scripts/handover/test-pr-merge.sh	mktemp	3
 scripts/handover/test-pr-open.sh	errexit	1
@@ -381,10 +381,10 @@ scripts/himmelctl/test/test-wizard-uninstall-converge.sh	mktemp	1
 scripts/himmelctl/test/test-wizard-uninstall.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	errexit	1
 scripts/himmelctl/test/test-wizard-update.sh	mktemp	1
-scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/antigravity-hook-adapter.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The call is its own check at scripts/hooks/antigravity-hook-adapter.sh:53; when it fails, python3 resolves the path at scripts/hooks/antigravity-hook-adapter.sh:58.
 scripts/hooks/auto-arm-on-cap.sh	errexit	1
 scripts/hooks/auto-arm-on-subagent-cap.sh	errexit	1
-scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-antigravity-read-fence.sh	gnu-flag	1	GNU realpath resolves a path that may not exist. The call is its own check at scripts/hooks/block-antigravity-read-fence.sh:23; when it fails, python3 resolves the path at scripts/hooks/block-antigravity-read-fence.sh:28.
 scripts/hooks/block-backend-tier.sh	errexit	1
 scripts/hooks/block-bank-lift-writes.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-bare-qmd-query.sh	bash32	1
@@ -398,7 +398,7 @@ scripts/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usa
 scripts/hooks/block-edit-live-settings.sh	errexit	1
 scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-edit-on-main.sh	errexit	1
-scripts/hooks/block-edit-on-main.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is used only when a try on a missing path gives the right answer at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
 scripts/hooks/block-pr-check-args.sh	errexit	1
@@ -420,7 +420,7 @@ scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1
 scripts/hooks/check-guardrail-matrices.sh	errexit	1
-scripts/hooks/check-hookspath.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/check-hookspath.sh	gnu-flag	2	GNU realpath is used only when a try on a missing path gives the right answer at scripts/hooks/check-hookspath.sh:119. Otherwise Python resolves the path, and without Python the check refuses at scripts/hooks/check-hookspath.sh:126.
 scripts/hooks/check-lanes-inventory.sh	errexit	1
 scripts/hooks/check-lockfile-integrity.sh	errexit	1
 scripts/hooks/check-npm-audit-signatures.sh	errexit	1
@@ -439,15 +439,14 @@ scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
-scripts/hooks/guard-t3-thread-tools.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/hooks/hook-integrity-lock.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/hook-integrity-lock.sh	gnu-flag	2	The lock owner is matched by its Linux start time, left empty when the process file is not readable at scripts/hooks/hook-integrity-lock.sh:102. A process counts as dead by procfs only when procfs is there, checked at scripts/hooks/hook-integrity-lock.sh:154.
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
 scripts/hooks/inject-initiative.sh	gnu-flag	1
 scripts/hooks/inject-initiative.sh	regex-class	1
 scripts/hooks/inject-where-are-we.sh	errexit	1
 scripts/hooks/inject-worktree-nudge.sh	errexit	1
-scripts/hooks/record-subagent-state.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/hooks/record-subagent-state.sh	gnu-flag	1	The age of a subagent comes from the Linux uptime only on Linux, checked at scripts/hooks/record-subagent-state.sh:117. Other hosts ask ps at scripts/hooks/record-subagent-state.sh:127.
 scripts/hooks/refresh-where-are-we-on-end.sh	errexit	1
 scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
 scripts/hooks/test-auto-approve-safe-bash.sh	gnu-flag	1
@@ -515,15 +514,15 @@ scripts/lib/adopt-test-fixture.sh	mktemp	1
 scripts/lib/branch-shipped.sh	mktemp	1
 scripts/lib/bun-install.sh	gnu-flag	1	The Linux x64 package uses the baseline build if the AVX2 capability probe fails at scripts/lib/bun-install.sh:13.
 scripts/lib/cgroup-run.sh	gnu-flag	2	These Linux interfaces identify the current cgroup and set its process OOM score adjustment. The cgroup read checks readability at scripts/lib/cgroup-run.sh:49, the OOM write is best-effort at :151, and non-Linux hosts run the command without cgroup enforcement via :215 and :248.
-scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/claude-headless.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	The guard demands a real procfs mount only on a Linux host whose process files are readable, checked in the line itself at scripts/lib/chokepoint-seam-guard.sh:203.
+scripts/lib/claude-headless.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/claude-headless.sh:451; without it the setting is not kept.
 scripts/lib/fleet-launch.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/flow-run-ledger.sh	gnu-flag	2	The ledger reads Linux NUL-separated process arguments when readable at scripts/lib/flow-run-ledger.sh:159. Otherwise it queries ps at :162.
-scripts/lib/go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data when procfs is there, checked at scripts/lib/go-gate.sh:135. Other hosts ask ps at scripts/lib/go-gate.sh:138.
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
-scripts/lib/native-auth-pin.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/own-test-run.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/lib/own-tree.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
+scripts/lib/own-test-run.sh	gnu-flag	1	The process list of a run is matched by its Linux control group only when the run sits in one, which needs the group controllers and systemd at scripts/lib/own-test-run.sh:238. Other runs are matched by process group.
+scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
 scripts/lib/proc-tree.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/lib/py-armor.sh	gnu-flag	1
@@ -534,13 +533,13 @@ scripts/lib/session-name.sh	gnu-flag	4	Linux process arguments and start ticks s
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	1	The Linux sandbox checks for submounts through mountinfo. It requires readable mountinfo at scripts/lib/suite-bwrap.sh:204 or excludes the candidate at :330.
 scripts/lib/suite-semaphore.sh	gnu-flag	2	The semaphore walks parent PIDs through readable Linux status files at scripts/lib/suite-semaphore.sh:97. If the file is unreadable, it queries ps at :105.
-scripts/lib/test-afk-sudo.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-afk-sudo.sh	gnu-flag	6	The tests use Linux process files as paths that the tool must refuse. The suite is skipped on other hosts at scripts/lib/test-afk-sudo.sh:26.
 scripts/lib/test-bank-attribution.sh	errexit	1
-scripts/lib/test-bank-preflight-fleet.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-bank-preflight-fleet.sh	gnu-flag	2	The clock case reads the Linux process environment of its own fixture when it is readable at scripts/lib/test-bank-preflight-fleet.sh:751. The dead-owner cases need a Linux process namespace and are skipped without one at scripts/lib/test-bank-preflight-fleet.sh:789.
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
 scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
-scripts/lib/test-chokepoint-seam-guard.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-chokepoint-seam-guard.sh	gnu-flag	1	The walk over real processes runs only when Linux process data is readable, checked in the line itself at scripts/lib/test-chokepoint-seam-guard.sh:205.
 scripts/lib/test-ci-green-gate.sh	mktemp	1
 scripts/lib/test-compute-duration.sh	mktemp	1
 scripts/lib/test-cr-body-findings.sh	mktemp	1
@@ -556,7 +555,7 @@ scripts/lib/test-fixture-trap-clean.sh	errexit	1
 scripts/lib/test-fixture-trap-clean.sh	gnu-flag	4	The fixture proof checks that the Linux holder has no child and stops after readiness is removed. Its procfs observations run only on Linux at scripts/lib/test-fixture-trap-clean.sh:73.
 scripts/lib/test-forge-contract.sh	mktemp	1
 scripts/lib/test-forge.sh	mktemp	1
-scripts/lib/test-go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-go-gate.sh	gnu-flag	1	The live caller cases run only on Linux with readable process data and setsid, checked in the line itself at scripts/lib/test-go-gate.sh:1554.
 scripts/lib/test-handover-path.sh	gnu-flag	2	T10f compares the Bash path walk with GNU realpath. The suite probes realpath -m at scripts/lib/test-handover-path.sh:490 and skips the comparison if unsupported.
 scripts/lib/test-handover-path.sh	mktemp	1
 scripts/lib/test-interaction-call.sh	gnu-flag	2	The FIFO holder check enumerates Linux process file descriptors. It returns zero without scanning when procfs is absent at scripts/lib/test-interaction-call.sh:521.
@@ -574,7 +573,7 @@ scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
 scripts/lib/test-resolve-hermes-py.sh	mktemp	6
 scripts/lib/test-resolve-node.sh	mktemp	8
 scripts/lib/test-run-bun.sh	mktemp	4
-scripts/lib/test-run-guard	gnu-flag	10	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/test-run-guard	gnu-flag	10	The guard runs on Linux only and ends on macOS at scripts/lib/test-run-guard:8. It resolves paths that may not exist with GNU realpath, and a failure counts as real state. It looks for a test runner among its Linux parent processes.
 scripts/lib/test-run-node.sh	echo-e	3
 scripts/lib/test-runtime-preflight.sh	mktemp	1
 scripts/lib/test-scheduler-backend.sh	mktemp	13
@@ -605,7 +604,7 @@ scripts/lib/unwire-pretooluse-hooks.sh	errexit	1
 scripts/lib/unwire-statusline.sh	errexit	1
 scripts/lib/unwire-user-claude-md.sh	errexit	1
 scripts/lib/usage-attribution.sh	errexit	1
-scripts/lib/usage-preflight.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/lib/usage-preflight.sh	gnu-flag	1	The owner of a lock is compared by its Linux process namespace. Where none can be read, only a host other than Linux goes on without it, checked at scripts/lib/usage-preflight.sh:441.
 scripts/lib/wire-handover-dir.sh	errexit	1
 scripts/lib/wire-himmel-repo.sh	errexit	1
 scripts/lib/wire-luna-vault.sh	errexit	1
@@ -696,7 +695,7 @@ scripts/setup/test-onboard-telegram.sh	mktemp	1
 scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
-scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/state/observe.sh	gnu-flag	6	The state hook runs on Linux only. It ends when the kernel uptime cannot be read at scripts/state/observe.sh:365 or the boot ID at scripts/state/observe.sh:366, before it resolves a path with GNU realpath.
 scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	The link helpers use Linux directory descriptors when available at scripts/t3/harness-links.sh:453 and :553. Without procfs, apply requires Python at :57 and dispatches to the Python helpers at :534 and :711.
