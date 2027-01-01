@@ -35,7 +35,7 @@ printf '%s\n' "\$*" >"$TMP/claude.args"
 printf '%s\n' "\$@" >"$TMP/claude.argv"
 printf '%s|%s\n' "\${ANTHROPIC_API_KEY-unset}" "\${ANTHROPIC_AUTH_TOKEN-unset}" >"$TMP/claude.env"
 echo x >>"$TMP/claude.calls"
-turn_wait() { local n=0; until [ -e "$TMP/turn.\$1" ] || [ "\$n" -ge 600 ]; do n=\$((n + 1)); sleep 0.1; done; }
+turn_wait() { local n=0; until [ -e "$TMP/turn.\$1" ] || [ "\$n" -ge 600 ]; do n=\$((n + 1)); sleep 0.1; done; [ -e "$TMP/turn.\$1" ] || : >"$TMP/turn.missed"; }
 [ "\${CLIP_TURN:-}" != second ] || { : >"$TMP/turn.second-started"; turn_wait first-done; }
 [ -f "$TMP/note.fixture" ] && { note="\$(printf '%s\\n' "\$*" | sed -n 's/.*The note path for this run is \\([^ ]*\\)\\. .*/\\1/p')"; [ -n "\$note" ] || note="\$(bash "$CAD" note-path)"; mkdir -p "\$(dirname "\$note")"; cp "$TMP/note.fixture" "\$note"; }
 if [ -f "$TMP/claude.json" ]; then cat "$TMP/claude.json"; else echo '{"is_error":false,"result":"done"}'; fi
@@ -303,7 +303,7 @@ wait "$pa"; rc_a=$?
 : >"$TMP/turn.first-done"
 wait "$pb"; rc_b=$?
 check "a second run that starts after the first one's answer does not empty that answer: both end well, with two messages and no alert" \
-    '[ "$rc_a:$rc_b" = 0:0 ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
+    '[ ! -e "$TMP/turn.missed" ] && [ -e "$TMP/turn.first-answered" ] && [ "$rc_a:$rc_b" = 0:0 ] && [ ! -s "$TMP/alerts.log" ] && [ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 2 ]'
 check "the runs leave one result file, last-run.json" '[ "$(cd "$TMP/runner" && echo last-run*)" = last-run.json ]'
 rm -f "$TMP/notes/"2026-11-20*.md
 
@@ -313,7 +313,9 @@ bash "$RUNNER" >"$TMP/fire-rc.out" 2>&1
 check "a failed claude raises the alert and sends no proposal" 'grep -q " clip-relevance claude-rc-3 " "$TMP/alerts.log" && ! grep -q "1 new of 2" "$TMP/send.log"'
 rm -f "$TMP/claude.rc"; cp "$TMP/note.good" "$TMP/note.fixture"
 reset_run; printf '%s\n' '{"is_error":true,"result":"overloaded"}' >"$TMP/claude.json"
-bash "$RUNNER" >"$TMP/fire-iserr.out" 2>&1
+bash "$RUNNER" >"$TMP/fire-iserr.out" 2>&1; rc=$?
+kept="$(sed -n 's/.*Do: read \([^ ]*\) and the log.*/\1/p' "$TMP/send.log")"
+check "a run with an error answer exits 1 and its alert names the kept answer of that run" '[ "$rc" = 1 ] && grep -q overloaded "$kept"'
 check "claude exiting 0 with is_error:true raises claude-error and sends no proposal, though the note is good" 'grep -q " clip-relevance claude-error " "$TMP/alerts.log" && ! grep -q "1 new of 2" "$TMP/send.log"'
 reset_run; printf 'this is not json' >"$TMP/claude.json"
 bash "$RUNNER" >"$TMP/fire-badjson.out" 2>&1
