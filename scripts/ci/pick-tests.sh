@@ -149,7 +149,6 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
 ' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
 [ -n "$picked" ] || exit 0
 printf '%s\n' "$picked"
-# pr.yml runs keep-floor with KEEP_FLOOR_GROUP2=names, so the suites it only names are picked beside it.
 floor=scripts/lanes/test-keep-floor.sh
 case $'\n'"$picked" in
     *$'\n'"$floor"$'\t'*)

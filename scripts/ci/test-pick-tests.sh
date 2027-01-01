@@ -483,7 +483,7 @@ done
 
 floor=scripts/lanes/test-keep-floor.sh
 got=$(cd "$repo" && bash "$pick" scripts/lib/override-env.sh 2> /dev/null | cut -f1)
-named=$(sed -n '/^KF_G2_SUITES=($/,/^)$/s/^ *\(.*\.sh\)$/\1/p' "$repo/$floor")
+named=$(bash -c '. "$1" && printf "%s\n" "${KF_G2_SUITES[@]}"' _ "$repo/$floor")
 absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$named")
 if grep -qxF "$floor" <<< "$got" && [ "$(grep -c . <<< "$named")" -ge 11 ] && [ -z "$absent" ]; then pass "with keep-floor every suite it names is picked"; else fail "keep-floor is picked without: $absent"; fi
 if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
