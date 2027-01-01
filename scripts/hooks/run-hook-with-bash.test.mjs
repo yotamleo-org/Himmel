@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -1631,6 +1631,184 @@ test('started helper: one without a pin is judged as before', () => {
     assert.equal(verify().ok, true);
   });
 });
+
+const PART = 'scripts/lib/part.sh';
+const DATA = 'scripts/guardrails/guards.json';
+const FROM_PART = '. "${BASH_SOURCE[0]%/*}/../lib/part.sh"\n';
+const SWAPS = {
+  'a file it loads is changed': ['printf "part=2\\n" >"$part"\n', PART],
+  'a file it loads is changed and put back': ['cp "$part" "$part.was"; printf "part=2\\n" >"$part"; cat "$part.was" >"$part"\n', PART],
+  'a file it loads is replaced by a copy': ['cp "$part" "$part.new"; mv -f "$part.new" "$part"\n', PART],
+  'the link it is reached by is replaced': ['ln -s starter.sh "$0.new"; mv -f "$0.new" "$0"\n', STARTER],
+  'a file it loads is gone': ['rm -f "$part"\n', PART],
+  'guard data is changed': ['printf " " >>"$data"\n', DATA],
+  'its own file is changed': ['printf "#\\n" >>"${BASH_SOURCE[0]}"\n', STARTER],
+};
+const swapTree = (body, answer = 'exit 0\n') => ({
+  [STARTER]: `part="\${BASH_SOURCE[0]%/*}/../lib/part.sh"\ndata="\${BASH_SOURCE[0]%/*}/../guardrails/guards.json"\n${FROM_PART}${body}${answer}`,
+  [PART]: 'part_loaded=1\n',
+  [DATA]: '{}\n',
+});
+const RUN_FORMS = {
+  alone: [],
+  'in the chain of a session': ['--chain', '--lifecycle'],
+  'in a chain': ['--chain'],
+  'in a chain of windows': ['--chain', '--entry-timeout-s=120', '--each'],
+};
+
+function runSwap(files, form, event, check, linked = false) {
+  withStarted(files, [], ({ dir, at }) => {
+    const entry = linked ? at('scripts/hooks/entry.sh') : at(STARTER);
+    if (linked) symlinkSync('starter.sh', entry);
+    check(spawnSync(process.execPath, [LAUNCHER, ...RUN_FORMS[form], entry], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    }));
+  });
+}
+
+for (const form of Object.keys(RUN_FORMS).filter((name) => !RUN_FORMS[name].includes('--lifecycle'))) {
+  for (const [name, [body, changed]] of Object.entries(SWAPS)) {
+    test(`changed while it ran, ${form}: ${name}, so the call is refused by that name`, () => {
+      const linked = name.startsWith('the link');
+      runSwap(swapTree(body), form, 'PreToolUse', (run) => {
+        assert.equal(run.status, 2, run.stderr);
+        assert.ok(run.stderr.includes(`DENY ${linked ? 'entry' : 'starter'}.sh — ${changed} changed while the check ran`), run.stderr);
+        assert.match(run.stderr, /Try the same call again/);
+      }, linked);
+    });
+  }
+  test(`changed while it ran, ${form}: nothing changed, so the answer counts`, () => {
+    runSwap(swapTree('cat "$part" >/dev/null\n'), form, 'PreToolUse', (run) => assert.equal(run.status, 0, run.stderr));
+  });
+  test(`changed while it ran, ${form}: a refusal stays the check's own`, () => {
+    const files = swapTree(SWAPS['a file it loads is changed'][0], 'echo "no, because" >&2\nexit 2\n');
+    runSwap(files, form, 'PreToolUse', (run) => {
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /no, because/);
+      assert.doesNotMatch(run.stderr, /changed while the check ran/);
+    });
+    const said = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no, in JSON' } };
+    runSwap(swapTree(SWAPS['a file it loads is changed'][0], `echo '${JSON.stringify(said)}'\n`), form, 'PreToolUse', (run) => {
+      assert.match(run.stdout + run.stderr, /no, in JSON/);
+      assert.doesNotMatch(run.stderr, /changed while the check ran/);
+    });
+  });
+  test(`changed while it ran, ${form}: at the end of a turn it is told and the session goes on`, () => {
+    const files = swapTree(SWAPS['a file it loads is changed'][0], 'echo \'{"systemMessage":"from the check"}\'\n');
+    runSwap(files, form, 'Stop', (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stderr, /changed while the check ran/);
+      assert.doesNotMatch(run.stdout, /from the check/);
+      assert.match(JSON.parse(run.stdout).systemMessage, /the answer of starter\.sh on Stop does not count, because scripts\/lib\/part\.sh changed/);
+    });
+  });
+  test(`changed while it ran, ${form}: nothing changed at the end of a turn, so its output arrives`, () => {
+    runSwap(swapTree('', 'echo \'{"systemMessage":"from the check"}\'\n'), form, 'Stop', (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(JSON.parse(run.stdout).systemMessage, 'from the check');
+    });
+  });
+}
+
+for (const form of ['alone', 'in the chain of a session']) {
+  test(`changed while it ran, ${form}: at the start of a session its output is left out`, () => {
+    runSwap(swapTree(SWAPS['a file it loads is changed'][0], 'echo from-the-check\n'), form, 'SessionStart', (run) => {
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /changed while the check ran/);
+    });
+    runSwap(swapTree('', 'echo from-the-check\n'), form, 'SessionStart', (run) => assert.equal(run.stdout, 'from-the-check\n'));
+  });
+}
+
+test('a check that runs alone: a long output reaches a slow reader whole, up to the limit, and the exit code stays', () => {
+  const mib = 1024 * 1024;
+  for (const [code, sent, arrives, ends] of [[0, mib, mib, 0], [3, mib, mib, 3], [0, 257 * mib, 256 * mib, 2]]) {
+    withStarted({ [STARTER]: `head -c ${sent} /dev/zero\nexit ${code}\n` }, [], ({ dir, at }) => {
+      const run = spawnSync(resolveBash(), ['-c', '"$@" | { sleep 1; wc -c; }; echo "${PIPESTATUS[0]}"', '-', process.execPath, LAUNCHER, at(STARTER)], {
+        cwd: dir,
+        encoding: 'utf8',
+        input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
+      });
+      const [arrived, ended] = run.stdout.trim().split(/\s+/).map(Number);
+      assert.equal(ended, ends, run.stderr);
+      assert.ok(sent === arrives ? arrived === sent : arrived >= arrives, `${arrived} of ${sent} arrived`);
+    });
+  }
+});
+
+test('changed while it ran, in the chain of a session: a block in JSON arrives as it is', () => {
+  const said = '{"decision":"block","reason":"not yet"}';
+  runSwap(swapTree(SWAPS['a file it loads is changed'][0], `echo '${said}'\n`), 'in the chain of a session', 'Stop', (run) => {
+    assert.equal(run.stdout, `${said}\n`);
+    assert.doesNotMatch(run.stderr, /changed while the check ran/);
+  });
+});
+
+test('changed while it ran: guard data that is put right is verified again for the next check', () => {
+  const files = { [STARTER]: 'exit 0\n', [DATA]: '{}\n' };
+  withStarted(files, [], ({ at, write }) => {
+    const records = process.env.HIMMEL_HOOK_INTEGRITY_DIR;
+    writeFileSync(join(records, 'put-right.json'), readFileSync(join(records, 'started.json')));
+    const cache = new Map();
+    const ok = () => verifyProjectHookIntegrity(at(STARTER), 'put-right', cache).ok;
+    write(DATA, '{"a":1}\n');
+    assert.equal(ok(), false);
+    write(DATA, files[DATA]);
+    assert.equal(ok(), true);
+  });
+});
+
+test('changed while it ran, at the start of a session: its output is left out and the next check runs', () => {
+  const files = {
+    ...swapTree(SWAPS['a file it loads is changed'][0], 'echo from-the-first\n'),
+    'scripts/hooks/next.sh': 'echo from-the-next\n',
+  };
+  withStarted(files, [], ({ dir, at }) => {
+    const run = spawnSync(process.execPath, [LAUNCHER, '--chain', '--lifecycle', at(STARTER), at('scripts/hooks/next.sh')], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, 'from-the-next\n');
+    assert.match(run.stderr, /changed while the check ran/);
+  });
+});
+
+test('changed while it ran: guard data that a check changes is no fault of the next one, which is judged on it anew', () => {
+  const files = { ...swapTree(SWAPS['guard data is changed'][0]), 'scripts/hooks/next.sh': 'echo from-the-next\n' };
+  withStarted(files, [], ({ dir, at, write }) => {
+    const run = spawnSync(process.execPath, [LAUNCHER, '--chain', '--lifecycle', at(STARTER), at('scripts/hooks/next.sh')], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'SessionStart' }),
+    });
+    assert.match(run.stderr, /DENY starter\.sh — scripts\/guardrails\/guards\.json changed while the check ran/);
+    assert.match(run.stderr, /DENY next\.sh — on-disk content no longer matches/);
+    write(DATA, files[DATA]);
+  });
+});
+
+const LOADS = {
+  'a name without an ending, after a change of folder': ['cd "$(dirname "$0")/sub"\n. ./env\n', false],
+  'a name without an ending, with source': ['if true; then source settings/env; fi\n', false],
+  'a relative shell file': ['cd "$(dirname "$0")/sub"\n. ./part.sh\n', false],
+  'a jq filter over two lines': ['jq -r \'if . == null then empty else\n  . end | . as $a | . // "x"\'\n', true],
+  'a sentence': ['echo "Done. Next comes the source of it"\n', true],
+  'a shell file behind the own folder': [FROM_PART, true],
+};
+for (const [name, [body, passes]] of Object.entries(LOADS)) {
+  test(`load statement: ${name} ${passes ? 'passes' : 'is refused, because the file cannot be named'}`, () => {
+    const files = { [STARTER]: body, [PART]: 'part=1\n', 'scripts/hooks/sub/env': 'x=1\n', 'scripts/hooks/sub/part.sh': 'x=1\n', 'scripts/hooks/part.sh': 'x=1\n' };
+    withStarted(files, [], ({ verify }) => {
+      const verdict = verify();
+      assert.equal(verdict.ok, passes, String(verdict.reason));
+      if (!passes) assert.match(verdict.reason, /unresolved source statement/);
+    });
+  });
+}
 
 test('started helper: a shell file added to a pinned folder needs a pin, like a sourced one', () => {
   withStarted({ [STARTER]: 'bash "$(dirname "$0")/../lib/added.sh"\n' }, [], ({ write, verify }) => {

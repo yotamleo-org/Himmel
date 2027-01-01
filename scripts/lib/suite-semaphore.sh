@@ -161,14 +161,34 @@ _suite_sem_stale() {
     return 1
 }
 
+_suite_sem_claim() {
+    mkdir "$1" 2>/dev/null || return 1
+    ( set -C; : >"$1/claim" ) 2>/dev/null && return 0
+    rmdir "$1" 2>/dev/null
+    return 1
+}
+
+_suite_sem_unclaim() {
+    rm -f "$1/claim" 2>/dev/null
+    rmdir "$1" 2>/dev/null
+}
+
+_suite_sem_unclaim_old() {
+    local old
+    old=$(find "$1" -maxdepth 0 -mmin +1) || return 1  # gnu-ok: -maxdepth/-mmin are BSD find too
+    [ -n "$old" ] || return 0
+    find "$1/claim" -mmin +1 -delete  # gnu-ok: -mmin/-delete are BSD find too
+    rmdir "$1"
+}
+
 _suite_sem_reclaim() {
     local slot="$1" guard="$1.reclaim" tomb
-    if ! mkdir "$guard" 2>/dev/null; then
+    if ! _suite_sem_claim "$guard"; then
         if [ -d "$guard" ]; then
-            [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$guard" 2>/dev/null  # gnu-ok: -maxdepth/-mmin are BSD find too
+            _suite_sem_unclaim_old "$guard" 2>/dev/null
             return 1
         fi
-        if ! mkdir "$guard" 2>/dev/null; then
+        if ! _suite_sem_claim "$guard"; then
             [ -d "$guard" ] && return 1
             return 3
         fi
@@ -181,7 +201,7 @@ _suite_sem_reclaim() {
                 "${slot##*/}" "$SUITE_SEM_STALE_WHY" "${SO_LABEL:-?}" >&2
         fi
     fi
-    rmdir "$guard" 2>/dev/null
+    _suite_sem_unclaim "$guard"
     return 0
 }
 
@@ -214,13 +234,13 @@ _suite_sem_held_ok() {
 _suite_sem_drop() {
     local guard="$1.reclaim" n=0 rc=1
     [ -n "$1" ] && [ -d "$1" ] || return 1
-    until mkdir "$guard" 2>/dev/null; do
+    until _suite_sem_claim "$guard"; do
         n=$((n + 1))
         [ "$n" -lt 50 ] || return 1
         sleep 0.1
     done
     if _suite_sem_read_owner "$1" && [ "$SO_PID" = "$2" ] && rm -rf "$1"; then rc=0; fi
-    rmdir "$guard" 2>/dev/null
+    _suite_sem_unclaim "$guard"
     return "$rc"
 }
 
@@ -231,7 +251,7 @@ _suite_sem_give_back() {
 
 _suite_sem_take() {
     local slot="$1" label="$2" id detail
-    mkdir "$slot" 2>/dev/null || return 1
+    _suite_sem_claim "$slot" || return 1
     id=$(proc_tree_process_identity "$$") || id=''
     detail=$(printf '%s' "${HIMMEL_SUITE_SLOT_DETAIL:-}" | LC_ALL=C tr -d '[:cntrl:]')
     detail=${detail:0:200}
@@ -239,7 +259,7 @@ _suite_sem_take() {
     if ! { printf 'pid=%s\nidentity=%s\nlabel=%s\nstarted=%s\n%s' \
         "$$" "$id" "$label" "$(date +%s)" "$detail" >"$slot/owner.tmp" \
         && mv "$slot/owner.tmp" "$slot/owner"; }; then
-        rmdir "$slot" 2>/dev/null || rm -rf "$slot" 2>/dev/null
+        rm -rf "$slot" 2>/dev/null
         return 1
     fi
     return 0
@@ -261,12 +281,12 @@ _suite_sem_try() {
 
 _suite_sem_log_long_held() {
     local log="$1/long-held.log" slot="slot-$2" now="$3" age="$4" guard="$5/long-held.lock"
-    mkdir "$guard" 2>/dev/null || return 0
+    _suite_sem_claim "$guard" || return 0
     if ! grep -qE "^[0-9]+ $slot pid=$SO_PID label=.* age=[0-9]+s started=$SO_STARTED detail=" "$log" 2>/dev/null; then
         { printf '%s %s pid=%s label=%s age=%s started=%s detail=%s\n' \
             "$now" "$slot" "$SO_PID" "$SO_LABEL" "$age" "$SO_STARTED" "$SO_DETAIL" >>"$log"; } 2>/dev/null || true
     fi
-    rmdir "$guard" 2>/dev/null || true
+    _suite_sem_unclaim "$guard" || true
     return 0
 }
 
@@ -707,13 +727,13 @@ _suite_sem_decide_lock() {
     _SQ_DLOCK=0
     while [ "$i" -lt 50 ]; do
         i=$((i + 1))
-        if mkdir "$lock" 2>/dev/null; then  # prim-ok: the decision section mutates this shell's globals, which with_lock's subshell cannot, and it needs a bounded stale reclaim
+        if _suite_sem_claim "$lock"; then  # prim-ok: the decision section mutates this shell's globals, which with_lock's subshell cannot, and it needs a bounded stale reclaim
             _SQ_DLOCK=1
             printf 'pid=%s\nidentity=%s\n' "$$" "$_SQ_ID" >"$lock/owner" 2>/dev/null || true
             return 0
         fi
         if _suite_sem_decide_stale "$lock"; then
-            if mkdir "$guard" 2>/dev/null; then
+            if _suite_sem_claim "$guard"; then
                 if _suite_sem_decide_stale "$lock"; then
                     tomb="$_SQ_QUEUE/.decide.tomb.$$.$RANDOM"
                     if mv "$lock" "$tomb" 2>/dev/null; then
@@ -721,10 +741,10 @@ _suite_sem_decide_lock() {
                         printf 'suite-semaphore: reclaimed a stale decision lock\n' >&2
                     fi
                 fi
-                rmdir "$guard" 2>/dev/null || true
+                _suite_sem_unclaim "$guard" || true
                 continue
             fi
-            if [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$guard" 2>/dev/null || true; fi  # gnu-ok: -maxdepth/-mmin are BSD find too
+            _suite_sem_unclaim_old "$guard" 2>/dev/null || true
         fi
         sleep 0.1
     done
