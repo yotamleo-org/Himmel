@@ -176,11 +176,13 @@ check "ubuntu_new is never a target" test $? -eq 3
 world
 cat >"$W/probe" <<'EOF'
 #!/usr/bin/env bash
-if fds=$(ls -l "/proc/$$/fd"); then grep -c -E '\.guard|himmel-vm-' <<<"$fds"; else echo unreadable; fi >>"$W/leak"
+# to a file: with $(...) this shell would close a pipe end while ls still lists it
+if ls -l "/proc/$$/fd" >"$W/fds"; then grep -c -E '\.guard|himmel-vm-' "$W/fds"; else echo unreadable; fi >>"$W/leak"
 EOF
 chmod +x "$W/probe"
 HIMMEL_VERIFY_VBOX="$W/probe" HIMMEL_VERIFY_LEASE="$W/probe" bash -c '. "$1"; VM=himmel-ar-1; guard_take "$VM" && lx_slot_lock_shared "$VM" -s && vbox list; lease status' _ "$T2"
-check "VirtualBox and lease commands never inherit the lock fds" test "$(tr '\n' ' ' <"$W/leak")" = "0 0 "
+LEAK="$(tr '\n' ' ' <"$W/leak")"
+check "VirtualBox and lease commands never inherit the lock fds (found: $LEAK)" test "$LEAK" = "0 0 "
 
 CMD="$(inlib 'JOB_USER=v-test-1; t2_guest_cmd "echo hi"')"
 check "the private temp dir is writable by the job user" grep -q -- "--perms 1777 --tmpfs $(printf '/%s' tmp) " <<<"$CMD"

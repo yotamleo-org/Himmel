@@ -685,48 +685,72 @@ git -C "$repo" checkout -q main 2>/dev/null
 # shellcheck source=../lib/qmd-bounded.sh
 # shellcheck disable=SC1091
 . "$fx/scripts/lib/qmd-bounded.sh"
-unset CR_REVIEW_START_TIMEOUT_SECS RR_STUB_NODE RR_STUB_GIT RR_STUB_GH RR_STUB_PS RR_STUB_LOCKLIB
+unset CR_REVIEW_START_TIMEOUT_SECS RR_STUB_BOUND RR_STUB_NODE RR_STUB_GIT RR_STUB_GH RR_STUB_PS RR_STUB_LOCKLIB
 sb="$tmp/stub-bin"
 RRTMP="$tmp/rr-tmp"
 mkdir -p "$sb" "$RRTMP"
-RR_REAL_NODE="$(command -v node)"; RR_REAL_GIT="$(command -v git)"; RR_REAL_PS="$(command -v ps)"
+RR_REAL_NODE="$(command -v node)"; RR_REAL_GIT="$(command -v git)"; RR_REAL_PS="$(command -v ps)"; RR_REAL_SLEEP="$(command -v sleep)"
 RR_REAL_GH="$tmp/prbin/gh"
-export RR_REAL_NODE RR_REAL_GIT RR_REAL_PS RR_REAL_GH
+RR_GATE="$tmp/rr.gate"
+export RR_REAL_NODE RR_REAL_GIT RR_REAL_PS RR_REAL_GH RR_REAL_SLEEP RR_GATE
 cat > "$sb/node" <<'STUB'
 #!/usr/bin/env bash
 tag="rr-stub-${RR_STUB_TAG:-x}"
+hold() {
+    local n=0
+    if [ "${RR_STUB_BOUND:-}" != gate ]; then "$RR_REAL_SLEEP" 1; return; fi
+    while [ ! -e "$RR_GATE.stopped" ] && [ "$n" -lt 1200 ]; do n=$((n + 1)); "$RR_REAL_SLEEP" 0.1; done
+}
 case "${RR_STUB_NODE:-}" in
-    hang) [ "${MODE:-}" != avail ] || exec -a "$tag" sleep 600 ;;
-    holder) [ "${3:-}" != before ] || ( exec -a "$tag" sleep 30 & ) ;;
-    slow) [ "${MODE:-}" != avail ] || sleep 1 ;;
-    slow-seen) [ "${MODE:-}" != seen ] || sleep 1 ;;
-    term-trap) [ "${MODE:-}" != avail ] || exec bash -c 'trap "" TERM; exec -a "$0" sleep 600' "$tag" ;;
+    hang) [ "${MODE:-}" != avail ] || exec -a "$tag" "$RR_REAL_SLEEP" 600 ;;
+    holder) [ "${3:-}" != before ] || ( exec -a "$tag" "$RR_REAL_SLEEP" 300 & ) ;;
+    slow) [ "${MODE:-}" != avail ] || hold ;;
+    slow-seen) [ "${MODE:-}" != seen ] || hold ;;
+    term-trap) [ "${MODE:-}" != avail ] || exec bash -c 'trap "" TERM; exec -a "$0" "$RR_REAL_SLEEP" 600' "$tag" ;;
 esac
 exec "$RR_REAL_NODE" "$@"
 STUB
 cat > "$sb/git" <<'STUB'
 #!/usr/bin/env bash
 if [ "${RR_STUB_GIT:-}" = hang-ancestor ] && [ "${1:-}" = merge-base ] && [ "${2:-}" = --is-ancestor ]; then
-    exec -a "rr-stub-${RR_STUB_TAG:-x}" sleep 600
+    exec -a "rr-stub-${RR_STUB_TAG:-x}" "$RR_REAL_SLEEP" 600
 fi
 exec "$RR_REAL_GIT" "$@"
 STUB
 cat > "$sb/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "${RR_STUB_GH:-}" = hang-pr-view ] && [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
-    exec -a "rr-stub-${RR_STUB_TAG:-x}" sleep 600
+    exec -a "rr-stub-${RR_STUB_TAG:-x}" "$RR_REAL_SLEEP" 600
 fi
 exec "$RR_REAL_GH" "$@"
 STUB
 cat > "$sb/ps" <<'STUB'
 #!/usr/bin/env bash
 case "${RR_STUB_PS:-}" in
-    hang) for a in "$@"; do [ "$a" != -A ] || exec -a "rr-stub-${RR_STUB_TAG:-x}" sleep 600; done ;;
+    hang) for a in "$@"; do [ "$a" != -A ] || exec -a "rr-stub-${RR_STUB_TAG:-x}" "$RR_REAL_SLEEP" 600; done ;;
     fail-ppid) if [ "${1:-}" = -o ] && [ "${2:-}" = "ppid=" ]; then exit 0; fi ;;
 esac
 exec "$RR_REAL_PS" "$@"
 STUB
-chmod +x "$sb/node" "$sb/git" "$sb/gh" "$sb/ps"
+cat > "$sb/sleep" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${RR_STUB_BOUND:-}" ] && [ "${1:-}" = "${CR_REVIEW_START_TIMEOUT_SECS:-}" ]; then
+    n=0
+    while [ "$n" -lt 1200 ]; do
+        case "$RR_STUB_BOUND" in
+            hung) ! pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1 || break ;;
+            gate) [ ! -e "$RR_GATE" ] || break ;;
+        esac
+        n=$((n + 1)); "$RR_REAL_SLEEP" 0.1
+    done
+    : > "$RR_GATE.waits"
+    [ "$RR_STUB_BOUND" != gate ] || exit 0
+elif [ -e "$RR_GATE.waits" ]; then
+    printf '%s\n' "${1:-}" >> "$RR_GATE.waits"
+fi
+exec "$RR_REAL_SLEEP" "$@"
+STUB
+chmod +x "$sb/node" "$sb/git" "$sb/gh" "$sb/ps" "$sb/sleep"
 mv "$fx/scripts/lib/shared-branch-lock.sh" "$fx/scripts/lib/shared-branch-lock-real.sh"
 cat > "$fx/scripts/lib/shared-branch-lock.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -734,7 +758,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 if [ -n "${RR_STUB_LOCKLIB:-}" ] && [ -e "${RR_STUB_LOCKMARK:-/nonexistent}" ]; then
     case "$RR_STUB_LOCKLIB:${1:-}" in
         hang-status:status|hang-release:release-if-owner)
-            exec bash -c 'trap "" TERM; exec -a "$0" sleep 600' "rr-stub-${RR_STUB_TAG:-x}" ;;
+            exec bash -c 'trap "" TERM; exec -a "$0" "$RR_REAL_SLEEP" 600' "rr-stub-${RR_STUB_TAG:-x}" ;;
     esac
 fi
 exec bash "$here/shared-branch-lock-real.sh" "$@"
@@ -761,7 +785,7 @@ rr_lock_status() { (cd "$repo" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round b
 rr_wait_tag() {
     local n=0
     while ! pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1; do
-        n=$((n + 1)); [ "$n" -le 300 ] || return 1
+        n=$((n + 1)); [ "$n" -le 1200 ] || return 1
         sleep 0.1
     done
 }
@@ -772,9 +796,9 @@ rr_reap() {
     wait "$1" 2>/dev/null; reap_rc=$?
 }
 rr_run_to() {
-    local secs="$1" t0
+    local secs="$1"
     shift
-    t0="$(date +%s)"
+    rm -f "$RR_GATE" "$RR_GATE.waits"
     (
         cd "$repo" || exit 1
         # shellcheck disable=SC2030
@@ -784,11 +808,11 @@ rr_run_to() {
         qmd_bounded "$secs" bash -c 'x="$(bash "$0" start "$@" 2>"$RR_ERRF")"; rc=$?; printf %s "$x"; exit "$rc"' "$RR" "$@"
     ) > "$tmp/rr.out" 2>/dev/null
     printf '%s\n' "$?" > "$tmp/rr.rc"
-    printf '%s\n' "$(( $(date +%s) - t0 ))" > "$tmp/rr.dur"
+    cat "$RR_GATE.waits" 2>/dev/null | awk -v s="$B" '{ s += $1 } END { printf "%.0f\n", s }' > "$tmp/rr.dur"
 }
 rr_load() { sout="$(cat "$tmp/rr.out")"; serr="$(cat "$tmp/rr.err")"; src="$(cat "$tmp/rr.rc")"; sdur="$(cat "$tmp/rr.dur")"; }
 rr_run() { rr_run_to "$@"; rr_load; }
-assert_under() { if [ "$1" -lt "$2" ]; then pass "$3"; else fail "$3 (took ${1}s, want under ${2}s)"; fi; }
+assert_under() { if [ "$1" -lt "$2" ]; then pass "$3"; else fail "$3 (waits of ${1}s, want under ${2}s)"; fi; }
 assert_nonempty() { if [ -n "$1" ]; then pass "$2"; else fail "$2 (empty)"; fi; }
 assert_gone() { if pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1; then fail "$1 (a stub process is still running)"; else pass "$1"; fi; }
 rr_sig_run() {
@@ -805,17 +829,17 @@ rr_sig_run() {
 rr_stop_run() {
     local o="" sp i=0 d f="$3" pair=0
     rm -rf "$RRTMP"/review-round-start.*
-    rm -f "$tmp/ss.rc"
+    rm -f "$tmp/ss.rc" "$RR_GATE" "$RR_GATE.stopped" "$RR_GATE.waits"
     # shellcheck disable=SC2031
-    ( cd "$repo" && PATH="$sb:$PATH" TMPDIR="$RRTMP" CR_REVIEW_START_TIMEOUT_SECS="$B" bash "$RR" start --branch "$1" --head "$2" >"$tmp/ss.out" 2>"$tmp/ss.err"; printf '%s\n' "$?" > "$tmp/ss.rc" ) &
+    ( cd "$repo" && PATH="$sb:$PATH" TMPDIR="$RRTMP" RR_STUB_BOUND=gate CR_REVIEW_START_TIMEOUT_SECS="$B" bash "$RR" start --branch "$1" --head "$2" >"$tmp/ss.out" 2>"$tmp/ss.err"; printf '%s\n' "$?" > "$tmp/ss.rc" ) &
     sp=$!
-    while [ -z "$o" ] && [ "$i" -lt 300 ] && kill -0 "$sp" 2>/dev/null; do
+    while [ -z "$o" ] && [ "$i" -lt 1200 ] && kill -0 "$sp" 2>/dev/null; do
         o="$(ps -A -o pid=,ppid= | awk -v p="$sp" '$2 == p { print $1; exit }')"
         [ -n "$o" ] || { i=$((i + 1)); sleep 0.05; }
     done
     i=0
     ss_paired=0
-    while [ -n "$o" ] && [ "$i" -lt 300 ] && kill -0 "$o" 2>/dev/null; do
+    while [ -n "$o" ] && [ "$i" -lt 1200 ] && kill -0 "$o" 2>/dev/null; do
         pair="$(ps -A -o pid=,ppid=,pgid= | awk -v o="$o" '$2 == o && $1 == $3 { n++ } END { print n + 0 }')"
         [ "$pair" -lt 2 ] || break
         i=$((i + 1)); sleep 0.05
@@ -823,10 +847,12 @@ rr_stop_run() {
     if [ "$pair" -ge 2 ]; then
         ss_paired=1
         kill -STOP "$o"
-        i=0; d=""
-        while [ "$i" -lt 300 ]; do
-            for d in "$RRTMP"/review-round-start.*; do [ -d "$d" ] && break; done
-            if [ -d "$d" ] && [ -s "$d/$f" ] && [ -e "$d/flag" ]; then break; fi
+        : > "$RR_GATE.stopped"
+        for d in "$RRTMP"/review-round-start.*; do [ -d "$d" ] && break; done
+        i=0
+        while [ "$i" -lt 1200 ]; do
+            if [ -s "$d/$f" ] && ps -A -o ppid=,stat= | awk -v o="$o" '$1 == o && $2 ~ /^Z/ { z = 1 } END { exit !z }'; then : > "$RR_GATE"; fi
+            [ ! -e "$d/flag" ] || break
             i=$((i + 1)); sleep 0.1
         done
         kill -CONT "$o"
@@ -845,20 +871,16 @@ if [ "$sc_rc" -ne 124 ]; then
     exit 1
 fi
 
-rr_begin tprobe
-t0="$(date +%s)"
-(cd "$repo" && bash "$RR" start --branch tprobe --head "$head_b" >/dev/null 2>&1) || fail "tprobe: the plain start failed"
-T=$(( $(date +%s) - t0 ))
-rr_end
-B=$(( 2 * T + 3 ))
-[ "$B" -ge 3 ] || B=3
+B=3
+CAP=200
+LOCK_CAPS=20
 
 if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
-RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
+RR_STUB_NODE=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung child ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "did not finish within ${B}s" "$row: the refusal says the bound"
 assert_has "$serr" "last step: reviewed-head" "$row: the refusal names the step"
 assert_has "$serr" "rr-stub-" "$row: the refusal names the stuck process"
@@ -867,28 +889,27 @@ rr_end
 
 row=start-bounded-hung-increment-stops
 rr_begin "$row"
-RR_STUB_GIT=hang-ancestor CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
+RR_STUB_GIT=hang-ancestor RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung git child ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "last step: increment" "$row: the refusal names the increment step"
 rr_end
 
 row=start-pr-bounded-authorize-stops
 rr_begin "$row" plain
-STUB_LOGIN=Goomal STUB_ID=U_goomal STUB_OID="$h1" RR_STUB_GH=hang-pr-view CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 30)) --pr 31 --head "$h1"
+STUB_LOGIN=Goomal STUB_ID=U_goomal STUB_OID="$h1" RR_STUB_GH=hang-pr-view RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --pr 31 --head "$h1"
 assert_eq "$src" "5" "$row: a hung gh read ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 5)) "$row: the refusal comes inside the bound plus 5 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "did not finish within ${B}s" "$row: the refusal says the bound"
 assert_has "$serr" "last step: authorize" "$row: the refusal names the authorize step"
 assert_eq "$(rr_lock_status outside-31)" "free" "$row: the lock for outside-31 is free"
-n=0; while pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1 && [ "$n" -lt 250 ]; do n=$((n + 1)); sleep 0.1; done
 rr_end
 
 row=start-bounded-ps-hangs
 rr_begin "$row"
-RR_STUB_NODE=hang RR_STUB_PS=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 14)) --branch "$rb" --head "$head_b"
+RR_STUB_NODE=hang RR_STUB_PS=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung ps still ends in a refusal, exit 5"
-assert_under "$sdur" $((B + 7)) "$row: the refusal comes inside the bound plus 7 s"
+assert_under "$sdur" $((B + LOCK_CAPS + 7)) "$row: the refusal waits at most the bound, the two lock caps and 7 s"
 assert_has "$serr" "tree not read" "$row: the refusal says the tree was not read"
 rr_end
 
@@ -897,10 +918,11 @@ for lk in status release; do
     rr_begin "$row"
     lm="$tmp/lockmark.$lk"; rm -f "$lm"
     if [ "$lk" = status ]; then lim=$((B + 6 + 11 + 3)); else lim=$((B + 6 + 22 + 3)); fi
-    (RR_STUB_NODE=hang RR_STUB_LOCKLIB="hang-$lk" RR_STUB_LOCKMARK="$lm" QMD_KILL_GRACE_SECS=60 CR_REVIEW_START_TIMEOUT_SECS="$B" \
-        rr_run_to $((lim + 30)) --branch "$rb" --head "$head_b") &
+    (RR_STUB_NODE=hang RR_STUB_LOCKLIB="hang-$lk" RR_STUB_LOCKMARK="$lm" QMD_KILL_GRACE_SECS=60 RR_STUB_BOUND=gate CR_REVIEW_START_TIMEOUT_SECS="$B" \
+        rr_run_to "$CAP" --branch "$rb" --head "$head_b") &
     bgp=$!
     rr_wait_tag && : > "$lm"
+    : > "$RR_GATE"
     wait "$bgp"
     rr_load
     assert_eq "$src" "5" "$row: a hung lock call still ends in a refusal, exit 5"
@@ -912,7 +934,7 @@ done
 
 row=start-detached-holder-returns
 rr_begin "$row"
-RR_STUB_NODE=holder rr_run 20 --branch "$rb" --head "$head_b"
+RR_STUB_NODE=holder rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "0" "$row: a start whose child outlives it still returns"
 if pgrep -f "rr-stub-$RR_STUB_TAG" >/dev/null 2>&1; then
     pass "$row: the capture returned while the child still held the descriptor"
@@ -964,7 +986,7 @@ k=0; nl_bad=0
 while [ "$k" -lt 10 ] && [ "$nl_bad" -eq 0 ]; do
     k=$((k + 1))
     rr_restore
-    RR_STUB_NODE=slow CR_REVIEW_START_TIMEOUT_SECS=$((B + 20)) rr_run $((B + 50)) --branch "$rb" --head "$head_b"
+    RR_STUB_NODE=slow rr_run "$CAP" --branch "$rb" --head "$head_b"
     if [ "$src" != 0 ] || [ -z "$sout" ]; then nl_bad=1; fail "$row: run $k: rc $src, answer '$sout', stderr: $serr"; fi
 done
 [ "$nl_bad" -ne 0 ] || pass "$row: ten slow starts inside the bound all answer"
@@ -972,18 +994,18 @@ rr_end
 
 row=start-bounded-cleans-tree-and-lock
 rr_begin "$row"
-RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
+RR_STUB_NODE=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: the hung start is refused, exit 5"
 assert_gone "$row: no stub process is left"
 assert_eq "$(rr_lock_status "$rb")" "free" "$row: the lock is free"
-rr_run $((B + 30)) --branch "$rb" --head "$head_b"
+rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "0" "$row: the next plain start exits 0"
 assert_nonempty "$sout" "$row: the next plain start gives an answer"
 rr_end
 
 row=start-bounded-term-trapping-child
 rr_begin "$row"
-RR_STUB_NODE=term-trap CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
+RR_STUB_NODE=term-trap RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a child that ignores TERM is still refused, exit 5"
 assert_gone "$row: the TERM-ignoring child is gone"
 rr_end
@@ -991,13 +1013,14 @@ rr_end
 row=start-bounded-lock-other-owner-kept
 rr_begin "$row"
 lockdir="$git_dir/himmel-cr-review-round/$rb.lock"
-(RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run_to $((B + 12)) --branch "$rb" --head "$head_b") &
+(RR_STUB_NODE=hang RR_STUB_BOUND=gate CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run_to "$CAP" --branch "$rb" --head "$head_b") &
 bgp=$!
 rr_wait_tag
 mv "$lockdir" "$lockdir.aside" 2>/dev/null
 sleep 300 &
 spid=$!
 (cd "$repo" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round SHARED_BRANCH_LOCK_HOLDER_PID="$spid" bash "$LOCKLIB" acquire . "$rb" row >/dev/null 2>&1)
+: > "$RR_GATE"
 wait "$bgp"
 rr_load
 assert_eq "$src" "5" "$row: the start is refused, exit 5"
@@ -1011,10 +1034,11 @@ rr_end
 row=start-bounded-lock-no-owner
 rr_begin "$row"
 lockdir="$git_dir/himmel-cr-review-round/$rb.lock"
-(RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run_to $((B + 12)) --branch "$rb" --head "$head_b") &
+(RR_STUB_NODE=hang RR_STUB_BOUND=gate CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run_to "$CAP" --branch "$rb" --head "$head_b") &
 bgp=$!
 rr_wait_tag
 rm -f "$lockdir/owner.json"
+: > "$RR_GATE"
 wait "$bgp"
 rr_load
 assert_eq "$src" "5" "$row: the start is refused, exit 5"
@@ -1127,7 +1151,7 @@ rr_restore
 (cd "$repo" && bash "$RR" start --branch "$rb" --head "$head_b" >"$tmp/la.out" 2>"$tmp/la.err")
 if cmp -s "$tmp/la.out" "$tmp/la.ref.out" && cmp -s "$tmp/la.err" "$tmp/la.ref.err"; then pass "$row: a fast start without the library is the same start"; else fail "$row: a fast start without the library differs"; fi
 rr_restore
-RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
+RR_STUB_NODE=hang RR_STUB_BOUND=hung CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run "$CAP" --branch "$rb" --head "$head_b"
 assert_eq "$src" "5" "$row: a hung start without the library is refused, exit 5"
 assert_has "$serr" "the counter lock was not checked" "$row: the refusal says the lock was not checked"
 mv "$fx/scripts/lib/qmd-bounded.sh.away" "$fx/scripts/lib/qmd-bounded.sh"

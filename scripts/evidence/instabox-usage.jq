@@ -16,6 +16,21 @@ def figures:
     | {$allowance, $credit, $unrated, past_plan: ($spent - .allowanceUSD),
         left: ([$allowance + $credit, (.remainingUSD | values - $unrated)] | min * 1000000 | round / 1000000)};
 
+# Reads the usage answer: says why no money may be used for a new machine, or "" when it may. $limit is maxCredit of the user's instabox entry, or null.
+def money_refused($limit):
+    ([figures?][0]) as $f
+    | (.cost? // null)
+    | if $f and $limit == null and $f.allowance <= 2 then
+        "the plan's allowance is used up, and bought credit is used only when maxCredit is set on the instabox entry in vm.places"
+    elif ($f and $f.left > 2
+        and (.starts.extraStarts == "pay" and $f.credit > 2
+            or .overageUSD == 0 and (.starts.extraStarts != "pay" or .starts.nextStartUSD == 0))) | not then
+        "no money left on the plan, in bought credit or under the spend cap, or it cannot be read"
+    elif $limit != null and ((.creditsUsedUSD | money) and (.starts.nextStartUSD | money)
+        and ([.creditsUsedUSD + $f.unrated, $f.past_plan] | max) + .starts.nextStartUSD + 2 < $limit | not) then
+        "the credit used reaches maxCredit, or cannot be read"
+    else "" end;
+
 def at: strings | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})T(?<t>[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?Z$") | "\(.d) \(.t) UTC";
 def used_up($window; $from):
     {day: "today", hour: "this hour", minute: "this minute"}[$window // ""]
