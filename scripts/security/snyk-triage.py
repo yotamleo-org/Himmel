@@ -51,10 +51,14 @@ def main(report, listed):
             return 'open', ''
         if (row[2], row[3]) != (rule, path):
             return 'open', f'its triage row names {row[2]} in {row[3]}'
+        if row[5] and not now:
+            return 'open', f"the code its triage row was judged by cannot be read at commit {data.get('head')}"
         if row[5] and row[5] != now:
             return 'open', 'the code its triage row was judged by has changed'
         if row[6]:
             where, _, text = row[6].partition(': ')
+            if not lines(where):
+                return 'open', f"the check its triage row leans on cannot be read: {where} at commit {data.get('head')}"
             if not plain(text) or plain(text) not in lines(where):
                 return 'open', f'the check its triage row leans on is gone from {where}'
         return 'settled', row[1]

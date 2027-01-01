@@ -558,6 +558,11 @@ has "the summary says that the code changed" "the code its triage row was judged
 git -C "$R" rm -q app.js; git -C "$R" -c user.name=t -c user.email=t@t commit -q -m gone
 run boundgone
 check "a bound row whose file cannot be read exits 1" 1 "$RC"
+has "the summary says that the code cannot be read" "the code its triage row was judged by cannot be read at commit" "$OUTDIR/2026-10-23.summary.md"
+jq '.head = "unknown"' "$OUTDIR/2026-10-23.json" > "$W/nohead.json"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tonly known values pass\t\tapp.js: if (known(x))\n' "$FID" > "$TRI"
+check "a check at a commit that cannot be read leaves the finding open and says so" "open the check its triage row leans on cannot be read: app.js at commit unknown" \
+    "$(python3 -I "$DIR/snyk-triage.py" "$W/nohead.json" "$TRI" | cut -f4,5 | tr '\t' ' ')"
 STUB_CODE="$FIX/snyk-code-high.json" run noid
 check "a High without a finding id is untriaged and exits 1" 1 "$RC"
 printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\t\n' "$FID" > "$TRI"
