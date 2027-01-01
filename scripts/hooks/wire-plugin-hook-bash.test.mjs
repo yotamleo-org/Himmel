@@ -355,21 +355,9 @@ test('the structural rule refuses a project-relative row without himmelScope and
 
 const GUARD_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-guard', 'hooks', 'hooks.json');
 
-test('the live himmel-guard hooks.json matches GUARD_HOOKS: the four universal fences, the refused tools and nothing else', () => {
+test('the live himmel-guard hooks.json matches GUARD_HOOKS: the four universal fences and nothing else', () => {
   assert.doesNotThrow(() => wirer.assertGuardHooks(readFileSync(GUARD_HOOKS_PATH, 'utf8')));
-  assert.equal(wirer.GUARD_HOOKS.length, 5);
-});
-
-test('himmel-guard refuses each tool the project settings refuse as a whole', () => {
-  const guard = readFileSync(GUARD_HOOKS_PATH, 'utf8');
-  const settings = JSON.parse(readFileSync(join(HERE, '..', '..', '.claude', 'settings.json'), 'utf8'));
-  assert.ok(settings.permissions.deny.includes('PowerShell'));
-  settings.permissions.deny.push('Monitor');
-  assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /inventory mismatch/);
-  settings.permissions.deny = ['mcp__*'];
-  assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /not a plain name/);
-  settings.permissions.deny = ['Bash(rm -r *)'];
-  assert.throws(() => wirer.assertGuardHooks(guard, undefined, JSON.stringify(settings)), /refuse no tool as a whole/);
+  assert.equal(wirer.GUARD_HOOKS.length, 4);
 });
 
 test('himmel-guard matchers come from himmel-ops and an unreadable lookup fails closed', () => {

@@ -11,7 +11,6 @@ before it runs.
 | `block-infra-destroy` | infrastructure teardown such as `terraform destroy` |
 | `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
 | `block-token-shaped-web-query` | a web search or fetch that holds an access token |
-| `refuse-tool` | every call of the PowerShell tool, inside a himmel checkout too |
 
 Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` installed
 and enabled, a guard stays quiet where himmel already runs it: the docker and
@@ -70,14 +69,11 @@ the install record can be used.
 
 The guards above do not replace Claude Code's own permission rules. To refuse
 these commands outright in every project, add them to `permissions.deny` in
-`~/.claude/settings.json`. The bare name `PowerShell` takes that tool away as a
-whole. It also holds against an installed mod that approves calls, which can
-override the plugin's own refusal:
+`~/.claude/settings.json`:
 
 ```json
 "permissions": {
   "deny": [
-    "PowerShell",
     "Bash(git checkout -- *)",
     "Bash(git clean -f*)",
     "Bash(git clean -d*)",

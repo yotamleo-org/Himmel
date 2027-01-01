@@ -620,7 +620,6 @@ scripts/hooks/test-block-vault-sweep.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	pr	guard
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
-scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
 scripts/hooks/test-check-agents-md-fresh.sh	pr	guard
 scripts/hooks/test-check-artifact-leakage.sh	pr	guard
 scripts/hooks/test-check-commit-msg-precommit.sh	pr	guard
