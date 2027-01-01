@@ -99,6 +99,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # First: a part that broke off on a re-run leaves its older report behind, and that one must not be attested.
+      - name: Every part is green
+        env:
+          PARTS: ${{ needs.part.result }}
+        run: '[ "$PARTS" = success ]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -120,7 +125,3 @@ jobs:
         with:
           name: config-ui-e2e-attest
           path: e2e-attest.json
-      - name: Every part is green
-        env:
-          PARTS: ${{ needs.part.result }}
-        run: '[ "$PARTS" = success ]'
