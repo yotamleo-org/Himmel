@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # An entry of .codex/hooks.json names a chain; .codex/hook-chains.conf lists its checks.
+# Promise: an update that adds a check leaves every Codex entry, and so its approval, as it is, and a chain that cannot be read refuses the call.
 # A new check must not change an entry, because Codex approves an entry by its text and time limit.
 # shellcheck disable=SC2016
 set -uo pipefail
