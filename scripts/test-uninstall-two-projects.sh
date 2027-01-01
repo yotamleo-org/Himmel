@@ -197,6 +197,18 @@ case_f() {
     shared="$A/.claude/settings.local.json"
     jq '.extraKnownMarketplaces.himmel = {"source": {"source": "github", "repo": "me/fork"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
     files_of "$inner" > "$X/inner.installed"
+    mkdir -p "$A/sub"
+    git -C "$B" worktree add -q "$X/linked" -b linked || exit 1
+    files_of "$A" > "$X/a.installed"
+    for from in "$A/sub" "$X/linked"; do
+      main="$A"; [ "$from" = "$A/sub" ] || main="$B"
+      un_rc=0
+      ( cd "$from" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
+      if [ "$un_rc" -eq 2 ] && grep -qF "cd \"$(cd "$main" && pwd -P)\"" "$X/un.out"; then ok "f: from ${from##*/} it is refused and names the project's folder"
+      else bad "f: from ${from##*/} rc $un_rc: $(tail -n 3 "$X/un.out")"; fi
+    done
+    files_of "$A" > "$X/a.after"
+    same "f: the refused runs changed nothing" "$X/a.installed" "$X/a.after"
     un_rc=0
     ( cd "$A" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1 || un_rc=$?
     if [ "$un_rc" -eq 0 ] && grep -q '^Done: himmel is out of this project' "$X/un.out"; then ok "f: a project with another project inside is taken out"

@@ -415,6 +415,16 @@ runK() {
   ( cd "$1" && shift && PATH="$cB" HOME="$hK" HIMMELCTL_BIN_DIR="$hK/bin" HIMMELCTL_CACHE_DIR="$hK/.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hK/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
     HIMMELCTL_REPO_ROOT="$fixtureK" "$node_bin" "$wizard" uninstall "$@" </dev/null 2>&1 )
 }
+mkdir "$hK/one/sub"
+cp "$fixtureK/scripts/uninstall.sh" "$work/caseK-stub"
+cp "$repo_root/scripts/uninstall.sh" "$fixtureK/scripts/uninstall.sh"
+stateK=$(cat "$hK/.himmelctl-cache/state.json")
+set +e; outK=$(runK "$hK/one/sub" --scope project --yes); rcK=$?; set -e
+[ "$rcK" -eq 2 ] || fail "caseK: a run from a subfolder should be refused with 2 (got $rcK): $outK"
+grepq "$outK" -F "cd \"$oneK\"" || fail "caseK: the refusal should name the project's folder: $outK"
+grepq "$outK" -F 'himmel is out of' && fail "caseK: a refused run must not say it is done: $outK"
+[ "$(cat "$hK/.himmelctl-cache/state.json")" = "$stateK" ] || fail "caseK: a refused run must leave the list"
+cp "$work/caseK-stub" "$fixtureK/scripts/uninstall.sh"
 outK=$(runK "$hK/one" --scope project --yes) || fail "caseK: taking one project out should exit 0: $outK"
 grep -qF -- '--yes --project' "$fixtureK/uninstall-calls.log" || fail "caseK: uninstall.sh should get --project: $(cat "$fixtureK/uninstall-calls.log")"
 grepq "$outK" -F "It is still in: $twoK" || fail "caseK: the other project should be named: $outK"
