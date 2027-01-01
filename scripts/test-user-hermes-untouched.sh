@@ -196,13 +196,15 @@ printf 'hooks:\n  pre_tool_call:\n  - command: cp parity_guard.py /backup' > "$h
 cp "$h/config.yaml" "$X/case.was"
 if [ -z "$(unwire "$h" 2>&1)" ] && cmp -s "$h/config.yaml" "$X/case.was"; then row ok "a config without a last line end and without our entry: nothing said, nothing changed"
 else row bad "a config without a last line end was rewritten or named"; fi
-unwire() { env PATH="$MACHINE_PATH" bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
-if real_pgrep="$(PATH="$MACHINE_PATH" command -v pgrep)"; then
-    bash -c 'exec -a /x/hermes-agent/venv/bin/python sleep 60' &
+PATH="$MACHINE_PATH"
+unwire() { bash "$R/scripts/lib/unwire-hermes-guard.sh" "$@"; }
+if command -v pgrep >/dev/null 2>&1; then
+    bash -c 'exec -a /x/hermes-agent/venv/bin/python bash -c "sleep 20; :"' >/dev/null 2>&1 &
     sleep 1
+    kill -0 "$!" 2>/dev/null || row bad "the process that stands in for Hermes did not start"
     keeps "a guard while a real process of Hermes is there" "$our_block" true 'Restart Hermes'
     kill "$!"; wait "$!" 2>/dev/null
-    if ! "$real_pgrep" -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
+    if ! pgrep -u "$(id -u)" -f 'hermes_cli|/hermes-agent/' >/dev/null; then
         mkdir -p "$X/hermes/agent-hooks"
         cp "$R/scripts/testdata/hermes-parity-guard.py.txt" "$X/hermes/agent-hooks/parity_guard.py"
         unwire "$X/hermes/" > /dev/null 2>&1
