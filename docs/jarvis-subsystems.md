@@ -61,10 +61,11 @@ steer the fleet by messaging the chief.
 - **The fleet cap** bounds how many workers run at once (default 4).
   Set it by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; the
   himmel UI shows it read-only ([ui.md](ui.md)).
-- **The judge.** Before a merge, the chief has the diff judged at the
-  cheapest tier that can rule on it (`scripts/handover/chief-kit/judge-ladder.sh`).
-  A worker merges only on the chief's signed `GO`, through
-  `scripts/handover/merge-on-green.sh`.
+- **The reader and the judge.** Each worker has its own change looked at before
+  the pull request opens: a reader looks for faults, a judge checks the ticket
+  and the proof. In Himmel's own repository GitHub then merges when its checks
+  are green. In your project the merge gate asks a worker that a chief started
+  for the chief's go-ahead: [How a change ships](guide/how-a-change-ships.html).
 - **The revision channel.** The chief changes a worker's scope only by a direct
   message that quotes the worker's token, and a change never widens the
   worker's permissions: [internals/retask-channel.md](internals/retask-channel.md).

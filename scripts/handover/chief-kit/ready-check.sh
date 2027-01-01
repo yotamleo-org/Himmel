@@ -2545,7 +2545,7 @@ check_interaction() {
         esac
     else
         ic_other_repo "$anchor" && return 0
-        [ -e "$anchor/scripts/handover/chief-kit/go.sh" ] || return 0
+        [ -d "$anchor/scripts/handover/chief-kit" ] || return 0
         ic_result=refuse ic_reason=gate-unavailable ic_next=""
     fi
     if [ "$ic_result" = would-refuse ]; then
