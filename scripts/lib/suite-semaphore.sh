@@ -161,7 +161,6 @@ _suite_sem_stale() {
     return 1
 }
 
-# the winner is the one who creates the file: some mkdir programs let two callers win. It is not called owner, because an empty owner record counts as stale.
 _suite_sem_claim() {
     mkdir "$1" 2>/dev/null || return 1
     ( set -C; : >"$1/claim" ) 2>/dev/null && return 0
@@ -174,11 +173,17 @@ _suite_sem_unclaim() {
     rmdir "$1" 2>/dev/null
 }
 
+_suite_sem_unclaim_old() {
+    local old
+    old=$(find "$1" -maxdepth 0 -mmin +1) || return 1  # gnu-ok: -maxdepth/-mmin are BSD find too
+    [ -z "$old" ] || _suite_sem_unclaim "$1"
+}
+
 _suite_sem_reclaim() {
     local slot="$1" guard="$1.reclaim" tomb
     if ! _suite_sem_claim "$guard"; then
         if [ -d "$guard" ]; then
-            [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ] && _suite_sem_unclaim "$guard"  # gnu-ok: -maxdepth/-mmin are BSD find too
+            _suite_sem_unclaim_old "$guard" 2>/dev/null
             return 1
         fi
         if ! _suite_sem_claim "$guard"; then
@@ -737,7 +742,7 @@ _suite_sem_decide_lock() {
                 _suite_sem_unclaim "$guard" || true
                 continue
             fi
-            if [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then _suite_sem_unclaim "$guard" || true; fi  # gnu-ok: -maxdepth/-mmin are BSD find too
+            _suite_sem_unclaim_old "$guard" 2>/dev/null || true
         fi
         sleep 0.1
     done
