@@ -3458,6 +3458,15 @@ POLICY
     check "a create that fails: no run" rc_is 125
     check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
     rm "$F/failed"
+    : >"$F/second"
+    echo 2 >"$F/crowd"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    check "two starts at once: the first runs" rc_is 0
+    wait $!
+    check "two starts at once: the second runs" test "$?" = 0
+    check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    rm -f "$F/crowd" "$F/alone"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true

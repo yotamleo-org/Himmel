@@ -2,6 +2,11 @@
 # fake-instabox.sh — offline provider for the pool suite. No network or guest command.
 set -uo pipefail
 f="$HOME/../fake"
+runs() {
+    local n=0
+    while [ -f "$f/crowd" ] && [ "$(grep -c '^create ' "$f/second")" -lt "$(cat "$f/crowd")" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ "$n" -lt 100 ] || touch "$f/alone"
+}
 printf '%s\n' "$*" >>"$f/second"
 case "$1" in
     usage | workspace) cat "$f/$1" ;;
@@ -23,10 +28,19 @@ case "$1" in
             done
             kill -TERM "$top"
         fi
+        if [[ " $* " == *" --no-wait "* ]]; then
+            id=i_demo
+            [ ! -f "$f/crowd" ] || id="i_$3"
+            echo "$3" >"$f/name-$id"
+            jq -cn --arg id "$id" '{id:"op_demo",type:"create",machineId:$id,state:"queued"}'
+        else runs; jq -cn --arg name "$3" '{id:"i_demo",name:$name,state:"running"}'; fi
+        [ ! -f "$f/failed" ] || exit 1 ;;
+    wait)
+        if [ -f "$f/crowd" ] && [ ! -f "$f/asked-$2" ]; then touch "$f/asked-$2"; echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
+        runs
         state=running
         [ ! -f "$f/starting" ] || state=starting
-        jq -cn --arg name "$3" --arg state "$state" '{id:"i_demo",name:$name,state:$state,deleteAt:"later"}'
-        [ ! -f "$f/failed" ] || exit 1 ;;
+        jq -cn --arg id "$2" --arg name "$(cat "$f/name-$2")" --arg state "$state" '{$id,$name,$state,deleteAt:"later"}' ;;
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
@@ -52,6 +66,6 @@ case "$1" in
             nameless) echo '[{}]' ;;
             *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
-    rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+    rm) [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac
