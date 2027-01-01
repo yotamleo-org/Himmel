@@ -96,7 +96,7 @@ HIMMEL_MAC_RUN_FEW=2
 hold K k1
 check "a run starts on a Mac whose processors are all busy" "$(until_true test -s "$W/k1.up")" yes
 mkdir "$W/checking"
-printf '#!/bin/sh\nPATH=/bin:/usr/bin ps "$@"\ncat "%s"\n' "$W/checks" > "$W/checking/ps"
+printf '#!/bin/sh\nPATH=/bin:/usr/bin ps "$@" | grep -v shellcheck\ncat "%s"\n' "$W/checks" > "$W/checking/ps"
 chmod +x "$W/checking/ps"
 echo "990009 1 90.0 /opt/homebrew/bin/shellcheck" > "$W/checks"
 PATH="$W/checking:$PATH" hold L l1
