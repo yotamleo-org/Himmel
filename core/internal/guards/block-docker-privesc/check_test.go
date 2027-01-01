@@ -53,7 +53,11 @@ func TestSameAnswerAsScript(t *testing.T) {
 }
 
 func TestNoAnswerForSpecialBlanks(t *testing.T) {
-	s := scripttest.Suite{Script: "../../../../scripts/hooks/block-docker-privesc.sh", Data: "testdata", Check: Check}
+	script, err := filepath.Abs("../../../../scripts/hooks/block-docker-privesc.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := scripttest.Suite{Script: script, Data: "testdata", Check: Check}
 	handed := false
 	s.Check = func(in guards.Input) (guards.Decision, error) {
 		d, err := Check(in)

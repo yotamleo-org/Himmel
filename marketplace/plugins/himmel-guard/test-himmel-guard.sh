@@ -164,8 +164,8 @@ for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GU
             text=${row#*|}
             blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
             rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
-            if [ "$hex" = 20 ]; then grep -v 'child setpgid' "$tmp/dg.err" > "$tmp/plain.err"
-            elif [ "$hex" != 09 ] && ! { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } | cmp -s - <(grep -v 'child setpgid' "$tmp/dg.err"); then rc="$rc for another reason"; fi
+            if [ "$hex" = 20 ]; then { grep -v 'child setpgid' "$tmp/dg.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } > "$tmp/plain.err"
+            elif [ "$hex" != 09 ] && ! grep -Fxf "$tmp/plain.err" "$tmp/dg.err" | cmp -s - "$tmp/plain.err"; then rc="$rc for another reason: $(cat "$tmp/dg.err")"; fi
             want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
         done
     done
