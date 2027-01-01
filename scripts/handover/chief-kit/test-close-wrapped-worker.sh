@@ -369,7 +369,7 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "11183 HALTED then LIVE, lock free: still refused (rc 4)" "$rc" "4"
 
 fleet_env() { HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" "$@"; }
-KERNEL_BOOT_ID=/proc/sys/kernel/random/boot_id # gnu-ok: read only where it exists; other hosts ask fleet_runtime
+KERNEL_BOOT_ID=/proc/sys/kernel/random/boot_id
 runtime_boot_id() { PYTHONPATH="$HERE/../../lib" python3 -B -c 'import fleet_runtime; print(fleet_runtime.boot_id())'; }
 fixture_boot_id() { if [ -r "$KERNEL_BOOT_ID" ]; then cat "$KERNEL_BOOT_ID"; else runtime_boot_id; fi; }
 mk_launched_attempt() {
