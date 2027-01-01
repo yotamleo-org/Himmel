@@ -302,7 +302,8 @@ elif [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     if [ "$CX_NROLL" -eq 0 ]; then
         CX_XF=1; CX_XN="no session rollout matched - banner scan covered stdout only"
     fi
-    CX_KNOWN=$(grep -oE 'run-hook\.sh( --[a-z-]+)* ([A-Za-z0-9_.+-]+\.sh|chain:[a-z0-9-]+)"' "$DEMO/.codex/hooks.json" 2>/dev/null | sed 's/.* //; s/"$//' | tr '+' '\n' || true)
+    CX_KNOWN=""
+    [ ! -f "$DEMO/.codex/hooks.json" ] || CX_KNOWN=$(sed -nE 's/.*run-hook\.sh( --[a-z-]+)* ([A-Za-z0-9_.+-]+\.sh|chain:[a-z0-9-]+)".*/\2/p' "$DEMO/.codex/hooks.json" | tr '+' '\n')
     CX_NHOOK=0; CX_FIRST=""; CX_OTHER=0; CX_UNKNOWN=""
     while read -r _tok _hooks; do
         [ -n "$_tok" ] || continue
