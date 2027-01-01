@@ -59,9 +59,12 @@ program_files() {
   mkdir -p "$1/phase/.lock" "$1/.program.aB1234" "$1/log" || exit 1
   for stem in himmel placed live off .new.aB1234 .new.aB1234.placed .new.aB1234.live; do : > "$1/phase/$stem" || exit 1; done
   "$MKFIFO" "$1/phase/.tick" || exit 1
+  mkdir -p "$1/phase/.call.999999999.12345" || exit 1
+  : > "$1/phase/.call.999999999.12345/in"
+  : > "$1/phase/.call.999999999.12345.late"
   : > "$1/.program.aB1234/pin"
   : > "$1/.program.aB1234/himmel"
-  for stem in answered fallback today; do : > "$1/log/$stem.log" || exit 1; done
+  for stem in answered.log fallback.log today.log composed-profiles.jsonl; do : > "$1/log/$stem" || exit 1; done
 }
 
 new_case
@@ -108,6 +111,8 @@ foreign_files() {
   printf 'mine\n' > "$HOME/.himmel/tmp-reap.log.d/run.my-notes.gz"
   printf 'mine\n' > "$HOME/.himmel/phase/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/phase/.new.my-own-notes"
+  mkdir -p "$HOME/.himmel/phase/.call.my-notes" "$HOME/.himmel/phase/.call.$$.1" || exit 1
+  printf 'mine\n' > "$HOME/.himmel/phase/.call.my-notes/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/.program.aB1234/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/log/mine.log"
   ln -s run.my-notes.gz "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
@@ -128,6 +133,11 @@ if install_and_uninstall foreign_files; then
   gone "b: the fast program beside the user's file goes" "$HOME/.himmel/phase/himmel"
   there "b: the program's folder keeps a foreign file" "$HOME/.himmel/phase/mine.txt"
   there "b: a user's file named nearly like an unfinished one stays" "$HOME/.himmel/phase/.new.my-own-notes"
+  gone "b: what a cut-off check left goes" "$HOME/.himmel/phase/.call.999999999.12345"
+  gone "b: the file beside it goes" "$HOME/.himmel/phase/.call.999999999.12345.late"
+  there "b: the folder of a check that still runs stays" "$HOME/.himmel/phase/.call.$$.1"
+  there "b: a user's folder named nearly like a check's stays" "$HOME/.himmel/phase/.call.my-notes/mine.txt"
+  gone "b: the log of composed profiles goes" "$HOME/.himmel/log/composed-profiles.jsonl"
   gone "b: the downloaded program beside the user's file goes" "$HOME/.himmel/.program.aB1234/himmel"
   there "b: the download folder keeps a foreign file" "$HOME/.himmel/.program.aB1234/mine.txt"
   gone "b: the program's log beside the user's file goes" "$HOME/.himmel/log/answered.log"
