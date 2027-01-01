@@ -1170,6 +1170,10 @@ test('a must-run check that refuses in JSON and ends with exit code 1 keeps its 
     const result = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
     assert.equal(result.status, 2);
     assert.equal(result.stderr, 'with code 1\n');
+    writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\necho 'a warning' >&2\n${MEMBERS['deny-json-rc1.sh']}\n`);
+    const warned = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
+    assert.equal(warned.status, 2);
+    assert.equal(warned.stderr, 'with code 1\na warning\n', 'a warning must not hide the reason');
   });
 });
 
