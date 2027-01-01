@@ -9,6 +9,12 @@ case "$1" in
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
+        if [ -f "$f/limited" ]; then
+            jq -cn --arg name "$3" '[{name: $name}]' >"$f/left"
+            [ ! -f "$f/after" ] || cp "$f/after" "$f/usage"
+            jq -cn --arg message "$(cat "$f/message")" '{error: {code: "rate_limited", $message, status: 429, retryable: true, retryAt: "2027-01-02T00:00:00Z"}}'
+            exit 5
+        fi
         if [ -f "$f/signal" ]; then
             p=$PPID top=""
             while [ "$p" -gt 1 ]; do
@@ -38,6 +44,13 @@ case "$1" in
             */stdout) echo ok-suite >"$4" ;;
             */stderr) : >"$4" ;;
             *) exit 2 ;;
+        esac ;;
+    ls)
+        case "$(cat "$f/limited")" in
+            gone) echo '[{"name":"other"}]' ;;
+            left) cat "$f/left" ;;
+            nameless) echo '[{}]' ;;
+            *) echo '{"error":{"code":"internal"}}'; exit 1 ;;
         esac ;;
     rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;

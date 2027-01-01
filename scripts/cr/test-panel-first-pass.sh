@@ -1720,7 +1720,7 @@ ceil_ledger="$tmp/ceilings.tsv"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\tf.txt\tbase\t%s\ta CRLF bug report\t\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$ceil_ledger"
 mkdir -p "$tmp/cbin"
 stand_in_program "$(command -v bash)" "$tmp/cbin/claude"
-ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID )
+ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID )
 ceil_run() {
     local led=$1
     shift
@@ -1916,7 +1916,7 @@ assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the sco
 
 unset HIMMEL_CR_PREFILTER_MODE
 
-cp "$HERE/single-family.sh" "$fx/scripts/cr/single-family.sh"
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/single-family.sh" "$fx/scripts/handover/single-family.sh"
 sf_home="$tmp/sf-home"
 mkdir -p "$sf_home/.himmel"
 sf_run() {
@@ -2094,7 +2094,7 @@ assert_has "$cr_out" "- major f.txt:2 planted" "CR unfinished review still lists
 
 printf '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}\n' > "$sf_home/.himmel/config.json"
 cr_run CR_STUB_MODE=ok HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home"
-assert_has "$(cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" bash "$fx/scripts/cr/single-family.sh")" "mode=declared family=gemini" "CR declared family row reached declared mode"
+assert_has "$(cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" bash "$fx/scripts/handover/single-family.sh")" "mode=declared family=gemini" "CR declared family row reached declared mode"
 if [ -f "$CALL_LOG" ] && [ ! -f "$CR_STUB_LOG" ]; then ok "CR not started for a declared gemini family"; else bad "CR started for a declared gemini family, or the round did not reach the panel"; fi
 rm -f "$sf_home/.himmel/config.json"
 

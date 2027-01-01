@@ -11,7 +11,7 @@ CLI lane parity table against the real hook wiring, and
 stay `deferred`.
 
 > **Note:** this index records compatibility/parity, not current routing —
-> dormancy status for impl lanes (hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
+> dormancy status for impl lanes (codex-exec is dormant) lives in `scripts/lanes/lanes.json` /
 > [`lane-calibration.md`](lane-calibration.md), not here.
 
 ## Doctrine
@@ -25,8 +25,7 @@ not exist and when the CLI table drifts from the hook wiring.
 
 Claude Code reads the root `CLAUDE.md`. Codex, Grok Build, Copilot and
 Antigravity use the independently authored `AGENTS.md`. Trusted Grok also
-loads `CLAUDE.md`. Hermes reads `SOUL.md` for identity and per-context
-instruction files. The [startup probes](harness-compat.md#turn-0-load-probed-2026-12-01)
+loads `CLAUDE.md`. The [startup probes](harness-compat.md#turn-0-load-probed-2026-12-01)
 record which files the tested harnesses actually loaded.
 
 **The index shows the lane verdict; it is NOT the trust gate.** The lane
@@ -34,14 +33,6 @@ verdict, which is not merge trust (the chief's GO is), is given by the lane gate
 [`validation-gates.md`](validation-gates.md); the lane-verdict column only names
 that gate (`gate-owned`) and no suite reads it. "Row green" is a composite, not
 a trust ruling.
-
-**GLM (removed).** The GLM lane was reachable by three paths, each proven
-separately: the two Claude Code paths (the backend swapped; the native
-PreToolUse hooks) and a hermes path (fenced by `parity_guard.py`, since the CC
-hooks do not load under hermes). Its dispatcher, launcher and registry row are
-deleted, as is its classifier tail in the worker write
-fence, so the two Claude Code paths have no row or column below.
-`parity_guard.py` still refuses that engine as untrusted.
 
 ## Invariant guard set
 
@@ -91,7 +82,6 @@ dimension row so every write-fence cell sits in a real row (no home-less cell).
 | main-claude | auto-mode classifier |
 | codex-direct | `n/a` -- no hook list starts the terminal write/push/network fence (`block-terminal-write-fence.sh`) any more; the program stays in the repository. The Codex hook list does not start `block-edit-on-main.sh` on the Edit/Write patch path either. |
 | antigravity-t3 | `n/a` for the terminal write/push/network fence, as on codex-direct; `tested:scripts/hooks/test-antigravity-adapter-e2e.sh`: both-home and `.agents/**` self-protect for `edit_file`/`write_file` through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
-| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 | copilot / cursor | `deferred` |
 
 ## Token vocabulary (machine-readable; defined once)
@@ -129,16 +119,12 @@ guard x lane sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
 | main-claude | `native` (CLAUDE.md) | `native` (hooks + classifier) | `native` | `native` | `native` (baseline) |
 | codex-direct | `tested:scripts/hooks/test-check-agents-md-fresh.sh` (independently authored root files) | `tested:scripts/hooks/test-codex-run-hook.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
 | antigravity-t3 | `tested:scripts/hooks/test-check-agents-md-fresh.sh` (independently authored root files) | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
-| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `AGENTS.md (loaded)` (`tested:scripts/hermes/test-agents-reach.sh`) | `tested:scripts/hermes/test-parity-guard.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
 | copilot / cursor | `deferred` | `deferred` | `deferred` | `deferred` | `deferred` |
 
 Notes on the guardrail-firing cells. codex-direct reaches the native block-* hooks THROUGH the
 `.codex/hooks.json` adapter (the exit-2 to deny translation proved by
 `test-codex-run-hook.sh`); the per-guard codex resolution is enumerated in the
-guard x lane sub-table below. hermes-main's `parity_guard` fences both
-engines; its write-fence is in the write-authority row above
-(`tested:scripts/hermes/test-parity-guard.sh`), and the other deny-guards are
-in the hermes table below ("What `parity_guard.py` enforces under hermes").
+guard x lane sub-table below.
 
 ## Guard-firing conformance sub-table (deny-guard x lane)
 
@@ -155,20 +141,19 @@ across all six deny-guards AND the write-authority / external-write-fence
 dimension row -- is `tested:<path>` (no `GAP`, no `pending:`). The write-fence
 row counts toward `tested`-green because write-authority is the load-bearing
 parity dimension: a lane is fully guard-tested only once its write-fence is
-also tested. All six deny-guards plus the write-fence are PRESENT under
-hermes, so the hermes-main column is `tested`-green.
+also tested.
 
 <!-- BEGIN guard-lane-conformance -->
 
-| deny-guard | codex-direct | antigravity-t3 | hermes-main (gpt-6.1-sol) |
-|---|---|---|---|
-| block-edit-on-main | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-backend-tier | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-rogue-claude-schedule | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
-| block-merged-pr-commit | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
-| write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
+| deny-guard | codex-direct | antigravity-t3 |
+|---|---|---|
+| block-edit-on-main | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-edit-on-main.sh` |
+| block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` |
+| block-backend-tier | `n/a` | `n/a` |
+| block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` |
+| block-rogue-claude-schedule | `n/a` | `n/a` |
+| block-merged-pr-commit | `n/a` | `n/a` |
+| write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` |
 
 <!-- END guard-lane-conformance -->
 
@@ -188,14 +173,6 @@ Notes on the cells:
   network as such, any more: `block-edit-on-main.sh` and `block-terminal-write-fence.sh`
   stay in the repository, and this lane starts neither. The Bash checks that
   `.codex/hooks.json` lists still run.
-- **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
-  PreToolUse hooks do NOT load under hermes, so `parity_guard.py` is the sole
-  fence; both engines are exercised by
-  `tested:scripts/hermes/test-parity-guard.sh`. The write-fence in
-  `parity_guard.py` refuses plain push / remote-URL rewrite / gh PR-mutation /
-  network CLIs, fail-closed on an untrusted or unknown engine. The other
-  deny-guards (edit-on-main, docker-privesc, merged-PR-commit, MCP-fence) are
-  enforced there too, so the hermes-main column is `tested`-green.
 - Any deny-guard with no lane proving test is `GAP` by construction.
 
 ## Web read per lane
@@ -209,7 +186,6 @@ for the sessions its `peer_taint_scope` binds (docs/configuration.md).
 | main-claude (workers, chiefs, repo agents) | WebFetch and WebSearch; every repo agent file names both on its `tools:` line | `.claude/settings.json` allows `WebFetch` for one domain (`code.claude.com`), has no `WebSearch` allow rule and no `Agent(web-fetch)` deny |
 | codex-direct | hosted `web_search`, cached, on by default | himmel sets nothing; live mode is the operator's `~/.codex/config.toml` choice |
 | antigravity-t3 | `search_web` only; none in a salus vault | the adapter has no `read_url_content` arm yet (its URL argument key is unread without a live thread), so it denies that tool as unrecognized. In a salus vault `block-agy-salus-egress.sh` refuses `search_web` |
-| hermes-main | `web_search` and `web_extract`, both known tools in `parity_guard.py` | their non-prose args get the secret / PHI-path scan |
 | copilot / cursor | `deferred`: none by design (`--deny-url "*"`) | a guarded bulk lane |
 
 ## T3 preview browser: the `previewBrowser` profile option
@@ -242,45 +218,6 @@ profile turns the option on. **Default: off** -- no shipped profile sets it.
   `worker-e2e`), start it from a T3 thread, and have it call `preview_open`
   on the dev server URL, `preview_wait_for` the page, then `preview_snapshot`
   and quote the page read in its result.
-
-## What `parity_guard.py` enforces under hermes (both engines)
-
-The contract side of the index: for each invariant DENY-guard (the six
-PreToolUse deny-hooks PLUS the cross-lane write-authority dimension), what
-`scripts/hermes/assets/parity_guard.py` -- the SOLE fence under hermes, since
-himmel's Claude Code PreToolUse hooks do NOT load there -- enforces, for BOTH
-engines (gpt-6.1-sol + GLM, removed as a lane but still fenced) the `himmel_agent` profile is pointed
-at. Tags: `present` (parity_guard enforces it), `n/a-for-runtime`
-(Claude-Code-specific mechanics with no hermes analog), `GAP` (not enforced).
-
-| Invariant deny-guard | parity_guard.py status (both engines) | Verdict |
-|---|---|---|
-| `block-read-secrets` | `SECRET_READ` regex on `read_file` / `search_files` (any arg key): `.env` / `.envrc` / `.ssh` / `id_rsa` / `.pem` / `.key` / `secrets.yaml` / channel tokens / `.git-credentials` / `hosts.yml` / `credentials.json`. PHI egress fence refuses reads under a `.salus` / `phi-roots` / `egress-denylist` root. | `present` |
-| `block-rogue-claude-schedule` | `TERMINAL_DESTRUCTIVE` blocks `schtasks` (and `taskkill`/`shutdown`/`reg`/`shutdown`), the scheduler-mutation class that arms a rogue `claude` schedule. The claude-CLI-specific System32-cwd anti-trap is a launch-path check with no hermes analog -- hermes does not arm the `claude` CLI. | `present` (scheduler vector fenced; the System32-cwd trap is `n/a-for-runtime`) |
-| write-authority / external-write-fence (cross-lane dimension) | The engine-gated write-fence landed: `terminal_external_write_reason` refuses `git push` (plain, not just `--force`), git remote-URL / `config ...url` rewrite, `gh` PR-mutations (carve-out: `gh issue *` + `gh pr view/diff/checks/status/list` + `gh run view/list/watch`), and network CLIs (`curl`/`wget`/`iwr`/`irm`). `_external_writes_allowed()` is fail-closed: refused unless `HERMES_EXTERNAL_WRITES_OK=1` AND no `api.z.ai` / `HERMES_ENGINE=glm*` untrusted signal. Proved by `test-parity-guard.sh` (push / remote-url / `gh pr create` / `curl` refused; carve-outs + trust opt-in allowed; z.ai + `HERMES_ENGINE=glm` override the opt-in). | `present` |
-| `block-edit-on-main` | `_edit_on_main_reason` refuses a `write_file` / `patch` / `delete_file` into a repo whose checked-out branch is the default branch (main/master), and a terminal `git commit` there. Branch read cheaply from `.git/HEAD` (worktree/submodule `gitdir:` indirection). Honors the `.single-writer` opt-out; a worker's own `type/slug` branch commits freely (carve-out). `check_write_path` still blocks the guard / profile `config.yaml` / `SOUL.md` / Claude's home. | `present` (main-branch edit/commit lock ported) |
-| `block-merged-pr-commit` | `_merged_pr_reason` queries the branch's merged-PR count via `gh` (GH_CMD-overridable) before a terminal `git commit` and refuses on >0. HYGIENE guard: fail-open on gh absent/errored/non-numeric; a fresh no-PR branch is allowed. | `present` (merged-PR-branch detection ported) |
-| `block-docker-privesc` | `TERMINAL_DESTRUCTIVE` covers recursive delete / disk / scheduler / process / registry / force-push / `curl\|sh`; the `DOCKER_PRIVESC` regex adds `docker`/`podman` privesc shapes -- `--privileged`, `--pid host`, `--volumes-from`, root-equivalent `--cap-add`, the docker socket, root `--user`, and secret-bearing host-root bind mounts (`/` `/etc` `/root`). | `present` (container privesc block ported; ro/rw + system-dir nuance not modelled -- over-block is fail-safe) |
-| `block-backend-tier` | `parity_guard`'s hook matcher (`wire_parity_guard.py MATCHER`, `.*`) delivers every tool to the guard, and `main()` blanket-denies every `mcp__*` tool EXCEPT the read-only `qmd` KB carve-out (`mcp__plugin_qmd_qmd__*`) -- mirroring the deleted write-fence classifier tail of `block-worker-write-fence.sh`. MCP tool calls invoke the guard and are fenced. | `present` (MCP fenced, qmd carve-out) |
-| dispatch coverage (matcher) | hermes `fullmatch`es the `pre_tool_call` matcher against the tool name and that is its ONLY blocking event, so a tool the pattern misses is never judged. The matcher is `.*`, and `parity_guard.classify_tool` gives every registry tool a class -- `code` tools (`execute_code`, `browser_exec`, `browser_cdp`, `cronjob_manage`, `process_manage`) get the terminal deny-guards run over their command text (literal-text scan; obfuscation is not caught), `skill_manage` an action allow-list plus the write-fence on its (batch) paths, `text_to_speech`/`desktop_project` the write-fence on their path arg, and every other known tool a secret/PHI-path scan of its non-prose args. An unclassified tool is refused fail-closed. No registry tool is blanket-denied; the `mcp__*` tools are, apart from the qmd carve-out (the `block-backend-tier` row above). The outbound tools (`send_message`, `ha_call_service`, ...) are NOT engine-fenced (operator decision). `test-hook-inventory.sh` statically scans the installed hermes registry and fails when a tool is undelivered or unclassified. | `present` (dispatch coverage proved against the installed registry) |
-
-**GLM-engine write-fence vs the retired GLM tail of `scripts/hooks/block-worker-write-fence.sh`.**
-The hermes runtime does not load that CC hook, so `parity_guard` is the sole
-external-write fence for every engine on the `himmel_agent` profile. The
-write-authority and `block-edit-on-main` rows above cover the terminal and file
-shapes the deleted hook tail fenced, and the MCP surface is fenced the same way as the
-`block-backend-tier` row above: a blanket `mcp__*` deny except the read-only
-`qmd` KB carve-out, mirroring
-the retired GLM tail of `block-worker-write-fence.sh`. So an MCP tool call invokes the guard and is
-fenced on the default lane -- `block-backend-tier` is `present` above.
-
-**Beyond the deny-guard set:** the unconditional PHI / data-egress fence fires
-on EVERY engine on this cloud profile -- a `.salus`-marked path or a
-configured `phi-roots` / `egress-denylist` root is refused for read / search /
-write / delete (symlink-safe via `realpath`, fail-closed on an
-unreadable list). It is `present` and proved by `test-parity-guard.sh`; it is
-not one of the six deny-guards, so it is not a parity GAP, just an additional
-fence hermes carries.
 
 ## CLI lane parity: Claude Code, Codex CLI and Antigravity
 

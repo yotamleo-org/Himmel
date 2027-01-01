@@ -339,7 +339,7 @@ else
   echo "  - Jira is optional: set JIRA_* in .env when ready, then: jira list"
 fi
 echo ""
-echo "Everything beyond the core is opt-in (Jira, luna vault, Telegram, hermes) —"
+echo "Everything beyond the core is opt-in (Jira, luna vault, Telegram) —"
 echo "the harness runs without any of them. You stay in control: every guard has an"
 echo "off-switch (see docs/getting-started.md and docs/internals/enforcement.md)."
 echo ""

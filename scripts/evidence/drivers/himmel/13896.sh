@@ -33,7 +33,7 @@ check bash $s/cr-trigger-ledger.sh 'cr-trigger-ledger.sh alert-once <key>'
 check bash scripts/handover/cr-tune.sh 'cr-tune.sh [--window N]'
 check bash $s/mark-deferred-escape.sh 'mark-deferred-escape.sh <fix-key>'
 check bash $s/retrigger-ci.sh 'retrigger-ci.sh <pr-number>'
-check bash $s/standards-cadence.sh 'standards-cadence.sh [--since <N>d]'
+check bash scripts/handover/standards-cadence.sh 'standards-cadence.sh [--since <N>d]'
 check bash $s/test-suite-file-selection.sh 'test-suite-file-selection.sh [--fixtures-only'
 out=$(bash $s/class-recurrence.sh --help 2>&1 </dev/null)
 rc=$?

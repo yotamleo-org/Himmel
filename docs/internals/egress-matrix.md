@@ -26,8 +26,8 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
 - `salus × * × *` stays **deny, hard**. Ahead of it sit only the conditional
   rows, the plain `allow` inference carve-outs and the one `allow+log` read cell
   listed under *Invariants*. The
-  Grok harness id is `grok-harness`, not `grok`, because hermes resolves
-  `--provider grok` to its xai provider; `xai-grokbot` is hard-denied except
+  Grok harness id is `grok-harness`, not `grok`, which names
+  the xAI API provider; `xai-grokbot` is hard-denied except
   for `luna-mcp-read` (decision 2209). These rows open the egress fence only.
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
@@ -154,7 +154,7 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
 Corpus membership resolves through the SAME primitives the live guards
 already use: `.salus` root markers and the
 `~/.config/claude-glm/{phi-roots,egress-denylist}` list files
-(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
+(`scripts/telegram/phi-egress-guard.ts`),
 plus vault/state roots from env or config — never hardcoded absolute paths.
 The matrix defines *policy*; membership resolution stays with the guards.
 `graphify-fence.sh` judges a folder as written and as the filesystem resolves
@@ -190,7 +190,7 @@ is strict: `.salus`/PHI roots and the real luna/handover/himmel roots BOTH beat
 the marker (a marker inside a real vault can never relax classification); the
 marker is consulted **only** for otherwise-unclassifiable paths. Because a copy
 is origin-blind, mis-declaration is possible and accepted — the load-bearing PHI
-guard stays `parity_guard` / the file-tool fence, not this command-text guard.
+guard stays the file-tool fence, not this command-text guard.
 As a backstop, any marker-derived invocation **always** appends a ledger line
 on every allow-family verdict (`allow` / `allow+log` / `conditional` — a deny
 already blocks the egress), carrying `"declared":true`, even on a plain `allow`
@@ -334,7 +334,7 @@ or `false` denies all 15 cells):
 - **Evaluator contract and trust root.** `evaluate()` and the
   `egress-matrix-eval.mjs` CLI do not read the settings file and keep returning
   `conditional` for the 15 cells, so existing readers (`graphify-fence.sh`,
-  `hermes/egress-gate.sh`, `lanes/route.mjs`, `qmd-jina-gate.mjs`,
+  `lanes/route.mjs`, `qmd-jina-gate.mjs`,
   `luna-mcp`, `claude-lane.sh`) stay closed.
   `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
   to the account's user-database home (`os.userInfo().homedir`), with **no**
@@ -375,9 +375,7 @@ or `false` denies all 15 cells):
 | Surface | What it reads |
 |---|---|
 | `scripts/guardrails/graphify-fence.sh` | maps graphify `--backend` → provider, target path → corpus, purpose = `extraction`; verdict via `scripts/guardrails/egress-matrix-eval.mjs` (the reference semantics as a CLI); wired as the narrow `block-graphify-egress` PreToolUse hook |
-| `parity_guard.py` PHI/egress fence | the `salus` row (hard deny) — already enforced; the matrix documents the policy it implements |
 | `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
-| `scripts/hermes/egress-gate.sh` — the Hermes dispatch sanctioned script (`invoke.sh`, which `dispatch-trusted.sh` execs) | target = the `--prompt-file` path → corpus (`salus` / `luna-personal` / `luna-clippings` / `handover-state`), `--provider` → provider (required for a gated corpus), purpose = `inference`; verdict via `egress-matrix-eval.mjs`. Refuses with rc 4 before hermes spawns; `conditional` is honored only for `handover-state × openai-codex` (brief-scoped: exactly ONE regular file per dispatch — a directory / non-regular path, or a path under the handover root that resolves outside it, is refused), every other conditional cell fails closed. Permitted gated dispatches append `~/.himmel/hermes-egress.jsonl` (resolved path + byte size + sha256 of the dispatched snapshot — the "chokepoint audit is the ledger"). `invoke.sh` dispatches an immutable private mode-0600 snapshot the gate copied into a private directory it creates itself (`mktemp -d`, mode 0700, holding a 0600 file written exclusively under umask 077; the caller passes no destination and removes the directory on every exit path, so the gated bytes never sit in a caller-chosen or umask-perm file and the prompt is never opened for writing; the file identity and the resolved path are re-checked around the copy; a change detected there, or any copy/stat error, refuses), never the gated path again — so a swap or symlink retarget after the copy cannot change what hermes reads. Residual window a shell cannot close: a same-inode in-place edit before the copy, a swap undone before the post-copy checks, or a plain-file replacement landing before the first identity read is not detected. Public-code prompts are not gated, so `qwen`/`alibaba` stays a valid `--model` for `himmel-code` work. Limit: text/stdin prompts carry no path and are not classified |
 | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` | the `salus` × `builder-io` row (hard deny): refuses an `mcp__*agent-native*` call (the hosted Builder.io MCP that `builder-visual@himmel` registers) when the session cwd, its git toplevel or remotes, a `.salus` marker or a phi-roots/egress-denylist root marks salus, or the tool payload names salus. Plugin-shipped so it also fires in a salus session; it does not read the matrix at runtime, and `test-egress-matrix.mjs` pins the row |
 | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) | The `chief-tell` lane is retired. A PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or a path word in a Bash or Monitor command (absolute, or one that names an entry, folder or wildcard match under the command's folder or `~/` or has a slash and a first folder that stands there, and, when a word is `rm`, `mv`, `unlink`, `shred` or `-delete`, the command's folder itself and what each shorter folder part of a wildcard word names, while that part still holds a wildcard; the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a full path with a wildcard in it, a path built at run time (a variable, a `cd` then a relative name when the folder the hook is given is not the one the name belongs to) and a command that names no path still escape it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 paths, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
 | embedding/rerank pilot client | the `alibaba` × `embedding`/`rerank`/`vision-embedding` cells — all now explicit `deny` (Alibaba de-listed; the pilot is not being pursued) |
@@ -399,7 +397,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   Google trusted route, distinct from the hard-denied API-key `google-gemini`),
   Decisions 1246 & 1259; and, from decision 1375 R2,
   `salus × anthropic|cursor|grok-harness|copilot-cli × inference`, where
-  `grok-harness` is not `grok`, which hermes resolves to xai), the single
+  `grok-harness` is not `grok`, the xAI API provider), the single
   `allow+log` cell `salus × xai-grokbot × luna-mcp-read` (decision 2209, directly
   above the wildcard), the configurable
   non-hard `openrouter` row (default `deny`), `salus × local-ollama × *`, `salus × ollama-cloud × extraction`
@@ -414,7 +412,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
   the other five T3 harnesses and every other non-local provider except
   `openrouter`, which keeps its own configurable non-hard `deny` row;
-  API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
+  API-key `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are **zero `pending-operator` cells**; **DeepSeek, Alibaba and
   the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any

@@ -18,15 +18,12 @@ read-only `--check` mode does not reject a dirty tree.) To update through
 deliberately-kept local tracked diffs (e.g. locally-installed skills), set
 `HIMMEL_UPDATE_AUTOSTASH=1` per-invocation to autostash them around the pull.
 On a clean tree it runs
-a **six-item dependency chain, in order**: (1) `git pull --ff-only` of this checkout, (2)
+a **five-item dependency chain, in order**: (1) `git pull --ff-only` of this checkout, (2)
 `claude plugin marketplace update himmel` to refresh plugins from the
 freshly-pulled dir, (3) a **jira CLI dist rebuild** (`scripts/jira/dist` is
 gitignored, so a pull that touches the jira TypeScript source needs a
 rebuild to take effect), (4) a **qmd fork update** (qmd ships from a
-himmel-pinned fork outside this checkout), (5) a **hermes
-update** (hermes is a separate editable git checkout *outside*
-this repo, so `git pull` here never touches it; this pulls + reinstalls it),
-and (6) a **luna template upgrade** (`LUNA_VAULT_PATH`, content-preserving).
+himmel-pinned fork outside this checkout), and (5) a **luna template upgrade** (`LUNA_VAULT_PATH`, content-preserving).
 Each item reports one of `updated` / `up-to-date` / `skipped` / `failed` /
 `not-attempted` in a closing status table. The **first genuine failure aborts
 the chain** — later items report `not-attempted`, the table still prints, and
@@ -112,7 +109,7 @@ fi
 [ -f "$REPO/scripts/himmel-update.sh" ] || { echo "ERR: cannot locate himmel checkout — set HIMMEL_REPO to your himmel clone" >&2; exit 1; }
 
 # Then run ONE of:
-bash "$REPO/scripts/himmel-update.sh"                 # six-item chain + advisory steps
+bash "$REPO/scripts/himmel-update.sh"                 # five-item chain + advisory steps
 bash "$REPO/scripts/himmel-update.sh" --check         # report only (behind/ahead + gaps), no pull
 bash "$REPO/scripts/himmel-update.sh" --plugins-check # just the plugin gap report, no git
 bash "$REPO/scripts/himmel-update.sh" --only <item>   # run ONE step and stop; see below

@@ -46,7 +46,7 @@ BOUND_RE = re.compile(r"^(unbounded|max_bytes:[1-9][0-9]*|days:[1-9][0-9]*|drain
 MIN_ENVELOPE = {"v", "ts", "host", "source", "kind"}
 # The nine ledgers that pre-date the registry; only these may be grandfathered.
 LEGACY = {"flow-runs", "quota-gauge", "session-runs", "tool-call-census",
-          "hermes-egress", "classifier-denials", "cadence-bank", "cadence-alerts",
+          "classifier-denials", "cadence-bank", "cadence-alerts",
           "hook-chain-skips"}
 
 # These pre-existing domains do not share the registry's new envelope.
