@@ -13,6 +13,7 @@ import (
 
 	"himmel/core/internal/chain"
 	"himmel/core/internal/guards"
+	threadresolve "himmel/core/internal/guards/allow-thread-resolve"
 	approvalgrant "himmel/core/internal/guards/approval-grant-check"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
 	banklift "himmel/core/internal/guards/block-bank-lift-writes"
@@ -20,11 +21,14 @@ import (
 	envprefix "himmel/core/internal/guards/block-chokepoint-env-prefix"
 	destructive "himmel/core/internal/guards/block-destructive-commands"
 	dockerprivesc "himmel/core/internal/guards/block-docker-privesc"
+	gitstash "himmel/core/internal/guards/block-git-stash"
 	infradestroy "himmel/core/internal/guards/block-infra-destroy"
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
+	rogueschedule "himmel/core/internal/guards/block-rogue-claude-schedule"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
+	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
 	prliteral "himmel/core/internal/guards/guard-pr-check-literal"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	quietrun "himmel/core/internal/guards/require-quiet-run"
@@ -49,6 +53,7 @@ type port struct {
 
 // ports is the one table; its files come from the list that guards.Ported reads.
 var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, error){
+	"allow-thread-resolve.sh": plain(threadresolve.Check),
 	"approval-grant-check.sh": plain(approvalgrant.Check),
 	"auto-approve-safe-bash.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		a, err := autoapprove.Check(in)
@@ -59,12 +64,17 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-chokepoint-env-prefix.sh": plain(envprefix.Check),
 	"block-destructive-commands.sh":  plain(destructive.Check),
 	"block-docker-privesc.sh":        plain(dockerprivesc.Check),
+	"block-git-stash.sh":             plain(gitstash.Check),
 	"block-infra-destroy.sh":         plain(infradestroy.Check),
 	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
+	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
+
+	"guard-identical-denied-retry.sh": plain(identicalretry.Check),
+
 	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
 			return guards.Decision{}, guards.ErrNoAnswer
