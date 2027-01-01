@@ -36,7 +36,7 @@ origin_url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || origin_url=h
 ) || { echo "EVIDENCE-CLAIM fails: no fixture repository"; exit 1; }
 cp -R "$repo/scripts" "$fx/scripts" || { echo "EVIDENCE-CLAIM fails: no harness copy in the fixture"; exit 1; }
 repo="$fx"
-WV="$repo/scripts/handover/chief-kit/write-verdict.sh"
+WV="$repo/scripts/handover/write-verdict.sh"
 opus="$(bash "$repo/scripts/lib/supported-models.sh" list --current --family opus | head -n 1)"
 [ -n "$opus" ] || { echo "EVIDENCE-CLAIM fails: no current opus model"; exit 1; }
 sha_codex="$(git -C "$fx" rev-parse feat/codex-work)"

@@ -646,7 +646,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   roots.push(evidenceDir);
   const evidence = join(evidenceDir, 'ev.md');
   writeFileSync(evidence, answer === 'GO' ? 'adjudicated\n' : 'class: other\nclass-reason: veto\n\nadjudicated\n');
-  const record = tool('bash', [script('handover/chief-kit/write-verdict.sh'), 'q1', answer, head, '--branch', 'feat', '--evidence-file', evidence, '--model', judge, '--effort', 'high', '--provider', provider, '--thread-id', 'judge-1', '--route-id', route]);
+  const record = tool('bash', [script('handover/write-verdict.sh'), 'q1', answer, head, '--branch', 'feat', '--evidence-file', evidence, '--model', judge, '--effort', 'high', '--provider', provider, '--thread-id', 'judge-1', '--route-id', route]);
   return { ...f, head, restore, record };
 }
 

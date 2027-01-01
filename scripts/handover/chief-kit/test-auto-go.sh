@@ -30,8 +30,8 @@ unset HIMMEL_BUCKET_DIR
 
 fails=0; failrows=""
 check()   { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
-contains() { printf '%s' "$2" | grep -qF -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
-lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
+contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
+lacks()    { grep -qF -e "$3" <<< "$2"; case $? in
                 1) echo "ok - $1" ;;
                 0) echo "FAIL - $1: output contains [$3]"; fails=$((fails+1)); failrows="$failrows$1 | " ;;
                 *) echo "FAIL - $1: grep errored"; fails=$((fails+1)); failrows="$failrows$1 | " ;;
@@ -1439,7 +1439,7 @@ E1SCR="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_judge_scratch_root)" || { e
 E1EV="$(mktemp -d "$E1SCR/auto-go-e1.XXXXXX")" || { echo "FAIL: mktemp -d in $E1SCR failed" >&2; exit 1; }
 printf 'the E1 judge read the PR\n' > "$E1EV/evidence.md"
 sleep 1
-bash "$HERE/write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
+bash "$HERE/../write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
 rm -rf "$E1EV"
 check    "11785-E1 the real writer records the GO" "$E1RC" "0"
 check    "11785-E1 the writer keeps the marker" "$([ -e "$PDIR/77.$SHA.je77a" ] && echo kept || echo removed)" "kept"

@@ -4,7 +4,7 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
+WRITE_VERDICT="$REPO/scripts/handover/write-verdict.sh"
 LAUNCH_RECORD="$REPO/scripts/handover/launch-record.sh"
 JUDGE_DIR="$REPO/scripts/judge-dir.sh"
 SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"

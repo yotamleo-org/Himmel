@@ -40,7 +40,8 @@ for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh 
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
-cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+cp "$HERE/../handover/write-verdict.sh" "$fx/scripts/handover/"
+cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
 LA="$fx/scripts/cr/ledger-append.sh"
@@ -333,7 +334,7 @@ zeros=0000000000000000000000000000000000000000
 r6_record() {
     printf 'class: option-parsing\n\nruling %s\n' "$1" > "$jev/r6-evidence.md"
     (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-r6 \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$r6_h" --pr 1 --evidence-file "$jev/r6-evidence.md" \
+        bash "$fx/scripts/handover/write-verdict.sh" "$1" "$2" "$r6_h" --pr 1 --evidence-file "$jev/r6-evidence.md" \
         >/dev/null 2>"$tmp/r6-$1.err") || fail "R6 judge writes $1 $2 ($(cat "$tmp/r6-$1.err"))"
 }
 r6_flow() {

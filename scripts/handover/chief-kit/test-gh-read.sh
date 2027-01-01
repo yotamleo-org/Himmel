@@ -129,7 +129,7 @@ else
     fail "A2 control needs the helper"
 fi
 callers="$(cd "$REPO" && git grep -l 'gh-read.sh' -- scripts | tr '\n' ' ')"
-for w in scripts/lib/go-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/cr/write-verdicts.sh; do
+for w in scripts/lib/go-gate.sh scripts/handover/write-verdict.sh scripts/cr/write-verdicts.sh; do
     lacks "A3 write path $w does not source the read helper" "$w " "$callers"
 done
 join_continuations() {
@@ -694,9 +694,9 @@ f0_row 1 'control: in_reviewed gh pr view is a hit' sh 'in_reviewed gh pr view 1
 f0_row 1 'control: in_reviewed ${t:+"$t" -k 5 30} gh pr view is a hit' sh 'x=$(in_reviewed ${t:+"$t" -k 5 30} gh pr view 1 --json headRefOid)'
 f0_row 0 'control: in_reviewed gh pr view with gh-main-ok on its line is no hit' sh 'in_reviewed gh pr view 1  # gh-main-ok: verdict-write read'
 mkdir -p "$W/f0wv/scripts/handover/chief-kit"
-sed 's/; gh-main-ok: [^#]*$//' "$REPO/scripts/handover/chief-kit/write-verdict.sh" > "$W/f0wv/scripts/handover/chief-kit/write-verdict.sh"
-cmp -s "$REPO/scripts/handover/chief-kit/write-verdict.sh" "$W/f0wv/scripts/handover/chief-kit/write-verdict.sh" && fail "F0 control: the write-verdict.sh copy equals the original (no marker was stripped)"
-f0_wv="$(printf 'scripts/handover/chief-kit/write-verdict.sh\n' | python3 -I "$W/f0.py" "$W/f0wv" 2>/dev/null)"
+sed 's/# gh-main-ok: [^#]*$//' "$REPO/scripts/handover/write-verdict.sh" > "$W/f0wv/scripts/handover/write-verdict.sh"
+cmp -s "$REPO/scripts/handover/write-verdict.sh" "$W/f0wv/scripts/handover/write-verdict.sh" && fail "F0 control: the write-verdict.sh copy equals the original (no marker was stripped)"
+f0_wv="$(printf 'scripts/handover/write-verdict.sh\n' | python3 -I "$W/f0.py" "$W/f0wv" 2>/dev/null)"
 check "F0 control: write-verdict.sh without its gh-main-ok marker is a hit on the --bind head read" "yes" "$(case "$f0_wv" in (*'in_reviewed'*'gh pr view "$PR"'*) echo yes ;; esac)"
 mkdir -p "$W/f0real/scripts/handover/chief-kit"
 sed 's|CHIEF_WAIT_GH:-\$GH_READ_BIN|CHIEF_WAIT_GH:-gh|' "$REPO/scripts/handover/chief-kit/chief-wait.sh" > "$W/f0real/scripts/handover/chief-kit/chief-wait.sh"

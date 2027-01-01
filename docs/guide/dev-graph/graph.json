@@ -1155,8 +1155,8 @@
       "summary": "write-verdict.sh writes a signed GO or NO-GO record for one head",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/write-verdict.sh",
-          "anchor": "writer for a judge's verdict file"
+          "file": "scripts/handover/write-verdict.sh",
+          "anchor": "the one writer of a judge's signed verdict record"
         }
       ],
       "pos": {
@@ -1421,8 +1421,8 @@
       "summary": "A deferred item needs HIMMEL-n or no-ticket: reason",
       "sources": [
         {
-          "file": "scripts/handover/chief-kit/residual-lines.sh",
-          "anchor": "the one definition of an unfiled residual"
+          "file": "scripts/handover/residual-lines.sh",
+          "anchor": "the one test for an unfiled residual"
         }
       ],
       "pos": {
@@ -2908,8 +2908,8 @@
     {
       "id": "m.c.residual.s.idea",
       "source": {
-        "file": "scripts/handover/chief-kit/residual-lines.sh",
-        "line": 12,
+        "file": "scripts/handover/residual-lines.sh",
+        "line": 3,
         "text": "A line is filed when it carries a HIMMEL-<n> key"
       },
       "from": "c.residual",

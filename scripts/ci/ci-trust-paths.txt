@@ -124,6 +124,7 @@
 ^scripts/hooks/test-(hook-rewrite-integrity|launcher-lifecycle-integrity|plugin-hook-bash-wiring|wired-hooks-integrity-resolution)\.sh$
 # Verdict, GO and worker-launch authority in the kit.
 ^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|grant-delta|go-batch|leg-pretrust|worker-pretrust|headed-arm-leg|headed-arm-worker|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|launch-cloud|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
+^scripts/handover/write-verdict\.sh$
 ^scripts/handover/chief-kit/session-pid\.sh$
 # The headed worker terminal input sink.
 ^scripts/handover/bus-idle-waker\.sh$

@@ -112,8 +112,6 @@ scripts/handover/chief-kit/vault-status.sh	cmdsub-devnull	6
 scripts/handover/chief-kit/verdict-go.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/vm-runner.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/wrap-merged.sh	cmdsub-devnull	6
-scripts/handover/chief-kit/write-verdict.sh	cmdsub-devnull	5
-scripts/handover/chief-kit/write-verdict.sh	true-after-read	1
 scripts/handover/chief/chief.sh	cmdsub-devnull	12
 scripts/handover/flush.sh	cmdsub-devnull	4
 scripts/handover/flush.sh	true-after-read	1
@@ -143,6 +141,8 @@ scripts/handover/resume.sh	cmdsub-devnull	1
 scripts/handover/schedule-resume.sh	cmdsub-devnull	2
 scripts/handover/set-handover-dir.sh	cmdsub-devnull	1
 scripts/handover/wrap-subtree-check.sh	cmdsub-devnull	1
+scripts/handover/write-verdict.sh	cmdsub-devnull	5
+scripts/handover/write-verdict.sh	true-after-read	1
 scripts/hooks/auto-approve-safe-bash.sh	cmdsub-devnull	16
 scripts/hooks/auto-approve-safe-bash.sh	true-after-read	1
 scripts/hooks/auto-arm-on-cap.sh	cmdsub-devnull	12

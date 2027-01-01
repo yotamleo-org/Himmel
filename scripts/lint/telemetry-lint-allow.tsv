@@ -181,17 +181,8 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	trap "rm -rf '$d'"	-	non-lit
 gate-edge	scripts/handover/chief-kit/worker-token.sh	. "$_csg_dir/../../lib/$_lib"	scripts/lib/go-gate.sh,scripts/lib/handover-path.sh,scripts/lib/succession-bullet.sh,scripts/lib/flock.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/worker-token.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/worker-token.sh	python3 -I -c "$REC_IO"	-	non-literal inline code
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	"$@"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	$wv_jira	scripts/jira/src/index.ts	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$(dirname "$0")/residual-lines.sh"	scripts/handover/chief-kit/residual-lines.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/write-verdict.sh	"$BASH"	scripts/handover/write-verdict.sh	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_ah_d/../../cr/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_wv_lib"	scripts/lib/himmel-tmp.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_wv_t3dir/../../lib/t3-thread-id.sh"	scripts/lib/t3-thread-id.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	bash "$ANCHOR/scripts/cr/review-round.sh"	scripts/cr/review-round.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	bash "$ANCHOR/scripts/handover/chief-kit/delta-class.sh"	scripts/handover/chief-kit/delta-class.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh"	scripts/ledger/ceiling-lookup.sh	unresolved word
-gate-edge	scripts/handover/chief-kit/write-verdict.sh	node "$ANCHOR/scripts/lib/verify-judge-route.mjs"	scripts/lib/verify-judge-route.mjs	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	"$BASH"	scripts/handover/merge-on-green.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"$GH"	-	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"$GH_READ_BIN"	scripts/lib/gh-read.sh	variable or substitution in command position
@@ -557,6 +548,17 @@ gate-edge	scripts/handover/merge-on-green.sh	. "$himmel_repo/scripts/lib/go-step
 gate-edge	scripts/lib/go-step-record.sh	$to	-	variable or substitution in command position, an empty or timeout prefix
 gate-edge	scripts/lib/go-step-record.sh	node "$cli"	-	unresolved word, runs the state CLI, which opens only the state database
 gate-edge	scripts/handover/chief-kit/cr-disposition.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$CRD_T"}	-	variable or substitution in command position
+gate-edge	scripts/handover/write-verdict.sh	"$@"	-	variable or substitution in command position
+gate-edge	scripts/handover/write-verdict.sh	$wv_jira	scripts/jira/src/index.ts	variable or substitution in command position
+gate-edge	scripts/handover/write-verdict.sh	. "$(dirname "$0")/residual-lines.sh"	scripts/handover/residual-lines.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	. "$_ah_d/../cr/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	. "$_wv_lib"	scripts/lib/himmel-tmp.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	. "$_wv_t3dir/../lib/t3-thread-id.sh"	scripts/lib/t3-thread-id.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	bash "$ANCHOR/scripts/cr/review-round.sh"	scripts/cr/review-round.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	bash "$ANCHOR/scripts/handover/chief-kit/delta-class.sh"	scripts/handover/chief-kit/delta-class.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh"	scripts/ledger/ceiling-lookup.sh	unresolved word
+gate-edge	scripts/handover/write-verdict.sh	node "$ANCHOR/scripts/lib/verify-judge-route.mjs"	scripts/lib/verify-judge-route.mjs	unresolved word
 gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤for (const row of findingRows) {␤  const effective = effectiveFinding(r ... sha256:22fa96d8753b1e69	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh"	scripts/handover/chief-kit/cr-disposition.sh	unresolved word
 gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$REPO_ROOT/scripts/lib/vm-mode.sh"	scripts/lib/vm-mode.sh	sourced from the computed repository root
