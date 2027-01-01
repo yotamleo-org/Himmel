@@ -157,6 +157,7 @@ scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
+scripts/lint/shell-lint-baseline.tsv scripts/luna/test-post-merge-refresh.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/lib/zz-new-lib.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/hooks/block-read-secrets.sh scripts/hooks/bench-hook-stack.test.mjs

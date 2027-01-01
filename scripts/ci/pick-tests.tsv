@@ -50,3 +50,4 @@
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
+^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
