@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import cgroup from "../himmelctl/lib/cgroup.js";
 import { CHROME_UNIT, defaultProbes, parsePsi, readGroupDetail, readSampleHistory, userServiceRoot, type GroupDetail, type Probes } from "../config-ui/station-pressure";
 import { readPrivateFile } from "../config-ui/token-file";
+import { redact } from "../handover/chief-kit/redact.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
@@ -58,7 +59,8 @@ function readClasses(env: Env): Record<string, Class> {
 
 function readOwners(env: Env): Owners {
   try {
-    return JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "owners.json"), "utf8"));
+    const all = Object.entries(JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "owners.json"), "utf8")));
+    return Object.fromEntries(all.filter((e): e is [string, Owners[string]] => Array.isArray(e[1]) && e[1].every((t) => typeof t?.id === "string" && typeof t.title === "string")));
   } catch {
     return {};
   }
@@ -66,7 +68,7 @@ function readOwners(env: Env): Owners {
 
 const ownerOf = (owners: Owners, unit: string): string => {
   const own = owners[unit] ?? [];
-  return own.length ? own.slice(0, 3).map((t) => `"${/^[A-Z]?[a-z0-9-]{1,23}(?![\w.#-])/.exec(t.title)?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
+  return own.length ? own.slice(0, 3).map((t) => `"${/^[A-Z]?[a-z0-9-]{1,23}(?![\w.#-])/.exec(redact(t.title))?.[0] ?? "no short name"}" (${t.id})`).join(" or ") : `an agent without a known thread (${unit})`;
 };
 
 function layout(p: Probes) {
@@ -105,6 +107,7 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
   }
   const prog = program(words[0]);
   if (prog === "shellcheck") return { name: prog, kind: "lint" };
+  if (prog === "pre-commit" && words.some((w) => w === "--all-files" || w === "-a")) return { name: "pre-commit --all-files", kind: null };
   if (prog === "git") {
     const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
     return /^[a-z-]+$/.test(verb ?? "") ? { name: `git ${verb}`, kind: verb === "status" ? "scan" : null } : { name: prog, kind: null };
@@ -255,7 +258,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
-const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
+const LINTER = /^(pre-commit --all-files|shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
 function lintOf(x: Proc, at: Map<number, Proc>): number | null {
   let root: number | null = null;
   for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;

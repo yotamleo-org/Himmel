@@ -301,6 +301,29 @@ linux("14719: lints of changed files only are not copies of the full lint", () =
   expect(b.told).toEqual([]);
 });
 
+linux("14719: full lints that run one after another under pre-commit itself are copies", () => {
+  const b = busy(5);
+  for (let i = 0; i < 3; i++) {
+    proc(b.f, 2000 + 2 * i, 1, "python3 /h/bin/pre-commit run shellcheck --all-files --show-diff-on-failure", 1);
+    proc(b.f, 2001 + 2 * i, 2000 + 2 * i, "shellcheck a.sh", 1);
+  }
+  b.f.files.set(`${HOME_SLICE}/${C}/cgroup.procs`, Array.from({ length: 6 }, (_, i) => 2000 + i).join("\n") + "\n");
+  b.pass();
+  expect(b.pass().heavy).toEqual({ shellcheck: 3 });
+  expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
+});
+
+linux("14719: a list of threads in a wrong shape does not stop the memory alarm", () => {
+  for (const wrong of [{ [W]: {} }, { [W]: [null] }, { [W]: [{ id: "x" }] }, null, 5]) {
+    const b = busy(60);
+    writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify(wrong));
+    b.pass();
+    expect(b.told.length).toBe(1);
+    expect(b.told[0]).toContain(`an agent without a known thread (${W})`);
+    expect(lines(b.h.samples).length).toBe(2);
+  }
+});
+
 linux("14719: the minute of 1 January, overload with eight scans and four lints, gives exactly one line", () => {
   const b = busy(123.4);
   scanning(b.f, 8, "D");
@@ -313,7 +336,7 @@ linux("14719: the minute of 1 January, overload with eight scans and four lints,
 });
 
 linux("14719: a title whose first word looks like a token is not shown", () => {
-  for (const word of ["long" + "a1".repeat(18), "AK" + "IA" + "Z7".repeat(8)]) {
+  for (const word of ["long" + "a1".repeat(18), "AK" + "IA" + "Z7".repeat(8), "sk" + "-" + "abcdefgh".repeat(2)]) {
     const b = busy(60);
     writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify({ [W]: [{ id: "thread-w", title: word }] }));
     b.pass();
