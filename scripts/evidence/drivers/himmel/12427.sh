@@ -85,7 +85,7 @@ export HANDOVER_DIR="$w/handover" USER_SLUG=tuser
 printf 'ruling\nrepeat-ruling: defer the rest is follow-up work\n' > "$jev/ev.md"
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
     bash "$src/scripts/handover/write-verdict.sh" ev1 GO "$h" --pr 1 --evidence-file "$jev/ev.md" \
-    --model claude-opus-5-5 --effort high \
+    --model claude-opus-5-6 --effort high \
     --thread-id 'thread:mcp%3Aab' >"$w/out" 2>&1 || fail "setup: write-verdict $(tail -n 1 "$w/out")"
 stamp="$(grep -h '^writer-session:' "$w"/handover/*/*/verdicts/ev1/*.md)"
 echo "   $stamp"

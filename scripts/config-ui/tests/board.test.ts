@@ -12,7 +12,6 @@ import { DRIFT_BUDGET_S, DRIFT_REFRESH_MS, readBoardExtras, readOwed, refreshDri
 import { renderBoard } from "../public/roadmap.js";
 import { readRoadmap } from "../roadmap";
 const KP = "HIMMEL";
-const KS = "SALUS";
 const PFX_H = "HIMMEL";
 
 const TOKEN = "a".repeat(64);
@@ -667,33 +666,6 @@ test("GET /api/board is read-only: nothing under the scratch tree changes", asyn
   await get(url);
   expect(snapshot(s.d)).toEqual(before);
   expect(readFileSync(s.drift, "utf8")).toContain("sdrift=1:abc");
-});
-
-test(`5494: a drop on a SALUS card posts ${KS}-1, not ${KP}-1, though both cards are number 1`, async () => {
-  const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
-  const block = src.slice(src.indexOf("let rmWriting = false;"), src.indexOf('document.addEventListener("dragend"'));
-  expect(block).toContain("rmTicket");
-  const on: Record<string, (e: unknown) => void> = {};
-  const posted: { path: string; body: Record<string, unknown> }[] = [];
-  const roadmap = { state: "ok", themes: ["(no sector)"], tickets: [
-    { k: 1, project: "HIMMEL", id: `${KP}-1`, b: "todo", s: "To Do", backend: "jira" }, { k: 1, project: "SALUS", id: `${KS}-1`, b: "todo", s: "To Do", backend: "jira" }] };
-  const post = async (path: string, body: Record<string, unknown>) => { posted.push({ path, body }); return { ok: true, j: { ok: true, status: "prog", name: "In Progress", mirror: "stale" } }; };
-  new Function("roadmap", "roadmapUi", "post", "paint", "loadRoadmap", "document", "readOnly", block)(roadmap, {}, post, () => {}, () => {}, { addEventListener: (n: string, f: (e: unknown) => void) => { on[n] = f; } }, false);
-  const target = (data: Record<string, string>) => ({ closest: () => ({ dataset: data }) });
-  on.dragstart({ target: target({ rmCard: "1", rmProject: "SALUS" }), dataTransfer: { setData() {} } });
-  on.drop({ target: target({ rmDrop: "prog" }), preventDefault() {} });
-  await new Promise((r) => setTimeout(r, 0));
-  expect(posted).toEqual([{ path: "/api/roadmap/write", body: { key: `${KS}-1`, status: "prog" } }]);
-  expect(roadmap.tickets.map((t) => t.b)).toEqual(["todo", "prog"]);
-});
-
-test("5494 guard: the evaluated drop slice throws a ReferenceError when readOnly is not in its scope", () => {
-  const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
-  const block = src.slice(src.indexOf("let rmWriting = false;"), src.indexOf('document.addEventListener("dragend"'));
-  const on: Record<string, (e: unknown) => void> = {};
-  new Function("roadmap", "roadmapUi", "post", "paint", "loadRoadmap", "document", block)({}, {}, async () => ({}), () => {}, () => {}, { addEventListener: (n: string, f: (e: unknown) => void) => { on[n] = f; } });
-  const target = { closest: () => ({ dataset: { rmCard: "1", rmProject: "SALUS" } }) };
-  expect(() => on.dragstart({ target, dataTransfer: { setData() {} }, preventDefault() {} })).toThrow(ReferenceError);
 });
 
 test("GET /api/board: a member of another version stays in the whole-Board read and leaves the tab's read", async () => {

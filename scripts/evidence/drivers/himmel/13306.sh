@@ -18,10 +18,10 @@ export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/h/no
 export HIMMEL_REPO="$own" CR_LEDGER="$own/.git/cr-critic-scores.jsonl" USER_SLUG=tuser T3_SEND_BIN="$w/bin/t3" PATH="$w/bin:$PATH"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"
-cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/handover" "$tree/scripts/hooks" "$tree/scripts/judge-dir.sh" "$tree/scripts/chokepoints.json" "$own/scripts/" || fail "fixture copy"
+cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/models" "$tree/scripts/handover" "$tree/scripts/hooks" "$tree/scripts/judge-dir.sh" "$tree/scripts/chokepoints.json" "$own/scripts/" || fail "fixture copy"
 cat > "$w/bin/t3" <<'STUB'
 #!/usr/bin/env bash
-echo '{"thread":{"threadId":"judge-1","providerInstanceId":"claudeAgent_console-judge","model":"claude-opus-5-5","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}'
+echo '{"thread":{"threadId":"judge-1","providerInstanceId":"claudeAgent_console-judge","model":"claude-opus-5-6","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}'
 STUB
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -44,13 +44,13 @@ bash scripts/handover/set-impl-family.sh --model gpt-6.2-sol --source t3:author-
 route=$(node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id) || fail "judge route"
 launch() {
     rm -f "$w/cache/launch-logs/"*.log
-    bash scripts/handover/launch-record.sh q1 bare claude-t3 judge t3:judge-1 claude-opus-5-5 "$route" high --provider claudeAgent_console-judge --head "$head" --branch feat "$@" || fail "launch record"
+    bash scripts/handover/launch-record.sh q1 bare claude-t3 judge t3:judge-1 claude-opus-5-6 "$route" high --provider claudeAgent_console-judge --head "$head" --branch feat "$@" || fail "launch record"
 }
 launch
 jd=$(bash scripts/judge-dir.sh --t3 judge-1) || fail "judge folder"
 echo checked > "$jd/ev.md"
 src=$(bash scripts/handover/write-verdict.sh q1 GO "$head" --branch feat --evidence-file "$jd/ev.md" \
-    --model claude-opus-5-5 --effort high --provider claudeAgent_console-judge --thread-id judge-1 --route-id "$route") || fail "the branch GO was not written"
+    --model claude-opus-5-6 --effort high --provider claudeAgent_console-judge --thread-id judge-1 --route-id "$route") || fail "the branch GO was not written"
 echo "branch GO signed, launch without pr="
 
 bind_go() { bash scripts/handover/write-verdict.sh q1 GO "$head" --bind --pr 7 2>&1; }

@@ -15,11 +15,6 @@ const themeStore = themeStorage();
 
 export function Shell({ token, run, fleet, children }: { token: string | null; run: string | null; fleet: FleetState; children: ReactNode }) {
   const dot = fleetDot(fleet.fleet, fleet.error);
-  const [sources, setSources] = useState<string[] | undefined>(undefined);
-  useEffect(() => {
-    if (!token) return;
-    fetch("/api/sources", { headers: { "X-Himmel-Token": token } }).then((r) => r.json()).then((j) => setSources(Array.isArray(j.sources) ? j.sources : undefined)).catch(() => {});
-  }, [token]);
   const [layers, setLayers] = useState<Record<string, boolean> | undefined>(undefined);
   useEffect(() => {
     if (!token) return;
@@ -70,7 +65,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
     return () => { live = false; clearTimeout(timer); };
   }, [token]);
   const current = run ? "run" : isRagEvalHash(location.hash) ? null : "fleet";
-  useLayoutEffect(() => { scrollLinks(document.querySelector("#pages .w21-links")); }, [token, current, layers, sources]);
+  useLayoutEffect(() => { scrollLinks(document.querySelector("#pages .w21-links")); }, [token, current, layers]);
   return (
     <>
       <svg className="w21-icons" id="w21-icons" aria-hidden="true" ref={icons} />
@@ -83,7 +78,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
             <small id="where">{token ? `${location.host} · ${feed ? feed.target?.scope ?? "?" : "?"} scope` : location.host}</small>
           </div>
         </div>
-        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", token, current, run, sources, layers, theme, dots: { fleet: dot } }) }} />}
+        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", token, current, run, layers, theme, dots: { fleet: dot } }) }} />}
         {token && <div className="w21-tools" id="w21-tools" ref={tools} />}
         {token && <div id="w21-pop" ref={pop} />}
         {!token && <p className="w21-hint">Open the URL printed by <code>himmelctl ui</code> to reach Config, Health, Fleet and the other pages.</p>}

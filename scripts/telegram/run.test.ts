@@ -1,11 +1,12 @@
 import { beforeEach, expect, test, afterAll } from "bun:test";
-import { askRoute, buildRunArgs, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, tierPins, effortLevels, withSessionId, writeLaunchRecord } from "./run";
+import { askRoute, buildRunArgs, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, effortLevels, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
 import { loadProfiles, type Profile } from "./profiles";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const { shortNames } = require("../lib/supported-models.cjs");
 const scratchDirs: string[] = [];
 afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
 const scratch = (prefix: string) => {
@@ -15,7 +16,7 @@ const scratch = (prefix: string) => {
 };
 
 const MODEL = "some-model-id";
-const ROUTED_MODEL = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")).alias.opus;
+const ROUTED_MODEL = shortNames().opus;
 const ROUTED = { model: ROUTED_MODEL, effort_sent: "medium", route_id: "0123456789ab" };
 const routeEnv = ["TELEGRAM_CLAUDE_MODEL", "TELEGRAM_ROUTE_MJS", "HIMMEL_ROUTE_LEDGER"].map(key => [key, process.env[key]] as const);
 afterAll(() => {
@@ -190,7 +191,7 @@ test("the real row answers what the bridge ran before the row: Opus at medium, a
     expect([r?.model, r?.effort_sent]).toEqual([ROUTED_MODEL, "medium"]);
     expect(r?.route_id).toMatch(/^[0-9a-f]{12}$/);
     const named = await spawnSpec("p", undefined, undefined, "haiku");
-    expect(modelOf(named)).toBe(ROUTING_TABLE.alias.haiku);
+    expect(modelOf(named)).toBe(shortNames().haiku);
     expect(named.routeId).toBeUndefined();
     const rows = readFileSync(process.env.HIMMEL_ROUTE_LEDGER as string, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(rows.map((l) => l.rule)).toEqual(["O8", "O8"]);
@@ -213,7 +214,7 @@ test("a router that gives no model refuses a spawn nobody named a model for, and
   expect(await askRoute()).toBeNull();
   await expect(spawnSpec("p")).rejects.toThrow(/route\.mjs gave no model for kind telegram-run/);
   const s = await spawnSpec("p", undefined, undefined, "haiku");
-  expect(modelOf(s)).toBe(ROUTING_TABLE.alias.haiku);
+  expect(modelOf(s)).toBe(shortNames().haiku);
   expect(s.env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("haiku"));
   expect(s.routeId).toBeUndefined();
 });
@@ -260,7 +261,7 @@ test("sessionEnv strips HIMMEL_HOOK_INTEGRITY_BYPASS_OK", () => {
   }
 });
 
-test("REPO_ROOT resolves to the himmel checkout root (Windows-safe)", () => {
+test("REPO_ROOT resolves to the himmel checkout root", () => {
   expect(existsSync(join(REPO_ROOT, "scripts", "telegram", "run.ts"))).toBe(true);
 });
 
@@ -325,15 +326,11 @@ test("spawnSpec leaves a model that is not a tier alias alone", async () => {
 });
 
 const ROUTING_TABLE = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8"));
-test("every tier alias the router table names is pinned to the table's id, and nothing else is", async () => {
+test("every short name of the model list is pinned to its current model", async () => {
   const model = async (m: string) => { const s = await spawnSpec("p", undefined, undefined, m); return s.cmd[s.cmd.indexOf("--model") + 1]; };
-  for (const [alias, id] of Object.entries(ROUTING_TABLE.alias)) expect(await model(alias)).toBe(id);
-  expect(Object.keys(tierPins(ROUTING_TABLE))).toEqual(Object.keys(ROUTING_TABLE.alias));
-});
-test("the tier pins follow the table handed in, so no model id is copied into run.ts", () => {
-  expect(tierPins({ alias: { opus: "claude-opus-9-9", sonnet: "s-9" } })).toEqual({ opus: "claude-opus-9-9", sonnet: "s-9" });
-  expect(tierPins({})).toEqual({});
-  expect(tierPins(null)).toEqual({});
+  const names = Object.entries(shortNames());
+  expect(names.length).toBeGreaterThan(0);
+  for (const [alias, id] of names) expect(await model(alias)).toBe(id);
 });
 test("the valid effort names are the table's, minus the one that is not a CLI effort level", () => {
   expect([...effortLevels(ROUTING_TABLE)]).toEqual(ROUTING_TABLE.efforts.filter((e: string) => e !== "persistent"));

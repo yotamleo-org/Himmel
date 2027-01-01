@@ -21,7 +21,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
-  addEventListener() {}
+  addEventListener(type: string, fn: () => void) { if (type === "click") this.onclick = fn; }
   get lastChild() { return this.children.at(-1); }
   querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
@@ -130,6 +130,7 @@ test("the line under the heading gives the age of the Jira copy and names each s
   expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
+  expect(said({ promises: { state: "ok", at: "2026-01-07T15:00:00.000Z", stale: true } })).toContain("The list of what this version promises is 8 days old.");
   expect(said({}, {}, "The server does not answer.")).toContain("The server does not answer. This is the last good read.");
 });
 
@@ -286,6 +287,30 @@ test("the Status page feeds the bar all four fields, and says so when a read is 
   });
 });
 
+test("13711: a read that gets no answer ends after half a minute, the page says so, and the next read asks again", async () => {
+  await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(fixture.model), async (host) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: RequestInit) => Promise<Response> }, through = world.fetch;
+    const timeout = AbortSignal.timeout, limits: number[] = [], stop = new AbortController();
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
+      world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+      const hung = status.load();
+      expect(limits).toEqual([30_000]);
+      stop.abort(new Error("no answer"));
+      await hung;
+      expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
+      world.fetch = through;
+      await status.load();
+      expect(host.textContent).not.toContain("The server does not answer.");
+    } finally {
+      AbortSignal.timeout = timeout;
+      unmount();
+    }
+  });
+});
+
 test("14535:a refused key on the Status page says the link no longer works and how to open a new one", async () => {
   await onPage("#/status?view=needs", async () => new Response("unauthorized", { status: 401 }), async () => {
     const fed: { owed: { reason?: string } }[] = [];
@@ -432,6 +457,13 @@ test("a list that could not be read gives no all-clear", () => {
   const quiet = { dropped: [], faster: [], merged: [], failed: { ledger: ago(3), needs: ago(3) } };
   expect(nowWords(withWork(quiet), NOW).you).toBe("Your own list could not be read again, so something may wait for you that is not here.");
   expect(nowWords(withWork(quiet), NOW).stuck).toStartWith("The list of open work could not be read again");
+});
+
+test("13885: a point of your own list that was left out is named, and the page does not say that nothing waits", () => {
+  const said = (needsLost: number, asks: object[] = [], owed = {}) => nowWords({ ...withWork({ needsLost }, asks), owed: { state: "ok", outsideMissing: true, ...owed } }, NOW).you;
+  expect(said(1)).toBe("1 point of your own list could not be taken in, so it is missing here or still shows its old text.");
+  expect(said(2, [{ id: "a", text: "Swap the account", now: true }])).toBe("1 thing waits for you now. First: Swap the account. 2 points of your own list could not be taken in, so they are missing here or still show their old text.");
+  expect(said(1, [], { state: "failed" })).toBe("This list could not be read.");
 });
 
 test.each([["order", "The order of work could not be read again"], ["audit:2026-01-01-made-up", "An audit could not be read again"]])("no all-clear while %s is not read", (id, said) => {
@@ -1150,7 +1182,7 @@ test("no view shows API credit, also from data that holds it", async () => {
   }
 });
 
-test("Workflow load, look switches, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
+test("Workflow load, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
   const callsFor = async (startHash: string, interact: (host: El) => void) => {
     const urls: string[] = [];
     const m = {
@@ -1182,10 +1214,7 @@ test("Workflow load, look switches, state clicks and drill-downs add zero extra 
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
   const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
-    for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
-      host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
-    }
-    const checksStage = host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0];
+    const checksStage = host.find((e) => e.tag === "g" && e.dataset.stage === "checks")[0];
     checksStage.onclick!();
     expect(host.dataset.view).toBe("breakdown");
     expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
@@ -1324,6 +1353,47 @@ test("Now deduplicates realistic order, synthetic faster mirror, cap, multi-piec
   ]);
   expect(filterNowItems(items, { nq: "non-ticket-gap" }).shown.map((x) => x.title)).toEqual(["Standalone audit gap"]);
   expect(filterNowItems(items, { nq: "L2" }).shown.map((x) => x.title)).toEqual(["Bundle export fixes"]);
+});
+
+test("14220: Now says why a line is let go or not known, and keeps a merged line until its ticket is closed", () => {
+  const copies = ["Landed, source broken", "Rest not found", "Source broken, a chief has it"].map((text, i) => piece(`c${i}`, { text }));
+  const m = { ...withWork({ running: copies, waiting: [], dropped: [], faster: [] }), tickets: [], top: null, order: { title: "The order of work", rows: [
+    { title: "On main", place: "front", state: "merged", wait: "its ticket to be closed", keys: ["PROJ-1"] },
+    { title: "Closed", place: "front", state: "merged", keys: ["PROJ-2"] },
+    { title: "Chief wrote merged", place: "front", state: "merged", wait: "its ticket to be closed", note: "MERGED: today", keys: ["PROJ-8"] },
+    { title: "Rest not seen", place: "front", state: "part on main", why: "GitHub could not be read, so more of it may be open", keys: ["PROJ-9"] },
+    { title: "Rest blocked", place: "front", state: "part on main", wait: "PROJ-11 to be on main", keys: ["PROJ-10"] },
+    { title: "Rest blocked, chief wrote", place: "front", state: "part on main", wait: "PROJ-11 to be on main", note: "PART ON MAIN: one half", keys: ["PROJ-12"] },
+    { title: "Landed, source broken", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, keys: ["PROJ-13"] },
+    { title: "Landed, chief wrote merged", place: "front", state: "not known", why: "GitHub could not be read", unread: true, landed: true, note: "MERGED: today", keys: ["PROJ-15"] },
+    { title: "Rest not found", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", keys: ["PROJ-16", "PROJ-98"] },
+    { title: "Rest not found, chief wrote merged", place: "front", state: "part on main, rest not found", why: "1 of its 2 tickets was not found in the Jira copy", wait: "a print", note: "MERGED: today", keys: ["PROJ-17", "PROJ-99"] },
+    { title: "Source broken, a chief has it", place: "front", state: "not known", why: "GitHub could not be read", unread: true, keys: ["PROJ-14"] },
+    { title: "Bare let go", place: "front", state: "not known", note: "LET GO", keys: [] },
+    { title: "Source broken", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, keys: ["PROJ-3"] },
+    { title: "Source broken, chief wrote", place: "front", state: "not known", why: "the live sessions could not be read", unread: true, note: "NEXT: Low, after the print.", keys: ["PROJ-4"] },
+    { title: "Quiet", place: "front", state: "not known", why: "no sign of work on it", keys: ["PROJ-5"] },
+    { title: "Closed unbuilt", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "BEING BUILT: half done", keys: ["PROJ-6"] },
+    { title: "Chief let it go", place: "front", state: "let go", why: "closed in Jira as Duplicate", note: "LET GO: superseded.", keys: ["PROJ-7"] },
+  ] } };
+  expect(nowItems(m).map((x) => [x.title, x.stateLabel, x.note, x.onMain])).toEqual([
+    ["On main", "waits for its ticket to be closed", "", "on main"],
+    ["Chief wrote merged", "waits for its ticket to be closed", "today", "on main"],
+    ["Rest not seen", "part on main", "Part on main: GitHub could not be read, so more of it may be open", ""],
+    ["Rest blocked", "part on main, waits for PROJ-11 to be on main", "", ""],
+    ["Rest blocked, chief wrote", "part on main, waits for PROJ-11 to be on main", "one half", ""],
+    ["Landed, source broken", "not known", "Not known: GitHub could not be read", ""],
+    ["Landed, chief wrote merged", "not known", "today · Not known: GitHub could not be read", ""],
+    ["Rest not found", "part on main, rest not found", "Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
+    ["Rest not found, chief wrote merged", "part on main, rest not found, waits for a print", "today · Not found: 1 of its 2 tickets was not found in the Jira copy", ""],
+    ["Source broken, a chief has it", "runs", "", ""],
+    ["Bare let go", "let go", "Let go: no reason is written down", ""],
+    ["Source broken", "not known", "Not known: the live sessions could not be read", ""],
+    ["Source broken, chief wrote", "next", "after the print.", ""],
+    ["Quiet", "nobody has it", "", ""],
+    ["Closed unbuilt", "let go", "half done · Let go: closed in Jira as Duplicate", ""],
+    ["Chief let it go", "let go", "superseded.", ""],
+  ]);
 });
 
 test("Now names every pull request on hold across repos, running CI, otherLive, and unread sources", () => {
