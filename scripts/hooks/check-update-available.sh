@@ -112,7 +112,7 @@ touch "$STAMP" 2>/dev/null || true
 
 SELF_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd) || SELF_ROOT=""
 if [ -n "$SELF_ROOT" ] && [ ! -e "$SELF_ROOT/.git" ]; then
-    ROUTE="update through the package manager that installed it (Arch: pacman -Syu himmel), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $SELF_ROOT first) — extracting over the existing tree keeps files the new release deleted"
+    ROUTE="build and install the newer package if it came as one (Arch: makepkg -si in packaging/aur of the new release; himmel is not on the AUR yet), or download the next release tarball from the releases page, verify its sha256 checksum and extract it into a fresh directory (or remove $SELF_ROOT first) — extracting over the existing tree keeps files the new release deleted"
     FIRST="$STATE_DIR/himmel-update-check-first"
     CACHE="$STATE_DIR/himmel-latest-release"
     [ -f "$FIRST" ] || touch "$FIRST" 2>/dev/null || true

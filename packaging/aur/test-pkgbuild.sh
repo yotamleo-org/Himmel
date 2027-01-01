@@ -185,8 +185,8 @@ PY
   jq -e --arg p "$pre" '.env.HIMMEL_REPO == $p' "$home/.claude/settings.json" >/dev/null 2>&1 \
     && ok "HIMMEL_REPO is the flat packaged prefix (§1.4: stable across pacman upgrades)" || bad "HIMMEL_REPO is not the packaged prefix" "$(jq -c '.env.HIMMEL_REPO' "$home/.claude/settings.json" 2>&1)"
   ( cd "$home" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" update </dev/null >"$tmp/update.log" 2>&1 ); urc=$?
-  [ "$urc" -ne 0 ] && grep -q 'pacman -Syu himmel' "$tmp/update.log" \
-    && ok "himmelctl update on the packaged prefix refuses (rc $urc) and names pacman -Syu" || bad "himmelctl update did not defer to pacman" "rc=$urc: $(tail -3 "$tmp/update.log" | tr '\n' '|')"
+  [ "$urc" -ne 0 ] && grep -q 'makepkg -si in packaging/aur' "$tmp/update.log" \
+    && ok "himmelctl update on the packaged prefix refuses (rc $urc) and names makepkg" || bad "himmelctl update did not name the package route" "rc=$urc: $(tail -3 "$tmp/update.log" | tr '\n' '|')"
   tree1="$( cd "$pre" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum )"
   [ "$tree0" = "$tree1" ] && ok "install + update left the packaged prefix byte-identical" || bad "the packaged prefix changed"
   [ "$cron0" = "$(crontab -l 2>/dev/null | sha256sum)" ] && [ "$units0" = "$(units)" ] \
@@ -241,7 +241,7 @@ if [ "$mode" = in-container ]; then
   [ -f "$w/target-aur/scripts/hooks/lib/guard-unwrap.sh" ] && ok "the installed project tree carries scripts/hooks/lib/guard-unwrap.sh" || bad "the installed project tree lacks scripts/hooks/lib/guard-unwrap.sh"
 
   su builder -c "HOME=$w/home-aur himmelctl update </dev/null" >/tmp/update.log 2>&1; urc=$?
-  [ "$urc" -ne 0 ] && grep -q 'pacman -Syu himmel' /tmp/update.log && ok "himmelctl update on the package refuses and names pacman -Syu" || bad "himmelctl update did not defer to pacman" "rc=$urc"
+  [ "$urc" -ne 0 ] && grep -q 'makepkg -si in packaging/aur' /tmp/update.log && ok "himmelctl update on the package refuses and names makepkg" || bad "himmelctl update did not name the package route" "rc=$urc"
 
   pacman -R --noconfirm himmel >/tmp/remove.log 2>&1 && ok "pacman -R himmel with the wiring still in place" || bad "pacman -R failed"
   grep -q 'himmelctl uninstall, then pacman -R himmel' /tmp/remove.log && ok "pre_remove printed the removal order" || bad "pre_remove output missing"
