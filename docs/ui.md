@@ -141,7 +141,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
-  so the URL survives restarts. Setting a new password renews it, so take the link again
+  so the URL survives restarts. Setting a new password renews it and also ends the live
+  views that are open, each at its next message, at most about 15 seconds later. So take the link again
   after that: `--service url` prints the bookmark, `status` and
   `uninstall` do what they say (uninstall also deletes the token file). The service's own
   output shows the address without the token; `--service url` prints the full link. It needs
@@ -260,7 +261,9 @@ The Status page (`#/status`, first in the bar) shows one version at a time and w
 (`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero.
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
+that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
+Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
 going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
@@ -273,7 +276,9 @@ written, and says so plainly when that is long ago. An answer whose list is miss
 there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). When the feed
 cannot read one of these files, or `work-import.json` that names them, the rows stay as they were and are marked with the
 time of the first failed read. The page then says which of them could not be read (the list of open work, your own
-list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark. Without work
+list, the order of work or an audit), and gives no all-clear; for your own list the bell and Needs you say so too. The next good read clears the mark.
+A point of your own list that holds something like a password or a key is left out; a point that gets one later
+keeps its old text. The page then says how many points that concerns, never their text, and does not say that nothing waits for you. Without work
 rows the page opens on Breakdown.
 
 Where the state database keeps branch rows, **Breakdown** lists under the pull requests every branch that waits: what it
