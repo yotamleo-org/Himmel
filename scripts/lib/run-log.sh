@@ -4,7 +4,6 @@ run_log_read() {
   [ "$#" -ge 2 ] || { echo "run-log: usage: run_log_read RUN_ID JOB_NAME_PREFIX [OWNER/REPO]" >&2; return 2; }
   local id="$1" prefix="$2" repo="${3:-}" api_repo='{owner}/{repo}' jobs job name log rc=0 matched=0
   [ -z "$repo" ] || api_repo="$repo"
-  # `gh run view` lists 100 jobs a page, which GitHub answers with a 502 for a large run.
   jobs=$(gh api "repos/$api_repo/actions/runs/$id/jobs?per_page=30" --paginate --jq '.jobs[] | select(.conclusion != "skipped" and (.conclusion != "cancelled" or ((.steps // []) | length) > 0)) | "\(.id)\t\(.name)"') ||
     { echo "run-log: run $id: cannot list its jobs" >&2; return 1; }
   [ -n "$jobs" ] || { echo "run-log: run $id: no job with a log is listed" >&2; return 1; }

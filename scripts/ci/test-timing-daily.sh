@@ -77,7 +77,7 @@ if date -d '1 hour ago' +%s > /dev/null 2>&1; then # gnu-ok: the daily job runs 
   printf '#!/usr/bin/env bash\ncase "$1 $2" in\n  "run list") echo 111 ;;\n  *) exit 1 ;;\nesac\n' > "$sb/bin/gh"
   chmod +x "$sb/bin/gh"
   out=$(PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
-  if [ "$rc" -eq 1 ] && grepq "$out" -F 'gh run view 111 failed' && grepq "$out" -F 'alert sources: not all read'; then
+  if [ "$rc" -eq 1 ] && grepq "$out" -F 'the cap alerts of run 111 could not be read' && grepq "$out" -F 'alert sources: not all read'; then
     pass "TD4c: a main CI log that cannot be read exits 1 instead of reading as no alerts"
   else
     fail "TD4c: rc=$rc out: $out"
@@ -87,11 +87,18 @@ if date -d '1 hour ago' +%s > /dev/null 2>&1; then # gnu-ok: the daily job runs 
   cat > "$sb/bin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "api repos/{owner}/{repo}/actions/runs/"*"/jobs?per_page=30")
+  "api repos/{owner}/{repo}/actions/runs/"*"/artifacts?per_page=100")
     [ "$3 $4" = "--paginate --jq" ] || { echo "stub gh: only the first page was asked for" >&2; exit 1; }
     id=${2#*/actions/runs/}; id=${id%%/*}
     echo "$id" >> "$GH_STUB_DIR/viewed"
-    printf '{"jobs":[{"id":103,"name":"%s","conclusion":"success"},{"id":%s,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"success"}]}\n' "${GH_STUB_NO_LOG_JOB:-lint}" "$id" | jq -r "$5" ;;
+    case "$id" in
+      45538624255|"${GH_STUB_BROKEN_RUN:-}") echo '{"artifacts":[{"name":"shell-unit-manifest-ubuntu-latest-shard6"},{"name":"cap-alerts-ubuntu-latest-shard6-attempt1"}]}' ;;
+      *) echo '{"artifacts":[{"name":"shell-unit-manifest-ubuntu-latest-shard6"}]}' ;;
+    esac | jq -r "$5" ;;
+  "run download")
+    [ "$3" = 45538624255 ] && [ "$4 $5 $6" = "--pattern cap-alerts-* --dir" ] || { echo "no artifact matches" >&2; exit 1; }
+    mkdir -p "$7/cap-alerts-ubuntu-latest-shard6-attempt1"
+    echo 'CAP-ALERT scripts/x/test-slow.sh (ran 1400s, cap 700s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run' > "$7/cap-alerts-ubuntu-latest-shard6-attempt1/cap-alerts.txt" ;;
   "run list")
     q=""; j=""; prev=""
     for a in "$@"; do [ "$prev" = --jq ] && q="$a"; [ "$prev" = --json ] && j="$a"; prev="$a"; done
@@ -99,14 +106,6 @@ case "$1 $2" in
     case ",$j," in *,conclusion,*) ;; *) echo "stub gh: --json must name conclusion, got '$j'" >&2; exit 1 ;; esac
     printf '%s\n' "$*" >> "$GH_STUB_DIR/list.args"
     if [ -n "$q" ]; then jq -r "$q" "$GH_STUB_DIR/runs.json"; else cat "$GH_STUB_DIR/runs.json"; fi ;;
-  "run view")
-    [ "$3" = --job ] || { echo "HTTP 502" >&2; exit 1; }
-    case "$4" in
-      103) echo "log not found" >&2; exit 1 ;;
-      45538617469|45538548265|45534736367) echo "log not found" >&2; exit 1 ;;
-      45538624255) printf 'shell-unit-shard (ubuntu-latest, 6)\tRun bash scripts/ci/home-canary.sh\t2026-11-25T03:11:56Z CAP-ALERT scripts/x/test-slow.sh (ran 1400s, cap 700s, rc=124) — watchdog cap hit again on the retry, no FAIL row of its own; not failing the run\n' ;;
-      *) printf 'shell-unit-shard (ubuntu-latest, 1)\tRun\t2026-11-25T03:11:56Z [PASS] scripts/x/test-fine.sh (3s)\n' ;;
-    esac ;;
   *) exit 1 ;;
 esac
 GHEOF
@@ -115,18 +114,18 @@ GHEOF
     rm -f "$sb/viewed" "$sb/list.args"
     out=$(GH_STUB_DIR="$sb" PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
     if [ "$rc" -eq 1 ] && grepq "$out" -F 'WOULD-CHANGE scripts/x/test-slow.sh cap 700s -> 1400s' \
-        && ! grepq "$out" -F 'failed; its log was not read' && ! grepq "$out" -F 'alert sources: not all read' \
+        && ! grepq "$out" -F 'alert sources: not all read' \
         && ! grep -qE '45538617469|45538548265|45534736367' "$sb/viewed" \
         && [ "$(wc -l < "$sb/viewed" | tr -d ' ')" = 3 ]; then
-      pass "TD4d: shard logs are read one by one; cancelled and pull request runs are not read"
+      pass "TD4d: the alert files of main's runs are read, no log; cancelled and pull request runs are left out"
     else
       fail "TD4d: rc=$rc viewed=$(tr '\n' ' ' < "$sb/viewed" 2>/dev/null) out: $out"
     fi
-    out=$(GH_STUB_DIR="$sb" GH_STUB_NO_LOG_JOB='shell-unit-shard (ubuntu-latest, 2)' PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
-    if [ "$rc" -eq 1 ] && grepq "$out" -F 'no log for job shell-unit-shard (ubuntu-latest, 2)' \
+    out=$(GH_STUB_DIR="$sb" GH_STUB_BROKEN_RUN=45538223936 PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+    if [ "$rc" -eq 1 ] && grepq "$out" -F 'the cap alerts of run 45538223936 could not be read' \
         && grepq "$out" -F 'alert sources: not all read' \
         && grepq "$out" -F 'WOULD-CHANGE scripts/x/test-slow.sh cap 700s -> 1400s'; then
-      pass "TD4e: a shard without a log is named and does not hide another shard's alert"
+      pass "TD4e: a run whose alert file cannot be read is named and does not hide another run's alert"
     else
       fail "TD4e: rc=$rc out: $out"
     fi

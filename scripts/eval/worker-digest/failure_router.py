@@ -746,22 +746,6 @@ def gh_json(gh, args):
         return None
 
 
-RUN_LOG = os.path.join(HERE, "..", "..", "lib", "run-log.sh")
-
-
-def run_log(gh, rid):
-    """The run's log, read job by job; None when any of it is missing (the job is named on stderr)."""
-    try:
-        script = 'gh() { command "$0" "$@"; }; . "$1" || exit 1; shift; run_log_read "$@"'
-        r = subprocess.run(["bash", "-c", script, gh, RUN_LOG, rid, ""], capture_output=True, text=True, timeout=900, cwd=HERE)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if r.returncode != 0:
-        sys.stderr.write(r.stderr)
-        return None
-    return r.stdout
-
-
 def newest_runs(gh):
     """The newest finished main run of each workflow as (createdAt, id, log lines, green jobs), newest first."""
     runs = []
@@ -774,11 +758,11 @@ def newest_runs(gh):
             if not run:
                 continue
             rid = str(run["databaseId"])
-            log = run_log(gh, rid)
+            log = gh_json(gh, ["run", "view", rid, "--log"])
+            jobs = json.loads(gh_json(gh, ["run", "view", rid, "--json", "jobs"]) or "{}").get("jobs", [])
             if not log:
                 return []
-            green = set((gh_json(gh, ["api", "repos/{owner}/{repo}/actions/runs/%s/jobs?per_page=30" % rid, "--paginate",
-                                      "--jq", '.jobs[] | select(.conclusion == "success") | .name']) or "").splitlines())
+            green = {j["name"] for j in jobs if j["conclusion"] == "success"}
             runs.append((run["createdAt"], rid, ANSI.sub("", log).splitlines(), green))
         except (ValueError, KeyError, TypeError):
             return []

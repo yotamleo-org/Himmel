@@ -180,10 +180,6 @@ case "$args" in
     *"contents/scripts/ci/ci-trust-paths.txt"*)
         [ -z "${STUB_TRUST_LIST_FAIL:-}" ] || { echo "boom" >&2; exit 1; }
         cat "$STUB_TRUST_LIST_FILE" ;;
-    "api repos/"*"/actions/runs/"*"/jobs?per_page=30 --paginate --jq "*)
-        [ -z "${STUB_RUNS_FAIL:-}" ] || exit 1
-        id="${args#*/actions/runs/}"; id="${id%%/*}"
-        jq -n --argjson id "$id" '{jobs:[{id:$id,name:"whole",conclusion:"success"}]}' | jq -r "${args#*--jq }" ;;
     "api repos/"*"/actions/runs/"*)
         # check 19: the run's head_sha (STUB_RUN_HEAD_SHA, default the PR head), through the script's own --jq
         [ -z "${STUB_RUN_SLEEP:-}" ] || sleep "$STUB_RUN_SLEEP"
@@ -307,8 +303,7 @@ success|shell-unit (ubuntu-latest)}" \
     "run view "*)
         [ -z "${STUB_RUNS_FAIL:-}" ] || exit 1
         id="${args#run view }"; id="${id%% *}"
-        case "$args" in "run view --job "*" --log"*)
-            id="${args#run view --job }"; id="${id%% *}"
+        case "$args" in *" --log"*)
             if [ -f "${STUB_RUNS_DIR:-/nonexistent}/log-$id.txt" ]; then cat "$STUB_RUNS_DIR/log-$id.txt"; exit 0; else exit 1; fi ;;
         esac
         if [ -f "${STUB_RUNS_DIR:-/nonexistent}/jobs-$id.json" ]; then cat "$STUB_RUNS_DIR/jobs-$id.json"; else exit 1; fi ;;

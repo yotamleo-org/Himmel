@@ -552,14 +552,6 @@ fi
 . "$SELF_DIR/../../lib/git-clean.sh" || { echo "ready-check: cannot load git-clean.sh; nothing was judged" >&2; exit 2; }
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
 . "$SELF_DIR/../../lib/gate-repo-resolver.sh" || { echo "ready-check: cannot load gate-repo-resolver.sh; nothing was judged" >&2; exit 2; }
-# shellcheck source=scripts/lib/run-log.sh
-. "$SELF_DIR/../../lib/run-log.sh" || { echo "ready-check: cannot load run-log.sh; nothing was judged" >&2; exit 2; }
-ready_run_log() {
-    (
-        gh() { command "$GH" "$@"; }
-        run_log_read "$1" "" "$nwo"
-    )
-}
 enter_gated_checkout() {
     local gate_dir
     git_env_scrub
@@ -1758,7 +1750,7 @@ else
     }
     wf_failed_suites() {
         local log
-        log=$(ready_run_log "$1") || return 1
+        log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as UNRESOLVED
         printf '%s\n' "$log" | awk -F'\t' 'NF >= 3 && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / {
             t = substr($3, index($3, " ") + 1)
             if (index(t, "[FAIL] ") == 1) t = substr(t, 8)
@@ -1903,7 +1895,7 @@ EOF
             wf_why="suites run $id does not name the suite(s) the PR changes: ${uncovered#, }"
             return 2
         fi
-        log=$(ready_run_log "$id") || { wf_why="cannot read the log of run $id"; return 2; }
+        log=$("$GH" run view "$id" --repo "$nwo" --log 2>/dev/null) || { wf_why="cannot read the log of run $id"; return 2; }  # swallow-ok: a failed read sets wf_why and returns 2, which the caller reports as a failure
         for s in "$@"; do
             if printf '%s\n' "$log" | awk -F'\t' -v want="[PASS] $s (" 'NF >= 3 && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z / { if (index(substr($3, index($3, " ") + 1), want) == 1) f = 1 } END { exit !f }'; then pass="$pass, PASS $s"; else bad="$bad, $s"; fi
         done
