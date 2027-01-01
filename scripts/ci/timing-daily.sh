@@ -70,9 +70,11 @@ if [ -n "$ci_hours" ]; then
   not_cancelled_or_skipped_ids='.[] | select(.event != "pull_request" and .conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
   if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion,event --jq "$not_cancelled_or_skipped_ids")"; then
     for id in $ci_ids; do
+      mkdir -p "$got/$id"
       if names="$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[].name')" &&
-        { ! grep -q '^cap-alerts-' <<< "$names" || gh run download "$id" --pattern 'cap-alerts-*' --dir "$got/$id" > /dev/null; }; then
-        add_alerts "$(find "$got" -type f -path "*/$id/*" -exec cat {} + | alert_lines)"
+        { ! grep -q '^cap-alerts-' <<< "$names" || gh run download "$id" --pattern 'cap-alerts-*' --dir "$got/$id" > /dev/null; } &&
+        found="$(find "$got/$id" -type f -exec cat {} +)"; then
+        add_alerts "$(printf '%s\n' "$found" | alert_lines)"
       else
         echo "timing-daily: the cap alerts of run $id could not be read" >&2
         src_rc=1

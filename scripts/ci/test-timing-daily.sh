@@ -129,6 +129,15 @@ GHEOF
     else
       fail "TD4e: rc=$rc out: $out"
     fi
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$sb/bin/cat"
+    chmod +x "$sb/bin/cat"
+    out=$(GH_STUB_DIR="$sb" PATH="$sb/bin:$PATH" TIMING_DAILY_RUNNER="$sb/clean.sh" bash "$TD" --no-run --ci-hours 1 2>&1); rc=$?
+    rm -f "$sb/bin/cat"
+    if [ "$rc" -eq 1 ] && grepq "$out" -F 'the cap alerts of run 45538624255 could not be read' && grepq "$out" -F 'alert sources: not all read'; then
+      pass "TD4f: a downloaded alert file that cannot be read exits 1 instead of reading as no alerts"
+    else
+      fail "TD4f: rc=$rc out: $out"
+    fi
   fi
 fi
 
