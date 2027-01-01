@@ -185,10 +185,10 @@ scripts/evidence/drivers/himmel/12721.sh	gnu-flag	1	pre-existing GNU-only shell 
 scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/evidence/drivers/himmel/12829.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/12934.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/13325.sh	gnu-flag	1	Linux process ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13325.sh:16.
 scripts/evidence/drivers/himmel/13376.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/evidence/drivers/himmel/13479.sh	gnu-flag	1	Linux remote chief ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13479.sh:16.
+scripts/evidence/drivers/himmel/13692.sh	gnu-flag	1	Linux hook ancestry proof requires process status and setsid. The capability check is at scripts/evidence/drivers/himmel/13692.sh:16.
 scripts/evidence/drivers/himmel/13856.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/13946.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/evidence/drivers/himmel/14074.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
