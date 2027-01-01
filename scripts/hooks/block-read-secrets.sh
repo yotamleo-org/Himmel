@@ -266,7 +266,8 @@ _fp_plain_file() {
     case "$t" in
         *[\'\"\\]*|*$'\n'*|*/|*/.|*/..|'') return 1 ;;
     esac
-    { [ -f "$t" ] || [ -d "$t" ]; } && [ ! -L "$t" ] || return 1
+    if [ -f "$t" ]; then _FP_DIRECTORY=0; elif [ ! -d "$t" ]; then return 1; fi
+    [ ! -L "$t" ] || return 1
     b="${t##*/}"; d="${t%/*}"; [ -n "$d" ] || d=/
     if [ "${_FP_DIR-}" != "$PWD|$d" ]; then
         _FP_DIR="$PWD|$d"; _FP_OK=0
@@ -1041,16 +1042,19 @@ rs_ast_prove() {
 }
 
 rs_glob_thin() {
-    local n run=0 i=0 last=$((${#g[@]} - 1))
+    local n run=0 i=0 last=$((${#g[@]} - 1)) kept_folder=0 kept_awk_word=0 keep
     RS_THIN=()
     for n in "${g[@]}"; do
+        _FP_DIRECTORY=1 keep=0
         case "$n" in
             [-+]*|*[!A-Za-z0-9_./:@%+,-]*|sudo|doas|env|xargs|time|nice|command|nohup|timeout|if|while|until|then|else|elif|inplace) run=0 ;;
             *[Gg][Cc][Ll][Oo][Uu][Dd]*|*[Pp][Ee][Ee][Rr]-[Bb][Rr][Ii][Dd][Gg][Ee]*) run=0 ;;
             /*) if _fp_plain_file "$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
             *) if _fp_plain_file "$PWD/$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
         esac
-        if [ "$run" -le 4 ] || [ "$i" = "$last" ]; then RS_THIN[${#RS_THIN[@]}]=$n; fi
+        if [ "$_FP_DIRECTORY" = 1 ] && [ "$kept_folder" = 0 ] && [ -e "$n" ] && [ ! -f "$n" ]; then kept_folder=1 keep=1; fi
+        case "$n" in *END*|*getline*|*/dev/*|*/proc/*|*system*|*@*) [ "$kept_awk_word" = 1 ] || { kept_awk_word=1 keep=1; } ;; esac
+        if [ "$run" -le 4 ] || [ "$keep" = 1 ] || [ "$i" = "$last" ]; then RS_THIN[${#RS_THIN[@]}]=$n; fi
         i=$((i + 1))
     done
 }

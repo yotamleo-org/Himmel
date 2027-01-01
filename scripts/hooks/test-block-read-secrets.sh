@@ -2383,6 +2383,14 @@ rm -rf "$CC_ROOT"
 
 TMP11982=$(mktemp -d "${TMPDIR:-$HOME}/rs-inplace.XXXXXX") || exit 1
 mkfifo "$TMP11982/.env"
+mkdir "$TMP11982/many" "$TMP11982/folder" "$TMP11982/word" || exit 1
+for thin_n in a%b 01 02 03 04 05 06 08 09 10 11 12; do : > "$TMP11982/many/$thin_n"; : > "$TMP11982/folder/$thin_n"; : > "$TMP11982/word/$thin_n"; done
+mkdir "$TMP11982/folder/07" || exit 1
+: > "$TMP11982/folder/0 odd"
+: > "$TMP11982/word/07END"
+assert_rc "9580 control: an in-place edit beside many files keeps its exemption" 0 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/many/*")")"
+assert_rc "9580 a folder among many files still ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/folder/*")")"
+assert_rc "9580 a word of awk among many files ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/word/*")")"
 assert_rc "11982 R1" 2 "$(run_case "$(j_bash 'sed -f -i .env')")"
 assert_rc "11982 R2" 2 "$(run_case "$(j_bash "awk -F -i inplace '{print}' .env")")"
 assert_rc "11982 R3" 2 "$(run_case "$(j_bash 'sed p "--" -i .env')")"
