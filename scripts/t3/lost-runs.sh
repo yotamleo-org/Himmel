@@ -35,8 +35,8 @@ kind:
               message goes to the parent, once per request
   person      (only for a thread with a chief) a run that only a person can end, such as a sign-in, still waiting or
               lost with its session. The message goes to the thread in the fourth column, its chief: the open parent
-              thread that delegated it, or --chief-thread for a row in a manifest of --bucket or a thread without such
-              a parent, as a fork. The waiting thread gets nothing, and the same wait is told once
+              thread that delegated it, or --chief-thread for a thread without such a parent: a fork, or one whose parent
+              is closed. The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act; for an approval, the parent's own finding is
@@ -385,9 +385,7 @@ def chief_of(t3, thread, options):
     parent = parent_of(thread["body"])
     if parent and parent != thread["id"] and t3.thread(parent) is not None:
         return parent
-    if (not parent or thread["id"] in options.leads.named) and options.chief != thread["id"]:
-        return options.chief
-    return None
+    return options.chief if options.chief != thread["id"] else None
 
 
 def cannot_hear(t3, chief, kept):
@@ -643,6 +641,12 @@ def nobody_hears(row):
     return row["verdict"] in UNHEARD or (row["verdict"] == "session-unclear" and row.get("stale", False))
 
 
+def still_stands(t3, row, memory, options, now):
+    thread = t3.thread(row["thread"])
+    return thread is not None and any(r["kind"] == row["kind"] and set(r["names"]) & set(row["names"])
+                                      for r in judge(t3, thread, remember(t3, thread, memory[row["thread"]], now), options, now))
+
+
 def tell_chief(t3, rows, memory, options):
     chief, due = options.chief, {}
     for row in rows:
@@ -656,6 +660,10 @@ def tell_chief(t3, rows, memory, options):
     with t3:
         if cannot_hear(t3, chief, memory.get(chief, {})):
             return None
+        now = time.time()
+        due = {key: (row, fresh) for key, (row, fresh) in due.items() if still_stands(t3, row, memory, options, now)}
+    if not due:
+        return None
     picked = [due[key] for key in sorted(due)[:MAX_WAKES]]
     keys = sorted(key for _, fresh in picked for key in fresh)
     message = "Automatic note: these threads stand still and need a look.\n" + "\n".join(
@@ -727,7 +735,7 @@ def look(options, home, t3):
             failure = err
             break
     told = None
-    if options.wake and options.chief and failure is None:
+    if options.wake and options.chief and failure is None and options.chief not in due and len(due) < MAX_WAKES:
         try:
             told = tell_chief(t3, rows, memory, options)
         except BROKEN as err:

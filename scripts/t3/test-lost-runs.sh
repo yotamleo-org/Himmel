@@ -377,6 +377,21 @@ def _(w):
     check("a fork's message goes to the chief option", ["boss"], [call.split()[-2] for call in w.calls()])
 
 
+@case("person: a parent that is closed")
+def _(w):
+    for tid in ("parent", "boss"):
+        w.thread(tid)
+        w.turn(tid)
+    w.thread("kid", parent="parent")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.change("parent", settledOverride="settled")
+    w.look("--wake", "--chief-thread", "boss")
+    w.later(100)
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief option hears of it, also without a manifest", ["boss"], [call.split()[-2] for call in w.calls()])
+
+
 @case("person: a sign-in that ended well")
 def _(w):
     w.thread("boss")
@@ -1357,6 +1372,40 @@ def _(w):
     w.db.execute(f"DROP TABLE {P}runtime_requests")
     w.look("--report", out)
     check("state that cannot be read is said in the report", (3, True), (w.rc, json.loads(Path(out).read_text())["error"]))
+
+
+@case("the chief's word: a thread settled while another message is sent")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("other")
+    w.lost(awaited=False)
+    settle = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.settledOverride', 'settled') WHERE thread_id = 't'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{settle}\"\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief hears nothing about it", ["other"], [call.split()[-2] for call in w.calls()])
+
+
+@case("the chief's word keeps the limits of a run")
+def _(w):
+    w.cut("boss")
+    w.lost(awaited=False)
+    w.look("--wake", "--chief-thread", "boss")
+    check("a chief that was just woken gets no second message in the same run", 1, len(w.calls()))
+    w.look("--wake", "--chief-thread", "boss")
+    check("it is told at the next run", (2, True), (len(w.calls()), "t: lost-run (no-lead)" in w.messages()[-1]))
+
+
+@case("the chief's word is no eleventh message")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut(*(f"t{n:02}" for n in range(10)))
+    w.lost(awaited=False)
+    w.look("--wake", "--chief-thread", "boss")
+    check("ten in the first run", 10, len(w.calls()))
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief at the next", (11, "boss"), (len(w.calls()), w.calls()[-1].split()[-2]))
 
 
 @case("a run listed after its session ended is shown and told")

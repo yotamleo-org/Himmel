@@ -3,7 +3,9 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStatusReader, stuckNotes } from "../status-reader";
+import * as reading from "../status-reader";
+
+const { createStatusReader, stuckNotes } = reading;
 
 test("standing threads, an unreadable T3 and a stopped look each give their own line", () => {
   const dir = mkdtempSync(join(tmpdir(), "stuck-notes-"));
