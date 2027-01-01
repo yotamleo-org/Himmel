@@ -395,7 +395,7 @@ function mkdir_claim_list(s,   start, stop, n, clause) {
         if (substr(s, stop, 1) != ";") continue
         clause = substr(s, start, stop - start)
         if (mkdir_claim(clause) &&
-            !(clause ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*$/ &&
+            !(clause ~ /^[[:space:]]*if[[:space:]]+((command|env)[[:space:]]+)?mkdir[[:space:]]([^;&|]|>&|&>)*$/ &&
               guarded_claim(substr(s, stop + 1)))) return 1
         start = stop + 1
     }
@@ -404,14 +404,16 @@ function mkdir_claim_list(s,   start, stop, n, clause) {
 
 function guarded_claim(s) {
     sub(/^[[:space:]]*then[[:space:]]+/, "", s)
-    return s ~ /^[[:space:]]*if[[:space:]]+(![[:space:]]+)?claim_file[[:space:]]/ ||
+    return s ~ /^[[:space:]]*if[[:space:]]+claim_file[[:space:]]/ ||
+        s ~ /^[[:space:]]*if[[:space:]]+![[:space:]]+claim_file[[:space:]].*[[:space:];](exit|return|break|continue|else)([[:space:];]|$)/ ||
         s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*(exit|return|break|continue)([[:space:];]|$)/ ||
         s ~ /^[[:space:]]*claim_file[[:space:]][^;]*&&[[:space:]]*(break|continue|(exit|return)([[:space:]]+0)?)[[:space:]]*(;[[:space:]]*fi([[:space:];]|$)|$)/ ||
         s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{.*[[:space:];](exit|return|break|continue)([[:space:];]|$)/
 }
 
 function open_claim_block(s) {
-    return s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{/ && s !~ /[;[:space:]]\}/
+    return (s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{/ && s !~ /[;[:space:]]\}/) ||
+        (s ~ /^[[:space:]]*if[[:space:]]+![[:space:]]+claim_file[[:space:]]/ && s !~ /[;[:space:]]fi([[:space:];]|$)/)
 }
 
 function finish_mkdir_claim(following) {
@@ -443,9 +445,9 @@ function lint_mkdir(raw, line,   code, continues) {
     finish_mkdir_claim(code)
     if (index(code, "=")) scratch_vars(code)
     if (!index(code, "mkdir") || !mkdir_claim_list(code)) return
-    if (code ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]*$/ ||
-        code ~ /^[[:space:]]*if[[:space:]]+![[:space:]]+mkdir[[:space:]][^;&|]*;[[:space:]]*then[[:space:]]+(exit|return|break|continue)([[:space:]]+[0-9]+)?[[:space:]]*;[[:space:]]*fi[[:space:]]*$/ ||
-        code ~ /^[[:space:]]*mkdir[[:space:]][^;&|]*[|][|][[:space:]]*(exit|return)([[:space:]]+[0-9]+)?[[:space:]]*$/) {
+    if (code ~ /^[[:space:]]*if[[:space:]]+((command|env)[[:space:]]+)?mkdir[[:space:]]([^;&|]|>&|&>)*;[[:space:]]*then[[:space:]]*$/ ||
+        code ~ /^[[:space:]]*if[[:space:]]+![[:space:]]+((command|env)[[:space:]]+)?mkdir[[:space:]]([^;&|]|>&|&>)*;[[:space:]]*then[[:space:]]+(exit|return|break|continue)([[:space:]]+[0-9]+)?[[:space:]]*;[[:space:]]*fi[[:space:]]*$/ ||
+        code ~ /^[[:space:]]*((command|env)[[:space:]]+)?mkdir[[:space:]]([^;&|]|>&|&>)*[|][|][[:space:]]*(exit|return)([[:space:]]+[0-9]+)?[[:space:]]*$/) {
         mkdir_file = FILENAME
         mkdir_line = line
         mkdir_raw = raw

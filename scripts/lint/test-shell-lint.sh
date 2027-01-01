@@ -977,7 +977,9 @@ for _form in \
     $'mkdir "$x" || exit 1\nclaim_file "$x/owner" && return 1' \
     'mkdir "$x" && run_job && claim_file "$x/owner"' \
     'if mkdir "$x"; then claim_file "$x/owner" && exit 0; run_job; fi' \
-    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" || {\n    echo failed # no exit 1 here\n}\nrun_job'; do
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" || {\n    echo failed # no exit 1 here\n}\nrun_job' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then echo failed; fi\n    run_job\nfi' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then\n        echo failed\n    fi\n    run_job\nfi'; do
     printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$CLAIM_ONE"
     OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
     if grepq "$OUT15M" -F '[mkdir-claim] line 3:'; then pass "15m '$_form' is flagged"; else fail "15m '$_form' must be flagged" "$OUT15M"; fi
@@ -1056,6 +1058,23 @@ if mkdir "$x"; then
 fi
 if mkdir "$x"; then claim_file "$x/owner" || { rmdir "${x}"; exit 1; }; fi
 if mkdir "$x"; then claim_file "$x/owner" && exit 0; fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then
+        echo lost
+    else
+        run_job
+    fi
+fi
+mkdir "$x" >/dev/null 2>&1 || exit 1
+claim_file "$x/owner" || exit 1
+command mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
+if ! mkdir "$x" >/dev/null 2>&1; then exit 1; fi
+claim_file "$x/owner" || exit 1
+if mkdir "$x" >/dev/null 2>&1; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x" >/dev/null 2>&1; then claim_file "$x/owner" || exit 1; fi
 if mkdir "$x"; then # the owner file decides
     claim_file "$x/owner" || exit 1 # lost
 fi
