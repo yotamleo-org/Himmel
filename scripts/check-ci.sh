@@ -4,7 +4,7 @@
 # Exit codes:
 #   0 — all checks green AND all review threads resolved
 #   1 — at least one check failed (--fail-fast: returns on the first red)
-#   2 — cannot evaluate
+#   2 — cannot evaluate: no PR found / no checks registered / a query failed / the PR head moved
 #   3 — checks green but the review state blocks the merge
 #   4 — retired — no longer emitted. 9 — (armed only) a resolved CodeRabbit thread has an unanswered follow-up
 #   5 — GitHub will BLOCK this merge and waiting cannot fix it: a required check never reported or cannot be read
