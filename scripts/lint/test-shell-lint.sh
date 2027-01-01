@@ -2038,6 +2038,19 @@ EOF
     sources_lint --with-sources
     assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
     assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/few-bin"
+    cat > "$TMP_ROOT/few-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+while [ "$1" != -- ]; do shift; done
+shift
+printf '%s\n' "$#" >> "$SC_CALLS"
+EOF
+    chmod +x "$TMP_ROOT/few-bin/shellcheck"
+    for reader in reader dashed combined; do echo ':' >> "$SRC/$reader.sh"; done
+    echo ':' >> "$SRC/lib/quiet"
+    sources_commit "three files and the library"
+    SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ] && [ "$(sort -u "$TMP_ROOT/few-calls")" = 1 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -gt 4 ]; then pass "21z each ShellCheck gets one file, so none keeps the memory of a long list"; else fail "21z a ShellCheck got several files, or did not run (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi

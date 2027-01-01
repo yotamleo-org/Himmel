@@ -231,8 +231,9 @@ def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env, follow, parse
         for path, issues in zip(files, pool.map(parse_file, files)):
             findings[path].extend(issues)
     if shellcheck:
-        for path, issues in shellcheck_findings(files, extra_sources, shellcheck_dir, sc_env, follow).items():
-            findings[path].extend(issues)
+        for group in [[path] for path in files] if follow else [files]:
+            for path, issues in shellcheck_findings(group, extra_sources, shellcheck_dir, sc_env, follow).items():
+                findings[path].extend(issues)
     return findings
 
 
@@ -289,13 +290,13 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
         cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    sc_workers = min(cpus, 2) if follow else cpus
+    sc_workers = (min(cpus, 2) if os.environ.get("CI") else 1) if follow else cpus
     workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         yield from pool.map(lambda batch: scan(*batch, shellcheck and not covered.issuperset(batch[0]), sc_dir, sc_env, follow, parse_workers), batches)
     with concurrent.futures.ThreadPoolExecutor(max_workers=sc_workers) as pool:
-        yield from pool.map(lambda start: shellcheck_findings(readers[start:start + 4], [], sc_dir, sc_env, follow), range(0, len(readers), 4))
+        yield from pool.map(lambda path: shellcheck_findings([path], [], sc_dir, sc_env, follow), readers)
 
 
 def lint(scratch):
