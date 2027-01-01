@@ -31,7 +31,7 @@ const MILESTONE_REFUSAL = 'worker milestone-deny: READY, MERGED, WRAPPED, LIVE, 
 const milestoneExempt = (env, marker) => env.HIMMEL_CONSOLE_LEG !== '1' || env.HIMMEL_RELEASE_MANAGER === '1'
   || env.MILESTONE_MESSAGE_OK === '1'
   || (env.HIMMEL_CONSOLE_JUDGE === '1' && (marker === 'LIVE' || marker === 'WRAPPED'));
-const INBOX_SEND = fileURLToPath(new URL('../../../../scripts/handover/inbox-send.sh', import.meta.url));
+const INBOX_SEND = fileURLToPath(new URL('../../../../scripts/handover/chief-kit/inbox-send.sh', import.meta.url));
 
 const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 function ulid(now = Date.now()) {
