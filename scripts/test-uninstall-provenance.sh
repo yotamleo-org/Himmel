@@ -489,9 +489,10 @@ mkdir -p "$SUITE_TMP/nohash"
 for tool in sha256sum shasum; do printf '#!/bin/sh\nexit 127\n' > "$SUITE_TMP/nohash/$tool"; chmod +x "$SUITE_TMP/nohash/$tool"; done
 before23=$(cat "$CASE_SETTINGS")
 PATH="$SUITE_TMP/nohash:$PATH" env23_uninstall
-check "RED17 no checksum program: the summary says so" \
-  "$rc23|$(grep -c '^  - .*no working checksum program' <<< "$out23")" '2|1'
-check "RED17 no checksum program: the settings stay as they were" "$(cat "$CASE_SETTINGS")" "$before23"
+check "RED17 no checksum program: uninstall says so and stops" \
+  "$rc23|$(grep -c '^ERROR: no working checksum program' <<< "$out23")" '2|1'
+check "RED17 no checksum program: before it changes anything" \
+  "$([ "$(cat "$CASE_SETTINGS")" = "$before23" ] && echo same || echo changed)|$(grep -c '^\[1/8\]' <<< "$out23")" 'same|0'
 new_case red17a
 printf '{}\n' > "$CASE_SETTINGS"
 bash "$lib/wire-himmel-repo.sh" "$CASE_SETTINGS" "C:/fake/himmel" >/dev/null
