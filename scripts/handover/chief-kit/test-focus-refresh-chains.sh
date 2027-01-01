@@ -309,6 +309,10 @@ reset
 FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
 check "a refresh killed on its budget ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)" 0
+reset
+(trap '' TERM; FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh)
+check "a refresh that SIGTERM does not stop ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
+check "and no stage folder is left after SIGKILL" "$(stages_left)" 0
 good_fields() { echo "$(st sha8)|$(st sdrift)|$(st stale)|$(st delivered)|$(st ver)|$(st warn)"; }
 reset
 printf 'status=ok\nstage=\ngen=5890\ndirty=\nsha8=f2a8da7f\nsdrift=unknown\nstale=partial:0:\ndelivered=partial:0:\nver=v1.1.3\nwarn=chains graph, drift gh\ndrain-unchained=\nts=1796173394\n' > "$tmp/doc/focus-state"
