@@ -594,8 +594,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const n = (s: StepId) => perStep.get(s) ?? 0, dropped = n("done/dropped");
   const reading = f.sources.github.state === "reading", unreadStages = new Set(reading ? ["review", "checks", "go"] : []);
   const shownPrs = tickets.flatMap((t) => t.prs), unread = (p: Pr) => !(same(p.repo, f.slug) && f.github?.has(p.number));
+  const isHere = (p: Pr) => [...ticketsOf(p)].some((t) => shown.has(t));
   const openPullRequests: StatusModel["openPullRequests"] = f.github && f.slug ? prs.filter((p) => !unread(p)).map((p) => ({
-    ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : shown.has(p.ticket) ? "here" : "elsewhere",
+    ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : isHere(p) ? "here" : "elsewhere",
   })) : null;
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
@@ -651,8 +652,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
       owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
-      openPrs: prs.filter((p) => [...ticketsOf(p)].some((t) => shown.has(t))).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
-      elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
+      openPrs: prs.filter(isHere).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
+      elsewhere: { prs: prs.filter((p) => p.ticket && !isHere(p)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),

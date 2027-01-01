@@ -61,7 +61,9 @@ export type Alert = { labels: Record<string, string>; annotations: Record<string
 export type TrackerKind = "jira" | "local" | "github" | "none";
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
   /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
-  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string };
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string;
+  /** No chief works here: nothing names a handover folder. */
+  noChief?: boolean };
 const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
 function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
   if (!o.seedState) return {};
@@ -194,7 +196,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
     ...statusEnv(dir, o), ...(o.himmelRepo ? { HIMMEL_REPO: o.himmelRepo } : {}),
-    HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
+    HANDOVER_DIR: o.noChief ? undefined : hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";
   delete env.CADENCE_USAGE_LEDGER;

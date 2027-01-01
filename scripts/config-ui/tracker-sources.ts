@@ -34,16 +34,16 @@ export function settingsEnv(root: string, env: Env): Env {
 
 export const jiraMirrorDir = (env: Env) => env.HIMMEL_JIRA_MIRROR || join(env.HOME || homedir(), ".himmel", "state", "jira-mirror", env.JIRA_PROJECT_KEY || "HIMMEL");
 
-/** Which share of the last commits of the checkout names a ticket of each project. */
-function namedIn(root: string, env: Env): (key: string) => number {
+/** How many of the last commits of the checkout name a ticket of each project, and which share of them that is. */
+function namedIn(root: string, env: Env): (key: string) => { n: number; share: number } {
   let text = "";
   const own = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("GIT_")));
   try { text = execFileSync("git", ["-C", root, "-c", "log.showSignature=false", "log", "-n", "500", "--branches", "--remotes=origin", "--format=%s %D"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: own as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "ignore"] }); } catch { }
   const commits = text.split("\n").filter(Boolean);
-  return (key) => { const re = new RegExp(`\\b${key}-\\d`, "i"); return commits.filter((c) => re.test(c)).length / (commits.length || 1); };
+  return (key) => { const re = new RegExp(`\\b${key}-\\d`, "i"); const n = commits.filter((c) => re.test(c)).length; return { n, share: n / (commits.length || 1) }; };
 }
 
-/** The Jira copy that belongs to the checkout, and its project. Without a project key it is the one whose tickets at least every tenth commit of the checkout names; a single mention of somebody else's ticket is no sign. */
+/** The Jira copy that belongs to the checkout, and its project. Without a project key it is the one whose tickets at least three commits of the checkout name, and at least every tenth; a mention or two of somebody else's ticket is no sign. */
 export function jiraCopy(env: Env, root: string): { dir: string; project: string } | null {
   const key = env.JIRA_PROJECT_KEY, dir = env.HIMMEL_JIRA_MIRROR;
   if (dir) {
@@ -54,8 +54,8 @@ export function jiraCopy(env: Env, root: string): { dir: string; project: string
   if (key) return { dir: jiraMirrorDir(env), project: key };
   const all = boardProjects(env).filter(holdsOwnTickets);
   if (!all.length) return null;
-  const times = namedIn(root, env), [best] = all.map((p) => ({ p, n: times(p.key) })).sort((a, b) => b.n - a.n);
-  const own = best.n >= 0.1 ? best.p : undefined;
+  const times = namedIn(root, env), [best] = all.map((p) => ({ p, ...times(p.key) })).sort((a, b) => b.n - a.n);
+  const own = best.n >= 3 && best.share >= 0.1 ? best.p : undefined;
   return own ? { dir: own.dir, project: own.key } : null;
 }
 
