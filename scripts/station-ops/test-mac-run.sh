@@ -149,9 +149,9 @@ seen() { PATH="$W/bin:$PATH" load 62; }
 check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
     "The Mac is overloaded: load 62 on 12 processors over five minutes. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
-: > "$MORE"
 check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
 echo 1 > "$W/memory"
+: > "$MORE"
 check "a new folder outside gives one" "$(seen | grep -c 'Outside the waiting line: .*OUT-2')" 1
 check "and only one" "$(seen)" ""
 touch -t 202001010000 "$W/state/alerted"
