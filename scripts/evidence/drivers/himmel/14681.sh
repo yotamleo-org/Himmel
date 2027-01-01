@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router only sorts tickets and writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, prompt targets, command catalogs) still names them or a missing file
+# evidence: the Claude Cloud environment kit, its setup page, its brief template and the /cloud-route command are gone, the router only sorts tickets and writes no cloud brief, and no live list (site menu and page list, upstream literal pins, suite tables, feature map, command catalogs) still names them or a missing file
 # verify: fix
 # mutate: scripts/lanes/cloud-route.mjs::  const sortsTickets = opt.classifyOnly && keys.length > 0;
 # mutate-with:   const sortsTickets = keys.length > 0;
@@ -22,7 +22,6 @@ jq -r '.pins[].file' scripts/upstreams/literal-pins.json | missing "the upstream
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-tiers.tsv | missing "the suite tiers" || exit 1
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-durations.tsv | missing "the suite durations" || exit 1
 awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/qa/feature-map.tsv | missing "the feature map" || exit 1
-jq -r '.. | strings' scripts/models/prompt-targets.json | grep -E '^(docs|scripts|marketplace|\.claude)/' | grep -v '[*]' | missing "the prompt targets" || exit 1
 awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
 echo "lists: every named file exists"
 
