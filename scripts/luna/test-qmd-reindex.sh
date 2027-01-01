@@ -166,6 +166,12 @@ case "${1:-}" in
         fi
         echo "Cleaned up 10618 orphaned embedding chunks"
         ;;
+    status)
+        if [ -e "$STATE/fail-status" ]; then exit 1; fi
+        files=5
+        if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
+        printf 'Documents\n  Total:    %s files indexed\n\nCollections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files" "$files"
+        ;;
     *)
         echo "qmd-fake: unsupported argv: $*" >&2
         exit 64
@@ -1304,6 +1310,37 @@ for ix in gmail salus; do
     assert_rc "$ix remote env model rc 10" 10 "$rc"
     assert_eq_empty "$ix remote env model: qmd never invoked" "$(calls)"
 done
+rm -rf "$HOME/.cache/qmd"
+
+echo "TEST: a collection that loses most of its documents is reported until it is accepted or back"
+SHRUNK="$HOME/.cache/qmd/index.shrunk"
+sized() {
+    local files="$1"; shift
+    reset_state
+    printf '%s\n' "$files" >"$STATE/files"
+    rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" "$@" 2>&1) || rc=$?
+}
+sized 1195
+assert_not_contains "a normal size is silent" "documents and has" "$out"
+sized 4
+assert_rc "a shrunken collection leaves the refresh successful" 0 "$rc"
+assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and has 4 now' "$out"
+assert_contains "the report names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
+assert_contains "the shrunken collection is kept for search and doctor" $'notes\t1195\t4' "$(cat "$SHRUNK" 2>/dev/null || true)"
+sized 4 --no-cleanup
+assert_contains "the next run still reports it" '"notes" had 1195 documents and has 4 now' "$out"
+sized 4 --accept-sizes
+assert_rc "--accept-sizes rc 0" 0 "$rc"
+assert_rc "--accept-sizes only reads the counts" "status" "$(calls)"
+sized 4
+assert_not_contains "an accepted drop is silent" "documents and has" "$out"
+sized 700
+sized 100
+sized 650
+assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
+reset_state; : >"$STATE/fail-status"
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --accept-sizes 2>&1) || rc=$?
+assert_rc "unreadable counts are never accepted" 6 "$rc"
 rm -rf "$HOME/.cache/qmd"
 
 echo "TEST: the daily refresh replaces stale skill entries before updating and tolerates a failed rebuild"

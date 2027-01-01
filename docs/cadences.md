@@ -42,6 +42,9 @@ choose a time that avoids other long jobs and set it with
 `bash scripts/luna/qmd-cadence.sh arm --time HH:MM`.
 `/himmel-doctor` warns when the local server is running,
 the index is over two days old and no refresh is scheduled.
+It also warns when a collection lost more than half of its documents. If you
+removed them on purpose, run
+`bash scripts/luna/qmd-reindex.sh --accept-sizes` and the warning ends.
 
 ## When a cadence fails
 

@@ -251,6 +251,11 @@ assert_eq "T8c QMD_VOCAB_EXPAND=0 runs the argv as given" "search|-c|himmel|the 
 assert_eq "T8d a question with no fleet word and no filler runs as given" "search|prompt cache|" "$(t8 search "prompt cache")"
 assert_eq "T8e a natural question passes through to qmd's own expansion, a dash word quoted" "query|--|how does the waiter wake \"-p\"|query|how does the waiter wake|" "$(t8 query "how does the waiter wake -p")$(t8 query "how does the waiter wake")"
 assert_eq "T8f a search naming no fleet word keeps its verb and words, a dash word quoted" "search|--|how does the waiter wake \"-p\"|search|how does the waiter wake|" "$(t8 search "how does the waiter wake -p")$(t8 search "how does the waiter wake")"
+mkdir -p "$TMP/t8idx"
+printf 'luna\t1195\t4\n' >"$TMP/t8idx/index.shrunk"
+t8_note() { INDEX_PATH="$TMP/t8idx/index.sqlite" QMD_VOCAB_EXPAND=0 t8 search "$@" 2>&1 >/dev/null | grep -c '"luna" had 1195 documents and has 4 now.*--accept-sizes$'; }
+assert_eq "T8g a shrunken collection is named when it or everything is searched, and only then" "1 1 1 0" \
+    "$(t8_note -c luna x) $(t8_note --collection=luna x) $(t8_note x) $(t8_note -c himmel x)"
 
 mkdir -p "$TMP/t10bin"
 printf '%s\n' '#!/bin/sh' \

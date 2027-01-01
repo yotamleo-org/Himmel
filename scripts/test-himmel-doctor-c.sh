@@ -355,6 +355,15 @@ if grepq "$out" 'WARN C83-qmd-embed-backlog' && grepq "$out" -F '7 unique hashes
 else
     fail "C83 QMD_INDEX_PATH -> $(printf '%s' "$out" | grep -A1 C83)"
 fi
+echo "== C83-qmd-embed-backlog: a collection that lost most of its documents -> WARN with both numbers and the accept command, no OK =="
+printf 'rc=0\nremaining=0\nlast_error=none\n' > "$c83_t/idx/reindex-state"
+printf 'notes\t1195\t4\n' > "$c83_t/idx/index.shrunk"
+out="$(env -u HIMMEL_DOCTOR_QMD_INDEX PATH="$FAKEBIN:$PATH" QMD_INDEX_PATH="$c83_t/idx/index.sqlite" CLAUDE_DIR="$c83_t/claude" HOME="$c83_t/home" bash "$DOC" --only C83 --no-color 2>&1)"
+if grepq "$out" -F '"notes" had 1195 documents and has 4 now' && grepq "$out" -F 'qmd-reindex.sh --accept-sizes ' && ! grepq "$out" 'OK   C83'; then
+    pass "C83 shrunken collection -> WARN"
+else
+    fail "C83 shrunken collection -> $(printf '%s' "$out" | grep -A1 C83)"
+fi
 rm -f "$c83_t/reindex-state"
 out="$(c83_run)"
 if grepq "$out" 'C83-qmd-embed-backlog'; then fail "C83 no state -> $(printf '%s' "$out" | grep -A1 C83)"; else pass "C83 no state -> silent"; fi

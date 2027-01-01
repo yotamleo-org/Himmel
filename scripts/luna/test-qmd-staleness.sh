@@ -395,6 +395,19 @@ assert_contains "says it could not read the collection list" "no Collections blo
 out=$(run_guard) && rc=0 || rc=$?
 assert_rc "no Collections block WITHOUT the flag is still fine" 0 "$rc"
 
+echo "== a collection that lost most of its documents =="
+set_fixture "$HOST_FRESH"
+printf 'himmel\t1195\t4\n' >"$TMP_ROOT/index.shrunk"
+out=$(QMD_INDEX_PATH="$TMP_ROOT/index.sqlite" run_guard --quiet) && rc=0 || rc=$?
+assert_rc "a shrunken collection in a fresh index -> rc 9" 9 "$rc"
+assert_contains "names the collection and both numbers" '"himmel" had 1195 documents and has 4 now' "$out"
+assert_contains "names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
+set_fixture "$(mk_docs '3d ago')"
+out=$(QMD_INDEX_PATH="$TMP_ROOT/index.sqlite" run_guard) && rc=0 || rc=$?
+assert_rc "stale outranks shrunken in the exit code" 3 "$rc"
+assert_contains "but the banner still names the collection" '"himmel" had 1195 documents and has 4 now' "$out"
+rm -f "$TMP_ROOT/index.shrunk"
+
 echo "== required-collections usage errors =="
 set_fixture "$HOST_FRESH"
 out=$(run_guard --require-collections) && rc=0 || rc=$?
@@ -479,6 +492,12 @@ touch "$SAL_NOTES/secret-patient-note.md"
 touch_ago 1 "$SAL_CACHE/salus.sqlite"
 out=$(run_guard) && rc=0 || rc=$?
 assert_rc "salus index refreshed within the budget -> rc 0" 0 "$rc"
+
+printf 'salus\t300\t9\n' >"$SAL_CACHE/salus.shrunk"
+out=$(run_guard) && rc=0 || rc=$?
+assert_rc "a shrunken salus index -> rc 9" 9 "$rc"
+assert_contains "the accept command names the salus index" "--accept-sizes --index salus" "$out"
+rm -f "$SAL_CACHE/salus.shrunk"
 
 touch_ago 120 "$SAL_CACHE/salus.sqlite"
 : >"$SAL_CACHE/salus.refresh-stamp"; touch_ago 1 "$SAL_CACHE/salus.refresh-stamp"

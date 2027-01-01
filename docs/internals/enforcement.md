@@ -5793,7 +5793,8 @@ Default: ON, but **silent unless something is wrong**. Runs
 `scripts/luna/qmd-staleness.sh --quiet` and prints a `<system-reminder>` only
 when the local qmd index is STALE (older than `QMD_STALENESS_MAX_AGE_HOURS`,
 default 36h), INCOMPLETE (chunks pending embedding), MISSING a required
-collection (opt-in, see below), or UNREADABLE (`qmd status`'s report could not
+collection (opt-in, see below), SHRUNK (a collection has less than half of the
+documents it last had), or UNREADABLE (`qmd status`'s report could not
 be parsed — fail-loud, because an unparseable report is not evidence of
 health). A fresh index prints nothing at all: every line a SessionStart hook
 emits is paid for in every session, and a daily "index is fine" banner is the
