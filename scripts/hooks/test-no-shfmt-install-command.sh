@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Promise: every check that stops because shfmt is missing names the command that installs it on macOS, Ubuntu and Arch.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)" || exit 1
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+T="$(tmpdir)" || exit 1
+trap 'rm -rf "$T"' EXIT
+
+FENCES="$ROOT/marketplace/plugins/himmel-guard/hooks/fences"
+bin="$T/bin"
+mkdir -p "$bin" "$T/home/.claude" "$T/work/empty"
+echo placeholder > "$T/work/.env"
+oifs=$IFS; IFS=:
+for d in $PATH; do
+    for t in "$d"/*; do
+        case "${t##*/}" in shfmt) ;; *) [ -e "$bin/${t##*/}" ] || ln -s "$t" "$bin/${t##*/}" 2>/dev/null ;; esac
+    done
+done
+IFS=$oifs
+[ -x "$bin/jq" ] && [ ! -e "$bin/shfmt" ] || { echo "FAIL the folder of programs must hold jq and no shfmt"; exit 1; }
+
+pass=0; fail=0
+names_it() {
+    local label="$1" text="$2" want
+    for want in "shfmt" "brew install shfmt" "sudo apt-get install -y shfmt" "sudo pacman -S shfmt"; do
+        case "$text" in *"$want"*) ;; *) fail=$((fail + 1)); echo "FAIL $label: no '$want' in: $text"; return ;; esac
+    done
+    pass=$((pass + 1)); echo "ok   $label"
+}
+check() {
+    local want="$1" hook="$2" cmd="$3" out rc
+    out=$(cd "$T/work" && jq -cn --arg c "$cmd" --arg d "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+        | env -u HIMMEL_WORKER HOME="$T/home" CLAUDE_PROJECT_DIR="$T/work" XDG_STATE_HOME="$T/state" PATH="$bin" BWIMC_ENGINE=ast bash "$hook" 2>&1 >/dev/null); rc=$?
+    if [ "$rc" != "$want" ]; then fail=$((fail + 1)); echo "FAIL ${hook#"$ROOT"/}: exit $rc, not $want: $out"; return; fi
+    names_it "${hook#"$ROOT"/}" "$out"
+}
+
+hdoc=$'cat <<EOF\n$(ls)\nEOF'
+live=$'cat >> notes.md <<\'EOF\'\n- avoided ~/.claude/settings.json\nEOF'
+for dir in "$ROOT/scripts/hooks" "$FENCES/hooks"; do
+    check 2 "$dir/block-docker-privesc.sh" 'docker run --rm img sh'
+    check 2 "$dir/block-infra-destroy.sh" "$hdoc"
+done
+check 2 "$ROOT/scripts/hooks/block-bare-qmd-query.sh" 'qmd query words'
+check 2 "$ROOT/scripts/hooks/block-git-stash.sh" 'git stash drop'
+check 2 "$ROOT/scripts/hooks/block-graphify-egress.sh" 'graphify update notes.md'
+check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
+check 2 "$ROOT/scripts/hooks/block-bank-lift-writes.sh" 'echo ls | bash'
+check 2 "$ROOT/scripts/hooks/block-edit-live-settings.sh" "$live"
+check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
+check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
+
+for lib in "$ROOT/scripts/lib/bash-ast.sh" "$FENCES/lib/bash-ast.sh"; do
+    # shellcheck disable=SC2016 # $1 belongs to the inner bash
+    names_it "${lib#"$ROOT"/}" "$(PATH="$bin" bash -c '. "$1" && bash_ast_positions ls' _ "$lib" 2>&1 >/dev/null)"
+done
+
+# shellcheck source=../lib/bash-ast.sh
+. "$ROOT/scripts/lib/bash-ast.sh"
+for copy in scripts/hooks/block-write-into-main-checkout.sh marketplace/plugins/himmel-guard/hooks/fences/lib/bash-ast.sh \
+    core/internal/guards/block-write-into-main-checkout/ast.go core/internal/guards/blockeditlivesettings/messages.go; do
+    if [ -n "${BASH_AST_SHFMT_INSTALL:-}" ] && grep -qF -- "$BASH_AST_SHFMT_INSTALL" "$ROOT/$copy"; then
+        pass=$((pass + 1)); echo "ok   $copy carries the sentence of scripts/lib/bash-ast.sh"
+    else
+        fail=$((fail + 1)); echo "FAIL $copy does not carry the sentence of scripts/lib/bash-ast.sh"
+    fi
+done
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

@@ -1503,7 +1503,7 @@ case "$cmd_nq" in
             2)
                 case "$cmd_nq" in
                     *query* | *search*)
-                        echo "block-bare-qmd-query: shfmt not on PATH, so this command that names qmd and a search verb cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with QMD_UNBOUNDED_OK=1." >&2
+                        echo "block-bare-qmd-query: shfmt not on PATH, so this command that names qmd and a search verb cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with QMD_UNBOUNDED_OK=1." >&2
                         exit 2
                         ;;
                 esac

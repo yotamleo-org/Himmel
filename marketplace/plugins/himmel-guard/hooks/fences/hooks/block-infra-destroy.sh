@@ -237,7 +237,7 @@ if [ "$tool" = Bash ] && [ "${INFRA_HD_CHILD:-0}" != 1 ]; then
                     ;;
                 3) ;;
                 *)
-                    echo "block-infra-destroy: cannot read the substitutions in this heredoc command (shfmt missing, timed out or failed); refusing. Install shfmt, split the command, or set INFRADESTROYOK=1." >&2
+                    echo "block-infra-destroy: cannot read the substitutions in this heredoc command (shfmt missing, timed out or failed); refusing. $BASH_AST_SHFMT_INSTALL Or split the command, or set INFRADESTROYOK=1." >&2
                     exit 2
                     ;;
             esac

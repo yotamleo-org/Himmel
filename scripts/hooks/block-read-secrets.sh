@@ -980,7 +980,7 @@ rs_ast_prove() {
     pos=$(bash_ast_positions "$src" 2>/dev/null) # swallow-ok: the rc is read next and every nonzero keeps the deny
     case $? in
         0) ;;
-        2) RS_AST_WHY='shfmt not on PATH (install it; a station install goes to a test VM first)'; return 1 ;;
+        2) RS_AST_WHY="shfmt not on PATH. $BASH_AST_SHFMT_INSTALL"; return 1 ;;
         *) RS_AST_WHY='the model could not read the command'; return 1 ;;
     esac
     RS_AST_WHY=$(printf '%s' "$pos" | jq -r --arg mode "$2" '

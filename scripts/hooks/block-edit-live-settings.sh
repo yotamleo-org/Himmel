@@ -1780,7 +1780,7 @@ launch):
     # edit .claude/settings.json there
 
 $advice
-$([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first).")
+$([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data. $BASH_AST_SHFMT_INSTALL")
 
 Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
 reach the hook process):
