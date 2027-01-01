@@ -112,12 +112,12 @@ Flags:
 Fleet prune (no --only): the parked and detached arms remove a tree only when
 its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
-first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
-worktree (/.t3/worktrees/ in its path, or under ~/.t3/worktrees/ or
-$T3CODE_HOME/worktrees/, links followed) is
-removed only on the same proof as any other tree (merged PR at the exact head,
-clean tracked files, no live process, no FRESH lock) and is never reclaimed
-without it; only --include-landed also takes a landed T3 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
+first, and act only on trees under <primary>/.claude/worktrees/ and on T3 thread
+worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
+$T3CODE_HOME/worktrees/, links followed). A T3 thread worktree is removed only
+when no open T3 thread owns it: its thread is settled, archived or deleted. When
+the T3 threads cannot be read, it stays. --include-landed also takes a landed T3
+tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
 every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
 KEEP rows with the count the ceiling sees.
 
@@ -1508,6 +1508,7 @@ worktree_held() {
     if resume_held "$wt"; then WORKTREE_HOLD="named by a RESUME brief"; return 0; fi
     if worktree_fresh_locked "$wt"; then WORKTREE_HOLD="$WORKTREE_FRESH_LOCK_DETAIL"; return 0; fi
     if worktree_in_use "$wt"; then WORKTREE_HOLD="in use by a live process"; return 0; fi
+    if [ -n "$WORKTREE_INUSE_UNSURE" ] && t3_tree "$wt"; then WORKTREE_HOLD="lsof could not say whether a program works in it"; return 0; fi
     return 1
 }
 
@@ -2049,14 +2050,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
-        if t3_tree "$wt" && [ -z "$br" ]; then
-            keep_class "$wt" t3
-            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
         if [ -z "$br" ]; then
-            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt"; then
                 keep_class "$wt" outside
                 log "  keep detached (outside .claude/worktrees): $wt"
                 continue
@@ -2092,7 +2087,9 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         if [ "$tier_b" -eq 0 ] && [ "$mergeable" -eq 0 ]; then
             log "  keep (PR not merged): $br @ $wt"
             if t3_tree "$wt"; then
-                keep_class "$wt" t3
+                pruned_before=$PRUNED
+                reclaim_parked "$wt" "$br" "$locked"
+                [ "$PRUNED" -eq "$pruned_before" ] || continue
                 echo "KEEP clean-garden: $br ($wt): T3 worktree, PR is ${PR_STATE:-unknown} / not merged at this head"
                 SKIPPED=$((SKIPPED+1))
                 continue

@@ -475,7 +475,7 @@ expect "11: the complete prior stuck row of an unvisited tree survives" "$out" t
 out=$(run_wt prune)
 expect "11: the left-over tree was prunable, so the stop was the budget" "$out" is_gone "$WT_B11B"
 
-echo "CASE 12: T3 and outside trees are never reclaimed, in any arm"
+echo "CASE 12: outside trees are never reclaimed; a T3 tree goes only when no open thread owns it"
 has_wip_ref() { [ -n "$(git -C "$RB" for-each-ref refs/heads/wip 2>/dev/null)" ]; }
 ref_in() { [ "$(git -C "$1" rev-parse --verify -q "$2")" = "$3" ]; }
 has_ref_in() { git -C "$1" rev-parse --verify -q "$2" >/dev/null; }
@@ -541,6 +541,45 @@ if [ "$(uname -s)" = Darwin ]; then
     out=$(RUN_REPO="$RA" run_wt prune)
     expect "14712: the same T3 tree goes once the program ended" "$out" is_gone "$WT_T3U"
 fi
+R14=$(mk_fix_repo repo14712) || exit 1
+P14="$HOME/.t3/worktrees/p14"
+T14_OPEN=$(mkw "$R14" s-open t3/s-open 1 "$P14/s-open") || exit 1
+T14_DONE=$(mkw "$R14" s-done t3/s-done 1 "$P14/s-done") || exit 1
+T14_DIRTY=$(mkw "$R14" s-dirty t3/s-dirty 1 "$P14/s-dirty") || exit 1
+T14_LOCAL=$(mkw "$R14" s-local t3/s-local 1 "$P14/s-local") || exit 1
+T14_DET=$(mkw_detached "$R14" s-det "$P14/s-det") || exit 1
+T14_DOPEN=$(mkw_detached "$R14" s-dopen "$P14/s-dopen") || exit 1
+for b in s-open s-done s-dirty; do push_to "$R14" "t3/$b"; done
+printf 'x\n' > "$T14_DIRTY/notes.txt"
+T14_TIP=$(git -C "$R14" rev-parse t3/s-done)
+t3_table "$TMP_ROOT/t3s14/userdata" "$T14_OPEN" "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" "$T14_DOPEN" || exit 1
+t3_settle() {
+    python3 -I - "$TMP_ROOT/t3s14/userdata/statev2.sqlite" "$@" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+for path in sys.argv[2:]:
+    con.execute("UPDATE orchestration_v2_projection_threads SET payload_json = ? WHERE json_extract(payload_json, '$.worktreePath') = ?",
+                (json.dumps({"worktreePath": path, "settledOverride": "settled"}), path))
+con.commit()
+PY
+}
+run14() { T3_USERDATA="$TMP_ROOT/t3s14/userdata" RUN_REPO="$R14" run_wt prune "$@"; }
+out=$(run14)
+expect "14712 control: with its thread open every T3 tree stays" "$out" is_dir "$T14_DONE"
+expect "14712 control: with its thread open a detached T3 tree stays" "$out" is_dir "$T14_DET"
+t3_settle "$T14_DONE" "$T14_DIRTY" "$T14_LOCAL" "$T14_DET" || exit 1
+out=$(run14 --dry-run)
+expect "14712: a dry run names the tree of a settled thread" "$out" grepq "$out" -F "would reclaim parked t3/s-done"
+expect "14712: a dry run removes nothing" "$out" is_dir "$T14_DONE"
+out=$(run14)
+expect "14712: the clean tree of a settled thread is removed" "$out" is_gone "$T14_DONE"
+expect "14712: its branch stays" "$out" ref_in "$R14" refs/heads/t3/s-done "$T14_TIP"
+expect "14712: its last commit is saved" "$out" ref_in "$R14" "refs/checkpoints/s-done-reclaim^1" "$T14_TIP"
+expect "14712: a clean detached tree of a settled thread is removed" "$out" is_gone "$T14_DET"
+expect "14712: the tree of an open thread stays" "$out" is_dir "$T14_OPEN"
+expect "14712: a detached tree of an open thread stays" "$out" is_dir "$T14_DOPEN"
+expect "14712: a settled tree with a new file stays" "$out" is_file "$T14_DIRTY/notes.txt"
+expect "14712: a settled tree with commits on no remote stays" "$out" is_dir "$T14_LOCAL"
 RL=$(mk_fix_repo repoL) || exit 1
 LH="$TMP_ROOT/linkhome"
 mkdir -p "$LH/.t3" "$TMP_ROOT/t3disk/proj" "$TMP_ROOT/t3linkcode" "$TMP_ROOT/t3codedisk/proj"
