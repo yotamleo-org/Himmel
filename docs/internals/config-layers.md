@@ -410,8 +410,7 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 `TRACKER`, and the plain settings `HIMMEL_REPO`,
 `CLAUDE_HUD_ALLOW_EXTRA_CMD`, `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL`,
 `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT`, `HIMMEL_JIRA_NUDGE`, `CR_APP`,
-`CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI`, `SKILL_INDEX_DIR` and the four
-`ALIBABA_*_BASE_URL` endpoints.
+`CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI` and `SKILL_INDEX_DIR`.
 
 Non-secret Jira and service identifiers also belong in `himmel.conf`:
 `JIRA_EMAIL`, `JIRA_PROJECTS`, `JIRA_PROJECT_KEY`, `JIRA_CLOUD_ID`,

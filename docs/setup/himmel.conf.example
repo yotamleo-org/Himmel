@@ -68,10 +68,6 @@
 # CR_PUBLIC_REPO=owner/name
 # CLAUDE_END_SESSION_WIKI=0
 # SKILL_INDEX_DIR=~/.claude/skill-index
-# ALIBABA_ANTHROPIC_BASE_URL=https://dummy.example.invalid/anthropic
-# ALIBABA_CODING_PLAN_BASE_URL=https://dummy.example.invalid/coding-plan
-# ALIBABA_DASHSCOPE_BASE_URL=https://dummy.example.invalid/api/v1
-# ALIBABA_OPENAI_BASE_URL=https://dummy.example.invalid/compatible-mode/v1
 
 # Plain settings that once rode along in .env
 # TELEGRAM_CHAT_ID=0
