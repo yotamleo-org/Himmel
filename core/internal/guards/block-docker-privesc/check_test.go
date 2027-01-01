@@ -51,3 +51,27 @@ func TestSameAnswerAsScript(t *testing.T) {
 		t.Error("no case was answered in Go")
 	}
 }
+
+func TestNoAnswerForSpecialBlanks(t *testing.T) {
+	script, err := filepath.Abs("../../../../scripts/hooks/block-docker-privesc.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := scripttest.Suite{Script: script, Data: "testdata", Check: Check}
+	handed := false
+	s.Check = func(in guards.Input) (guards.Decision, error) {
+		d, err := Check(in)
+		handed = errors.Is(err, guards.ErrNoAnswer)
+		return d, err
+	}
+	w := scripttest.NewWorld(t, s)
+	for _, tool := range []string{"Bash", "PowerShell"} {
+		for _, blank := range []string{" ", "\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2003", "\u2007", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"} {
+			text := "ls" + blank + "x"
+			w.Go(scripttest.Case{Tool: tool, Command: &text})
+			if handed != (blank != " ") {
+				t.Errorf("%s %q: handed to the script = %v", tool, text, handed)
+			}
+		}
+	}
+}

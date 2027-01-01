@@ -988,6 +988,170 @@ if grepq "$OUT15W" -F '[prim-canon] line 5:'; then pass "15p a realpath call sha
 
 _test_prim_probes
 
+printf '\nCase 15m: a bare mkdir claim is flagged whatever the folder is called\n'
+CLAIM_ONE="$TMP_ROOT/claim_one.sh"
+# shellcheck disable=SC2016  # the forms are fixture text, not expansions
+for _form in \
+    'if mkdir "$x"; then echo won; fi' \
+    'if ! mkdir "$x" 2>/dev/null; then echo lost; fi' \
+    'mkdir "$x" || return 1' \
+    'mkdir "$x" && exit 0' \
+    'mkdir "$x" && run_job' \
+    'mkdir "$x" && { run_job; rmdir "$x"; }' \
+    'mkdir "$x" && run_job; claim_file "$x/owner" || exit 1' \
+    'mkdir "$x" || true; mkdir "$y" || exit 1' \
+    'mkdir "$x" && claim_file "$x/owner"; mkdir "$y" || exit 1' \
+    $'mkdir "$x" 2>/dev/null \\\n    || exit 1' \
+    $'mkdir "$x" ||\n    exit 1' \
+    'until mkdir "$x"; do sleep 1; done' \
+    'while ! mkdir -- "$x"; do sleep 1; done' \
+    'mkdir -m 700 "$x" || exit 1' \
+    'mkdir --mode=700 "$x" || exit 1' \
+    'mkdir "$x" || { echo lost; exit 1; }' \
+    'mkdir "$x" || die lost' \
+    'mkdir "$x" 2>/dev/null || echo lost' \
+    'mkdir "$x" && run_job || true' \
+    'mkdir "$x" 2>&1 && run_job || true' \
+    'command mkdir x && run_job' \
+    'if env mkdir x; then run_job; fi' \
+    'if mkdir -vm700 "$x"; then run_job; fi' \
+    'mkdir -m "700" "$x" && run_job' \
+    $'mkdir "$x" || # another worker has it\n    exit 1' \
+    'if mkdir "$x"; then claim_file "$x/owner" && exit 1; run_job; fi' \
+    $'if ! mkdir "$x"; then exit 1; fi\nclaim_file "$x/owner" || { echo failed; }' \
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" && return 1' \
+    'mkdir "$x" && run_job && claim_file "$x/owner"' \
+    'if mkdir "$x"; then claim_file "$x/owner" && exit 0; run_job; fi' \
+    $'mkdir "$x" || exit 1\nclaim_file "$x/owner" || {\n    echo failed # no exit 1 here\n}\nrun_job' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then echo failed; fi\n    run_job\nfi' \
+    $'if mkdir "$x"; then\n    if ! claim_file "$x/owner"; then\n        echo failed\n    fi\n    run_job\nfi'; do
+    printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$_form" > "$CLAIM_ONE"
+    OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+    if grepq "$OUT15M" -F '[mkdir-claim] line 3:'; then pass "15m '$_form' is flagged"; else fail "15m '$_form' must be flagged" "$OUT15M"; fi
+done
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\n# prim-ok: held until release\nmkdir "$x" || exit 1\n' > "$CLAIM_ONE"
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim] line 4:'; then pass "15m prim-ok does not exempt a claim"; else fail "15m prim-ok must not exempt a claim" "$OUT15M"; fi
+cat > "$CLAIM_ONE" <<'CLAIM_EMBEDDED'
+#!/usr/bin/env bash
+set -uo pipefail
+ssh host bash -s <<'REMOTE'
+mkdir "$x" || exit 1
+REMOTE
+bash -c '
+mkdir "$x" || exit 1
+'
+out="$(
+    mkdir "$x" || exit 1
+)"
+bash -c '
+mkdir "$x" 2>/dev/null \
+    || exit 1
+'
+out="$(
+    mkdir "$x" 2>/dev/null \
+        || exit 1
+)"
+CLAIM_EMBEDDED
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+for _claim_line in 4 7 10 13 17; do
+    assert_contains "15m a claim in a shell snippet is flagged on line $_claim_line" "[mkdir-claim] line $_claim_line:" "$OUT15M"
+done
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\nt=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1\nif mkdir "$t/x" 2>/dev/null; then echo won; fi\n' > "$CLAIM_ONE"
+OUT15M="$(bash "$LINT" "$CLAIM_ONE" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim] line 4:'; then pass "15m a silenced claim inside a fresh folder is flagged"; else fail "15m a silenced claim inside a fresh folder must be flagged" "$OUT15M"; fi
+CLAIM_OK="$TMP_ROOT/claim_ok.sh"
+cat > "$CLAIM_OK" <<'CLAIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+mkdir -p "$x" || exit 1
+if mkdir -p "$x"; then echo made; fi
+mkdir "$x"
+mkdir "$x" || true
+mkdir "$x" 2>/dev/null || true; echo made
+mkdir "$x" >/dev/null 2>&1 || true
+(mkdir "$x" 2>/dev/null || :)
+[ -d "$x" ] || mkdir "$x" || exit 1
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
+mkdir "$t/x" "$t/y" || exit 1
+if mkdir "$x" 2>/dev/null && claim_file "$x/owner"; then echo won; fi
+while :; do
+    if mkdir "$x" 2>/dev/null; then
+        claim_file "$x/owner" && break
+        rmdir "$x"
+    fi
+done
+if mkdir "$x" 2>/dev/null; then
+    if claim_file "$x/owner"; then echo won; fi
+fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then exit 1; fi
+fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then
+        exit 1
+    fi
+fi
+if mkdir "$x"; then claim_file "$x/owner" || exit 1; fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || { rmdir "$x"; exit 1; }
+fi
+if mkdir "$x"; then claim_file "$x/owner" || { rmdir "${x}"; exit 1; }; fi
+if mkdir "$x"; then claim_file "$x/owner" && exit 0; fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then
+        echo lost
+    else
+        run_job
+    fi
+fi
+mkdir "$x" >/dev/null 2>&1 || exit 1
+claim_file "$x/owner" || exit 1
+command mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
+if ! mkdir "$x" >/dev/null 2>&1; then exit 1; fi
+claim_file "$x/owner" || exit 1
+if mkdir "$x" >/dev/null 2>&1; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x" >/dev/null 2>&1; then claim_file "$x/owner" || exit 1; fi
+if mkdir "$x"; then # the owner file decides
+    claim_file "$x/owner" || exit 1 # lost
+fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || {
+        rmdir "$x"
+        exit 1
+    }
+fi
+while :; do
+    if mkdir "$x"; then
+        claim_file "$x/owner" && continue
+    fi
+    if mkdir "$y"; then
+        claim_file "$y/owner" || continue
+    fi
+done
+if ! mkdir "$x"; then exit 1; fi
+claim_file "$x/owner" || exit 1
+if mkdir "$x"; then
+    claim_file "$x/owner" && return 0
+fi
+mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
+CLAIMEOF
+OUT15M="$(bash "$LINT" "$CLAIM_OK" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a mkdir that is no claim must pass" "$OUT15M"; else pass "15m a mkdir that is no claim passes"; fi
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nset -uo pipefail\nmkdir "$x" || exit 1\n' > "$TMP_ROOT/prim-skip/test-claim.sh"
+OUT15M="$(bash "$LINT" "$TMP_ROOT/prim-skip/test-claim.sh" 2>&1)"
+if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a test-* file must not be scanned" "$OUT15M"; else pass "15m a test-* file is not scanned"; fi
+
 printf '\nCase 18: shell-lint has no findings on its own test file\n'
 SELF="$SCRIPT_DIR/test-shell-lint.sh"
 OUT18="$(bash "$LINT" "$SELF" 2>&1)"; EC18=$?

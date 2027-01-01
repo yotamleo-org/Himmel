@@ -220,6 +220,47 @@ rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >
 assert_eq "a held lock refuses the merge instead of racing it" "2" "$rc"
 assert_eq "the refusing run leaves the lock for its owner" "0" "$([ -d "$OUT.lock" ] && echo 0 || echo 1)"
 rmdir "$OUT.lock"
+race_out="$OUT.race"
+mkdir "$race_out.lock"
+printf '%s\n' first > "$race_out.lock/owner"
+rc=0
+(
+    export RACE_CENSUS_LOCK="$race_out.lock"
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_CENSUS_LOCK" ]; then return 0; fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$race_out"
+) > "$race_out.log" 2>&1 || rc=$?
+assert_eq "a false mkdir success does not enter the census writer" "2" "$rc"
+assert_eq "the second census does not write an output" "1" "$([ -e "$race_out" ] && echo 0 || echo 1)"
+assert_eq "the second census leaves the first claim" "first" "$(cat "$race_out.lock/owner")"
+if [ "$(id -u)" -ne 0 ]; then
+    probe_out="$OUT.probe"
+    rc=0
+    (
+        export PROBE_CENSUS_LOCK="$probe_out.lock"
+        # shellcheck disable=SC2329
+        mkdir() {
+            command mkdir "$@" || return
+            if [ "$#" -eq 1 ] && [ "$1" = "$PROBE_CENSUS_LOCK" ]; then
+                [ -f "$1.tries" ] || chmod 500 "$1"
+                echo try >> "$1.tries"
+            fi
+        }
+        # shellcheck disable=SC2329
+        sleep() { :; }
+        export -f mkdir sleep
+        bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$probe_out"
+    ) > "$probe_out.log" 2>&1 || rc=$?
+    assert_eq "a lock folder without a claim lets the next attempt write" "0" "$rc"
+    assert_eq "the lock is taken on a second try" "2" "$(grep -c try "$probe_out.lock.tries")"
+    assert_eq "the failed claim leaves no lock directory" "1" "$([ -d "$probe_out.lock" ] && echo 0 || echo 1)"
+fi
 rc=0; bash "$SCRIPT" --projects-dir "$PROJECTS" --project "$SLUG" --out "$OUT" >/dev/null 2>&1 || rc=$?
 assert_eq "the merge runs again once the lock is released" "0" "$rc"
 assert_eq "a completed run releases its own lock" "1" "$([ -d "$OUT.lock" ] && echo 0 || echo 1)"
