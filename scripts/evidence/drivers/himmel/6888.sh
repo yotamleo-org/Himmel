@@ -72,7 +72,7 @@ async function pageSide() {
     renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
     boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
     renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderAgentSetup: () => "",
-    apiRolesDraft: () => null, render: () => "", renderShift: () => "", renderReport: () => "", reportBar: () => "",
+    apiRolesDraft: () => null, render: () => "",
     renderSoaks: () => "", landingPage: (id: string) => id, applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",
     statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
     sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},

@@ -9,13 +9,13 @@ import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
-import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
-import { agentSession, operatorDirectedRefusal } from '../release/filing-rules.js';
+import { assertBacklogDecision, declaredFor, holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake, verifyWords } from './create.js';
+import { agentSession, isBacklog, operatorDirectedRefusal } from '../release/filing-rules.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
-import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
+import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion, versionReadBackError } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
 import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
 import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
@@ -380,6 +380,33 @@ const touchesContract = (o: EditOptions): boolean =>
   writesBody(o) || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
+function editDecision(key: string, o: { decision?: string; words?: string }): string | undefined {
+  if (o.decision === undefined && o.words === undefined) return undefined;
+  return verifyWords(o, declaredFor(projectFromKey(key)))?.decision;
+}
+
+async function checkParkedBug(key: string, o: EditOptions, dropsVersions: boolean, decision?: string): Promise<void> {
+  if (o.fixVersion !== undefined || o.addFixVersion !== undefined) return;
+  const high = (p: string | undefined): boolean => /^(high|highest|critical|blocker)$/i.test(p ?? '');
+  const security = (l: string[]): boolean => l.some((x) => x.toLowerCase() === 'security');
+  const adds = [o.labels, o.addLabels].some((arg) => arg !== undefined && security(parseLabels(arg)));
+  if (!dropsVersions && !adds && !high(o.priority)) return;
+  const got = await request<{ fields?: { issuetype?: { name?: string }; priority?: { name?: string } | null; labels?: string[]; status?: { name?: string } } }>(
+    'GET', `/issue/${key}?fields=issuetype,priority,labels,status`);
+  const f = got.fields;
+  const type = f?.issuetype?.name;
+  const status = f?.status?.name;
+  if (!type || !status || !Array.isArray(f?.labels)) {
+    throw new Error(`Edit ${key}: the read of the current ticket carried no issue type, status or labels; refusing to edit it blind.`);
+  }
+  if (type.toLowerCase() !== 'bug') return;
+  const priority = o.priority ?? f.priority?.name;
+  const labels = labelsAfter(f.labels, o);
+  const parks = dropsVersions && (status.toLowerCase() === 'to do' || isBacklog(status, labels));
+  const raises = isBacklog(status, labels) && ((high(priority) && !high(f.priority?.name)) || (security(labels) && !security(f.labels)));
+  if (parks || raises) assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision });
+}
+
 function readBodies(options: EditOptions & { desc?: string; descFile?: string }): void {
   if (options.descFile !== undefined) {
     options.description = readBodyFile(options.descFile, '--desc-file');
@@ -408,6 +435,24 @@ async function appendToDescription(key: string, markdown: string, fields: Record
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
   const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
   fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+}
+
+async function fetchEditReadBack(
+  key: string,
+  names: string[],
+  fixVersion?: string,
+): Promise<{ fields?: Record<string, unknown> }> {
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
+  } catch (e) {
+    if (fixVersion !== undefined) throw versionReadBackError(key, fixVersion, e);
+    throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
+  }
+  if (fixVersion !== undefined && !Array.isArray(got?.fields?.['fixVersions'])) {
+    throw versionReadBackError(key, fixVersion, new Error('read-back returned no fixVersions list'));
+  }
+  return got;
 }
 
 export function registerEdit(program: Command): void {
@@ -487,8 +532,10 @@ export function registerEdit(program: Command): void {
     )
     .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
     .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
+    .option('--decision <n>', 'The operator decision that lets this edit leave a High or security Bug in the backlog; needs --words')
+    .option('--words <text>', 'The operator\'s exact words in that decision file')
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
-    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
+    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string; decision?: string; words?: string }) => {
       const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
       const agent = agentSession();
       const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
@@ -513,6 +560,7 @@ export function registerEdit(program: Command): void {
         await assertVersionExists(projectFromKey(key), options.addFixVersion);
       }
       const target = options.fixVersion ?? options.addFixVersion;
+      const decision = editDecision(key, options);
       if (options.gate !== undefined) assertIntakeGate(options.gate);
       let overrideReason: string | undefined;
       const override = chiefOverrideOf(options);
@@ -548,18 +596,14 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        await checkParkedBug(key, options, dropFixVersions.length > 0, decision);
         if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
-        let got: { fields?: Record<string, unknown> };
-        try {
-          got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
-        } catch (e) {
-          throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
-        }
+        const got = await fetchEditReadBack(key, names, options.fixVersion);
         const mismatches = verifyReadBack(key, options, fields, got.fields ?? {});
         const readBackVersions = got.fields?.['fixVersions'];
         const stillThere = Array.isArray(readBackVersions)

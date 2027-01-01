@@ -2,28 +2,8 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-write-verdict.sh
 # shellcheck disable=SC2012  # ls over fixture dirs whose names the suite chose
 # shellcheck disable=SC2031  # root is set once in the main shell; the scope subshell only reads
-# scripts/handover/chief-kit/test-grant-round.sh - suite for grant-round.sh
-# the chief's own one-round grant on a persisted judge record:
-#   1. no record for the qid refuses; a record for another head refuses; a
-#      hand-written (unsigned) record refuses; a record naming another PR or
-#      branch refuses - each leaves the counter and the consumption file alone
-#   2. a worker caller (HIMMEL_CONSOLE_LEG) and a relay caller refuse, even with a
-#      valid record
-#   3. a PR whose live head is not NEW_HEAD, a fork PR and a closed PR refuse
-#   4. a branch that has not reached the cap (round < 3) or has no .head
-#      refuses, and does not consume the qid
-#   5. a valid record grants exactly one round: .round drops to 2, the qid is
-#      recorded in <branch>.verdicts (the file review-round.sh scans), the old
-#      counter is backed up, and one audit line is written
-#   6. the same qid a second time refuses and changes nothing
-#   7. the round-4 policy: a judge GO record buys a round only while
-#      the previous head (.head) has a standing Critical or Important critic
-#      finding; a clean, suggestions-only, deferred or disproved head refuses (16);
-#      a judge NO-GO record or a record named `operator` (the recorded operator
-#      ruling) grants whatever the ledger says
-#
-# Hermetic: a temp git repo holds the review-round state, a stub gh answers the
-# PR lookup, a scratch HANDOVER_DIR and HOME hold the verdict records and key.
+# scripts/handover/chief-kit/test-grant-round.sh - suite for grant-round.sh,
+# the chief's own one-round grant on a persisted judge record
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

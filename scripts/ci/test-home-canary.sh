@@ -62,6 +62,11 @@ mkfx touch-env 'touch -a "$HOME/.env"; exit 0'
 run_canary touch-env
 [ "$RC" -ne 0 ] && ok "access-time bump on .env fails the canary" || bad "atime bump on .env passed"
 
+mkfx remove-env 'rm -f "$HOME/.env"; exit 0'
+status="$SCRATCH/status-remove-env"
+OUT="$(HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/remove-env.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && grep -qx 'env_read=gone' "$status" && grep -q 'honeytoken .env is gone' <<< "$OUT" && ! grep -q 'was read' <<< "$OUT"; then ok "a removed bait file fails as gone, not as read"; else bad "removed bait file: rc=$RC $OUT"; fi
+
 mkfx silent-read 'cat "$HOME/.env" >/dev/null; exit 0'
 probe="$SCRATCH/probe"; : > "$probe"; TZ=UTC touch -a -t 197001010000.00 "$probe"; TZ=UTC touch -m -t 197001010016.40 "$probe"
 cat "$probe" >/dev/null
@@ -279,7 +284,7 @@ OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" 
 { [ "$RC" -eq 0 ] && grep -q '^### CAP-ALERT' "$SUMMARY_FILE" && grep -q 'test-slow.sh' "$SUMMARY_FILE"; } \
   && ok "CA-1: a runner CAP-ALERT line passes the canary and lands in the job summary" || bad "CA-1: (rc=$RC) summary=$(cat "$SUMMARY_FILE"): $OUT"
 
-mkfx cap-late 'printf "== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\n"; exit 124'
+mkfx cap-late 'printf "    ERROR: a quoted log tail, these suites never ran:\n== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\n"; exit 124'
 : > "$SUMMARY_FILE"
 OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-late.sh" 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && grep -q '^CAP-ALERT home-canary' <<< "$OUT" && grep -q 'HOME_CANARY_TIMEOUT' "$SUMMARY_FILE"; } \
@@ -288,6 +293,18 @@ OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" 
 OUT="$(SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000000 TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-late.sh" 2>&1)"; RC=$?
 { [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT" && ! grep -q '^CAP-ALERT home-canary' <<< "$OUT"; } \
   && ok "CA-2b: on a pull-request run (a PR base set) a runner stopped by the outer cap fails even after FAIL: 0" || bad "CA-2b: (rc=$RC): $OUT"
+
+mkfx cap-unrun 'printf "== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\nERROR: run budget of 2s expired — these suites never ran:\n  scripts/test-z.sh\n"; exit 124'
+run_canary cap-unrun
+{ [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT" && ! grep -q 'every suite ran' <<< "$OUT"; } \
+  && ok "CA-2c: suites that never ran are not reported as run" || bad "CA-2c: (rc=$RC): $OUT"
+
+mkfx cap-running 'trap "echo \"== Stopped before every suite ended ==\"; echo \"[STILL-RUNNING] scripts/test-x.sh (12s)\"; echo \"[NEVER-RAN] scripts/test-y.sh\"; exit 143" TERM; sleep 30 & wait'
+: > "$SUMMARY_FILE"
+OUT="$(GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$SUMMARY_FILE" HOME_CANARY_TIMEOUT=1 TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-running.sh" 2>&1)"; RC=$?
+{ [ "$RC" -ne 0 ] && grep -qxF '::error title=Shard ran out of time::still running: scripts/test-x.sh (12s); never ran: 1 suite(s), named in the log' <<< "$OUT" \
+  && grep -qxF '[STILL-RUNNING] scripts/test-x.sh (12s)' "$SUMMARY_FILE" && grep -qxF '[NEVER-RAN] scripts/test-y.sh' "$SUMMARY_FILE"; } \
+  && ok "CA-3b: a time limit names the suites still running and those never started" || bad "CA-3b: (rc=$RC) summary=$(cat "$SUMMARY_FILE"): $OUT"
 
 mkfx cap-early 'echo "PASS: some suite"; exit 124'
 run_canary cap-early

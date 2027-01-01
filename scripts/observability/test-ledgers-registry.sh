@@ -62,13 +62,24 @@ LEGACY_ENVELOPE_SCHEMA = {
 }
 ROTATION_POLICIES = {"none", "fold-compact-zst", "key-latest-plus-window-zst",
                      "baseline-preserving-zst", "active-branch-closure-zst",
-                     "incident-window-zst", "audit-preserving-zst"}
-ACTIVATION_ALLOWLIST = set()
+                     "incident-window-zst", "audit-preserving-zst",
+                     "daily-rename-gz"}
+ACTIVATION_ALLOWLIST = {"hook-runs"}
 ELIGIBLE = {"usage-records": "key-latest-plus-window-zst",
-            "eval-runs": "baseline-preserving-zst",
-            "hook-runs": "incident-window-zst"}
-REQUIRED_READERS = {"eval-runs": {"scripts/config-ui/rag-eval.ts",
-                                  "scripts/handover/chief-kit/tick.sh"}}
+            "eval-runs": "baseline-preserving-zst"}
+ACTIVE_ROTATIONS = {"hook-runs": ("daily-rename-gz", "days:90")}
+REQUIRED_READERS = {
+    "eval-runs": {"scripts/config-ui/rag-eval.ts",
+                  "scripts/handover/chief-kit/tick.sh"},
+    "hook-runs": {"scripts/eval/worker-digest/chain-incidents.mjs",
+                  "scripts/eval/worker-digest/tool-health.mjs",
+                  "scripts/eval/worker-digest/worker-digest.ts",
+                  "scripts/eval/guard-replay.mjs",
+                  "scripts/eval/guard-fp-eval.mjs",
+                  "scripts/config-ui/health-sources.ts",
+                  "scripts/config-ui/verify-chain-window.ts",
+                  "scripts/observability/hook-log-rotate.mjs"},
+}
 WRITER_COPIES = {
     "hook-runs": {"marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"},
     "hook-integrity-bypass": {"scripts/hooks/block-worker-write-fence.sh",
@@ -141,6 +152,8 @@ def lint(rows):
         # where-are-we passes an explicit --ledger path into its IO functions.
         if tag == "where-are-we":
             needles += ["ledgerPath", "./lib/ledger.mjs", "./ledger.mjs"]
+        if tag == "hook-runs":
+            needles += ["chain-incidents.mjs", "hook-runs"]
         for role, rel in ([("writer", r["writer"])] +
                           [("additional writer", x) for x in additional] +
                           [("reader", x) for x in r["readers"]]):
@@ -169,6 +182,10 @@ def lint(rows):
         row = next((r for r in rows if r.get("id") == tag), {})
         if row.get("rotation") != rotation or row.get("rotation_active") is not False:
             fails.append(f"{tag}: must carry rotation {rotation} with rotation_active false")
+    for tag, (rotation, bound) in ACTIVE_ROTATIONS.items():
+        row = next((r for r in rows if r.get("id") == tag), {})
+        if row.get("rotation") != rotation or row.get("rotation_active") is not True or row.get("bound") != bound:
+            fails.append(f"{tag}: must carry rotation {rotation}, bound {bound} with rotation_active true")
     for field, needed in (("readers", REQUIRED_READERS), ("additional_writers", WRITER_COPIES)):
         for ledger, wanted in needed.items():
             row = next((r for r in rows if r.get("id") == ledger), {})
@@ -227,6 +244,10 @@ controls = [
     ("eval-runs", {"readers": without("scripts/config-ui/rag-eval.ts")}, "readers must list"),
     ("eval-runs", {"readers": without("scripts/handover/chief-kit/tick.sh")}, "readers must list"),
     ("hook-runs", {"additional_writers": []}, "additional_writers must list"),
+    ("hook-runs", {"rotation": "incident-window-zst"}, "must carry rotation daily-rename-gz"),
+    ("hook-runs", {"rotation_active": False}, "must carry rotation daily-rename-gz"),
+    ("hook-runs", {"bound": "unbounded"}, "must carry rotation daily-rename-gz"),
+    ("hook-runs", {"readers": without("scripts/observability/hook-log-rotate.mjs")}, "readers must list"),
     ("hook-integrity-bypass", {"additional_writers": []}, "additional_writers must list"),
     ("ticket-status-events", {"rotation": "audit-preserving-zst"}, "must never rotate"),
     ("flow-runs", {"class": "misc"}, "class must be one of"),

@@ -55,7 +55,7 @@ Why this shape:
   bakes its `-c` path into `.git/hooks/pre-commit`, and installing over a
   pre-commit-generated hook replaces it (no `.legacy` copy; only a non-pre-commit
   hook is backed up that way). So for a fork with its own
-  `.pre-commit-config.yaml` (core and graphify), adopting this core stops that
+  `.pre-commit-config.yaml` (core), adopting this core stops that
   config running unless its hooks are merged in (see "Adopting a fork").
 - Zero scripts: gitleaks and `no-commit-to-branch` are upstream repos, the
   ticket check is a `pygrep` regex. Nothing to vendor or keep in sync.
@@ -64,25 +64,26 @@ Why this shape:
 The hooks live in `.git/hooks`, which is per clone: adoption is two files in the
 fork's himmel branch plus the one `install` line, run once per clone.
 
-## Fork inventory (2026-10-16)
+## Fork inventory
 
-The fork registry (`scripts/guardrails/himmel-adapters.json`) lists the
-forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
+The authoritative list of every registered fork and its tier (`CORE`, `LIGHT`, or `PARK`) lives in
+`scripts/guardrails/himmel-adapters.json` (standard: `docs/internals/fork-adapters.md`). Always audit
+coverage from that registry; the table below summarizes representative upstream hook and lint setups
+(dormant and archived forks such as `claude-obsidian`, `claude-squad`, `claude-statusline`,
+`claude-video`, `graphify`, `obsidian-second-brain`, `obsidian-skills`, and `twitter-cli` need no
+active hook setup):
 
 | Fork | Default | Language | Own hooks | Own lint | CI |
 |---|---|---|---|---|---|
 | qmd | main | TypeScript | none | oxlint | yes |
 | core (home-assistant) | dev | Python | `.pre-commit-config.yaml` | prettier | yes |
 | claude-hud | main | JavaScript | none | `.editorconfig` | yes |
-| graphify | v8 | Python | `.pre-commit-config.yaml` | `pyproject.toml` | yes |
 | home-assistant.io | current | HTML | none | `.editorconfig` | yes |
 | hermes-agent | main | Python | none | eslint, prettier | yes |
 | codex-plugin-cc | main | JS / Python | none | none | yes |
 | caveman | main | Go | none | `.editorconfig` | yes |
 | codex | main | Rust | none | prettier | yes |
 | effective-html | main | HTML / none | none | none | none |
-
-Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
 
 ## Adopting a fork
 
@@ -95,13 +96,13 @@ Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
    scratch repo).
 6. Open the fork PR through the himmel flow (judge, signed GO, chief merge).
 
-A fork with its own `.pre-commit-config.yaml` (core, graphify) must keep its
+A fork with its own `.pre-commit-config.yaml` (core) must keep its
 hooks running: append that file's `repos:` entries to `.himmel/pre-commit-config.yaml`
 (keeping the fork's file itself untouched, so rebases stay clean) before step 4,
 and re-do the merge when upstream changes its config.
 
-## Pilot
+## Example adoption
 
-`yotamleo-org/qmd` on branch `himmel/fork-precommit-core`:
-[PR 24](https://github.com/yotamleo-org/qmd/pull/24). qmd has no hook setup of its own and uses oxlint, so the core adds
-no overlap.
+`yotamleo-org/qmd` uses this pre-commit core
+([the qmd adoption change](https://github.com/yotamleo-org/qmd/pull/24)): qmd has no hook setup of its own
+and uses oxlint, so the core adds no overlap.

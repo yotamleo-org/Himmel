@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the CI failure record calls a red suite left out of the final check only when a final check receipt exists at that head; a quick run alone leaves it unknown.
 # verify: fix
-# mutate: scripts/cr/ci-fail-record.sh::has_final_receipt=1
+# mutate: scripts/handover/ci-fail-record.sh::has_final_receipt=1
 # not-shown: GitHub and the network; a gh stand-in answers with one red run (https://cli.github.com)
 # not-shown: the real final check and quick run; their receipt files are written by hand
 set -u

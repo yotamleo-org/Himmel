@@ -2,8 +2,6 @@
 # test-shepherd.sh — Drives shepherd.sh with a stub gh on PATH, stub
 # ready-check / check-ci / impacted-suites, and a real scratch git repo (a bare
 # origin carrying refs/pull/7/head), in a scratch HOME. bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-shepherd.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SHEP="${SHEPHERD:-$HERE/shepherd.sh}"

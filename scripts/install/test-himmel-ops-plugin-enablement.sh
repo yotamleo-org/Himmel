@@ -85,7 +85,7 @@ cat > "$TEMPLATE_E" <<'JSON'
 { "extraKnownMarketplaces": {}, "enabledPlugins": { "himmel-ops@himmel": true, "some-other@mp": true } }
 JSON
 
-outE=$(PATH="$STUB_DIR:$PATH" bash "$install_plugins_sh" \
+outE=$(HIMMEL_PLUGIN_INSTALL_TEST=1 PATH="$STUB_DIR:$PATH" bash "$install_plugins_sh" \
   --scope project --template "$TEMPLATE_E" --settings "$TARGET/.claude/settings.json" 2>&1) \
   || fail "case e: install-plugins.sh should exit 0 against a drifted-but-installed himmel-ops (got): $outE"
 [ "$(jq -r '.enabledPlugins["himmel-ops@himmel"]' "$TARGET/.claude/settings.json")" = "true" ] \

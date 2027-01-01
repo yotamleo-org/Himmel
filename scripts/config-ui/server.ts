@@ -19,26 +19,26 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
-import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { Database } from "bun:sqlite";
+import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
+import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
 import { toolHealthRunner } from "./tool-health-runner";
-import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
@@ -49,8 +49,6 @@ import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift,
 import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
-import { optsOf, readReports, writeReports } from "./report-settings";
-import { DAY as REPORT_DAY, listReports, readReport, soFar } from "./reports";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -97,7 +95,6 @@ const STATIC: Record<string, [string, string]> = {
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
-  "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
@@ -108,6 +105,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
+  "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
@@ -121,9 +119,6 @@ const STATIC: Record<string, [string, string]> = {
   "/fonts/plexmono-normal-600.woff2": ["fonts/plexmono-normal-600.woff2", "font/woff2"],
   "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
   "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
-  "/ui-names.json": ["ui-names.json", "application/json; charset=utf-8"],
-  "/shift.js": ["shift.js", "application/javascript; charset=utf-8"],
-  "/report.js": ["report.js", "application/javascript; charset=utf-8"],
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -132,6 +127,7 @@ const STATIC: Record<string, [string, string]> = {
   "/theme.css": ["theme.css", "text/css; charset=utf-8"],
   "/tokens.css": ["tokens.css", "text/css; charset=utf-8"],
 };
+const UI_NAMES_PATH = join(import.meta.dir, "../lib/ui-names.json");
 const AGUI_WEB = join(import.meta.dir, "agui-web");
 const AGUI_DIST = join(AGUI_WEB, "dist");
 const AGUI_TYPES: Record<string, string> = {
@@ -261,26 +257,6 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
     }
   } catch { }
   return new Response("not found", { status: 404 });
-}
-
-const DEV_GRAPH_DIR = join(CHECKOUT, "docs/guide/dev-graph");
-const DEV_GRAPH_TYPES: Record<string, string> = {
-  ".json": "application/json", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-};
-function devGraphFile(dir: string, path: string): Response {
-  const gone = () => new Response("not found", { status: 404 });
-  let root: string, rel: string, real: string;
-  try {
-    root = realpathSync(dir);
-    rel = decodeURIComponent(path.slice("/dev-graph/".length));
-    real = realpathSync(join(root, rel));
-  } catch { return gone(); }
-  const type = DEV_GRAPH_TYPES[extname(real)];
-  if (!rel || !real.startsWith(root + sep) || !type) return gone();
-  try {
-    if (statSync(real).isFile()) return new Response(readFileSync(real), { headers: { "content-type": type, "cache-control": "no-store" } });
-  } catch { }
-  return gone();
 }
 
 type Env = Record<string, string | undefined>;
@@ -444,11 +420,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
   const absorb = (values: string[]): void => {
-    for (const v of values) {
+    for (const v of values.flatMap((x) => [x, ...x.split(/\r?\n/).map((line) => line.trim())])) {
       seen.add(v);
       seen.add(JSON.stringify(v).slice(1, -1));
     }
     literalsMemo = [...seen];
+  };
+  const keychainText = (v: string): string => {
+    if (!/^(?:[0-9a-f]{2})+$/i.test(v)) return "";
+    try {
+      const plain = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(v, "hex"));
+      return /[^\x20-\x7e]/.test(plain) ? plain : "";
+    } catch { return ""; }
   };
   const LISTED = new Set(SECRET_NAMES);
   const linkBase = (name: string, v: string): boolean => name === "JIRA_BASE_URL" && !v.includes("@");
@@ -475,8 +458,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
-    absorb(envValues("", parseDotEnv, served));
-    absorb(listed(served));
+    const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
+    for (const values of [served, decoded]) {
+      absorb(envValues("", parseDotEnv, values));
+      absorb(listed(values));
+    }
     if (turn > readsApplied) {
       readsApplied = turn;
       literalsFailed = failed;
@@ -824,8 +810,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
-  const shiftBoards = (handover: string) =>
-    async (locks: Lock[], spans: Span[]): Promise<Live> => ({ ...(await liveBoards(handover, locks, spans, fileReader)), from: "file" });
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
@@ -998,6 +982,56 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
+  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
+  const judgesDbStamp = async (file: string): Promise<string> =>
+    stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
+  async function judgesRoute(req: Request): Promise<Response> {
+    const url = new URL("/api/judges", req.url);
+    const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
+    const t3 = t3File(env);
+    const dbFile = judgesDbFile(env);
+    const faultsFile = join(stateDir, "judge-faults.json");
+    const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
+    const snap = async () => {
+      const [t3s, dbs, files] = await Promise.all([
+        judgesT3Stamp(t3),
+        judgesDbStamp(dbFile),
+        judgesFilesStamp([faultsFile, cli]),
+      ]);
+      return { t3: t3s, db: dbs, files, full: `${t3s}|${dbs}|${files}` };
+    };
+    const fpBefore = await snap();
+    const keyBefore = keyOf(jiraBase());
+    if (judgesServed && judgesServed.stamp === fpBefore.full && judgesServed.key === keyBefore) {
+      return cached(req, judgesServed.etag, () => judgesServed.body);
+    }
+    const read = async () => {
+      let allOk = true;
+      const baseRun = spawnJudges(cli, env);
+      const run: JudgesRead = async (args) => {
+        const r = await baseRun(args);
+        if (!r.ok) allOk = false;
+        return r;
+      };
+      await run(["threads", t3]);
+      const dbBeforeRead = await judgesDbStamp(dbFile);
+      const res = await readJudges(run);
+      const data = redactOut({ ...res, faults: readFaults(faultsFile) });
+      const jb = jiraBase();
+      const body = JSON.stringify({ ...data, jiraBase: jb });
+      const etag = weakEtag(url, body);
+      const fpAfter = await snap();
+      const keyAfter = keyOf(jb);
+      const clean = allOk && res.state !== "error" && (res.state !== "ok" || res.numbers !== null);
+      judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
+        ? { stamp: fpAfter.full, key: keyAfter, body, etag }
+        : null;
+      return { body, etag };
+    };
+    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    return cached(req, etag, () => body);
+  }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -1116,67 +1150,19 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(readQuota(env, now())));
       }
-      if (path === "/api/shift") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const handover = env.HANDOVER_DIR || "";
-        if (!handover) return json({ state: "none", reason: "no handover root is set (HANDOVER_DIR)" });
-        const id = new URL(req.url).searchParams.get("id");
-        if (id !== null && !/^[0-9T:+\-Z]{10,40}$/.test(id)) return new Response("bad shift id", { status: 400 });
-        const file = shiftsFile(env), at = now();
-        const memo = new Map<string, ReturnType<typeof readMerged>>();
-        const mergedIn = (a: number, b: number) => { const k = `${a}:${b}`; if (!memo.has(k)) memo.set(k, readMerged(env, root, a, b)); return memo.get(k)!; };
-        const rs = readReports();
-        const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
-        let t3At: number | undefined;
-        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
-        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
-        const rows = readShifts(file);
-        const win = id === null ? null : rows.find((r) => r.id === id);
-        const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);
-        const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
-        const t3 = id === null ? await t3Tree() : undefined;
-        const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        const needs = id === null && snap.state.open ? await status.needs() : undefined;
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, needs, t3, t3At }), redactOut));
-      }
-      if (path === "/api/reports") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const handover = env.HANDOVER_DIR || "";
-        if (!handover) return json({ days: [], newest: null, ageHours: null, today: "", reason: "no handover root is set (HANDOVER_DIR)" });
-        const t = now(), d = new Date(t);
-        const rs = readReports();
-        const utc = "report_day" in rs.body && rs.body.report_day === "utc";
-        const today = utc ? d.toISOString().slice(0, 10)
-          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        return json(redactOut({ ...listReports(handover, t, today), soFar: soFar(shiftsFile(env), today, utc) }));
-      }
-      if (path === "/api/report") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const day = new URL(req.url).searchParams.get("day") || "";
-        if (!REPORT_DAY.test(day)) return new Response("bad day", { status: 400 });
-        const handover = env.HANDOVER_DIR || "";
-        return json(redactOut(handover ? readReport(handover, day) : { state: "none", day }));
-      }
-      if (path === "/api/report-settings" && req.method === "GET") { const r = readReports(); return json(redactOut(r.body), r.status); }
       if (path === "/api/rollup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
-      if (path === "/api/phase-stats") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(redactOut(readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now())));
-      }
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(layersOf(env, common ? join(common, "cr-review-rounds") : ""));
+        return json(layersOf(env));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1185,11 +1171,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (path === "/api/judges") return judgesRoute(req);
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") {
-          await run(["threads", t3File(env)]);
-          return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
-        }
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
@@ -1292,7 +1275,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1305,7 +1288,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
-      if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
@@ -1321,7 +1303,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });
     if (req.method === "GET" && path.startsWith("/agui/")) return aguiFile(opts.aguiDist ?? AGUI_DIST, path, opts.aguiWeb ?? AGUI_WEB);
-    if (req.method === "GET" && path.startsWith("/dev-graph/")) return devGraphFile(DEV_GRAPH_DIR, path);
+    if (req.method === "GET" && path === "/ui-names.json") return new Response(readFileSync(UI_NAMES_PATH), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     const file = STATIC[path];
     if (req.method === "GET" && file) return new Response(readFileSync(join(publicRoot, file[0])), { headers: { "content-type": file[1], "cache-control": "no-store" } });
     return new Response("not found", { status: 404 });

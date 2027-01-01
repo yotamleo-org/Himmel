@@ -131,6 +131,10 @@ grep -q '^HANDOVER_DIR=' "$td/runner/stability-scorecard.sh" && ok "runner freez
 check "arm installs one entry" "$(grep -c 'HIMMEL-StabilityScorecard' "$td/tab")" 1
 check "arm keeps the other job and the blank line" "$(grep -c -e 'other-job' -e '^$' "$td/tab")" 2
 bash "$tool" status | grep -q '^ARMED' && ok "status reads ARMED" || bad "status reads ARMED"
+cp "$td/tab" "$td/tab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-StabilityScorecard' "$td/tab.live" | head -1)" >"$td/tab"
+bash "$tool" status | grep -q '^not armed' && ok "commented-out row reads not armed" || bad "commented-out row reads not armed"
+cp "$td/tab.live" "$td/tab"
 HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" arm >/dev/null 2>&1; rc=$?
 check "arm twice refuses" "$rc" 3
 HANDOVER_DIR="$td/ho" USER_SLUG=tester bash "$tool" arm --force --hour 7 >/dev/null 2>&1; rc=$?
@@ -171,6 +175,7 @@ check "disarm two writers: the entry is removed" "$(grep -c 'HIMMEL-StabilitySco
 FX="$td/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$td/pbin" "$td/noenv" "$td/quota"
 git -C "$FX" init -q
 cp "$tool" "$FX/scripts/eval/stability-scorecard.sh"
+ln -s "$here/../cadence-cron.sh" "$FX/scripts/cadence-cron.sh"
 for lib in "$here"/../lib/*.sh; do
   [ "${lib##*/}" != gh-read.sh ] || continue
   ln -s "$lib" "$FX/scripts/lib/${lib##*/}"

@@ -46,7 +46,7 @@ REFUSAL_FAIL = frozenset([
     'allow-marker', 'provider-key', 'private-key', 'jwt', 'auth-header', 'url-credential',
     'secret-query', 'secret-assignment', 'identity', 'high-entropy', 'secret-in-raw-output',
     'header-invalid', 'mutate-invalid', 'no-claim', 'flow-missing', 'claim-mismatch', 'exit-mismatch',
-    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames',
+    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames', 'mutant-crashed',
 ])
 REFUSAL_UNREAD = frozenset([
     'timeout', 'tool-missing', 'trace-unavailable', 'no-sandbox-available', 'scratch-unavailable',
@@ -55,7 +55,7 @@ REFUSAL_UNREAD = frozenset([
 ])
 SECRET_WORDS = REFUSAL_FAIL - frozenset([
     'header-invalid', 'mutate-invalid', 'no-claim', 'flow-missing', 'claim-mismatch', 'exit-mismatch',
-    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames'])
+    'driver-missing', 'output-cap', 'control-sequence', 'too-many-frames', 'mutant-crashed'])
 
 
 def classify_word(word):

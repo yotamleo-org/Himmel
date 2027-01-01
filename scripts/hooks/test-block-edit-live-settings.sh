@@ -4163,7 +4163,9 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/ru
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/modified.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh"
 printf 'process.exit(0)\n' > "$PRIMARY/scripts/jira/dist/index.js"
-git -C "$PRIMARY" add scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/rulings-inbox.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/other.sh"
+git -C "$PRIMARY" add scripts/handover/other.sh scripts/handover/rulings-inbox.sh scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
 git -C "$PRIMARY" -c user.email=t@t -c user.name=t commit -q -m kit
 printf 'echo changed\n' >> "$PRIMARY/scripts/handover/chief-kit/modified.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/planted.sh"
@@ -4184,6 +4186,13 @@ assert_rc "11953b-1 a rulings-in-force record whose --line text names settings.j
     "$(bash_rc_of "$PRIMARY" "bash $T11953B_REC --line 'Operator: measure whether editing settings.json, CLAUDE.md or memory nullifies the caching'" HOME="$FAKEHOME")"
 assert_rc "11953b-2 a jira create whose --words text names settings.json allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words '...if cahnging settings.json/claude.md/memory nullify the caching...'" HOME="$FAKEHOME")"
+T13604_ADD="bash scripts/handover/rulings-inbox.sh add --words-file w.txt"
+assert_rc "13604-1 a rulings-inbox add whose --line text names the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T13604_ADD --line 'never edit .claude/settings.json by hand'" HOME="$FAKEHOME")"
+assert_rc "13604-2 control: a redirect into the live settings file after a rulings-inbox add denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T13604_ADD --line 'x' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "13604-3 control: another script beside rulings-inbox.sh keeps its --line text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash scripts/handover/other.sh add --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-3 the same --line run as the script itself allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'see .claude/settings.json and ~/.claude/settings.local.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-4 a glued --words= value naming the settings file allows" 0 \

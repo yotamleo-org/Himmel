@@ -42,6 +42,56 @@ var longValues = map[string]bool{
 	"xargs:--delimiter": true, "xargs:--eof": true, "xargs:--max-lines": true,
 }
 
+const (
+	optionOnly = -1
+	subcommand = -2
+	actionList = -3
+)
+
+type starter struct {
+	operands    int
+	raw         bool
+	short       string
+	carry, long string
+}
+
+var starters = map[string]starter{
+	"find":                  {operands: actionList, carry: " -exec -execdir -ok -okdir "},
+	"fd":                    {operands: actionList, short: "dEetScjoC", carry: " -x -X --exec --exec-batch "},
+	"flock":                 {operands: 1, short: "wE", carry: " c --command ", long: " --timeout --wait --conflict-exit-code "},
+	"taskset":               {operands: 1},
+	"systemd-run":           {short: "pEuMH", long: " --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar "},
+	"watch":                 {raw: true, short: "nqs", long: " --interval --equexit --shotsdir "},
+	"parallel":              {raw: true, short: "jINnPSLsCaE", long: " --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice --block --env "},
+	"ssh":                   {operands: 1, short: "BbcDEeFIiJLlmOpPQRSWw", carry: " o "},
+	"script":                {operands: 1, short: "EIOBTmo", carry: " c --command ", long: " --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit "},
+	"su":                    {operands: optionOnly, short: "gGswu", carry: " c --command --session-command "},
+	"rsync":                 {operands: optionOnly, short: "fBMT", carry: " e --rsh --rsync-path "},
+	"tar":                   {operands: optionOnly, short: "fCTXbgHKLNVF", carry: " I --use-compress-program --to-command --checkpoint-action "},
+	"git":                   {operands: subcommand, short: "C", carry: " c ", long: " --git-dir --work-tree --namespace --config-env "},
+	"git bisect":            {operands: subcommand},
+	"git submodule":         {operands: subcommand},
+	"git bisect run":        {},
+	"git submodule foreach": {raw: true},
+	"git rebase":            {operands: optionOnly, short: "sX", carry: " x --exec "},
+	"git fetch":             {operands: optionOnly, carry: " --upload-pack --receive-pack --exec "},
+}
+
+func starterFor(name string) (starter, bool) {
+	switch name {
+	case "gfind", "bfs":
+		name = "find"
+	case "fdfind":
+		name = "fd"
+	case "gtar":
+		name = "tar"
+	case "git clone", "git pull", "git push", "git ls-remote", "git archive":
+		name = "git fetch"
+	}
+	s, ok := starters[name]
+	return s, ok
+}
+
 const unreadable = `guard-unwrap: refusing a command whose quoting this guard cannot read and that runs a nested shell, an eval or a quoted command word.
 `
 
@@ -154,6 +204,7 @@ type state struct {
 	locale         shell.Locale
 	segments       []segment
 	bodies, splits []string
+	started, raw   []string
 	shift, strip   bool
 	fromAnywhere   bool
 }
@@ -204,6 +255,7 @@ func Run(l shell.Locale, cmd string, set Settings, child Child) Result {
 		st.segments[i].xargs = -1
 		st.findCore(&st.segments[i])
 		st.shellBodies(&st.segments[i])
+		st.startedCommands(&st.segments[i])
 	}
 	if st.shift {
 		res.CwdUnknown = true
@@ -351,6 +403,203 @@ func (st *state) shellBodies(s *segment) {
 	}
 }
 
+func (st *state) startedBy(how starter, name, option, v string) {
+	if !strings.Contains(how.carry, " "+option+" ") {
+		return
+	}
+	key, setting, assigned := strings.Cut(v, "=")
+	switch {
+	case name == "git" && option == "c":
+		if !assigned {
+			return
+		}
+		switch {
+		case strings.HasPrefix(key, "alias."):
+			if command, bang := strings.CutPrefix(setting, "!"); bang {
+				setting = command
+			} else if setting != "" {
+				setting = "git " + setting
+			}
+		case strings.HasPrefix(key, "pager."):
+		default:
+			switch key {
+			case "core.sshCommand", "core.sshcommand", "core.pager", "core.editor", "core.fsmonitor", "sequence.editor", "diff.external":
+			default:
+				return
+			}
+		}
+		v = setting
+	case name == "ssh" && option == "o":
+		at := strings.IndexAny(v, "= ")
+		if at < 0 {
+			return
+		}
+		switch v[:at] {
+		case "ProxyCommand", "proxycommand", "LocalCommand", "localcommand":
+			v = v[at+1:]
+		default:
+			return
+		}
+	case (name == "tar" || name == "gtar") && option == "--checkpoint-action":
+		if key != "exec" || !assigned {
+			return
+		}
+		v = setting
+	}
+	if v != "" {
+		st.raw = append(st.raw, v)
+	}
+}
+
+func (st *state) startedWord(k int, raw bool) string {
+	tok := st.Words[k]
+	switch {
+	case tok.Text == "{}":
+		return "'{}'"
+	case raw:
+		return tok.Text
+	case st.set.QuoteArgs && tok.Quoted:
+		return quoted(tok.Text)
+	}
+	text, _ := render(tok)
+	return text
+}
+
+func (st *state) startedCommands(s *segment) {
+	if s.core >= len(s.words) {
+		return
+	}
+	name := base(st.Words[s.words[s.core]].Text)
+	how, ok := starterFor(name)
+	if !ok {
+		return
+	}
+	words := s.words[s.core+1:]
+	if how.operands == actionList {
+		st.startedActions(how, words)
+		return
+	}
+	pending, ended := "", false
+	for p, k := range words {
+		w := st.Words[k].Text
+		if pending != "" {
+			st.startedBy(how, name, pending, w)
+			pending = ""
+			continue
+		}
+		if !ended {
+			switch {
+			case w == "--":
+				ended = true
+				continue
+			case strings.HasPrefix(w, "--"):
+				if option, v, ok := strings.Cut(w, "="); ok {
+					st.startedBy(how, name, option, v)
+				} else if strings.Contains(how.carry+how.long, " "+w+" ") {
+					pending = w
+				}
+				continue
+			case len(w) > 1 && w[0] == '-':
+				for j := 1; j < len(w); j++ {
+					option := w[j : j+1]
+					if !strings.Contains(how.carry, " "+option+" ") && !strings.Contains(how.short, option) {
+						continue
+					}
+					if j+1 < len(w) {
+						st.startedBy(how, name, option, w[j+1:])
+					} else {
+						pending = option
+					}
+					break
+				}
+				continue
+			}
+		}
+		switch {
+		case how.operands == optionOnly:
+			continue
+		case how.operands == subcommand:
+			name += " " + w
+			if how, ok = starterFor(name); !ok {
+				return
+			}
+			ended = false
+			continue
+		case how.operands > 0:
+			how.operands--
+			continue
+		case name == "ssh":
+			return
+		}
+		var parts []string
+		for _, k := range words[p:] {
+			parts = append(parts, st.startedWord(k, how.raw))
+		}
+		text := join(parts)
+		switch {
+		case text == "":
+		case how.raw:
+			st.raw = append(st.raw, text)
+		default:
+			st.started = append(st.started, text)
+		}
+		return
+	}
+}
+
+func (how starter) action(w string) (option, v string) {
+	switch {
+	case how.short == "":
+	case strings.HasPrefix(w, "--"):
+		option, v, _ = strings.Cut(w, "=")
+		return option, v
+	case len(w) > 1 && w[0] == '-':
+		for j := 1; j < len(w); j++ {
+			option = "-" + w[j:j+1]
+			if strings.Contains(how.carry, " "+option+" ") {
+				return option, w[j+1:]
+			}
+			if strings.Contains(how.short, w[j:j+1]) {
+				break
+			}
+		}
+		return option, ""
+	}
+	return w, ""
+}
+
+func (st *state) startedActions(how starter, words []int) {
+	text, previous, open, attached := "", "", false, false
+	flush := func() {
+		if text != "" {
+			st.started = append(st.started, text)
+		}
+		text, open, attached = "", false, false
+	}
+	for _, k := range words {
+		w := st.Words[k].Text
+		option, v := "", ""
+		if text == "" || attached {
+			option, v = how.action(w)
+		}
+		if strings.Contains(how.carry, " "+option+" ") {
+			flush()
+			open = true
+			if v != "" {
+				text, attached = quoted(v), true
+			}
+		} else if open {
+			if w == ";" || (previous == "{}" && w == "+") {
+				flush()
+			} else {
+				text = join([]string{text, st.startedWord(k, false)})
+			}
+		}
+		previous = w
+	}
+	flush()
+}
+
 func only(s, extra string) bool {
 	if s == "" {
 		return false
@@ -438,8 +687,7 @@ func join(parts []string) string {
 	return out
 }
 
-func (st *state) variants(cmd string) []string {
-	trigger := false
+func (st *state) variants(cmd string) (commands []string, trigger bool) {
 	rendered, withXargs := "", ""
 	for i := range st.segments {
 		seg, xseg, t := st.renderSegment(&st.segments[i], cmd)
@@ -467,7 +715,7 @@ func (st *state) variants(cmd string) []string {
 		trigger = true
 	}
 	if len(st.bodies) > MaxVariants {
-		return nil
+		return nil, false
 	}
 	if !trigger {
 		child := ""
@@ -477,7 +725,7 @@ func (st *state) variants(cmd string) []string {
 			}
 			child += b
 		}
-		return []string{child}
+		return []string{child, strings.Join(st.started, "\n"), strings.Join(st.raw, "\n")}, false
 	}
 	tail := ""
 	for _, s := range st.splits {
@@ -487,11 +735,11 @@ func (st *state) variants(cmd string) []string {
 	if withXargs != rendered {
 		out = append(out, withXargs+tail)
 	}
-	return out
+	return out, true
 }
 
 func (st *state) runChildren(cmd string, child Child, res *Result) {
-	variants := st.variants(cmd)
+	variants, rendered := st.variants(cmd)
 	if variants == nil {
 		res.Refused = true
 		res.Message = fmt.Sprintf("guard-unwrap: refusing a command with more than %d nested shell bodies.\n", MaxVariants)
@@ -512,7 +760,7 @@ func (st *state) runChildren(cmd string, child Child, res *Result) {
 		next := st.set
 		next.Depth++
 		next.CwdUnknown = res.CwdUnknown
-		next.KeepXargs = i > 0
+		next.KeepXargs = rendered && i > 0
 		refused, message := child(v, next)
 		if !refused {
 			continue

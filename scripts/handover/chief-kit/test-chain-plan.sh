@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-chain-plan.sh — hermetic tests for chain-plan.sh: the merge order and MERGE-FORWARD
-# lines of a chain graph (no flag gates the plan). Graphs are fixture JSON in the
-# chain-graph.py --json shape; nothing touches git, gh or Jira.
-#
+# lines of a chain graph (no flag gates the plan).
 # PLATFORM GUARD: The chief kit is Linux-only; this suite exercises a kit script.
 set -uo pipefail
 

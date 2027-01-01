@@ -1,37 +1,5 @@
 #!/usr/bin/env node
-// scripts/jira/sync-versions.mjs. Jira fixVersions mirror the
-// GitHub release tags.
-//
-//   1. Every published GitHub release becomes a Jira project version with the
-//      same name (tag), released=true, the release date, and (for a
-//      pre-release) a description that says so. Draft releases are skipped.
-//   2. Every merged PR's merge commit is mapped to the FIRST tag that contains
-//      it, the tag of a hidden (draft) release included; that version is added to every [<PROJECT>-N] key in the PR title.
-//      A PR whose merge commit is in no tag is left alone.
-//
-// Idempotent: an existing version is never re-created, a fixVersion a ticket
-// already carries is never re-added. Default is a dry-run report; --apply
-// writes. Only versions that are GitHub tags (plus v1.0.0 under --v1-keys)
-// are ever created or released here; any other hand-made version is left alone.
-// An existing version's release date and description are never rewritten
-// either (the one exception: releasing it, if it is still unreleased). A
-// hand edit in Jira survives every run.
-//
-// Reads AND writes go through the jira CLI (dist/, `npm run build`) as a
-// subprocess (one auth path, breadcrumbs intact) and `gh` / local `git` for
-// the GitHub side. The planner is pure so it is unit-tested with fixtures.
-//
-// Usage:
-//   node sync-versions.mjs [--apply | --dry-run] [--project HIMMEL]
-//     [--repo owner/name] [--jira-cli <path-to-dist/index.js>]
-//     [--v1-keys <file>]
-//
-// --v1-keys <file> (one key per line, blanks and # comments skipped) also
-// ensures an unreleased v1.0.0 version (Linux GA) exists and adds it to those
-// tickets, in addition to their tag versions. Add-only: a ticket dropped from
-// the list keeps v1.0.0 until `fix-version <key> --remove v1.0.0`. The v1 scope
-// has moved before, so the list is a file the operator reconciles, never baked
-// in here.
+// scripts/jira/sync-versions.mjs — mirror GitHub release tags into Jira project versions and ticket fixVersions.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -44,6 +12,46 @@ const BUF = 256 * 1024 * 1024;
 const V1_VERSION = 'v1.0.0';
 const V1_DESCRIPTION = 'Linux GA; scope = the v1 milestone tickets';
 
+const HELP_TEXT = `sync-versions.mjs — mirror GitHub release tags into Jira fixVersions.
+
+WARNING: With --apply, creates/releases Jira versions and adds fixVersions to
+tickets via the Jira CLI. Default mode is --dry-run (reads GitHub, local git,
+and Jira; writes nothing). Refuses --apply on a shallow clone or when local git
+lacks any release tag.
+
+Usage:
+  node scripts/jira/sync-versions.mjs [--apply | --dry-run] [--project <KEY>]
+    [--repo <owner/name>] [--jira-cli <path>] [--v1-keys <file>]
+
+Options:
+  --dry-run           Plan only; write nothing to Jira (default)
+  --apply             Create/release missing tag versions and add fixVersions
+  --project <KEY>     Jira project key (default: $JIRA_PROJECT_KEY; required)
+  --repo <owner/name> GitHub repo (default: current checkout's gh repo; must
+                      match this checkout)
+  --jira-cli <path>   Path to compiled Jira CLI (default: scripts/jira/dist/index.js)
+  --v1-keys <file>    File of Jira keys (one per line, # comments and blanks
+                      skipped) to also tag with unreleased ${V1_VERSION} (add-only)
+  -h, --help          Show this help and exit 0
+
+Behaviour:
+  - Published GitHub releases become released Jira versions (drafts are skipped
+    for version creation, though merged PRs map to the earliest tag containing
+    their merge commit, including hidden draft release tags).
+  - Idempotent: never re-creates existing versions, leaves released versions
+    untouched (marks unreleased tag versions released with the GitHub publish
+    date, overwriting any existing release date), and never re-adds an existing
+    fixVersion or removes hand-made versions.
+
+Environment:
+  JIRA_PROJECT_KEY    Default Jira project key when --project is omitted
+
+Exit codes:
+  0  plan printed (dry-run) or all Jira writes succeeded (apply)
+  1  usage error, missing project/tags, shallow clone under --apply, or any
+     Jira/GitHub/git failure
+`;
+
 export function parseArgs(argv) {
   const opts = {
     apply: false,
@@ -54,6 +62,10 @@ export function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      process.stdout.write(HELP_TEXT);
+      process.exit(0);
+    }
     const value = (name) => {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) {

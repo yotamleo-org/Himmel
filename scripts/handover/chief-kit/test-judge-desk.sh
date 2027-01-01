@@ -516,20 +516,20 @@ cp "$SUT" "$WORK/planted-runs.sh"
 printf '%s\n' 'printf x >> "$B/judge-desk/desk-runs.jsonl"' >> "$WORK/planted-runs.sh"
 if onlyin "$(scan writers "$RUNPAT" "$WORK/planted-runs.sh")" judge-desk.sh; then fail "row 16: red control, a planted desk-runs append was not flagged"; else pass "row 16: red control, a planted desk-runs append is flagged"; fi
 w="$(scan writers 'judge-desk/sessions' "${tracked[@]}")"
-if onlyin "$w" headed-arm-worker.sh; then pass "row 16: only headed-arm-worker.sh writes judge-desk/sessions"; else fail "row 16: other writers of sessions: $w"; fi
+if [ -z "$w" ]; then pass "row 16: no script writes judge-desk/sessions"; else fail "row 16: other writers of sessions: $w"; fi
 cp "$SUT" "$WORK/planted-sessions.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'printf x >> "$B/judge-desk/sessions"' >> "$WORK/planted-sessions.sh"
-if onlyin "$(scan writers 'judge-desk/sessions' "$WORK/planted-sessions.sh")" headed-arm-worker.sh; then fail "row 16: red control, a planted sessions append was not flagged"; else pass "row 16: red control, a planted sessions append is flagged"; fi
+if [ -z "$(scan writers 'judge-desk/sessions' "$WORK/planted-sessions.sh")" ]; then fail "row 16: red control, a planted sessions append was not flagged"; else pass "row 16: red control, a planted sessions append is flagged"; fi
 ALLP='judge-desk/(judge-requests|desk-runs|runs/|sessions|STOP)'
 names="$(scan names "$ALLP" "${tracked[@]}")"
-if onlyin "$names" judge-queue.sh judge-desk.sh judge-desk-compare.py write-verdict.sh headed-arm-worker.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
+if onlyin "$names" judge-queue.sh judge-desk.sh judge-desk-compare.py write-verdict.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
 cp "$SUT" "$WORK/planted-names.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'cat "$B/judge-desk/STOP"' >> "$WORK/planted-names.sh"
 if onlyin "$(scan names "$ALLP" "$WORK/planted-names.sh")" judge-queue.sh judge-desk.sh; then fail "row 16: red control, a planted STOP reader was not flagged"; else pass "row 16: red control, a planted STOP reader is flagged"; fi
-other="$(scan names 'judge-desk/(judge-requests|desk-runs|runs/|STOP)' "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$REPO_ROOT/scripts/handover/chief-kit/headed-arm-worker.sh")"
-eq "row 16: write-verdict.sh and headed-arm-worker.sh name only judge-desk/sessions" "$other" ""
+other="$(scan names 'judge-desk/(judge-requests|desk-runs|runs/|STOP)' "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh")"
+eq "row 16: write-verdict.sh names only judge-desk/sessions" "$other" ""
 cp "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$WORK/write-verdict.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'cat "$B/judge-desk/judge-requests.jsonl"' >> "$WORK/write-verdict.sh"

@@ -26,7 +26,7 @@ chmod +x "$work/bin/jq" || exit 2
 reap() {
     env -i PATH="$PATH" HOME="$work" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$work/bin/boat" \
         HIMMEL_BOAT_STATE="$work" HIMMEL_BOAT_EVIDENCE="$work" HIMMEL_BOAT_POOL_STATE="$work/pool" \
-        bash scripts/vm/boat/boat-pool.sh reap
+        bash scripts/vm/boat/boat-pool.sh reap --pool default
 }
 PATH="$work/bin:$PATH" reap 2>"$work/err"
 rc=$?
