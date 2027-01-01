@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/fleet-wrapped.sh. Sourced by
-# scripts/lib/usage-preflight.sh's fleet census: a worker that has WRAPPED
-# (queue lock released, its handover doc's last status bullet reads
-# WRAPPED) but whose process is still alive should not hold a FLEET_CAP
-# slot. This defines the read-only check that decides that; it mutates
-# nothing.
-#
-# Chief ruling (HIMMEL-nextleg-2026-09-23J-chief, 2026-09-23): exclude a
-# process only when BOTH the queue lock is free AND the last status bullet
-# is WRAPPED. Any lookup that fails or is ambiguous counts the process —
-# fail toward the cap, never toward an undercount that could push the fleet
-# over it. Revised same day: this must never exec another script (a
-# fleet-wrapped.sh -> queue-lock.sh call edge pulled queue-lock.sh, and its
-# own deps, into scripts/cr's guarded reachability closure unallowlisted —
-# see test-cr-guarded-closure.sh). The lock check below reads
-# queue-lock.sh's on-disk lock dir / owner.json directly instead.
-#
-# Defines functions only; sourcing prints nothing and touches no file.
-# Bash 3.2-safe (reads /proc).
-
-# fleet_doc_for_pid <pid> — prints the worker's handover doc path on stdout
-# (rc 0) when <pid>'s /proc cmdline carries one. worker-claude-launcher.sh
-# always launches a worker with a trailing prompt argv element of the exact
-# shape `load <DOC> and continue` (see its own header comment), so this
-# is the cheap, unambiguous resolution path the chief asked to try
-# first, before any directory glob. rc 1 when cmdline is unreadable, has
-# no such element, or the path it names does not exist.
+# scripts/lib/fleet-wrapped.sh.
 fleet_doc_for_pid() {
   local _fdp_file="${FLEET_PROC:-/proc}/$1/cmdline" _fdp_arg
   [ -r "$_fdp_file" ] || return 1

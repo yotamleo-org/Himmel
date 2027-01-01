@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Retry a failing bun suite once, preserving the caller's working directory.
-# Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
-# Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
-# not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
-# 86 the witness found a write into the live himmel state in an attempt (a
-# first-attempt hit is never retried), any other code the failing retry's bun rc (a
-# bun that exits 86 with no witness hit is retried, and its own 86 passes through).
-# A suite directory with several test files runs as up to BUN_TEST_JOBS (default 4,
-# cap 8) concurrent size-balanced buckets, each retried once on its own, and their
-# JUnit reports merge into the one --reporter-outfile. BUN_TEST_JOBS=1, a single file
-# or any flag beyond --dots, --reporter=junit, --reporter-outfile and
-# --path-ignore-patterns runs serially.
+# Retries a failing bun suite once, preserving the caller's working directory.
+# Exit: 0 passed, 1 merge or setup failed, 2 usage, 86 live state write, 124 no time, else bun's.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+run-bun-tests.sh: run a bun suite and retry a failing one once.
+Usage: run-bun-tests.sh <suite-name> [bun test arguments...]
+The name labels the run and sets its default time limits; what to test stands in the bun arguments. A directory there with several
+test files runs as concurrent buckets; other flags than --dots,
+--reporter=junit, --reporter-outfile and --path-ignore-patterns run serially.
+Variables: BUN_TEST_JOBS (default 4, cap 8; 1 runs serially).
+Exit: 0 passed (first try or retry), 1 reports could not be merged or setup failed, 2 usage or a
+refused exempt file, 124 no time left, 86 a write into live himmel state (never retried on the first
+attempt), else the failing retry's bun code.
+EOF
+  exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$#" -lt 1 ]; then
   printf 'usage: run-bun-tests.sh <suite> [bun test arguments...]\n' >&2

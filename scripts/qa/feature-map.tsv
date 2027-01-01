@@ -79,7 +79,6 @@ scripts/station-ops/	install
 scripts/statusline/	config-ui
 scripts/t3/	t3
 scripts/telegram/	telegram
-scripts/telemetry/	state
 scripts/testing/	ci
 scripts/tests/	ci
 scripts/trust/	guards

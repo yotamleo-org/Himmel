@@ -1,10 +1,5 @@
 # shellcheck shell=bash
-# scripts/lib/session-lane.sh - which lane is this session? Sourced; it only
-# defines functions and changes no shell option, so a `set -euo pipefail`
-# caller (auto-arm-on-cap.sh) stays safe. Bash 3.2+.
-
-# session_lane_signal: print the environment signal that names a non-Claude
-# lane and return 0; return 1 when there is none.
+# scripts/lib/session-lane.sh - which lane is this session?
 session_lane_signal() {
     case "${ANTHROPIC_BASE_URL:-}" in
         https://api.z.ai|https://api.z.ai/*) echo "ANTHROPIC_BASE_URL=api.z.ai"; return 0 ;;
@@ -30,7 +25,7 @@ _session_lane_walk_chain() {
         pp=${line%%[[:space:]]*}
         comm=${line#"$pp"}
         comm="${comm#"${comm%%[![:space:]]*}"}"
-        comm=${comm##*/}  # macOS ps prints comm as a full path
+        comm=${comm##*/}
         case "$comm" in
             t3code) SESSION_LANE_T3=1 ;;
         esac
@@ -69,16 +64,6 @@ session_lane_ids_fallback_ok() {
     return 1
 }
 
-# session_lane_claude_only: return 0 when this session is Claude on every
-# check; else print which check failed and return 1. Checks, all required:
-#   1. CLAUDECODE=1, and the process chain meets `claude` before any other
-#      agent (a Codex CLI started from a Claude Bash tool inherits CLAUDECODE),
-#      and CLAUDE_PID, when set, is an ancestor;
-#   2. no session_lane_signal;
-#   3. ANTHROPIC_BASE_URL unset, the Anthropic API host, or the headroom proxy;
-#   4. ANTHROPIC_MODEL unset or a Claude model name.
-# Not a defence against a session that forges its environment or renames its
-# process: it stops accidental exposure through a non-Claude lane.
 session_lane_claude_only() {
     local sig
     if [ "${CLAUDECODE:-}" != 1 ]; then echo "CLAUDECODE is not 1"; return 1; fi
