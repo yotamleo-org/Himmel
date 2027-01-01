@@ -231,7 +231,7 @@ scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
-scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	The worker cleanup enumerates Linux processes only if procfs is available at scripts/handover/chief-kit/stop-worker-processes.sh:87. The alternate branch lists processes with ps at :102.
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fixture inspects a child file descriptor and caller arguments through procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-duty.sh:8.
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
@@ -257,7 +257,7 @@ scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/handover/fleet-slice-exec.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifies cgroup membership. The probe requires readable cgroup data at scripts/handover/fleet-slice-exec.sh:21.
 scripts/handover/flush.sh	errexit	1
 scripts/handover/generate-morning-briefing.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
@@ -265,7 +265,7 @@ scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already o
 scripts/handover/merge-on-green.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
-scripts/handover/queue-lock.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/queue-lock.sh	gnu-flag	1	The stale-lock scan supplements command arguments with Linux process environment when readable at scripts/handover/queue-lock.sh:722.
 scripts/handover/register-state.sh	errexit	1
 scripts/handover/set-handover-dir.sh	errexit	1
 scripts/handover/test-append-cr-bugs.sh	mktemp	1
@@ -289,7 +289,7 @@ scripts/handover/test-merge-on-green.sh	mktemp	3
 scripts/handover/test-pr-merge.sh	mktemp	3
 scripts/handover/test-pr-open.sh	errexit	1
 scripts/handover/test-pr-open.sh	mktemp	1
-scripts/handover/test-queue-lock.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/handover/test-queue-lock.sh	gnu-flag	1	The stale-lock environment fixture runs only when Linux process environment is readable at scripts/handover/test-queue-lock.sh:2920.
 scripts/handover/test-queue-lock.sh	mktemp	1
 scripts/handover/test-register-state.sh	errexit	1
 scripts/handover/test-register-state.sh	mktemp	1
