@@ -37,6 +37,7 @@ for f in scripts/guardrails/lesson-write-fence.sh scripts/hooks/block-antigravit
     out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)"
     case "$?:$out" in
         *"[bash32]"*) fail "one of the forms is left after $checked clean scripts" ;;
+        *"[parse]"*) fail "a script does not parse after $checked clean scripts" ;;
         0:*"clean (1 file(s) checked)"*|1:*"1 file(s) with issues"*) checked=$((checked + 1)) ;;
         *) fail "lint did not confirm a file check" ;;
     esac
