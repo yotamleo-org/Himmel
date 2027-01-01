@@ -488,7 +488,7 @@ out_tv=$(PATH="$work/late-modes:$PATH" HOME="$base_home" bash "$adopt" --profile
 for f in scripts/worktree.sh .worktreeinclude; do
   if git -C "$tv" cat-file -e "HEAD:$f" 2>/dev/null; then fail "a file whose mode the user changed is in the install commit ($f)"; fi
 done
-[ "$(grep -F 'left out of the install commit' <<< "$out_tv" | sed 's/.*ran: //' | tr ' ' '\n' | sort | tr '\n' ' ')" = ".worktreeinclude scripts/worktree.sh " ] || fail "the output does not name just the two files with a changed mode: $out_tv"
+[ "$(grep -F 'left out of the install commit' <<< "$out_tv" | sed 's/.*ran: //' | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')" = ".worktreeinclude scripts/worktree.sh " ] || fail "the output does not name just the two files with a changed mode: $out_tv"
 echo "ok: a file whose executable bit the user changes stays out of the install commit and is named"
 
 tw2="$work/trial-staged-mode"; new_trial "$tw2" staged-mode
