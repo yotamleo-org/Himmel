@@ -655,9 +655,10 @@ for late in "replaced:$tp3:.unwiresl." "wired:$tp4:.settings-write."; do
   cat > "$work/late-$late/mv" <<STUB
 #!/usr/bin/env bash
 "$real_mv" "\$@" || exit 1
+case "\$*" in *"$temp"*) : > "$work/seen-$late" ;; esac
 case "\$*" in
-  *"$temp"*" $dir/.claude/settings.json")
-    if [ ! -e "$work/edited-$late" ]; then
+  *" $dir/.claude/settings.json")
+    if [ -e "$work/seen-$late" ] && [ ! -e "$work/edited-$late" ]; then
       : > "$work/edited-$late"
       "$real_jq" '.env.MINE = "1"' "$dir/.claude/settings.json" > "$work/$late.json" && cp "$work/$late.json" "$dir/.claude/settings.json"
     fi ;;
