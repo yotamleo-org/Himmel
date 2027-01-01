@@ -2,7 +2,7 @@
 # Drift guard for docs/guide/how-a-change-ships.html (the Workflow page) against the ship-loop code it describes.
 # selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh
 # selector: names wire-pretooluse-hooks.sh review-merge-gate.sh
-# selector: names usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
+# selector: names AGENTS.md pr-check.md usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
 # selector: names check-no-force-push.sh check-push-target.sh
 # selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
 # selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
@@ -124,23 +124,22 @@ FACTS = [
      ["- failing open\" >&2; }", "this clone is armed, so a reviewer that cannot be read holds"],
      ["where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review"],
      ["but a required reviewer it cannot read holds the merge", "does a required reviewer it cannot read hold the merge"]),
-    ("three full review rounds, then one delta round", "scripts/cr/review-round.sh",
-     ["After three full rounds the only round left is ONE delta round",
-      "A 4th full round and a second delta are refused.",
-      "The delta round blocks only on Critical or escape-class",
-      "one more delta round per reviewed head", "every one is recorded fixed there",
-      "A CI-red reviewed head (delta round spent or not) buys ONE bounded delta"],
-     ["Three full rounds used already?", "critical findings or ones that show a flow broken today", "A fourth full round is refused",
-      "A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round"],
-     ["escape-class"]),
-    ("chief hands over on its turn or cache budget", "scripts/handover/chief-kit/chief-budget.sh",
-     ['TURN_BUDGET="$(num_env CHIEF_TURN_BUDGET 400)"'],
-     ["Is the chief's turn or cache budget spent?"],
-     ["context 45 % full"]),
-    ("a red main warns a green change and does not refuse it", "scripts/handover/merge-on-green.sh",
-     ['echo "MAIN-RED advisory:', "via=advisory"],
-     ["Allow, with a warning", "does not stop a change whose own checks passed"],
-     ["Only a change that declares itself the fix goes through"]),
+    ("reader and judge answer on the same commit", ".claude/commands/pr-check.md",
+     ["Continue until both answer `none` on the same HEAD."],
+     ["Both reviewers report no findings on the same commit?", "nothing refuses a pull request that had none"],
+     ["Three full rounds", "review-owed"]),
+    ("one chief per page", "scripts/handover/chief/chief.sh",
+     ["refusing second chief on"],
+     ["Is another chief already running on that page?"],
+     ["turn or cache budget"]),
+    ("GitHub merges Himmel's own changes", "AGENTS.md",
+     ["gh pr merge --squash --auto"],
+     ["GitHub merges once its required checks are green"],
+     ["signed approval", "the GO", "ready-check"]),
+    ("a change to the guards does not merge from a session", "scripts/hooks/block-unresolved-cr-merge.sh",
+     ["4. CI trust-path gate: for EVERY session"],
+     ["Does the change touch a file that guards your project"],
+     []),
     ("force push: refused to main, warned elsewhere", "scripts/hooks/check-no-force-push.sh",
      ["Force-push to 'main' is not allowed.", "proceeding with force-push warnings"],
      ["To another branch it goes through with a warning"],
@@ -218,7 +217,7 @@ C="$TMP/copy"
 copy_ok=1
 for f in $DATA_REL $PAGE_REL scripts/_new-worktree.sh scripts/handover/chief/chief.sh \
     scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh \
-    scripts/handover/chief-kit/chief-budget.sh scripts/lib/usage-preflight.sh; do
+    scripts/handover/chief-kit/next-dispatchable.sh; do
   mkdir -p "$C/$(dirname "$f")" && cp "$ROOT/$f" "$C/$f" 2>/dev/null || copy_ok=0
 done
 mut() { python3 -I -c 'import sys; p,a,b=sys.argv[1:4]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }
@@ -242,9 +241,9 @@ moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s)
     if grep -qF "row merged comes after row ceiling" <<< "$r"; then ok "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3"; else bad "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3" "got: ${r:-nothing}"; fi
   fi
 
-  mut "$C/scripts/handover/chief-kit/chief-budget.sh" 'CHIEF_TURN_BUDGET 400)' 'CHIEF_TURN_BUDGET 600)'
+  mut "$C/scripts/handover/chief/chief.sh" 'refusing second chief on' 'starting a second chief on'
   r=$(check facts "$C")
-  if grep -qF "chief hands over on its turn or cache budget: scripts/handover/chief-kit/chief-budget.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a changed hand-over threshold fails case 4"; else bad "5c. CONTROL: a changed hand-over threshold fails case 4" "got: ${r:-nothing}"; fi
+  if grep -qF "one chief per page: scripts/handover/chief/chief.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a chief start that takes a second chief fails case 4"; else bad "5c. CONTROL: a chief start that takes a second chief fails case 4" "got: ${r:-nothing}"; fi
 fi
 
 run_case "6. SOURCES: each new step and move cites a line that holds its text, or says why it has none" sources

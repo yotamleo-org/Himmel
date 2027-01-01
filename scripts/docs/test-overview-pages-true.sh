@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Promise: the architecture, system design and glossary pages name no check that nothing starts, and describe no step of the older approval flow as today's.
+# selector: tree-scan
+# Usage: bash scripts/docs/test-overview-pages-true.sh [<docs folder>]
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DOCS="${1:-$ROOT/docs}"
+ALLOW="$ROOT/scripts/testing/unwired-hooks-allowlist.txt"
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+TMP="$(tmpdir)" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+fail=0
+ok() { printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s\n       %s\n' "$1" "$2"; }
+
+today() {
+  awk '
+    /^#+ / { old = ($0 ~ /^## (Identifier renames|Do not rename)$/ || $0 ~ /^### (Older review and approval words|Same harness word, different thing)$/) }
+    !old && !/Older words|older word\]/ { print }' "$1"
+}
+
+idle() {
+  local name
+  grep 'taken out of the hook lists on purpose' "$ALLOW" | cut -d'|' -f1 | sed 's/\.[a-z]*$//' | while IFS= read -r name; do
+    grep -qF "$name.sh" "$ROOT/scripts/adopt.sh" "$ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$ROOT/scripts/machine-setup/macos.sh" || echo "$name"
+  done
+}
+
+named() { today "$1" | grep -oE '[a-z][a-z0-9]*(-[a-z0-9]+)+' | sort -u | grep -Fxf "$TMP/idle"; }
+OLD_FLOW='review-owed|CR marker|GO file|signed GO|nonce mint|READY report|attestation trailer|prepublish certificate|merge-on-green'
+old_flow() { today "$1" | grep -nEi "$OLD_FLOW" | grep -vE '^[0-9]+:\| \*\*(Gate integrity|Chokepoint|Nonce)\*\*' | cut -c1-120; }
+
+idle > "$TMP/idle"
+if [ "$(wc -l < "$TMP/idle")" -ge 20 ] && grep -qx guard-implementor-dispatch "$TMP/idle" && ! grep -qx block-edit-on-main "$TMP/idle"; then
+  ok "the list of checks that nothing starts can be read"
+else
+  bad "the list of checks that nothing starts can be read" "$(wc -l < "$TMP/idle") names from $ALLOW"
+fi
+
+for page in architecture system-design glossary; do
+  if [ ! -s "$DOCS/$page.md" ]; then bad "$page: page is there" "$DOCS/$page.md"; continue; fi
+  found="$(named "$DOCS/$page.md" | tr '\n' ' ')"
+  if [ -z "$found" ]; then ok "$page: no check is named that nothing starts"; else bad "$page: no check is named that nothing starts" "$found"; fi
+  found="$(old_flow "$DOCS/$page.md")"
+  if [ -z "$found" ]; then ok "$page: no step of the older approval flow"; else bad "$page: no step of the older approval flow" "$found"; fi
+done
+
+# shellcheck disable=SC2016
+printf 'Before the merge, `guard-judge-writes.sh` looks.\nA push writes a review-owed marker.\n' > "$TMP/planted.md"
+if [ "$(named "$TMP/planted.md")" = guard-judge-writes ] && [ -n "$(old_flow "$TMP/planted.md")" ]; then
+  ok "control: a planted page with both faults is caught"
+else
+  bad "control: a planted page with both faults is caught" "named: $(named "$TMP/planted.md"); flow: $(old_flow "$TMP/planted.md")"
+fi
+
+echo
+[ "$fail" -eq 0 ] && echo "all passed" || echo "$fail failed"
+[ "$fail" -eq 0 ]
