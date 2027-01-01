@@ -977,6 +977,9 @@ fi
 if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)'; then
     deny "remote exec substitution"
 fi
+if contains '(^|[^[:alnum:]_.-])(curl|wget)[^|;&]*\|[[:space:]]*iex([^[:alnum:]_.-]|$)'; then
+    deny "remote exec iex"
+fi
 _remote_dl_run() {
     local s re run1 run2 x xr rest t i c q='["'"'"']?'
     re="$_re_dl"'[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*o|--output|--output-document)[[:space:]=]*(["'"'"']([^"'"'"']+)["'"'"']|([[:alnum:]_./~-]+))'

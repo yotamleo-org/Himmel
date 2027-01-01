@@ -335,8 +335,6 @@ run_fence deny no "$HIMMEL" "himmel-code x claude(unknown gateway, no selector) 
     "graphify update $HIMMEL/scripts/thing.sh --backend claude" ANTHROPIC_BASE_URL=https://litellm.internal.example/v1
 run_fence allow no "$HIMMEL" "himmel-code x claude-cli(cowork-plugins flag) -> allow (feature flag, not a reroute)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_COWORK_PLUGINS=1
-run_fence allow no "$HIMMEL" "himmel-code x claude-cli(cowork-plugins flag) -> allow (feature flag, not a reroute)" \
-    "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_COWORK_PLUGINS=1
 run_fence allow no "$HIMMEL" "himmel-code x deepseek(bedrock set) -> allow (backend ignores it)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek" CLAUDE_CODE_USE_BEDROCK=1
 run_fence deny no "$HIMMEL" "salus x claude-cli(bedrock) -> hard deny (invariant)" \
