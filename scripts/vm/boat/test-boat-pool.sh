@@ -1084,7 +1084,7 @@ check "the second reason is omitted" not_said "maintenance in progress"
 : >"$F/new.out"
 pool acquire --billed
 check "a silent refusal: the exit code and status page" said "exit 7, see https://status.boat.dev"
-printf '{"event":"error","error":"%s"}\n' "ghp""_HIMMELFIXTURE0123456789abcdefghijklm" >"$F/new.out"
+printf '{"event":"error","error":"%s"}\n' "ghp""_0123456789abcdefghijklmnopqrstuvwxyz" >"$F/new.out"
 pool acquire --billed
 check "a key-shaped JSON reason is withheld" not_said "0123456789abcdef"
 check "none of the five failed starts is retried" calls_are new 5
