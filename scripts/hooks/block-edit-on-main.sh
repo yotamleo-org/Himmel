@@ -101,11 +101,11 @@ canon() {
             realpath -m "$1" 2>/dev/null
             ;;
         python3)
-            py_armor_capture -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$1" 2>/dev/null || return 1
+            py_armor_capture -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$1" 2>/dev/null || return 1
             printf '%s\n' "$PY_ARMOR_OUT"
             ;;
         python)
-            PY_ARMOR_BIN=python py_armor_capture -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$1" 2>/dev/null || return 1
+            PY_ARMOR_BIN=python py_armor_capture -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$1" 2>/dev/null || return 1
             printf '%s\n' "$PY_ARMOR_OUT"
             ;;
         *)

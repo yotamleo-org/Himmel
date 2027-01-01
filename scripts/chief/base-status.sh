@@ -86,7 +86,7 @@ default_branch=$(_gh repo view --json defaultBranchRef --jq '.defaultBranchRef.n
 
 LOOKBACK_DAYS="${BASE_STATUS_LOOKBACK_DAYS:-30}"
 PR_LIST_LIMIT=200
-slice_days=$(python3 -c \
+slice_days=$(python3 -I -c \
     'import datetime,sys; t=datetime.datetime.now(datetime.timezone.utc).date(); print("\n".join((t - datetime.timedelta(days=d)).isoformat() for d in range(int(sys.argv[1]), -1, -1)))' \
     "$LOOKBACK_DAYS" 2>/dev/null)
 if [ -z "$slice_days" ]; then

@@ -139,6 +139,11 @@ type Result struct {
 	Refused    bool
 	Message    string
 	CwdUnknown bool
+
+	// Tokenized says that the command could be split. Segments then holds, for
+	// each of its segments that runs something, the words from the command word on.
+	Tokenized bool
+	Segments  [][]string
 }
 
 func Flatten(l shell.Locale, s string) string {
@@ -254,6 +259,17 @@ func Run(l shell.Locale, cmd string, set Settings, child Child) Result {
 	}
 	if st.shift {
 		res.CwdUnknown = true
+	}
+	res.Tokenized = true
+	for _, s := range st.segments {
+		if s.lookup || s.core >= len(s.words) {
+			continue
+		}
+		words := make([]string, 0, len(s.words)-s.core)
+		for _, k := range s.words[s.core:] {
+			words = append(words, st.Words[k].Text)
+		}
+		res.Segments = append(res.Segments, words)
 	}
 	st.runChildren(cmd, child, &res)
 	return res

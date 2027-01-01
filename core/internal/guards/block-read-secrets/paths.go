@@ -24,6 +24,7 @@ var marks = []string{
 var places = []string{
 	"/.himmel/secrets", "/.himmel/peer-bridge", "/.himmel/cr-floor-key", "/.config/himmel/peer-bridge", "config-audit",
 	"/.codex/auth.json", "/.gemini/", "userdata/providers/", "/.config/gcloud", "legacy_credentials", "api-credit",
+	"/.ssh/",
 }
 
 func names(lower string) bool {

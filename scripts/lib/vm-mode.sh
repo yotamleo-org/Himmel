@@ -34,7 +34,7 @@ vm_mode_load() {
         return 0
     fi
     local out
-    out="$(python3 -c '
+    out="$(python3 -I -c '
 import json, os, re, sys
 FORBID = re.compile(r"[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]")
 FORBID_IDENT = re.compile(r"[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff*?\[\x22\x27]")
