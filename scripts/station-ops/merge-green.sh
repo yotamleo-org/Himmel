@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # merge-green.sh - one round over the changes the chief handed in: merges each one that GitHub calls green at exactly the noted version.
 # standalone-cli: operator — himmel-merge-green.service starts `run` and `ended`; the chief types `add`, `arm` and `disarm`
-# Usage: merge-green.sh run | ended | add <pr> <full version> <reader model> <judge model> [<guard reader model>] | arm | disarm
-# The folder, the note and the rules: docs/internals/merge-service.md
+# Usage: merge-green.sh run | ended | add <pr> <full version> [<reader model> <judge model> [<guard reader model>]] | wait <pr> | arm | disarm
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 Q="$HOME/.himmel/state/merge-green"
 INBOX="$HOME/.himmel/state/chief-inbox.tsv"
 CP="$HOME/.himmel/state/cp"
+REVIEWS="$HOME/.himmel/state/reviews"
 UNITS="$HOME/.config/systemd/user"
 TRUST=scripts/ci/ci-trust-paths.txt
 PORTED=core/internal/guards/ported.sha256
@@ -28,20 +28,79 @@ repo_name() {
     [[ $url =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s' "$url"
 }
 
+queue_on() { [ -e "$Q/github-queue" ]; }
+
+queue_look() {
+    gh api graphql -f o="${R%/*}" -f r="${R#*/}" -F n="$1" -f query="query(\$o:String!,\$r:String!,\$n:Int!){repository(owner:\$o,name:\$r){pullRequest(number:\$n){
+        id isInMergeQueue timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}" \
+        --jq '.data.repository.pullRequest|[.id,.isInMergeQueue,(.timelineItems.nodes[0]|.createdAt // "-",.reason // "-")]|map(tostring)|join(" ")'
+}
+
+queue_put() {
+    local id since
+    id="$(queue_look "$1" | cut -d' ' -f1)" && [ -n "$id" ] || { unread=1; return 0; }
+    if since="$(gh api graphql -f i="$id" -f h="$2" -f query="mutation(\$i:ID!,\$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:\$i,expectedHeadOid:\$h}){mergeQueueEntry{enqueuedAt}}}" \
+        --jq '.data.enqueuePullRequest.mergeQueueEntry.enqueuedAt' 2>&1)"; then
+        printf '%s %s\n' "$2" "$since" > "$Q/queued/$1" && say "$1 is in GitHub's queue"
+    elif grep -q 'not mergeable' <<< "$since"; then
+        say "$1 not mergeable yet, next round"
+    else
+        back "$1" "$2" "GitHub's queue refused: $(tail -n 1 <<< "$since" | tr '\t' ' ' | cut -c1-200)"
+    fi
+}
+
+queue_leave() {
+    local id in
+    [ -e "$Q/queued/$1" ] || return 0
+    read -r id in _ <<< "$(queue_look "$1")"
+    case "$in" in
+        true) gh api graphql -f i="$id" -f query="mutation(\$i:ID!){dequeuePullRequest(input:{id:\$i}){clientMutationId}}" > /dev/null || return 1 ;;
+        false) ;;
+        *) return 1 ;;
+    esac
+}
+
+queue_failed() {
+    local run
+    run="$(gh api "repos/$R/actions/runs?event=merge_group&status=failure&per_page=100" \
+        --jq "[.workflow_runs[]|select(.head_branch|contains(\"/pr-$1-\"))][0]|select(.)|\"\(.id) \(.html_url)\"")" && [ -n "$run" ] || return 0
+    printf ': %s, see %s' "$(gh api "repos/$R/actions/runs/${run%% *}/jobs?per_page=100" --jq '[.jobs[]|select(.conclusion=="failure").name]|join(", ")' | cut -c1-200)" "${run#* }"
+}
+
+queue_waits() {
+    local head since in when reason
+    read -r _ in when reason <<< "$(queue_look "$1")"
+    case "$in" in
+        true) return 0 ;;
+        false) ;;
+        *) unread=1; return 0 ;;
+    esac
+    [ -e "$Q/queued/$1" ] || return 1
+    read -r head since < "$Q/queued/$1"
+    [ "$head" = "$2" ] || return 1
+    [[ $when != - && ! $when < $since ]] || return 0
+    case "$reason" in
+        merge_conflict) back "$1" "$2" "clashes with a change that reached main before it, join main and hand the new version in" ;;
+        failed_checks) back "$1" "$2" "failed together with main in GitHub's queue$(queue_failed "$1")" ;;
+        *) back "$1" "$2" "GitHub's queue put it out: $reason" ;;
+    esac
+}
+
 away() {
     [ "$(cat "$Q/$1")" = "$text" ] || { say "$1 was handed in again during this round, next round"; return 1; }
-    mv "$Q/$1" "$Q/$2/$1"
+    mv "$Q/$1" "$Q/$2/$1" && rm -f "$Q/queued/$1"
 }
 
 held() { grep -qx "$1" "$Q/holds" || [ -e "$CP/off.pr-$1" ]; }
 
 back() {
+    queue_leave "$1" || { unread=1; say "$1 could not be taken out of GitHub's queue, next round"; return 0; }
     away "$1" back || return 0
+    printf 'back: %s\n' "$3" >> "$Q/back/$1"
     tell "#$1" "$2" "$3"
     say "$1 back: $3"
 }
 
-# stdin: changed paths, $1: the trust list. 0: HIT is the first protected one; 1: none; 2: the list cannot be used
 protected() {
     local list rc=0
     list="$(grep -vE '^[[:space:]]*(#|$)' <<< "$1")" || return 2
@@ -74,7 +133,8 @@ one() {
     [ "$review" != CHANGES_REQUESTED ] || { back "$pr" "$head" "a review asks for changes"; return; }
     [ "$merge" != CONFLICTING ] || { back "$pr" "$head" "clashes with main, join and hand the new version in"; return; }
 
-    # gh pr checks exits 1 on a red check and 8 on a running one, so its words decide, not its code.
+    if queue_on && queue_waits "$pr" "$head"; then return; fi
+
     counts="$(gh pr checks "$pr" --repo "$R" --json name,bucket --jq '[
         ([.[]|select(.bucket=="fail" or .bucket=="cancel")]|length),
         ([.[]|select(.bucket=="pending")]|length),
@@ -84,7 +144,7 @@ one() {
     [[ $lint =~ ^[0-9]+$ ]] && [ "$open" = 0 ] || return 0
     [ "$red" = 0 ] || { back "$pr" "$head" "$red checks are red"; return; }
     [ "$good" -ge 1 ] || return 0
-    [ "$lint" -ge 1 ] || { back "$pr" "$head" "its checks are older than the lint job, join main and hand the new version in"; return; }
+    [ "$lint" -ge 1 ] || queue_on || { back "$pr" "$head" "its checks are older than the lint job, join main and hand the new version in"; return; }
 
     if ! grep -qE '^guard reader [A-Za-z0-9][^:]*: none$' <<< "$text"; then
         list="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$R/contents/$TRUST?ref=main")" \
@@ -99,6 +159,7 @@ one() {
     fi
 
     if held "$pr"; then back "$pr" "$head" "stands on the hold list"; return; fi
+    if queue_on; then queue_put "$pr" "$head"; return; fi
     if out="$(gh pr merge "$pr" --repo "$R" --squash --match-head-commit "$head" 2>&1)"; then
         say "$pr merged by this program"
     elif grep -q 'not mergeable' <<< "$out"; then
@@ -115,7 +176,7 @@ one() {
 run() {
     local f
     R="$(repo_name)" || die "cannot read which GitHub repository this is"
-    mkdir -p "$Q/done" "$Q/back" || die "cannot write $Q"
+    mkdir -p "$Q/done" "$Q/back" "$Q/queued" || die "cannot write $Q"
     [ -r "$Q/holds" ] || die "no readable hold list $Q/holds, nothing merges"
     for f in "$Q"/*; do
         [[ -f $f && ${f##*/} =~ ^[1-9][0-9]*$ ]] && one "${f##*/}"
@@ -123,7 +184,6 @@ run() {
     [ "$unread" = 0 ] || exit "$GITHUB_SILENT"
 }
 
-# systemd calls this after each round, also after one it had to stop, with SERVICE_RESULT and EXIT_STATUS set.
 ended() {
     mkdir -p "$Q" || die "cannot write $Q"
     if [ "${SERVICE_RESULT:-}" = success ]; then
@@ -141,7 +201,6 @@ ended() {
     touch "$Q/told-stuck"
 }
 
-# How many files of a tree no longer have the sum the Go program was compared with.
 worse_sums() {
     local sum blob file bad=0
     while read -r sum blob file; do
@@ -151,9 +210,16 @@ worse_sums() {
     printf '%s' "$bad"
 }
 
+looked() { awk -F'\t' -v who="$2" '$1 == who { name = $2 } END { print name }' "$REVIEWS/$1"; }
+
 add() {
     local pr="$1" head="$2" now tree new rc=0 not="$1 not handed in:"
     [[ $pr =~ ^[1-9][0-9]*$ && $head =~ ^[0-9a-f]{40}$ ]] || die "add needs the number and the full version"
+    if [ $# = 2 ]; then
+        [ -r "$REVIEWS/$head" ] || die "$not there is no record of its reviewers"
+        set -- "$pr" "$head" "$(looked "$head" reader)" "$(looked "$head" judge)" "$(looked "$head" "guard reader")"
+        [ -n "$3" ] && [ -n "$4" ] || die "$not reader or judge is missing in the record"
+    fi
     g fetch -q origin +refs/heads/main:refs/remotes/origin/main "+refs/pull/$pr/head:refs/tmp/pr$pr" || die "$not GitHub does not give its version"
     now="$(g rev-parse "refs/tmp/pr$pr")"
     [ "$now" = "$head" ] || die "$not its version is $now"
@@ -168,7 +234,15 @@ add() {
     mkdir -p "$Q/back" || die "cannot write $Q"
     new="$Q/.$pr.new"
     { printf '%s\n' "$head" "reader $3: none" "judge $4: none"; [ -z "${5:-}" ] || printf 'guard reader %s: none\n' "$5"; } > "$new" \
-        && mv "$new" "$Q/$pr" && rm -f "$Q/back/$pr" && say "$pr handed in"
+        && mv "$new" "$Q/$pr" && rm -f "$Q/back/$pr" "$Q/done/$pr" "$Q/queued/$pr" && say "$pr handed in"
+}
+
+wait_for() {
+    [[ $1 =~ ^[1-9][0-9]*$ ]] || die "wait needs the number"
+    while [ -e "$Q/$1" ]; do sleep "${MERGE_GREEN_LOOK:-20}"; done
+    if [ -e "$Q/back/$1" ]; then say "$1 came $(tail -n 1 "$Q/back/$1")"; exit 1; fi
+    [ -e "$Q/done/$1" ] || die "$1 is not handed in"
+    say "$1 is on main"
 }
 
 arm() {
@@ -196,6 +270,7 @@ disarm() {
 
 case "${1:-}:$#" in
     run:1 | ended:1 | arm:1 | disarm:1) "$1" ;;
-    add:5 | add:6) shift; add "$@" ;;
-    *) die "usage: merge-green.sh run | ended | add <pr> <full version> <reader model> <judge model> [<guard reader model>] | arm | disarm" ;;
+    add:3 | add:5 | add:6) shift; add "$@" ;;
+    wait:2) wait_for "$2" ;;
+    *) die "usage: merge-green.sh run | ended | add <pr> <full version> [<reader model> <judge model> [<guard reader model>]] | wait <pr> | arm | disarm" ;;
 esac

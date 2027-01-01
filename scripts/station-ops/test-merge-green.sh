@@ -29,6 +29,12 @@ while [ $# -gt 0 ]; do [ "$1" != --jq ] || jq="$2"; shift; done
 give() { [ -f "$GH_DIR/$1" ] && jq -r "$jq" "$GH_DIR/$1"; }
 case "$all" in
     "pr view "*) give "view.$n" ;;
+    *enqueuePullRequest*) echo "$all" >> "$GH_DIR/line"; [ ! -f "$GH_DIR/line-no" ] || { cat "$GH_DIR/line-no" >&2; exit 1; }
+        echo '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"enqueuedAt":"2027-01-02T10:00:00Z"}}}}' | jq -r "$jq" ;;
+    *dequeuePullRequest*) [ ! -f "$GH_DIR/stuck" ] || exit 1; echo out >> "$GH_DIR/line" ;;
+    *isInMergeQueue*) give look ;;
+    *"runs?event=merge_group"*) give runs ;;
+    *runs/55/jobs*) give jobs ;;
     "pr checks "*) give "checks.$n" ;;
     "pr merge "*) echo "$all" >> "$GH_DIR/merged"; [ ! -f "$GH_DIR/no.$n" ] || { cat "$GH_DIR/no.$n" >&2; exit 1; } ;;
     *merge-async*) echo "$all" >> "$GH_DIR/merged" ;;
@@ -65,7 +71,7 @@ LINES=$'reader m1: none\njudge m2: none'
 GREEN='[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{"name":"docs","bucket":"skipping"}]'
 view() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","reviewDecision":"%s"}\n' "${1:-OPEN}" "${2:-$H}" "${3:-MERGEABLE}" "${4:-main}" "${5:-}" > "$T/gh/view.7"; }
 fresh() {
-    rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$HOME/.himmel/state/cp/off.pr-7"
+    rm -rf "$Q" "$INBOX" "$T/gh/merged" "$T/gh/no.7" "$T/gh/during" "$T/gh/line" "$T/gh/line-no" "$T/gh/stuck" "$T/gh/runs" "$HOME/.himmel/state/cp/off.pr-7"
     mkdir -p "$Q"; : > "$Q/holds"; : > "$T/gh/merged"
     printf '%s\n%s\n' "$H" "$LINES" > "$Q/7"
     view; echo "$GREEN" > "$T/gh/checks.7"; echo '[{"filename":"app.txt"}]' > "$T/gh/files.7"
@@ -131,6 +137,36 @@ fresh; echo 'X is not mergeable: the base branch policy' > "$T/gh/no.7"; round; 
 fresh; echo 'this is part of a stack' > "$T/gh/no.7"; round
 has "a stack: asked the other way at the noted version" "$(cat "$T/gh/merged")" "merge-async -f merge_method=squash -f sha=$H"
 
+look() { printf '{"data":{"repository":{"pullRequest":{"id":"PR_7","isInMergeQueue":%s,"timelineItems":{"nodes":[%s]}}}}}\n' "$1" "${2:+{\"createdAt\":\"$2\",\"reason\":\"$3\"\}}" > "$T/gh/look"; }
+line() { cat "$T/gh/line" 2>/dev/null; }
+inline() { fresh; : > "$Q/github-queue"; look false; round; look "${1:-true}" "${2:-}" "${3:-}"; : > "$T/gh/line"; }
+fresh; : > "$Q/github-queue"; look false; round
+has "GitHub's queue on: put in at the noted version" "$(line)" "-f i=PR_7 -f h=$H "
+is "GitHub's queue on: not merged by this program" "$(cat "$T/gh/merged")" ""
+stays "in the queue"
+look true; : > "$T/gh/line"; round; is "in the queue: not put in again" "$(line)" ""
+inline false; round; is "out of the queue without a word yet: not put in again" "$(line)" ""; stays "out of the queue without a word yet"
+inline; view MERGED; round; there "merged by the queue: lies in done" "$Q/done/7"; gone "merged by the queue: the mark is gone" "$Q/queued/7"
+inline false 2027-01-02T10:05:00Z failed_checks
+echo '{"workflow_runs":[{"id":54,"html_url":"u54","head_branch":"gh-readonly-queue/main/pr-70-abc"},{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-abc"}]}' > "$T/gh/runs"
+echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"tests 3/5","conclusion":"failure"}]}' > "$T/gh/jobs"
+comes_back "put out by red checks" "failed together with main in GitHub's queue: tests 3/5, see u55"
+has "put out by red checks: the builder's wait says why" "$(bash "$S" wait 7)" "7 came back: failed together with main in GitHub's queue: tests 3/5, see u55"
+inline false 2027-01-02T10:05:00Z failed_checks; comes_back "put out, the run cannot be found" "failed together with main in GitHub's queue"
+inline false 2027-01-02T10:05:00Z merge_conflict; comes_back "put out by a clash" "join main"
+inline false 2027-01-02T10:05:00Z manual; comes_back "put out by hand" "put it out: manual"
+inline false 2027-01-02T09:00:00Z failed_checks; round; stays "an older word about the queue"
+fresh; : > "$Q/github-queue"; look false 2027-01-02T09:00:00Z failed_checks; round; has "put out before and handed in again: goes in" "$(line)" "-f i=PR_7"
+inline; echo 7 > "$Q/holds"; comes_back "a hold in the queue" "hold list"; is "a hold in the queue: taken out" "$(line)" "out"
+inline; echo 7 > "$Q/holds"; : > "$T/gh/stuck"; round; stays "a hold that could not take it out"; is "a hold that could not take it out: the round's code" "$rc" 75
+fresh; : > "$Q/github-queue"; look false; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; round; has "no lint job: the queue runs it, no join" "$(line)" "-f i=PR_7"
+fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/line-no"; comes_back "refused by the queue" "queue refused: GraphQL: no rights"
+fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
+fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
+fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
+fresh; view MERGED; round; has "the builder's wait: on main" "$(bash "$S" wait 7)" "7 is on main"
+fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
+
 ended() { SERVICE_RESULT="$1" EXIT_STATUS="$2" bash "$S" ended; }
 said() { grep -c . "$INBOX" 2>/dev/null; }
 fresh; ended timeout TERM; ended timeout TERM
@@ -146,6 +182,11 @@ fresh; mkdir -p "$Q/back"; : > "$Q/back/21"
 change 21 app.txt two; add 21 "$V" m1 m2
 is "add: the note" "$(cat "$Q/21")" "$V"$'\n'"$LINES"
 gone "add: no longer in back" "$Q/back/21"
+REV="$HOME/.himmel/state/reviews"; mkdir -p "$REV"
+fresh; add 21 "$V"; refused "no names and no record" "no record of its reviewers" 21
+printf 'reader\tm0\tnone\nreader\tm1\tnone; round 2\n' > "$REV/$V"; add 21 "$V"; refused "no judge in the record" "reader or judge is missing" 21
+printf 'judge\tm2\tnone\n' >> "$REV/$V"; add 21 "$V"
+is "add: the names come from the record, the newest of each" "$(cat "$Q/21")" "$V"$'\n'"$LINES"
 add 21 "$H" m1 m2; has "add, another version: the reason" "$out" "its version is $V"
 change 22 hooks/a.sh two sums; add 22 "$V" m1 m2; refused "protected file" "hooks/a.sh needs a guard reader" 22
 add 22 "$V" m1 m2 m3; has "add, with a guard reader: the line" "$(cat "$Q/22")" "guard reader m3: none"

@@ -15,15 +15,31 @@ journalctl --user -u himmel-merge-green     # what it did
 one comes 4 minutes after the last one ended, so two rounds never overlap. After a restart the timer starts by itself,
 before anybody signs in when lingering is on (`loginctl enable-linger`; `arm` says when it is off).
 
+## With GitHub's merge queue
+
+Off unless the file `~/.himmel/state/merge-green/github-queue` exists. Only for a repository whose main goes through a
+merge queue. Then the service puts a finished change into that queue instead of merging it, and looks each round:
+
+- **Merged** by the queue: done.
+- **Put out by red checks:** handed back with the names of the red jobs and the address of the run.
+- **Put out by a clash:** handed back with the request to join main. Nothing else asks for a join.
+- **A hold, a new version or another reason to hand it back:** it leaves the queue first. When that fails, the next
+  round tries again.
+
 ## Hand a change in
 
 ```bash
+bash scripts/station-ops/merge-green.sh add <pr> <full version>
 bash scripts/station-ops/merge-green.sh add <pr> <full version> <reader model> <judge model> [<guard reader model>]
 ```
 
+Without names it takes them from the record of that version, `~/.himmel/state/reviews/<full version>`: one line per
+answer, with the reviewer, the model and what was said, a tab between them.
+
 `add` refuses when GitHub has another version, when the change clashes with main, when it makes the sums in
 `core/internal/guards/ported.sha256` worse than on main, or when it touches a path of `scripts/ci/ci-trust-paths.txt`
-and no guard reader is named. Otherwise it writes the note:
+and no guard reader is named. The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on main", or
+"came back" with the reason. Otherwise it writes the note:
 
 ```text
 <full version>
@@ -37,7 +53,9 @@ guard reader <model>: none
 | Name | What it is |
 |---|---|
 | `<pr>` | A handed-in change |
-| `done/`, `back/` | Merged; handed back |
+| `done/`, `back/` | Merged; handed back, with the reason in the last line |
+| `github-queue` | The switch for GitHub's merge queue |
+| `queued/` | What the service put into that queue: the version and the time |
 | `holds` | Numbers that never merge, one per line. Without this file nothing merges |
 | `only` | While it holds numbers, just those merge and the others wait |
 | `last-round` | Its time is the end of the last good round |
