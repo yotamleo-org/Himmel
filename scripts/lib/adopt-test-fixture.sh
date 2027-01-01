@@ -35,6 +35,8 @@ for rel in sys.stdin.buffer.read().split(b"\0"):
     if not rel:
         continue
     rel = os.fsdecode(rel)
+    if not os.path.lexists(rel):
+        continue
     out = os.path.join(dst, rel)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
