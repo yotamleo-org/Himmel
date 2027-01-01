@@ -323,7 +323,7 @@ close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither i
 (wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
-no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+no live worker or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
@@ -1028,7 +1028,7 @@ obs_run() {
     local m0 doc="$DOC"
     read -r m0 _ </proc/uptime
     bash "$OBSERVE_REAL" --repo-dir "$W/repo" --read-ok 1 --limit 200 --tick-elapsed 0 --mono0 "$m0" --doc "$doc" --grace 10 \
-        --tick-unowned none --owner-keys " " --cloud-tsv "$W/none.tsv" "$@" < "${OBS_ROWS:-$W/rows.tsv}"
+        --tick-unowned none --owner-keys " " "$@" < "${OBS_ROWS:-$W/rows.tsv}"
 }
 skips_are() { [ "$(skip_total)" = "$1" ]; }
 no_obs_left() { [ "$(spool_n '\.obs$')" = 0 ]; }

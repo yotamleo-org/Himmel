@@ -269,10 +269,6 @@ scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
-scripts/cloud/test-check-env.sh	0
-scripts/cloud/test-package-skills.sh	0
-scripts/cloud/test-parity-probe.sh	11
-scripts/cloud/test-setup-env.sh	1
 scripts/codex/test-bump-codex-sessionend-timeout.sh	0
 scripts/codex/test-codex-arg-filter.sh	0
 scripts/codex/test-codex-hook-parity.sh	2
@@ -472,7 +468,6 @@ scripts/handover/chief-kit/test-inbox-follow.sh	1
 scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	11
-scripts/handover/chief-kit/test-launch-cloud.sh	2
 scripts/handover/chief-kit/test-worker-budget.sh	2
 scripts/handover/chief-kit/test-worker-doc-lock.sh	13
 scripts/handover/chief-kit/test-worker-event.sh	47
@@ -502,7 +497,6 @@ scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-run-suite.sh	1
 scripts/handover/chief-kit/test-series-ledger.sh	6
-scripts/handover/chief-kit/test-shepherd.sh	2
 scripts/handover/chief-kit/test-station-sync.sh	4
 scripts/handover/chief-kit/test-status-drift-b.sh	81
 scripts/handover/chief-kit/test-status-drift-c.sh	53

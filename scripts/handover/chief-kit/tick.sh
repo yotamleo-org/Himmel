@@ -340,7 +340,7 @@ close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither i
 (wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
-no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+no live worker or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
@@ -560,15 +560,6 @@ unpushed for <age>. skip = no vault configured (TICK_VAULT_DIR, else the handove
 root's parent). Thresholds: TICK_VAULT_STALL_MIN (20), TICK_VAULT_PUSHLAG_MIN (60).
 Sits between tracker= and denials=; chief-wait.sh wakes on a class change to
 STALL/PUSH-LAG only.
-
-cloud=<ok|STALL:<ticket>[,<ticket>...]|skip> is the liveness of the
-claude.ai cloud sessions in the bucket's cloud-sessions.tsv (next to --doc), from
-cloud-liveness.mjs: STALL = a session with no branch/PR N min after launch, an open
-PR with no CLOUD-DONE and no commit for M min, or a CLOUD-DONE no live leg doc names.
-skip = no tsv, no --doc, or the forge unreadable. ONE `gh pr list` (inside the gql
-budget) and one ls-remote, both timeout-bounded. Thresholds: CLOUD_LIVENESS_BRANCH_MIN
-(30), _PR_MIN (60), _DONE_MIN (15), _WINDOW_H (48). Sits after vault=;
-chief-wait.sh wakes on a class change to STALL only. board.mjs lists each session.
 
 stall=<pr>:<class>[,<pr>:<class>...] is the open PRs pr-stall.sh calls stuck
 (conflict, no-ci, ci-slow, idle), himmel's own repo only. Absent when none is stuck; a failed
@@ -2968,14 +2959,6 @@ while IFS=$'\t' read -r o_label o_lock _; do
     o_key="$(ticket_key "${o_doc##*/}")"
     [ -z "$o_key" ] || owner_keys="$owner_keys$o_key "
 done <<< "$leg_candmap"
-leg_owner_keys="$owner_keys"
-cloud_tsv=""
-[ -n "$console_doc" ] && cloud_tsv="${console_doc%/*}/cloud-sessions.tsv"
-if [ -n "$cloud_tsv" ] && [ -f "$cloud_tsv" ]; then
-    while IFS=$'\t' read -r _ c_key _; do
-        [[ "$c_key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && owner_keys="$owner_keys$c_key "
-    done < "$cloud_tsv"
-fi
 held_tsv=""
 held_read_failed=""
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
@@ -3237,12 +3220,6 @@ if [ -n "$console_doc" ] && [ -n "$stale_summary" ]; then
                 [ "$unowned_n" -eq 0 ] || unowned_summary="$unowned_n:$unowned_list"
             fi ;;
     esac
-fi
-
-cloud_summary=skip
-if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -f "${console_doc%/*}/cloud-sessions.tsv" ] && command -v node >/dev/null 2>&1; then
-    cloud_summary="$(timeout -k 5 "$(tick_bound 60)" node "$HERE/cloud-liveness.mjs" --bucket "${console_doc%/*}" --repo "$pr_repo" 2>/dev/null)" || cloud_summary=skip  # gnu-ok: console kit is Linux-only
-    case "$cloud_summary" in ok|skip|STALL:*) ;; *) cloud_summary=skip ;; esac
 fi
 
 orphans_wip=skip
@@ -3977,7 +3954,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         pd_age=0
     fi
     if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
-        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
+        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
         pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
@@ -5572,7 +5549,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$busedge_tail" ] || printf 'bus edges: %s\n' "${busedge_tail# busedge=}"
     [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
-    printf 'cloud: %s\n' "$cloud_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
     [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
@@ -5658,7 +5634,6 @@ else
     compact_field board "$board_summary"
     compact_field tracker "$tracker_summary"
     compact_field vault "$vault_summary"
-    compact_field cloud "$cloud_summary"
     compact_field untracked "$untracked_summary"
     compact_field orphans-wip "$orphans_wip"
     compact_field orphans-wip-age "$orphans_wip_age"
@@ -5851,8 +5826,7 @@ if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
         [ -f "$a/scripts/state/observe.sh" ] && exec bash "$a/scripts/state/observe.sh" "${@:2}"' _ "$HERE" \
         --repo-dir "$pr_repo" --read-ok "$((pr_list_rc == 0))" --limit 200 --tick-elapsed "$SECONDS" --mono0 "$himmel_state_mono0" \
         --doc "$console_doc" \
-        --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$leg_owner_keys" \
-        --cloud-tsv "$cloud_tsv"; } >/dev/null 2>&1
+        --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$owner_keys"; } >/dev/null 2>&1
 fi
 tick_part end
 (exit "$tick_rc")

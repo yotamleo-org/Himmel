@@ -192,7 +192,7 @@ current model (none again until the model changes) and prints a line only for a 
 
 A detached or default-branch worktree is skipped, and the sweep appends nothing for it.
 
-**The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
+**The chief override.** An operator branch, a Dependabot branch, a hand-authored branch and a
 thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
 branch's worktree: `bash scripts/handover/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
 or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the
