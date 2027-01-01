@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# related-notes.py names related vault notes in a vault of more than 1,000 notes.
+# Promise: a clip in a vault of more than 1,000 notes gets links to notes that exist, and a failed search is never called an empty one.
 # The search itself is a stand-in: a copied tree whose qmd-bounded.sh prints a fixed answer.
 set -u -o pipefail
 
