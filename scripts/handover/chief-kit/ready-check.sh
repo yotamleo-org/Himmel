@@ -173,18 +173,10 @@
 #      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
 #      library is loaded. Not part of `--only 7`.
 #
-# 23. Core on the real PR: every path the PR touches, the new names from
-#      the files list check 9 reads plus the old names of renamed files from the same
-#      reading, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
-#      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
-#      script's tree and the project's mirror (jira_mirror_dir), through scripts/lib/core-spec-lines.sh; a CORE answer then needs
-#      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
-#      NO-SPEC or SPEC-STALE and BYPASS-NEEDS-SPEC FAIL naming the key and the first core path or
-#      `label core`; UNKNOWN FAILs as unread, naming `jira mirror`; an error, no output or any other
-#      word (or a path holding a comma) FAILs as unread, naming why. The worst key decides. A title with no
+# 23. Ticket key: the PR title names a ticket as [KEY] (ticket_keys_from_title). A title with no
 #      key passes only for a Dependabot dependency-only PR (dep_pr_generated) and FAILs
-#      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
-#      `--observe` does not demote it.
+#      otherwise; a title that cannot be read FAILs as unread. Nothing written. Not part of
+#      `--only 7`; `--observe` does not demote it.
 #
 # 24. User summary: the PR body (cov_body) must open with a `## User summary` of at least 5
 #      plain words (scripts/lib/pr_user_summary.py); a rejection or a missing helper FAILs, a Dependabot
@@ -1078,15 +1070,6 @@ cov_head="$SHA"
 if [ "$ONLY7" -eq 1 ]; then
     cov_head=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid' 2>/dev/null | tr -d '\r') || cov_head=""  # swallow-ok: check 20 names an unreadable head
 fi
-# shellcheck disable=SC2329  # core-spec-lines.sh, sourced for check 23, calls it
-jira_run() {
-    if [ -n "${JIRA_CMD:-}" ]; then
-        "$JIRA_CMD" "$@" 2>&1
-    else
-        cov_primary=$(cd "$SELF_DIR" && cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)
-        node "$cov_primary/scripts/jira/dist/index.js" "$@" 2>&1
-    fi
-}
 dep_pr_generated() {
     local author files prev bad
     if [ "$ONLY7" -eq 0 ]; then
@@ -1124,54 +1107,32 @@ case "$us_rc" in
 esac
 
 if [ "$ONLY7" -eq 0 ]; then
-    core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
-    core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
-    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || core_title=""
-    core_out=""; core_rc=0; core_keys=""
-    if [ -z "$core_title" ]; then
-        core_out="FAIL unread (cannot read the PR title)"
-    elif [ ! -f "$core_lib/ticket-status.sh" ]; then
-        core_out="FAIL unread (no ticket-status.sh at $core_lib)"
+    key_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
+    key_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || key_title=""
+    key_out=""; key_rc=0; key_names=""
+    if [ -z "$key_title" ]; then
+        key_out="FAIL unread (cannot read the PR title)"
+    elif [ ! -f "$key_lib/ticket-status.sh" ]; then
+        key_out="FAIL unread (no ticket-status.sh at $key_lib)"
     else
-        core_keys=$(
+        key_names=$(
             # shellcheck source=/dev/null
-            . "$core_lib/ticket-status.sh" || exit 70
+            . "$key_lib/ticket-status.sh" || exit 70
             declare -F ticket_keys_from_title >/dev/null || exit 70
-            ticket_keys_from_title "$core_title"
-        ) || core_rc=$?
-        if [ "$core_rc" -eq 1 ] && dep_pr_generated; then
-            core_out="PASS skipped (dependency-only PR, no key)"
-        elif [ "$core_rc" -eq 1 ]; then
-            core_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
-        elif [ "$core_rc" -ne 0 ] || [ -z "$core_keys" ]; then
-            core_out="FAIL unread (cannot read the title's keys with $core_lib/ticket-status.sh)"
-        elif [ -z "${files_json:-}" ]; then
-            core_out="FAIL unread (cannot read the PR's files)"
-        elif ! core_prev=$(kept_files '.previous_filename // empty'); then
-            core_out="FAIL unread (cannot read the PR's renamed files)"
-        elif [ ! -f "$SELF_DIR/../../lib/core-spec-lines.sh" ]; then
-            core_out="FAIL unread (no core-spec-lines.sh at $core_lib)"
+            ticket_keys_from_title "$key_title"
+        ) || key_rc=$?
+        if [ "$key_rc" -eq 1 ] && dep_pr_generated; then
+            key_out="PASS skipped (dependency-only PR, no key)"
+        elif [ "$key_rc" -eq 1 ]; then
+            key_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
+        elif [ "$key_rc" -ne 0 ] || [ -z "$key_names" ]; then
+            key_out="FAIL unread (cannot read the title's keys with $key_lib/ticket-status.sh)"
         else
-            core_rc=0
-            core_out=$(
-                # shellcheck source=/dev/null
-                . "$SELF_DIR/../../lib/core-spec-lines.sh" || exit 70
-                declare -F core_spec_lines >/dev/null || exit 70
-                core_spec_lines "$core_keys" "$files_json
-$core_prev" "$core_list" "$core_lib"
-            ) || core_rc=$?
-            [ "$core_rc" -eq 0 ] || core_out="FAIL unread (cannot run the core gate with $core_lib/core-spec-lines.sh)"
+            key_out="PASS ${key_names//$'\n'/ }"
         fi
     fi
-    if grep -q '^FAIL' <<< "$core_out"; then
-        printf '%s\n' "$core_out" | sed -n 's/^FAIL /[FAIL] 23. core: /p'
-        mark_fail
-    elif ! grep -q '^PASS ' <<< "$core_out"; then
-        echo "[FAIL] 23. core: unread (the core gate gave no result)"
-        mark_fail
-    else
-        printf '%s\n' "$core_out" | awk '!seen[$0]++' | sed -n 's/^PASS /[PASS] 23. core: /p'
-    fi
+    echo "[${key_out%% *}] 23. ticket key: ${key_out#* }"
+    [ "${key_out%% *}" = PASS ] || mark_fail
 fi
 
 ev_proof_of() {

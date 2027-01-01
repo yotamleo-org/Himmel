@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# evidence: a change to a core script with no signed plan starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# verify: fix
+# mutate: scripts/handover/chief-kit/ready-check.sh::    [ "${key_out%% *}" = PASS ] || mark_fail
+# mutate-with: :
+# not-shown: GitHub and Jira, which stubs answer, and the brief writer and the work list, which still ask until the next pull request
+set -Euo pipefail
+trap 'echo "fixture error at $LINENO"; exit 2' ERR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
+repo=$PWD
+KP=HIMMEL
+. scripts/lib/prim.sh || exit 2
+w=$(tmpdir) || exit 2
+trap 'rm -rf "$w"' EXIT
+fail() { tail -8 "$w/out"; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+mkdir -p "$w/home" "$w/mirror" "$w/jira" "$w/worker" "$w/main"
+cat > "$w/jira/index.js" <<'JS'
+const [area, verb, ...rest] = process.argv.slice(2);
+require('fs').appendFileSync(process.env.ASKED, `${area} ${verb}\n`);
+const key = rest[rest.length - 1];
+if (verb === 'core-check') console.log(`CORE ${key} scripts/handover/chief-kit/go.sh`);
+else if (verb === 'spec-check') { console.log(`NO-SPEC ${key}`); process.exitCode = 1; }
+else if (verb === 'bucket-check') console.log(key.endsWith('-2') ? `DONE ${key}` : `IN ${key} current=v1 via=mirror`);
+else process.exitCode = 2;
+JS
+git init -q "$w/main"
+brief() {
+    printf -- '---\ndescription: "Change a core script"\nresume_cwd: %s\n---\n# %s - change a core script\n\n> **Prior art:** none found (a search)\n> **Contract:** change it\n> **Writes:** scripts/handover/chief-kit/go.sh\n\n## Results (newest at the bottom)\n' "$2" "$1" > "$w/brief.md"
+}
+lint() {
+    : > "$w/asked"
+    rc=0
+    ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" JIRA_PROJECTS="$KP" JIRA_PROJECT_KEY="$KP" \
+        BRIEF_LINT_MIRROR="$w/mirror" BRIEF_LINT_JIRA_CLI="$w/jira/index.js" \
+        bash scripts/handover/chief-kit/brief-lint.sh "$@" "$w/brief.md" > "$w/out" 2>&1 || rc=$?
+}
+brief "$KP-1" "$w/worker"
+lint
+[ "$rc" = 0 ] || fail "a worker for a core script with no signed plan is refused"
+[ "$(sort -u "$w/asked")" = "release bucket-check" ] || fail "the start of a worker asks Jira for a signature"
+lint --core-only --skip-bucket
+[ "$rc" = 0 ] || fail "the launch check refuses a core script with no signed plan"
+echo "worker for a core script, no signed plan: starts"
+brief "$KP-2" "$w/worker"
+lint
+[ "$rc" = 3 ] || fail "a brief for a finished ticket is not refused"
+brief "$KP-1" "$w/main"
+lint
+[ "$rc" = 3 ] || fail "a worker in the main folder is not refused"
+echo "finished ticket, worker in the main folder: refused"
+
+rc=0
+# shellcheck disable=SC2016
+KP="$KP" bash -c '
+    KP=$KP; set -uo pipefail
+    . scripts/handover/chief-kit/tests/testlib-ready-check.sh >/dev/null || exit 3
+    reset_stubs
+    STUB_FILES="scripts/handover/chief-kit/go.sh"
+    c=0; out=$(STUB_CORE_ANSWERS="$KP-100|CORE $KP-100 scripts/handover/chief-kit/go.sh" run) || c=$?
+    printf "core %s\n" "$c"; grep -F "] 23. " <<< "$out"
+    reset_stubs
+    STUB_PR_TITLE="chore: no ticket named"
+    c=0; out=$(run) || c=$?
+    printf "keyless %s\n" "$c"; grep -F "] 23. " <<< "$out"
+' "$repo/scripts/handover/chief-kit/evidence-14751.sh" > "$w/out" 2>&1 || rc=$?
+[ "$rc" = 0 ] || fail "the ready check could not be run (exit $rc)"
+cat "$w/out"
+grep -A1 '^core ' "$w/out" | grep -Eq '^\[PASS\] 23\. .*-100$' || fail "the ready check refuses a core script with no signed plan"
+grep -Eq '^\[FAIL\] 23\. .*no ticket key in the title' "$w/out" || fail "a title without a ticket key is not refused"
+grep -q '^keyless 1$' "$w/out" || fail "the ready check lets a title without a ticket key through"
+
+export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
+anchor="$w/anchor"
+mkdir -p "$anchor/scripts/jira/dist" "$anchor/scripts/cr" "$w/bin"
+# shellcheck disable=SC2016
+printf 'case "$1" in active|verify) exit 0 ;; esac\n' > "$anchor/scripts/cr/pr-check-prepublish.sh"
+cp "$w/jira/index.js" "$anchor/scripts/jira/dist/index.js"
+cat > "$w/bin/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$ARGV_LOG"
+case "$*" in
+    "pr list"*) ;;
+    "pr create"*) echo "https://github.com/owner/repo/pull/9" ;;
+    *) exit 99 ;;
+esac
+GH
+chmod +x "$w/bin/gh"
+git init -q --bare "$w/origin"
+git -C "$w/origin" symbolic-ref HEAD refs/heads/main
+git init -q "$w/work"
+cd "$w/work" || exit 2
+git config user.name fixture
+git config user.email fixture
+git checkout -q -b main 2>/dev/null || true
+git remote add origin "$w/origin"
+mkdir -p scripts/ci core
+printf '^core/\n' > scripts/ci/core-paths.txt
+echo base > core/loop.sh
+git add -A
+git commit -qm base
+git push -q origin main
+git checkout -qb feat/acme-1-x
+echo change >> core/loop.sh
+git commit -qam change
+git push -q -u origin feat/acme-1-x
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git rev-parse HEAD)" > .git/cr-critic-scores.jsonl
+printf 'fix(x): [ACME-1] change the loop\n' > "$w/title"
+printf '## User summary\nWorkers see the loop change.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body"
+export ARGV_LOG="$w/argv"
+: > "$ARGV_LOG"
+: > "$w/asked"
+rc=0
+ASKED="$w/asked" FORGE=github CR_APP=0 GH_CMD="$w/bin/gh" HIMMEL_REPO="$anchor" WORKER_SESSION_JIRA_STATUS=0 \
+    bash "$repo/scripts/lanes/worker-pr-open.sh" "$w/title" "$w/body" > "$w/out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] || ! grep -q '^pr create' "$ARGV_LOG"; then fail "no pull request opens for a core script with no signed plan"; fi
+if grep -q '^release ' "$w/asked"; then fail "opening a pull request asks Jira for a signature"; fi
+echo "pull request for a core script, no signed plan: opened"
+echo "EVIDENCE-CLAIM holds"

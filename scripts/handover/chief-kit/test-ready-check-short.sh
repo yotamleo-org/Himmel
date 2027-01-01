@@ -47,7 +47,7 @@ fresh; rm -f "$LEDGER"; refused "a review log that is gone" 18
 fresh; printf '%s\n' "$FINDING" | jq -c '.station_id = "ffffffffffffffff" | .severity = "minor" | .verdict = "refuted"' >> "$LEDGER"; refused "review rows of another station without its signature" 18
 fresh; mkdir "$REPO/.git/cr-station.import.lock"; refused "an import of review rows that is not finished" 18
 rmdir "$REPO/.git/cr-station.import.lock"
-fresh; STUB_CORE_ANSWERS="$KP-100|CORE $KP-100 scripts/x/run.sh"; refused "a core change without a signed plan" 23
+fresh; STUB_PR_TITLE="chore: no ticket named"; refused "a title without a ticket key" 23
 fresh; STUB_PR_BRANCH="codex/$kpl-100-thing"; refused "a Codex-built change without its judge" 22
 fresh; STUB_RED=""; refused "a change of code without a proof" 25
 fresh; STUB_RED='\n## Proof\nBefore: the page stayed empty. After: it lists both changes.\n'; passes "before and after under Proof"
