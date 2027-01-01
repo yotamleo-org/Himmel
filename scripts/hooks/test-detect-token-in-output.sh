@@ -329,9 +329,9 @@ for real in "$(mk_tok "ghp""_" "HIMMELFIXTURE${pat_body:0:17}")" "ghp""_HIMMELFI
     run_hook "$(j_write "s15-$n" "export T=$real")"
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "no word in front excuses a token of real shape ($n)"; else fail "a token of real shape is silent ($n, count=$(sent_count), before=$before)"; fi
 done
-for k in 20 32 33 34 35 36; do
-    before=$(sent_count)
-    run_hook "$(j_write "s17-$k" "export T=ghp""_$(rep Z "$k")$TOK_GHP")"
+for k in 20 32 33 34 35 36 76 80; do
+    before=$(sent_count); kind="ghp""_"; [ "$k" -lt 76 ] || kind="github""_pat_"
+    run_hook "$(j_write "s17-$k" "export T=$kind$(rep Z "$k")$TOK_GHP")"
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued to a made-up one ($k) is still named and paged"; else fail "a made-up token ($k) swallowed the real one (count=$(sent_count), before=$before)"; fi
 done
 
