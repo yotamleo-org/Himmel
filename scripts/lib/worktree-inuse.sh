@@ -82,10 +82,14 @@ _worktree_inuse_ancestry() {
 }
 
 worktree_file_open() {
-    local real proc="${WORKTREE_INUSE_PROC:-/proc}"
+    local real row seen=0 proc="${WORKTREE_INUSE_PROC:-/proc}"
     [ "$(uname -s)" = Linux ] || return 1
-    real=$(cd "$1" 2>/dev/null && pwd -P) || return 0
-    [ -n "$(find "$proc" -mindepth 3 -maxdepth 3 -path '*/fd/*' -lname "$real/*" -print -quit 2>/dev/null)" ]
+    real=$(cd "$1" && pwd -P) || return 0
+    while IFS= read -r row; do
+        [ "$row" != open ] || return 0
+        seen=1
+    done < <(find "$proc" -mindepth 3 -maxdepth 3 -path '*/fd/*' \( -lname "$real/*" -exec echo open \; -quit -o -path "$proc/$$/fd/*" -exec echo seen \; \) 2>/dev/null)
+    [ "$seen" -eq 0 ]
 }
 
 worktree_in_use() {
