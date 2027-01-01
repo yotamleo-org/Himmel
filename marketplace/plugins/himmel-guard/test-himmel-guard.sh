@@ -54,17 +54,19 @@ if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts 
 cat > "$tmp/all-probe.sh" <<'PROBE'
 { printenv LC_ALL || echo unset; } >"$LANG_SEEN"
 PROBE
+cp "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh"
 for row in 'not a call|{}' 'a call it translates|{"tool_name":"run_terminal_command","tool_input":{"command":"ls"}}' 'a call as it is|{"tool_name":"Read","tool_input":{}}'; do
-    for system in darwin24 linux-gnu; do
-        all_seen=''
+    for system in darwin24 linux-gnu darwin24-query; do
+        all_seen='' probe=all-probe
+        [ "$system" != darwin24-query ] || probe=block-token-shaped-web-query
         for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
             : > "$tmp/all-seen"
             printf '%s' "${row#*|}" | env -u LC_ALL -u LANG -u LC_CTYPE OSTYPE="$system" ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/all-seen" \
-                bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/all-probe.sh" >/dev/null 2>&1
+                bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/$probe.sh" >/dev/null 2>&1
             all_seen="$all_seen$(cat "$tmp/all-seen")|"
         done
         want='unset|unset|C.UTF-8|'
-        [ "$system" = linux-gnu ] || want='C|C|C|'
+        [ "$system" != darwin24 ] || want='C|C|C|'
         if [ "$all_seen" = "$want" ]; then ok "14306 ${row%%|*}, on $system: the check's language"; else bad "14306 ${row%%|*}, on $system: want '$want', got '$all_seen'"; fi
     done
 done

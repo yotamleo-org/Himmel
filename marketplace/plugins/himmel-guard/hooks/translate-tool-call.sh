@@ -6,10 +6,10 @@ set -u
 verdict=2 limit=8 group='' watcher=''
 trap 'exit "$verdict"' EXIT
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
-case ${OSTYPE:-} in darwin*) export LC_ALL=C ;; esac
 check=''
 [ "$#" -eq 0 ] || check=${!#}
 [ "$check" != --himmel-skip ] || check=''
+case ${OSTYPE:-}:$check in darwin*:*/block-token-shaped-web-query.sh) ;; darwin*) export LC_ALL=C ;; esac
 check=${check##*/}
 check=${check%.sh}
 
