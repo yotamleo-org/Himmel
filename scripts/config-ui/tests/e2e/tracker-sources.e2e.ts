@@ -15,6 +15,6 @@ for (const tracker of ["jira", "local", "github", "none"] as TrackerKind[]) {
     await page.goto("about:blank");
     await page.goto(`${h.url}&page=kanban`);
     await expect(page.locator("#w21-status")).toHaveAttribute("data-view", "breakdown");
-    expect(await page.evaluate(() => location.hash)).toBe("#/status?view=breakdown");
+    await expect(page).toHaveURL(/#\/status\?(?:v=[^&]+&)?view=breakdown$/);
   });
 }
