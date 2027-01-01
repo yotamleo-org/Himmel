@@ -64,6 +64,7 @@ scripts/unlanded-work.sh
 scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts
 scripts/observability/session-run-ledger.ts
+scripts/harnesses/antigravity-checks.sh
 scripts/codex/dispatch-codex-exec.sh
 scripts/codex/codex-arg-filter.sh
 scripts/codex/companion-liveness.sh
