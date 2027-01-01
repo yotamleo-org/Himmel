@@ -111,7 +111,7 @@ mkdir -p "$BRIDGE_ROOT"
 bash -c 'exec -a "bun supervisor.ts" sleep 300' &
 FAKE_SUP_PID=$!
 for _i in 1 2 3 4 5; do
-    [[ $(ps -ww -p "$FAKE_SUP_PID" -o args= 2>/dev/null) == *'bun supervisor.ts'* ]] && break
+    [[ $(ps -ww -p "$FAKE_SUP_PID" -o args= 2>/dev/null) == *'bun supervisor.ts '* ]] && break
     sleep 0.2
 done
 printf '%s\n' "$FAKE_SUP_PID" > "$BRIDGE_ROOT/supervisor.pid"
