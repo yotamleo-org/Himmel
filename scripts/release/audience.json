@@ -42,6 +42,8 @@
     {"glob":"scripts/ci/ticket-id-internal-authors.txt","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/clean-garden.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/clean.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/cr/reader-models.tsv","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/cr/second-reviewer.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/anchor-handoff.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/critics.json","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/cr-scores.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},

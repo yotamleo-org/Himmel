@@ -33,6 +33,22 @@ because the agents look in different places. Nothing goes into your home folder
 and nothing into the menu of T3 Code. A skill of your own with one of these
 names stays, and the install says so. Uninstalling Himmel takes them out again.
 
+## A second reviewer for every change
+
+You can switch on, once per project, that a second model reads every change
+before an agent merges it. It stays on until you switch it off.
+
+```bash
+git config --local himmel.secondReviewer himmel   # on
+git config --local --unset himmel.secondReviewer  # off
+```
+
+`himmel` stands for the models Himmel chooses, and an update of Himmel can
+change that choice. Put a model name there to have your own model read first.
+A model of another family than the writer's comes first. If you have none, or
+its allowance is used up, a model of the same family reads the change, and the
+agent says so.
+
 ## Good to know
 
 - The lead asks an agent of another model family to read a change when you have

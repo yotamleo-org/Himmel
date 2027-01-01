@@ -23,9 +23,18 @@ You lead the work in this project. You talk with the user, split the job, hand t
 ## Bring it back
 
 1. Look at the branch yourself: `git log` and `git diff` against the main branch. What a worker says is a claim.
-2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a larger or risky change also one with the skill `judge`. Is there only one family, say so to the user.
+2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a larger or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/cr/second-reviewer.sh`, it names the reader: see below.
 3. Send findings back to the same worker with `t3_thread_send`. Then let the one who found them look at the repair.
 4. Tell the user: what changed, how it was shown, what is open. Push, open a pull request or merge only when the user or the project's rules say so.
+
+## The second reviewer
+
+The user can switch on that every change is read by a second model. Ask before each reading, in the folder of the project: `bash scripts/cr/second-reviewer.sh next <exact model that wrote the change>`.
+
+- `off`: choose the reader yourself, as in step 2.
+- A model and `other family` or `same family`: start the reader with exactly this model. It is missing here, refuses or has no allowance left: ask again and add every model you tried at the end of the line.
+- `same family`: say in your report "read by a model of the same family, because no other one could". The review does not stop for that.
+- The reader answers `none`: `bash scripts/cr/second-reviewer.sh record <branch> <full commit> <exact model that read it>`. Never before, and never for a later commit: a changed branch is read and recorded again.
 
 ## A long job
 
