@@ -90,7 +90,9 @@ while [[ $rest =~ $scan_re ]]; do
     case "$m" in
         AIzaSy*) rest="${m#AIzaSy}$rest" ;;
         github_pat_*) rest="${m#github_pat_}$rest" ;;
-        gh[opusr]_*) [ "${#m}" -ne 40 ] || rest="${m:4}$rest" ;;
+        gh[opusr]_*)
+            if [ "${#m}" -eq 40 ]; then rest="${m:4}$rest"
+            elif [[ ${m:4} =~ (gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}) ]]; then rest="${BASH_REMATCH[1]} $rest"; fi ;;
     esac
 done
 done

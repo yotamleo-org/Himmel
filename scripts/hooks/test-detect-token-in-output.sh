@@ -339,6 +339,10 @@ for k in 33 34 35; do
     run_hook "$(j_write "s18-$k" "export T=ghp""_${pat_body:0:k}$TOK_GHP")"
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out"; then pass "a real token glued to a varied short value ($k) is named"; else fail "a varied short value ($k) swallowed the real one"; fi
 done
+for real in "$TOK_GHP" "$TOK_PAT"; do
+    run_hook "$(j_write "s18-long-${#real}" "export T=ghs""_$(rep 'a_b.c-' 20)$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$real")" "$TMP/out"; then pass "a real token of ${#real} characters behind a long made-up one is named"; else fail "a long made-up token swallowed the real one of ${#real} characters"; fi
+done
 
 g_key="AIza""Sy${pat_body:0:33}"
 g_oauth="ya29"".a0${pat_body:0:60}-_.${pat_body:5:20}"
