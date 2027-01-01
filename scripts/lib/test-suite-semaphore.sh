@@ -2533,7 +2533,8 @@ left_guard killed
 left_guard stay
 got=$(wc -l <"$d/in" | tr -d ' ')
 if [ -d "$d/slot-1.reclaim" ] && [ "$got" = 1 ]; then pass "left guard: a fresh one keeps others out"; else fail "left guard: a fresh one keeps others out (got in: $got)"; fi
-touch -t 202001010000 "$d/slot-1.reclaim"
+find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
+left_guard stay
 left_guard stay
 got=$(wc -l <"$d/in" | tr -d ' ')
 if [ ! -e "$d/slot-1.reclaim" ] && [ "$got" = 2 ]; then pass "left guard: an old one is cleared"; else fail "left guard: an old one is cleared (got in: $got)"; fi
