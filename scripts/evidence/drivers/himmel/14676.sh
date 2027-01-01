@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the three plugin manifests drop their old-address homepage, the issue form has no contact link left, and the baseline capture's stubbed origin is a made-up address that keeps the himmel name
+# evidence: no plugin manifest and no issue template links a GitHub repository other than a tracked upstream, the three plugin manifests drop their old-address homepage, the issue form keeps only blank issues on, and the baseline capture's stubbed origin is a made-up address that keeps the himmel name
 # verify: fix
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/acme/himmel.git"
 # mutate-with: :
@@ -7,6 +7,29 @@
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+tracked="$(jq -r '.entries[].tracked_repo // empty' scripts/upstreams.json | tr '[:upper:]' '[:lower:]')" || fail "the upstream list cannot be read"
+[ -n "$tracked" ] || fail "the upstream list is empty"
+files="$(find . -path ./.git -prune -o -path '*/node_modules' -prune -o -path '*/.claude-plugin/plugin.json' -type f -print; find .github/ISSUE_TEMPLATE -type f)"
+[ -n "$files" ] || fail "no plugin manifest or issue template found"
+checked=0
+while IFS= read -r f; do
+    checked=$((checked + 1))
+    while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        p="$(printf '%s' "${m#github.com/}" | tr '[:upper:]' '[:lower:]')"
+        p="${p%.git}"
+        case "$p" in
+            */*) printf '%s\n' "$tracked" | grep -Fxq "$p" ;;
+            *) printf '%s\n' "$tracked" | cut -d/ -f1 | grep -Fxq "$p" ;;
+        esac || { echo "linked repository not a tracked upstream: $f"; fail "a manifest or template links an untracked repository"; }
+    done <<EOF
+$(grep -ohE 'github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?' "$f")
+EOF
+done <<EOF
+$files
+EOF
+echo "plugin manifests and issue templates: every GitHub link is a tracked upstream ($checked files)"
 
 n=0
 for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
@@ -22,13 +45,8 @@ for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
 done
 
 cd .github/ISSUE_TEMPLATE || fail "the issue template folder is missing"
-[ -f config.yml ] || fail "the issue form settings are missing"
-if grep -Eq '^[[:space:]]*(contact_links:|-?[[:space:]]*url:)' config.yml; then
-    echo "issue form: a contact link is still there"
-    fail "issue form link"
-fi
-grep -Eq '^blank_issues_enabled:[[:space:]]*true[[:space:]]*$' config.yml || fail "issue form: blank issues are no longer on"
-echo "issue form: no contact link, blank issues on"
+[ "$(cat config.yml)" = "blank_issues_enabled: true" ] || fail "issue form: the settings hold more than blank issues on"
+echo "issue form: only blank issues on, no contact link"
 cd ../.. || fail "cannot return to the repository root"
 
 origin="$(awk '/^cat > "[$][{]STUBS[}][/]git" << .EOF.$/ { on = 1; next } on && /^EOF$/ { exit } on { print }' scripts/hooks/capture-baseline.sh | bash -s remote get-url origin)"
