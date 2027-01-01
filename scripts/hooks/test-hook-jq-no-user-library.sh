@@ -224,7 +224,7 @@ scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
-scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
+scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
@@ -237,9 +237,9 @@ scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
 scripts/handover/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
-scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
-scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
-scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
+scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:725
+scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:907
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1368
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
 scripts/lib/qmd-bounded.sh	run	scripts/hooks/block-whole-disk-search.sh:426
 scripts/handover/inbox-send.sh	run	scripts/hooks/notify-chief-on-prompt.sh:57
@@ -489,8 +489,22 @@ function inFunction(lines, n) {
 }
 
 function bareCalls(top) {
-  const covered = wrapperLine(rd(top).split('\n'));
+  const own = rd(top).split('\n');
+  const covered = wrapperLine(own);
   const out = [];
+  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => /(^|[;&|{(]|then|else)\s*(\.|source)\s/.test(l)).join('\n');
+  for (const lib of covered ? sourcedClosureFn()(path.join(ROOT, top), ROOT).libs : []) {
+    const first = path.relative(ROOT, lib);
+    if (!before.includes(path.basename(lib)) || WRAPPERS.includes(first)) continue;
+    for (const rel of loadedBy(first)) {
+      const lines = rd(rel).split('\n');
+      const at = wrapperLine(lines);
+      for (const h of l2Lines(rel)) {
+        if (h.shape !== 'bare' || (at && h.n > at) || inFunction(lines, h.n)) continue;
+        out.push(top + ': ' + rel + ':' + h.n + ' runs before the wrapper: ' + h.text);
+      }
+    }
+  }
   for (const rel of covered ? [top] : loadedBy(top)) {
     const lines = rd(rel).split('\n');
     const at = wrapperLine(lines);
@@ -527,7 +541,7 @@ function resolveTarget(tailRaw, callerRel) {
 
 const LAUNCH = /(?:^|[^\w./$])(?:(?:detach_run|detach_queued\s+\S+(?:\s+--cleanup\s+\S+)?)\s+)?(bash|sh|exec)\s+((?:-\w+\s+)*)("[^"]*"|'[^']*'|[^\s;|&)]+)/g;
 
-function childHits(callerRel, scopeSet) {
+function childHits(callerRel, scopeSet, every) {
   const hits = [];
   const text = rd(callerRel);
   const assigns = {};
@@ -542,6 +556,7 @@ function childHits(callerRel, scopeSet) {
     LAUNCH.lastIndex = 0;
     let m;
     while ((m = LAUNCH.exec(r.raw)) !== null) {
+      if (every && !r.code.startsWith(m[1], m.index + m[0].indexOf(m[1]))) continue;
       let word = m[3].replace(/^["']|["'}]+$/g, '').replace(/[}"']+$/, '');
       if (/^-/.test(word) || /\s/.test(word) && !/^\$/.test(word)) continue;
       let expr = word;
@@ -556,7 +571,7 @@ function childHits(callerRel, scopeSet) {
       if (/^\$\{?(BASH_SOURCE|0)/.test(expr)) continue;
       const target = resolveTarget(bare || tail !== expr ? tail : expr, callerRel);
       if (!target || target === callerRel || WRAPPERS.includes(target) || scopeSet.has(target)) continue;
-      if (jqLines(target).length === 0) continue;
+      if (every ? !/\.sh$/.test(target) : jqLines(target).length === 0) continue;
       hits.push({ target, launcher: m[1], caller: callerRel + ':' + r.n });
     }
   }
@@ -797,7 +812,7 @@ switch (cmd) {
     const started = rows.filter((c) => c.cls === 'run').map((c) => c.target);
     const named = new Set(rows.filter((c) => c.cls === 'text').map((c) => c.target));
     const entries = new Set([...hooks, ...started, ...argv.slice(1)]);
-    for (const top of [...entries]) for (const rel of loadedBy(top)) for (const h of childHits(rel, new Set())) if (!named.has(h.target)) entries.add(h.target);
+    for (const top of entries) for (const rel of loadedBy(top)) for (const h of childHits(rel, new Set(), true)) if (!named.has(h.target)) entries.add(h.target);
     for (const top of entries) for (const line of bareCalls(top)) say(line);
     break;
   }
@@ -1526,7 +1541,7 @@ k_rows() {
     printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"no\"}}}'" > "$T/k/proj/scripts/hooks/says-no.sh"
     (cd "$T/k/proj" && git init -q . && git add -A && git -c user.email=t@example.invalid -c user.name=t commit -q -m init) >/dev/null 2>&1 </dev/null
     printf '{}\n' > "$T/k/one.json"
-    printf '1 2\n' > "$T/k/two.json"
+    printf '{} {}\n' > "$T/k/two.json"
     HOME=/dev/null jq -nc '{type:"user",message:{role:"user",content:"[T3 Code: this message came through T3 Code\u0027s tools, not from the user typing in this chat.]\n\n[telegram from=1 chat=1] status?"}}' > "$T/k/talk.jsonl"
     k_row K1 "a refused permission question stays refused in Codex" k_codex 'def inputs: {hookSpecificOutput:{decision:{behavior:"allow"}}};' deny
     k_row K2 "the start record names the check files" k_record 'def test($re): false;' scripts/hooks/says-no.sh
