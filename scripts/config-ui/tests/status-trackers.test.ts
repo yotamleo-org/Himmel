@@ -140,6 +140,16 @@ test("a project on GitHub shows its issues without any setting, each with the pu
   expect(got.prBase).toBe("https://github.com/example/shop");
 });
 
+test("a checkout that moves to another repository shows nothing of the one before", async () => {
+  const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
+  let got = await model();
+  while (got.sources.github.state === "reading") got = await model();
+  expect([Object.keys(steps(got)).length, got.openPullRequests!.length]).toEqual([3, 1]);
+  m.git("remote", "set-url", "origin", "https://github.com/example/office.git");
+  while (got.prBase === "https://github.com/example/shop" || got.sources.github.state === "reading") got = await model();
+  expect([got.prBase, steps(got), got.openPullRequests]).toEqual(["https://github.com/example/office", {}, []]);
+}, 30_000);
+
 test("a pull request that closes issues of two versions counts in each of them as its own", async () => {
   const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
   put(join(m.home, "issues.json"), JSON.stringify(ISSUES.map((i) => (i.number === 2 ? { ...i, milestone: { number: 2, title: "Second shop" } } : i))));
@@ -216,6 +226,16 @@ test("one title and one time name two changes when their lines differ, and a com
   const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => c.readers.length);
   expect(rows(/the hours/).sort()).toEqual([0, 1]);
   expect(rows(/the address/)).toEqual([1]);
+});
+
+test("the same words put in at two places of one file are two changes", async () => {
+  const { m, commit } = withTill(), lines = Array.from({ length: 20 }, (_, i) => `line ${i}`), at = (...n: number[]) => lines.map((l, i) => (n.includes(i) ? "the sum" : l)).join("\n");
+  commit("docs: the list", 4, lines.join("\n"));
+  const read = commit("docs: a typo", 5, at(3));
+  commit("docs: a typo", 5, at(3, 15));
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), JSON.stringify({ kind: "avail", head: read, model: "codex", status: "ok" }) + "\n");
+  const { changes } = await boot(m).start();
+  expect(changes.filter((c) => c.title === "docs: a typo").map((c) => c.readers.length).sort()).toEqual([0, 1]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {
