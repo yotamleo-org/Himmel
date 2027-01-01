@@ -13,6 +13,7 @@ import (
 	"himmel/core/internal/guards/hookjson"
 )
 
+// Check preserves physical path resolution and defers paths that jq @tsv would escape.
 func Check(input guards.Input) (guards.Decision, error) {
 	call, ok := input.Call()
 	if !ok || call.Tool != "Bash" {
@@ -34,7 +35,6 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, nil
 	}
 	if transcript.Kind != hookjson.String || strings.ContainsAny(transcript.Text, "\\\t\n\r\x00") {
-		// Bash extracts the path through jq @tsv, which can escape bytes.
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	path := transcript.Text
@@ -42,7 +42,6 @@ func Check(input guards.Input) (guards.Decision, error) {
 		return guards.Decision{}, nil
 	}
 	if !filepath.IsAbs(path) {
-		// Keep path components for the filesystem to resolve as Bash does.
 		path = input.Dir + "/" + path
 	}
 	info, err := os.Stat(path)
