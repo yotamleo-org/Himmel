@@ -362,6 +362,25 @@ if [ ! -e "$TMP_ROOT/sudo-invoked" ]; then
 else
   fail "a mismatching .deb was installed through sudo" "$out"
 fi
+cat > "$BIN_DIR/sudo" <<EOF
+#!/usr/bin/env bash
+exec 9>&-
+: > "$RUNS/apt-in"
+i=0; while [ \$i -lt 300 ] && [ ! -e "$RUNS/apt-go" ]; do sleep 0.1; i=\$((i + 1)); done
+exit 1
+EOF
+reset_fixture
+env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_INSTALL_DIR="$INSTALL_DIR" \
+    RTK_LATEST_TAG=v0.44.0 DEB_SUM= bash "$UPGRADE" > /dev/null 2>&1 &
+killed=$!
+i=0; while [ "$i" -lt 100 ] && [ ! -e "$RUNS/apt-in" ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$RUNS/apt-in" ]; then pass "the package install is running"; else fail "fixture: the package install never started"; fi
+kill -KILL "$killed"; wait "$killed" 2>/dev/null
+upgrade_with false > /dev/null 2>&1; rc=$?
+assert_rc "a package install whose run was killed keeps the next run away, although sudo closes the lock -> rc 3" 3 "$rc"
+: > "$RUNS/apt-go"
+i=0; while [ "$i" -lt 50 ]; do upgrade_with false > /dev/null 2>&1; rc=$?; [ "$rc" = 3 ] || break; sleep 0.2; i=$((i + 1)); done
+assert_rc "and once it ends the lock is free again -> rc 4" 4 "$rc"
 rm -f "$BIN_DIR/sudo" "$BIN_DIR/curl" "$TMP_ROOT/sudo-invoked"
 
 echo "[test-upgrade-rtk] non-dpkg tarball happy path -- replaced, version bumped, no sudo"

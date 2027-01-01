@@ -284,7 +284,7 @@ elif [ "$BIN_OWNER" = "dpkg" ]; then
     echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
     exit 4
   fi
-  if ! sudo -n apt install -y "$DEB"; then
+  if ! (sudo -n apt install -y "$DEB"; exit "$?"); then
     echo "upgrade-rtk: 'sudo apt install' of the new rtk failed (or sudo needs a password -- NOPASSWD is not configured for this user) -- restoring the pre-upgrade backup." >&2
     announce_rollback
     exit 4
