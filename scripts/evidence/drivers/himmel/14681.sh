@@ -86,7 +86,7 @@ ticket() {
         "$1" "$2" "$2" "$3" "$1" "$4" > "$NEXT_DISPATCH_MIRROR/$1.md"
 }
 ticket "$KP-9101" "To Do" Low scripts/lib/ev-one.sh
-ticket "$KP-9102" "To Do" High scripts/lib/ev-two.sh
+ticket "$KP-9102" "To Do" Medium scripts/lib/ev-two.sh
 ticket "$KP-9103" "In Progress" Low scripts/lib/ev-three.sh
 printf '# chief\n\n## Live state\n\npriority: 9101\n' > "$D/bucket/chief.md"
 printf '{"schema":1,"workers":[]}\n' > "$D/bucket/c.fleet.json"
