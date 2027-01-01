@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/hooks/capture-baseline.sh::echo "https://github.com/acme/himmel.git"
 # mutate-with: :
-# not-shown: the pages on GitHub themselves; only the committed files are read; a link to someone's fork of the same name would count as an old address, and there is none
+# not-shown: the pages on GitHub themselves; only the committed files are read; the scan takes the address anywhere in the text, so someone's fork of the same name would count as an old address too, and there is none
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -14,23 +14,22 @@ own="${own#https://github.com/}"
 own="${own%/releases}"
 name="${own#*/}"
 [ -n "$name" ] && [ "$own" != "$name" ] || fail "the project's own address is not owner/name"
-files="$(find . -path ./.git -prune -o -path '*/node_modules' -prune -o -path '*/.claude-plugin/plugin.json' -type f -print; find .github/ISSUE_TEMPLATE -type f)"
-[ -n "$files" ] || fail "no plugin manifest or issue template found"
-while IFS= read -r f; do
-    [ -r "$f" ] || fail "cannot read $f"
-    while IFS= read -r m; do
-        p="${m#*github.com/}"
-        p="${p%.git}"
-        if [ "${p#*/}" = "$name" ] && [ "$p" != "$own" ]; then
-            echo "$f links this project under another owner"
-            fail "an old address is still linked"
-        fi
-    done <<EOF
-$(grep -ohiE '(https?://|^|[^a-z0-9./-])(www\.)?github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+' "$f" | tr '[:upper:]' '[:lower:]')
-EOF
-done <<EOF
-$files
-EOF
+scan() {
+    local out rc
+    out="$(grep -roiE 'github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+' "$@")"
+    rc=$?
+    [ "$rc" -le 1 ] || fail "not every file could be read"
+    printf '%s\n' "$out"
+}
+links="$(scan .github/ISSUE_TEMPLATE)" || { echo "$links"; exit 1; }
+more="$(scan --include=plugin.json marketplace plugins scripts)" || { echo "$more"; exit 1; }
+old="$(printf '%s\n%s\n' "$links" "$more" | tr '[:upper:]' '[:lower:]' | sed 's/[.]git$//' | awk -F: -v own="$own" -v name="$name" '
+    NF { p = $NF; sub("^github[.]com/", "", p); n = p; sub("^[^/]*/", "", n); if (n == name && p != own) print $1 }' | LC_ALL=C sort -u)" || fail "the links cannot be compared"
+if [ -n "$old" ]; then
+    echo "these link this project under another owner:"
+    echo "$old"
+    fail "an old address is still linked"
+fi
 echo "plugin manifests and issue templates: none links this project under another owner"
 
 n=0
