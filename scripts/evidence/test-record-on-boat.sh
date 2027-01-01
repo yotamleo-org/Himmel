@@ -50,6 +50,7 @@ exit 125
 SH
 printf 'v1\n' > "$FIX/app.txt"
 mkdir -p "$FIX/scripts/lib"
+cp "$ROOT/scripts/lib/prim.sh" "$FIX/scripts/lib/"
 printf '%s\n' 'case "$*" in "entry instabox") cat "$SUITE/entry" ;; *) exit 3 ;; esac' > "$FIX/scripts/lib/vm-places.sh"
 mkdir -p "$FIX/core"
 printf 'module fixture\n\ngo 1.99.0\n' > "$FIX/core/go.mod"
@@ -389,7 +390,7 @@ reset; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I the user's setting chooses the service" || bad "14032 I setting (rc=$RC; got: $(head3))"
 printf 'exit 2\n' > "$FIX/scripts/lib/vm-places.sh"
 reset; refused_before "14032 I a setting that cannot be read is refused" places-unreadable
-rm -rf "$FIX/scripts/lib"
+rm "$FIX/scripts/lib/vm-places.sh"
 reset; FROM="$SUITE"; run; FROM=""
 [ "$RC" -eq 0 ] && grep -q '^pool drain' "$SUITE/calls" && pass "14032 S1 from another folder the sandbox is deleted" || bad "14032 S1 another folder (rc=$RC; steps: $(steps); got: $(head3))"
 reset nocreate; PLACE=instabox; run
