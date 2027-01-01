@@ -310,11 +310,18 @@ ttrun "$WORK/emptyroot"
 check "two-token control: an empty root exits 0" "0" "$rc"
 has "two-token control: with no read token the runs read logs tok=main" '^tok=main argv=run list ' "$ttlog"
 
-git init -q "$WORK/other"
-git -C "$WORK/other" remote add origin https://github.com/other/repo.git
+for slug in own other; do
+    git init -q "$WORK/$slug"
+    git -C "$WORK/$slug" remote add origin "https://github.com/$slug/repo.git"
+done
+mkdir -p "$WORK/home" "$WORK/own/scripts/lib" "$WORK/own/scripts/handover/chief-kit"
+cp "$HERE"/../../lib/*.sh "$WORK/own/scripts/lib/"
+cp "$PS" "$WORK/own/scripts/handover/chief-kit/pr-stall.sh"
 : > "$WORK/gh-slug.log"
-(unset HIMMEL_REPO; GIT_DIR="$WORK/other/.git" STUB_GH_LOG="$WORK/gh-slug.log" bash "$PS" >/dev/null 2>&1)
-hasnt "a GIT_DIR from the caller does not choose the repository that is read" 'other/repo' "$(cat "$WORK/gh-slug.log")"
+(unset HIMMEL_REPO; HOME="$WORK/home" GIT_DIR="$WORK/other/.git" STUB_GH_LOG="$WORK/gh-slug.log" \
+    bash "$WORK/own/scripts/handover/chief-kit/pr-stall.sh" >/dev/null 2>&1)
+check "with a GIT_DIR from the caller the scan still ends well" 0 "$?"
+check "and reads the pull requests of its own checkout" "own/repo" "$(sed -n 's/^pr list -R \([^ ]*\) .*/\1/p' "$WORK/gh-slug.log" | sort -u)"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; }
 echo "$fails FAILED"; exit 1
