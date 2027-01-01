@@ -16,7 +16,7 @@ import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const SILENT = "The server does not answer.";
-const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, BACK_MS = 5_000, START_MS = 60_000;
+const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
@@ -470,10 +470,11 @@ export function statusPage(page) {
     else draw();
     page.onNeeds?.(needsOf());
   }
+  /** The 30 seconds run from the last answer. After a pause, such as a hidden tab, the read has all of them. */
   async function read(v, gen) {
     let r, next = null;
-    const known = answer && versionOf(answer) === v, heard = Date.parse(at.heard ?? "");
-    const silent = Number.isFinite(heard) ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, Math.max(BACK_MS, heard + READ_LIMIT_MS - Date.now())) : 0;
+    const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
+    const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
       r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
       if (r.ok) next = await r.json();

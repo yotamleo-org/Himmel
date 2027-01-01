@@ -258,7 +258,8 @@ merged pull requests. The page of a Jira ticket lists under **Stages in Jira** w
 asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
 it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading gives the age of each source,
 names the ones that are missing or old, and says when the server last answered. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
-Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again.
+Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again. After a
+pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
 needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that

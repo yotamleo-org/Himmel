@@ -1,5 +1,5 @@
 export const HEARTBEAT_URL = "/api/mode";
-const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 30_000, BACK_MS = 5_000;
+const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000;
 const SILENT = "the server does not answer";
 
 export type PollEnv = {
@@ -43,7 +43,8 @@ export function startPoll<T>(o: {
     try {
       if (env.hidden()) await env.fetch(HEARTBEAT_URL, { headers, cache: "no-store", signal });
       else {
-        if (heard !== null) silent = env.setTimeout(() => { if (live) o.onError(SILENT); }, Math.max(BACK_MS, heard + READ_LIMIT_MS - env.now()));
+        const gap = heard === null ? Infinity : env.now() - heard;
+        if (gap < PAUSE_MS) silent = env.setTimeout(() => { if (live) o.onError(SILENT); }, READ_LIMIT_MS - gap);
         const r = await env.fetch(o.url, { headers: etag ? { ...headers, "If-None-Match": etag } : headers, cache: "no-store", signal });
         const age = r.headers.get("x-himmel-age-ms"), asOf = age === null ? undefined : env.now() - Number(age);
         if (r.status === 304) { if (live) o.onFresh(asOf); }

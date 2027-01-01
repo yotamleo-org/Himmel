@@ -129,6 +129,14 @@ test("13711: the page says that the server is silent 30 seconds after its last a
   await p.advance(1_000);
   expect(seen.errors).toEqual(["the server does not answer"]);
   stop();
+
+  const idle = page(), slow = watch(idle);
+  await idle.settle();
+  idle.focus(false);
+  idle.env.fetch = () => new Promise(() => {});
+  await idle.advance(59_000);
+  expect(slow.seen.errors).toEqual([]);
+  slow.stop();
   expect(p.timers.size).toBe(0);
 });
 
