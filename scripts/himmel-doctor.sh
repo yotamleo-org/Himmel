@@ -145,7 +145,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -1332,7 +1332,7 @@ _c24_line_paths() {
     _c24_last_gates="$if_gates"
 }
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
+    local cron line task cmd words w p runner retired via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
@@ -1343,6 +1343,7 @@ _c24_dead_cron_paths() {
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        retired=""
         via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
             _c24_word_path "$w" || break
@@ -1354,7 +1355,7 @@ _c24_dead_cron_paths() {
                     sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                         case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                         continue ;;
-                    /*) runner="$_c24_p"; _c24_retired_cron_runner "$task" "$runner" && continue 2; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                     *) break ;;
                 esac
             fi
@@ -1362,14 +1363,14 @@ _c24_dead_cron_paths() {
                 env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                     case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                     via_shell=1; continue ;;
-                /*) runner="$_c24_p"; _c24_retired_cron_runner "$task" "$runner" && continue 2; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                 *) break ;;
             esac
         done
         _c24_block_gates=""
         _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
-            [ -n "$p" ] || continue
+            [ -n "$p" ] && [ "$p" != "$retired" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
         done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
@@ -1985,6 +1986,87 @@ check_c97_codex_mcp_literal_key() {
         "write each value to a 0600 file ~/.config/himmel/mcp-secrets/<server>/<VAR> (e.g. .../$first_srv/$first_var), set the server's command to node with args [$REPO_ROOT/scripts/mcp/secret-launch.mjs, <server>, <the real command>, <its args>], keep only non-secret variables in the env table of $cfg_q, restart Codex, then rotate the key — the doctor does not edit codex config"
 }
 
+check_c98_wrapped_window() {
+    local min bucket root slug common repo rows rc pid name doc docs=() dated=() aged=() g now mt kind lingering="" unread=""
+    min="${HIMMEL_DOCTOR_WRAPPED_MIN:-15}"
+    case "$min" in ''|*[!0-9]*) min=15 ;; esac
+    min=$((10#$min))
+    bucket="${HIMMEL_BUCKET_DIR:-}"
+    if [ -z "$bucket" ]; then
+        load_dotenv --root "$REPO_ROOT" HANDOVER_DIR USER_SLUG >/dev/null 2>&1 || true
+        root="$(doctor_handover_root 2>/dev/null)" || root=""
+        # shellcheck source=lib/user-slug.sh
+        # shellcheck disable=SC1091
+        slug="$(cd "$REPO_ROOT" 2>/dev/null && . "$SELF_DIR/lib/user-slug.sh" && user_slug 2>/dev/null)" || slug=""
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        if [ -n "$common" ]; then repo="$(basename "$(dirname "$common")")"; else repo="$(basename "$REPO_ROOT")"; fi
+        [ -z "$root" ] || [ -z "$slug" ] || bucket="$root/$slug/$repo"
+    fi
+    if [ -z "$bucket" ] || [ ! -d "$bucket" ]; then
+        emit INFO C98-wrapped-window "no handover bucket resolved${bucket:+ ($bucket is not a directory)} -- wrapped windows not checked"
+        return 0
+    fi
+    # shellcheck source=lanes/lib/claude-sessions.sh
+    # shellcheck disable=SC1091
+    . "$SELF_DIR/lanes/lib/claude-sessions.sh" || { emit INFO C98-wrapped-window "cannot load claude-sessions.sh -- wrapped windows not checked"; return 0; }
+    rows="$(claude_sessions 2>/dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ] && { [ "$rc" -ne 3 ] || [ -z "$rows" ]; }; then
+        emit INFO C98-wrapped-window "the live session census failed (rc $rc) -- wrapped windows not checked"
+        return 0
+    fi
+    [ "$rc" -eq 0 ] || unread="the census could not read every live session"
+    while IFS=$'\t' read -r pid name _; do
+        case "$pid" in ''|'#'*) continue ;; esac
+        [[ $name =~ ^(.+)-r[0-9]+$ ]] && name="${BASH_REMATCH[1]}"
+        case "$name" in ''|.*|*[!A-Za-z0-9._#+-]*) continue ;; esac
+        doc="$bucket/$name.md"
+        if [ ! -f "$doc" ]; then
+            dated=()
+            for g in "$bucket/$name"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md; do [ ! -f "$g" ] || dated+=("$g"); done
+            [ "${#dated[@]}" -ne 1 ] || doc="${dated[0]}"
+        fi
+        [ -f "$doc" ] && [ ! -L "$doc" ] || continue
+        case " ${docs[*]-} " in *" $doc "*) continue ;; esac
+        docs+=("$doc")
+    done <<< "$rows"
+    now="$(date +%s)"
+    aged=()
+    for doc in ${docs[@]+"${docs[@]}"}; do
+        [ -r "$doc" ] || { unread="${unread:+$unread; }cannot read $doc"; continue; }
+        mt="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || mt=""
+        case "$mt" in
+            ''|*[!0-9]*) unread="${unread:+$unread; }cannot read the age of $doc" ;;
+            *) [ $(( now - mt )) -lt $(( min * 60 )) ] || aged+=("$doc") ;;
+        esac
+    done
+    docs=(${aged[@]+"${aged[@]}"})
+    if [ "${#docs[@]}" -gt 0 ]; then
+        while IFS=$'\t' read -r kind doc; do
+            [ -n "$doc" ] || continue
+            bash "$SELF_DIR/handover/queue-lock.sh" status "$doc" </dev/null >/dev/null 2>&1 || continue
+            lingering="${lingering:+$lingering, }$(basename "$doc" .md) ($kind)"
+        done <<< "$(awk '
+            function emit() { if (l ~ /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?WRAPPED([^A-Za-z0-9_]|$)/) print kind "\t" f }
+            FNR == 1 { if (f != "") emit(); f = FILENAME; kind = ($0 ~ / — CHIEF — /) ? "chief" : "worker"; r = 0; seen = 0; fence = ""; l = "" }
+            /^ {0,3}(```|~~~)/ { d = $0; sub(/^ */, "", d); d = substr(d, 1, 3); if (fence == "") fence = d; else if (d == fence) fence = ""; next }
+            fence != "" { next }
+            /^## Results([ \t]|$)/ { r = 1; seen = 1; next }
+            /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
+            r && /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/ { l = $0 }
+            END { if (f != "") emit() }' "${docs[@]}" 2>/dev/null)"
+    fi
+    if [ -z "$lingering" ] && [ -n "$unread" ]; then
+        emit INFO C98-wrapped-window "no wrapped, lock-free window found past $min min, but not every session was read ($unread) -- not judged clean"
+        return 0
+    fi
+    if [ -z "$lingering" ]; then
+        emit OK C98-wrapped-window "no wrapped, lock-free chief or worker window in $bucket has stayed open past $min min"
+        return 0
+    fi
+    emit WARN C98-wrapped-window "wrapped, lock-free window(s) still open past $min min: $lingering -- each idle window still draws the subscription budget" \
+        "for each: bash $REPO_ROOT/scripts/handover/chief-kit/close-wrapped-worker.sh --check [--chief for a chief] $bucket/<name>.md, then the same without --check; a chief's waiter closes these on its own each sample, so check that one is armed"
+}
+
 check_c124_vm_orphan() {
     local lease="${HIMMEL_DOCTOR_VMLEASE:-$REPO_ROOT/scripts/vm/vm-lease.sh}" bound="${HIMMEL_DOCTOR_VMLEASE_TIMEOUT:-75}"
     local out rc=0 vm state a b c owned="" bad="" line
@@ -2120,6 +2202,165 @@ check_c131_state_ledger() {
         emit "$sev" C131-state-backup "${why}the newest state database backup is $((bage / 60)) minutes old (limit 120): $bname" "$fix"
     else
         emit OK C131-state-backup "the newest state database backup is $((bage / 60)) minutes old (limit 120)"
+    fi
+}
+
+c100_python_error() {
+    local text="${1:-}" last
+    last="$(printf '%s\n' "$text" | awk 'NF { l = $0 } END { print l }' | tr '\t\r' '  ' | cut -c1-300)"
+    printf 'BAD\tpython3 failed: %s\n' "${last:-no error text}"
+}
+
+check_c100_fleet() {
+    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader held
+    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
+    root="$(doctor_handover_root 2>/dev/null)" || root=""
+    if [ -z "$root" ] || [ ! -d "$root" ]; then
+        emit INFO C100-fleet "no handover root resolved -- fleet attempts not checked"
+        return 0
+    fi
+    for anchor in "$root"/*/*/fleet-control.json; do
+        [ -f "$anchor" ] || continue
+        anchors+=("$anchor")
+    done
+    if [ "${#anchors[@]}" -eq 0 ]; then
+        emit INFO C100-fleet "no fleet-control.json under $root -- no fleet to check"
+        return 0
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        emit WARN C100-fleet "python3 not on PATH -- fleet attempts not read" "install python3; the fleet runtime is a python script"
+        return 0
+    fi
+    for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
+        tb="$(command -v "$t" 2>/dev/null)" && break
+        tb=""
+    done
+    if [ -z "$tb" ]; then
+        emit WARN C100-fleet "no timeout or gtimeout binary -- fleet attempts not read, since an unbounded read could hang the doctor" "on macOS: brew install coreutils"
+        return 0
+    fi
+    secs="${HIMMEL_DOCTOR_FLEET_TIMEOUT:-20}"
+    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
+    secs=$((10#$secs)); [ "$secs" -gt 0 ] || secs=20
+    if [ -n "${HIMMEL_DOCTOR_FLEET_ACK:-}" ]; then ackcmd=("$HIMMEL_DOCTOR_FLEET_ACK"); else ackcmd=(python3 -I "$SELF_DIR/lib/fleet_runtime.py"); fi
+    for anchor in "${anchors[@]}"; do
+        n=$((n + 1))
+        if [ "$n" -gt "$cap" ]; then
+            emit WARN C100-fleet "${#anchors[@]} fleets under $root; only the first $cap were read" "move wrapped fleets out of $root"
+            read_all=0
+            break
+        fi
+        picked="$(python3 -I - "$anchor" 2>&1 <<'PY'
+import glob, json, os, sys
+anchor = sys.argv[1]
+try:
+    with open(anchor) as stream:
+        control = json.load(stream)
+    attempts = control.get('attempts') or {}
+    manifest = ''
+    records = list(attempts.values()) if isinstance(attempts, dict) else []
+    records.reverse()
+    for record in records:
+        path = record.get('manifest') if isinstance(record, dict) else None
+        if isinstance(path, str) and os.path.isfile(path):
+            manifest = path
+            break
+    if not manifest:
+        listed = sorted(glob.glob(os.path.join(os.path.dirname(anchor), '*.fleet.json')))
+        manifest = listed[0] if len(listed) == 1 else ''
+    print('MANIFEST\t' + manifest if manifest else ('NOMANIFEST' if attempts else 'SKIP'))
+except (OSError, ValueError, AttributeError) as error:
+    print('BAD\t' + str(error).replace('\n', ' '))
+PY
+)" || picked="$(c100_python_error "$picked")"
+        picked="${picked##*$'\n'}"
+        kind="${picked%%$'\t'*}"; manifest="${picked#*$'\t'}"
+        case "$kind" in
+            SKIP) continue ;;
+            NOMANIFEST)
+                emit WARN C100-fleet "cannot read fleet attempts for $anchor: its attempts name no manifest that exists and the bucket does not hold exactly one *.fleet.json" \
+                    "the attempts there cannot be listed; read $anchor by eye, and settle none by hand-editing it"
+                found=1; continue ;;
+            BAD)
+                emit WARN C100-fleet "cannot read fleet attempts for $anchor: $manifest"
+                found=1; continue ;;
+        esac
+        out="$("$tb" -k 2 "$secs" "${ackcmd[@]}" ack --read-only --manifest "$manifest" 2>/dev/null </dev/null)"; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            emit WARN C100-fleet "cannot read fleet attempts for $anchor: the read-only ack exited $rc$([ "$rc" -ne 124 ] || printf ' (no answer within %ss)' "$secs")"
+            found=1; continue
+        fi
+        answer_reader="$(cat <<'PY'
+import glob, os, re, sys, json
+
+def readable(path):
+    return os.path.isfile(path) and os.access(path, os.R_OK)
+
+def archived_copy(doc):
+    if not isinstance(doc, str) or not doc or '\x00' in doc or os.path.lexists(doc):
+        return None
+    parent, name = os.path.split(doc)
+    archive = os.path.join(parent, 'archive')
+    for month in sorted(glob.glob(os.path.join(glob.escape(archive), '*'))):
+        path = os.path.join(month, name)
+        if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)) and readable(path):
+            return path
+    return None
+
+def clean(value):
+    text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+    return text or '-'
+
+try:
+    data = json.loads(sys.stdin.read())
+except ValueError as error:
+    print('BAD\t' + clean('the answer is not JSON (%s)' % error))
+    sys.exit(0)
+if not isinstance(data, dict) or data.get('managed') is not True:
+    print('BAD\t' + clean('the answer says the fleet is not managed or is not an object'))
+    sys.exit(0)
+for key in ('unknown', 'legacy_unknown', 'launched'):
+    if not isinstance(data.get(key), list) or not all(isinstance(item, dict) for item in data[key]):
+        print('BAD\t' + clean('%s is not a list of records' % key))
+        sys.exit(0)
+for item in data['unknown']:
+    hint = item.get('settle_hint')
+    print('\t'.join(['UNKNOWN', clean(item.get('attempt_id')), clean(item.get('name')), clean(item.get('doc')),
+                     clean(hint.get('text') if isinstance(hint, dict) else 'no settle hint')]))
+for item in data['legacy_unknown']:
+    print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
+for item in data['launched']:
+    doc = item.get('doc')
+    moved = archived_copy(doc)
+    if moved:
+        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
+    elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
+        print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
+PY
+)"
+        picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
+        legacy_n=0; legacy_docs=""
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
+        while IFS=$'\t' read -r a b c d h; do
+            case "$a" in
+                '') ;;
+                BAD) emit WARN C100-fleet "cannot read fleet attempts for $anchor: $b"; found=1 ;;
+                UNKNOWN) emit WARN C100-fleet "fleet attempt $b ($c, $d) is unknown: $h" \
+                             "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
+                LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
+                UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
+                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
+                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+            esac
+        done <<< "$picked"
+        if [ "$legacy_n" -gt 0 ]; then
+            emit WARN C100-fleet "$legacy_n fleet $([ "$legacy_n" -eq 1 ] && echo row || echo rows) in $anchor held by a legacy registration that is not proven wrapped; first: $legacy_docs" \
+                "check each worker, then retire its row with fleet-manifest.sh remove"
+        fi
+    done
+    if [ "$found" -eq 0 ] && [ "$read_all" -eq 1 ]; then
+        emit OK C100-fleet "no fleet attempt is unknown across ${#anchors[@]} fleet(s) under $root"
     fi
 }
 
@@ -6177,6 +6418,8 @@ run_check C91 check_c91_api_policy_refusals
 run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
+run_check C98 check_c98_wrapped_window
+run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
 run_check C104 check_c104_agy_profiles

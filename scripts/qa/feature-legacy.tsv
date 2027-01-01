@@ -15,6 +15,7 @@ scripts/evidence/drivers/himmel/10697.sh	install
 scripts/evidence/drivers/himmel/10852.sh	lints
 scripts/evidence/drivers/himmel/11041.sh	t3
 scripts/evidence/drivers/himmel/11096.sh	guards
+scripts/evidence/drivers/himmel/11162.sh	install
 scripts/evidence/drivers/himmel/11433.sh	handover
 scripts/evidence/drivers/himmel/11441.sh	install
 scripts/evidence/drivers/himmel/11645.sh	handover

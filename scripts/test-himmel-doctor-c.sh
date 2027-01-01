@@ -2160,6 +2160,48 @@ A_API_KEY = \"$c97_dummy\""
 fi
 rm -rf "$c97_t"
 
+c98_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c98.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c98_b="$c98_t/root/u/himmel"
+mkdir -p "$c98_b" "$c98_t/home" "$c98_t/claude" "$c98_t/proc"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nls "$CLAUDE_SESSIONS_PROC"\n' > "$c98_t/pgrep"; chmod +x "$c98_t/pgrep"
+c98_session() { mkdir -p "$c98_t/proc/$1"; printf 'claude\0-n\0%s\0' "$2" > "$c98_t/proc/$1/cmdline"; }
+c98_doc() {
+    local e
+    e=$(( $(date +%s) - $4 * 60 ))
+    printf '%s\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE x\n- 09:30 %s x\n' "$2" "$3" > "$c98_b/$1.md"
+    touch -t "$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)" "$c98_b/$1.md"
+}
+c98_run() { HIMMEL_DOCTOR_WRAPPED_MIN=15 HANDOVER_DIR="$c98_t/root" HIMMEL_BUCKET_DIR="$c98_b" HOME="$c98_t/home" CLAUDE_DIR="$c98_t/claude" \
+    CLAUDE_SESSIONS_PROC="$c98_t/proc" CLAUDE_SESSIONS_PGREP="$c98_t/pgrep" bash "$DOC" --root "$REPO_ROOT" --no-color --only C98 2>&1; }
+echo "== C98: a wrapped, lock-free worker and chief still open 20 min later -> WARN naming each =="
+c98_doc W1 '# T-1 — a wrapped worker — worker W1' WRAPPED 20
+c98_doc AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED 20
+c98_doc T-5-N5-task-2026-11-20 '# T-5 — a dated doc run under its undated session name — worker N5' WRAPPED 20
+c98_session 301 W1-r2; c98_session 302 AR; c98_session 303 T-5-N5-task
+out="$(c98_run)"
+if grepq "$out" -F 'WARN C98-wrapped-window' && grepq "$out" -F 'W1 (worker)' && grepq "$out" -F 'AR (chief)' && grepq "$out" -F 'T-5-N5-task-2026-11-20 (worker)' && grepq "$out" -F 'close-wrapped-worker.sh --check'; then pass "C98 WARN names each lingering wrapped window, a dated doc under its undated session name too"; else fail "C98 lingering -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C98: control: working, freshly wrapped and session-less docs -> OK =="
+rm -f "$c98_b/T-5-N5-task-2026-11-20.md"
+c98_doc W1 '# T-1 — a working worker — worker W1' LIVE 20
+c98_doc AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED 5
+c98_doc Z1 '# T-3 — a wrapped worker whose window is gone — worker Z1' WRAPPED 20
+out="$(c98_run)"
+if grepq "$out" -F 'OK   C98-wrapped-window' && ! grepq "$out" -E '(WARN|INFO) C98'; then pass "C98 OK with no lingering wrapped window"; else fail "C98 control -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C98: an aged doc of a live session that cannot be read is INFO, never OK =="
+c98_doc U1 '# T-6 — an unreadable wrapped worker — worker U1' WRAPPED 20
+c98_session 304 U1; chmod 000 "$c98_b/U1.md"
+out="$(c98_run)"
+chmod 644 "$c98_b/U1.md"; rm -rf "$c98_t/proc/304"
+if [ "$(id -u)" = 0 ]; then pass "C98 unreadable doc -> skipped as root (chmod does not block root)"
+elif grepq "$out" -F 'INFO C98-wrapped-window' && grepq "$out" -F 'U1' && ! grepq "$out" -E '(OK  |WARN) C98'; then pass "C98 INFO names an unreadable doc"; else fail "C98 unreadable doc -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C98: a census that exits 3 with no rows is INFO, never OK =="
+printf '#!/usr/bin/env bash\nexit 3\n' > "$c98_t/pgrep3"; chmod +x "$c98_t/pgrep3"
+out="$(HIMMEL_DOCTOR_WRAPPED_MIN=15 HANDOVER_DIR="$c98_t/root" HIMMEL_BUCKET_DIR="$c98_b" HOME="$c98_t/home" CLAUDE_DIR="$c98_t/claude" \
+    CLAUDE_SESSIONS_PROC="$c98_t/proc" CLAUDE_SESSIONS_PGREP="$c98_t/pgrep3" bash "$DOC" --root "$REPO_ROOT" --no-color --only C98 2>&1)"
+if grepq "$out" -F 'INFO C98-wrapped-window' && ! grepq "$out" -E '(OK  |WARN) C98'; then pass "C98 INFO on a failed census"; else fail "C98 census rc 3 -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c98_t"
+
 printed_keys() {
     awk '/^[[:space:]]*#/ { next }
     {
@@ -2192,6 +2234,158 @@ echo "== printed text: no line the doctor prints carries a ticket key =="
 out="$(printed_keys "$DOC")"
 if [ -z "$out" ]; then pass "the doctor prints no ticket key"; else fail "the doctor prints ticket keys: $out"; fi
 rm -rf "$pk_t"
+
+c100_t="$(mktemp -d "${TMPDIR:-/tmp}/c100.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+cat > "$c100_t/ack" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${C100_SLEEP:-}" ] || sleep "$C100_SLEEP"
+[ -z "${C100_ARGS_OUT:-}" ] || printf '%s\n' "$*" > "$C100_ARGS_OUT"
+cat "$C100_JSON"
+exit "${C100_RC:-0}"
+STUB
+chmod 755 "$c100_t/ack"
+c100_fleet() {
+    local b="$c100_t/root/$1" attempts="${2:-}"
+    [ -n "$attempts" ] || attempts='{}'
+    mkdir -p "$b"
+    printf '{}\n' > "$b/chief.fleet.json"
+    printf '{"family":"f","attempts":%s}\n' "$attempts" > "$b/fleet-control.json"
+}
+c100_run() { HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_ACK="$c100_t/ack" HIMMEL_DOCTOR_FLEET_TIMEOUT="${C100_TIMEOUT:-10}" \
+    C100_JSON="$c100_t/answer.json" bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1; }
+c100_attempts='{"a1":{"attempt_id":"a1","manifest":"'"$c100_t"'/root/u/r/chief.fleet.json"}}'
+c100_clean='{"managed":true,"in_flight":[],"unknown":[],"legacy_unknown":[],"launched":[],"quiescent":false}'
+
+echo "== C100: no fleet-control.json under the handover root -> INFO, never OK =="
+mkdir -p "$c100_t/root"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'INFO C100-fleet' && ! grepq "$out" -E '(OK  |WARN) C100'; then pass "C100 no fleet -> INFO"; else fail "C100 no fleet -> $(printf '%s' "$out" | head -3)"; fi
+
+echo "== C100: a clean fleet -> OK =="
+c100_fleet u/r "$c100_attempts"
+out="$(c100_run)"
+if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -E '(WARN|INFO) C100'; then pass "C100 clean fleet -> OK"; else fail "C100 clean fleet -> $(printf '%s' "$out" | head -3)"; fi
+
+echo "== C100: each unknown attempt -> one WARN naming its id, worker, doc and the settle hint; the run is read-only ack =="
+printf '%s' '{"managed":true,"unknown":[{"attempt_id":"a1","name":"W1","doc":"/h/W1.md","settle_hint":{"settleable":true,"text":"settleable now: type settle --attempt-id a1"}},{"attempt_id":"a2","name":"W2","doc":"/h/W2.md","settle_hint":{"settleable":false,"text":"not settleable now: a session may exist"}}],"legacy_unknown":[],"launched":[]}' > "$c100_t/answer.json"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if [ "$(grep -c 'WARN C100-fleet' <<< "$out")" = 2 ] && grepq "$out" -F 'a1 (W1, /h/W1.md) is unknown: settleable now: type settle --attempt-id a1' \
+    && grepq "$out" -F 'a2 (W2, /h/W2.md) is unknown: not settleable now: a session may exist'; then pass "C100 one WARN per unknown attempt with its hint"; else fail "C100 unknown -> $(printf '%s' "$out" | head -5)"; fi
+if grep -qF -- 'ack --read-only --manifest' "$c100_t/args"; then pass "C100 asks ack --read-only, never the plain writing ack"; else fail "C100 ack args -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+
+echo "== C100: a legacy-unknown row and a launched attempt whose doc cannot be read -> WARN each =="
+printf '%s' '{"managed":true,"unknown":[],"legacy_unknown":[{"doc":"/h/L1.md","label":"L1","phase":"legacy-unknown"}],"launched":[{"attempt_id":"a3","name":"W3","doc":"/no/such/doc.md"}]}' > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" -F '/h/L1.md' && grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a3' && grepq "$out" -F '/no/such/doc.md' && ! grepq "$out" 'OK   C100'; then pass "C100 legacy row and unreadable launched doc -> WARN"; else fail "C100 legacy/unreadable -> $(printf '%s' "$out" | head -5)"; fi
+printf '%s' '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a4","name":"W4","doc":"/h/nul\u0000doc.md"}]}' > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a4' && ! grepq "$out" 'OK   C100'; then pass "C100 NUL byte in a launched doc path -> WARN"; else fail "C100 NUL doc -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'handover/fleet-manifest.sh attempt end' && ! grepq "$out" -F 'chief-kit/fleet-manifest.sh' && grepq "$out" -F 'refuses while the worker lives' && grepq "$out" -F "$c100_t/root/u/r/chief.fleet.json --attempt-id a4 --reason"; then pass "C100 launched attempt with a damaged doc path -> hint prints the release command"; else fail "C100 release hint -> $(printf '%s' "$out" | head -6)"; fi
+c100_doc="$c100_t/real-doc.md"; printf '# real\n' > "$c100_doc"
+printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a5","name":"W5","doc":"%s"}]}' "$c100_doc" > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -E 'WARN C100'; then pass "C100 control: a launched attempt with a readable doc -> OK"; else fail "C100 readable launched doc -> $(printf '%s' "$out" | head -4)"; fi
+chmod 000 "$c100_doc"
+out="$(c100_run)"
+if [ "$(id -u)" = 0 ]; then pass "C100 unreadable launched doc -> skipped as root (chmod does not block root)"
+elif grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a5' && ! grepq "$out" 'OK   C100'; then pass "C100 launched doc that exists but cannot be read -> WARN"; else fail "C100 unreadable launched doc -> $(printf '%s' "$out" | head -4)"; fi
+chmod 644 "$c100_doc"
+mkdir -p "$c100_t/archive/2026-01"
+mv "$c100_doc" "$c100_t/archive/2026-01/real-doc.md"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F "never ended, and its document was already moved to $c100_t/archive/2026-01/real-doc.md" && grepq "$out" -F -- '--attempt-id a5 --reason' && ! grepq "$out" -F 'cannot be read' && ! grepq "$out" -F 'OK   C100'; then pass "C100 launched doc moved to a monthly archive -> WARN never ended, with release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
+mv "$c100_t/archive/2026-01/real-doc.md" "$c100_t/archive/2026-01/other.md"
+out="$(c100_run)"
+if grepq "$out" -F 'WARN C100-fleet' && grepq "$out" -F "$c100_doc" && ! grepq "$out" -F 'OK   C100'; then pass "C100 an unrelated archived doc leaves the missing doc warning intact"; else fail "C100 missing doc -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C100: many legacy rows -> exactly one WARN naming the count and the first three docs =="
+c100_legacy=""
+for c100_i in $(seq 1 60); do c100_legacy="$c100_legacy{\"doc\":\"/h/L$c100_i.md\",\"label\":\"L$c100_i\",\"phase\":\"legacy-unknown\"},"; done
+printf '{"managed":true,"unknown":[],"legacy_unknown":[%s],"launched":[]}' "${c100_legacy%,}" > "$c100_t/answer.json"
+out="$(c100_run)"
+if [ "$(grep -c 'WARN C100-fleet' <<< "$out")" = 1 ] && grepq "$out" -F '60 fleet rows' && grepq "$out" -F '/h/L1.md' && grepq "$out" -F '/h/L3.md' && ! grepq "$out" -F '/h/L4.md'; then pass "C100 60 legacy rows -> one WARN with the count and the first three docs"; else fail "C100 many legacy rows -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C100: an answer over 200000 bytes is read, not lost to the argument-size limit =="
+c100_pad="$(head -c 200000 /dev/zero | tr '\0' x)"
+printf '{"managed":true,"pad":"%s","unknown":[],"legacy_unknown":[],"launched":[]}' "$c100_pad" > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -E 'WARN C100'; then pass "C100 200000-byte clean answer -> OK"; else fail "C100 large clean answer -> $(printf '%s' "$out" | head -3)"; fi
+printf '{"managed":true,"pad":"%s","unknown":[{"attempt_id":"a6","name":"W6","doc":"/h/W6.md","settle_hint":{"text":"read me"}}],"legacy_unknown":[],"launched":[]}' "$c100_pad" > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a6 (W6, /h/W6.md) is unknown: read me' && ! grepq "$out" -F 'python3 failed'; then pass "C100 200000-byte answer with an unknown attempt -> WARN naming it"; else fail "C100 large unknown answer -> $(printf '%s' "$out" | head -3)"; fi
+
+echo "== C100: a python3 that errors surfaces its own error, not a bare 'python3 failed' =="
+c100_real_py="$(command -v python3)"
+mkdir -p "$c100_t/shim"
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *" -c "*) echo "shim-python: boom from the answer reader" >&2; exit 3 ;; esac
+exec "$c100_real_py" "\$@"
+STUB
+chmod 755 "$c100_t/shim/python3"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(PATH="$c100_t/shim:$PATH" c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'boom from the answer reader' && ! grepq "$out" 'OK   C100'; then pass "C100 python3 error -> WARN carrying the real error text"; else fail "C100 python3 error text -> $(printf '%s' "$out" | head -4)"; fi
+if ! grepq "$out" -E 'python3 failed$'; then pass "C100 python3 error -> never the bare 'python3 failed'"; else fail "C100 bare python3 failed -> $(printf '%s' "$out" | head -4)"; fi
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+echo "shim-python: a warning on a run that succeeds" >&2
+exec "$c100_real_py" "\$@"
+STUB
+printf '{"family":"f","attempts":{}}\n' > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+rm -f "$c100_t/root/u/r/chief.fleet.json"
+out="$(PATH="$c100_t/shim:$PATH" C100_ARGS_OUT="$c100_t/args" c100_run)"
+if ! grepq "$out" 'WARN C100' && [ ! -s "$c100_t/args" ]; then pass "C100 a warning from a python3 that succeeds changes nothing for an empty fleet"; else fail "C100 warning on success -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C100: several attempts with manifests on disk -> the newest live attempt's manifest is read =="
+c100_old="$c100_t/root/u/r/old.fleet.json"; c100_new="$c100_t/root/u/r/new.fleet.json"
+printf '{}\n' > "$c100_old"
+printf '{}\n' > "$c100_new"
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":900,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":100,"manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 older attempt with the higher ticks (earlier boot), the later attempt's manifest is read"; else fail "C100 newest manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","manifest":"%s"},"a2":{"attempt_id":"a2","manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 no recency stamp -> the later attempt's manifest is read"; else fail "C100 unstamped manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+
+echo "== C100: an ack that fails, times out, is not JSON or says unmanaged is a WARN, never OK =="
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(C100_RC=1 c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'cannot read fleet attempts for' && ! grepq "$out" 'OK   C100'; then pass "C100 ack exit 1 -> WARN"; else fail "C100 exit 1 -> $(printf '%s' "$out" | head -3)"; fi
+start=$(date +%s)
+out="$(C100_SLEEP=30 C100_TIMEOUT=1 c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'cannot read fleet attempts for' && [ $(( $(date +%s) - start )) -lt 15 ] && ! grepq "$out" 'OK   C100'; then pass "C100 ack past the deadline -> WARN within the bound"; else fail "C100 timeout -> $(printf '%s' "$out" | head -3)"; fi
+printf '%s' '{"managed":false}' > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 managed false -> WARN"; else fail "C100 managed false -> $(printf '%s' "$out" | head -3)"; fi
+printf '%s' 'Traceback (most recent call last)' > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 non-JSON -> WARN"; else fail "C100 non-JSON -> $(printf '%s' "$out" | head -3)"; fi
+printf '%s' '{"managed":true,"unknown":"none","legacy_unknown":[],"launched":[]}' > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 unknown that is not a list -> WARN"; else fail "C100 unknown not a list -> $(printf '%s' "$out" | head -3)"; fi
+
+echo "== C100: an anchor with attempts and no manifest to ask -> WARN; a fleet two levels deeper is not walked =="
+rm -rf "${c100_t:?}/root"
+c100_fleet u/r '{"a1":{"attempt_id":"a1","manifest":"/no/such/manifest.fleet.json"}}'
+rm -f "$c100_t/root/u/r/chief.fleet.json"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'manifest' && ! grepq "$out" 'OK   C100'; then pass "C100 no resolvable manifest -> WARN"; else fail "C100 no manifest -> $(printf '%s' "$out" | head -3)"; fi
+rm -rf "${c100_t:?}/root"
+c100_fleet u/r/deeper "$c100_attempts"
+out="$(c100_run)"
+if grepq "$out" 'INFO C100-fleet' && ! grepq "$out" -E '(OK  |WARN) C100'; then pass "C100 only <root>/<user>/<repo> anchors are walked"; else fail "C100 depth -> $(printf '%s' "$out" | head -3)"; fi
+rm -rf "${c100_t:?}/root"
+c100_fleet u/r "$c100_attempts"
+echo "== C100: the real read-only ack on a fleet it cannot read is a WARN, never OK =="
+out="$(HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_TIMEOUT=20 bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'cannot read fleet attempts for' && ! grepq "$out" 'OK   C100'; then pass "C100 real runtime on a damaged fleet -> WARN"; else fail "C100 real runtime -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c100_t"
 
 echo "== C102: lane grants =="
 c102_t="$(mktemp -d "${TMPDIR:-/tmp}/c102.XXXXXX")" || { echo "FATAL: C102 setup"; exit 1; }
