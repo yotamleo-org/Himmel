@@ -89,6 +89,7 @@ cloneN="$work/n-clone"; make_clone_fixture "$cloneN"
 homeN="$work/n-home"; mkdir -p "$homeN" "$cloneN/.claude" "$work/n-bin"
 printf '#!/bin/sh\necho "2.1.357 (Claude Code)"\n' > "$work/n-bin/claude"; chmod +x "$work/n-bin/claude"
 mkdir -p "$homeN/.t3"
+for t in gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$work/n-bin/$t"; chmod +x "$work/n-bin/$t"; done
 printf '{"source":true}\n' > "$cloneN/.claude/settings.json"
 set +e
 outN=$( cd "$cloneN" && PATH="$work/n-bin:$PATH" HOME="$homeN" HIMMELCTL_CACHE_DIR="$homeN/himmelctl-cache" \

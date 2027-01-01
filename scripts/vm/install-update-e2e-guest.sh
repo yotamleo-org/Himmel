@@ -15,7 +15,7 @@ done
 [ -z "${CLAUDE_CONFIG_DIR:-}" ] || { echo "REFUSED: CLAUDE_CONFIG_DIR is set, so Claude settings live elsewhere"; exit 2; }
 
 missing=""
-for tool in git node jq python3 claude; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+for tool in git node jq python3 gitleaks shfmt claude; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
 [ -z "$missing" ] || { echo "MISSING TOOLS:$missing (the guide's first step installs them)"; exit 3; }
 git config --global user.name >/dev/null || git config --global user.name "New User"
 git config --global user.email >/dev/null || git config --global user.email "new@example.invalid"

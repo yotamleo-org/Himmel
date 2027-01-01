@@ -18,9 +18,6 @@ node_bin=$(command -v node)
 # shellcheck source=lib/hermetic-path.sh
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
-# shellcheck source=lib/timeout-bin.sh
-# shellcheck disable=SC1091
-. "$repo_root/scripts/lib/timeout-bin.sh"
 
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
@@ -38,7 +35,7 @@ build_path() {
   for _t in "${_present[@]}"; do
     link_hermetic_tool "$_t" "$_stub"
   done
-  for _t in t3 codex; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_t"; chmod +x "$_stub/$_t"; done
+  for _t in t3 codex gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_t"; chmod +x "$_stub/$_t"; done
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
@@ -58,10 +55,7 @@ set -e
 [ "$rc" -ne 0 ] || fail "case1: missing jq should exit non-zero (got $rc)"
 grepq "$out" 'jq' \
   || fail "case1: missing-tool message should mention jq (got: $out)"
-if grepq "$out" 'Install missing tools now'; then
-  fail "case1: non-interactive run must NOT prompt to install (saw prompt)"
-fi
-echo "ok: case1 non-interactive missing jq -> message + exit non-zero, no prompt"
+echo "ok: case1 non-interactive missing jq -> message + exit non-zero"
 
 stub2="$work/case2"; mkdir -p "$stub2"
 c2path=$(build_path "$stub2" bash git jq python3 npm -- )
@@ -77,87 +71,21 @@ echo "ok: case2 all hard-gate tools present -> install --dry-run reaches preflig
 
 stub3="$work/case3"; mkdir -p "$stub3"
 log3="$work/case3-pkgmgr.log"
-case "$(uname -s)" in
-  Darwin|Linux)
-    if [ "$(uname -s)" = "Darwin" ]; then pkgmgr='brew'; else pkgmgr='sudo'; fi
-    cat > "$stub3/$pkgmgr" <<STUB
-#!/usr/bin/env bash
-echo "called: \$*" >> "$log3"
-for a in "\$@"; do
-  case "\$a" in
-    install|-y|apt-get|--id|-e) continue ;;
-    Git.Git)          a=git ;;
-    jqlang.jq)        a=jq ;;
-    Python.Python.*)  a=python3 ;;
-    OpenJS.NodeJS.*)  a=npm ;;
-  esac
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$stub3/\$a"
-  chmod +x "$stub3/\$a"
-done
-exit 0
-STUB
-    chmod +x "$stub3/$pkgmgr"
-    ;;
-  *) fail "case3: unsupported platform $(uname -s)" ;;
-esac
 c3path=$(build_path "$stub3" bash git python3 npm -- jq claude)
-PATH="$c3path" command -v jq >/dev/null 2>&1 \
-  && fail "case3 sanity: jq should be absent before the install offer"
-h3="$work/h3"; mkdir -p "$h3"
-set +e
-out=$(PATH="$c3path" HOME="$h3" HIMMELCTL_CACHE_DIR="$h3.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h3.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install <<<"y" 2>&1); rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "case3: install+recheck should reach preflight OK (got rc=$rc)"
-grepq "$out" 'Install missing tools now' \
-  || fail "case3: interactive run should prompt to install (got: $out)"
-calls=0
-[ -f "$log3" ] && calls=$(wc -l < "$log3" | tr -d ' ')
-[ "$calls" = "1" ] \
-  || fail "case3: expected exactly 1 pkg-mgr call (got $calls): $(cat "$log3" 2>/dev/null)"
-grepq "$out" 'preflight OK' \
-  || fail "case3: recheck should reach preflight OK (got: $out)"
-echo "ok: case3 interactive -> exactly 1 $pkgmgr call + recheck passes -> preflight OK"
-
-stub4="$work/case4"; mkdir -p "$stub4"
-c4path=$(build_path "$stub4" bash git python3 npm -- jq claude)
-h4="$work/h4"; mkdir -p "$h4"
-c4_budget=15
-c4_out="$work/case4.out"
-set +e
-if [ -n "$_TIMEOUT_BIN" ]; then
-  "$_TIMEOUT_BIN" "$c4_budget" env PATH="$c4path" HOME="$h4" HIMMELCTL_CACHE_DIR="$h4.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h4.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
-    "$node_bin" "$wizard" install </dev/null >"$c4_out" 2>&1
-  rc=$?
-else
-  if command -v setsid >/dev/null 2>&1; then
-    setsid env PATH="$c4path" HOME="$h4" HIMMELCTL_CACHE_DIR="$h4.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h4.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install </dev/null >"$c4_out" 2>&1 &
-    c4_pid=$!; c4_grouped=1
-  else
-    env PATH="$c4path" HOME="$h4" HIMMELCTL_CACHE_DIR="$h4.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h4.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install </dev/null >"$c4_out" 2>&1 &
-    c4_pid=$!; c4_grouped=0
-  fi
-  ( sleep "$c4_budget"
-    if [ "$c4_grouped" -eq 1 ]; then kill -9 -- -"$c4_pid" 2>/dev/null
-    else kill -9 "$c4_pid" 2>/dev/null; fi
-  ) &
-  c4_wdog=$!
-  wait "$c4_pid" 2>/dev/null
-  rc=$?
-  kill "$c4_wdog" 2>/dev/null
-  wait "$c4_wdog" 2>/dev/null
-fi
-set -e
-if [ "$rc" -eq 124 ] || [ "$rc" -ge 128 ]; then
-  fail "case4: closed-stdin confirm HANGS (regression of the EOF-safe helper) — watchdog killed it at ${c4_budget}s (rc=$rc, out: $(cat "$c4_out" 2>/dev/null))"
-fi
-out="$(cat "$c4_out" 2>/dev/null)"
-[ "$rc" -ne 0 ] || fail "case4: closed-stdin decline at the install confirm should exit non-zero (got rc=$rc): $out"
-grepq "$out" 'Install missing tools now' \
-  || fail "case4: expected the install-confirm prompt to be shown (got: $out)"
-echo "ok: case4 interactive missing-tool, closed stdin at the confirm -> declines safely (no hang, ${c4_budget}s watchdog), exit non-zero"
+for t in brew sudo apt-get; do printf '#!/bin/sh\necho called >> "%s"\n' "$log3" > "$stub3/$t"; chmod +x "$stub3/$t"; done
+if [ "$(uname -s)" = Darwin ]; then line3='jq (brew install jq)'; else line3='jq (sudo apt-get install -y jq)'; fi
+for user_scope in 0 1; do
+  h3="$work/h3-$user_scope"; mkdir -p "$h3/.himmelctl-cache"
+  [ "$user_scope" = 0 ] || printf '{}' > "$h3/.himmelctl-cache/install-profile.json"
+  set +e
+  out=$(PATH="$c3path" HOME="$h3" HIMMEL_USER_SCOPE_INSTALL="$user_scope" HIMMELCTL_CACHE_DIR="$h3/.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h3/.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+        "$node_bin" "$wizard" install <<<"y" 2>&1); rc=$?
+  set -e
+  [ "$rc" -eq 1 ] || fail "case3: missing jq must stop the install (older install: $user_scope, rc=$rc): $out"
+  grepq "$out" -F "$line3" || fail "case3: want the line that installs jq (older install: $user_scope): $out"
+  [ ! -e "$log3" ] || fail "case3: Himmel installed something itself: $(cat "$log3")"
+done
+echo "ok: case3 interactive missing jq -> the line to install it, nothing installed, stop"
 
 stub5="$work/case5"; mkdir -p "$stub5"
 c5path=$(build_path "$stub5" bash git jq python3 npm -- )

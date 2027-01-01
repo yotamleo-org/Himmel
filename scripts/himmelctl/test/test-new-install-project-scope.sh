@@ -101,9 +101,11 @@ echo "ok: the himmel clone is not a project target on a new computer"
 bare=$work/bare
 mkdir -p "$bare" "$work/tools" "$work/git" "$work/t3" "$work/bare-home"
 for d in /usr/bin /bin /usr/sbin /sbin; do ln -s "$d"/* "$bare/" 2>/dev/null || true; done
-for t in t3 git jq claude codex agy gemini grok; do rm -f "$bare/$t"; done
+for t in t3 git jq gitleaks shfmt claude codex agy gemini grok; do rm -f "$bare/$t"; done
 for t in node npm jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
+for t in gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' >"$work/tools/$t"; chmod +x "$work/tools/$t"; done
 ln -s "$(command -v git)" "$work/git/git"
+mkdir "$work/node"; for t in node npm python3; do ln -s "$(command -v "$t")" "$work/node/$t"; done
 for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
 agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
 bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
@@ -121,7 +123,13 @@ stops_without "T3 Code missing" "$work/git:$work/claude" "T3 Code (https://t3.co
 stops_without "git missing" "$work/t3:$work/claude" "git (https://git-scm.com/downloads)"
 stops_without "every agent missing" "$work/t3:$work/git" "$agent_line"
 stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and git (https://git-scm.com/downloads), and $agent_line"
-TOOLS=$work/git stops_without "T3 Code and jq missing" "$work/claude" "T3 Code (https://t3.codes)"
+if [ "$(uname -s)" = Darwin ]; then line='brew install'; else line='sudo apt-get install -y'; fi
+mkdir "$work/pkg"; for t in brew apt-get; do printf '#!/bin/sh\nexit 9\n' >"$work/pkg/$t"; chmod +x "$work/pkg/$t"; done
+TOOLS=$work/git stops_without "T3 Code and three programs missing" "$work/claude:$work/pkg:$work/node" "T3 Code (https://t3.codes), and jq gitleaks shfmt ($line jq gitleaks shfmt)"
+for t in gitleaks shfmt; do
+  mkdir "$work/no-$t"; cp -P "$work/tools/"* "$work/no-$t/"; rm "$work/no-$t/$t"
+  TOOLS=$work/no-$t stops_without "only $t missing" "$work/t3:$work/git:$work/claude:$work/pkg" "$t ($line $t)"
+done
 
 jq '.cadences.graphmap = "armed"' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" >"$work/own-profile.json" || fail "own profile fixture"
 cp "$work/own-profile.json" "$work/own-profile.before"
@@ -134,6 +142,10 @@ rc=0; out=$(bare_ctl "$work/git" install --scope project --dry-run) || rc=$?
 [ "$rc" -eq 0 ] || fail "preview with parts missing: want 0, got $rc: $out"
 grep -qF "Install T3 Code (https://t3.codes), and $agent_line;" <<<"$out" || fail "preview with parts missing: no clear sentence: $out"
 echo "ok: the preview says it and shows the plan"
+rc=0; out=$(bare_ctl "$work/t3:$work/claude" install --scope project --dry-run) || rc=$?
+grep -qF 'Install git (https://git-scm.com/downloads);' <<<"$out" || fail "preview without git: no clear sentence: $out"
+grep -q '^derived:' <<<"$out" || fail "preview without git: no plan, rc=$rc: $out"
+echo "ok: the preview without git says it and shows the plan"
 
 goes_on() {
   rc=0; out=$(bare_ctl "$2" install) || rc=$?

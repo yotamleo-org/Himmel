@@ -52,10 +52,10 @@ c) Once: do I want the local search? It downloads about 3 GB and keeps a small s
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
-    brew install node git jq python bash uv gitleaks
+    brew install node git jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
-    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 If git has no user.name or user.email yet, ask me for both and set them.
 
 4. Download Himmel, once, outside my projects:
@@ -99,16 +99,14 @@ cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. A new install first looks for [T3 Code](https://t3.codes), git and at least one agent on
+hints: `git`, `bash` 3.2+, `node` with `npm`, `jq`, `python3`, `gitleaks` and `shfmt`. A new install first looks for [T3 Code](https://t3.codes), git and at least one agent on
 your `PATH`: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini](https://antigravity.google/product/antigravity-cli) or [Grok](https://docs.x.ai/build/overview).
-Himmel installs none of them. When one of the three is missing, it says what to install and stops before it changes anything.
+Himmel installs none of them, and none of the programs. When something is missing, it names it all in one sentence, with the line to install it, and stops before it changes anything.
 Claude Code must be version 2.1.295 or newer (an older one stops the install before it writes a file:
 `Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
 extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
-machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
-project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
-must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
+machine yet? Run the line for your computer below; `bash ~/himmel/scripts/himmelctl/bootstrap.sh` names what is missing and installs nothing.
 
 A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
 
@@ -116,13 +114,13 @@ A chief and its workers run as T3 Code threads; the guards and commit checks wor
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 ```
 
 **On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
 
 ```bash
-brew install node git jq python bash uv gitleaks
+brew install node git jq python bash uv gitleaks shfmt
 ```
 
 A new Mac leaves three things for you to do:

@@ -234,6 +234,7 @@ gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-proven
 # shellcheck disable=SC2016
 gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && d="$HOME/rt-rtk"; mkdir -m 755 "$d" || exit 1; curl -fsSL -o "$d/rt-rtk.deb" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  $d/rt-rtk.deb" | sha256sum -c - && sudo apt install -y "$d/rt-rtk.deb"; rc=$?; rm -rf "$d"; exit $rc'
 gstep t3-folder "mkdir -p $GHOME/.t3"
+gstep programs "sudo apt-get update && sudo apt-get install -y gitleaks shfmt"
 gstep invA "bash $WORKDIR/inventory.sh A"
 gstep guard-optin "jq '. + {guardPlugin: true}' $SRC/docs/setup/profiles/adopter-project.install-profile.json >$WORKDIR/profile-project.json"
 for scope in project user; do

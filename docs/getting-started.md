@@ -28,10 +28,8 @@ the download.
 
 ### 1. Install the tools
 
-You need [T3 Code](https://t3.codes), git, node with npm, jq, python3 and at least one agent. This page uses Claude Code. The installer
-checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
-and changes nothing, if T3 Code or every agent (Claude Code, Codex, Gemini, Grok) is missing: Himmel installs none of them. A `--dry-run` says what is missing and still shows its plan.
-You also need gitleaks before your first commit: the commit hook refuses without it.
+You need [T3 Code](https://t3.codes), git, at least one agent (Claude Code, Codex, Gemini or Grok) and a few programs: node with npm, jq, python3, gitleaks and shfmt. This page uses Claude Code.
+A new install looks for all of them first. When something is missing, it names it with the line to install it and stops before it changes anything: Himmel installs none of them. A `--dry-run` says what is missing and still shows its plan.
 
 A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
 
@@ -43,7 +41,7 @@ On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks shfmt
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
@@ -53,7 +51,7 @@ python3 is too old for some scripts. The last line puts `~/.local/bin`, where `c
 
 ```bash
 eval "$(/opt/homebrew/bin/brew shellenv)" && echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-brew install node git jq python bash uv gitleaks
+brew install node git jq python bash uv gitleaks shfmt
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile

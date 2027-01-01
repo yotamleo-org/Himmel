@@ -39,8 +39,9 @@ build_path() {
     link_hermetic_tool "$_t" "$_stub"
   done
   printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
-  printf '#!/bin/sh\nexit 0\n' > "$_stub/t3"
-  chmod +x "$_stub/claude" "$_stub/t3"
+  chmod +x "$_stub/claude"
+  local _n
+  for _n in t3 gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_n"; chmod +x "$_stub/$_n"; done
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")

@@ -48,6 +48,9 @@ need_claude() {
     command -v claude >/dev/null || { curl -fsSL https://claude.ai/install.sh | bash >"$T/claude-install.log" 2>&1; }
     command -v claude >/dev/null || { echo "claude could not be installed"; exit 125; }
     mkdir -p "$HOME/.t3" || exit 125
+    if ! command -v gitleaks || ! command -v shfmt; then
+        if [ "$(uname -s)" = Darwin ]; then brew install gitleaks shfmt; else sudo apt-get update && sudo apt-get install -y gitleaks shfmt; fi
+    fi >"$T/programs-install.log" 2>&1 || { echo "gitleaks and shfmt could not be installed"; exit 125; }
 }
 
 users_project() {
