@@ -155,8 +155,8 @@ fi
 
 if [ -z "${FOCUS_REFRESH_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
-    FOCUS_REFRESH_LOCK_HELD=1 FOCUS_REFRESH_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 "$BUDGET" bash "${BASH_SOURCE[0]}" "${ORIG[@]}" || rc=$?
-    case "$rc" in 124 | 137) load_state; failed timeout ;; esac
+    FOCUS_REFRESH_LOCK_HELD=1 FOCUS_REFRESH_IN_BUDGET=$$ "$_TIMEOUT_BIN" -k 2 "$BUDGET" bash "${BASH_SOURCE[0]}" "${ORIG[@]}" || rc=$?
+    case "$rc" in 124 | 137) rm -rf "$DIR/.focus-stage.$$."*; load_state; failed timeout ;; esac
     exit "$rc"
 fi
 
@@ -202,7 +202,7 @@ save_state
 
 # swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
-stage=$(mktemp -d "$DIR/.focus-stage.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
+stage=$(mktemp -d "$DIR/.focus-stage.${FOCUS_REFRESH_IN_BUDGET:-$$}.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
 trap 'rm -rf "$stage"' EXIT
 
 if [ -n "$FRESH" ]; then
@@ -336,7 +336,7 @@ case "$rc" in
             sdrift=?*) DRIFT_PUBLISH=1 ;;
             *) DRIFT_WARN=no-sdrift sdrift=unknown ;;
         esac ;;
-    124 | 137) DRIFT_WARN=timeout ;;
+    124 | 137) DRIFT_WARN="timeout" ;;
     *) DRIFT_WARN="rc$rc" ;;
 esac
 if [ -n "$DRIFT_WARN" ]; then

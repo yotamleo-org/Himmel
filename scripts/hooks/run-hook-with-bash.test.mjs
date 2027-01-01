@@ -27,6 +27,7 @@ const {
 } = require('./run-hook-with-bash.js');
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCHER = join(HERE, 'run-hook-with-bash.js');
+process.env.HIMMEL_AGENT_FAULTS_FILE = join(makeTmpDir('hook-bash-faults-'), 'agent-faults.jsonl');
 
 const norm = (value) => String(value).replace(/\\/g, '/');
 
