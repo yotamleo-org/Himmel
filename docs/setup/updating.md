@@ -1124,8 +1124,8 @@ that `settings.local.json` protects.)
 - Whether the *default* registration should switch to a github (floating) source
   so plugins auto-deliver without a pull is a deliberate trade-off (it would leave the core hooks pull-only regardless).
 - **Vendored plugin served from its external marketplace?** If `--plugins-check`
-  flags a plugin as "served from another marketplace", Himmel's own
-  marketplace also lists it, and the copy you run comes from elsewhere. To use the himmel copy, migrate it to the
+  flags a plugin as "served from another marketplace", you have a
+  copy of it installed from a marketplace other than himmel's. To use only the himmel copy, migrate it to the
   pinned `@himmel` source **operator-present, in a fresh session**:
   `bash scripts/machine-setup/migrate-plugin-to-himmel.sh --apply <name@market> …`
   (it mutates `settings.json` via `claude plugin`, so it is an operator step).

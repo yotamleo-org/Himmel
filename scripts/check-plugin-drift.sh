@@ -40,8 +40,7 @@
 #        b. tag_release — compare a local version to the tracked repo's latest
 #           STABLE version tag (highest semver via sort -V, prereleases excluded —
 #           same discipline as the fork override in 1b). mode `base`
-#           takes the version from `synced_base` (carried forks and the six
-#           third-party Obsidian assets bundled in the luna template); mode
+#           takes the version from `synced_base` (carried forks); mode
 #           `probe` runs `version_command` and extracts the version via
 #           `version_regex` — for installed binaries/CLIs (rtk).
 #           Optional `latest_source:
