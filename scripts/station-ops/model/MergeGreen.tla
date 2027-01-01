@@ -18,7 +18,8 @@
 (*             the round has read                                          *)
 (*   onelook   the holds are read at the start only                        *)
 (*                                                                         *)
-(* Assumes the second look at the holds and the merge are one step.        *)
+(* Assumes that steps with no question to GitHub between them are one: the *)
+(* start with a hold, and the second look at the holds with the merge.     *)
 (* Left out: checks, trust paths and lines (they read one version and      *)
 (* change nothing), two rounds at once (the timer allows one), a stack.    *)
 (***************************************************************************)
@@ -58,8 +59,10 @@ Hold ==
 Start ==
   /\ pc = "idle" /\ note # 0
   /\ seen' = note
-  /\ pc' = IF hold THEN "back" ELSE "ask"
-  /\ UNCHANGED <<note, github, hold, moved, merged, late>>
+  /\ IF hold
+     THEN note' = 0 /\ moved' = [held |-> note, judged |-> note] /\ pc' = "idle"
+     ELSE pc' = "ask" /\ UNCHANGED <<note, moved>>
+  /\ UNCHANGED <<github, hold, merged, late>>
 
 Ask ==
   /\ pc = "ask"

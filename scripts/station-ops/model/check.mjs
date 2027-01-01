@@ -38,9 +38,9 @@ function moves(out) {
 }
 
 const ACT = {
-  Push: 'echo 2 > "$W/github"',
-  Add: 'v=$(cat "$W/github"); cp "$W/note.$v" "$Q/.7.new" && mv "$Q/.7.new" "$Q/7"',
-  Hold: 'echo 7 >> "$Q/holds"',
+  Push: 'echo 2 > "$W/github"; echo Push >> "$W/did"',
+  Add: 'v=$(cat "$W/github"); cp "$W/note.$v" "$Q/.7.new" && mv "$Q/.7.new" "$Q/7"; echo Add >> "$W/did"',
+  Hold: 'echo 7 >> "$Q/holds"; echo Hold >> "$W/did"',
 };
 
 function drive({ when }) {
@@ -72,7 +72,7 @@ esac
   sh(`git init -q . && git remote add origin https://github.com/o/r.git\n${script(when[0])}`);
   const r = spawnSync('bash', [copy, 'run'], { env, encoding: 'utf8', timeout: 30_000 });
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  return { said: `${r.stdout}${r.stderr}`.trim(), back: read(join(Q, 'back/7')), merged: read(join(W, 'merged')) };
+  return { said: `${r.stdout}${r.stderr}`.trim(), back: read(join(Q, 'back/7')), merged: read(join(W, 'merged')), did: read(join(W, 'did')).split('\n').filter(Boolean).join() };
 }
 
 const STOPPED = {
@@ -94,6 +94,8 @@ for (const [fault, rule] of Object.entries(RULES)) {
   const path = moves(out);
   console.log(`     path: ${path.actions.join(', ')}`);
   const real = drive(path);
+  const asked = path.when.flat().join();
+  if (!say(real.did === asked, 'every step of the path was carried out', `${real.did} instead of ${asked}`)) continue;
   say(STOPPED[fault](real), `the real program stops that path (${rule})`, `it said "${real.said}"`);
 }
 process.exit(bad ? 1 : 0);
