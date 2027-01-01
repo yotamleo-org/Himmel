@@ -510,6 +510,19 @@ case_status_part1_not_ok_gates_part_3() {
     check "and has no next command" eq "$(part_field 1 command)" null
 }
 
+case_status_guide_links_open_a_section_of_the_guide() {
+    local link page anchor
+    all_green
+    run_sut --json "$T/in" status --json
+    check "each part has a guide link" eq "$(jq '[.parts[].guide | select(length > 0)] | length' "$T/out")" "$(jq '.parts | length' "$T/out")"
+    while IFS= read -r link; do
+        page=${link%%#*}
+        anchor=${link#"$page"}
+        check "$link is not an internal page" lacks "$link" "docs/internals/"
+        check "$link names a section that is on the page" file_has "$REPO/$page" "<a id=\"${anchor#\#}\"></a>"
+    done < <(jq -r '.parts[].guide' "$T/out")
+}
+
 case_status_na_counts_not_ok() {
     run_sut --json "$T/in" status --json
     check "exit 3" eq "$RC" 3
@@ -1243,7 +1256,7 @@ case_onboard_parse_rejects_chat_from_mismatch() {
 
 CASES="status_sudo_part_reads_the_station_config status_part1_not_ok_gates_part_3 monitor_checks_then_writes_both_and_echoes_neither monitor_a_wrong_value_is_named_and_writes_nothing mk_token_ends_when_tr_ignores_sigpipe guard_matrix_every_writer usage_exits_2 usage_rows_every_subcommand contract_rows_every_subcommand curl_argv_is_exact getme_401_gives_revoked_fix tg_429_waits_retry_after_once outside_checkout_gives_cd_fix status_skips_unshipped_parts status_na_counts_not_ok status_runs_under_claudecode status_json_is_single_object_on_success status_json_on_item_failure status_json_never_appends_done_line status_reads_no_daemon_log_or_mode bot_red_bridge_id_as_main_refuses bot_relay_id_as_main_refuses bot_notice_id_as_main_refuses bot_different_id_without_replace_refuses bot_same_bot_new_token_is_stored bot_same_token_skips_store not_installed_names_the_install bot_post_write_check_that_cannot_run_is_a_fix bot_post_write_distinct_tokens_failure_restores_previous bot_post_write_restore_failure_is_not_reported_as_restored bot_enter_reuses_a_quoted_stored_token harness_ignores_a_telegram_env_from_the_launching_shell bot_run1_writes_the_allowlist_from_the_start_press bot_interrupted_run_resumes_from_the_saved_token_on_enter bot_existing_access_json_other_id_fixes_unchanged bot_allowlist_made_while_pairing_waits_is_not_overwritten bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing bot_existing_access_json_bad_shape_fixes_before_the_prompt bot_rerun_with_an_allowlist_never_pairs bot_canary_token_absent_everywhere bot_done_rerun_changes_no_config_artifact bot_inputs_are_only_the_g2_set bot_sigint_during_onboard_restarts_unit bot_mac_bootout_before_onboard bot_pairing_stops_a_bridge_that_runs_without_a_unit token_with_trailing_space_is_trimmed curl_exit_6_restarts_unit_and_fixes onboard_parse_real_producer onboard_parse_rejects_malformed onboard_parse_rejects_duplicate_or_forged_line onboard_parse_rejects_chat_from_mismatch"
 
-CASES="$CASES bot_rejects_link_to_matching_allowlist_during_pairing bot_partial_allowlist_write_publishes_nothing bot_dangling_allowlist_link_fixes_before_the_prompt"
+CASES="$CASES status_guide_links_open_a_section_of_the_guide bot_rejects_link_to_matching_allowlist_during_pairing bot_partial_allowlist_write_publishes_nothing bot_dangling_allowlist_link_fixes_before_the_prompt"
 
 MON_CHAT=-1009876543210
 set_mon_chat() {
