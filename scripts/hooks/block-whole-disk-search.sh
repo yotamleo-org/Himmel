@@ -281,7 +281,7 @@ check_tool() {
     return 0
 }
 
-base=$call_cwd
+base=$call_cwd BASES=$call_cwd$NL
 case $HOOK_SELF in /*) ;; *) HOOK_SELF=$PWD/$HOOK_SELF; HERE=${HOOK_SELF%/*} ;; esac
 cd "$call_cwd" 2>/dev/null || true
 MARK="block-whole-disk-search: refused ("
@@ -307,6 +307,7 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
                 -*) base="" ;;
                 *) if norm_path "$a"; then base=$NP; else base=""; fi ;;
             esac
+            [ -z "$base" ] || BASES+=$base$NL
         elif [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then
             words=() GLOBBED=""
             for k in "${idx[@]:core}"; do
@@ -322,12 +323,14 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
     done
 fi
 
-SH_RE='(^|[;&|({'"$NL"'])[[:space:]]*((sudo|env|nice|nohup|exec|command|time)[[:space:]]+)*([^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[A-Za-z]+)*[[:space:]]*'
+SH_RE='(^|[;&|({'"$NL"'])[[:space:]]*((sudo|env|nice|nohup|exec|command|time)[[:space:]]+)*([^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[A-Za-z]*)*[[:space:]]*0?'
 judge_stdin() {
-    local body=$1 err
+    local body=$1 err d
     [ -n "$body" ] || return 0
-    err=$(jq -cn --arg c "$body" '{tool_name: "Bash", tool_input: {command: $c}}' | GUARD_UNWRAP_DEPTH=$((${GUARD_UNWRAP_DEPTH:-0} + 1)) "${BASH:-bash}" "$HOOK_SELF" 2>&1 >/dev/null)
-    case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*}; return 1 ;; esac
+    while IFS= read -r d; do
+        err=$(jq -cn --arg c "$body" --arg d "$d" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' | GUARD_UNWRAP_DEPTH=$((${GUARD_UNWRAP_DEPTH:-0} + 1)) "${BASH:-bash}" "$HOOK_SELF" 2>&1 >/dev/null)
+        case $err in *"$MARK"*) hit=${err#*"$MARK"}; hit=${hit%%)*}; return 1 ;; esac
+    done <<<"${BASES%"$NL"}"
     return 0
 }
 if [ -z "$hit" ] && [ "${GUARD_UNWRAP_DEPTH:-0}" -lt 8 ]; then

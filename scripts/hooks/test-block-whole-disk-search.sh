@@ -67,6 +67,9 @@ refused 'fd -C ~ notes' 'fd with home as its base folder'
 refused $'bash <<EOF\nfind ~ -type f\nEOF' 'find in a heredoc fed to bash'
 refused $'cd /usr && sh -s <<-\'END\'\n\tdu -sh ~/*\n\tEND' 'du in a quoted, tab-stripped heredoc fed to sh'
 refused "bash <<< 'rg token ~/.claude'" 'rg in a here-string fed to bash'
+refused $'cd ~/.claude && bash <<EOF\nfind . -name x\nEOF' 'a relative root in a heredoc after cd into a huge tree'
+refused $'bash 0<<EOF\nfind ~ -type f\nEOF' 'a heredoc fed to bash on a named stdin'
+refused "bash - 0<<< 'du -sh ~'" 'a here-string fed to bash - on a named stdin'
 refused 'cd ~/.cache && find . -type f' 'a relative root after cd into a huge tree'
 refused 'find ~ -type f -exec grep x + -maxdepth 1 {} +' 'a + that does not follow {} does not end -exec'
 
@@ -92,6 +95,7 @@ allowed $'cat <<EOF\nfind ~ -type f\nEOF' 'a heredoc given to cat is only text'
 allowed $'bash <<EOF\nfind ~/Documents -name x\nEOF' 'a bounded search in a heredoc fed to bash'
 allowed 'rg needle < notes.txt' 'rg that reads a redirected file, in home' "$HOME"
 allowed 'cd ~/himmel_tmp/ticket-1 && find . -type f' 'a relative root after cd into one worktree'
+allowed $'cd ~/himmel_tmp/ticket-1 && bash <<EOF\nfind . -type f\nEOF' 'a relative root in a heredoc after cd into one worktree'
 
 # The chief: a copy of the guard and its libraries in a made-up checkout, a made-up T3 database and chief registry.
 c="$w/widget/scripts"
