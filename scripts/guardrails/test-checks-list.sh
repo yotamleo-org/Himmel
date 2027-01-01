@@ -19,7 +19,7 @@ const text = (p) => readFileSync(join(root, p), 'utf8');
 const { checks, groups, notChecks } = JSON.parse(readFileSync(file, 'utf8'));
 const guards = JSON.parse(text('scripts/guardrails/guards.json')).guards;
 const adapter = text('scripts/hooks/antigravity-hook-adapter.sh');
-const code = (p) => text(p).replace(/^\s*#.*$/gm, '');
+const code = (p) => text(p).replace(/(^|\s)#.*$/gm, '');
 const check = (name, bad) => console.log(bad.length ? `FAIL ${name}: ${bad.join(', ')}` : `ok   ${name}`);
 const dup = (xs) => xs.filter((x, i) => xs.indexOf(x) !== i);
 const members = checks.flatMap((c) => c.members);
@@ -59,9 +59,16 @@ const onPull = readdirSync(join(root, '.github/workflows')).filter((f) => /^ {2}
 const namedFlows = [...flows.map((s) => basename(s.path)), ...notChecks.workflows.names];
 check('the workflows are those that run on a pull request', [...onPull.filter((f) => !namedFlows.includes(f)), ...namedFlows.filter((f) => !onPull.includes(f))]);
 const pack = [...text('scripts/precommit-packs/run.sh').matchAll(/fail "(.*)"/g)].map((m) => m[1]);
-check('every rule of the project packs has an entry', ['gitleaks found', 'conflict markers in', 'must be a conventional', 'to protected branch', 'shellcheck reported', 'leak-class gate refused']
+check('every rule of the project packs has an entry', ['gitleaks found', 'conflict markers in', 'must be a conventional', 'to protected branch', 'shellcheck reported', 'leak-class gate refused', 'large staged file', 'whitespace problems']
   .filter((r) => !pack.some((p) => p.includes(r)) || !checks.some((c) => c.messages.some((m) => m.includes(r)))));
-check('every entry names what starts it', checks.filter((c) => !c.sources.length).map((c) => c.id));
+const config = text('.pre-commit-config.yaml') + text('scripts/hooks/install-main-ref-transaction.sh');
+const starts = (s) => ({
+  hook: () => wired.includes(basename(s.path)) || adapter.includes(basename(s.path)),
+  'git-hook': () => !!s.hook || s.path === 'scripts/precommit-packs/run.sh' || wired.includes(basename(s.path)) || config.includes(basename(s.path)),
+  workflow: () => true,
+}[s.kind]?.() ?? false);
+check('every entry is started by something', checks.filter((c) => !c.sources.some(starts)).map((c) => c.id));
+check('every source is started, or is read by one that is', sources.filter((s) => s.kind !== 'library' && !starts(s)).map((s) => s.path));
 check('a check that stops says with which words', checks.filter((c) => c.stops && !c.messages.length).map((c) => c.id));
 check('every message stands in a source', checks.flatMap((c) => c.messages.filter((m) => !c.sources.some((s) => text(s.path).includes(m))).map((m) => `${c.id} "${m}"`)));
 check('an off switch in the environment is read by a source', checks.filter((c) => c.switch?.kind === 'env')
@@ -87,7 +94,7 @@ red() {
 }
 red 'a wired guard without an entry' "d.checks=d.checks.filter(c=>c.id!=='secrets-not-read')" 'every wired guard has an entry: block-read-secrets.sh'
 red 'an entry for a check that nothing starts' "d.checks[0].members.push('require-quiet-run.sh')" 'every member is started by a hook list: require-quiet-run.sh'
-red 'an entry that names nothing' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[],messages:[],switch:null})" 'every entry names what starts it: ghost'
+red 'an entry that names a file which nothing starts' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[{kind:'git-hook',path:'scripts/hooks/read-clamp.sh'}],messages:[],switch:null})" 'every entry is started by something: ghost'
 red 'a check that stops without its words' "d.checks[0].messages=[]" 'a check that stops says with which words: secrets-not-read'
 red 'a rule of a project pack without an entry' "d.checks=d.checks.filter(c=>c.id!=='no-half-finished-merge')" 'every rule of the project packs has an entry: conflict markers in'
 red 'a workflow on a pull request without an entry' "d.checks=d.checks.filter(c=>c.id!=='outside-change-is-seen')" 'the workflows are those that run on a pull request: codeowner-review-gate.yml'
