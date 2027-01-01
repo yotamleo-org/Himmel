@@ -131,8 +131,8 @@ suite with stand-ins around the script proves the stand-in: it is not a layer. A
 new script needs no paired suite; a wired hook keeps its paired suite (checked,
 unchanged).
 
-**The proof is the last step of building**, before the reader and the judge. Without it the change goes
-nowhere: nobody reads it, judges it or uploads it. Show the real thing working, from end to end, and write
+**The proof is the last step of building**, before the upload. The reader and the judge come after that. Without it the change goes
+nowhere: nobody uploads it, reads it or judges it. Show the real thing working, from end to end, and write
 what you ran and what it showed under `## Proof` in the pull request text. That is the one place; nothing
 asks for it again.
 

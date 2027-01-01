@@ -162,9 +162,9 @@ well-formed docs change.
 
 > **Code changes start with a failing test.** For a bug fix or a feature,
 > write the test that shows the problem first and watch it fail, then make
-> the change and watch it pass. The review in step 6 runs every suite that
+> the change and watch it pass. The checks in step 6 run every suite that
 > references a file you touched (`scripts/cr/impacted-suites.sh`), so a
-> change that breaks a neighbour shows up before the PR opens.
+> change that breaks a neighbour shows up before the review.
 
 ### Bypassing the main guard
 
@@ -215,23 +215,9 @@ this proof the change does not move on to the reader and judge (`AGENTS.md`).
 
 ---
 
-## 6. Independent reader and judge
+## 6. Push and open the PR
 
-Before pushing, start two read-only sub-agents of your own, side by side
-(`AGENTS.md`):
-
-- A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
-- A **judge** checks whether the change does what the ticket asks and whether
-  the proof shows it (`.claude/agents/judge.md`).
-
-Each answers with a short list of findings or `none`. Fix any findings, check
-again, and let the one who found it look at the fix before pushing.
-
----
-
-## 7. Push and open the PR
-
-Once both reader and judge return clean:
+Once the proof shows that the change works:
 
 ```
 git push -u origin docs/daily-loop
@@ -252,12 +238,26 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 ---
 
+## 7. Independent reader and judge
+
+Once the checks are green, start two read-only sub-agents of your own, side by side
+(`AGENTS.md`):
+
+- A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
+- A **judge** checks whether the change does what the ticket asks and whether
+  the proof shows it (`.claude/agents/judge.md`).
+
+Each answers with a short list of findings or `none`. Fix any findings, check
+again, push, and let the one who found it take a short look at the fix.
+
+---
+
 ## 7a. Review on the pull request: CodeRabbit and the review gate
 
 Two kinds of reviewer look at a change:
 
-- **Pre-push review** runs in step 6 (the cross-model reader and judge side by
-  side before push; for repositories using the `/pr-check` critic panel,
+- **The reader and the judge** look in step 7 (cross-model, side by side, once
+  the checks are green; for repositories using the `/pr-check` critic panel,
   `scripts/handover/critics.json` configures its reviewers and `claude_floor`
   fallback).
 - **CodeRabbit** is a GitHub App. It reviews the PR after `gh pr create`,
@@ -422,8 +422,8 @@ Full handover internals:
 git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (four pre-commit hooks run)
 # run proof and end-to-end check # 5. verify before review
-# start reader and judge        # 6. cross-model reader + judge side by side
-git push -u origin <branch>     # 7. push and open PR (gh pr create)
+git push -u origin <branch>     # 6. push and open PR (gh pr create)
+# start reader and judge        # 7. on green checks: cross-model reader + judge
 # resolve CodeRabbit threads    # 7a. review on the PR (the review gate)
 # wait for CI, then merge       # 8. merge (check-ci.sh; merge gates fire)
 # move the ticket               # 8a. close the ticket
