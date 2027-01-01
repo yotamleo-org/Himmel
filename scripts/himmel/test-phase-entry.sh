@@ -805,13 +805,17 @@ rm -f "$BIN"
 check "asked for a verdict, today's command allowing ends 90" "$(verdict_rc allow true)" "90"
 runner="$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"
 # shellcheck disable=SC2016
-uses='true "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"'
+uses='exit "${RUN_NODE_VERDICT:+${SAYS-90}}" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"'
 mkdir -p "${runner%/*}"
 : > "$runner"
 check "an empty runner file refuses the call" "$(verdict_rc allow "$uses")" "2"
 check "and says so" "$(grep -c 'the hook runner is empty or missing' "$tmp/err")" "1"
 echo '//' > "$runner"
 check "a runner file with content runs" "$(verdict_rc allow "$uses")" "90"
+for says in 92 91 0; do
+    check "a runner that ends with $says: refused" "$(SAYS=$says verdict_rc allow "$uses")" "2"
+done
+check "a runner that ends with a plain 0: the line says it is no answer" "$(grep -c 'ended with code 0, which is no answer' "$tmp/err")" "1"
 
 whole="$tmp/whole \$draft"
 mkdir -p "$whole/scripts" "$whole/.claude" "$tmp/no-node"
@@ -841,6 +845,24 @@ git -C "$whole" add -A
 check "the named repair, typed as it stands in another folder, brings both files back, staged damage too" "$rc [$(git -C "$whole" status --porcelain -- scripts)]" "0 []"
 wired_call 'echo hi'
 check "the wired entry after the named repair: a harmless call passes again" "$rc" "0"
+
+cut_short() {
+    git -C "$whole" checkout -q HEAD -- scripts
+    for file in "$@"; do head -n 1 "$HERE/../../$file" > "$whole/$file"; done
+}
+cut_short scripts/lib/run-node.sh
+wired_call 'echo hi'
+check "the wired entry, run-node.sh cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
+cut_short scripts/hooks/run-hook-with-bash.js
+rm -f "$whole/scripts/lib/run-node.sh"
+wired_call 'echo hi'
+check "the wired entry, run-node.sh missing and the runner cut to its first line: refused, with the repair" "$rc $(repair_said)" "2 1"
+git -C "$whole" checkout -q HEAD -- scripts
+rm -f "$whole/scripts/lib/run-node.sh"
+wired_call 'echo hi'
+check "the wired entry, only run-node.sh missing: the checks run and a harmless call passes" "$rc" "0"
+wired_call 'git push --force origin main'
+check "the wired entry, only run-node.sh missing: a refused call stays refused by its check" "$rc $(grep -c 'block-destructive-commands: ' "$tmp/err")" "2 1"
 
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

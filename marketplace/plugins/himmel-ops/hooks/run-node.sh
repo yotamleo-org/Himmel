@@ -185,6 +185,7 @@ while [ "$_again" = 1 ]; do
 done
 
 if [ "$_runner" = 1 ]; then
+    case "${RUN_NODE_VERDICT-}$_rc" in 190|191|192) exit "$_rc" ;; esac
     case "$_rc" in 90) exit 0 ;; 91) exit 1 ;; 92) exit 2 ;; esac
     _end code "$_rc"
 fi

@@ -769,6 +769,11 @@ else
         if [ -n "$node_pid" ] && [ "$rc" -eq 2 ] && ! kill -0 "$node_pid" 2>/dev/null; then pass "14007 a stop leaves no Node, $way"; else fail "14007 a stop leaves no Node, $way -> rc=$rc node='$node_pid'"; fi
     done
     WORDS=(--optional "$G/absent.sh"); real big; check "14007 control input not read leaves stderr alone" 0 '' ''
+    for want in allow:90 one:91 refuse:92; do
+        words_for chain "${want%:*}"
+        RUN_NODE_VERDICT=1 real call
+        if [ "$rc" = "${want#*:}" ]; then pass "a caller that asks for the verdict gets it: $want"; else fail "a caller that asks for the verdict gets it: $want -> rc=$rc"; fi
+    done
     printf 'process.stderr.write(process.env.RUN_NODE_VERDICT || "unset");\nprocess.exit(Number(require("fs").readFileSync(0, "utf8").trim()));\n' > "$G/other.js"
     out="$(printf '7\n' | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR -u RUN_NODE_VERDICT "${LSH[@]}" "$RUN" "$G/other.js" 2>"$G/err.txt")"
     rc=$?; err="$(cat "$G/err.txt")"
