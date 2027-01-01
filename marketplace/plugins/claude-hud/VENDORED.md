@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        932c5de9578b182f025b781665eb745c1b4cd6f0  # v0.23.1
 pinned_upstream_tree: 48c776d7916a37281b894c4bbfc9838332daf601  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   c19de6e73f7d41050c5658b9721f996c0123b65ef6bd0222214f249facb6e049  # sha256 over VENDORED.manifest
+vendored_tree_hash:   86e1c711e326b081cb555fcb5cfe3f4611695aa825008f0d8c0f0124650aaa9d  # sha256 over VENDORED.manifest
 vendored_at:          2027-01-01
 ```
 
@@ -106,6 +106,8 @@ describe older layouts.
 - **Old-Node line:** `hud.mjs` says "Update Node to see the status line." instead of naming
   `/hud`, which himmel does not install (`verify/launcher.check.mjs` expects it, and copies
   himmel's three own `.mjs` files too).
+- **No model in a help text:** the text for `display.showAgentEffort` in `src/schema.ts` says
+  "model name" in its example instead of naming one model. To offer upstream.
 - **Plugin versions:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` keep
   himmel's own `version`.
 

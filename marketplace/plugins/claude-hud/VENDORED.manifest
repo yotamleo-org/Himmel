@@ -70,7 +70,7 @@ c4bf2ac68271913e067ec10f2f28cb2d63ddaf43  src/render/index.ts
 560720cdab5a33f7ad6b661103aedee7e94c9f3a  src/render/time.ts
 b6cc50f5f26a320663169c695067ec0d327a1f13  src/render/usage.ts
 eebb2356cedbc3fdfcd5973c45bae1c86b33dd76  src/render/vcs.ts
-0070561a258a080560a1c3cf4926a0404eb816b7  src/schema.ts
+f46c46e8a00a743b84b7d01bcc30065bf1779f6a  src/schema.ts
 d265f24d3ca4b0889ea6be1c788c1b15f990ed28  src/speed.ts
 9098f032e96979b1b670145151777b1573375b6c  src/stdin.ts
 6bfc62699c16cef1be1ec856d6808e1d770a3838  src/transcript.ts
