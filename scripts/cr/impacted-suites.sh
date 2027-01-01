@@ -1402,7 +1402,7 @@ grep_rc=0
 git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a -E -e 'import|from|require' --and -e '(^|[^A-Za-z0-9_])(import|from|require)([^A-Za-z0-9_]|$)' "$head_sha" -- \
     ':(glob)**/*.js' ':(glob)**/*.mjs' ':(glob)**/*.cjs' ':(glob)**/*.ts' ':(glob)**/*.py' > "$work/importers" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing importers"
-LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
+env LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
 awk -v pre="${head_sha}:" '
     function emit(module, tag,    n, parts) {
         n = split(module, parts, "/")
