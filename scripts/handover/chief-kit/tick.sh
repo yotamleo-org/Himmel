@@ -890,14 +890,12 @@ minutes (5) and reads unknown while no reading exists:
 worktrees with no open PR and nothing holding them, and the live worktree count once it
 reaches HIMMEL_WORKTREE_ALARM (70, the hard ceiling is 100). Shown only when non-zero or
 alarming, each with an `ACTION wt-orphans=…` line after the TICK line. TICK_FAST=1 (the board's tick)
-skips this read, the hourly prune below, queue latency (ciq=), the rm queue, leaks=,
+skips this read, queue latency (ciq=), the rm queue, leaks=,
 versionless-done= and vmismatch=, and changes no board-fp input. TICK_NO_SCAN=1 (the station
 pulse's board step) starts neither next-dispatchable scan and serves the last snapshot; the
 two scans otherwise run one at a time. No probe spends more than a
-quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
-runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
-it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
-lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown.
+lock-failed=ci-guardrail:<lock call exit> names the alert queue
 this tick skipped because its lock call failed; a lock another run holds stays silent.
 
 With --doc, compact output also prints `ACTION handoff-over-budget=<bytes>/<limit>`
@@ -4121,40 +4119,6 @@ fi
 
 wto_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-wt-orphans-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
 lock_failed=""
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
-    (
-        cd "$REPO" || exit 0
-        # shellcheck source=../../lib/git-clean.sh
-        . "$HERE/../../lib/git-clean.sh" || exit 0
-        git_env_scrub
-        wts_common="$(git rev-parse --git-common-dir)" || exit 0
-        wts_common="$(cd "$wts_common" && pwd -P)" || exit 0
-        wts_dir="${TICK_STATE_DIR:-$HOME/.himmel/state}"
-        mkdir -p "$wts_dir" || exit 0
-        wts_stamp="$wts_dir/tick-wt-prune-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
-        wts_prs="$wts_dir/tick-wt-prs-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
-        wts_ttl="${TICK_WT_PRCACHE_TTL:-1800}"
-        case "$wts_ttl" in ''|*[!0-9]*) wts_ttl=1800 ;; esac
-        wts_age="$(tick_cache_age "$wts_prs")"
-        if [ -s "$wts_prs" ] && [ -n "$wts_age" ] && [ "$wts_age" -lt "$wts_ttl" ]; then
-            :
-        else
-            if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
-                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
-            fi
-            exit 0
-        fi
-        exec 8>>"$wts_stamp.lock" || exit 0
-        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-        if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
-        touch "$wts_stamp" || exit 0
-        wts_bound="$(tick_bound 60)"
-        wts_budget=$((wts_bound / 2)); [ "$wts_budget" -ge 1 ] || wts_budget=1
-        if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
-            rm -f "$wto_cache"
-        fi
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
-fi
 
 wto_summary=0
 wtc_summary=""
