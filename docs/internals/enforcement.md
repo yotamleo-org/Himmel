@@ -242,7 +242,7 @@ runs it; the check before the upload does not.
 |---|---|
 | `no-history-comments` | `scripts/ci/lint-changed.sh`, `history-comments`: base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `scripts/ci/lint-changed.sh`, `new-ticket-ids`: the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
-| `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
+| `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version, a new function with a complexity above 30, or an older one above 30 that grew (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `pip-hashes` | `scripts/ci/lint-changed.sh`, `pip-hashes`: the base copy of `check-pip-hashes.sh` over the changed `requirements*.txt` files; a base without the gate is a red job |
 | `git-env-scrub` | `scripts/ci/lint-changed.sh`, `git-env-scrub`: the base copy of `scripts/guardrails/check-git-env-scrub.sh` over the changed files; over every trust path when the scan, its baseline, a scrub helper or the lint list changes. A change that adds a baseline row is red; taking one out is fine. The full run on main scans every trust path in the `git-env-scrub` job of `ci.yml` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree. The step "tree-only pre-commit gates (PR range)" in `ci.yml` is for pull requests only, and no pull request starts `ci.yml` any more. In that step each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
@@ -1681,19 +1681,10 @@ critic round (decisions 804 to 806).
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
   reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
   closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh`
-  refuses the brief, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
-  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
-  has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
-  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
-  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
-  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
-  there; Check 23 still refuses the merge. Prepublish and PR open read
-  the core list of the default branch, never the branch's own; Check 23 reads the
-  list of the checkout it runs from. The docs-only exception above does not apply
-  here, because these callers pass no docs-only flag.
+- **What refuses it.** `gen-briefs.py` writes no brief, and
+  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
+  `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -4627,12 +4618,12 @@ the panel's own non-Claude rows are the only source.
 
 ### Main CI cadence — after a merge, one run at a time
 
-`main-full.yml` starts `ci.yml` at every tenth merged commit, and once a night if main moved. One run goes at a
+`main-full.yml` starts `ci.yml` after every merge, and once a night if main moved. One run goes at a
 time and only the newest waits behind it; a running one is not cancelled.
 `gh workflow run ci.yml --ref main` starts it by hand. A pull request does not start it. The night
 keeps the full guard-corpus replay (`proofs-nightly.yml`).
 
-- **A break can span ten merges and more.** The run's "Merge range since the previous main run" step summary
+- **A break can span the merges that landed during one run.** The run's "Merge range since the previous main run" step summary
   lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
 - **A merge with no run at its sha is unknown, neither red nor green**; most
   merges have none. The red signal is the newest completed

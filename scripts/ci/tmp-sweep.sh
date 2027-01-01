@@ -266,8 +266,14 @@ if [ "$matched" -gt 0 ]; then
     ' "$WORK/prefixes" "$LIST" | sort -rn
 
     if [ "$BYTES" -eq 1 ]; then
-        kb=$(tr '\n' '\0' < "$LIST" | xargs -0 du -sk 2>/dev/null | awk '{s+=$1} END {print s+0}')
-        echo "tmp-sweep: reclaimable: ${kb} KB"
+        rc=0
+        tr '\n' '\0' < "$LIST" > "$WORK/nul"
+        bash "$(dirname "${BASH_SOURCE[0]}")/../lib/turns.sh" scan -- sh -c 'exec xargs -0 du -sk 2>/dev/null' < "$WORK/nul" > "$WORK/du" || rc=$?
+        if [ "$rc" -eq 2 ] || [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+            echo "tmp-sweep: reclaimable bytes NOT computed (the line above says why)"
+        else
+            echo "tmp-sweep: reclaimable: $(awk '{s+=$1} END {print s+0}' "$WORK/du") KB"
+        fi
     else
         echo "tmp-sweep: reclaimable bytes not computed (--bytes; slow, walks every matched tree)"
     fi

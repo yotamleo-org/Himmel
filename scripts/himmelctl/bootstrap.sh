@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap.sh: node-less bootstrap shim; when node is missing, installs it via brew (darwin, with bun) or apt (linux, no bun),
-# then runs `node scripts/himmelctl/bin.js install`.
+# bootstrap.sh: starts `node scripts/himmelctl/bin.js install`; without node it names what to install, and stops. It installs nothing.
 
 set -euo pipefail
 
@@ -23,61 +22,31 @@ while [ "$#" -gt 0 ]; do
 done
 
 handoff_args=(install)
-rerun_args=""
-if [ -n "$default_scope" ]; then
-  handoff_args+=(--default-scope "$default_scope")
-  rerun_args=" --default-scope $default_scope"
-fi
-handoff_cmd="node \"$bin_js\" ${handoff_args[*]}"
-
-install_plan() {
-  case "$(uname -s)" in
-    Darwin) echo "brew install node bun" ;;
-    *)      echo "sudo apt-get install -y nodejs npm" ;;
-  esac
-}
-
-run_install() {
-  case "$(uname -s)" in
-    Darwin) brew install node bun ;;
-    *)
-      if ! command -v apt-get >/dev/null 2>&1; then
-        echo "bootstrap: no apt-get on this host ($(uname -s) $(uname -r)) -- install Node.js >=18 manually (see https://nodejs.org), put it on PATH, then re-run bootstrap" >&2
-        return 1
-      fi
-      sudo apt-get update && sudo apt-get install -y nodejs npm
-      ;;
-  esac
-}
-
-note_bun_optional() {
-  case "$(uname -s)" in
-    Darwin) : ;;
-    *)      echo "bootstrap: bun not installed (optional -- needed later for qmd/telegram features; install from https://bun.sh)" ;;
-  esac
-}
+[ -z "$default_scope" ] || handoff_args+=(--default-scope "$default_scope")
+[ "$dry_run" -eq 0 ] || handoff_args+=(--dry-run)
 
 if command -v node >/dev/null 2>&1; then
-  echo "bootstrap: node found -- handing off to: $handoff_cmd"
-  [ "$dry_run" -eq 1 ] && exit 0
+  echo "bootstrap: node found -- handing off to: node \"$bin_js\" ${handoff_args[*]}"
   exec node "$bin_js" "${handoff_args[@]}"
 fi
 
-plan="$(install_plan)"
-echo "bootstrap: node not found -- install plan: $plan"
-echo "bootstrap: hand-off after install: $handoff_cmd"
-[ "$dry_run" -eq 1 ] && exit 0
+absent=""
+command -v t3 >/dev/null 2>&1 || [ -e "${T3CODE_HOME:-$HOME/.t3}" ] || absent="T3 Code (https://t3.codes), and "
+command -v git >/dev/null 2>&1 || absent="${absent}git (https://git-scm.com/downloads), and "
+agent=0
+for bin in claude codex agy gemini grok; do ! command -v "$bin" >/dev/null 2>&1 || agent=1; done
+[ "$agent" -eq 1 ] || absent="${absent}an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview), and "
 
-if ! run_install; then
-  echo "bootstrap: node install failed" >&2
-  exit 1
+tools=""
+for bin in jq python3 gitleaks shfmt; do command -v "$bin" >/dev/null 2>&1 || tools="$tools $bin"; done
+if [ "$(uname -s)" = Darwin ]; then
+  tools="node$tools"
+  line="brew install $tools"
+  command -v brew >/dev/null 2>&1 || line="Homebrew from https://brew.sh, then $line"
+else
+  tools="nodejs npm$tools"
+  line="sudo apt-get install -y $tools"
+  command -v apt-get >/dev/null 2>&1 || line="with the package manager of your computer"
 fi
-note_bun_optional
-
-if command -v node >/dev/null 2>&1; then
-  echo "bootstrap: node installed -- handing off to: $handoff_cmd"
-  exec node "$bin_js" "${handoff_args[@]}"
-fi
-
-echo "bootstrap: node installed but not resolvable in this shell -- open a new terminal and re-run: bash \"$script_dir/bootstrap.sh\"$rerun_args" >&2
-exit 1
+echo "bootstrap: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install ${absent}$tools ($line); then open a new terminal and run the same command again." >&2
+[ "$dry_run" -eq 1 ] || exit 1

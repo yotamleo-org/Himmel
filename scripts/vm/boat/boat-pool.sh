@@ -450,7 +450,7 @@ grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
 refused_start() {
     case "$1" in
-        next-start-paid | wallet-empty | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
+        next-start-paid | starts-used-up:* | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
             CAPACITY="admission refused: $1${2-}" ;;
     esac
     log "admission refused: $1${2-}"
@@ -1118,6 +1118,25 @@ WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ] || [ -e "$SCRATCH/dead.$1" ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
+USED=""
+note_use() {
+    local service machine ticket branch="" head=$HEAD_ID repo="${WT:-.}"
+    [ -n "$USED" ] || return 0
+    read -r service machine ticket <<<"$USED"
+    USED=""
+    [ "$service" = boat ] || { [ -e "$SCRATCH/began" ] && read -r USED_AT <"$SCRATCH/began"; } || return 0
+    now
+    [ -z "$PAYLOAD" ] || head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta")
+    if git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then branch=$(git -C "$repo" symbolic-ref -q --short HEAD); fi
+    [ -n "$ticket" ] || ticket=$({ printf '%s\n' "$branch" && git -C "$repo" log -1 --format=%B "$head" --; } 2>/dev/null |
+        grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' | sed -n '1s/.*-//p')
+    jq -cn --arg service "$service" --arg machine "$machine" --arg pool "$POOL_NAME" --arg ticket "${ticket:+HIMMEL-$ticket}" --arg branch "$branch" \
+        --arg commit "$head" --argjson began "$USED_AT" --argjson ended "$NOW" --argjson exit "$1" '
+        {service: $service, machine: $machine, pool: $pool, ticket: $ticket, branch: $branch, commit: $commit}
+        | map_values(select(. != "" and . != "none") // null)
+        | . + {began: ($began | todate), ended: ($ended | todate), minutes: (($ended - $began) / 6 | round / 10), exit: $exit}' \
+        2>/dev/null >>"$POOL_ROOT/uses.jsonl" || log "cannot write who used $machine to $POOL_ROOT/uses.jsonl"
+}
 on_exit() {
     local rc=$? id
     trap '' INT TERM
@@ -1127,6 +1146,7 @@ on_exit() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    note_use "$rc"
     if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
@@ -1339,7 +1359,7 @@ scan_rest() (
 )
 
 boat_scan() {
-    local repo="${WT:-.}" head="" from ref="" base tree commit SEND_TREE=""
+    local repo="${WT:-.}" head="" from ref="" base tree commit
     SCAN_HEAD=""
     for from in "$repo" "$REPO_ROOT"; do ref=$(cd "$from" && cr_default_base_ref) && break; done
     scan_rules "$from" "$ref" && scan_words "$@" || return 1
@@ -1378,8 +1398,6 @@ instabox_scan_once() (
     key=$(instabox_scan_key "$@") && [[ "$key" =~ ^[0-9a-f]{40}$ ]] || return 1
     mark="$scans/$head-$key"
     rm -rf "$SCRATCH/tree" "$SCRATCH/scan.git" && mkdir "$SCRATCH/tree" && as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" read-tree "$head" || return 1
-    [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
-        -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     [ ! -f "$mark" ] || return 0
     for file in "$scans"/*-"$key"; do
         [ ! -f "$file" ] || [ "$base" -nt "$file" ] || base="$file"
@@ -1535,7 +1553,7 @@ instabox_eligible() {
         if [ -n "$WT" ]; then
             changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
-            SEND_TREE=1
+            SEND_TREE=$changes
         fi
         texts="$texts $aliases"
     fi
@@ -1552,6 +1570,7 @@ instabox_eligible() {
     [ -n "$WT" ] || { payload_is_head && ! instabox_fenced_change "$base"; } || { log "instabox refused: payload verification failed"; return 1; }
     { scan_rules "$repo" "$main" && scan_words "$@" && instabox_scan_tree && { [ -n "$WT" ] || instabox_payload; }; } >/dev/null 2>&1 ||
         { scan_refused; exit 125; }
+    [ -z "$SEND_TREE" ] || instabox_pack || { log "instabox refused: cannot pack the change"; return 1; }
 }
 
 offer_instabox() {
@@ -1578,6 +1597,7 @@ offer_instabox() {
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
+    USED="instabox $machine $ticket"
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
@@ -1586,12 +1606,13 @@ offer_instabox() {
         *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
-    [ "$rc" = 0 ] || return 1
+    [ "$rc" = 0 ] || { USED=""; return 1; }
+    instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
 }
 
 cmd_scan() {
-    local repo=. SEND_TREE=""
+    local repo=.
     [ -n "$PAYLOAD" ] || die 2 "$USAGE"
     setup
     stage_payload
@@ -1628,8 +1649,11 @@ cmd_run() {
     while [ -z "$INSTA_ID" ]; do
         pool_text
         seen="$POOL_TEXT"
+        now
+        USED_AT=$NOW
         lease "$WT"
         rc=$?
+        [ "$rc" != 0 ] || USED="boat $LEASE_ID"
         if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
             offered=1
             if offer_instabox "$@"; then break; fi
@@ -1658,12 +1682,13 @@ cmd_run() {
         [ ! -e "$SCRATCH/refused" ] || exit 125
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
+        note_use 125
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
     if [ -n "$INSTA_ID" ]; then
         rc=125
-        if instabox_copy "$dest" "$url" "$head"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
+        if instabox_copy "$dest" "$url" "$head" "$SEND_TREE"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
         log "provider=instabox machine=$machine commit=$head exit=$rc"
         exit "$rc"
     fi

@@ -11,8 +11,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(here, '../docs');
 const BASE = '/Himmel';
 const ALLOW = readAllowlist(path.join(here, 'allowlist.txt'));
-const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/dev-graph.html', 'guide/how-a-change-ships.html'];
-const GUIDE_ASSETS = ['guide/dev-graph/dev-graph.js', 'guide/dev-graph/dev-graph.css', 'guide/dev-graph/tokens.css', 'guide/dev-graph/graph.json', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
+const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/how-a-change-ships.html'];
+const GUIDE_ASSETS = ['guide/how-a-change-ships/tokens.css', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
 
 const RAW_FILES = [
   ...ALLOW,
@@ -69,7 +69,7 @@ if (blocks.length) import('pele/lazy').then(({ mountAsync }) => {
 export default defineConfig({
   site: SITE_ORIGIN,
   base: BASE,
-  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/dev-graph.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
+  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/how-a-change-ships.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
   markdown: { remarkPlugins: [[remarkDocs, { base: BASE, allow: ALLOW, html: HTML_PASSTHROUGH }]] },
   integrations: [
     starlight({
@@ -85,8 +85,10 @@ export default defineConfig({
             { label: 'Install on your project', slug: 'setup/install' },
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
+            { label: 'Update', slug: 'setup/update' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
+            { label: 'Something is wrong', slug: 'troubleshooting' },
           ],
         },
         {
@@ -135,14 +137,14 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
-            { label: 'Every guardrail and gate', slug: 'internals/enforcement' },
+            { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
+            { label: 'Every guardrail', slug: 'every-guardrail' },
             { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
             { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },
             { label: 'Running without a terminal', slug: 'internals/headless-modes' },
             { label: 'Using it from Codex', slug: 'internals/harness-compat' },
             { label: 'Jira integration', slug: 'internals/jira-plugin' },
             { label: 'Evals', slug: 'evals' },
-            { label: 'Troubleshooting', slug: 'troubleshooting' },
             { label: 'Glossary', slug: 'glossary' },
           ],
         },
@@ -156,7 +158,7 @@ export default defineConfig({
             {
               label: 'Releases & licenses',
               items: [
-                { label: 'v1.1.2 notes', slug: 'release/v1.1.2-notes' },
+                { label: 'v1.1.3-pre.4 notes', slug: 'release/v1.1.3-pre.4-notes' },
                 { label: 'v1.0.0 notes', slug: 'release/v1.0.0-notes' },
                 { label: 'Versioning scheme', slug: 'release/versioning-scheme' },
               ],

@@ -58,7 +58,7 @@ A linked test over 5 minutes starts only when it reads, copies or names the chan
 the pick says that it runs only in the full run. The check before an
 upload starts neither group.
 
-`ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
+`ci.yml` is the full run on main. `main-full.yml` starts it after every merge, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
 By hand: `gh workflow run ci.yml --ref main`.
 The full guard-corpus replay (about 143 minutes) runs at night in `proofs-nightly.yml`; the run on main

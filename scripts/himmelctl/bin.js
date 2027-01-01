@@ -86,6 +86,7 @@ function provBefore(p, spec) {
 }
 
 const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
+const NEW_INSTALL_TOOLS = ['jq', 'python3', 'gitleaks', 'shfmt'];
 
 const USAGE = `usage: himmelctl <command> [options]
 
@@ -285,15 +286,14 @@ commands:
                           plain --read-only start (no --port, --agui or
                           --service): it serves this checkout on a free port.
                           Runs in the foreground,
-                          Ctrl-C or 30 min idle exits. Prints ONE URL: the fleet
-                          page of every live session when the AG-UI page is
-                          built, else the config page; both share one rail.
+                          Ctrl-C or 30 min idle exits. Prints ONE URL: Status,
+                          or Configure while no project is set up yet.
+                          --agui alone prints the fleet page of every live
+                          session.
                           --agui [<session-id>|latest] prints the AG-UI run page
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet
                           page itself
-                          --project KEY (repeatable) shows only those Jira
-                          projects on the Board
                           --service install|uninstall|status|url runs it as an
                           always-on systemd user unit (himmel-ui.service) on a fixed
                           port with a stable token; url prints the bookmarkable URL
@@ -333,7 +333,9 @@ options:
                           --with-codex or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
-  --without-search       install: leave local search (qmd) out of starter or custom profiles
+  --with-search          install: also set up local search (qmd); downloads about 3 GB
+                          and keeps a small server running
+  --without-search       install: take an earlier choice of local search back
   --with-codex           install: additionally select the codex lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
                           applied install persists a resolver allowlist.
@@ -367,12 +369,12 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withoutSearch', 'askAll'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withSearch', 'withoutSearch', 'askAll'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
-  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun', 'project'],
+  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
   projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
@@ -388,7 +390,7 @@ const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
   items: '--items', json: '--json', profile: '--profile', yes: '--yes', askAll: '--ask-all',
   withModels: '--with-models',
-  lanes: '--lanes', withCodex: '--with-codex', withoutSearch: '--without-search',
+  lanes: '--lanes', withCodex: '--with-codex', withSearch: '--with-search', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
   deep: '--deep',
@@ -401,7 +403,6 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
-  project: '--project',
   verbose: '--verbose',
   noColor: '--no-color',
   noSudo: '--no-sudo',
@@ -410,7 +411,7 @@ const RETIRED_ITEM_IDS = ['hermes-checkout', 'hermes-lanes'];
 
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
-  withModels: false, withoutSearch: false,
+  withModels: false, withSearch: false, withoutSearch: false,
   lanes: null, withCodex: false,
   prune: false,
   writeTracked: false,
@@ -454,6 +455,7 @@ function parseArgs(argv) {
     afkVerb: null,
     afkId: null,
     withModels: false,
+    withSearch: false,
     withoutSearch: false,
     lanes: null,
     withCodex: false,
@@ -541,16 +543,6 @@ function parseArgs(argv) {
           return args;
         }
         args.port = Number(raw);
-        break;
-      }
-      case '--project': {
-        const key = argv[++i];
-        if (key === undefined || key === '' || key.startsWith('-')) {
-          console.error('himmelctl: --project requires a Jira project key');
-          process.exitCode = 2;
-          return args;
-        }
-        args.project = [...(args.project || []), key];
         break;
       }
       case '--service': {
@@ -743,6 +735,9 @@ function parseArgs(argv) {
         args.lanes = parsed.lanes;
         break;
       }
+      case '--with-search':
+        args.withSearch = true;
+        break;
       case '--without-search':
         args.withoutSearch = true;
         break;
@@ -895,48 +890,13 @@ function isInteractive(args) {
   return Boolean(process.stdin.isTTY);
 }
 
-function runInstallerLine(line) {
-  console.error(`himmelctl: running: ${line}`);
-  const r = spawnSync(resolveBash(), ['-c', line], { stdio: 'inherit' });
-  if (r.error) console.error(`himmelctl: failed to launch installer: ${r.error.message}`);
-  if (typeof r.status === 'number' && r.status !== 0) console.error(`himmelctl: installer exited ${r.status}`);
-}
-
-function installMissing(missing) {
-  if (missing.indexOf('bash') !== -1) {
-    console.error('himmelctl: bash itself is missing and cannot be self-installed via a bash shell-out.');
-    console.error('  install bash via your platform package manager, then re-run himmelctl.');
-    return;
-  }
-  const names = process.platform === 'darwin'
-    ? missing.map((t) => (t === 'npm' ? 'node' : t))
-    : missing;
-  const pkgs = names.filter((t, i) => names.indexOf(t) === i).join(' ');
-  runInstallerLine(process.platform === 'darwin'
-    ? `brew install ${pkgs}`
-    : `sudo apt-get install -y ${pkgs}`);
-}
-
-async function handleMissing(missing, args) {
-  console.error(`ERROR: missing required tools: ${missing.join(' ')}`);
-  if (!isInteractive(args)) {
-    printRemediation();
-    return false;
-  }
-  const ans = await askConfirmSafe('Install missing tools now? [y/N] ');
-  if (/^\s*y/i.test(ans)) {
-    installMissing(missing);
-    const stillMissing = hardGateCheck();
-    if (stillMissing.length > 0) {
-      console.error(`ERROR: still missing after install: ${stillMissing.join(' ')}`);
-      printRemediation();
-      return false;
-    }
-    console.error('himmelctl: missing tools installed; continuing.');
-    return true;
-  }
-  printRemediation();
-  return false;
+function missingWithLine(missing) {
+  const darwin = process.platform === 'darwin';
+  const names = missing.map((t) => (darwin && t === 'npm' ? 'node' : t)).join(' ');
+  let line = `sudo apt-get install -y ${names}`;
+  if (darwin) line = `${which('brew') ? '' : 'Homebrew from https://brew.sh, then '}brew install ${names}`;
+  else if (!which('apt-get')) line = 'with the package manager of your computer';
+  return `${names} (${line})`;
 }
 
 const PROFILE_PRESETS = {
@@ -1452,7 +1412,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const guardPlugin = scope === 'project'
     && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
   if (profile === 'starter') {
-    answers.qmd = true;
+    answers.qmd = false;
   }
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
@@ -1469,7 +1429,7 @@ function defaultAnswers(defaultScope, laneOpts, devOverlay) {
     opts,
   );
   const answers = buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
-  answers.qmd = true;
+  answers.qmd = false;
   return answers;
 }
 
@@ -3068,6 +3028,14 @@ function offerRetiredPluginRemoval(root = repoRoot(), flags = []) {
   spawnSync(resolveBash(), [script, ...flags], { stdio: 'inherit' });
 }
 
+function placeFastProgram() {
+  const root = repoRoot();
+  const git = fs.statSync(path.join(root, '.git'), { throwIfNoEntry: false });
+  if (!git || !git.isDirectory()) return;
+  const r = spawnSync(resolveBash(), ['-p', path.join(root, 'scripts', 'himmel', 'phase-program.sh'), 'fetch'], { stdio: 'ignore' });
+  if (r.status === 0) console.log('himmelctl: fetched the fast program for the safety checks into ~/.himmel/phase');
+}
+
 function applyPluginStep(answers) {
   if (answers.pluginSet === 'full') offerRetiredPluginRemoval();
   return { rc: 0, failed: [], total: 0 };
@@ -3221,6 +3189,7 @@ async function runPlan(answers, args) {
   const pluginResult = applyPluginStep(answers);
   const lunaResult = applyLunaSectionsStep(answers);
   const commitRulesResult = applyCommitRulesStep(answers);
+  placeFastProgram();
   await printContributorProfile(answers, overlayCmd ? displayCommand(overlayCmd) : undefined, args.dryRun);
   await printAdopterEpilogue(answers, displayCommand(cmd), args.dryRun, pluginResult, vaultScaffolded, lunaResult);
   printUninstallFooter();
@@ -3296,7 +3265,28 @@ function claudeVersionOk() {
 }
 
 async function cmdInstall(args) {
+  if (args.withSearch && args.withoutSearch) {
+    console.error('himmelctl: --with-search and --without-search exclude each other');
+    return 2;
+  }
   if (!args.dryRun && which('bash') && !claudeVersionOk()) return 1;
+  const existing = existingUserScope();
+  let installedBefore = existing && (Boolean(which('jq')) || fs.existsSync(cachePath()));
+  try { installedBefore = installedBefore || stateLib.listTargets({ forDir: process.cwd() }).length > 0; } catch (_e) { }
+  if (!installedBefore) {
+    const absent = [
+      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
+    ].filter(([there]) => !there).map(([, name]) => name);
+    const tools = NEW_INSTALL_TOOLS.filter((t) => !which(t));
+    if (!which('npm') && !which('bun')) tools.push('npm');
+    if (tools.length > 0) absent.push(missingWithLine(tools));
+    if (absent.length > 0) {
+      console.error(`himmelctl: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
+      if (!args.dryRun) return 1;
+    }
+  }
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);
@@ -3314,7 +3304,6 @@ async function cmdInstall(args) {
     return 1;
   }
 
-  const existing = existingUserScope();
   if (!existing) {
     if (args.scope === 'user' || (profileAnswers && profileAnswers.scope === 'user')) {
       console.error(USER_SCOPE_REFUSAL);
@@ -3323,21 +3312,14 @@ async function cmdInstall(args) {
     args.defaultScope = null;
   }
 
-  let missing = hardGateCheck();
+  const missing = hardGateCheck();
   runPreflight(profileAnswers);
   if (missing.length > 0) {
-    const ok = await handleMissing(missing, args);
-    if (!ok) return 1;
-    missing = [];
-  }
-  console.log('preflight OK');
-
-  if (!existing && !args.dryRun && !which('claude')) {
-    if (!which('codex')) {
-      console.error('himmelctl: Claude Code (`claude`) is not on your PATH: install it, open a new terminal and run the same command again. Nothing was installed.');
-      return 1;
-    }
-    console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
+    console.error(`ERROR: missing required tools: ${missingWithLine(missing)}`);
+    printRemediation();
+    if (!args.dryRun) return 1;
+  } else {
+    console.log('preflight OK');
   }
 
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex };
@@ -3356,13 +3338,15 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
-  if (args.withoutSearch) {
+  if (args.withSearch) {
+    answers.qmd = true;
+  } else if (args.withoutSearch) {
     if (requiresSearch(answers.profile)) {
       console.error('himmelctl: --without-search conflicts with a profile that requires local search');
       return 2;
     }
     answers.qmd = false;
-  } else if (!args.fromProfile && answers.qmd === true && fs.existsSync(cachePath())) {
+  } else if (!args.fromProfile && answers.qmd === false && fs.existsSync(cachePath())) {
     let prior;
     try {
       prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
@@ -3424,6 +3408,10 @@ async function cmdInstall(args) {
     const bin = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
     console.log(`himmelctl: not asked, left at the default (${defaulted.length}): ${defaulted.join(', ')}`);
     console.log(`  to be asked all of them: node ${bin} install --ask-all`);
+  }
+  if (rc === 0 && !args.declined && !args.withoutSearch && answers.qmd === false) {
+    console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
+    console.log('  to add it: run the same install command again with --with-search');
   }
   return rc;
 }
@@ -4022,10 +4010,6 @@ function cmdUi(args) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
     return 2;
   }
-  if (args.service && args.project) {
-    console.error('himmelctl: ui: --project does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --project KEY` in the foreground.');
-    return 2;
-  }
   const agentReadOnly = args.readOnly && !args.service && !args.agui && args.port === null;
   if (!args.allowAgentSession && !agentReadOnly && inClaudeSession()) {
     console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Only a plain `ui --read-only` (no --port, --agui or --service) starts here. Run it from your own terminal, or pass --allow-agent-session to override.');
@@ -4055,7 +4039,7 @@ function cmdUi(args) {
     }
   }
   const agui = run === 'fleet' ? ['--agui'] : run ? ['--agui', run] : [];
-  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui, ...(args.project || []).flatMap((key) => ['--project', key])];
+  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui];
   return new Promise((resolve) => {
     const child = require('child_process').spawn('bun', serverArgs, { stdio: 'inherit' });
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
