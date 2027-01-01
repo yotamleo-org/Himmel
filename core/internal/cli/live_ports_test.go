@@ -68,6 +68,22 @@ func todayRanOut(record string) bool {
 	return (strings.Contains(string(body), `"reason":"ETIMEDOUT"`) || strings.Contains(string(body), `"reason":"ENTRY_DEADLINE"`)) && !strings.Contains(string(body), `"reason":"ENOBUFS"`)
 }
 
+// After a check that may be left out runs late, today's runner goes on with the
+// next one. What that one does still counts: a fault, or the wrong verdict.
+func wrongBesidesTime(a answer, refuse bool) bool {
+	late := false
+	for line := range strings.Lines(a.err) {
+		if !strings.HasPrefix(line, "run-hook-with-bash: ") {
+			continue
+		}
+		if !strings.Contains(line, "did not evaluate this call") && !strings.Contains(line, "was left no safe window") {
+			return true
+		}
+		late = late || strings.HasPrefix(line, "run-hook-with-bash: DENY ")
+	}
+	return !late && (a.rc == 2) != refuse
+}
+
 func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "record")
 	if todayRanOut(record) {
@@ -79,6 +95,24 @@ func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
 		}
 		if todayRanOut(record) != want {
 			t.Errorf("today's runner, %s: ran out of time %v, want %v", cause, !want, want)
+		}
+	}
+	skip := "run-hook-with-bash: SKIP auto-approve-safe-bash.sh (budget=45000ms elapsed=45006ms) — guard did not evaluate this call.\n"
+	for _, c := range []struct {
+		said          string
+		rc            int
+		refuse, wrong bool
+	}{
+		{skip, 1, false, false},
+		{skip, 2, true, false},
+		{skip, 2, false, true},
+		{skip, 1, true, true},
+		{skip + "run-hook-with-bash: DENY block-read-secrets.sh (rc=1) — must-run guard crashed instead of deciding; failing closed.\n", 2, true, true},
+		{"run-hook-with-bash: DENY block-read-secrets.sh (budget=45000ms elapsed=45006ms) — must-run guard did not evaluate this call; failing closed.\n", 2, false, false},
+		{"run-hook-with-bash: DENY block-read-secrets.sh (entry deadline exhausted) — must-run guard was left no safe window before the entry deadline; failing closed.\n", 2, false, false},
+	} {
+		if wrongBesidesTime(answer{rc: c.rc, err: c.said}, c.refuse) != c.wrong {
+			t.Errorf("today %d %q, a refusal wanted %v: wrong besides the time %v, want %v", c.rc, c.said, c.refuse, !c.wrong, c.wrong)
 		}
 	}
 	for said, want := range map[string]bool{
@@ -142,6 +176,9 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 			continue
 		}
 		if todayRanOut(record) {
+			if wrongBesidesTime(want, c.Refuse) {
+				t.Errorf("%.200q: today %d %q, want a refusal %v", c.Command, want.rc, want.err, c.Refuse)
+			}
 			t.Logf("today's runner had no answer in time, so nothing to compare: %.120q", c.Command)
 			continue
 		}
