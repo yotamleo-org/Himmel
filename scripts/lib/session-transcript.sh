@@ -168,7 +168,7 @@ print(last)
                   )
                 | select(. != null and (type == "array"))
                 | .[]?
-                | select(.type == "tool_use" and (.name == "Bash" or .name == "PowerShell"))
+                | select(.type == "tool_use" and .name == "Bash")
                 | .input.command // empty
             ' "$transcript_path" 2>/dev/null
         )"

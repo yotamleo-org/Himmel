@@ -77,7 +77,6 @@ function runGit(args, cwd) {
     encoding: 'utf8',
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
     timeout: budget,
-    windowsHide: true,
   });
   if (result.error && result.error.code === 'ETIMEDOUT') {
     const err = new Error(`git exceeded the ${budget} ms verification budget`);

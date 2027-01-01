@@ -64,7 +64,7 @@ bun_is_release() {
         *canary*|*CANARY*|*-*|*+*)
             echo "ERROR: bun $BUN_VERSION ($BUN_BIN) is not a release build" >&2
             echo "       install a stable bun release: https://bun.sh/docs/installation" >&2
-            echo "       (winget Oven-sh.Bun on Windows) — canary bun breaks the lockfile gate" >&2
+            echo "       canary bun breaks the lockfile gate" >&2
             return 1 ;;
     esac
     return 0

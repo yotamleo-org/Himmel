@@ -81,7 +81,7 @@ case "$out" in
             | sed 's/^"cwd"[[:space:]]*:[[:space:]]*"//; s/"$//') || wt_cwd=""
     fi
     case "$wt_cwd" in
-    */.claude/worktrees/*|*\\.claude\\worktrees\\*|*\\\\.claude\\\\worktrees\\\\*)
+    */.claude/worktrees/*)
         if grep -Eq '(^|[^[:alnum:]_])git($|[^[:alnum:]_])' <<< "$out" 2>/dev/null; then
             if [ "${HIMMEL_CONSOLE_LEG:-}" = "1" ] && command -v jq >/dev/null 2>&1; then
                 commit_cmd=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.command // empty')

@@ -112,7 +112,7 @@ test('resolver fails closed when no candidate is usable', () => {
   assert.equal(resolved, null);
 });
 
-test('non-Windows resolver preserves PATH order before system fallbacks', () => {
+test('the resolver preserves PATH order before system fallbacks', () => {
   const resolved = resolveBash({
     platform: 'darwin',
     env: { PATH: '/opt/homebrew/bin:/usr/local/bin' },
@@ -428,7 +428,7 @@ test('a hung chain member is killed and the chain continues past it', () => {
   }), 'a hung member must not starve later guards');
 });
 
-test('a member killed for its bound takes its whole process group with it', { skip: process.platform === 'win32' }, () => {
+test('a member killed for its bound takes its whole process group with it', () => {
   withChain((dir) => {
     const pidFile = join(dir, 'grandchild.pid');
     writeFileSync(
@@ -457,7 +457,7 @@ test('a member killed for its bound takes its whole process group with it', { sk
 });
 
 const timeoutBin = ['timeout', 'gtimeout'].find((b) => spawnSync(b, ['--version']).status === 0);
-test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: process.platform === 'win32' || !timeoutBin }, () => {
+test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: !timeoutBin }, () => {
   withChain((dir) => {
     const pidFile = join(dir, 'model.pid');
     writeFileSync(
@@ -1245,7 +1245,7 @@ function launchWithClosedOutput(dir, launcher, args, extra = {}) {
   });
 }
 
-test('a refusal stays a refusal when nobody reads the output', { skip: process.platform === 'win32' }, async () => {
+test('a refusal stays a refusal when nobody reads the output', async () => {
   const dir = chainFixture();
   const launcher = join(HERE, '..', 'lib', 'run-node.sh');
   const withoutNode = join(dir, 'run-node.sh');
@@ -2841,7 +2841,7 @@ test('an internal `sub/..` below a swapped hooks directory still checks the hook
   }
 });
 
-test('a backslash in a POSIX link target is a filename character, not a separator', { skip: process.platform === 'win32' }, () => {
+test('a backslash in a POSIX link target is a filename character, not a separator', () => {
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
@@ -2908,7 +2908,7 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
 const nonUtf8 = (dir, before, after) => Buffer.concat([Buffer.from(`${dir}/${before}`), Buffer.from([0xff]), Buffer.from(after)]);
 
 for (const [label, relative] of [['absolute', false], ['relative', true]]) {
-  test(`a hooks directory swapped for a ${label} non-UTF-8 link target fails closed`, { skip: process.platform === 'win32' }, () => {
+  test(`a hooks directory swapped for a ${label} non-UTF-8 link target fails closed`, () => {
     const fx = dotdotFixture();
     try {
       const hooks = join(fx.dir, 'scripts', 'hooks');
@@ -2926,7 +2926,7 @@ for (const [label, relative] of [['absolute', false], ['relative', true]]) {
   });
 }
 
-test('a pinned leaf swapped for a link with a non-UTF-8 target fails closed', { skip: process.platform === 'win32' }, () => {
+test('a pinned leaf swapped for a link with a non-UTF-8 target fails closed', () => {
   const fx = dotdotFixture();
   try {
     fx.fs.mkdirSync(join(fx.dir, 'u'));
@@ -3001,7 +3001,7 @@ function ancestorNonUtf8Fixture() {
   return { fs, base, leaf, scriptRel, scriptPath, env, cleanup };
 }
 
-test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { skip: process.platform === 'win32' }, () => {
+test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', () => {
   const fx = ancestorNonUtf8Fixture();
   try {
     withEnv(fx.env, () => {
@@ -3045,7 +3045,6 @@ function nestedNonUtf8Fixture() {
 
 test(
   'a non-UTF-8 link AT/BELOW the project nested beneath an accepted ancestor non-UTF-8 link still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = nestedNonUtf8Fixture();
     try {
@@ -3087,7 +3086,6 @@ function linkEscapesProjectViaTargetFixture() {
 
 test(
   'an in-project non-UTF-8 link whose target escapes the project still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = linkEscapesProjectViaTargetFixture();
     try {
@@ -3125,7 +3123,6 @@ function projectRootIsNonUtf8LinkFixture() {
 
 test(
   'a non-UTF-8 link AT the project root itself still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = projectRootIsNonUtf8LinkFixture();
     try {
@@ -3327,7 +3324,6 @@ test('C2: a rewritten worktree .git pointer cannot move the audit line into a de
 });
 
 test('C3: a primary-session hook symlinked to a tampered worktree hook is not vouched for', () => {
-  if (process.platform === 'win32') return;
   const fx = makeBypassFixture();
   try {
     const fs = require('node:fs');
@@ -3344,7 +3340,6 @@ test('C3: a primary-session hook symlinked to a tampered worktree hook is not vo
 });
 
 test('I1: a symlinked audit sink is refused, so /dev/null-style sinks cannot swallow the line', () => {
-  if (process.platform === 'win32') return;
   const fx = makeBypassFixture();
   const scratch = join(fx.root, 'scratch.log');
   try {
@@ -3377,7 +3372,7 @@ test('bypass from a sibling worktree cwd is refused when CLAUDE_PROJECT_DIR is t
   }
 });
 
-test('bypass is honoured in a linked worktree whose path git C-quotes in `worktree list` (a newline)', { skip: process.platform === 'win32' }, () => {
+test('bypass is honoured in a linked worktree whose path git C-quotes in `worktree list` (a newline)', () => {
   const fx = makeBypassFixture();
   try {
     const odd = join(fx.root, 'wt\nq');
@@ -4234,7 +4229,7 @@ test('a kept check in its own entry, ended early, with another code or without a
   }
 });
 
-test('a kept check in its own entry that gives no answer leaves no process behind', { skip: process.platform === 'win32' }, () => {
+test('a kept check in its own entry that gives no answer leaves no process behind', () => {
   const dir = makeTmpDir('hook-bash-lone-kept-');
   try {
     for (const name of LONE_KEPT) {

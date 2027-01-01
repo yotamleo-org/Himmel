@@ -69,7 +69,7 @@ for required in "$HOOK" "$LOADER" "$CONFIG" "$ENV_EXAMPLE"; do
 done
 
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cr-commit-msg.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$tmp_raw"); else TMP_ROOT="$tmp_raw"; fi
+TMP_ROOT="$tmp_raw"
 
 : > "$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig-empty"

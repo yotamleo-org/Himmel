@@ -43,7 +43,6 @@ assert_contains() {
 }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 REPO="$TMP_ROOT/repo"
 mkdir -p "$REPO" || exit 1

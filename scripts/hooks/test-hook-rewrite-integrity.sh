@@ -1241,7 +1241,7 @@ R24="$FX_OUT/s24.json"
 write_record "$FX_OUT" s24 "$A24" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A24"
 LOCK24="$R24.lock"
 mkdir -p "$LOCK24"
-printf 'pid=%s\npid_namespace=msys\nstart_time=\n' "$(dead_pid)" > "$LOCK24/owner"
+printf 'pid=%s\npid_namespace=other\nstart_time=\n' "$(dead_pid)" > "$LOCK24/owner"
 launch "$FX_PROJ" "$FX_OUT" s24 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 24: a foreign pid_namespace lock is denied, not reclaimed" 'could not take the record lock at'
 if [ -d "$LOCK24" ]; then
@@ -1478,7 +1478,6 @@ cat > "$R31D/drive.js" <<'DRV31'
 const fs = require('node:fs');
 const mod = require(process.argv[2]);
 const recordPath = process.argv[3];
-Object.defineProperty(process, 'platform', { value: 'win32' });
 const original = fs.readFileSync(recordPath, 'utf8');
 
 // Every rename of the temp file ONTO the record fails; renames of the record
@@ -1508,9 +1507,9 @@ console.log(JSON.stringify({
 DRV31
 OUT31="$(node "$R31D/drive.js" "$HOOKS_DIR/hook-integrity.js" "$R31D/rec.json")"
 if [ "$(printf '%s' "$OUT31" | jq -r '.threw')" = "true" ] && [ "$(printf '%s' "$OUT31" | jq -r '.exists')" = "true" ]; then
-  ok "row 31: a failed win32 publish still leaves a record on disk"
+  ok "row 31: a failed publish still leaves a record on disk"
 else
-  bad "row 31: the win32 publish left no record (readers would fail open): $OUT31"
+  bad "row 31: the publish left no record (readers would fail open): $OUT31"
 fi
 if [ "$(printf '%s' "$OUT31" | jq -r '.unchanged')" = "true" ]; then
   ok "row 31: the restored record is the incumbent one, byte for byte"

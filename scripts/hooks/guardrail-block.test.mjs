@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import fs, { mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, unlinkSync, rmSync, chmodSync } from 'node:fs';
-import { join, dirname, basename, resolve } from 'node:path';
+import fs, { mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync, rmSync, chmodSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -18,7 +18,7 @@ const MODULE = join(HERE, 'guardrail-block.mjs');
 const NODE = process.execPath;
 function makeBashStub() {
   const dir = makeTmpDir('gblock-bash-stub-');
-  const stub = join(dir, process.platform === 'win32' ? 'bash.exe' : 'bash');
+  const stub = join(dir, 'bash');
   writeFileSync(stub, '#!/bin/sh\nexit 0\n');
   chmodSync(stub, 0o755);
   return stub;
@@ -27,15 +27,6 @@ const BASH = makeBashStub();
 const REAL_BASH = createRequire(import.meta.url)('./run-hook-with-bash.js').resolveBash();
 process.on('exit', () => { try { rmSync(dirname(BASH), { recursive: true, force: true }); } catch { } });
 
-test('bash fixture uses an executable suffix only on Windows', () => {
-  const base = basename(BASH);
-  if (process.platform === 'win32') {
-    assert.equal(base, 'bash.exe');
-  } else {
-    assert.equal(base, 'bash');
-  }
-  assert.equal(statSync(BASH).isFile(), true);
-});
 const GUARDS = [
   ['auto-approve-safe-bash.sh', 'Bash'],
   ['block-edit-on-main.sh', 'Edit|Write|MultiEdit|NotebookEdit'],
@@ -353,7 +344,7 @@ test('status --json with a DIRECTORY at the baked node path reports nodeResolves
   assert.equal(hook.nodeResolves, false, 'a directory must never be reported as a runnable node path');
 });
 
-test('status --json with a non-executable (but readable) baked node path reports nodeResolves=false', { skip: process.platform === 'win32' ? "X_OK is a no-op on Windows (see guardrail-block.mjs's status --json contract comment) — not meaningfully testable here" : false }, () => {
+test('status --json with a non-executable (but readable) baked node path reports nodeResolves=false', () => {
   const ctx = work();
   writeHookStubs(ctx);
   const nonExecNode = join(ctx.dir, 'non-exec-node');

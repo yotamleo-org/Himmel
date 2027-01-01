@@ -48,7 +48,7 @@ test('runs the guardrail on a node that dies on a text read of stdin', () => {
   const before = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `--require="${stub.replace(/\\/g, '/')}"`;
   try {
-    const r = runWrapper({ declares: false, bash: process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash' });
+    const r = runWrapper({ declares: false, bash: '/bin/bash' });
     assert.equal(r.code, 0);
     assert.equal(r.ran, true, 'the guardrail must still run');
   } finally {
@@ -58,14 +58,14 @@ test('runs the guardrail on a node that dies on a text read of stdin', () => {
 });
 
 test('skips (exit 0, no bash spawn) when project settings declare the guardrail', () => {
-  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash';
+  const bash = '/bin/bash';
   const r = runWrapper({ declares: true, bash });
   assert.equal(r.code, 0);
   assert.equal(r.ran, false, 'guardrail must NOT run when project already declares it');
 });
 
 test('runs the resolved bash guardrail when the project does not declare it', () => {
-  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash';
+  const bash = '/bin/bash';
   const r = runWrapper({ declares: false, bash });
   assert.equal(r.code, 0);
   assert.equal(r.ran, true, 'guardrail MUST run when the project does not cover it');

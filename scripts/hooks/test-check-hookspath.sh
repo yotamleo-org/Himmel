@@ -151,18 +151,6 @@ mkdir -p "$d/C:custom-hooks"
 assert_rc "T9 drive-relative path treated as relative" 0 "$(run_in "$d")"
 rm -rf "$d"
 
-if [ "${OS-}" = "Windows_NT" ] || case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) true;; *) false;; esac; then
-    d=$(make_repo "") || exit 1
-    mkdir -p "$d/custom-hooks"
-    canon_top=$(cd "$d" && pwd -P)
-    lower_hooks=$(printf '%s/custom-hooks' "$canon_top" | tr '[:upper:]' '[:lower:]')
-    ( cd "$d" && git config core.hooksPath "$lower_hooks" )
-    assert_rc "T10 Windows mixed-case prefix"           0 "$(run_in "$d")"
-    rm -rf "$d"
-else
-    echo "SKIP T10 (non-Windows)"
-fi
-
 rm -rf "$ISOLATE_DIR"
 
 if [ "$FAILED" -gt 0 ]; then

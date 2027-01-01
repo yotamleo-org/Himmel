@@ -118,7 +118,7 @@ SHELL:scripts/cr/pr-check-context.sh
 SHELL:scripts/hooks/capture-baseline.sh
 # Shell test libs: sourced by the write-fence suites; bare sourced-lib marker has no reason yet.
 SHELL:scripts/hooks/lib-test-write-fence.sh
-# Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked.
+# Python, file level.
 FILE:scripts/handover/chief-kit/gen-briefs.py
 # JS: wrapper helpers whose spawn env is not the full set (claude-floor.mjs git(), verify-return.mjs exec,
 # hook-integrity.js spawnSync adds only GIT_NO_REPLACE_OBJECTS; the hook file is hook-integrity guarded).

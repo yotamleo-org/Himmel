@@ -2,7 +2,7 @@
 # scripts/lib/attest-trailers.sh - the one reader of the attestation-trailer rule.
 # Exit: 0 pass, 1 a needed trailer is missing, 2 cannot evaluate.
 
-ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
+ATTEST_PLATFORM_RE='(linux|macos|ubuntu|debian|fedora|arch|mac|darwin|posix)'
 ATTEST_PLATFORMS_RE="^[[:space:]]*Platforms tested:[[:space:]]*${ATTEST_PLATFORM_RE}([^[:alnum:]]|$)"
 ATTEST_SEC_TOKEN_RE='(manual|claude-code-security-review|pr-review-toolkit|ad-hoc)([[:space:]]|$|[.,;])'
 ATTEST_SECURITY_RE="^[[:space:]]*Security reviewed:[[:space:]]*${ATTEST_SEC_TOKEN_RE}"
@@ -15,7 +15,7 @@ attest_files() {
     case "${1:-}" in
         platforms)
             step=$(printf '%s\n' "$list" | _attest_grep -Ev '\.(md|txt)$') || return 2
-            printf '%s\n' "$step" | _attest_grep -E '(\.(sh|bash|zsh|ps1|psm1|psd1|cmd|bat)$|^scripts/|(^|/)bin/[^/]+$)' ;;
+            printf '%s\n' "$step" | _attest_grep -E '(\.(sh|bash|zsh)$|^scripts/|(^|/)bin/[^/]+$)' ;;
         security) printf '%s\n' "$list" | _attest_grep -Ev '\.(md|txt)$|^docs/|^handovers/' ;;
         *) return 2 ;;
     esac
