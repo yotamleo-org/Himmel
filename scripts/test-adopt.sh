@@ -129,6 +129,10 @@ rm -f "$tp/.env"
 [ -f "$tp/.claude/worktrees/feat+try-himmel/scripts/worktree.sh" ] || fail "worktree cut after install lacks scripts/"
 [ "$(git -C "$tp" status --porcelain | wc -l)" -eq 0 ] || fail "worktree dir shows up as untracked"
 echo "ok: no-origin worktree, committable install, .claude/worktrees/ ignored"
+touch "$tp/.single-writer" "$tp/my-file"
+git -C "$tp" add -A
+[ "$(git -C "$tp" diff --cached --name-only)" = my-file ] || fail "git add -A after an install stages more than the user's own file: $(git -C "$tp" diff --cached --name-only)"
+echo "ok: git add -A leaves .single-writer out"
 
 te="$work/trial-edited"; mkdir -p "$te"
 git -C "$te" init -q -b main
