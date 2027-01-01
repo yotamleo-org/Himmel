@@ -334,6 +334,18 @@ _fleet_lane_of() {
 _fleet_admit_stamp_or_fail() {
   date +%s > "$1/acquired" 2>/dev/null
 }
+_fleet_claim_dir() {
+  # prim-ok: the winner is the one who creates the pid file, in one step with its number; inline because copies of this program run without prim.sh
+  local rc=0
+  mkdir "$1" 2>/dev/null || return 1
+  ( set -C; { printf '%s\n' "$2" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+  case "$rc" in
+    0) ;;
+    2) rm -rf "$1" 2>/dev/null ;;
+    *) [ -e "$1/pid" ] || [ ! -d "$1" ] || rc=2; rmdir "$1" 2>/dev/null ;;
+  esac
+  return "$rc"
+}
 _fleet_admit_hook() {
   [ -n "${FLEET_ADMIT_TEST_HOOK:-}" ] && "$FLEET_ADMIT_TEST_HOOK" "$1" "$2"
   return 0
@@ -466,19 +478,16 @@ _fleet_steal_stale_admit_gated() {
   _fleet_admit_hook post-rename "$admit"
   stolen_at="$(cat "$victim/acquired" 2>/dev/null)" || stolen_at=""
   if [ "$stolen_at" != "$expected_at" ]; then
-    if mkdir "$admit" 2>/dev/null; then
+    if _fleet_claim_dir "$admit" "$(cat "$victim/pid")"; then
       cp -p "$victim/acquired" "$admit/acquired" 2>/dev/null
-      cp -p "$victim/pid" "$admit/pid" 2>/dev/null
     fi
     return 1
   fi
   rm -rf "$victim" 2>/dev/null
-  if mkdir "$admit" 2>/dev/null; then
+  if _fleet_claim_dir "$admit" "$$"; then
     if _fleet_admit_stamp_or_fail "$admit"; then
-      if printf '%s\n' "$$" > "$admit/pid" 2>/dev/null; then
-        _fleet_pidns_write "$admit"
-        return 0
-      fi
+      _fleet_pidns_write "$admit"
+      return 0
     fi
     rm -rf "$admit" 2>/dev/null
   fi
@@ -495,12 +504,10 @@ _fleet_steal_stale_admit() {
 }
 _fleet_claim_admit() {
   local admit="$1" held_at age
-  if mkdir "$admit" 2>/dev/null; then
+  if _fleet_claim_dir "$admit" "$$"; then
     if _fleet_admit_stamp_or_fail "$admit"; then
-      if printf '%s\n' "$$" > "$admit/pid" 2>/dev/null; then
-        _fleet_pidns_write "$admit"
-        return 0
-      fi
+      _fleet_pidns_write "$admit"
+      return 0
     fi
     rm -rf "$admit" 2>/dev/null
     return 1
@@ -868,10 +875,11 @@ elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -g
   fi
 elif [ "$LAUNCH_INTENT" = "1" ] && [ -n "$WORKER" ] && [ "$WORKER" != unknown ] && [ "$_fleet_own_recheck" != true ]; then
   _fleet_reserve() {
-    local dir="$1"
-    if mkdir "$dir" 2>/dev/null; then
+    local dir="$1" rc=0
+    _fleet_claim_dir "$dir" "${CADENCE_USAGE_CALLER_PID:-$$}" || rc=$?
+    [ "$rc" -ne 2 ] || return 3
+    if [ "$rc" -eq 0 ]; then
       if printf '%s\n' "$(( $(date +%s) + ${FLEET_RESERVE_TTL:-1800} ))" > "$dir/expires" 2>/dev/null &&
-         printf '%s\n' "${CADENCE_USAGE_CALLER_PID:-$$}" > "$dir/pid" 2>/dev/null &&
          printf '%s\n' "$LANE" > "$dir/lane" 2>/dev/null; then
         printf '%s\n' "$WORKER" > "$dir/name" 2>/dev/null || true
         if [ -n "${FLEET_LAUNCH_ATTEMPT:-}" ] && [ -n "${_managed_target:-}" ]; then
