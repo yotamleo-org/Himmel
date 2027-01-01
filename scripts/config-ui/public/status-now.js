@@ -14,6 +14,7 @@ const PLACES = ["1", "2", "3", "4", "5", "6", "7"];
 const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
 const RUN_STATES = new Set(["being built", "in review", "merging", "part on main"]);
 const WAIT_STATES = new Set(["waits", "waiting", "blocked", "waits for you"]);
+const REST_NOT_FOUND = "part on main, rest not found";
 const NOBODY_STATES = new Set(["next", "nobody", "not known"]);
 const WAIT_TICKET_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "todo/proof", "todo/decide", "agent/blocked", "checks/parked"]);
 const GENERIC_HOLD_NOTES = new Set(["On hold", "Waiting for you", "Also queued to merge", "Also in the merge queue"]);
@@ -214,6 +215,9 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   const silent = matched.some((w) => w.why === "silent") || fasterTwin?.why === "silent";
   const matchedWait = matched.find((w) => w.waits)?.waits ?? "";
   const waitText = row.wait || matchedWait;
+  const ownWord = parsed.state && parsed.state !== "part on main";
+  if (row.state === REST_NOT_FOUND && (!ownWord || parsed.state === "merged")) return row.wait ? { bucket: "waits", stateLabel: `${REST_NOT_FOUND}, waits for ${row.wait}` } : { bucket: "nobody", stateLabel: REST_NOT_FOUND };
+  if (row.state === "part on main" && row.wait && !ownWord) return { bucket: "waits", stateLabel: `part on main, waits for ${row.wait}` };
   if (parsed.state) {
     if (RUN_STATES.has(parsed.state)) return { bucket: "runs", stateLabel: silent ? "silent" : parsed.state };
     if (WAIT_STATES.has(parsed.state)) return { bucket: "waits", stateLabel: parsed.state === "waits for you" ? "waits for you" : waitText ? `waits for ${waitText}` : parsed.state };
@@ -221,6 +225,7 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   }
   if (RUN_STATES.has(row.state)) return { bucket: "runs", stateLabel: silent ? "silent" : row.state };
   if (row.state === "waits" || waitText) return { bucket: "waits", stateLabel: waitText ? `waits for ${waitText}` : "waits" };
+  if (row.landed) return { bucket: "nobody", stateLabel: "not known" };
   if (matched.some((w) => w.who && w.state === "running")) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (matched.find((w) => w.stage)?.stage || "runs") };
   }
@@ -230,7 +235,7 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   if (isTopNow || (fasterTwin?.stage && RUN_STATES.has(fasterTwin.stage)) || ((row.place ?? "front") === "front" && fasterTwin?.who && fasterTwin.state === "running")) {
     return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "running") };
   }
-  return { bucket: "nobody", stateLabel: "nobody has it" };
+  return { bucket: "nobody", stateLabel: row.unread ? "not known" : "nobody has it" };
 }
 
 function ticketBucket(m, t) {
@@ -253,7 +258,7 @@ function orderItems(rawOrder, ctx) {
   for (const [idx, row] of rawOrder.entries()) {
     const parsed = parseFrontNote(row.note ?? "");
     const fasterTwin = ctx.consumeFasterMirror(row);
-    if (row.state === "merged" || parsed.state === "merged") continue;
+    if ((row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait) && !row.landed && row.state !== REST_NOT_FOUND) continue;
     if (!ctx.orderInVersion(row)) continue;
     const placeGroup = row.place ?? "front";
     const isParked = placeGroup === "parked" || row.state === "let go" || parsed.state === "let go";
@@ -261,6 +266,8 @@ function orderItems(rawOrder, ctx) {
     const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
     const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
     const section = bucket === "parked" ? "parked" : placeGroup;
+    const reason = stateLabel === "not known" && row.why ? `Not known: ${row.why}` : stateLabel === "let go" && !(parsed.state === "let go" && parsed.text) ? `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`
+      : stateLabel === "part on main" && row.state === "part on main" && row.why ? `Part on main: ${row.why}` : stateLabel.startsWith(REST_NOT_FOUND) && row.why ? `Not found: ${row.why}` : "";
     if (section === "front" || section === "behind") rankCounter[section] = (rankCounter[section] ?? 0) + 1;
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
     if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
@@ -275,8 +282,8 @@ function orderItems(rawOrder, ctx) {
       bucket,
       stateLabel,
       priority: parsed.priority,
-      note: parsed.text,
-      onMain: row.onMain ?? "",
+      note: [parsed.text, reason].filter(Boolean).join(" · "),
+      onMain: row.onMain ?? (row.state === "merged" ? "on main" : ""),
       moved: section === "behind" && ctx.movedSet.has(row.title),
       who,
       busy: isParked ? false : (matched.some((w) => w.busy) || ctx.hasLiveSession(keys)),

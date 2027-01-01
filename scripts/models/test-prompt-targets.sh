@@ -160,7 +160,7 @@ scripts/models/wording-sites.json
 scripts/lanes/routing-table.json
 scripts/lib/prompt-target.sh"
 
-fresh() { rm -rf "$tmp/root" && cp -R "$base" "$tmp/root"; }
+fresh() { rm -rf "${tmp:?}/root" && cp -R "$base" "$tmp/root"; }
 edit() {
   if ! jq "$2" "$tmp/root/$1" > "$tmp/edit.json" || ! mv "$tmp/edit.json" "$tmp/root/$1"; then bad "the fixture edit of $1 failed"; fi
 }

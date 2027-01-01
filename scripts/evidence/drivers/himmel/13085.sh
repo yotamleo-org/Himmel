@@ -70,9 +70,14 @@ cat >"$w/gh" <<'EOF' || fail "no stubs"
 case "$1 $2" in "pr list") exit 0 ;; esac
 exit 64
 EOF
-chmod +x "$w/gh" || fail "no stubs"
+cat >"$w/status" <<'EOF' || fail "no stubs"
+#!/bin/sh
+[ "$1" = get ] || exit 2
+printf '%s\tTask\tTo Do\tstub\n' "$2"
+EOF
+chmod +x "$w/gh" "$w/status" || fail "no stubs"
 printf 'const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf("--key") + 1)) console.log("NOT-CORE " + k);\n' >"$w/jira.js" || fail "no stubs"
-export NEXT_DISPATCH_JIRA_CLI="$w/jira.js"
+export NEXT_DISPATCH_JIRA_CLI="$w/jira.js" NEXT_DISPATCH_JIRA_CMD="$w/status"
 printf 'v1.0.1\tfalse\t\n' >"$m.versions.tsv" || fail "no version list"
 printf '{"order":"order.md","needs":"needs.md"}' >"$lists/work-import.json"
 printf '### In front\n| What | Tickets |\n|---|---|\n| Bind | DEMO-1 |\n| Print | DEMO-2 |\n\n### Behind\n| What | Tickets |\n|---|---|\n| File | DEMO-3 |\n' >"$lists/order.md"
@@ -83,7 +88,7 @@ export NEXT_DISPATCH_GIT_DIR="$w/git"
 export NEXT_DISPATCH_MAIN_REF='main'
 kit='scripts/handover/chief-kit'
 listed() {
-    bash "$kit/next-dispatchable.sh" --mirror "$m" 2>/dev/null | awk '$1 ~ /^LOCAL/ { printf "%s ", $2 }'
+    bash "$kit/next-dispatchable.sh" --mirror "$m" 2>/dev/null | awk '$1 == "LOCAL" { printf "%s ", $2 }'
 }
 [ "$(listed)" = "DEMO-1 DEMO-2 DEMO-3 " ] || fail "the dispatcher does not follow the lines: $(listed)"
 ids="$(sed 's/},{/}\n{/g' "$w/taken" | sed -n 's/.*"id":"\(l-[0-9]*\)".*/\1/p' | tr '\n' ' ')"

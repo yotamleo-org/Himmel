@@ -2632,11 +2632,11 @@ check "10769 T-Q6: the tier-1 backfill precedes tier 4" "RESUME:HIMMEL-6981,RESU
 
 nm69 b1 ver; ip69 6991; td69 6992; td69 6993; MB1="$M"
 DB1="$WORK/chief-b1-69.md"; pri69 "$DB1" "6991 6992 6993"
-check "10769 T-B1: the Done row is dropped and the next fresh row takes the slot" "RESUME:HIMMEL-6991,LOCAL:HIMMEL-6993" "$(JIRA_DONE="$KP-6992" r69 "$MB1" --top 2 --doc "$DB1" --priority-pool-only | k69)"
+check "10769 T-B1: the Done row is dropped and the next fresh row takes the slot" "RESUME:$KP-6991,LOCAL:$KP-6993" "$(JIRA_DONE="$KP-6992" r69 "$MB1" --top 2 --doc "$DB1" --priority-pool-only | k69)"
 nm69 b2 ver; ip69 7001; ip69 7002; td69 7003; MB2="$M"
 DB2="$WORK/chief-b2-69.md"; pri69 "$DB2" "7001 7002 7003"
 b2="$(JIRA_DONE="$KP-7003" r69 "$MB2" --top 2 --doc "$DB2" --priority-pool-only)"
-check "10769 T-B2: Done fresh rows use up the slots: the backfill lists the second RESUME row" "RESUME:HIMMEL-7001,RESUME:HIMMEL-7002" "$(printf '%s\n' "$b2" | k69)"
+check "10769 T-B2: Done fresh rows use up the slots: the backfill lists the second RESUME row" "RESUME:$KP-7001,RESUME:$KP-7002" "$(printf '%s\n' "$b2" | k69)"
 has "10769 T-B2: # pool=2/2" "$b2" "# pool=2/2"
 
 r1p="$(r69 "$MP69" --resume-only --top 3 | grep -v '^# source ')"
@@ -2662,8 +2662,9 @@ for s69 in plain pool; do
 done
 
 cl69() {
-    r69 "$1" --top "$2" > "$WORK/cl69.out"
-    sed -n 's/^# source row_reads=//p' "$WORK/cl69.out"
+    : > "$WORK/cl69.reads"
+    JIRA_LOG="$WORK/cl69.reads" r69 "$1" --top "$2" > "$WORK/cl69.out"
+    sed -n '$=' "$WORK/cl69.reads"
 }
 nm69 c1 nover; for n in 7031 7032 7033; do ip69 "$n"; done; for n in 7041 7042 7043 7044 7045 7046 7047 7048 7049 7050; do td69 "$n"; done; MC1="$M"
 check "10769 T-C1: top 4 over 3 RESUME and 10 To Do reads 2 rows live" 2 "$(cl69 "$MC1" 4)"

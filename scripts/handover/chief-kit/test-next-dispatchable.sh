@@ -580,9 +580,21 @@ for n in 1 2 3 4 5 6; do mk "HIMMEL-40$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' 
 M="$M_SAVE"
 DOC14="$WORK/console14.md"
 printf '# chief\n\n## Live state\n\n- priority: 401 402 403 404 405 406\n' > "$DOC14"
-run14() { NEXT_DISPATCH_MIRROR="$M14" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --doc "$DOC14" --priority-pool-only --owners "$KP-999" --top 2 2>/dev/null | cut -f2 | grep '^HIMMEL' | tr '\n' ' '; }
+cat > "$WORK/jira14" <<'EOF'
+#!/usr/bin/env bash
+printf 'S\n' >> "$JIRA_LOG14"
+for _ in $(seq 100); do [ "$(grep -c '^S$' "$JIRA_LOG14")" -ge 2 ] && break; sleep 0.1; done
+"$MIRROR_JIRA" "$@"; rc=$?
+printf 'E\n' >> "$JIRA_LOG14"
+exit "$rc"
+EOF
+chmod +x "$WORK/jira14"
+export MIRROR_JIRA JIRA_LOG14="$WORK/jira14.log"; : > "$JIRA_LOG14"
+run14() { NEXT_DISPATCH_MIRROR="$M14" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="$WORK/jira14" bash "$SUT" --doc "$DOC14" --priority-pool-only --owners "$KP-999" --top 2 2>/dev/null | cut -f2 | grep '^HIMMEL' | tr '\n' ' '; }
 o14="$(run14)"
 [ "$o14" = "$KP-401 $KP-402 " ] && pass "parallel live reads keep rank order" || fail "rank order wrong: $o14"
+peak14="$(awk '/^S$/{c++; s++; if(c>m)m=c} /^E$/{c--} END{print s+0, m+0}' "$JIRA_LOG14")"
+[ "$peak14" = "2 2" ] && pass "two open slots make two live reads, both in flight at once" || fail "live reads and peak are '$peak14', want '2 2'"
 o14="$(JIRA_DONE="$KP-401" run14)"
 [ "$o14" = "$KP-402 $KP-403 " ] && pass "a row that is Done live is skipped and rank order holds" || fail "order after a dropped row is wrong: $o14"
 
@@ -943,7 +955,7 @@ st="$(awk -v k="$2" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$DD_DIR/live.txt")"
 printf '%s\tTask\t%s\tlive\n' "$2" "${st:-To Do}"
 EOF
 chmod +x "$WORK/gh-dd" "$WORK/jira-dd"
-printf 'HIMMEL-910 Done\nHIMMEL-911 In Progress\n' > "$DD_DIR/live.txt"
+printf '%s Done\n%s In Progress\n' "$KP-910" "$KP-911" > "$DD_DIR/live.txt"
 printf '5001\tfix(x): [HIMMEL-9101] one\tfix/himmel-9101-one\n5002\tfix(x): [HIMMEL-9102] huge\tfix/himmel-9102-huge\n5003\tfix(x): [HIMMEL-9103] three\tfix/himmel-9103-three\n' > "$DD_DIR/prs.tsv"
 printf 'scripts/lib/dd-pr1.sh\n' > "$DD_DIR/files-5001"
 printf 'scripts/lib/dd-huge.sh\n' > "$DD_DIR/files-5002"

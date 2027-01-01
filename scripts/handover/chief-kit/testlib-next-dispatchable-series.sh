@@ -97,7 +97,7 @@ lacks "(8349) a ticket that is Done in Jira is never in a series" "$ln_" "$KP-84
 lacks "(8349) a ticket that is Done in Jira is not a member" "$ln_" ",$KP-845"
 has "(8349) a ticket that is Done in Jira drops with its live status" "$ln_" "# drop $KP-845 live status Done"
 nc_="$(runs "$M" 1 --no-classify)"
-has "(8349) members not read live keep the LOCAL? lane" "$nc_" "SERIES${TAB}LOCAL?${TAB}HIMMEL-841,HIMMEL-842,HIMMEL-843,HIMMEL-845${TAB}"
+has "(8349) members not read live keep the LOCAL? lane" "$nc_" "SERIES${TAB}LOCAL?${TAB}$KP-841,$KP-842,$KP-843,$KP-845${TAB}"
 
 newmir late
 mk HIMMEL-861 "To Do" High '[]' '["v1.0.1"]' '[]' "head on x" "Edit scripts/lib/x.sh now."

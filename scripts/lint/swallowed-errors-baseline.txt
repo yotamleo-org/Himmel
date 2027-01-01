@@ -223,8 +223,6 @@ scripts/hooks/check-update-available.sh	cmdsub-devnull	8
 scripts/hooks/check-update-available.sh	true-after-read	3
 scripts/hooks/chief-compact-reinject.sh	cmdsub-devnull	1
 scripts/hooks/chief-precompact-snapshot.sh	cmdsub-devnull	7
-scripts/hooks/claudex-inbox-hook.sh	cmdsub-devnull	1
-scripts/hooks/claudex-inbox-sessionstart.sh	cmdsub-devnull	1
 scripts/hooks/detect-dirty-primary.sh	cmdsub-devnull	5
 scripts/hooks/detect-token-in-output.sh	cmdsub-devnull	7
 scripts/hooks/detect-token-in-output.sh	true-after-read	1
