@@ -1485,7 +1485,7 @@ test('the queue hides a curl login glued, quoted, escaped or cut off', () => {
   assert.equal(redactSecrets(`curl -u "${login} tail999`), 'curl -u <redacted>');
   assert.equal(redactSecrets(`curl -u "${login}\\`), 'curl -u <redacted>');
   assert.equal(redactSecrets('date -u+%H:%M'), 'date -u+%H:%M');
-  const long = '"-u'.repeat(20000), start = process.cpuUsage().user;
+  const long = '"-u'.repeat(60000), start = process.cpuUsage().user;
   redactSecrets(long);
   assert.ok(process.cpuUsage(undefined).user - start < 2e6, 'a long line without a login took over two seconds');
 });
