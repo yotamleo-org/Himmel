@@ -66,10 +66,11 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-mkdiff scripts/insights/session-analyzer.sh '    /^TOOL:PowerShell/  { bash++; next }'
+# shellcheck disable=SC2016
+mkdiff scripts/hooks/record-subagent-state.sh '        if [ "$comm" = claude ] || [ "$comm" = claude.exe ] || is_version "$comm"; then'
 run
 expect 0 'audited detector passes'
-mkdiff scripts/insights/session-analyzer.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
+mkdiff scripts/hooks/record-subagent-state.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
 run
 expect 1 'default in an allowlisted file is still refused'
 
