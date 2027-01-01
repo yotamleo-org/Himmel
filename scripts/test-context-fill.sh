@@ -12,16 +12,16 @@ contains()     { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: o
 not_contains() { grepq "$2" -F -e "$3" && { echo "FAIL - $1: output must NOT contain [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
 
 CFG="$tmp/claude"; export CLAUDE_CONFIG_DIR="$CFG"
-mkdir -p "$CFG/projects/C--fixture-repo" "$CFG/plugins/claude-hud/context-cache"
+mkdir -p "$CFG/projects/-srv-fixture-repo" "$CFG/plugins/claude-hud/context-cache"
 SID_A="aaaaaaaa-1111-2222-3333-444444444444"
 SID_B="bbbbbbbb-5555-6666-7777-888888888888"
 printf '%s\n' \
   '{"type":"assistant","message":{"usage":{"input_tokens":11000,"output_tokens":999999,"cache_creation_input_tokens":22000,"cache_read_input_tokens":33000}}}' \
   '{"type":"assistant","message":{"content":[{"type":"text","text":"quoted fixture: {\"input_tokens\":999999,\"cache_creation_input_tokens\":999999,\"cache_read_input_tokens\":999999}"}],"usage":{"input_tokens":12000,"output_tokens":888888,"cache_creation_input_tokens":23000,"cache_read_input_tokens":34000}}}' \
-  > "$CFG/projects/C--fixture-repo/$SID_A.jsonl"
+  > "$CFG/projects/-srv-fixture-repo/$SID_A.jsonl"
 printf '%s\n' \
   '{"type":"assistant","message":{"usage":{"input_tokens":90000,"output_tokens":777777,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2000}}}' \
-  > "$CFG/projects/C--fixture-repo/$SID_B.jsonl"
+  > "$CFG/projects/-srv-fixture-repo/$SID_B.jsonl"
 
 now_ms() { awk -v s="$(date +%s)" 'BEGIN{printf "%.0f", s*1000}'; }
 
@@ -118,7 +118,7 @@ not_contains "isolation: session B never reads A's 69,000-turn input" "$outb_hum
 
 now_s="$(date +%s)"
 stale_ms="$(awk -v s="$now_s" 'BEGIN{printf "%.0f", (s-4000)*1000}')"
-backdate "$CFG/projects/C--fixture-repo/$SID_A.jsonl" "$((now_s - 4000))"
+backdate "$CFG/projects/-srv-fixture-repo/$SID_A.jsonl" "$((now_s - 4000))"
 place "$SID_A" "$(snapshot 42 500000 58 "$stale_ms" "worker-A")" > /dev/null
 out="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" 2>/dev/null)"; rc=$?
 check "stale snapshot + transcript usage: exit 5 (estimate)" "$rc" "5"
@@ -135,8 +135,8 @@ check "stale + usage: --percent stdout is the labelled estimate" "$outp" "~14% (
 
 SID_N="dddddddd-0000-1111-2222-333333333333"
 printf '%s\n' '{"type":"user","message":{"content":"no usage here"}}' \
-  > "$CFG/projects/C--fixture-repo/$SID_N.jsonl"
-backdate "$CFG/projects/C--fixture-repo/$SID_N.jsonl" "$((now_s - 4000))"
+  > "$CFG/projects/-srv-fixture-repo/$SID_N.jsonl"
+backdate "$CFG/projects/-srv-fixture-repo/$SID_N.jsonl" "$((now_s - 4000))"
 place "$SID_N" "$(snapshot 42 500000 58 "$stale_ms" "worker-N")" > /dev/null
 outn="$(CLAUDE_CODE_SESSION_ID="$SID_N" bash "$SCRIPT" --percent 2>/dev/null)"; rcn=$?
 check "stale, no transcript usage: --percent exit 3"     "$rcn" "3"
@@ -320,14 +320,14 @@ err="$(env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE
 check        "2545 non-'1' truthy persistence value: still exit 4" "$rc" "4"
 not_contains "2545 non-'1' truthy persistence value: NO hint"      "$err" "$HINT_MARK"
 
-ov="$CFG/projects/C--fixture-repo/$SID_A.jsonl"
+ov="$CFG/projects/-srv-fixture-repo/$SID_A.jsonl"
 p_ov="$(CONTEXT_FILL_TRANSCRIPT="$ov" env -u CLAUDE_CODE_SESSION_ID bash "$SCRIPT" --cache-path)"
 check "CONTEXT_FILL_TRANSCRIPT resolves the same key as the session id" "$p_ov" "$pa"
 
-p_rel="$(cd "$CFG/projects/C--fixture-repo" && CONTEXT_FILL_TRANSCRIPT="$SID_A.jsonl" env -u CLAUDE_CODE_SESSION_ID bash "$SCRIPT" --cache-path)"
+p_rel="$(cd "$CFG/projects/-srv-fixture-repo" && CONTEXT_FILL_TRANSCRIPT="$SID_A.jsonl" env -u CLAUDE_CODE_SESSION_ID bash "$SCRIPT" --cache-path)"
 check "relative CONTEXT_FILL_TRANSCRIPT resolves to the same key as absolute" "$p_rel" "$pa"
 
-touch -m "$CFG/projects/C--fixture-repo/$SID_A.jsonl"
+touch -m "$CFG/projects/-srv-fixture-repo/$SID_A.jsonl"
 lag_ms="$(awk -v s="$(date +%s)" 'BEGIN{printf "%.0f", (s-300)*1000}')"
 place "$SID_A" "$(snapshot 38 200000 62 "$lag_ms" "worker-A")" > /dev/null
 out="$(CLAUDE_CODE_SESSION_ID="$SID_A" bash "$SCRIPT" --percent 2>/dev/null)"; rc=$?
@@ -375,7 +375,7 @@ printf '%s\n' \
   '{"type":"assistant","message":{"usage":{"input_tokens":11000,"output_tokens":999999,"cache_creation_input_tokens":22000,"cache_read_input_tokens":33000}}}' \
   'null' \
   '{"type":"assistant","message":{"usage":{"input_tokens":12000,"output_tokens":888888,"cache_creation_input_tokens":23000,"cache_read_input_tokens":34000}}}' \
-  > "$CFG/projects/C--fixture-repo/$SID_C.jsonl"
+  > "$CFG/projects/-srv-fixture-repo/$SID_C.jsonl"
 place "$SID_C" "$(snapshot 55 200000 45 "$(now_ms)" "worker-C")" > /dev/null
 out="$(CLAUDE_CODE_SESSION_ID="$SID_C" bash "$SCRIPT" --warn-at 69000 2>/dev/null)"; rc=$?
 check "warn-at 69000 with a null transcript line: does not crash (exit 0)" "$rc" "0"

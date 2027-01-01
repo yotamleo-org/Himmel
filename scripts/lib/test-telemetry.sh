@@ -53,10 +53,10 @@ assert_contains "T3 extra kv time" '"time":"09:30"' "$line"
 assert_contains "T3 extra kv force" '"force":"0"' "$line"
 assert_eq "T3 two lines total" 2 "$(wc -l < "$LOG" | tr -d ' ')"
 
-telemetry_emit test-skill weird 'note=he said "hi" c:\path'
+telemetry_emit test-skill weird 'note=he said "hi" a\path'
 line=$(tail -1 "$LOG")
 assert_contains "T4 quote escaped" 'he said \"hi\"' "$line"
-assert_contains "T4 backslash escaped" 'c:\\path' "$line"
+assert_contains "T4 backslash escaped" 'a\\path' "$line"
 if command -v node >/dev/null 2>&1; then
     if printf '%s' "$line" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' 2>/dev/null; then
         echo "PASS T4 record parses as JSON"
