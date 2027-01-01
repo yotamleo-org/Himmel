@@ -50,7 +50,7 @@ b) Only if I have Claude Code, for each one: should a short note of every Claude
 c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
 Show me the answers as a table and let me confirm them.
 
-3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
+3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
     brew install node git jq python bash uv gitleaks
 On Debian or Ubuntu:
     sudo apt-get update
@@ -117,7 +117,7 @@ sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 ```
 
-**On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
+**On a Mac**, get the tools from [Homebrew](https://brew.sh); its page has the one command that installs it. Add `gh` and `bun` if you want them:
 
 ```bash
 brew install node git jq python bash uv gitleaks

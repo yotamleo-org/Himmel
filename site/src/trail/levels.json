@@ -155,7 +155,7 @@
       "title": "Always-on",
       "summary": "Work continues while you are away, and you read one morning report.",
       "audience": "Anyone who leaves work running overnight.",
-      "turn_on": "<code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. That changes <code>.claude/settings.json</code>: commit it on a branch and merge it, or your worktrees do not have the plugin. Shifts while you are away: <code>/afk-shift</code>.",
+      "turn_on": "<code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. That changes <code>.claude/settings.json</code>: commit it on a branch and merge it, or your worktrees do not have the plugin. A new project has nothing to save a handover to until you run <code>/handover new-standalone &lt;name&gt;</code> once. Shifts while you are away: <code>/afk-shift</code>.",
       "outcome": "A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.",
       "components": [
         { "id": "session-handover", "name": "Session handover", "status": "shipped", "plugin": "handover@himmel", "detail": "<p><code>/handover</code> at the end of a session saves what you did and where you left off; a fresh session resumes from it.</p>" },
@@ -171,6 +171,7 @@
           { "kind": "p", "html": "This chooses where notes live: a folder in your vault or in a separate git repo." },
           { "kind": "say", "label": "Once, in Claude Code", "text": "/plugin" },
           { "kind": "p", "html": "In the menu that opens, install <code>handover@himmel</code> for this project." },
+          { "kind": "say", "label": "Once, for the work you start", "text": "/handover new-standalone <name>" },
           { "kind": "say", "label": "At the end of each session", "text": "/handover" },
           { "kind": "p", "html": "It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it." }
         ]
