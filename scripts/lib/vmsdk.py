@@ -135,7 +135,7 @@ def _inert_lanes_test():
     Byte-identical to _vm_guest_inert_lanes_test in vm-guest-excludes.sh."""
     q = '\\"'
     s = " *"
-    lane = "(codex-exec|hermes-oneshot)"
+    lane = "(codex-exec)"
     ids = f"({q}{lane}{q}({s},{s}{q}{lane}{q})*)?"
     entry = (f"\\{{{s}{q}id{q}{s}:{s}{q}{lane}{q}{s},{s}{q}probe{q}{s}:{s}"
              f"\\{{{s}{q}kind{q}{s}:{s}{q}(always|never){q}{s}\\}}{s}\\}}")

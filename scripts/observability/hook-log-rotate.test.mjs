@@ -666,7 +666,7 @@ test('himmel-update.sh --rebuild-stale rotates checkout and listed projects (git
     copyFileSync(join(REPO, 'scripts', 'himmel-update.sh'), join(checkout, 'scripts', 'himmel-update.sh'));
     copyFileSync(join(REPO, 'scripts', 'guardrails', 'lib.sh'), join(checkout, 'scripts', 'guardrails', 'lib.sh'));
     for (const lib of [
-      'cadence-format', 'resolve-hermes-py', 'load-dotenv', 'resolve-bun',
+      'cadence-format', 'load-dotenv', 'resolve-bun',
       'claude-version', 'update-channel', 'plugin-cache-drift', 'release-check',
     ]) {
       copyFileSync(join(REPO, 'scripts', 'lib', `${lib}.sh`), join(checkout, 'scripts', 'lib', `${lib}.sh`));

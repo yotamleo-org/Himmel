@@ -1135,40 +1135,16 @@ test("the status header counts unfinished work apart from review extras in Break
   }
 });
 
-test("12972: the line about API credit that will lapse stands above every view", async () => {
+test("no view shows API credit, also from data that holds it", async () => {
+  const held = { credit: "API credit will lapse unused: made up.", creditAccounts: [{ account: "A", state: "no-reading" }] };
   for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
-    await onPage(hash, async () => Response.json({ ...fixture.model, credit: "API credit will lapse unused: made up." }), async (host) => {
+    await onPage(hash, async () => Response.json({ ...fixture.model, ...held }), async (host) => {
       const status = statusPage({ token: "t", onNeeds: () => {} });
       const unmount = status.mount();
       try {
         await status.load();
-        expect(host.find((e) => e.className === "w21-credit w21-warn").map((e) => e.textContent)).toEqual(["API credit will lapse unused: made up."]);
-      } finally { unmount(); }
-    });
-  }
-});
-
-test("12972: every view ends with each API account, what it may spend and its expiry", async () => {
-  const creditAccounts = [
-    { account: "A", state: "ok", remaining_usd: "20.000000", grant_usd: "50.000000", expires_on: "2030-06-09", days_left: 9, alert: true },
-    { account: "B", state: "ok", remaining_usd: "3.126000", grant_usd: "50.000000", expires_on: "2030-06-01", days_left: 1, alert: false },
-    { account: "C", state: "expired", expires_on: "2030-05-01" },
-    { account: "D", state: "no-reading" },
-    { account: "E", state: "invalid-reading", named_calls_refused: true },
-  ];
-  for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
-    await onPage(hash, async () => Response.json({ ...fixture.model, creditAccounts }), async (host) => {
-      const status = statusPage({ token: "t", onNeeds: () => {} });
-      const unmount = status.mount();
-      try {
-        await status.load();
-        expect(host.marked("block", "credit")[0].tags("li").map((e) => e.textContent)).toEqual([
-          "Account A $20.00 spendable, grant $50.00Some of the grant will lapse unusedexpires 2030-06-09 (9 days)",
-          "Account B $3.12 spendable, grant $50.00expires 2030-06-01 (1 day)",
-          "Account Cexpired 2030-05-01",
-          "Account DCredit not known: no usable reading",
-          "Account EStale reading: calls by name are refused; automatic calls stay within the account cap",
-        ]);
+        expect(host.dataset.ready).toBe("true");
+        expect(host.textContent).not.toContain("API credit");
       } finally { unmount(); }
     });
   }
