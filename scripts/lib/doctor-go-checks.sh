@@ -3,7 +3,8 @@
 
 _go_sum() {
     local got
-    if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum < "$1" 2>/dev/null)"; else got="$(shasum -a 256 < "$1" 2>/dev/null)"; fi
+    [ -f "$1" ] && [ -r "$1" ] || return 0
+    if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum < "$1")"; else got="$(shasum -a 256 < "$1")"; fi
     printf '%s' "${got%% *}"
 }
 
