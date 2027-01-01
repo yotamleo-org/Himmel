@@ -654,6 +654,30 @@ take_answer() {
     base64 --decode <"$tmp/frame" >"$answer" 2>/dev/null || { why="the result is malformed"; return 1; }
     answer_counts
 }
+last_line() {
+    local line
+    line=$({
+        jq -e . "$tmp/stdout" >/dev/null 2>&1 || cat "$tmp/stdout"
+        decode stdout
+        echo
+        grep -vE '^(google-pool: leased|boat-pool: (started|reused|provider=)) ?' "$tmp/stderr"
+        decode stderr
+    } | grep -v '^OFFBOX1 ' | grep '[^[:space:]]' | tail -n 1 | plain)
+    [ -n "$line" ] || line=$(tr '\n' ' ' <"$tmp/stdout" | sed 's/ *$//' | plain)
+    printf '%s\n' "${line:-nothing was printed}"
+}
+keep_raw() {
+    local lost="$home/.himmel/state/offbox-lost" name
+    local -a kept
+    name="$(date -u +%Y%m%dT%H%M%SZ)-$machine"
+    if ! (umask 077 && mkdir -p "$lost" && mkdir "$lost/$name" && tail -c 10000000 "$tmp/stdout" >"$lost/$name/stdout" && tail -c 10000000 "$tmp/stderr" >"$lost/$name/stderr") 2>/dev/null; then
+        printf 'OFFBOX cannot keep the raw output of %s\n' "$machine" >&2
+        return
+    fi
+    printf 'OFFBOX the raw output of %s is in ~/.himmel/state/offbox-lost/%s\n' "$machine" "$name" >&2
+    kept=("$lost"/[0-9]*Z-*)
+    [ "${#kept[@]}" -le 20 ] || rm -rf "${kept[@]:0:${#kept[@]}-20}"
+}
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
     local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit
@@ -697,6 +721,7 @@ ask() {
     address=""
     case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
     ! take_answer || return 0
+    [ -z "$machine" ] || keep_raw
     case "$place:$rc:$said" in
         *:0:* | *:91:*) return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
@@ -704,7 +729,8 @@ ask() {
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;
         boat:*) said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1 | plain) ;;
     esac
-    why="${said:-the run ended with exit $rc}"
+    [ -n "$said" ] || said="the run ended with exit $rc${machine:+, its last line: $(last_line)}"
+    why=$said
     return 1
 }
 if [ "$mode" = all ]; then

@@ -417,7 +417,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; [ ! -e "$d/$me.prints" ] || cat "$d/$me.prints"; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
@@ -1267,6 +1267,47 @@ case_late_loss() {
     ask google
     check "late-loss: too little time for the second place" nothing 75 "no result from a test machine (google: the run ended with exit 255; too little time is left for boat)"
     check "late-loss: Boat is not asked" asked 1 0
+}
+kept_raw() { ls -A "$CASE/home/.himmel/state/offbox-lost" 2>/dev/null; }
+case_raw_kept() {
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' said="no result from a test machine (boat: the run ended with exit 1, its last line: " at n
+    stand_in_pools
+    left_out_on
+    jobs_are ok
+    printf '0 1 %s\\nthe line went dead\n' "$started" >"$STUB/boat.does"
+    printf '{"stdout":"","stderr":"","exitCode":1}\n' >"$STUB/boat.prints"
+    ask boat
+    check "raw-kept: the last line of the pool is the reason" nothing 75 "${said}the line went dead)"
+    at=$(kept_raw)
+    check "raw-kept: one folder, named after the machine" test "$(wc -l <<<"$at" | tr -d ' ') ${at#*Z-}" = "1 bx_9"
+    check "raw-kept: the output is whole" cmp "$STUB/boat.prints" "$lost/$at/stdout"
+    check "raw-kept: the error output is whole" grep -qx "the line went dead" "$lost/$at/stderr"
+    check "raw-kept: only the account can read it" test -n "$(find "$lost/$at" -maxdepth 0 -perm 700)"
+    check "raw-kept: the folder is named" grep -qF "offbox-lost/$at" "$CASE/err"
+    echo "0 1 $started" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: no line at all: the bare answer is the reason" nothing 75 "$said"'{"stdout":"","stderr":"","exitCode":1})'
+    : >"$STUB/boat.prints" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: no output at all is said" nothing 75 "${said}nothing was printed)"
+    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\nlast\\n","exitCode":1}\n' >"$STUB/boat.prints" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: the keeper's own reason comes first" nothing 75 "no result from a test machine (boat: cannot look)"
+    rm -rf "$lost" && : >"$STUB/boat.calls" && echo "0 125 two sandboxes could not be prepared" >"$STUB/boat.does"
+    ask boat
+    check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
+    rm "$STUB/boat.does" "$STUB/boat.prints" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: control: a run with a result counts" ran_at boat
+    check "raw-kept: a run with a result keeps nothing" test ! -e "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old" || exit 1; done
+    echo half1 >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: half an answer is kept too" grep -q OFFBOX1 "$lost/$(kept_raw | tail -n 1)/stdout"
+    check "raw-kept: the newest 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "20 20260116T000000Z-bx_old"
+    rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a folder that cannot be made is said" grep -q "^OFFBOX cannot keep the raw output of bx_1$" "$CASE/err"
 }
 boat_prints() {
     local rc
@@ -2835,7 +2876,7 @@ case_real_boat_program() {
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
+place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss raw-kept all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
