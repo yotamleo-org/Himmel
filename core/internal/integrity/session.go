@@ -266,7 +266,7 @@ func (s *SessionRecord) ToolTable() ([]byte, error) {
 }
 
 func (s *SessionRecord) guardData() ([]Identity, error) {
-	if s.checked {
+	if s.checked && s.dataErr == nil {
 		if _, same := Unchanged(s.data); same {
 			return s.data, s.dataErr
 		}

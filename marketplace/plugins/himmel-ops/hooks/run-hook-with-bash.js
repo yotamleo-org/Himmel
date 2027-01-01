@@ -2077,15 +2077,13 @@ function main() {
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
   const bounded = readinessGuard || keptMs !== undefined;
-  const event = hookInput && hookInput.hook_event_name;
-  const answers = event === 'PreToolUse' || NON_GATING_EVENTS.has(event);
-  const capture = integrity.unvouched === true || bounded || answers;
   const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
-    stdio: ['pipe', capture ? 'pipe' : 'inherit', keptMs ? 'pipe' : 'inherit'],
+    stdio: ['pipe', 'pipe', keptMs ? 'pipe' : 'inherit'],
     env: hookChildEnv(),
-    ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
     ...(bounded ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
   const timedOut = bounded && result.error && result.error.code === 'ETIMEDOUT';
@@ -2111,7 +2109,7 @@ function main() {
     process.stderr.write(stderr);
   }
   if (result.error && !isRecoverableEpipe(result)) {
-    if (capture && typeof result.stdout === 'string') process.stdout.write(result.stdout);
+    if (typeof result.stdout === 'string') process.stdout.write(result.stdout);
     process.stderr.write(`run-hook-with-bash: failed to start ${bash}: ${result.error.message}\n`);
     process.exit(verdict(2));
   }
@@ -2119,19 +2117,17 @@ function main() {
     const fault = readinessProtocolFault(result, typeof result.stdout === 'string' ? result.stdout : '');
     if (fault !== null) process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), fault)));
   }
-  if (capture) {
-    const out = typeof result.stdout === 'string' ? result.stdout : '';
-    const parsed = out.trim() ? parseJsonObject(out) : {};
-    const deliverable = integrity.unvouched === true && parsed && result.status === 0;
-    const notice = deliverable ? takeUnvouchedNotice(sessionId, hookScript) : null;
-    if (notice) process.stderr.write(`${notice}\n`);
-    if (deliverable && notice) {
-      parsed.systemMessage = typeof parsed.systemMessage === 'string' && parsed.systemMessage
-        ? `${parsed.systemMessage}\n${notice}` : notice;
-      process.stdout.write(`${JSON.stringify(parsed)}\n`);
-    } else {
-      process.stdout.write(out);
-    }
+  const out = typeof result.stdout === 'string' ? result.stdout : '';
+  const answer = out.trim() ? parseJsonObject(out) : {};
+  const deliverable = integrity.unvouched === true && answer && result.status === 0;
+  const notice = deliverable ? takeUnvouchedNotice(sessionId, hookScript) : null;
+  if (notice) process.stderr.write(`${notice}\n`);
+  if (deliverable && notice) {
+    answer.systemMessage = typeof answer.systemMessage === 'string' && answer.systemMessage
+      ? `${answer.systemMessage}\n${notice}` : notice;
+    process.stdout.write(`${JSON.stringify(answer)}\n`);
+  } else {
+    process.stdout.write(out);
   }
   process.exit(verdict(typeof result.status === 'number' ? result.status : 2));
 }

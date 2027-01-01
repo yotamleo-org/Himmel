@@ -1123,7 +1123,7 @@ const guardDataVerdicts = new Map();
 
 function verifyGuardData(sessionId, cache) {
   const kept = guardDataVerdicts.get(sessionId);
-  if (kept && changedFile(kept.files) === null) return kept;
+  if (kept && kept.ok && changedFile(kept.files) === null) return kept;
   const projectDir = process.env.CLAUDE_PROJECT_DIR;
   const pins = recordPins(loadCachedRecord(sessionId, cache).record) || {};
   const rels = new Set(Object.keys(pins).filter((rel) => GUARD_DATA.test(rel)));

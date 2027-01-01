@@ -1651,6 +1651,7 @@ const swapTree = (body, answer = 'exit 0\n') => ({
 });
 const RUN_FORMS = {
   alone: [],
+  'in the chain of a session': ['--chain', '--lifecycle'],
   'in a chain': ['--chain'],
   'in a chain of windows': ['--chain', '--entry-timeout-s=120', '--each'],
 };
@@ -1667,7 +1668,7 @@ function runSwap(files, form, event, check, linked = false) {
   });
 }
 
-for (const form of Object.keys(RUN_FORMS)) {
+for (const form of Object.keys(RUN_FORMS).filter((name) => !RUN_FORMS[name].includes('--lifecycle'))) {
   for (const [name, [body, changed]] of Object.entries(SWAPS)) {
     test(`changed while it ran, ${form}: ${name}, so the call is refused by that name`, () => {
       const linked = name.startsWith('the link');
@@ -1710,6 +1711,36 @@ for (const form of Object.keys(RUN_FORMS)) {
     });
   });
 }
+
+for (const form of ['alone', 'in the chain of a session']) {
+  test(`changed while it ran, ${form}: at the start of a session its output is left out`, () => {
+    runSwap(swapTree(SWAPS['a file it loads is changed'][0], 'echo from-the-check\n'), form, 'SessionStart', (run) => {
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /changed while the check ran/);
+    });
+    runSwap(swapTree('', 'echo from-the-check\n'), form, 'SessionStart', (run) => assert.equal(run.stdout, 'from-the-check\n'));
+  });
+}
+
+test('changed while it ran, in the chain of a session: a block in JSON arrives as it is', () => {
+  const said = '{"decision":"block","reason":"not yet"}';
+  runSwap(swapTree(SWAPS['a file it loads is changed'][0], `echo '${said}'\n`), 'in the chain of a session', 'Stop', (run) => {
+    assert.equal(run.stdout, `${said}\n`);
+    assert.doesNotMatch(run.stderr, /changed while the check ran/);
+  });
+});
+
+test('changed while it ran: guard data that is put right is verified again for the next check', () => {
+  const files = { [STARTER]: 'exit 0\n', [DATA]: '{}\n' };
+  withStarted(files, [], ({ at, write }) => {
+    const cache = new Map();
+    const ok = () => verifyProjectHookIntegrity(at(STARTER), 'started', cache).ok;
+    write(DATA, '{"a":1}\n');
+    assert.equal(ok(), false);
+    write(DATA, files[DATA]);
+    assert.equal(ok(), true);
+  });
+});
 
 test('changed while it ran, at the start of a session: its output is left out and the next check runs', () => {
   const files = {
