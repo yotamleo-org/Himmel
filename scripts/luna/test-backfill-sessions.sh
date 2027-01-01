@@ -2226,10 +2226,10 @@ trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lan
 PROBE
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
-    lang_out=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$SB/lang-probe.sh" bash "$BACKFILL" --help 2>&1 </dev/null) || :
-    lang_seen="$lang_seen$(sed -n 's/^lang-seen://p' <<< "$lang_out" | sed -n 1p)|"
+    lang_out=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$SB/lang-probe.sh" bash "$BACKFILL" --help 2>&1 </dev/null); lang_rc=$?
+    lang_seen="$lang_seen$(sed -n 's/^lang-seen://p' <<< "$lang_out" | sed -n 1p) $lang_rc $(grep -c '^Exit codes: ' <<< "$lang_out")|"
 done
-if [ "$lang_seen" = "C|en_US.UTF-8|unset|" ]; then pass "14303: the script starts with a language"; else fail "14303: the script starts with a language" "got $lang_seen"; fi
+if [ "$lang_seen" = "C 0 1|en_US.UTF-8 0 1|unset 0 1|" ]; then pass "14303: the script starts with a language"; else fail "14303: the script starts with a language" "got $lang_seen"; fi
 
 rc41_miss=0
 out41_miss=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \

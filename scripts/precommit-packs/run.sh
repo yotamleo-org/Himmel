@@ -265,7 +265,7 @@ hygiene_pre_commit() {
 }
 
 shell_pre_commit() {
-  local blob out path size bad=0 first dir list
+  local blob out path size bad=0 first dir list sc_help
   local ext_flag=() shell_flag=()
   if ! command -v shellcheck >/dev/null 2>&1; then
     fail "shell pack: shellcheck not found on PATH — install it (brew install shellcheck / apt install shellcheck)"
@@ -288,7 +288,7 @@ shell_pre_commit() {
     fi
     size="$(git cat-file -s ":$path" 2>/dev/null || echo 0)"
     ext_flag=()
-    if grep -q 'extended-analysis' <<< "$(shellcheck --help 2>&1)"; then
+    if sc_help="$(shellcheck --help 2>&1)" && grep -q 'extended-analysis' <<< "$sc_help"; then
       if [ "$EXTENDED" = false ] || [ "$size" -gt 32768 ]; then ext_flag=(--extended-analysis=false); fi
     fi
     first="$(head -n 1 "$blob")"
