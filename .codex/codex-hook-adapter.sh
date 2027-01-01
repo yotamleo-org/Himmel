@@ -194,7 +194,7 @@ log_run() {
         invocation: $inv,
         exit: $code,
         elapsed: ($end - $start),
-        host: {declaredS: null, loadRatio: null, pace: null, stretched: false, preClockMs: null},
+        host: {declaredS: null, preClockMs: null},
         members: ([$members | split("\n")[] | select(length > 0) | split("\t")]
           | reduce .[] as $m ({n: {}, out: []};
               ((.n[$m[0]] // 0) + 1) as $occ

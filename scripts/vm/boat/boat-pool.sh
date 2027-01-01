@@ -451,7 +451,7 @@ grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
 refused_start() {
     case "$1" in
-        next-start-paid | wallet-empty | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
+        next-start-paid | starts-used-up:* | included-starts-used | included-hours | active-cap | pool-full | local-day-budget | remote-window-* | local-window-*)
             CAPACITY="admission refused: $1${2-}" ;;
     esac
     log "admission refused: $1${2-}"
@@ -1588,6 +1588,7 @@ offer_instabox() {
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || return 1
+    instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
 }
 
