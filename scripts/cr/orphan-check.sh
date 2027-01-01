@@ -2,18 +2,21 @@
 # Usage:
 #   bash scripts/cr/orphan-check.sh [--branch <branch>]
 #   --branch defaults to `git branch --show-current`.
-#
-# Missing prior input gives a count of zero. Without aggregate verdicts, every prior candidate counts.
-#   stdout -- exactly one line: `orphan-check: <N> unaddressed phase-A candidate(s)`
-#   stderr -- one line per orphan id (operator diagnostic).
-#
-# Exit codes:
-#   0  check ran (N may be zero or non-zero -- N is the SIGNAL, not the rc)
-#   2  usage error / unresolvable branch
-#   3  not inside a git repo (cannot resolve --git-common-dir)
+# Exit: 0 check ran (the count is the signal), 2 usage or unresolvable branch, 3 not inside a git repository.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+orphan-check.sh: count the phase-A review candidates of a branch that no verdict addresses.
+Usage: orphan-check.sh [--branch <branch>]   (default: the current branch)
+Prints one "orphan-check: <N> ..." line on stdout and each orphan id on stderr.
+Exit: 0 check ran (N is the signal, not the exit status), 2 this help, usage error,
+unresolvable branch, or a refused anchor hand-off, 3 not inside a git repository.
+EOF
+  exit 2 ;;
+esac
 
 branch=""
 while [ $# -gt 0 ]; do case "$1" in

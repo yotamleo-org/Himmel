@@ -89,8 +89,8 @@ dimension row so every write-fence cell sits in a real row (no home-less cell).
 | Lane | Write-authority / external-write fence |
 |---|---|
 | main-claude | auto-mode classifier |
-| codex-direct | `tested:scripts/hooks/test-block-terminal-write-fence.sh` -- the terminal write/push/network fence (codex-lane classifier substitute), e2e-proved through the adapter (`scripts/hooks/test-codex-adapter-e2e.sh`). The Edit/Write patch path is fenced by `block-edit-on-main.sh` via the adapter. |
-| antigravity-t3 | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` -- terminal write/push/network fence enforced with all `*_OK` overrides stripped; `edit_file`/`write_file` fenced by `block-edit-on-main.sh` plus both-home and `.agents/**` self-protect through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
+| codex-direct | `n/a` -- no hook list starts the terminal write/push/network fence (`block-terminal-write-fence.sh`) any more; the program stays in the repository. The Codex hook list does not start `block-edit-on-main.sh` on the Edit/Write patch path either. |
+| antigravity-t3 | `n/a` for the terminal write/push/network fence, as on codex-direct; `tested:scripts/hooks/test-antigravity-adapter-e2e.sh`: both-home and `.agents/**` self-protect for `edit_file`/`write_file` through `scripts/hooks/antigravity-hook-adapter.sh`. T3 MCP: the same tool policy as the Claude and Codex lanes (decision 1306): the shared chain (`mcp-policy.sh`, `peer-taint-gate.sh`) decides each tool, with no lane-only allowlist; `tested:scripts/t3/test-t3-guard-conformance.sh` asserts one verdict per tool across the three lanes. |
 | hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 | copilot / cursor | `deferred` |
 
@@ -168,7 +168,7 @@ hermes, so the hermes-main column is `tested`-green.
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
 | block-rogue-claude-schedule | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
 | block-merged-pr-commit | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
-| write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-block-terminal-write-fence.sh` `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` | `tested:scripts/hermes/test-parity-guard.sh` |
+| write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` | `tested:scripts/hermes/test-parity-guard.sh` |
 
 <!-- END guard-lane-conformance -->
 
@@ -183,16 +183,11 @@ Notes on the cells:
   `.codex/codex-hook-adapter.sh` against the REAL guardrails
   (`CLAUDE_PROJECT_DIR` = the checkout) and asserts the JSON `deny` lands for a
   secret-read (through `block-read-secrets.sh`) AND an external-write (through
-  `block-terminal-write-fence.sh`). `.codex/hooks.json` wires
-  `block-edit-on-main.sh` on the Edit|Write matcher, which covers the PATCH
-  path; the TERMINAL path (a shell command that writes a file, pushes, or hits
-  the network) is covered by `block-terminal-write-fence.sh`, because codex has
-  NO auto-mode classifier (deterministic-guards-only). That hook is the
-  codex-lane classifier substitute (external-write class fail-closed behind
-  `CODEX_EXTERNAL_WRITES_OK`; a write-on-main class honouring
-  `.single-writer`), unit-tested by
-  `scripts/hooks/test-block-terminal-write-fence.sh` and e2e-proved through the
-  adapter.
+  `block-terminal-write-fence.sh`). The Codex hook list refuses no file
+  edit on `main`, and no shell command for writing a file, pushing or using the
+  network as such, any more: `block-edit-on-main.sh` and `block-terminal-write-fence.sh`
+  stay in the repository, and this lane starts neither. The Bash checks that
+  `.codex/hooks.json` lists still run.
 - **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
   PreToolUse hooks do NOT load under hermes, so `parity_guard.py` is the sole
   fence; both engines are exercised by
@@ -384,7 +379,7 @@ Reading the gaps:
   Generated roles resolve from `scripts/lanes/plugin-profiles.json`.
   The project `.codex/hooks.json` guards and shared hook trust apply to both plain and role threads.
 - **Antigravity** wires `guard-t3-route.sh` on T3 launch tools and `invoke_subagent`. It blocks `gemini-helium-low` / `-tiered-low` callers unconditionally and `gemini-helium` at `medium` only when `HIMMEL_SESSION_CLASS=leaf` or the session's opening `USER_INPUT` in `transcriptPath` carries an unstepped leaf `ROUTE:` (the `leaf` rows of `scripts/lanes/routing-table.json`). Without `HIMMEL_SESSION_CLASS=leaf`, a `standard` route (for example `research` or `browser-check`) and an unrouted interactive chat stay open at Helium `medium`, and the adapter does not inspect the target `Model` of `invoke_subagent`.
-- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex, `guard-t3-route.sh` reads the caller model from the hook payload or the `turn_context` rows of the transcript, so `mcp__.*` T3 launches from `gpt-6-luna` are blocked; `.codex/hooks.json` also wires `Agent|spawn_agent`, and `test-codex-adapter-e2e.sh` (R9) proves that chain denies a `gpt-6-luna` `spawn_agent` from a synthetic payload; no suite shows a live Codex run delivering `PreToolUse` for native `spawn_agent`. On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, `worker-claude-launcher.sh` withdraws `Agent` via `subagent-caps.sh`, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools, reading the assistant `.message.model` from `transcript_path` and falling back to `HIMMEL_SESSION_MODEL` (then `CLAUDE_MODEL`). No launcher in this repo sets `HIMMEL_SESSION_MODEL` now, and a direct `claudeAgent` Haiku T3 thread is not covered by the launcher's `subagent_caps_haiku_args`, so before its first assistant row reaches `transcript_path`, unless `CLAUDE_MODEL` happens to be set, the guard has no caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
+- **Leaf non-delegation and provider boundaries across Claude, Codex and Grok.** On Codex, `guard-t3-route.sh` reads the caller model from the hook payload or the `turn_context` rows of the transcript, so `mcp__.*` T3 launches from `gpt-6-luna` are blocked; `.codex/hooks.json` also wires `Agent|spawn_agent`, and `test-codex-adapter-e2e.sh` (R9) proves that chain denies a `gpt-6-luna` `spawn_agent` from a synthetic payload; no suite shows a live Codex run delivering `PreToolUse` for native `spawn_agent`. On Claude Code, leaf agent definitions (`haiku-worker`, `edit-runner`, `ticket-auditor`, `comment-review`) exclude `Agent` and the three T3 launch tools, and `.claude/settings.json` runs `guard-t3-route.sh` over `Agent` and T3 launch tools, reading the assistant `.message.model` from `transcript_path` and falling back to `HIMMEL_SESSION_MODEL` (then `CLAUDE_MODEL`). No launcher in this repo sets `HIMMEL_SESSION_MODEL` now, and a direct `claudeAgent` Haiku T3 thread is not covered by the launcher's `subagent_caps_haiku_args`, so before its first assistant row reaches `transcript_path`, unless `CLAUDE_MODEL` happens to be set, the guard has no caller model and fails open. Grok (`scripts/harnesses/grok.json`, `complete: false`) has no repo-wired hook loop; at the T3 launch boundary from guarded harnesses, `guard-t3-route.sh` restricts Grok launches to `grok-*` models only and restricts `gemini-*` (including `gemini-4-carbon`) to Antigravity (`agy` / `antigravity*`) only.
 - The Claude-session role guards (chief, judge, readiness, orchestrator, in-process
   subagent) are `structural`: those roles do not run on the other lanes. A role
   that later runs on Codex or Antigravity turns its row into a `gap-ticketed` one.

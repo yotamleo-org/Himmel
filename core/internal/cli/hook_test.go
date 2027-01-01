@@ -231,9 +231,9 @@ func TestReleaseRuntimeUnderSymlinkedHome(t *testing.T) {
 	}
 }
 
-func TestTelemetryDBMatchesTheNodeReader(t *testing.T) {
+func TestTelemetryDBPath(t *testing.T) {
 	got := telemetryDB(filepath.Join("home", ".himmel", "state", "integrity"))
 	if want := filepath.Join("home", ".himmel", "state", "telemetry", "himmel-telemetry.db"); got != want {
-		t.Errorf("got %s, scripts/telemetry/read.mjs reads %s", got, want)
+		t.Errorf("got %s, want %s", got, want)
 	}
 }

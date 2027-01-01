@@ -1184,6 +1184,9 @@ test('validateRegistry: mcpCatalog url/command/args reject malformed $-interpola
   assert.deepEqual(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { url: 'https://$HOST:$PORT/mcp' } } }), []);
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { command: '${TOKEN}' } } }).some((e) => /mcpCatalog entry "x" command contains a malformed \$-interpolation/.test(e)));
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { args: ['--token', 'sk-abcdefghijklmnop'] } } }).some((e) => /mcpCatalog entry "x" args\[1\] looks like it contains an embedded credential literal/.test(e)));
+  const app = 'gh' + 's_' + 'a_b.c-'.repeat(20) + 'eeee';
+  assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { args: ['run', app] } } }).some((e) => /mcpCatalog entry "x" args\[1\] looks like it contains an embedded credential literal/.test(e)));
+  assert.deepEqual(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { command: 'npx', args: ['ghs_notes.for-every-worker'] } } }), []);
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { args: 'nope' } } }).some((e) => /mcpCatalog entry "x" args must be an array of strings/.test(e)));
 });
 
@@ -1588,6 +1591,11 @@ test('claude-obsidian and obsidian-skills are retired from the marketplace, the 
   for (const id of ['claude-obsidian@himmel', 'obsidian@obsidian-skills']) {
     assert.ok(!REG.catalog.includes(id), `${id} must not be in the catalog`);
   }
+  const triage = join(root, 'marketplace', 'plugins', 'obsidian-triage');
+  for (const f of [join(triage, 'README.md'), join(triage, 'commands', 'triage-clips.md'), join(triage, 'skills', 'vault-lint', 'SKILL.md'), join(root, 'docs', 'setup', 'updating.md')]) {
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /claude-obsidian|obsidian-skills/, `${f} still sends the user to a retired plugin`);
+  }
+  assert.ok(!existsSync(join(triage, 'skills', 'vault-lint', 'check-vendor-drift.sh')), 'nothing watches the retired plugin');
 });
 
 test('no doc calls claude-obsidian a vendor fork or SHA-pinned', () => {

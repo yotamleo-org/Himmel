@@ -19,8 +19,8 @@ that enforce it are `scripts/ci/check-rename-diff.sh` and
 2. **The new name only.** A reader reads the new name and nothing else:
    there is no read-both helper, no legacy-names switch and no forwarder
    script at an old path, so every caller moves to the new name in the same
-   PR. A vocabulary with one owner keeps it: `status-marker.sh` / `.mjs` /
-   `.py` for status markers, the bus normalize for roles. Never a private
+   PR. A vocabulary with one owner keeps it: `status-marker.sh` /
+   `status_marker.py` for status markers, the bus normalize for roles. Never a private
    regex copy of the vocabulary.
 3. **Writers, docs and tests switch in the same PR.** The PR that makes the
    new name live also moves every writer, every doc that shows the name, and
@@ -41,7 +41,7 @@ that enforce it are `scripts/ci/check-rename-diff.sh` and
 | Gate | Reads | Refuses |
 |---|---|---|
 | `scripts/ci/check-rename-diff.sh` | the lines a PR **adds**, against every registry row | a retired name (see the mapping below) |
-| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `marketplace/**/SKILL.md`, `.claude/commands/*.md` | a `--flag`, or a `--role` value, on a documented invocation of `bus`, `tick.sh`, `board.mjs`, `chief.sh`, `headed-arm-worker.sh`, `gen-briefs` or `append-results.sh` that the CLI does not accept |
+| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `marketplace/**/SKILL.md`, `.claude/commands/*.md` | a `--flag`, or a `--role` value, on a documented invocation of `bus`, `tick.sh`, `board.mjs`, `chief.sh`, `gen-briefs` or `append-results.sh` that the CLI does not accept |
 
 **Registry direction as mode.** `check-rename-diff.sh` scans, per `kind`:
 prose, path and directory rows when the direction is `fail`; identifier and

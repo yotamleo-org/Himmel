@@ -549,6 +549,313 @@ EOF
 OUT15c="$(bash "$LINT" "$GF_OK" 2>&1)"
 if grepq "$OUT15c" -F '[gnu-flag]'; then fail "gnu-ok marker did not exempt grep -P" "$OUT15c"; else pass "gnu-ok marker exempts grep -P"; fi
 
+printf '\nCase 15b: gnu-flag six more GNU-only habits (touch -d, seq -s, sed \\b, realpath -m, /proc/, /usr/bin/bash)\n'
+GF_SIX_BAD="$TMP_ROOT/gf_six_bad.sh"
+cat > "$GF_SIX_BAD" <<'EOF'
+#!/usr/bin/bash
+set -uo pipefail
+touch -d '2 days ago' "$f"
+touch   -dm '2020-01-01' "$f"
+touch	--date='2020-01-01' "$f"
+seq -s ',' 1 5
+seq   -ws ',' 1 5
+seq	--separator=',' 1 5
+sed -E 's/\bfoo\b/bar/' "$f"
+sed 's/(a|b)/x/; s/\bnative\b/y/' "$f"
+sed "s/\bfoo\b/bar/" "$f"
+bash -c "sed 's/\bfoo\b/bar/' \"$f\""
+realpath -m "$f"
+realpath   -sm "$f"
+realpath	--canonicalize-missing "$f"
+cat /proc/meminfo
+read -r u _ </proc/uptime
+cat "/proc/$pid/stat"
+/usr/bin/bash "$f"
+env /usr/bin/bash "$f"
+bash -c '/usr/bin/bash "$1"' _ "$f"
+BASH_BIN="/usr/bin/bash"
+touch -d '2 days ago' "$f" || touch -t 202001010000 "$f"; touch -d '1 day ago' "$g"
+touch -r "$ref" -d '+1 hour' "$f"
+touch '-d' 'yesterday' "$f"
+seq '-s' ',' 1 5
+realpath '-m' "$f"
+cat "${PROC_ROOT:-/proc/self}/stat"
+timeout -- 5s /usr/bin/bash "$f"
+touch \
+  -d '2 days ago' "$f"
+sed -E \
+  's/\bfoo\b/bar/' "$f"
+cat <<<"$(ls -l "/proc/$pid/fd")"
+touch -d 'yesterday' "$f" || true || touch -t 202001010000 "$f"
+cat "${PROC_ROOT:-${ALT_PROC_ROOT:-/proc/self}}/stat"
+BASH_BIN=${BASH_BIN:-"/usr/bin/bash"}
+touch report\ #1 \
+  -d yesterday "$f"
+cat <<'OUTER'
+cat <<'stamp=$(touch -d yesterday f)'
+OUTER
+stamp=$(touch -d yesterday f)
+cat <<'TRAIL'
+trailing \
+TRAIL
+touch -d yesterday "$f"
+cat <<UNQ
+foo \
+UNQ
+cat <<'after=$(touch -d yesterday f)'
+UNQ
+after=$(touch -d yesterday f)
+touch --dat=yesterday "$f"
+seq --sep=, 1 4
+realpath --canonicalize-miss "$f"
+env -S 'touch -d yesterday f'
+docker run image /usr/bin/bash
+touch -d yesterday "$f" || touch -t 202001010000 "$other"
+echo "Usage:
+  $(
+    touch -d yesterday "$f"
+  )
+"
+touch -d yesterday '$f' || touch -t 202001010000 "$f"
+touch -d yesterday '*.log' || touch -t 202001010000 *.log
+cat <<'DOC' >& script.sh
+touch -d yesterday "$f"
+DOC
+env -S 'touch' -d yesterday "$f"
+env -iS'touch -d yesterday f'
+env --split-str='touch -d yesterday f'
+sed --expr='s/\bfoo\b/bar/' "$f"
+ssh host 'exec /usr/bin/bash -c true'
+env -S 'true # comment'; touch -d yesterday "$f"
+echo "Usage:
+  $(
+    (echo hi)
+    # comment )
+    touch -d yesterday "$f"
+  )
+"
+rg --files /proc/self
+grep --reg=foo /proc/self/stat
+docker run --dns 1.1.1.1 image /usr/bin/bash
+docker container run image /usr/bin/bash
+docker container exec name /usr/bin/bash
+ssh host touch -d yesterday "$f"
+exe=/usr/bin/bash
+"$exe" -c true
+runner=/usr/bin/bash; "$runner" -c true
+docker run image touch -d yesterday "$f"
+docker run image sh -c 'exec /usr/bin/bash'
+ssh -- host 'touch -d yesterday f'
+env -S touch 2>&1 -d yesterday "$f"
+grep --color needle /proc/self/stat
+echo "Usage: $( # comment )
+  touch -d yesterday "$f"
+)"
+echo "Usage:
+  $(
+    case "$x" in
+      foo)
+        touch -d yesterday "$f"
+        ;;
+    esac
+  )
+"
+env -S touch &>/dev/null -d yesterday "$f"
+exe2=/usr/bin/bash
+env exe2=/bin/bash true
+"$exe2" -c true
+docker exec -itw /work name touch -d yesterday "$f"
+docker run --memory-swap 1g image touch -d yesterday "$f"
+xargs -I{} touch -d yesterday {}
+xargs -I {} realpath -m {}
+n="$(( ${#a[@]} - 1 ))"
+touch \
+  -d yesterday "after-array-length"
+text="$(cat <<'DOC'
+literal text
+DOC
+)"
+touch \
+  -d yesterday "after-heredoc"
+xargs -0I{} touch -d yesterday {}
+xargs -0I {} realpath -m {}
+out="$(python3 - <<'PY'
+print('literal text')
+PY
+)"
+touch \
+  -d yesterday "after-python-heredoc"
+bash -c "$(cat <<'DOC'
+touch -d yesterday in-command-string
+DOC
+)"
+EOF
+OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74 75 80 83 84 85 86 87 88 90 91 92 93 94 95 96 98 104 109 112 113 114 115 116 118; do
+    assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
+done
+assert_contains "15b joins a continuation after a quoted substitution heredoc" "[gnu-flag] line 124:" "$OUT15_SIX_BAD"
+assert_contains "15b flags joined xargs options and replacement" "[gnu-flag] line 126:" "$OUT15_SIX_BAD"
+assert_contains "15b flags joined xargs options with a separate replacement" "[gnu-flag] line 127:" "$OUT15_SIX_BAD"
+assert_contains "15b joins a continuation after a nondisplay substitution heredoc" "[gnu-flag] line 132:" "$OUT15_SIX_BAD"
+assert_contains "15b flags commands in an executed heredoc" "[gnu-flag] line 135:" "$OUT15_SIX_BAD"
+GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
+cat > "$GF_SIX_CLEAN" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+# touch -d '2 days ago' f; seq -s , 1 5; sed 's/\bfoo\b/bar/' f; realpath -m f; cat /proc/meminfo; /usr/bin/bash f
+echo "touch -d '2 days ago' seq -s , sed 's/\bfoo\b/bar/' realpath -m /proc/meminfo /usr/bin/bash"
+printf '%s\n' "touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash"
+touch -t 202001010000 "$f"
+touch -d '2 days ago' "$f" 2>/dev/null || touch -t 202001010000 "$f"
+touch -d '2 days ago' "$f" 2>/dev/null || /usr/bin/touch -t 202001010000 "$f"
+touch -crdate "$f"
+seq -w 1 5
+seq -wfseconds%g 1 5
+sed -E 's/[[:<:]]foo[[:>:]]/bar/' "$f"
+sed 's/\[\[:<:\]\]/\\b/g' "$f"
+sed 's/a/b/' "$f" | grep -E '\bfoo\b'
+sed -n '/x/p' 'file\b'
+sed -nf 'file\b' "$f"
+realpath -q "$f"
+cat /process/status
+cat "$d/proc/1/stat"
+cat "$d"/proc/1/stat
+/bin/bash "$f"
+BASH_BIN=${BASH_BIN:-"/usr/bin/bash"-debug}
+for b in /usr/bin/bash /bin/bash; do [ -x "$b" ] && break; done
+expect tst-no-touch-d "$tst" 0 'touch -d'
+expect literal '${PROC_ROOT:-/proc/self}/stat'
+neg proc-environ driver-secret-path 'cat /proc/1/environ'
+echo hello \
+  touch -d yesterday "$f"
+cat <<"$(touch -d yesterday f)"
+body
+$(touch -d yesterday f)
+cat <<$(touch -d yesterday f)
+body
+$(touch -d yesterday f)
+cat <<--"$(touch -d yesterday f)"
+	body
+	-$(touch -d yesterday f)
+cat <<'$(touch -d yesterday f)' <<'$(seq -s , 1 5)'
+first
+$(touch -d yesterday f)
+second
+$(seq -s , 1 5)
+(( x = 1 << 2 )); cat <<'$(touch -d yesterday f)'
+body
+$(touch -d yesterday f)
+: foo#bar <<'$(touch -d yesterday f)'
+body
+$(touch -d yesterday f)
+cat <<DOC#marker <<'$(touch -d yesterday f)'
+first
+DOC#marker
+second
+$(touch -d yesterday f)
+cat <<DOC
+DO\
+C
+cat <<'$(touch -d yesterday f)'
+body
+$(touch -d yesterday f)
+cat <<'$(touch -d yesterday f)' # gnu-ok: heredoc example
+body
+$(touch -d yesterday f)
+cat <<'DOC'
+#!/usr/bin/bash
+cat /proc/meminfo
+DOC
+echo "Usage:
+  touch -d yesterday file
+  cat /proc/meminfo"
+touch -d yesterday a b || touch -t 202001010000 b a
+grep -q '/proc/self/fd' paths.ts
+HELP="Usage:
+  touch -d yesterday file
+"
+HELP=$'Usage:
+  touch -d yesterday file
+'
+echo $'Usage:
+  touch -d yesterday file
+'
+cat <<'DOC' > notes.txt
+cat /proc/meminfo
+DOC
+docker build --build-arg SHELL=/usr/bin/bash .
+rg -g '*.ts' '/proc/self/fd' paths.ts
+rg --glob '*.sh' /proc/self paths.ts
+grep --include '*.sh' /proc/self paths.ts
+echo "Usage:
+  $(
+    echo hi
+  ) /proc/mention
+"
+echo "Usage:
+  `
+    echo hi
+  `
+  touch -d yesterday help
+"
+ssh host echo /usr/bin/bash
+ssh host echo 'touch -d yesterday f'
+cat <<'DOC' 1>& 2
+cat /proc/meminfo
+DOC
+cat <<'DOC' >&'2'
+cat /proc/meminfo
+DOC
+exe=/usr/bin/bash
+docker run image echo /usr/bin/bash
+rg --glob '/proc/test' foo paths.ts
+rg --glob=/proc/test foo paths.ts
+grep --incl '*.sh' /proc/self paths.ts
+env -S touch -d yesterday "$f" || touch -t 202001010000 "$f"
+cat <<'DOC' 1>& '2-'
+cat /proc/meminfo
+DOC
+(exe_sub=/usr/bin/bash)
+"$exe_sub" -c true
+rg --context-separator=/proc/test foo paths.ts
+echo "Usage:
+  $(
+    printf '%s' case in
+  )
+  touch -d yesterday help
+"
+echo "Usage: $( echo case in )
+  touch -d yesterday help"
+n="$(( ${#a[@]} - 1 ))"
+HELP="Usage:
+  touch -d yesterday help
+"
+text=$(cat <<'DOC'
+cat /proc/meminfo
+DOC
+)
+text="$(cat <<'DOC'
+touch -d yesterday help
+DOC
+)"
+xargs -I{} echo touch -d yesterday {}
+xargs -I {} realpath -q {}
+x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
+touch -d '2 days ago' "$f" # gnu-ok: Linux-only
+# gnu-ok: Linux-only
+cat /proc/self/stat
+EOF
+OUT15_SIX_CLEAN="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_CLEAN" 2>&1)"
+assert_not_contains "15b clean fixture produces no [gnu-flag] false alarms" "[gnu-flag]" "$OUT15_SIX_CLEAN"
+GF_SHB_OK="$TMP_ROOT/gf_shb_ok.sh"
+printf '#!/usr/bin/bash # gnu-ok: Linux-only\nset -uo pipefail\nprintf ok\n' > "$GF_SHB_OK"
+OUT15_SHB_OK="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SHB_OK" 2>&1)"
+assert_not_contains "15b gnu-ok exempts #!/usr/bin/bash shebang" "[gnu-flag]" "$OUT15_SHB_OK"
+for gf_doc in "touch -d" "seq -s" "realpath -m" "/proc/" "/usr/bin/bash"; do
+    assert_contains "15b --help documents $gf_doc" "$gf_doc" "$HELP"
+done
+
 # are flagged, the scripts/lib/prim.sh calls are not, `# prim-ok:` exempts, and
 printf '\nCase 15p: prim-* detection, lib calls clean, prim-ok exemption, baseline\n'
 PRIM_BAD="$TMP_ROOT/prim_bad.sh"

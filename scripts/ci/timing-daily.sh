@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # scripts/ci/timing-daily.sh -- the body of .github/workflows/timing-daily.yml.
-#
-# Timing tests leave PR and main CI: a suite tagged `daily` in scripts/ci/suite-tiers.tsv is
-# skipped by every runner mode but SUITE_TIER_MODE=daily, and a suite that only hits its time
-# cap (both attempts, no FAIL row of its own) is a CAP-ALERT line and exit 0 in CI. This script
-# runs the daily suites, reads CAP-ALERT lines and prints `WOULD-CHANGE <suite> cap <old>s -> <new>s`
-# (the cap doubled); a red run is the alert workflow-red.yml turns into an issue.
-#
-# Usage: timing-daily.sh [--no-run] [--alerts FILE]... [--ci-hours N]
-# Env: TIMING_DAILY_RUNNER (default scripts/ci/run-shell-tests.sh), TIMING_DAILY_SCAN (default scripts/),
-#      GH_TOKEN for --ci-hours, GITHUB_STEP_SUMMARY (the report is appended when set).
-# Exit: 0 nothing to act on; 1 a daily suite failed, a cap alert was seen, or an alert source
-#       (--alerts file, main CI run list or log) could not be read; 2 usage error.
-#
 # Platform guard: bash 3.2+; --ci-hours needs GNU date and gh (the job runs on Linux).
+# Exit: 0 nothing to act on; 1 a daily suite failed, a cap alert was seen, or an alert source (--alerts file, main CI run list or log) could not be read; 2 usage error.
 # shellcheck disable=SC2016 # the summary's backticks are literal markdown
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+timing-daily.sh: run the suites tagged `daily` and report time cap alerts; a red run is the alert.
+Usage: timing-daily.sh [--no-run] [--alerts FILE]... [--ci-hours N]
+--no-run: do not run suites. --alerts: read CAP-ALERT lines from FILE. --ci-hours: read them from
+main's CI runs of the last N hours (needs GNU date and gh).
+Variables: TIMING_DAILY_RUNNER, TIMING_DAILY_SCAN (default scripts/), GH_TOKEN, GITHUB_STEP_SUMMARY.
+Exit: 0 nothing to act on, 1 a daily suite failed, an alert asks for a larger cap or an alert source was unreadable,
+2 usage.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="${TIMING_DAILY_RUNNER:-$ROOT/scripts/ci/run-shell-tests.sh}"

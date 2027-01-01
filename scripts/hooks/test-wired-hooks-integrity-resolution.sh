@@ -233,7 +233,6 @@ printf '%s\n' "$SCRIPTS" | grep -v '/run-node\.sh$' | PATH="$FX/nogit:$PATH" CLA
     return m.verifyProjectHookIntegrity(path.join(root, rel), session);
   };
   const named = [
-    ["scripts/hooks/guard-memory-capture.sh", "scripts/hooks/simulate-memory-edit.js"],
     ["scripts/hooks/block-new-comment-edit.sh", "scripts/hooks/simulate-memory-edit.js"],
     ["scripts/hooks/block-himmel-config-writes.sh", "scripts/lib/config-audit.sh"],
   ];

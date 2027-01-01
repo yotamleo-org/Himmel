@@ -3,87 +3,8 @@
 # scripts/handover/chief-kit/grant-round.sh - the chief grants
 # ONE more /pr-check review round itself, on a persisted judge record, so the
 # operator no longer hand-pastes `printf '2\n' > .git/cr-review-rounds/<b>.round`.
-#
-# Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
-#        grant-round.sh --branch <branch> <new-head> <qid>
-#        grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]
-#        grant-round.sh --rebaseline --branch <branch> <new-head> <qid>
-# --repo reads the signed record from that adopted repo's bucket (where
-# write-verdict.sh --repo writes it); without it, the harness bucket.
-#
-# A PR parks at the round-3 cap (review-round.sh). The cap
-# exists so a worker cannot buy itself rounds; the chief is not the author, and
-# an independent judge's record is a second non-author check (the go.sh
-# --trust-reviewed trust model). Granted only when every condition holds:
-#   (a) verdicts/<qid>/ holds a record for <new-head> that write-verdict.sh
-#       wrote and signed (the mac), naming this PR (and this branch,
-#       when it carries one), and every record in the qid parses;
-#   (b) the PR is an OPEN same-repo type/slug branch that has reached the cap
-#       (.round >= 3) and has .head state, i.e. there is a round to grant;
-#   (c) <new-head> is the PR's live head, or its branch's local tip on top of it, re-read under the lock;
-#   (d) the qid is unconsumed: no *.verdicts file names it, so one record buys
-#       one round across every branch (the judge_nogo_record / judge_scope_record
-#       rule).
-# The grant takes the review-counter lock review-round.sh start takes (the same
-# namespace as cr-reset.sh), backs up the old .round, records the qid as
-# `<head> <head> <qid>/<name>` in <branch>.verdicts (the consumption record the
-# scans above read), lowers .round to 2 so the next `start` is the one round it
-# counts as 3, and appends one audit line to cr-review-rounds/grant-round.audit.
-# .head and .delta are left alone: the later delta scope is unchanged.
-#
-#   (e) a round past 3 needs a judge NO-GO, a standing Critical or Important
-#       ledger finding, or a record named `operator`, which the chief itself
-#       can write (same-uid ceiling). The record is a
-#       judge NO-GO, or a record named `operator` (write-verdict.sh --judge
-#       operator, the operator's ruling quoted in its evidence), or the previous
-#       reviewed head (.head) has a standing Critical or Important critic finding
-#       in cr-critic-scores.jsonl (a non-deferred, non-disproved row
-#       from a critic model). A judge GO record on a clean, suggestions-only or
-#       unknown head refuses (16). A carried clean merge and the free rounds
-#       (.free) are review-round.sh's, not this script's; a grant leaves .free
-#       as it was. A free round moves .head to its own head, so (e) then reads
-#       the findings there. The same-uid ceiling below
-#       also means the chief, or any write-verdict caller, can name a record
-#       `operator`: the name is a recorded claim, not an authenticated one.
-#
-# The --branch form grants a capped branch that has no PR yet. It differs from the
-# PR form in four places:
-#   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
-#       its `branch:` line must name <branch>);
-#   (b) the branch's local tip must equal <new-head>, and its pushed tip (GRANT_ROUND_REMOTE,
-#       default origin) must equal it, be an ancestor of it or be absent, read again under
-#       the lock; a mismatch is exit 15, as for a PR whose live head moved;
-#   (c) the branch has no open PR (listed with a GRANT_ROUND_NET_TIMEOUT bound, again
-#       under the lock): an open PR is exit 12, a failed lookup exit 13; the form
-#       needs GNU timeout or gtimeout for that bound and is exit 5 without one;
-#   (d) the audit line carries pr=none.
-#
-# --rebaseline lifts review-round.sh's diff-growth breaker for <new-head> instead of
-# granting a round. Record check (a), the live-head checks (c), the qid rule (d), both
-# locks and the worker and relay refusals are as above, and the record must be a
-# signed GO in both forms. The .round/.head and standing-finding checks (exit 16) do
-# not apply, and the cap condition becomes: <branch>.size0 holds an armed `<S0> <head>`
-# line or an unconsumed `rebase` line (overwritten; size0= then reads rebase:<head>), else exit 12. It appends `0000000000000000000000000000000000000000 <new-head> <qid>/<name>`
-# to <branch>.verdicts (an all-zero first field keeps the 3-field grammar and never
-# names a real head, so the head's judge NO-GO unlock stays whole), and rewrites
-# .size0 to `rebase <new-head> <qid>/<name>`: the next start at <new-head> re-arms it at
-# the new size. Both renames are undone together; .round, .head, .delta and .free are
-# untouched and no .round backup is taken. The audit line reads
-# `<ts> pr=<pr|none> branch=<b> head=<h> record=<qid>/<name> rebaseline size0=<S0>-><new-head> by=<session>`.
-#
-# Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
-# (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
-# its own review rounds. The chief is not a worker, so it runs this itself.
-#
-# Exit: 0 granted / 1 bad input / 3 worker or relay caller, or the verdict scope is
-# unresolved / 4 no qualifying signed record / 5 lock or state error (--branch: or no timeout binary) / 12 not
-# grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
-# is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
-# is neither the live PR head nor the local tip on top of it (--branch form: see (b), or the remote read failed) / 16: a
-# judge GO record with no standing Critical/Important finding on the previous head.
-# Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
-# dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 granted, 1 input, 3 caller or scope, 4 no record, 5 lock or state, 12 not grantable, 13 gh, 14 used, 15 head, 16 no finding.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
@@ -104,6 +25,26 @@ usage() {
     echo "       grant-round.sh --rebaseline --branch <branch> <new-head> <qid>" >&2
     exit 1
 }
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+grant-round.sh: the chief grants one more /pr-check review round on a signed judge record.
+Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
+       grant-round.sh --branch <branch> <new-head> <qid>        (a capped branch with no PR yet; no --repo)
+       grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]
+       grant-round.sh --rebaseline --branch <branch> <new-head> <qid>
+A PR parks at the round-3 cap (review-round.sh); this grant is the way past it.
+--rebaseline lifts the diff-growth breaker for <new-head> instead of granting a round (needs a signed GO).
+Each record buys one grant. A round needs a judge NO-GO (not with --branch, which takes a
+signed GO only), a standing Critical or Important finding, or a record named operator. The name operator is a claim, not an authenticated one.
+Refused from a chief worker or relay.
+Exit: 0 granted, 1 bad input, 3 worker or relay, or verdict scope unresolved, 4 no qualifying
+signed record, 5 lock or state error, 12 not grantable, 13 gh failed, 14 qid already consumed,
+15 <new-head> refused: it is neither the PR's live head nor the branch's local tip on top of it (--branch: not
+the local tip, or the pushed tip is neither equal to it, nor behind it, nor absent), or the remote read failed, 16 judge GO with no standing finding.
+EOF
+  exit 2 ;;
+esac
 REBASELINE=0
 if [ "${1:-}" = --rebaseline ]; then REBASELINE=1; shift; fi
 BRANCH_FORM=0

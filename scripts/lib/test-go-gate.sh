@@ -94,7 +94,7 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
 done
 [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ] || fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"
 
-export HOME="$ROOT/home"
+export HOME="$ROOT/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'STUB'

@@ -1,40 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/ready-go.sh - the chief's whole mechanical READY
-# turn in one call. A worker's READY used to cost the chief a wake, a ready-check,
-# a trust-path look, a ticket read, a hand-built GO line and a ledger bullet;
-# the only judgement in it is GO or not. This prints everything that decision
-# needs and the exact GO line to send. It sends nothing and writes no GO: the
-# SendMessage and go.sh stay the chief's own, so no trust is widened.
-#
-# Usage: ready-go.sh [--to <worker> --token <nonce>] [--ledger <chief doc>]
-#                    [--contract yes|no] <pr-number> <full-40-hex-head-sha>
-# --contract is the brief's `Completes ticket:` answer; ready-check runs with
-# --require-contract, so a PR titled with a [KEY] and no --contract FAILs item 17
-# (exit 4, no NEXT line), and `no` needs a recorded remainder, as the merge does.
-# Both NEXT lines carry the same --contract into go.sh.
-#
-# Output, one section per line:
-#   the ready-check.sh output, verbatim, then READY-GO PASS|FAIL
-#   TRUST: none | not-adopted | hit <path> | refused <phase> <reason>
-#   TICKET: <KEY> <status> | <KEY> UNKNOWN | none  (the first key of the PR title)
-#   NEXT: ...  the go.sh command to run, then
-#   SENDMESSAGE to=<worker> :: GO <pr> <sha>, token <nonce>
-# Refuses what go.sh refuses: a failed ready-check (which holds the CR-ledger ok
-# row at that head) prints no GO line and exits 4; a trust-path hit prints no GO
-# line, only the judge-first route (go.sh --trust-reviewed), and exits 0; an
-# unreadable or refused trust check exits 5. --ledger appends one bullet to the
-# chief doc through append-results.sh and only on a clean result.
-#
-# Exit: 0 printed (a GO line, or a trust-reviewed route); 1 the --ledger bullet
-# could not be appended; 2 usage; 4 ready-check did not PASS (exit 1: a worker fix is
-# owed) or could not evaluate (exit 2: a refused or stalled read, a missing tool, a deadline
-# cut: nothing was judged, so "READY-GO: not evaluated" and no fix is owed); 5 the trust
-# check refused or could not run (a repo read GitHub refused prints the QUOTA-PAUSE line
-# and "READY-GO: not evaluated" in place of the TRUST text).
-# Seams (tests): GH_CMD and JIRA_CMD, as in ready-check.sh; READY_GO_ANCHOR
-# replaces the harness anchor that trust_path_check and the Jira CLI are read from.
-#
+# turn in one call.
 # Platform guard: POSIX bash 3.2+, no mapfile.
+# Exit: 0 printed, 1 ledger bullet failed, 2 usage, 4 ready-check did not pass or evaluate, 5 trust check refused or could not run.
 set -u
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
@@ -45,6 +13,19 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 ANCHOR="${READY_GO_ANCHOR:-$(cd "$HERE/../../.." && pwd)}"
 usage() { echo "usage: ready-go.sh [--to <worker session> --token <nonce>] [--ledger <chief doc>] [--contract yes|no] <pr-number> <full-40-hex-head-sha>" >&2; exit 2; }
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+ready-go.sh: everything the chief needs to decide on a worker's READY, and the GO line to send.
+Usage: ready-go.sh [--to <worker session> --token <nonce>] [--ledger <chief doc>] [--contract yes|no] <pr-number> <full-40-hex-head-sha>
+It runs ready-check.sh and sends nothing and writes no GO. --contract is the brief's
+"Completes ticket:" answer. --ledger appends one bullet to the chief doc, on a clean result only.
+Exit: 0 the NEXT line was printed (the GO line only with --to and --token); 1 the ledger bullet failed; 2 usage;
+4 ready-check did not pass or could not evaluate; 5 the trust check refused or could not run,
+or a helper library did not load.
+EOF
+  exit 2 ;;
+esac
 
 TO=""; TOKEN=""; LEDGER=""; CONTRACT=""
 while :; do

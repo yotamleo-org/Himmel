@@ -622,7 +622,7 @@ check(seen == collections.Counter(set.union(*expected.values())),
       f"functional suite coverage is not exactly once across both parts: {dict(seen)}")
 for error in errors: print("FAIL - W4 " + error, file=sys.stderr)
 if errors: sys.exit(1)
-print(f"ok - W4 eight functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
+print(f"ok - W4 the functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
 PY
 then ok "W4 Bun split coverage and manifest execution"
 else bad "W4 Bun split coverage or manifest execution failed"; fi
@@ -703,9 +703,6 @@ unrun="$(
     eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
     git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
     while IFS= read -r -d '' f; do
-        if [[ "$f" == scripts/telemetry/tests/*.test.mjs && "$f" != scripts/telemetry/tests/*/* ]]; then
-            continue
-        fi
         runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
     done < "$T/js-tests"
 )"

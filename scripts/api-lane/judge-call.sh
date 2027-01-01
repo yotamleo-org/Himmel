@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # billed-exempt: API-lane judge bridge; a chief sends one verdict question on purpose and the API-credit ledger meters it
 # Read-only judge-call bridge on the API lane.
-# A chief sends ONE verdict-grade question to claude-api.sh instead of a native subagent and gets back a
-# bounded artifact; a valid verdict is recorded with write-verdict.sh, so the record go.sh reads is the same one
-# an in-process judge writes.
-#
-# Usage: judge-call.sh --qid Q --pr N --head <40-hex> --question-file F --model M --max-budget-usd B
-#                      [--effort E] [--timeout SECS] [--judge NAME] [--branch NAME --route-id ID] [--supersedes <qid>/<name>:<sha256> ...]
-# Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
-#        HIMMEL_API_KIND are set here and a caller's value is ignored.
-# Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
-#        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
-#        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
-#        A judge call reaches the subscription only with the station's operator grant, with or without a chain.
-# Providers: --model names the family. The current opus or sonnet id of the supported-model list, or the alias, runs
-#        through claude-api.sh with Read, Glob and Grep. The merged lane registry ranks Gemini and OpenAI
-#        judges by model and effort. One question, billed to that provider's own account and ledger (HIMMEL_OPENAI_ACCOUNT or
-#        HIMMEL_GEMINI_ACCOUNT, key file beside its roster), the same artifact, signed verdict and write-verdict.sh
-#        record. The ceilings rows are withheld from a non-Claude judge. A refused or failed call there never runs on
-#        the subscription, whatever HIMMEL_API_FALLBACK or HIMMEL_API_CHAIN says.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+judge-call.sh: send one verdict question to a judge model on API credit and record its verdict.
+Usage: judge-call.sh --pr N [--branch NAME [--route-id ID]] [--supersedes <qid>/<name>:<sha256> ...] <common>
+       judge-call.sh --branch NAME --route-id ID [--base NAME] <common>
+<common>: --qid Q --head <40-hex> --question-file F --model M --max-budget-usd B [--effort E] [--timeout SECS]
+         [--judge NAME] [--repeat-note "<simplify|cut|defer|continue> <why>"] [--lane-rubric]
+--route-id needs --effort. --lane-rubric is for a Claude judge with --route-id.
+--model: an opus or sonnet id or alias (runs with Read, Glob, Grep), or a Gemini or OpenAI judge.
+Env: as the model's launcher (HIMMEL_API_LANE=on, and HIMMEL_API_ACCOUNT or
+HIMMEL_API_CHAIN, HIMMEL_OPENAI_ACCOUNT or HIMMEL_GEMINI_ACCOUNT); HIMMEL_API_TOOLS and HIMMEL_API_KIND are set here.
+A non-Claude call never falls back to the subscription; a Claude call reaches it only with the
+station grant. Refused from a chief worker; a relay's verdict is not recorded.
+Stdout: the artifact path. Exit: 0 RECORDED; 3 STALE, MISSING, DENIED, ERROR, UNRECORDED,
+REFUSED or TIMEOUT; 2 refused before any call, or the artifact could not be written after it.
+EOF
+  exit 2 ;;
+esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/qmd-bounded.sh

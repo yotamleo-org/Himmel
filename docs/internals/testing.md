@@ -114,6 +114,9 @@ gets exit 96 by design. Point it at a scratch copy instead.
 
 ## Shell suites
 
+A row whose assertion is that something terminates skips when `scripts/lib/timeout-bin.sh` found no
+`timeout`; run unbounded, the failing row would hang the suite.
+
 `bash scripts/ci/run-shell-tests.sh` runs the full shell-test corpus. It is
 the same entrypoint CI's `shell-unit` job runs, matrixed over
 `ubuntu-latest`. macOS is checked on a Mac, so no
@@ -275,7 +278,7 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv`. The shell tests are split over as many runners as
+`scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. The shell tests are split over as many runners as
 `plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
 beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.

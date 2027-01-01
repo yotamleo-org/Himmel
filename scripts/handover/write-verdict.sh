@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # write-verdict.sh - the one writer of a judge's signed verdict record.
 # Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github [--suite-skip <test> ...]]
-# Exit: 0 written, 2 usage or validation, 3 refused caller or missing helper, key or scope, 4 refused symlink or conflicting verdict, 5 write failed, 6 --bind: another head, 7 --bind: head unreadable, 96 seam guard
+# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) refused, 7 PR or branch verdicts unreadable.
 set -u
 if [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; then
     echo "write-verdict: refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written" >&2
@@ -38,6 +38,34 @@ seg_ok() {
     case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac
 }
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+write-verdict.sh: the writer of a judge's signed verdict file.
+Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [options]
+       write-verdict.sh <qid> GO|NO-GO <head> --branch <name> --base <name> [--lane] --evidence-file <path>
+       write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> --evidence-file <path> --model <m> --effort <e>
+       write-verdict.sh lane-pr<n> GO <head> --lane --bind --pr <n> --source-qid <qid>
+       write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]
+Options: --judge <name>, --branch <name>, --repo <owner/name>, --model <id>, --effort <level>
+(both required to record a verdict, or HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT),
+--provider <id>, --thread-id <id>, --route-id <id> (or HIMMEL_ROUTE_ID), --verify-route,
+--prior <GO|NO-GO>, --residual-of <KEY>, --bind-reviewed <sha> (NO-GO only),
+--delta-noop <judged-head> [--open-threads-ok <reason>] (GO only),
+--cause <ci|outside-code|authority|thin-question|defect> (NO-GO only),
+--supersedes <qid>/<name>:<sha256> (GO only, repeatable), --ruling <decision id>,
+--tests-by-github [--suite-skip <test>] (a judge's own GO only; not with --bind, --delta-noop or --lane),
+--question-file <path>.
+The evidence file must lie under the judge scratch root; a new NO-GO needs one class: line.
+Refused for a chief worker that is not a judge, a chief relay and a judge desk.
+Exit: 0 written (prints the path); 2 usage or validation; 3 refused caller, no GO key, helper
+library or scope missing; 4 symlink, conflicting or unparsed verdict, or changed route;
+5 write failed; 6 (--bind) refused, as when the PR or its head differs, route data
+is missing or the source changed; 7 the PR is unreadable, or the branch verdicts cannot be read
+or copied; 96 the seam guard is missing or refuses.
+EOF
+  exit 2 ;;
+esac
 [ "$#" -ge 3 ] || usage
 QID=$1 ANSWER=$2 HEAD=$3
 case "$QID" in

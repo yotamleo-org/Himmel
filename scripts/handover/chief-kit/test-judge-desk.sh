@@ -523,7 +523,7 @@ printf '%s\n' 'printf x >> "$B/judge-desk/sessions"' >> "$WORK/planted-sessions.
 if [ -z "$(scan writers 'judge-desk/sessions' "$WORK/planted-sessions.sh")" ]; then fail "row 16: red control, a planted sessions append was not flagged"; else pass "row 16: red control, a planted sessions append is flagged"; fi
 ALLP='judge-desk/(judge-requests|desk-runs|runs/|sessions|STOP)'
 names="$(scan names "$ALLP" "${tracked[@]}")"
-if onlyin "$names" judge-queue.sh judge-desk.sh judge-desk-compare.py write-verdict.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
+if onlyin "$names" judge-queue.sh judge-desk.sh write-verdict.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
 cp "$SUT" "$WORK/planted-names.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'cat "$B/judge-desk/STOP"' >> "$WORK/planted-names.sh"
