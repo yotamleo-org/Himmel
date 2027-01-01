@@ -405,6 +405,7 @@ try:
     print(json.load(sys.stdin).get("version",""))
 except Exception:
     print("")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
 }
 
 manifest_rest() {
@@ -415,6 +416,11 @@ try:
     print(json.dumps(d,sort_keys=True))
 except Exception:
     print("!")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
+}
+
+manifest_unread() {
+  echo "ERR check-plugin-drift --bump-required: python3 failed while it read $1" >&2
 }
 
 version_above() {
@@ -547,12 +553,14 @@ except Exception:
           "$rel/$name/"*) [ "$f" = "$manifest" ] || substantive=1 ;;
         esac
       done <<<"$cchanged"
-      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged" \
-         && [ "$(manifest_rest "$cmp_ref:$manifest")" != "$(manifest_rest "$new_spec")" ]; then
-        substantive=1
+      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged"; then
+        local old_rest new_rest
+        old_rest="$(manifest_rest "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+        new_rest="$(manifest_rest "$new_spec")" || { manifest_unread "$manifest"; return 1; }
+        [ "$old_rest" = "$new_rest" ] || substantive=1
       fi
-      old_ver="$(manifest_version "$cmp_ref:$manifest")"
-      new_ver="$(manifest_version "$new_spec")"
+      old_ver="$(manifest_version "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+      new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
       if [ "$substantive" -eq 0 ]; then
         if [ "$old_ver" != "$new_ver" ]; then
           echo "ERR check-plugin-drift --bump-required: $name's plugin.json version went ${old_ver:-<none>} -> ${new_ver:-<none>} but no other file of $name changed — a bump needs a change to the plugin; leave the version as it is" >&2
@@ -567,7 +575,7 @@ except Exception:
       if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
         continue
       fi
-      tip_ver="$(manifest_version "$tip_ref:$manifest")"
+      tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
       if [ -z "$new_ver" ] || ! version_above "$tip_ver" "$new_ver"; then
         local equal_rc=1 cut_why=""
         if [ -n "$base_ref" ]; then
@@ -590,8 +598,8 @@ except Exception:
     if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
       continue
     fi
-    tip_ver="$(manifest_version "$tip_ref:$manifest")"
-    new_ver="$(manifest_version "$new_spec")"
+    tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+    new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
     if [ -z "$new_ver" ] || ! python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
