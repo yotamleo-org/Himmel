@@ -2,10 +2,6 @@
 # scripts/handover/chief-kit/size-override.sh - the size ledger: the SIZE-ESCALATE rows gen-briefs.py and
 # worker-pr-open.sh write when a count passes a band, the chief-only signed size-override record, and the pending
 # read the waiter turns into `WAKE size`.
-#   size-override.sh note    refuse|bulk|estimate|real <KEY> <label> --files <n> [--trust yes|no|unknown] [--band soft|hard|coderabbit] [--ref <branch>] [--detail <text>] [--root <dir>]
-#   size-override.sh record  <KEY> <label> --files <n> --reason <text> [--lines <n>] [--trust yes|no] [--root <dir>]
-#   size-override.sh check   <KEY> <label> --files <n> [--trust yes|no] [--root <dir>]
-#   size-override.sh pending --since <n> [--root <dir>]
 #   SIZE-ESCALATE <epoch> <refuse|bulk|estimate|real> <KEY> <label> <files> <trust> <detail>
 #   SIZE-OVERRIDE <epoch> <KEY> <label> <files> <lines> <trust> <source> <reason> <mac>
 # Platform guard: POSIX bash 3.2+.

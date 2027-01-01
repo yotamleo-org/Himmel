@@ -41,7 +41,7 @@ Refused from a chief worker or relay.
 Exit: 0 granted, 1 bad input, 3 worker or relay, or verdict scope unresolved, 4 no qualifying
 signed record, 5 lock or state error, 12 not grantable, 13 gh failed, 14 qid already consumed,
 15 <new-head> refused: it is neither the PR's live head nor the branch's local tip on top of it (--branch: not
-the local tip, or the pushed tip is not behind it), or the remote read failed, 16 judge GO with no standing finding.
+the local tip, or the pushed tip is neither equal to it, nor behind it, nor absent), or the remote read failed, 16 judge GO with no standing finding.
 EOF
   exit 2 ;;
 esac
