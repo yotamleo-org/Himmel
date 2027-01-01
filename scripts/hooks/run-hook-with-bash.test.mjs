@@ -16,6 +16,7 @@ const {
   DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  REMOVED_CHECKS,
   claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
@@ -1261,6 +1262,33 @@ test('a missing or duplicated member fails the whole chain closed before anythin
     assert.match(dupe.stderr, /duplicate chain member/);
     assert.equal(ran(dir, 'allow.sh'), false);
   });
+});
+
+test('an old hook list that still names a deleted check goes on with the rest, and only that', () => {
+  withChain((dir) => {
+    const gone = join(dir, 'hooks', 'guard-memory-capture.sh');
+    const rest = runChain(dir, [gone, 'allow.sh']);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.equal(rest.stderr, '');
+    assert.match(rest.stdout, /"permissionDecision":"allow"/);
+    for (const args of [['--chain', gone], [gone], ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', gone]]) {
+      const run = (input) => spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input, env: { ...process.env, HIMMEL_WORKER: '1' } });
+      const alone = run(PAYLOAD);
+      assert.deepEqual([alone.status, alone.stdout, alone.stderr], [0, '', ''], args.join(' '));
+      const cut = run(JSON.stringify({ ...JSON.parse(PAYLOAD), toolInputTruncated: true }));
+      assert.equal(cut.status, 2, `a shortened input is refused: ${args.join(' ')}`);
+    }
+    const live = runChain(dir, [join(dir, 'hooks', 'block-read-secrets.sh'), 'allow.sh']);
+    assert.equal(live.status, 2, 'a check that still exists in Himmel must not be passed over');
+  });
+});
+
+test('the deleted checks are really gone, and Node, Go and the Codex adapter hold the same names', () => {
+  assert.deepEqual([...REMOVED_CHECKS].filter((name) => existsSync(join(HERE, name))), []);
+  const go = readFileSync(join(HERE, '../../core/internal/dispatch/dispatch.go'), 'utf8').split('var removedChecks = map[string]bool{')[1].split('\n}')[0];
+  assert.deepEqual([...go.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...REMOVED_CHECKS]);
+  const codex = readFileSync(join(HERE, '../../.codex/codex-hook-adapter.sh'), 'utf8').split('removed_check() {')[1].split('\n}')[0];
+  assert.deepEqual(codex.match(/[a-z-]+\.sh/g), [...REMOVED_CHECKS]);
 });
 
 test('--chain refuses --optional/--fail-closed-when and an empty member list', () => {
