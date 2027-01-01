@@ -153,7 +153,7 @@ test("Workflow draws today's state chart once and opens a state's tickets or pul
   await expect(page.locator(".w21-spop")).toContainText("PR #8");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-spop")).toHaveCount(0);
-  await expect(page.locator(".w21-kw .w21-st")).toHaveText([/To do/, /Building/, /Reviewing/, /Pull request/, /PR checks/, /Ready to merge/, /On main/]);
+  await expect(page.locator(".w21-kw .w21-st")).toHaveText([/To do/, /Building/, /Pull request/, /PR checks/, /Reviewing/, /Ready to merge/, /On main/]);
   for (const gone of ["Whole chain", "Main line", "By short step", "How built"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
   await page.locator('.pele-node[data-id="build"]').click();
   await expect(page.locator(".w21-spop")).toContainText("Who does it: Worker");
