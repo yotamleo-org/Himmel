@@ -49,11 +49,15 @@ func TestPossibleGrantGoesToBash(t *testing.T) {
 		t.Fatal(err)
 	}
 	world := scripttest.NewWorld(t, scripttest.Suite{Script: script, Data: "testdata", Check: Check})
-	for _, marks := range []string{"@ROOT@/marks", "../linked", "../entry/../marks"} {
-		t.Run(marks, func(t *testing.T) {
+	for _, tc := range []struct{ marks, layout string }{
+		{"@ROOT@/marks", "possible"},
+		{"../linked", "possible"},
+		{"../entry/../marks", "physical"},
+	} {
+		t.Run(tc.marks, func(t *testing.T) {
 			c := scripttest.Case{
-				Tool: "Bash", Input: "printf hello", Layout: "possible",
-				Env: map[string]string{"AFK_GRANT_DIR": marks},
+				Tool: "Bash", Input: "printf hello", Layout: tc.layout,
+				Env: map[string]string{"AFK_GRANT_DIR": tc.marks},
 			}
 			if got := world.Go(c); got.Refuse || !strings.Contains(got.Message, guards.ErrNoAnswer.Error()) {
 				t.Fatalf("wanted Bash to check possible grant, got %+v", got)

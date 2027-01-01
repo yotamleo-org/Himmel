@@ -9,10 +9,15 @@
   },
   "possible": {
     "files": {
-      "marks/0000000000000000000000000000000000000000000000000000000000000000.fixture": "",
+      "marks/0000000000000000000000000000000000000000000000000000000000000000.fixture": ""
+    },
+    "links": {"linked": "@ROOT@/marks"}
+  },
+  "physical": {
+    "files": {
       "physical/marks/0000000000000000000000000000000000000000000000000000000000000000.fixture": ""
     },
     "dirs": ["physical/nested"],
-    "links": {"linked": "@ROOT@/marks", "entry": "@ROOT@/physical/nested"}
+    "links": {"entry": "@ROOT@/physical/nested"}
   }
 }
