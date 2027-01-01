@@ -2172,7 +2172,6 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
 
         [ "$mergeable" -eq 0 ] || ! tier_a_proven || REVIEW_PACKET_IGNORED=1
 
-        # Read before the scan: git status may rewrite the index and make the tree look used.
         idle_secs=0
         [ -z "$MERGED_IDLE_HOURS" ] || idle_secs=$(wt_idle_secs "$wt")
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
