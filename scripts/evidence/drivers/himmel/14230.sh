@@ -42,6 +42,7 @@ echo "Text that only speaks of a refusal passed through, the next check refused,
 answer="$(printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' |
     PATH="$w/bin:$PATH" RUN_HOOK_CHAIN_RUN_LOG="$w/runs-split" bash .codex/codex-hook-adapter.sh split.sh)" || fail adapter
 printf '%s' "$answer" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || fail split-refusal
+jq -e '.exit == 2 and [.members[].outcome] == ["deny"] and (.members[0].elapsed | type == "number" and . >= 0)' "$w/runs-split" >/dev/null || fail split-log
 echo "A refusal whose words stand on two lines is refused too."
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
     [ ! -s "$STARTS" ] || fail "adapter started date or grep"
