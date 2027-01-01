@@ -7,7 +7,7 @@
   mac-run.py --shell-line               the line for ~/.zshenv that sends test runs that come over ssh through --auto
   mac-run.py --list                     who runs and who waits
   mac-run.py --load                     one line when memory is short, or when the load was over twice the processors for five minutes and
-                                        folders outside the line work; again only for a new such folder, or after half an hour
+                                        folders outside the line work; once per overload, again only when it grew by half or after an hour
 
 Room is: at least one processor did nothing, both over the last minute and since the last start, and macOS itself does not call memory
 short. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
@@ -30,8 +30,8 @@ LINE = os.path.join(STATE, "line")
 STEP_S = float(os.environ.get("HIMMEL_MAC_RUN_STEP_S", 5))
 MINUTE, SETTLED = 12, 2  # looks: how far back, and how many after the last start before the next one
 NOTE_S = 300
-ALERT_S = 1800
-SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak again
+ALERT_S = 3600
+SHARE = 20  # percent of a processor: what a folder outside the line must use to make the line speak
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && $ZSH_EXECUTION_STRING != *tart* && $ZSH_EXECUTION_STRING =~ "
               "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go)[^;|&]*(test|prove|suite|lint|mut)' ]] && "
@@ -281,7 +281,10 @@ def in_line():
 
 def load_line():
     cpus, load, short = os.cpu_count(), os.getloadavg()[1], memory_short()
+    stamp = os.path.join(STATE, "alerted")
     if load <= 2 * cpus and not short:
+        if load <= cpus and os.path.exists(stamp):  # this overload is over
+            os.unlink(stamp)
         return
     inside, rows = in_line(), table()
     where = {True: collections.defaultdict(lambda: [0.0, 0]), False: collections.defaultdict(lambda: [0.0, 0])}
@@ -304,13 +307,12 @@ def load_line():
     outside = {n: c for n, c in where[False].items() if c[0] >= SHARE}
     if not outside and not short:  # the runs in the line give way by themselves
         return
-    stamp = os.path.join(STATE, "alerted")
     try:
         with open(stamp) as f:
             known = json.load(f)
-        if time.time() - os.path.getmtime(stamp) < ALERT_S and not set(outside) - set(known):
+        if time.time() - os.path.getmtime(stamp) < ALERT_S and load < 1.5 * known:
             return
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         pass
     top = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], stdout=subprocess.PIPE, universal_newlines=True).stdout
     now = [s for s in map(shares, top.splitlines()) if s]
@@ -318,7 +320,7 @@ def load_line():
     print("The Mac is overloaded: %sload %d on %d processors over five minutes.%s Outside the waiting line: %s. In it: %s. Turns: %s."
           % ("memory is short, " if short else "", load, cpus, used, names(outside), names(where[True]), summary()))
     with open(stamp, "w") as f:
-        json.dump(sorted(outside), f)
+        json.dump(load, f)
 
 
 def main(words):

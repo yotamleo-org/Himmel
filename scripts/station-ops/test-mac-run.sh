@@ -150,17 +150,22 @@ idle 0.5
 export IN_PID="$W/h1.up" MORE="$W/more"
 hold H h1
 check "a run has a place" "$(until_true test -s "$W/h1.up")" yes
-seen() { PATH="$W/bin:$PATH" load 62; }
+seen() { PATH="$W/bin:$PATH" load "${1:-62}"; }
 check "more than that names the folders outside the line first, the run with a place apart, and no idle one" "$(seen | sed 's/ Turns.*//')" \
     "The Mac is overloaded: load 62 on 12 processors over five minutes. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Outside the waiting line: OUT-1 (150 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
 check "memory that is short is said even at a low load" "$(rm "$W/state/alerted"; echo 2 > "$W/memory"; PATH="$W/bin:$PATH" load 3 | grep -c 'overloaded: memory is short, load 3')" 1
 echo 1 > "$W/memory"
+rm "$W/state/alerted"
+check "after that the overload is said" "$(seen | grep -c 'load 62')" 1
 : > "$MORE"
-check "a new folder outside gives one" "$(seen | grep -c 'Outside the waiting line: .*OUT-2')" 1
-check "and only one" "$(seen)" ""
+check "a new folder outside in the same overload gives no line" "$(seen)" ""
+check "nor does a short dip under the limit" "$(seen 20)$(seen)" ""
+check "an overload that grew by half gives one" "$(seen 93 | grep -c 'load 93 .*Outside the waiting line: .*OUT-2')" 1
+check "and only one" "$(seen 93)" ""
 touch -t 202001010000 "$W/state/alerted"
-check "after half an hour it says it again" "$(seen | grep -c 'load 62')" 1
+check "after an hour it says it again" "$(seen | grep -c 'load 62')" 1
+check "an overload after a calm time is a new one" "$(seen 12)$(seen | grep -c 'load 62')" 1
 check "a high load of runs in the line alone gives no line" "$(rm "$W/state/alerted"; OUT_IDLE=1 seen)" ""
 : > "$W/h1.stop"
 wait "$LAST"
