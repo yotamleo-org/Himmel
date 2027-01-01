@@ -282,7 +282,9 @@ use the same road.
 In your own project Claude runs `gh pr merge --squash` and the merge gate looks
 at the pull request first. It refuses while CI is not green or a review comment
 is open, and it refuses a change to the files that guard your project: that one
-you merge yourself, at your Git host or in your own terminal. If a chief started
+you merge yourself, at your Git host or in your own terminal. A missing `/pr-check`
+of the last commit is only a note, unless your own settings
+([reviewer modes](configuration.md#reviewer-modes)) ask for that review. If a chief started
 the session, the gate also asks for the chief's go-ahead. Every check in order:
 [How a change ships](guide/how-a-change-ships.html).
 
