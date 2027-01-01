@@ -83,7 +83,9 @@ check "T13 identity: COLUMNS mismatch (recorded 20, judged 200) still matches li
 
 kill "$livepid" 2>/dev/null
 
-once=$(mktemp -d "${TMPDIR:-/tmp}/proc-tree.XXXXXX") || exit 1
+# shellcheck source=prim.sh
+. "$HERE/prim.sh" || exit 1
+once=$(tmpdir) || exit 1
 # shellcheck disable=SC2317,SC2329  # called by proc_tree_group_members
 ps() {
     rmdir "$once" 2>/dev/null && return 143
