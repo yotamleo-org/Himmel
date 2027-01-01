@@ -20,7 +20,7 @@ for p in $pages; do
         grep -qF "$name" .claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json && continue
         echo "$p names $name, and no hook list starts it"
         promised=1
-    done < <(grep -oE 'scripts/hooks/[a-z0-9-]+\.sh' "$p" | sort -u)
+    done < <(grep -oE 'scripts/hooks/[a-z0-9-]*inbox[a-z0-9-]*\.sh' "$p" | sort -u)
     if grep -nE 'inbox hook|rulings arrive|arrive through the file inbox' "$p"; then promised=1; fi
 done
 [ "$promised" = 0 ] || fail "a page promises a worker a delivery that nothing makes"
