@@ -116,15 +116,15 @@ huge=$(awk 'BEGIN { for (i = 0; i < 6000; i++) printf "terraform plan x%d ", i }
 opts=$(awk 'BEGIN { for (i = 0; i < 256; i++) printf "--request-timeout=1s " }')
 t0=$SECONDS
 assert_rc "long input allowed" 0 "$(run_hook "echo $long")"
+quoted=$(awk 'BEGIN { for (i = 0; i < 1500; i++) printf "\"a%d b\" ", i }')
+assert_rc "long quoted input allowed" 0 "$(run_hook "cat $quoted")"
 assert_rc "long input denies a verb at the tail" 2 "$(run_hook "echo $long; terraform destroy")"
 assert_rc "command word with too many words after it denies" 2 "$(run_hook "echo $huge")"
 assert_rc "verb past the span window denies (flat scan)" 2 "$(HOOK_TOOL=PowerShell run_hook "kubectl $opts delete pod web-1")"
 edge=$(awk 'BEGIN { for (i = 0; i < 254; i++) printf "x%d ", i; printf "x254" }')
 assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(HOOK_TOOL=PowerShell run_hook "kubectl get $edge")"
 elapsed=$((SECONDS - t0))
-if [ "$(uname -s)" = Darwin ]; then # prim-ok: time assertion skipped on Darwin, see the note above
-    echo "SKIP long input time budget on Darwin (${elapsed}s): tracked in"
-elif [ "$elapsed" -le 12 ]; then
+if [ "$elapsed" -le 12 ]; then
     assert_rc "long input within budget (${elapsed}s)" 0 0
 else
     assert_rc "long input within budget (${elapsed}s)" 0 1

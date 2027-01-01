@@ -224,11 +224,9 @@ if [ "$tool" != PowerShell ] && [ "${GU_TOKENIZED:-0}" = 1 ]; then
         s=$((s + 1))
     done
 else
-    _flat=${cmd//[;&|()\"\'\`]/ }
-    _flat=${_flat//$'\n'/ }
+    _flat=$(printf '%s' "$cmd" | LC_ALL=C tr ';&|()"\047`\n' ' ') || exit 2
     read -r -a _all <<<"$_flat"
-    _flat=${lc_cmd//[;&|()\"\'\`]/ }
-    _flat=${_flat//$'\n'/ }
+    _flat=$(printf '%s' "$lc_cmd" | LC_ALL=C tr ';&|()"\047`\n' ' ') || exit 2
     read -r -a _lc <<<"$_flat"
     FLAT_SPAN=256
     _k=0

@@ -130,6 +130,12 @@ t0=$SECONDS
 assert_rc 'paren-pair run x5000 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL paren-pair run x5000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
+pad=$(awk 'BEGIN{for(i=0;i<3000;i++) printf "\"a%d b\" ", i}')
+t0=$SECONDS
+assert_rc 'quoted words x3000 ok (linear)' 0 "$(run_case "$(j_bash "cat $pad")")"
+assert_rc 'quoted words x3000 then a quoted recursive delete (linear)' 2 "$(run_case "$(j_bash "cat $pad; \"rm\" -rf '/home/x'")")"
+if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
+    echo "FAIL quoted words x3000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
 assert_rc 'quoted path with (b) then shutdown'   2 "$(run_case "$(j_bash '"/tmp/a(b)/shutdown" now')")"
 assert_rc 'path with (b) then shutdown'          2 "$(run_case "$(j_bash '/tmp/a(b)/shutdown now')")"
 assert_rc 'quoted path with ) then shutdown'     2 "$(run_case "$(j_bash '"/tmp/a)/shutdown" now')")"
