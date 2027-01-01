@@ -44,11 +44,12 @@ export function pageHref({ here, token, id, run, view }) {
   return "/" + frag({ t: token, page: id, ...(view ? { view } : {}) });
 }
 
+const decodedOrTyped = (s) => { try { return decodeURIComponent(s); } catch (_) { return s; } };
+
 /** Where an old address of the Board leads. */
 export function boardAddress(query, version) {
   const p = new URLSearchParams(query), tab = p.get("tab"), at = p.get("at") || p.get("why")?.split(".")[0];
-  let v = version || p.get("v");
-  try { if (version) v = decodeURIComponent(version); } catch (_) { /* a broken escape stays as it was typed */ }
+  const v = version ? decodedOrTyped(version) : p.get("v");
   if (tab === "tidy") return "#/health";
   const to = new URLSearchParams({ view: tab === "chains" ? "waves" : "breakdown" });
   if (tab === "nv") to.set("v", "none");
