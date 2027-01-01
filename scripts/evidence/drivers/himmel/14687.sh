@@ -47,6 +47,7 @@ ask() {
     rm -rf "$d/rec" "$d/started"
     jq -cn '{cost: {allowanceUSD: 100, costUSD: 1.2, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
         starts: {enforced: true, extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraDayUSD: 0, extraMonthUSD: 0}}}' | jq -c "$3" >"$d/usage"
+    [ -s "$d/usage" ] || broken "no usage answer"
     (cd "$r" && PATH="$d/bin:$PATH" bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug fixture-org/fixture-repo --out "$d/rec" --place instabox) >"$d/log" 2>&1
     got=refused
     [ ! -e "$d/started" ] || got=starts
