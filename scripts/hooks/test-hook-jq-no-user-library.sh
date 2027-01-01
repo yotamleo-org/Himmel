@@ -507,10 +507,12 @@ function bareCalls(top) {
   const own = rd(top).split('\n');
   const covered = wrapperLine(own);
   const out = [];
-  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => !/^\s*#/.test(l)).join('\n');
+  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => !/^\s*#/.test(l));
+  const loads = before.filter((l) => /(^|[\s;&|({])(\.|source)\s+\S/.test(l));
+  const mayLoad = (name) => before.some((l) => l.includes(name)) && loads.some((l) => l.includes(name) || !/(^|[^$\w{-])[\w.-]+\.sh\b/.test(l));
   for (const lib of covered ? sourcedClosureFn()(path.join(ROOT, top), ROOT).libs : []) {
     const first = path.relative(ROOT, lib);
-    if (!before.includes(path.basename(lib)) || WRAPPERS.includes(first)) continue;
+    if (!mayLoad(path.basename(lib)) || WRAPPERS.includes(first)) continue;
     for (const rel of loadedBy(first)) {
       const lines = rd(rel).split('\n');
       const at = wrapperLine(lines);
@@ -1698,6 +1700,12 @@ LIB="$HERE/../lib/early.sh"
 . "$LIB"
 if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 bash "$HERE/../tools/mid.sh"
+FX
+        fx scripts/hooks/b.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB="$HERE/../lib/early.sh"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
+. "$LIB"
 FX
         fx scripts/lib/early.sh <<'FX'
 X=$(jq -n 1)
