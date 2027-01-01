@@ -276,8 +276,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   do not run `delta-class.sh` or the generator first. A moved head or a short head that does not match it, a title
   with no ticket key, a same-head NO-GO with no re-judge flag or a clean merge of main exits non-zero with ONE reason line (for
   the merge the generator's line names the `--delta-noop` write to run); fix that, never hand-build
-  the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
-  not touched. The generator paragraph below is what it runs.
+  the spec around it. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
