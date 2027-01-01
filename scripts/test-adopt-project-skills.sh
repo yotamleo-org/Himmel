@@ -44,7 +44,7 @@ if [ -z "$open" ]; then ok "the install commit holds the skills"; else bad "not 
 printf 'an older text\n<!-- placed by the Himmel install; a new install replaces this file -->\n' > "$P/.claude/skills/lead/SKILL.md"
 ledger="$(find "$X/home" -name provenance.jsonl)"
 older_sum="$(cd "$P" && bash -c '. "$1/scripts/lib/provenance.sh" && prov_sha_file .claude/skills/lead/SKILL.md' _ "$R")"
-if ! { jq -c --arg s "$older_sum" 'if (.path | endswith("/.claude/skills/lead/SKILL.md")) then .post.sha = $s else . end' "$ledger" > "$X/ledger" && cp "$X/ledger" "$ledger"; }; then fail "fixture ledger"; fi
+if ! { jq -c --arg s "$older_sum" 'if ((.path // "") | endswith("/.claude/skills/lead/SKILL.md")) then .post.sha = $s else . end' "$ledger" > "$X/ledger" && cp "$X/ledger" "$ledger"; }; then fail "fixture ledger"; fi
 echo 'a line of the user' >> "$P/.agents/skills/worker/SKILL.md"
 cp "$P/.agents/skills/worker/SKILL.md" "$X/edited"
 install_it
