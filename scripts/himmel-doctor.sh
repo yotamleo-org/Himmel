@@ -151,6 +151,13 @@ DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
     case "$DOCTOR_SHARED_CHECKS" in *" $cn "*) scope="shared" ;; esac
+    if [ "$sev" = FAIL ] || [ "$sev" = WARN ]; then
+        local note
+        if note="$(download_note "$id" "$msg")" && download_only; then
+            sev=INFO; msg="$note"
+            case "$id" in C38-*|C78-*|C155-*) ;; *) remedy="" ;; esac
+        fi
+    fi
     case "$sev" in
         FAIL) col="$C_RED"; n_fail=$((n_fail+1)) ;;
         WARN) col="$C_YEL"; n_warn=$((n_warn+1)) ;;
@@ -522,6 +529,60 @@ install_answer() {
     local f="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/install-profile.json"
     [ -f "$f" ] && command -v jq >/dev/null 2>&1 || return 1
     jq -er "$1" "$f" 2>/dev/null
+}
+
+DOWNLOAD_ONLY=""
+download_only() {
+    if [ -z "$DOWNLOAD_ONLY" ]; then
+        if _download_only; then DOWNLOAD_ONLY=yes; else DOWNLOAD_ONLY=no; fi
+    fi
+    [ "$DOWNLOAD_ONLY" = yes ]
+}
+
+# True only when every sign says: installed from here into other projects, and nobody works in this checkout.
+_download_only() {
+    local root main out h
+    [ "$(install_answer '.devOverlay == false and .scope == "project"')" = true ] || return 1
+    root="$(cd "$REPO_ROOT" 2>/dev/null && pwd -P)" && [ -d "$root/.git" ] || return 1
+    jq -es --arg root "$root" '[.[] | select(.op == "install-begin" and .writer == "himmelctl" and .himmel_root == $root and .argv[0] == "install")]
+        | length > 0 and all(.[]; (.argv | index("--contribute") | not)
+            and (.target | type == "string" and . != $root and (startswith($root + "/") | not)))' \
+        "${HIMMEL_PROVENANCE_DIR:-${HOME:-}/.himmel}/provenance.jsonl" >/dev/null 2>&1 || return 1
+    for h in pre-commit commit-msg pre-push reference-transaction; do
+        [ ! -e "$root/.git/hooks/$h" ] || return 1
+    done
+    main="$(git -C "$root" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" || return 1
+    main="${main#origin/}"
+    out="$(git -C "$root" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)" || return 1
+    [ -z "$out" ] || [ "$out" = "$main" ] || return 1
+    out="$(git -C "$root" worktree list --porcelain 2>/dev/null)" || return 1
+    [ "$(grep -c '^worktree ' <<< "$out")" -eq 1 ] || return 1
+    if out="$(git -C "$root" symbolic-ref -q --short HEAD 2>/dev/null)"; then
+        [ "$out" = "$main" ] || return 1
+    else
+        git -C "$root" describe --exact-match --tags HEAD >/dev/null 2>&1 || return 1
+    fi
+    out="$(git -C "$root" rev-list -n 1 HEAD --branches --not --remotes --tags 2>/dev/null)" && [ -z "$out" ] || return 1
+    git -C "$root" diff --quiet HEAD 2>/dev/null
+}
+
+download_note() {
+    local what end="This concerns only people who change Himmel itself, not your install."
+    case "$1" in
+        C20-node) what="Himmel is developed with another Node.js version than the one on this computer" ;;
+        C32-main-ref-guard) what="the guard for the main branch of Himmel's own folder is not active" ;;
+        C42-sweep-health) what="the check for forgotten branches of Himmel itself found something or could not finish" ;;
+        C46-plugin-enabled-missing) what="some plugins for work on Himmel itself are not installed" ;;
+        C65-git-hooks) what="the commit checks of Himmel's own folder are not set up" ;;
+        C65-branch-protection) what="the protection of Himmel's own main branch on GitHub is missing or could not be checked" ;;
+        C139-memory-structure) what="Claude Code's notes about work on Himmel itself are missing or need tidying" ;;
+        C147-statechart-renderer) what="the program that draws Himmel's own diagrams is missing or has another version" ;;
+        C152-tmp-reap) what="the hourly clean-up of temporary files from work on Himmel is not switched on" ;;
+        C38-uv|C78-shfmt|C155-programs)
+            what="optional program(s) ${2%% —*}"; end="Himmel is installed without it; some extras need it." ;;
+        *) return 1 ;;
+    esac
+    printf '%s. %s' "$what" "$end"
 }
 
 forge_keychain_locked() {
@@ -2502,21 +2563,7 @@ check_c33_alert_delivery() {
     _c33_station_delivery
 }
 
-_c34_subagent_guard_registered() {
-    command -v jq >/dev/null 2>&1 || return 1
-    jq -e --arg pat 'guard-subagent-model\.sh' '
-        (.hooks.PreToolUse // [])
-        | any(
-            (.matcher // "") as $m
-            | ($m | split("|") | any(. == "Agent"))
-            and ((.hooks // []) | any(.command // "" | test($pat)))
-          )
-    ' "$1" >/dev/null 2>&1
-}
-
 check_c34() {
-    local hooks_json="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
-    local subagent_guard="$REPO_ROOT/scripts/hooks/guard-subagent-model.sh"
     local impl_guard="$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
     local ctx_fill="$REPO_ROOT/scripts/context-fill.sh"
     local lift_lib="$REPO_ROOT/scripts/lib/usage-lift.sh"
@@ -2535,24 +2582,6 @@ check_c34() {
             esac
             emit WARN C34-cost-guards "lift set but INVALID: ${USAGE_LIFT_REASON:-unknown}" "$remedy"
         fi
-    fi
-
-    if [ -r "$subagent_guard" ] && [ -f "$hooks_json" ] && _c34_subagent_guard_registered "$hooks_json"; then
-        emit OK C34-cost-guards "guard-subagent-model.sh exists and is registered under PreToolUse/Agent in hooks.json"
-    else
-        local missing=""
-        [ -r "$subagent_guard" ] || missing="${missing}scripts/hooks/guard-subagent-model.sh missing or unreadable; "
-        if [ ! -f "$hooks_json" ]; then
-            missing="${missing}hooks.json not found at $hooks_json; "
-        elif ! command -v jq >/dev/null 2>&1; then
-            missing="${missing}jq not on PATH — cannot verify its PreToolUse/Agent registration in hooks.json; "
-        elif ! jq -e . "$hooks_json" >/dev/null 2>&1; then
-            missing="${missing}hooks.json does not parse as JSON; "
-        elif ! _c34_subagent_guard_registered "$hooks_json"; then
-            missing="${missing}not registered under a PreToolUse entry whose matcher includes Agent in marketplace/plugins/himmel-ops/hooks/hooks.json; "
-        fi
-        emit WARN C34-cost-guards "guard-subagent-model.sh is not fully wired (${missing%; })" \
-            "see scripts/hooks/guard-subagent-model.sh and its Agent-matcher entry in marketplace/plugins/himmel-ops/hooks/hooks.json"
     fi
 
     if [ -r "$impl_guard" ] && grep -q 'seven_day' "$impl_guard" 2>/dev/null; then
@@ -4083,7 +4112,7 @@ check_c46_plugin_enabled_missing() {
         emit INFO C46-plugin-enabled-missing "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
     fi
-    local f id ids n=0 detail="" bad=""
+    local f id ids n=0 detail="" bad="" DOWNLOAD_ONLY="$DOWNLOAD_ONLY"
     for f in "$SETTINGS" "$CLAUDE_DIR_R/settings.local.json" "$proj_dir/settings.json" "$proj_dir/settings.local.json"; do
         [ -f "$f" ] || continue
         if ! ids="$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$f" 2>/dev/null)"; then
@@ -4093,6 +4122,7 @@ check_c46_plugin_enabled_missing() {
             [ -n "$id" ] || continue
             case $'\n'"$installed"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
             n=$((n+1)); detail="$detail $id ($f);"
+            case "$f" in "$proj_dir"/*) ;; *) DOWNLOAD_ONLY=no ;; esac
         done <<< "$ids"
     done
     if [ "$n" -gt 0 ]; then
@@ -5483,7 +5513,7 @@ check_c154_t3_entries() {
 }
 
 check_c140_profile_e2e() {
-    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
+    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0 lanes lane skipped=0
     [ -f "$prog" ] || return 0
     [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
     out="$(bash "$prog" --quiet 2>&1)"; rc=$?
@@ -5491,11 +5521,20 @@ check_c140_profile_e2e() {
         emit OK C140-profile-e2e "every shipped Claude, Antigravity and Codex profile resolves its declared skills: ${out##*$'\n'}"
         return 0
     fi
+    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | " " + (.lanes | join(" ")) + " "')"
     while IFS= read -r line; do
+        case "$line" in "FAIL antigravity_"*) lane=antigravity ;; "FAIL codex_"*) lane=codex ;; *) lane="" ;; esac
+        if [ -n "$lane" ] && [ -n "$lanes" ]; then
+            case "$lanes" in *" $lane "*) ;; *) skipped=1; continue ;; esac
+        fi
         case "$line" in
             "FAIL "*) n=$((n+1)); emit WARN C140-profile-e2e "${line#FAIL }" "run: bash $prog" ;;
         esac
     done <<< "$out"
+    if [ "$n" -eq 0 ] && [ "$skipped" = 1 ]; then
+        emit INFO C140-profile-e2e "the Claude profiles resolve their declared skills; profiles for tools you did not choose at the install are not checked"
+        return 0
+    fi
     [ "$n" -gt 0 ] || emit WARN C140-profile-e2e "profile-e2e.sh exited rc=$rc: ${out%%$'\n'*}" "run: bash $prog"
 }
 
@@ -6431,7 +6470,7 @@ check_c152_tmp_reap_cadence() {
         0:ARMED*)
             dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
             if [ -n "$dead" ]; then
-                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+                DOWNLOAD_ONLY=no emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
             elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
                 emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
             else
