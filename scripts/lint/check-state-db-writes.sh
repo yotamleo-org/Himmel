@@ -168,6 +168,12 @@ fi
 
 while IFS= read -r rel; do
     [ -n "$rel" ] || continue
+    case "$rel" in
+        scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) ;;
+        *) if hit="$(grep -nE "$TELEMETRY_RE" "$root/$rel")"; then
+               echo "USAGE-DB-NAMED $rel:${hit%%:*} the usage store is gone, so no script reads or writes its database"; rc=1
+           fi ;;
+    esac
     case "$rel" in scripts/state/*) continue ;; esac
     state_hits=""
     while IFS= read -r hit; do
@@ -199,14 +205,6 @@ $hits"; fi
 done <<EOF
 $matching
 EOF
-
-for gate in scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/go.sh \
-    scripts/lib/go-gate.sh scripts/handover/merge-on-green.sh; do
-    [ -f "$root/$gate" ] || continue
-    if hit="$(grep -nE "$TELEMETRY_RE" "$root/$gate")"; then
-        echo "TELEMETRY-GATE-ISOLATION $gate:${hit%%:*}"; rc=1
-    fi
-done
 
 [ "$rc" -eq 0 ] && echo "state-db-writes: ok"
 exit "$rc"

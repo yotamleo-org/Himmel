@@ -92,15 +92,17 @@ lint
 want "LG4b write exits 1" 1
 named "LG4b sqlite3 write is named" "scripts/other/t.sh:1 sqlite3"
 named "LG4b node write is named" "scripts/other/t.mjs:1 DatabaseSync"
+for reader in scripts/lib/go-gate.sh scripts/lib/a-helper.sh scripts/state/t.sh marketplace/plugins/x/t.sh; do
+    mkroot
+    put "$reader" 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
+    lint
+    want "LG4b $reader that only reads it exits 1" 1
+    if has "USAGE-DB-NAMED $reader:1"; then pass "LG4b $reader is named"; else fail "LG4b $reader is named: $OUT"; fi
+done
 mkroot
-put scripts/other/t.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
+put scripts/other/test-t.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
 lint
-want "LG4b -readonly twin exits 0" 0
-mkroot
-put scripts/lib/go-gate.sh 'sqlite3 -readonly himmel-telemetry.db "SELECT 1;"'
-lint
-want "LG4b a merge gate that reads it exits 1" 1
-if has "TELEMETRY-GATE-ISOLATION scripts/lib/go-gate.sh:1"; then pass "LG4b the gate is named"; else fail "LG4b the gate is named: $OUT"; fi
+want "LG4b a test that reads it exits 0" 0
 
 echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
