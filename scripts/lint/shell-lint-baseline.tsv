@@ -139,7 +139,7 @@ scripts/copilot/test-dispatch-copilot.sh	errexit	1
 scripts/cr/emit-gate-fail.sh	errexit	1
 scripts/cr/file-deferred-issues.sh	errexit	1
 scripts/cr/lane-classify.sh	errexit	1
-scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
+scripts/cr/pr-check-offbox-keeper.sh	gnu-flag	1	The rented-machine check reads the Linux mount table. It runs only on Ubuntu, checked at scripts/cr/pr-check-offbox-keeper.sh:51. A machine where it is missing or empty is refused at scripts/cr/pr-check-offbox-keeper.sh:94.
 scripts/cr/test-advisory-rows.sh	mktemp	1
 scripts/cr/test-cr-scores.sh	mktemp	1
 scripts/cr/test-cr-tune.sh	mktemp	1
@@ -502,7 +502,7 @@ scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data 
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
 scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
 scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
-scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
+scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
