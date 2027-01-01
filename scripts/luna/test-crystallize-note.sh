@@ -201,6 +201,31 @@ fi
 rm -rf "$SB"
 
 LIST_MODEL="$(node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model opus)"
+SB="$(mktemp -d -t crystallize-left-out.XXXXXX)" || exit 1
+NOTE="$SB/note.md"; TR="$SB/t.jsonl"
+mkdir -p "$SB/marked"; : > "$SB/marked/.salus"
+write_note "$NOTE"
+printf '{"text":"Read %s/marked/nameone.md"}\n{"text":"Ran the tests"}\n' "$SB" > "$TR"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Read $SB/marked/nameone.md." \
+    STUB_TRANSCRIPT_DUMP="$SB/seen.jsonl" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ -s "$SB/seen.jsonl" ] && ! grep -Fq nameone "$SB/seen.jsonl" && grep -Fq 'Ran the tests' "$SB/seen.jsonl"; then
+    pass "the model reads no line that names a left-out folder"
+else
+    fail "the model reads a line that names a left-out folder"
+fi
+if grep -q '^crystallized: true$' "$NOTE" && ! grep -Fq nameone "$NOTE"; then
+    pass "a left-out folder named by the model does not reach the note"
+else
+    fail "a left-out folder named by the model reached the note"
+fi
+write_note "$NOTE"
+sed "s#^worktree: .*#worktree: $SB/marked#" "$NOTE" > "$NOTE.new" && mv "$NOTE.new" "$NOTE"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success CRYSTALLIZE_MARKER="$SB/marker" \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if [ ! -e "$SB/marker" ]; then pass "no model call for a session inside a left-out folder"; else fail "the model ran for a session inside a left-out folder"; fi
+rm -rf "$SB"
+
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"

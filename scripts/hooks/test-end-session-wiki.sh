@@ -1186,6 +1186,77 @@ else
     fail "Codex or Antigravity parser lost the final turn"
 fi
 
+left_out_sandbox() {
+    SB="$(make_repo_sandbox)"
+    mkdir -p "$SB/listed dir" "$SB/proj/marked/deep" "$SB/home/.config/claude-glm"
+    : > "$SB/proj/marked/.salus"
+    printf '%s\n' "$SB/listed dir" > "$SB/home/.config/claude-glm/phi-roots"
+    printf 'x\n' > "$SB/proj/marked/deep/nameone.md"
+    (cd "$SB/proj" && git add marked && git -c user.name=t -c user.email=t@example.invalid commit -q -m "add") || return 1
+    printf 'y\n' > "$SB/proj/marked/deep/nameone.md"
+    printf 'u1\n' > "$SB/proj/unrelated.txt"
+}
+left_out_transcript() {
+    local agent="$1" text
+    text="$(printf 'All done.\nI read %s/listed dir/namefour.md too.\nSee "marked/deep/namefive.md".\nThe rest is in docs/plan.md.' "$SB")"
+    set -- "cat $SB/proj/marked/deep/nameone.md" "cp '$SB/listed dir/nametwo.md' ." \
+        "cat marked/deep/namethree.md" "git status --short"
+    case "$agent" in
+        Claude) jq -cn --arg t "$text" '
+            {timestamp:"2026-06-17T00:00:00Z",type:"user",message:{role:"user",content:"start"}},
+            ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Bash",input:{command:.}}]}}),
+            {timestamp:"2026-06-17T00:00:02Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/deep/nameone.md"}},{type:"tool_use",name:"Edit",input:{file_path:"unrelated.txt"}},{type:"text",text:$t}]}}' --args "$@" ;;
+        Codex) jq -cn --arg t "$text" '
+            {timestamp:"2026-06-17T00:00:00Z",type:"session_meta",payload:{id:"made-up"}},
+            ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"response_item",payload:{type:"function_call",name:"exec_command",arguments:({cmd:.}|tojson)}}),
+            {timestamp:"2026-06-17T00:00:02Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:$t}],phase:"final_answer"}}' --args "$@" ;;
+        Antigravity) jq -cn --arg t "$text" '
+            {created_at:"2026-06-17T00:00:00Z",type:"USER_INPUT",source:"USER_EXPLICIT",status:"DONE",step_index:0,content:"start"},
+            ($ARGS.positional[] | {created_at:"2026-06-17T00:00:01Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:1,tool_calls:[{name:"run_command",args:{CommandLine:.}}]}),
+            {created_at:"2026-06-17T00:00:02Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:2,content:$t}' --args "$@" ;;
+    esac > "$SB/transcript.jsonl"
+}
+for agent in Claude Codex Antigravity; do
+    left_out_sandbox || { fail "$agent: no sandbox for the left-out folders"; continue; }
+    left_out_transcript "$agent"
+    run_hook "$SB" Stop >/dev/null
+    NOTE="$(find "$SB/vault" -name '*.md' -print)"
+    if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five)|listed dir|marked' "$NOTE"; then
+        pass "$agent: no section of the note names a left-out folder"
+    else
+        fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five)|listed dir|marked' "$NOTE" 2>&1)"
+    fi
+    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`" && grep -Fxq 'files_touched: 1' "$NOTE" &&
+        grep -Fxq 'git status --short' "$NOTE" && grep -Fxq '> All done.' "$NOTE" && grep -Fxq '> The rest is in docs/plan.md.' "$NOTE" &&
+        grep -Fxq "worktree: $SB/proj" "$NOTE"; then
+        pass "$agent: the other files, commands and lines stay"
+    else
+        fail "$agent: the note lost something else: $(cat "$NOTE" 2>&1)"
+    fi
+    rm -rf "$SB"
+done
+
+left_out_sandbox && left_out_transcript Codex
+run_hook "$SB" Stop "$SB/proj/marked" >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && ! grep -Fq 'proj/marked' "$NOTE"; then
+    pass "a session inside a left-out folder does not name it"
+else
+    fail "a session inside a left-out folder names it"
+fi
+rm -rf "$SB"
+
+left_out_sandbox && left_out_transcript Codex
+rm -f "$SB/home/.config/claude-glm/phi-roots" && mkdir "$SB/home/.config/claude-glm/phi-roots"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five)|unrelated|plan\.md' "$NOTE" && grep -Fxq 'git status --short' "$NOTE"; then
+    pass "with a list that cannot be read every path is left out"
+else
+    fail "with a list that cannot be read a path stayed in the note"
+fi
+rm -rf "$SB"
+
 check_mode() {
     local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" start="${7:-proj}" sb project actual
     sb="$(make_sandbox)"
