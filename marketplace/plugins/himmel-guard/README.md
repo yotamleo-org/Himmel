@@ -11,6 +11,7 @@ before it runs.
 | `block-infra-destroy` | infrastructure teardown such as `terraform destroy` |
 | `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
 | `block-token-shaped-web-query` | a web search or fetch that holds an access token |
+| `refuse-tool` | every call of the PowerShell tool, in every project |
 
 Inside a himmel checkout or an adopted repo with `himmel-ops@himmel` installed
 and enabled, a guard stays quiet where himmel already runs it: the docker and

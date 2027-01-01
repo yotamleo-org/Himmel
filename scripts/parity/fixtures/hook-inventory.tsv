@@ -43,6 +43,7 @@ phi-read-mark	PostToolUse	Read|NotebookRead|Grep|Glob|Bash|Monitor	open
 phi-read-mark	PostToolUseFailure	Read|NotebookRead|Grep|Glob|Bash|Monitor	open
 qmd-staleness-notice	SessionStart	*	open
 record-hook-integrity	SessionStart	*	open
+refuse-tool	PreToolUse	PowerShell	closed
 remarks-hook	SessionStart	startup|resume|compact	open
 session-run-hook	SessionEnd	*	open
 session-run-hook	SessionStart	*	open

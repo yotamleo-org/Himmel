@@ -281,6 +281,12 @@ for f in $FENCES; do
     want 0 "$(runs "$foreign" "$t" "$benign" "$f" "$guard_spec")" "G1 guard only, foreign repo: $f lets a benign call through"
 done
 
+harmless='{"hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":"Get-Date"}}'
+for project in "$foreign" "$like"; do
+    want 1 "$(runs "$project" PowerShell "$harmless" refuse-tool "$guard_spec")" "14669 a harmless PowerShell call is refused in ${project##*/}"
+    want 0 "$(runs "$project" Bash "$(bash_payload 'ls')" refuse-tool "$guard_spec")" "14669 a harmless Bash call is not refused in ${project##*/}"
+done
+
 adopted="$tmp/adopted"
 mkdir -p "$adopted/.claude" && git init -q "$adopted"
 jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]}}' > "$adopted/.claude/settings.json"

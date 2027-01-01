@@ -58,8 +58,13 @@ export const GUARD_HOOKS = Object.freeze([
   guardFence('block-docker-privesc.sh'),
   guardFence('block-infra-destroy.sh'),
   guardFence('block-token-shaped-web-query.sh'),
+  {
+    matchesRefusedTools: true,
+    command: `bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/refuse-tool.sh"`,
+  },
 ]);
 const OPS_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
+const SETTINGS_PATH = join(HERE, '..', '..', '.claude', 'settings.json');
 
 function opsMatcher(ops, script) {
   const found = (ops.hooks?.PreToolUse ?? []).filter((group) =>
@@ -71,12 +76,19 @@ function opsMatcher(ops, script) {
   return matcher;
 }
 
-export function assertGuardHooks(text, opsText = readFileSync(OPS_HOOKS_PATH, 'utf8')) {
+function refusedTools(settings) {
+  const tools = (settings.permissions?.deny ?? []).filter((rule) => /^[A-Za-z]+$/.test(rule));
+  if (tools.length === 0) fail('the project settings refuse no tool as a whole');
+  return tools.join('|');
+}
+
+export function assertGuardHooks(text, opsText = readFileSync(OPS_HOOKS_PATH, 'utf8'), settingsText = readFileSync(SETTINGS_PATH, 'utf8')) {
   const actual = parseJson(text, 'himmel-guard hooks').hooks;
   const ops = parseJson(opsText, 'himmel-ops hooks');
+  const settings = parseJson(settingsText, 'project settings');
   const expected = {
-    PreToolUse: GUARD_HOOKS.map(({ matcherFrom, command }) => ({
-      matcher: opsMatcher(ops, matcherFrom),
+    PreToolUse: GUARD_HOOKS.map(({ matchesRefusedTools, matcherFrom, command }) => ({
+      matcher: matchesRefusedTools ? refusedTools(settings) : opsMatcher(ops, matcherFrom),
       hooks: [{ type: 'command', command, timeout: 15, onFailure: 'block' }],
     })),
   };

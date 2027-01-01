@@ -183,6 +183,7 @@
       "mcp__qmd__get"
     ],
     "deny": [
+      "PowerShell",
       "Bash(git push --force)",
       "Bash(git push --force *)",
       "Bash(git push -f*)",

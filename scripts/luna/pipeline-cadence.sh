@@ -311,7 +311,7 @@ status_log() {
 }
 
 emit_settings_fragment() {
-    local hook_path="$1"
+    local hook_path="$1" refused_tools="$2"
     local hooks_dir="${hook_path%/*}"
     local deny_bg_hook="$hooks_dir/cadence-deny-background.sh"
     local approve_engines_hook="$hooks_dir/cadence-approve-engines.sh"
@@ -333,7 +333,8 @@ emit_settings_fragment() {
       "Skill(obsidian-triage:archive-clips)",
       "Skill(obsidian-triage:vault-lint)",
       "Read(~/.claude/plugins/cache/himmel/obsidian-triage/*/commands/*.md)"
-    ]
+    ],
+    "deny": ${refused_tools}
   },
   "hooks": {
     "PreToolUse": [
@@ -882,6 +883,12 @@ cmd_arm() {
     [ -r "$hooks_dir_check/cadence-deny-powershell.sh" ] || \
         echo "WARN pipeline-cadence: deny-powershell hook not readable at $hooks_dir_check/cadence-deny-powershell.sh (PowerShell-tool calls will bypass every cadence guardrail)" >&2
 
+    local project_settings="$HIMMEL_ROOT/.claude/settings.json" refused_tools
+    refused_tools=$(jq -ce '[.permissions.deny[] | select(test("^[A-Za-z]+$"))] | select(length > 0)' "$project_settings") || {
+        echo "ERR pipeline-cadence: cannot read which tools $project_settings refuses, so the scheduled runs would not refuse them; nothing was armed. Restore it: git -C '$HIMMEL_ROOT' checkout HEAD -- .claude/settings.json" >&2
+        exit 2
+    }
+
     local fetch_health_hh fetch_health_mm harvest_hh harvest_mm synth_hh synth_mm health_hh health_mm
     fetch_health_hh="${FETCH_HEALTH_TIME%:*}"; fetch_health_mm="${FETCH_HEALTH_TIME#*:}"
     harvest_hh="${HARVEST_TIME%:*}"; harvest_mm="${HARVEST_TIME#*:}"
@@ -897,7 +904,7 @@ cmd_arm() {
 
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY pipeline-cadence: would write $SETTINGS_FRAGMENT:"
-        emit_settings_fragment "$AUTO_APPROVE_HOOK" | sed 's/^/    /'
+        emit_settings_fragment "$AUTO_APPROVE_HOOK" "$refused_tools" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_FETCH_HEALTH:"
         emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_HARVEST:"
@@ -918,7 +925,7 @@ cmd_arm() {
     mkdir -p "$BAT_DIR"
     local tmp_fetch_health="$CRON_RUNNER_FETCH_HEALTH.tmp.$$" tmp_harvest="$CRON_RUNNER_HARVEST.tmp.$$" tmp_synth="$CRON_RUNNER_SYNTH.tmp.$$" tmp_health="$CRON_RUNNER_HEALTH.tmp.$$"
     local tmp_settings="$SETTINGS_FRAGMENT.tmp.$$"
-    emit_settings_fragment "$AUTO_APPROVE_HOOK" > "$tmp_settings"
+    emit_settings_fragment "$AUTO_APPROVE_HOOK" "$refused_tools" > "$tmp_settings"
     emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" > "$tmp_fetch_health"
     emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" "$HARVEST_EFFORT" > "$tmp_harvest"
     emit_runner "$TASK_SYNTH"  "$q_vault" "$q_claude" "$q_synth_prompt"  "$q_log_synth"  "$q_settings" "$q_runner_path" "$q_synth_model"   "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" "$SYNTH_EFFORT" > "$tmp_synth"

@@ -48,7 +48,8 @@ build_hook_sandbox() {
     local sb="$1" real_hooks real_lib
     real_hooks="$(cd "$SCRIPT_DIR/../hooks" && pwd)"
     real_lib="$(cd "$SCRIPT_DIR/../lib" && pwd)"
-    mkdir -p "$sb/scripts/hooks" "$sb/scripts/luna" "$sb/scripts/lib"
+    mkdir -p "$sb/scripts/hooks" "$sb/scripts/luna" "$sb/scripts/lib" "$sb/.claude"
+    cp "$SCRIPT_DIR/../../.claude/settings.json" "$sb/.claude/settings.json"
     cp "$SCRIPT" "$sb/scripts/luna/pipeline-cadence.sh"
     cp "$SCRIPT_DIR/../cadence-cron.sh" "$sb/scripts/cadence-cron.sh"
     cp "$HOME_LIB" "$sb/scripts/lib/resolve-user-home.sh"
@@ -664,6 +665,12 @@ if command -v jq >/dev/null 2>&1; then
     else
         fail "fragment PreToolUse hook order is wrong" "$hookorder"
     fi
+    refused=$(jq -c '[.permissions.deny[] | select(test("[(]") | not)]' "$SCRIPT_DIR/../../.claude/settings.json")
+    if [ "$(printf '%s' "$frag_body" | jq -c '.permissions.deny')" = "$refused" ] && printf '%s' "$refused" | jq -e 'index("PowerShell") != null' >/dev/null; then
+        pass "fragment refuses each tool the project settings refuse as a whole"
+    else
+        fail "fragment does not refuse the tools the project refuses" "$frag_body"
+    fi
     pwshorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "PowerShell") | .hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
     if [ "$pwshorder" = "cadence-deny-powershell.sh" ]; then
         pass "fragment wires a PowerShell matcher denying the PowerShell tool"
@@ -741,6 +748,15 @@ mv "$SB_CRON_HOOKS/cadence-approve-engines.sh" "$SB_CRON_HOOKS/cadence-approve-e
 out=$(sb_cron arm --vault "$VAULT" --force --dry-run 2>&1)
 assert_contains "cron arm warns on unreadable approve-engines hook" "approve-engines hook not readable at $SB_CRON_HOOKS/cadence-approve-engines.sh" "$out"
 mv "$SB_CRON_HOOKS/cadence-approve-engines.sh.hidden" "$SB_CRON_HOOKS/cadence-approve-engines.sh"
+
+echo "TEST: cron arm stops when it cannot read which tools the project refuses"
+mv "$SB_CRON/.claude/settings.json" "$SB_CRON/.claude/settings.json.hidden"
+cp "$CSTATE/crontab" "$CSTATE/crontab.before"
+rc=0; out=$(sb_cron arm --vault "$VAULT" --force 2>&1) || rc=$?
+assert_rc "cron arm without the project settings is refused" 2 "$rc"
+assert_contains "cron arm without the project settings names the file" "cannot read which tools $SB_CRON/.claude/settings.json refuses" "$out"
+if cmp -s "$CSTATE/crontab.before" "$CSTATE/crontab"; then pass "cron arm without the project settings changes no crontab"; else fail "cron arm without the project settings changed the crontab"; fi
+mv "$SB_CRON/.claude/settings.json.hidden" "$SB_CRON/.claude/settings.json"
 
 echo "TEST: cron arm stays silent when both cadence hooks are readable"
 out=$(sb_cron arm --vault "$VAULT" --force --dry-run 2>&1)
