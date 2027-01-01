@@ -101,7 +101,7 @@ func TestExcerptHidesSecrets(t *testing.T) {
 	value := "example-value"
 	for _, body := range []string{
 		"bad " + secret,
-		"bad ghs" + "_HIMMELFIXTURE_1234567_" + strings.Repeat("b", 20) + "." + strings.Repeat("aaaa.", 12),
+		"bad ghs" + "_" + strings.Repeat("a_b.c-", 20) + "aaaa",
 		"TOKEN=" + value,
 		"Token:\n" + value,
 		"Authorization: Bearer " + value,

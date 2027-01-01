@@ -1093,7 +1093,7 @@ elif name == "samp":
     s.call("k2", "Bash", {"command": 'bash scripts/lib/qmd-bounded.sh query -c luna "private"'}, "qmd://luna/notes/n.md:1 body")
     s.call("k3", "Bash", {"command": QMD % "home"}, "qmd://himmel/docs/h.md:1 at " + "/" + "home" + "/someone/Documents/himmel/docs/h.md")
     s.call("k4", "Read", {"file_path": "/r/docs/h.md"}, "x")
-    s.call("k5", "Bash", {"command": QMD % "app"}, "qmd://himmel/docs/p.md:1 body " + "ghs" + "_HIMMELFIXTURE_1234567_" + "k.-" * 30)
+    s.call("k5", "Bash", {"command": QMD % "app"}, "qmd://himmel/docs/p.md:1 body " + "ghs" + "_" + "a_b.c-" * 20)
     s.write()
 PY
 plant() { py "$W/plant.py" "$W/v2" "$1"; }

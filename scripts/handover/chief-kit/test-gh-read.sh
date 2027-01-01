@@ -327,7 +327,7 @@ check "G6h a query value with a space is dropped whole" "main core http404 api s
 GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghp_SECRETDUMMY0123456789" >/dev/null 2>&1
 check "G6g a prefixed token in the path is masked" "main core http404 api repos/o/r/contents/<redacted>" "$(sed -n 2p "$W/used")"
 : > "$W/used"
-GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 45))-$(printf 'm.%.0s' $(seq 1 20))end" >/dev/null 2>&1
+GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee" >/dev/null 2>&1
 check "G6i a long app token in the path is masked whole" "main core http404 api repos/o/r/contents/<redacted>" "$(sed -n 2p "$W/used")"
 : > "$W/used"
 GH_STUB_READFAIL=notfound GH_READ_USED_FILE="$W/used" GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api "repos/o/r/contents/$(printf 'a%.0s' $(seq 1 200))" >/dev/null 2>&1

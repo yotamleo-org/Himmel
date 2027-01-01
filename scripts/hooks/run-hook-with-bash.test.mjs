@@ -3582,13 +3582,13 @@ test('a lifecycle skip row carries origin and invocation but no call identity', 
   });
 });
 
-const APP_TOKEN = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(5)).join('.');
+const APP_TOKEN = 'gh' + 's_' + 'a_b.c-'.repeat(20) + 'eeee';
 const DENY_LINE_CASES = [
   {
     name: 'a long GitHub App installation token',
     message: `refused ${APP_TOKEN} end\n`,
     expect: (line) => assert.equal(line, 'refused <redacted> end'),
-    absent: [/Qz7x/, /Kd-9/, /Vb_3/, /Wm5t/],
+    absent: [/a_b/, /c-/, /eeee/],
   },
   {
     name: 'the ghs_ prefix alone stays readable',

@@ -178,8 +178,7 @@ echo "keys sk-ant-api03-abcdefSECRET1234 sk-proj-zyxwvuSECRET5678"
 echo "clone https://deploy:hunter9pass@git.example.com/repo.git"
 echo "aws AKIAIOSFODNN7EXAMPLE"
 echo "Authorization: Basic dXNlcjpwYXNzd29yZA=="
-long=$(printf "%035d" 0 | tr 0 k)
-echo "app gh""s_HIMMELFIXTURE_1234567_${long}-${long}.tailmark66 end"
+echo "app gh""s_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee end"
 echo "the ghs_ prefix is kept"
 id=123456789; sep=:; kind=gl; head=ey
 echo "bot ${id}${sep}AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx"
@@ -202,7 +201,7 @@ t23_log=$(find "$T23_LOGS" -name 'himmel-update-2*.log' | head -n 1)
 assert_contains "the log holds the failing step" "plugin marketplace update himmel" "$(cat "$t23_log")"
 assert_lacks "the log redacts key=value secrets" "hunter2secret99" "$(cat "$t23_log")"
 assert_lacks "the log redacts GitHub tokens" "ghp_abcdefghijklmnop1234" "$(cat "$t23_log")"
-assert_lacks "the log redacts a long GitHub App token whole" "tailmark66" "$(cat "$t23_log")"
+assert_lacks "the log redacts a long GitHub App token whole" "c-eeee" "$(cat "$t23_log")"
 assert_contains "the ghs_ prefix alone stays in the log" "the ghs_ prefix is kept" "$(cat "$t23_log")"
 assert_lacks "the log redacts quoted secrets" "secret77" "$(cat "$t23_log")"
 assert_lacks "the log redacts quoted secrets with spaces" "words99" "$(cat "$t23_log")"

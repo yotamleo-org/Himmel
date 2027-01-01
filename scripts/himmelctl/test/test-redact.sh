@@ -121,7 +121,7 @@ const SHAPES = {
   'a signed token': 'ey' + 'J' + LET + '.' + LET + '.' + LET,
   'a bearer header': 'Bear' + 'er ' + LET,
 };
-const APP = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(32)).join('.');
+const APP = 'gh' + 's_' + 'a_b.c-'.repeat(86) + 'eeee';
 const OLD_APP = 'gh' + 's_' + LET.repeat(2).slice(0, 36);
 const hides = (out, value) => eq(out.includes(value.slice(-12)), false, 'still readable');
 

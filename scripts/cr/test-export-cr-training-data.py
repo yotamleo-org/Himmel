@@ -801,7 +801,7 @@ class TestExportCrTrainingData(unittest.TestCase):
             self.mod.run_gitleaks_check(staged)
 
     def test_scrub_text_hides_a_long_app_token_whole(self):
-        token = "ghs" + "_HIMMELFIXTURE_1234567_" + "k" * 45 + "-" + "m." * 20 + "end"
+        token = "ghs" + "_" + "a_b.c-" * 20 + "eeee"
         self.assertEqual(self.mod.scrub_text(f"sent {token} end"), "sent [REDACTED] end")
         self.assertEqual(self.mod.scrub_text("the ghs_ prefix of an app"), "the ghs_ prefix of an app")
 

@@ -2058,7 +2058,7 @@ fx=("ghp_$(printf 'b%.0s' $(seq 1 36))" "github_pat_$(printf 'C%.0s' $(seq 1 30)
     "password=hunter2x" "api_key: 'k$(printf 'g%.0s' $(seq 1 20))'" "--token $(printf 'h%.0s' $(seq 1 20))" "mysql -pS3cretpw"
     "x -----BEGIN RSA PRIVATE"" KEY----- abc -----END RSA PRIVATE"" KEY----- y" "ls -la /tmp")
 fx+=("the ghs_ prefix")
-app_tok="ghs""_HIMMELFIXTURE_1234567_$(printf 'k%.0s' $(seq 1 45))-$(printf 'm.%.0s' $(seq 1 20))end"
+app_tok="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee"
 port=$(printf 'x %s end' "$app_tok" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
 assert_eq "the port hides a long ghs_ token whole" "x [REDACTED] end" "$port"
 assert_eq "the hook hides a long ghs_ token whole" "x [REDACTED] end" "$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "x $app_tok end")"
