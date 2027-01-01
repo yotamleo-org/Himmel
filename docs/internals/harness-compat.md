@@ -261,9 +261,7 @@ never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
 or a permission request. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
-the two excepted ones an exit 2 counts only with a reason. No entry of
-`.codex/hooks.json` answers a permission request; Codex expects another JSON
-form there.
+the two excepted ones an exit 2 counts only with a reason.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
