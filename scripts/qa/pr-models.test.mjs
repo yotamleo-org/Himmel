@@ -15,9 +15,9 @@ const BAD = { 'thing.sh': 'echo bad\n' };
 const SAME = { 'thing.sh': 'echo good # same\n' };
 
 /** A repository whose registry holds one model kept beside the code, matched to the last version of thing.sh. */
-function change(t, edit, { model = {}, checks, java, registryOnly = false, entries, bin } = {}) {
+function change(t, edit, { model = {}, checks, java, registryOnly = false, entries, bin, control } = {}) {
   const dir = scratch(t);
-  const s = station(dir);
+  const s = station(dir, { control });
   const reg = JSON.parse(readFileSync(s.registry, 'utf8'));
   const [m] = reg.models;
   const here = (p) => `scripts/${p}`;
@@ -72,9 +72,11 @@ test('no Java, a model of older code and a model that shows a known fault are no
     assert.match(r.out, /^::warning .*thing: NOT CHECKED: /m);
     assert.match(r.out, why);
   }
-  const fails = change(t, BAD, { java: '/nonexistent/java' })('run');
-  assert.equal(fails.last, 'said=unchecked', fails.out);
-  assert.match(fails.out, /NOT CHECKED: the model checker gave no result; .*FAIL thing is not good/);
+  for (const options of [{ java: '/nonexistent/java' }, { control: 'holds' }]) {
+    const fails = change(t, BAD, options)('run');
+    assert.equal(fails.last, 'said=unchecked', fails.out);
+    assert.match(fails.out, /NOT CHECKED: the model checker gave no full result; .*FAIL thing is not good/);
+  }
 });
 
 test('a model without a replay, or one kept outside the repository, starts no machine and is named', (t) => {
@@ -112,7 +114,7 @@ test('a change that takes a model or a check out of the registry does not get aw
   assert.equal(gone.last, 'models=false', gone.out);
   for (const id of ['thing', 'path']) assert.match(gone.out, new RegExp(`^::warning .*${id}: NOT CHECKED: this change takes its entry out`, 'm'));
   const narrowed = change(t, edit, { checks: [check], entries: { path_checks: [{ ...check, sources: ['else/'] }] } })('run');
-  assert.match(narrowed.out, /^path: holds/m);
+  assert.match(narrowed.out, /^- path: holds/m);
   const elsewhere = { commit: '0'.repeat(40), blobs: [{ path: 'else.sh', blob: 'f'.repeat(40) }] };
   const cut = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], synced: elsewhere }] }) })('run');
   assert.match(cut.out, /^::warning .*thing: NOT CHECKED: this change takes a file it touches off its list/m);
@@ -142,10 +144,11 @@ test('without a sandbox nothing of the change is started and the model is named 
 });
 
 test('a check that follows the path cannot write the answer of the job or hide a warning', (t) => {
-  const check = { id: 'path', sources: ['deep/'], cmd: ['bash', '-c', '[ -z "$GITHUB_OUTPUT" ] && echo "::stop-commands::x ##[stop-commands]x"'] };
+  const check = { id: 'path\n::stop-commands::y', sources: ['deep/'], cmd: ['bash', '-c', '[ -z "$GITHUB_OUTPUT" ] && echo "::stop-commands::x ##[stop-commands]x"'] };
   const r = change(t, { 'deep/a.mjs': 'x' }, { checks: [check] })('run');
   assert.equal(r.last, 'said=clear', r.out);
   assert.match(r.out, /^\| ::stop-commands::x ## \[stop-commands\]x$/m);
+  assert.match(r.out, /^- path ::stop-commands::y: holds/m);
 });
 
 test('the state database check ends with 3, not with a break, when the model checker gives no result', (t) => {

@@ -13,7 +13,7 @@ const REGISTRY = 'scripts/qa/model-registry.json';
 const FROM_REPLAY = { 'CLEAR-BOUNDED': 'clear', CONFIRMED: 'broken' };
 const FROM_EXIT = { 0: 'clear', 1: 'broken' };
 const TITLE = { clear: 'holds', broken: 'BROKEN', unchecked: 'NOT CHECKED' };
-const MARK = { clear: '', broken: '::error title=formal model::', unchecked: '::warning title=formal model::' };
+const MARK = { clear: '- ', broken: '::error title=formal model::', unchecked: '::warning title=formal model::' };
 const GONE = 'this change takes its entry out of the registry';
 const covers = (source, path) => (source.endsWith('/') ? path.startsWith(source) : path === source);
 
@@ -75,7 +75,7 @@ function replayedInto(out, repo, { base, head, replays }, box) {
     if (said !== 'broken') return { id: m.id, said, why: m.reason };
     const { model, repro } = JSON.parse(readFileSync(m.bundle, 'utf8'));
     const why = `${m.reason}; ${repro.actual}`;
-    return model.status === 'infra' ? { id: m.id, said: 'unchecked', why: `the model checker gave no result; ${why}` } : { id: m.id, said, why };
+    return model.status === 'infra' || model.controls.some((c) => c !== 'witness') ? { id: m.id, said: 'unchecked', why: `the model checker gave no full result; ${why}` } : { id: m.id, said, why };
   });
 }
 
@@ -92,7 +92,7 @@ function followed(repo, check) {
 
 function tell(rows) {
   for (const { id, said, why } of rows) {
-    const text = `${id}: ${TITLE[said]}: ${why.replace(/\s+/g, ' ').slice(0, 600)}`;
+    const text = `${id}: ${TITLE[said]}: ${why.slice(0, 600)}`.replace(/\s+/g, ' ').replaceAll('##[', '## [');
     process.stdout.write(`${MARK[said]}${text}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${text}\n`);
   }
