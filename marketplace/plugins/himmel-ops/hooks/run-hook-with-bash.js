@@ -407,6 +407,7 @@ const DEFAULT_LONE_GUARD_TIMEOUT_MS = 12_000;
 const LONE_KEPT_TIMEOUT_MS = new Map([
   ['block-agent-native-egress.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
   ['peer-taint-gate.sh', 7_000],
+  ['block-infra-destroy.sh', DEFAULT_LONE_GUARD_TIMEOUT_MS],
 ]);
 
 function killProcessGroup(pid) {
@@ -808,6 +809,7 @@ function chainRefusal(members) {
 function hookChildEnv() {
   const env = { ...process.env, LC_COLLATE: 'C' };
   if (process.platform === 'darwin' || Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
+  delete env.RS_GLOB_MEMO;
   return env;
 }
 
@@ -1107,9 +1109,10 @@ function jsonBlockReason(output) {
     : output.hookSpecificOutput && output.hookSpecificOutput.permissionDecisionReason);
 }
 
-function relayDeny(output, stdout, stderr) {
+function relayDeny(output, stdout, stderr, unread) {
   const blockReason = jsonBlockReason(output);
-  if (typeof blockReason === 'string' && blockReason.trim() && !stderr.trim()) {
+  if (typeof blockReason === 'string' && blockReason.trim()
+    && (!stderr.trim() || (unread && !stderr.trim().startsWith(blockReason.trim())))) {
     process.stderr.write(`${blockReason}\n`);
   }
   process.stdout.write(stdout);
@@ -1120,13 +1123,16 @@ function relayDeny(output, stdout, stderr) {
 function collectMemberOutput(result, basename, stdout, stderr, st, run) {
   const status = typeof result.status === 'number' ? result.status : 2;
   const output = parseJsonObject(stdout);
+  const answer = parseAnswer(stdout);
 
-  if (status === 2 || (status === 0 && isDeny(output))) {
-    const blockReason = jsonBlockReason(output);
+  if (status === 2 || isDeny(answer)) {
+    const blockReason = jsonBlockReason(answer);
     run.outcome = 'deny';
     run.reason = 'RULE';
-    run.denyLine = denyLine(stderr.trim() ? stderr : typeof blockReason === 'string' ? blockReason : '');
-    return relayDeny(output, stdout, stderr);
+    const said = typeof blockReason === 'string' ? blockReason : '';
+    const unread = !output || (result.status !== 0 && result.status !== 2);
+    run.denyLine = denyLine(stderr.trim() && !(unread && said.trim()) ? stderr : said);
+    return relayDeny(answer, stdout, stderr, unread);
   }
   if (status === 0 && output) {
     st.emitters.push({ source: basename, output, raw: stdout });
@@ -1168,15 +1174,19 @@ function runChainMember(member, ctx, st) {
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
   recordHookFault(ctx.hookInput, member, result);
+  const stdout = result.stdout || '';
+  const stderr = result.stderr || '';
+  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
+  if (isDeny(parseAnswer(stdout))) {
+    st.runs.push(run);
+    return collectMemberOutput(result, basename, stdout, stderr, st, run);
+  }
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
   }
   st.memberTimings.push({ basename, elapsedMs: elapsed, startedAt: memberStart });
   st.paceSamples.push(elapsed);
-  const stdout = result.stdout || '';
-  const stderr = result.stderr || '';
-  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
   st.runs.push(run);
   if (mustRun) {
     const crashed = denyCrashedMustRun(result, basename, stderr);

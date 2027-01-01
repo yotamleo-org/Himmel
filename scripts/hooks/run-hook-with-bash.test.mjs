@@ -176,6 +176,25 @@ test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced when s
   }
 });
 
+test('a check never starts with a remembered glob list from outside the call', () => {
+  const dir = makeTmpDir('hook-bash-memo-');
+  const hook = join(dir, 'hook.sh');
+  try {
+    writeFileSync(hook, '#!/usr/bin/env bash\ncat >/dev/null\nprintf \'MEMO=%s\\n\' "${RS_GLOB_MEMO-unset}" >&2\n');
+    chmodSync(hook, 0o755);
+    for (const args of [[hook], ['--chain', hook]]) {
+      const run = spawnSync(process.execPath, [LAUNCHER, ...args], {
+        encoding: 'utf8',
+        input: '{}',
+        env: { PATH: process.env.PATH, HOME: dir, RS_GLOB_MEMO: 'planted', GUARD_UNWRAP_DEPTH: '1' },
+      });
+      assert.match(run.stderr, /MEMO=unset\n/, args[0]);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('--optional exits zero before Bash resolution when the hook is absent', () => {
   const missing = join(tmpdir(), 'missing-optional-hook.sh');
   const result = spawnSync(process.execPath, [LAUNCHER, '--optional', missing], {
@@ -278,6 +297,10 @@ const MEMBERS = {
   'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
   'block-git-stash.sh': `kill -9 "$$"`,
   'deny-legacy.sh': `printf '{"decision":"block","reason":"legacy block"}'`,
+  'deny-json-bom.sh': `printf '\\xef\\xbb\\xbf{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"behind a mark"}}'`,
+  'deny-json-rc1.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"with code 1"}}'; exit 1`,
+  'deny-json-late.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"said in time"}}'; sleep 30`,
+  'echo-nothing.sh': 'exit 0',
   'flood.sh': `head -c 17000000 /dev/zero | tr '\\0' 'x'`,
   'adv1.sh': `printf 'ADV-ONE\\n'`,
   'adv2.sh': `printf 'ADV-TWO\\n'`,
@@ -1133,6 +1156,81 @@ test('a deny expressed as JSON on exit 0 short-circuits exactly like exit 2', ()
     assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, 'deny');
     assert.equal(result.stderr, 'why\n');
   });
+});
+
+for (const [name, reason, what] of [
+  ['deny-json-bom.sh', 'behind a mark', 'behind a byte order mark'],
+  ['deny-json-rc1.sh', 'with code 1', 'with exit code 1'],
+]) {
+  test(`a JSON refusal ${what} ends the chain and its reason reaches the user`, () => {
+    withChain((dir) => {
+      const result = runChain(dir, [name, 'allow.sh']);
+      assert.equal(result.status, 2);
+      assert.equal(ran(dir, 'allow.sh'), false, 'the refusal must end the chain');
+      assert.equal(result.stderr, `${reason}\n`);
+    });
+  });
+}
+
+test('a JSON refusal counts when its check then runs out of time', () => {
+  withChain((dir) => {
+    const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude'), RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000' };
+    const args = [LAUNCHER, '--chain', join(dir, 'deny-json-late.sh'), join(dir, 'allow.sh')];
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', input: PAYLOAD, env });
+    assert.equal(result.status, 2);
+    assert.equal(ran(dir, 'allow.sh'), false, 'the refusal must end the chain');
+    assert.equal(result.stderr, 'said in time\n');
+  });
+});
+
+test('a must-run check that refuses in JSON and ends with exit code 1 keeps its reason', () => {
+  withChain((dir) => {
+    writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\n${MEMBERS['deny-json-rc1.sh']}\n`);
+    const result = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
+    assert.equal(result.status, 2);
+    assert.equal(result.stderr, 'with code 1\n');
+    writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\necho 'a warning' >&2\n${MEMBERS['deny-json-rc1.sh']}\n`);
+    const warned = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
+    assert.equal(warned.status, 2);
+    assert.equal(warned.stderr, 'with code 1\na warning\n', 'a warning must not hide the reason');
+    writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\necho 'a warning' >&2\n${MEMBERS['deny-json-bom.sh']}\n`);
+    const marked = runChain(dir, ['block-read-secrets.sh', 'allow.sh']);
+    assert.equal(marked.status, 2);
+    assert.equal(marked.stderr, 'behind a mark\na warning\n', 'an answer the harness cannot read keeps its reason');
+  });
+});
+
+function launchWithClosedOutput(dir, launcher, args, extra = {}) {
+  return new Promise((resolve, reject) => {
+    const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_DIR: join(dir, 'claude'), ...extra };
+    const child = spawn('sh', ['-c', 'sleep 0.3; exec sh "$0" "$@"', launcher, ...args], { env });
+    child.on('error', reject);
+    child.stdin.on('error', () => {});
+    child.stdout.destroy();
+    child.stderr.destroy();
+    child.on('exit', (code, signal) => resolve(signal || code));
+    setTimeout(() => child.stdin.end(PAYLOAD), 150);
+  });
+}
+
+test('a refusal stays a refusal when nobody reads the output', { skip: process.platform === 'win32' }, async () => {
+  const dir = chainFixture();
+  const launcher = join(HERE, '..', 'lib', 'run-node.sh');
+  const withoutNode = join(dir, 'run-node.sh');
+  const chain = (name) => [LAUNCHER, '--chain', '--entry-timeout-s=180', join(dir, name)];
+  writeFileSync(withoutNode, readFileSync(launcher));
+  writeFileSync(join(dir, 'resolve-node.sh'), 'resolve_node() { return 1; }\n');
+  try {
+    assert.equal(await launchWithClosedOutput(dir, launcher, chain('deny-exit2.sh')), 2, 'exit 2 with a text');
+    assert.equal(await launchWithClosedOutput(dir, launcher, chain('deny-json.sh')), 2, 'a JSON refusal');
+    assert.equal(await launchWithClosedOutput(dir, withoutNode, chain('deny-exit2.sh')), 2, 'no Node');
+    const lone = [LAUNCHER, ...READINESS_LONE_ARGS, join(dir, 'echo-nothing.sh')];
+    assert.equal(await launchWithClosedOutput(dir, withoutNode, lone, { HIMMEL_READINESS: '1' }), 2, 'no Node, readiness mode');
+    assert.equal(await launchWithClosedOutput(dir, launcher, []), 2, 'no script');
+    assert.equal(await launchWithClosedOutput(dir, launcher, chain('echo-nothing.sh')), 0, 'a check that passes');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a non-blocking member error carries its rc only when nothing decided', () => {
@@ -3875,7 +3973,7 @@ function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READI
   }
 }
 
-const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh'];
+const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh', 'block-infra-destroy.sh'];
 const PEER_ALLOW = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}';
 const loneKept = (name, body, env = {}) => readinessLoneRun(body, env, { name, args: [] });
 
@@ -3892,6 +3990,22 @@ test('a kept check in its own entry, ended early, with another code or without a
       assert.match(run.stderr, new RegExp(`DENY ${name.replace('.', '\\.')} \\(`), how);
       assert.match(run.stderr, /Try the same command again/, how);
     }
+  }
+});
+
+test('a kept check in its own entry that gives no answer leaves no process behind', { skip: process.platform === 'win32' }, () => {
+  const dir = makeTmpDir('hook-bash-lone-kept-');
+  try {
+    for (const name of LONE_KEPT) {
+      const pidFile = join(dir, name);
+      const run = loneKept(name, `cat >/dev/null; sleep 20 & echo "$!" > '${pidFile}'; wait`, { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' });
+      assert.equal(run.status, 2, `${name}: ${run.stderr}`);
+      const pid = readFileSync(pidFile, 'utf8').trim();
+      const left = spawnSync('ps', ['-p', pid, '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
+      assert.ok(left === '' || left.startsWith('Z'), `${name} left process ${pid} (${left})`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
