@@ -153,8 +153,8 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
   test(`migrates a superseded \`${token}\`-wired plugin command to the command -p sh form`, () => {
     withFixture((fixture) => {
       const pluginHooks = JSON.parse(readFileSync(fixture, 'utf8'));
-      const group = pluginHooks.hooks.PreToolUse[1];
-      group.hooks[0].command = legacyDotWiredCommand('block-docker-privesc.sh', token);
+      const group = pluginHooks.hooks.SessionStart[0];
+      group.hooks[0].command = legacyDotWiredCommand('inject-worktree-nudge.sh', token);
       writeFileSync(fixture, `${JSON.stringify(pluginHooks, null, 2)}\n`);
 
       const result = invoke(fixture);
@@ -162,10 +162,10 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
       assert.match(result.stdout, new RegExp(`rewrote ${LONE_COUNT} hook command\\(s\\)`));
 
       const after = JSON.parse(readFileSync(fixture, 'utf8'));
-      const rewritten = after.hooks.PreToolUse[1].hooks[0].command;
+      const rewritten = after.hooks.SessionStart[0].hooks[0].command;
       assert.ok(stripGate(rewritten).startsWith(WIRED_PREFIX), `\`${token}\`-wired plugin entry migrated to the command -p sh form`);
       assert.ok(rewritten.startsWith(gate('')), 'the migrated project entry carries the scope gate');
-      assert.ok(rewritten.includes('block-docker-privesc.sh'));
+      assert.ok(rewritten.includes('inject-worktree-nudge.sh'));
     });
   });
 }
@@ -366,7 +366,7 @@ test('himmel-guard matchers come from himmel-ops and an unreadable lookup fails 
   const privesc = ops.hooks.PreToolUse.findLast((group) => group.hooks[0].command.includes('/block-docker-privesc.sh"'));
   privesc.matcher = '';
   assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /no plain matcher/);
-  privesc.matcher = 'Bash';
+  privesc.matcher = 'Read';
   assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /inventory mismatch/);
   assert.throws(() => wirer.assertGuardHooks(guard, '{"hooks":{}}'), /no plain matcher/);
 });

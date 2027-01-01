@@ -8,11 +8,8 @@ auto-approve-safe-bash	PreToolUse	Bash	closed
 block-agent-native-egress	PreToolUse	.*Bash.+|.+Bash.*|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*	open
 block-agent-native-egress	PreToolUse	Bash	open
 block-destructive-commands	PreToolUse	Bash	closed
-block-destructive-commands	PreToolUse	Bash	closed
-block-docker-privesc	PreToolUse	Bash	open
 block-docker-privesc	PreToolUse	Bash	closed
 block-graphify-egress	PreToolUse	Bash	open
-block-infra-destroy	PreToolUse	Bash	open
 block-infra-destroy	PreToolUse	Bash	closed
 block-read-secrets	PreToolUse	Bash	closed
 block-read-secrets	PreToolUse	Read|Grep	closed
