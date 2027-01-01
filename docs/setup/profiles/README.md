@@ -31,8 +31,8 @@ and for the practice climb on the
   questions and the Telegram bridge question.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. With `--ask-all` the installer lists the jobs
-  your other answers allow, unticked.
+- **Scheduled jobs:** none picked. The installer lists the jobs your other
+  answers allow, unticked, only with `--ask-all`.
 - **Telegram bridge:** `off`. It is not asked without a vault.
 
 ### `luna`
@@ -44,8 +44,8 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   You can point at a vault you already have instead.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. With `--ask-all` the installer also offers the
-  three jobs that need a vault: the notes pipeline, the search index and the
+- **Scheduled jobs:** none picked. The installer also offers, only with
+  `--ask-all`, the three jobs that need a vault: the notes pipeline, the search index and the
   watch on the vault's automatic commits. You tick the ones you want.
 - **Telegram bridge:** `off`. With a vault, `--ask-all` asks about it.
 
