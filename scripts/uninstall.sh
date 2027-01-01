@@ -399,6 +399,19 @@ fail_step() {
 
 note_step() { echo "  note: $1"; }
 
+drop_empty_block() {
+  local step="$1" file="$2" key="$3" rc=0
+  shift 3
+  prov_read_drop_empty_if_ours "$file" "$key" "$@" || rc=$?
+  case "$rc" in
+    0) ;;
+    "$PROV_READ_BLOCK_NOT_PUT_BACK") STEPS_INCOMPLETE+=("$step ledger: /$key in $file was not put back as it was before himmel: $PROV_READ_BLOCK_WHY") ;;
+    *)
+      echo "  WARN: could not drop the now-empty /$key from $file" >&2
+      fail_step "$step ledger: could not drop the now-empty /$key from $file" ;;
+  esac
+}
+
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: $*"
@@ -1627,7 +1640,11 @@ save_live_copy() {
 
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
-  verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
+  if ! verdict=$(prov_read_verdict "$u"); then
+    if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
+    else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
+    return 0
+  fi
   action="${verdict%% *}"; reason="${verdict#* }"
   unit=$(printf '%s' "$u" | jq -r 'if .kind == "block" then (.path // .unit // "?") else (.unit // .path // "?") end')
   _apply_args=()
@@ -2649,9 +2666,8 @@ EOF
   fi
   [ "$HALTED" -eq 0 ] || return 0
   for _c in env hooks enabledPlugins extraKnownMarketplaces; do
-    if [ "$LEDGER_OK" -eq 1 ] && rh_helper_ok "ledger /$_c drop" "$settings" && ! prov_read_drop_empty_if_ours "$settings" "$_c"; then
-      echo "  WARN: could not drop the now-empty /$_c from $settings" >&2
-      fail_step "[6/8] ledger: could not drop the now-empty /$_c from $settings"
+    if [ "$LEDGER_OK" -eq 1 ] && rh_helper_ok "ledger /$_c drop" "$settings"; then
+      drop_empty_block "[6/8]" "$settings" "$_c"
     fi
   done
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
@@ -3136,10 +3152,8 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   _drop_args=(); [ "$DRY_RUN" -eq 1 ] && _drop_args=(--dry-run)
   while IFS= read -r _mp; do
     [ -n "$_mp" ] || continue
-    if rh_helper_ok "ledger /extraKnownMarketplaces drop" "$_mp" \
-        && ! prov_read_drop_empty_if_ours "$_mp" extraKnownMarketplaces ${_drop_args[@]+"${_drop_args[@]}"}; then
-      echo "  WARN: could not drop the now-empty /extraKnownMarketplaces from $_mp" >&2
-      fail_step "[7/8] ledger: could not drop the now-empty /extraKnownMarketplaces from $_mp"
+    if rh_helper_ok "ledger /extraKnownMarketplaces drop" "$_mp"; then
+      drop_empty_block "[7/8]" "$_mp" extraKnownMarketplaces ${_drop_args[@]+"${_drop_args[@]}"}
     fi
   done <<EOF
 $(prov_read_units --kind json-key | jq -r 'select(.unit == "/extraKnownMarketplaces") | .path')

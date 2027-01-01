@@ -514,6 +514,20 @@ exit "$rc"' _ "$test_home/payload/$list"
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
 fi
+if [ -n "$(names lint)" ]; then
+    jobs=$((jobs + 1))
+    job "$jobs" lint "$(names lint)" timeout -k 5 60 bash -c '
+main=$2 commit=$3
+work=$TMPDIR/lint && mkdir -p "$work" && git clone -q --shared --no-checkout . "$work/merged" && cd "$work/merged" &&
+    printf "%s\n" "$1/.git/objects" >>.git/objects/info/alternates || exit 2
+git checkout -q --detach "$main" && git -c user.name=offbox -c user.email=offbox@localhost merge -q --no-ff -m offbox "$commit" ||
+    { echo "the change cannot be merged with main at ${main:0:12}"; exit 2; }
+pin=$(awk "/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, \"\"); print; exit}" .pre-commit-config.yaml)
+shellcheck --version | grep -qxF "version: ${pin%.*}" || { echo "the machine has another ShellCheck than the pinned ${pin:-?}"; exit 2; }
+git show HEAD^1:scripts/ci/lint-changed.sh >"$work/lint-changed.sh" || exit 2
+exec bash "$work/lint-changed.sh" "$work/scratch" HEAD^1' _ "$anchor" "$(sed -n 's/^main=//p' "$own/setup")" "$commit"
+    end_all
+fi
 if grep -q '^marketplace/plugins/obsidian-triage/' "$own/list" "$own/daily"; then
     in_time() { [ "$SECONDS" -lt "$limit" ] && [ ! -e "$own/over" ]; }
     if ! in_time || ! as_test bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh </dev/null >/dev/null 2>&1 || ! in_time; then

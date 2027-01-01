@@ -101,7 +101,7 @@ func TestChangeWithinARunAsTheRunner(t *testing.T) {
 		{name: "a shared file finds one more", edits: []edit{{"inner.sh", "part=3\n"}}},
 		{name: "the second check", edits: []edit{{secondCheck, "exit 0\n"}}},
 		{name: "the first check", ok: true, edits: []edit{{firstCheck, "exit 0\n"}}},
-		{name: "guard data", ok: true, edits: []edit{{sharedData, "[]\n"}}},
+		{name: "guard data", edits: []edit{{sharedData, "[]\n"}}},
 	}
 	for _, c := range trials {
 		c.dir, c.records, _ = twoChecks(t)
@@ -153,5 +153,22 @@ process.stdout.write(before + " " + h.verifyProjectHookIntegrity(path.join(dir, 
 				t.Errorf("runner %q, program %v, want %q", out, err, want)
 			}
 		})
+	}
+}
+
+// A refusal over guard data lasts only as long as the data differs.
+func TestGuardDataPutRightIsReadAgain(t *testing.T) {
+	dir, records, files := twoChecks(t)
+	s, err := OpenSessionRecord(records, dir, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, sharedData), "[]\n")
+	if _, err := s.VerifyCheck(filepath.Join(dir, firstCheck)); err == nil {
+		t.Fatal("changed guard data passed")
+	}
+	put(t, filepath.Join(dir, sharedData), files[sharedData])
+	if _, err := s.VerifyCheck(filepath.Join(dir, secondCheck)); err != nil {
+		t.Errorf("guard data put right: %v", err)
 	}
 }

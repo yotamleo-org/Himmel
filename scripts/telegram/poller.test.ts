@@ -3436,19 +3436,23 @@ for (const [mode, mk] of MONITOR_MODES) {
     const r = root(); spoolLines(r, [{ text: "routine", at: Date.now() }]);
     const controls = ["merge-blocked: PR needs you", "token-in-output: rotate it", "hold-ask-operator: a hold on ci.yml", "unclassified message"];
     for (const c of controls) await replyViaOutbox(r, OPCHAT, c);
-    const op = opSink();
+    const sent: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    const send = async (_c: number, line: string) => { sent.push(line); if (sent.length === controls.length) await held; };
+    const cursorAtEnd = () => { try { return Number(readFileSync(outboxOf(r) + ".cursor", "utf8")) === statSync(outboxOf(r)).size; } catch { return false; } };
     const inner = mk ? mk() : null;
     let attempts = 0;
     const monSend = inner ? (t: string) => { attempts++; return inner(t); } : null;
-    const stop = startFlushTimers({ root: r, send: op.send, flushMs: 10, monitorMs: 10, monitor: () => ({ send: monSend, reason: "unset", operatorChat: OPCHAT }) });
+    const stop = startFlushTimers({ root: r, send, flushMs: 10, monitorMs: 10, monitor: () => ({ send: monSend, reason: "unset", operatorChat: OPCHAT }) });
     try {
       expect(await waitFor(() => (inner ? attempts >= 1 : monState(r) !== null))).toBe(true);
-      expect(await waitFor(() => op.sent.length >= controls.length)).toBe(true);
-      await Bun.sleep(80);
-      expect(op.sent).toEqual(controls);
-    } finally { stop(); }
+      expect(await waitFor(() => sent.length >= controls.length)).toBe(true);
+    } finally { stop(); release(); }
+    expect(await waitFor(cursorAtEnd)).toBe(true);
+    expect(sent).toEqual(controls);
     const again = opSink();
-    await flushOutboxes(r, again.send);
+    for (const _pass of ["cleanup", "after the cleanup"]) await flushOutboxes(r, again.send);
     expect(again.sent).toEqual([]);
   });
 }
