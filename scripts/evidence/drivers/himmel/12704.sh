@@ -53,16 +53,13 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"}]}\n' "$
 sleep 60 &
 live=$!
 printf '#!/usr/bin/env bash\nprintf "%%s\\t%%s\\topus\\t200000\\n" %s %s\n' "$live" "$name" > "$w/census.sh"
-printf '#!/usr/bin/env bash\necho "sent #1 to stub"\n' > "$w/bus.sh"
-chmod +x "$w/census.sh" "$w/bus.sh"
+chmod +x "$w/census.sh"
 
 act() {
-    CLAUDE_CONFIG_DIR="$w/claude" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_BUS_NAME=DEMO-chief \
-        SILENT_ACT_NUDGE_GRACE_SECS=0 SILENT_ACT_CENSUS="$w/census.sh" SILENT_ACT_BUS="$w/bus.sh" \
+    CLAUDE_CONFIG_DIR="$w/claude" HIMMELCTL_CACHE_DIR="$w/cache" SILENT_ACT_CENSUS="$w/census.sh" \
         bash "$src/silent-worker-act.sh" --doc "$chief" --fleet "$w/fleet.json" --bucket "$w/bucket" --chief DEMO-chief N1 161 2>&1
 }
 echo "== a silent worker with a live window, on BSD-style find"
-act > /dev/null
 out="$(act)"
 case "$out" in
     *'last="BLOCKED: the hook refused."'*) echo "   the last words are quoted" ;;
