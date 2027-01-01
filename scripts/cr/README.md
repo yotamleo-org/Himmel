@@ -47,9 +47,12 @@ It names everything that is red in one go:
 These run on your computer and take seconds. Only when they are green ShellCheck follows, in the
 version GitHub is pinned to, over the changed files and the ones that load them:
 
-- on the first other machine in `~/.himmel/machines.json` that is enabled, has an `sshAlias` and the capability
-  `shell`. `scripts/cr/shellcheck-away.sh` copies the shell files there and removes them afterwards;
-- when that file names no other machine, on your computer, one ShellCheck at a time;
+- on one rented InstaBox machine that all checks share, when `PREPUBLISH_LEFT_OUT` allows rented machines, `vm.places` names
+  InstaBox and the change may go to one: the first check starts it, each use moves its end to twelve minutes later, and eight run there at once.
+  A guard or trust file that is not on GitHub yet never goes there;
+- else on the first other machine in `~/.himmel/machines.json` that is enabled, has an `sshAlias` and the capability
+  `shell`, two at once. `scripts/cr/shellcheck-away.sh` copies the committed shell files to either one and removes them afterwards;
+- when there is neither, on your computer, one ShellCheck at a time;
 - when neither gives an answer, on the rented machine, with the tests.
 
 Without an answer of ShellCheck there is no upload, and the check says what it waits for.

@@ -85,7 +85,7 @@ tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
-    if [ -f "$tmp/away/sock" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
+    if [ -f "$tmp/away/copy" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -202,14 +202,15 @@ shellcheck_with() {
 }
 shellcheck_here() {
     local bin
-    if bin=$(bash "$anchor/cr/pinned-shellcheck.sh" "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
+    if bin=$(bash "$anchor/cr/pinned-shellcheck.sh" "$tmp/merged/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
     else lint_open "$(tail -n 1 "$tmp/pinned.said")"; fi
 }
 shellcheck_away() {
-    local rc=0 host
-    host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" 2> "$tmp/away.said") || rc=$?
+    local rc=0 host worktree=""
+    [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ] || worktree=$PWD
+    host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" "$worktree" 2> "$tmp/away.said") || rc=$?
     case "$rc" in
-        0) SHELL_LINT_JOBS=4 shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
+        0) SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
         3) shellcheck_here ;;
         *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
     esac

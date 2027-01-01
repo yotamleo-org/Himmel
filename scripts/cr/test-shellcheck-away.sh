@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: ShellCheck runs on the other machine in the pinned version, its findings come back with the paths of this checkout, its copy is removed, and no answer is never a pass.
+# Promise: ShellCheck runs on the shared rented machine or the other machine in the pinned version, its findings come back with the paths of this checkout, its copy is removed, and no answer is never a pass.
 # selector: names shellcheck-away.sh shellcheck-away-there.sh pinned-shellcheck.sh requirements-shellcheck.txt
 set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -8,9 +8,15 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR XDG_CACHE_HOME
 t=$(cd "$(tmpdir)" && pwd -P) || exit 2
 trap 'rm -rf "$t"' EXIT
-export HOME="$t/home" FAR="$t/far" HIMMEL_MACHINES_CONFIG="$t/machines.json"
+export HOME="$t/home" FAR="$t/far" RENTED="$t/rented" HIMMEL_MACHINES_CONFIG="$t/machines.json"
 mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
-away=$root/scripts/cr/shellcheck-away.sh pinned=$root/scripts/cr/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
+mkdir -p "$t/tool/scripts/cr" "$t/tool/scripts/vm/boat" && cp -R "$root/scripts/lib" "$t/tool/scripts/" && cp "$root"/scripts/cr/{shellcheck-away,shellcheck-away-there,pinned-shellcheck}.sh "$t/tool/scripts/cr/" || exit 2
+cat > "$t/tool/scripts/vm/boat/boat-pool.sh" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$RENTED.asked"
+cat "$RENTED" || { echo "not for a rented machine" >&2; exit 125; }
+FAKE
+away=$t/tool/scripts/cr/shellcheck-away.sh pinned=$root/scripts/cr/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
 version=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$pins")
 
 cat > "$t/bin/ssh" <<'FAKE'
@@ -27,14 +33,24 @@ printf '%s\n' "\$PWD" "\$@" > "$t/called"
 if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
 if grep -q dies lib/a.sh; then exit 137; fi
 if grep -q mute lib/a.sh; then exit 0; fi
+if grep -q false lib/a.sh; then echo '[{"file":"lib/a.sh"}]'; exit 0; fi
 echo '[]'
 FAKE
 }
-chmod +x "$t/bin/ssh" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
+cat > "$t/bin/instabox" <<FAKE
+#!/usr/bin/env bash
+if [ "\$1" = delete-after ]; then echo "\$*" > "$t/renewed"; exit 0; fi
+[ "\$1 \$3 \$4 \$6" = 'exec --stdin --timeout --' ] && [ "\$2" != gone ] || { echo 'no such machine' >&2; exit 1; }
+HOME=$t/box exec sh -c "\$7"
+FAKE
+printf '#!/usr/bin/env bash\nshift 3\nexec "$@"\n' > "$t/bin/timeout"
+chmod +x "$t/bin/ssh" "$t/bin/instabox" "$t/bin/timeout" && program "$t/box/.cache/himmel/shellcheck-$version" "${version%.*}" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
 export PATH="$t/bin:$PATH"
 machine() { printf '{"machines":[{"id":"me","sshAlias":"localhost","capabilities":["shell"],"enabled":true}%s]}\n' "$1" > "$HIMMEL_MACHINES_CONFIG"; }
 other=',{"id":"off","sshAlias":"dead","capabilities":["shell"],"enabled":false},{"id":"m","sshAlias":"mac","capabilities":["shell"],"enabled":true}'
-cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && mkdir -p away/scripts/cr && echo "echo '[]'" > away/scripts/cr/shellcheck-away-there.sh && git add -A || exit 2
+cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && mkdir -p away/scripts/cr && echo "echo '[]'" > away/scripts/cr/shellcheck-away-there.sh && mkdir -p .github/ci-image && cp "$pins" .github/ci-image/ || exit 2
+commit() { git add -A && git -c user.name=t -c user.email=t@localhost commit -qm "${1:-x}"; }
+commit || exit 2
 bad=0
 say() { local rc=$?; if [ "$rc" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
 copies() { find "$FAR" -maxdepth 1 -name '.himmel-shellcheck.*' | wc -l | tr -d ' '; }
@@ -48,10 +64,14 @@ machine "$other"
 [ "$(bash "$away" open "$t/a")" = mac ] && [ "$(copies)" = 1 ]; say "the first machine in use is taken"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
-if command -v lockf > /dev/null; then
-    lockf -k "$FAR/.cache/himmel/shellcheck-slot.0" sleep 20 &
+hold() { python3 -I -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(20)' "$FAR/.cache/himmel/shellcheck-slot.$1" & }
+if [ ! -r /proc/meminfo ] || [ "$(awk '/^MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)" -ge 5 ]; then
+    hold 0
     sleep 1; SECONDS=0
     "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
+    hold 1
+    sleep 1; "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null & waits=$!
+    sleep 3; kill -0 "$waits" 2> /dev/null; say "with both places taken it waits"
     for n in $(jobs -p); do kill "$n"; done
 fi
 [ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
@@ -60,15 +80,28 @@ mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 20
 bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
 bash "$away" close "$t/d"; rmdir "$FAR/.himmel-shellcheck.new"
 
-echo broken > lib/a.sh
-bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, also when the checkout holds a file named like the runner"
+echo broken > lib/a.sh && commit && echo ok > lib/a.sh
+bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout, from what is committed, also when the checkout holds a file named like the runner"
 bash "$away" close "$t/b"
-echo dies > lib/a.sh
+echo dies > lib/a.sh && commit
 bash "$away" open "$t/c" > /dev/null; "$t/c/shellcheck" -- "$t/work/lib/a.sh" > /dev/null; [ "$?" = 137 ]; say "a ShellCheck that dies there is no pass"
 bash "$away" close "$t/c"
-echo mute > lib/a.sh
+echo false > lib/a.sh && commit
+bash "$away" open "$t/f" > /dev/null; "$t/f/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "a good end with findings is no pass"
+bash "$away" close "$t/f"
+echo mute > lib/a.sh && commit
 bash "$away" open "$t/e" > /dev/null; "$t/e/shellcheck" -- "$t/work/lib/a.sh" > /dev/null 2>&1; [ "$?" = 2 ]; say "an end without a result is no pass"
 bash "$away" close "$t/e"
+
+boxed() { find "$t/box" -maxdepth 1 -name '.himmel-shellcheck.*' | wc -l | tr -d ' '; }
+echo broken > lib/a.sh && commit
+bash "$away" open "$t/g" "$t/work" 2> "$t/why" > "$t/host"; [ "$(cat "$t/host"):$(cat "$t/why")" = 'mac:not for a rented machine' ] && [ "$(cat "$RENTED.asked")" = "lint-machine --billed --worktree $t/work" ]; say "a change that may not go to a rented machine goes to the other one, with the reason"
+bash "$away" close "$t/g"
+echo gone > "$RENTED"; [ "$(bash "$away" open "$t/h" "$t/work" 2> /dev/null)" = mac ]; say "a rented machine without an answer: the other one takes it"
+bash "$away" close "$t/h"
+echo box > "$RENTED"; [ "$(bash "$away" open "$t/i" "$t/work")" = box ] && [ "$(boxed):$(copies):$(cat "$t/i/places")" = 1:0:8 ]; say "a change that may go there runs on the shared rented machine, eight at once"
+out=$("$t/i/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ] && [ "$(cat "$t/renewed")" = 'delete-after box 12m --yes' ]; say "its findings come back, and each use moves the end of the machine"
+bash "$away" close "$t/i"; [ "$(boxed)" = 0 ]; say "its copy is removed"
 
 cat > "$t/bin/python3" <<'FAKE'
 #!/usr/bin/env bash

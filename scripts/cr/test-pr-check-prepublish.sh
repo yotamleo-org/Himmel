@@ -30,12 +30,13 @@ case "$CASE" in
     lint*) echo 'the mac gives no ShellCheck' >&2; exit 1 ;;
     alone*) exit 3 ;;
 esac
-mkdir -p "$2" && echo mac
+mkdir -p "$2" && echo 2 > "$2/places" && echo "$3" > "$t/$CASE.worktree" && echo mac
 FAKE
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 #!/usr/bin/env bash
 state=$(cd "$(dirname "$0")/../../.." && pwd)
 work=${PWD##*/}
+if [ "$1" = left-out ]; then [ "$work" != clean ] || echo boat; exit; fi
 echo asked > "$state/$work.asked"
 while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; --at-github) cp "$2" "$state/$work.at-github" ;; esac; shift; done
 case "$work" in
@@ -170,7 +171,8 @@ done
 ended light 1 && told light 'foo.sh:2: a finding' && ! told light 'PASS one' && [ ! -e "$t/light.asked" ] && [ ! -e "$t/light.away" ]; say $? "a light lint that is red stops the check before any machine is asked" light
 ended tool 1 && told tool 'ruff is missing' && [ ! -e "$t/tool.asked" ]; say $? "a missing tool stops it too and is named" tool
 ended heavy 1 && told heavy 'foo.sh:3: a shell finding' && [ ! -e "$t/heavy.asked" ]; say $? "a finding of ShellCheck on the other machine stops it before a machine is rented" heavy
-[ "$(cut -d: -f1,2 "$t/clean.lints" | paste -sd ' ' -)" = '1:all 0:shell-lint' ] && grep -q '/away$' "$t/clean.lints" && [ "$(paste -sd ' ' "$t/clean.away")" = 'open close' ]; say $? "the light lints run here, ShellCheck on the other machine, and its copy is removed"
+[ "$(cut -d: -f1,2 "$t/clean.lints" | paste -sd ' ' -)" = '1:all 0:shell-lint' ] && grep -q '/away$' "$t/clean.lints" && [ "$(paste -sd ' ' "$t/clean.away")" = 'open close' ] && [ "$(sed 's#.*/##' "$t/clean.worktree")" = clean ]; say $? "the light lints run here, ShellCheck on the other machine, which is told the worktree, and its copy is removed"
+[ "$(cat "$t/heavy.worktree")" = "" ] && told heavy FAIL; say $? "without the permission to rent the worktree is not offered" heavy
 ended alone 0 && told alone 'PASS lint' && grep -q '^0:shell-lint:.*/alone\.pinned$' "$t/alone.lints"; say $? "without another machine ShellCheck runs here, in the pinned version" alone
 ended alonered 1 && told alonered 'foo.sh:3: a shell finding' && [ ! -e "$t/alonered.asked" ]; say $? "a finding of it stops the check before a machine is rented" alonered
 ended alonebad 1 && told alonebad 'the upload waits for it' && told alonebad 'no pip here'; say $? "and without that version there is no upload" alonebad
