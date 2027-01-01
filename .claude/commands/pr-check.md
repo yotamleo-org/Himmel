@@ -2,7 +2,7 @@
 description: Local code review of a himmel branch (not CI). Use before opening or updating a PR.
 ---
 
-Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
+Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. On a change to Himmel itself, step 5 there says who looks again after a fix. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
 
 1. **Check the branch.** Confirm the repository and clean, committed HEAD with `git status` and `git rev-parse HEAD`. Refuse a detached HEAD or the default branch. Run this check and stop on failure. If origin/HEAD is missing or stale, confirm the remote default and refresh it with `git remote set-head origin --auto` first.
 
