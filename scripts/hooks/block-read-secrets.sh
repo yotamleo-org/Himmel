@@ -1427,10 +1427,11 @@ rs_search_pass() {
         fi
         for i in ${at[@]+"${at[@]}"}; do
             w=${ST_W[idx[i]]}
-            if [ "$prog" = git ]; then
-                if [[ $w == :* || $w == *[*?[]* ]] && ! misses_logins "$w"; then w=.; fi
-                case "$w" in [/~\$]*) ;; *) w=$from$w ;; esac
-            fi
+            case "$prog:$w" in
+                git:*)
+                    if [[ $w == :* || $w == *[*?[]* ]] && ! misses_logins "$w"; then w=.; fi
+                    case "$w" in [/~\$]*) ;; *) w=$from$w ;; esac ;;
+            esac
             if rs_search_word "$w" "${ST_G[idx[i]]:-0}" "$kinds" "$hidden" "$follow"; then return 0; fi
         done
     done
