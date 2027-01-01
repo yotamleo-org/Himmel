@@ -725,10 +725,14 @@ cpu9342() {
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 spin9342='i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done'
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
-nice9342='[ -z "${NICE_OUT:-}" ] || sed "s/.*) //" /proc/$$/stat | cut -d" " -f17 >"$NICE_OUT"'
+nice9342='[ -z "${NICE_OUT:-}" ] || ps -p "$$" -o nice= | tr -d "[:space:]" >"$NICE_OUT"'
 stub_niced_10_below_suite9342() {
-    local got want
-    got="$(cat "$1" 2>/dev/null)"; want=$(( $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f17) + 10 )); [ "$want" -le 19 ] || want=19
+    local got want parent_nice
+    got="$(cat "$1" 2>/dev/null)"
+    parent_nice="$(ps -p "$$" -o nice= | tr -d '[:space:]')" || return 1
+    case "$parent_nice" in '' | *[!0-9-]*) return 1 ;; esac
+    want=$((parent_nice + 10))
+    [ "$want" -le 19 ] || want=19
     case "$got" in '' | *[!0-9-]*) return 1 ;; esac
     [ "$got" -ge "$want" ]
 }
@@ -1206,16 +1210,19 @@ not_contains "chief-wait's key field list gains no quota" "$q_key_line" 'quota'
 fr_build="$W/fr-build.py"
 cat > "$fr_build" <<'PY'
 import json, socket, sys
-bucket, target, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, sys.argv[1])
+from fleet_runtime import boot_id, proc_fields
+
+bucket, target, mode = sys.argv[2], int(sys.argv[3]), sys.argv[4]
 host = socket.gethostname()
-boot = open('/proc/sys/kernel/random/boot_id').read().strip()
+boot = boot_id()
 def ident(pid, dead):
     if dead:
         return {'host': host, 'boot': boot, 'pid': pid, 'start': '1'}
-    start = open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19]
+    start = proc_fields(pid)[2]
     return {'host': host, 'boot': boot, 'pid': pid, 'start': start}
 attempts = {}
-for spec in sys.argv[4:]:
+for spec in sys.argv[5:]:
     aid, kind, pid = spec.split(':')
     pid = int(pid)
     attempts[aid] = {'attempt_id': aid, 'phase': 'unknown' if kind == 'unknown' else 'launched', 'doc': bucket + '/' + aid + '.md', 'name': 'HIMMEL-' + aid,
@@ -1226,6 +1233,7 @@ json.dump({'schema': 1, 'family': 'fam', 'mode': mode, 'generation': 1, 'target'
            'updated': '2026-11-26T00:00:00Z', 'reason': 'test', 'attempts': attempts}, open(bucket + '/fleet-control.json', 'w'))
 json.dump({'schema': 1, 'workers': [], 'control': {'family': 'fam', 'anchor': bucket + '/fleet-control.json'}}, open(bucket + '/chief.fleet.json', 'w'))
 PY
+fr_fixture() { python3 -I -B "$fr_build" "$HERE/../../lib" "$@"; }
 sleep 300 & fr_live=$!
 { true & fr_dead=$!; wait "$fr_dead"; } 2>/dev/null
 fr_root="$(cd "$W" && pwd -P)"
@@ -1238,9 +1246,9 @@ fr_tick() {
 }
 fr_census='bank-preflight: FLEET native=31 claudex=0 openrouter=0 reserved=0 total=31/50'
 mkdir -p "$fr_root/fr-low" "$fr_root/fr-eq" "$fr_root/fr-high"
-python3 -I "$fr_build" "$fr_root/fr-low" 35 active "live1:live:$fr_live"
-python3 -I "$fr_build" "$fr_root/fr-eq" 50 active "live1:live:$fr_live"
-python3 -I "$fr_build" "$fr_root/fr-high" 60 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-low" 35 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-eq" 50 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-high" 60 active "live1:live:$fr_live"
 fr_low="$(fr_tick "$fr_census" "$fr_root/fr-low/chief.fleet.json")"
 contains 'a family target of 35 under a policy cap of 50 reads fleet=<live>/35' "$fr_low" ' fleet=31/35'
 contains 'the line names the policy cap beside the family target' "$fr_low" 'policy-cap=50'
@@ -1261,27 +1269,27 @@ not_contains 'an unmanaged manifest: no stale-attempts field' "$fr_unbound" 'sta
 contains 'only live records: stale-attempts=0' "$fr_low" 'stale-attempts=0'
 not_contains 'only live records: no stale-attempts wake line' "$fr_low" 'ACTION stale-attempts'
 mkdir -p "$fr_root/fr-stale"
-python3 -I "$fr_build" "$fr_root/fr-stale" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-stale" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 fr_before="$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')"
 fr_stale="$(fr_tick "$fr_census" "$fr_root/fr-stale/chief.fleet.json")"
 contains 'one launched record whose session is gone: stale-attempts=1' "$fr_stale" 'stale-attempts=1'
 contains 'a wake line names fleet-manifest.sh runtime ack' "$fr_stale" 'ACTION stale-attempts=1:'
 contains 'the wake line points at the read-only ack listing' "$fr_stale" 'fleet-manifest.sh runtime ack --read-only --manifest'
 mkdir -p "$fr_root/fr-unk"
-python3 -I "$fr_build" "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
+fr_fixture "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
 contains 'an unknown attempt whose session is gone counts too: stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-unk/chief.fleet.json")" 'stale-attempts=1'
 same 'a tick settles and edits no record: fleet-control.json and the manifest are byte-identical' "$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')" "$fr_before"
 unset TICK_FLEET_RT_TTL
 mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
-python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
-python3 -I "$fr_build" "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
+fr_fixture "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
 fr_moved="$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")"
 contains 'cache: a control rewrite inside the window is read at once, stale-attempts=0' "$fr_moved" 'stale-attempts=0'
 contains 'cache: the rewritten family target is read at once' "$fr_moved" ' fleet=31/40(policy-cap=50)'
 mkdir -p "$fr_root/fr-live"
 sleep 300 & fr_ended=$!
-python3 -I "$fr_build" "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
+fr_fixture "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
 contains 'cache: a session that is still running is not stale' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
 kill "$fr_ended" 2>/dev/null
 wait "$fr_ended" 2>/dev/null
@@ -1289,7 +1297,7 @@ contains 'cache: a session that ended inside the window keeps the cached stale-a
 export TICK_FLEET_RT_TTL=0
 contains 'control: a zero window finds the ended session, stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=1'
 unset TICK_FLEET_RT_TTL
-python3 -I "$fr_build" "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+fr_fixture "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 mv "$fr_root/fr-nocache/fleet-control.json" "$fr_root/fr-nocache/fleet-control.json.away"
 contains 'cache control: an unreadable control record reads stale-attempts=?' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=?'
 mv "$fr_root/fr-nocache/fleet-control.json.away" "$fr_root/fr-nocache/fleet-control.json"
