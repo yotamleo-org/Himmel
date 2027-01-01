@@ -15,7 +15,7 @@ assert() {
 }
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/yt-watch.XXXXXX")" || exit 1; [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT; echo "tmp=$tmp"
-HOME="$tmp/home"; mkdir -p "$HOME"; export HOME USERPROFILE="$HOME"
+HOME="$tmp/home"; mkdir -p "$HOME"; export HOME
 unset GEMINI_API_KEY XAI_API_KEY
 
 jq_py() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }

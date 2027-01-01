@@ -1395,6 +1395,23 @@ echo "$outCmdNone" | jq -e '.actual == "degraded"' >/dev/null \
 echo "ok: mcp-registered — the registered entry's OWN command is validated (absolute-path resolution / bare-name PATH lookup), unconditionally; a wrong, missing, or nonexistent command reads degraded, never silently present"
 
 
+sh_home="$work/session-history-home"; mkdir -p "$sh_home/.claude" "$work/session-history-project/.claude"
+printf '{"cleanupPeriodDays":30}' > "$work/session-history-project/.claude/settings.json"
+session_history() {
+  printf '%s' "$1" > "$sh_home/.claude/settings.json"
+  "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'session-history-period');
+const env = Object.assign({}, process.env, { HOME: '$(winpath "$sh_home")' });
+delete env.CLAUDE_CONFIG_DIR;
+console.log(item.scopes + ' ' + item.offboard + ' ' + runProbe(item, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$work/session-history-project")', scope: 'user', env }).actual);
+"
+}
+[ "$(session_history '{"cleanupPeriodDays":180}')" = "user keep present" ] || fail "session-history-period: 180 in the user settings reads present and is kept on offboard"
+[ "$(session_history '{"theme":"dark"}')" = "user keep absent" ] || fail "session-history-period: user settings without the number read absent, also when a project has one"
+echo "ok: session-history-period is a user scope item (a switch of scope does not stop at it), reads the user settings only, and an uninstall keeps it"
+
 hd_present_dir="$work/hd-present-handoverdir"; mkdir -p "$hd_present_dir"
 outHDp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');

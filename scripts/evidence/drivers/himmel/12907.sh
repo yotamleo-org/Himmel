@@ -21,7 +21,7 @@ fi
 homes="$w/homes"
 acp="$homes/h1/antigravity-acp"
 mkdir -p "$acp/conversations" "$acp/brain"
-for spec in old-a:90 old-b:60 old-live:70 recent-a:3 recent-b:1; do
+for spec in old-a:270 old-b:240 old-live:250 recent-a:3 recent-b:1; do
     id="${spec%%:*}"
     days="${spec##*:}"
     mkdir -p "$acp/brain/$id/.system_generated"
@@ -38,7 +38,7 @@ export AGYCLEAN_PROVIDERS_DIR="$homes" AGYCLEAN_PS="$w/ps"
 listing() { (cd "$homes" && find . -printf '%p %y %s %T@\n' | sort) | sha256sum | cut -c1-16; }
 shown() { sed "s#$w#<scratch>#g; s/^/   /"; }
 before="$(listing)"
-echo "1. a synthetic provider home: 5 conversations (90, 70, 60, 3 and 1 days old), one in use by a live process"
+echo "1. a synthetic provider home: 5 conversations (270, 250, 240, 3 and 1 days old), one in use by a live process"
 
 echo "2. the default run is a dry run: it lists the old items and their size, deletes nothing"
 dry_out="$(bash "$tool" run --older-than 30 --keep-recent 2 2>&1)" || { echo "EVIDENCE-CLAIM fails: preview failed"; exit 1; }
@@ -55,7 +55,7 @@ bash "$tool" run --apply 2>&1 | shown
 [ "${PIPESTATUS[0]}" -eq 2 ] && [ "$(listing)" = "$before" ] || { echo "EVIDENCE-CLAIM fails: --apply alone was not refused cleanly"; exit 1; }
 
 echo "4. the real run: both flags"
-bash "$tool" run --apply --copy-confirmed --older-than 30 --keep-recent 2 2>&1 | shown
+bash "$tool" run --apply --copy-confirmed --older-than 180 --keep-recent 2 2>&1 | shown
 for gone in conversations/old-a.db conversations/old-a.db-wal conversations/old-b.db brain/old-a/.system_generated brain/old-b/.system_generated; do
     [ ! -e "$acp/$gone" ] || { echo "EVIDENCE-CLAIM fails: $gone is still there"; exit 1; }
 done

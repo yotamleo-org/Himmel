@@ -148,7 +148,8 @@ snapshot() {
 
 norm_settings() {
   jq -S --argjson strict "$STRICT" '
-    if $strict == 1 then . else
+    (if .cleanupPeriodDays == 180 then del(.cleanupPeriodDays) else . end)
+    | if $strict == 1 then . else
       (if .enabledPlugins then .enabledPlugins |= with_entries(select(.value != false)) else . end
        | if .enabledPlugins == {} then del(.enabledPlugins) else . end
        | if .extraKnownMarketplaces == {} then del(.extraKnownMarketplaces) else . end)
@@ -252,7 +253,10 @@ v_adopt() {
     INJECTED=1
     if [ "$(cat "$X/state/injected" 2>/dev/null)" = "$k" ]; then row ok "$label: adopt ran (rc=$rc, injected)"
     else row bad "$label: injection at claude call $k never fired (only $(cat "$X/state/calls") calls)"; fi
-  elif [ "$rc" -eq 0 ]; then row ok "$label: adopt rc 0"; check_green "$scope" "$label"
+  elif [ "$rc" -eq 0 ]; then
+    row ok "$label: adopt rc 0"; check_green "$scope" "$label"
+    if [ "$(jq .cleanupPeriodDays "$X/home/.claude/settings.json" 2>/dev/null)" = 180 ]; then row ok "$label: the session history period is 180"
+    else row bad "$label: the session history period is not 180"; fi
   else row bad "$label: adopt rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
@@ -323,6 +327,8 @@ v_uninstall() {
   done
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
   rc=$?
+  if [ "$(jq .cleanupPeriodDays "$X/home/.claude/settings.json" 2>&1)" = "$(jq .cleanupPeriodDays "$X/before-un/settings.json" 2>/dev/null)" ]; then row ok "$label: the session history period stays"
+  else row bad "$label: the session history period is gone"; fi
   left="$(remaining "$X" "$X/snap.pre")"
   n="$(printf '%s' "$left" | grep -c . || true)"
   if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ]; then row ok "$label: rc 0 and fixture restored"

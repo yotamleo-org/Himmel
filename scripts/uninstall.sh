@@ -3061,6 +3061,17 @@ else
   else
     echo "  no $_user_settings — nothing to unwire."
   fi
+  _hist_moved=""
+  if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$REPO_ROOT/scripts/lib/claude-config-dir.sh" ]; then
+    . "$REPO_ROOT/scripts/lib/claude-config-dir.sh"
+    _hist_moved="$(claude_config_dir)/settings.json"
+  fi
+  [ "$_hist_moved" != "$_user_settings" ] || _hist_moved=""
+  for _hist_file in "$_user_settings" ${_hist_moved:+"$_hist_moved"}; do
+    if jq -e 'has("cleanupPeriodDays")' "$_hist_file" >/dev/null 2>&1; then
+      echo "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
+    fi
+  done
   [ "$HALTED" -eq 1 ] || unwire_user_files
   [ "$HALTED" -eq 1 ] || unwire_hermes
   if [ "$HALTED" -eq 1 ]; then

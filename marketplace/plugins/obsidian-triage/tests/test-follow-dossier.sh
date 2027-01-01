@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for follow-dossier.mjs — corpus evidence gather +
 # dossier write/read round-trip. Filesystem-only; no network. Cross-platform:
-# bash on Linux/macOS/Git-Bash. Uses node (not bun) for CI.
+# bash on Linux/macOS. Uses node (not bun) for CI.
 
 set -u -o pipefail
 
