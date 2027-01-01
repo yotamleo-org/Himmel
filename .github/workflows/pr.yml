@@ -282,7 +282,7 @@ jobs:
           check bash scripts/docs/gen-profiles-catalog.sh --check
           check bash scripts/lib/js-tests-end.sh -- node --test scripts/lanes/tests/skill-listing.test.mjs
           check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
-          check node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
+          check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
           check env TK_ROWS=TK5 bash scripts/handover/chief-kit/test-tick-state-db.sh
           check python3 scripts/eval/retrieval-eval/retrieval-eval.py check --repo . --questions scripts/eval/retrieval-eval/questions.jsonl
           check bash scripts/lint/check-test-honesty.sh
@@ -461,7 +461,7 @@ jobs:
                   if [ -f bun.lock ]; then
                     bun install --frozen-lockfile --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
                   else
-                    npm ci --ignore-scripts && npm test
+                    npm ci --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- npm test
                   fi
                 ) || red="$red $t" ;;
               bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;

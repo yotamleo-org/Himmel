@@ -26,6 +26,14 @@ for tool in node bun; do
     ! ends -- "${run[@]}" "$p$tool-whole.test.mjs" "$p$tool-early.test.mjs"; say $? "$tool: an early file beside a whole one is red"
     ! ends -- "${run[@]}" "$p$tool-red.test.mjs" && grep -q seen "$t/out"; say $? "$tool: a failing test stays red"
 done
+package() { mkdir -p "$1" && jq -n --arg test "$2" '{scripts: {test: $test}}' > "$1/package.json"; }
+in_package() { ( cd "$1" && bash "$here/js-tests-end.sh" -- npm test ) > "$t/out" 2>&1; }
+package whole 'node --test ../node-whole.test.mjs && echo second command'; in_package whole && grep -q two "$t/out" && grep -q 'second command' "$t/out"; say $? "npm: a package of whole files is green and runs its whole command"
+package early 'node --no-warnings --test ../node-early.test.mjs'; ( cd early && npm test ) > "$t/out" 2>&1; echo "note: npm test alone ends with $? on the early file"
+! in_package early && grep -q 'did not report the end of its run' "$t/out"; say $? "npm: a package with a file that ends early is red and says so"
+package red 'node --test ../node-red.test.mjs'; ! in_package red && grep -q seen "$t/out"; say $? "npm: a failing test stays red"
+# shellcheck disable=SC2016
+package other 'echo "options <$NODE_OPTIONS>"'; in_package other && grep -qF 'options <>' "$t/out"; say $? "npm: a package with another test program is started as before"
 printf "import { test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('pid', String(process.ppid));\ntest('long', () => new Promise((end) => setTimeout(end, 60000)));\n" > long.test.mjs
 bash "$here/js-tests-end.sh" -- node --test long.test.mjs > "$t/out" 2>&1 &
 starter=$!
