@@ -29,6 +29,9 @@ Options:
   --idempotency-key <key>      skip send if this key is in the thread's last
                                200 ledger rows within 10 minutes (honoured even
                                if HIMMEL_T3_SEND_DEDUPE_OFF=1)
+  --exact-id                   take the target as a threadId only: never look
+                               for a title (exit 4 if this project has no such
+                               thread)
   --refuse-settled             refuse (exit 6) if target thread is settled
                                (repeats still print ALREADY_SENT and exit 0)
   --refuse-retired             refuse (exit 6) if any assistant reply in the
@@ -122,12 +125,13 @@ say() { printf '%s\n' "$(redact_high "$1")"; }
 warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
 die() { warn "t3-send: $2"; exit "$1"; }
 
-IDEM=""; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
+IDEM=""; EXACT_ID=0; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
 REFUSE_SETTLED=0; REFUSE_RETIRED=0; HALT_EXISTS=""; HALT_NEWER=(); HALT_UNREADABLE=""; HALT_SINCE=""; REPEAT_OF=""
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
+        --exact-id) EXACT_ID=1; shift ;;
         --refuse-settled) REFUSE_SETTLED=1; shift ;;
         --refuse-retired) REFUSE_RETIRED=1; shift ;;
         --halt-if-exists) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--halt-if-exists needs a path"; HALT_EXISTS="$2"; shift 2 ;;
@@ -420,6 +424,7 @@ if t3_id_shaped "$KEY"; then
     rc=$?
     [ "$rc" = 44 ] || exit "$rc"
 fi
+[ "$EXACT_ID" = 0 ] || die 4 "no thread with the id '$KEY' in this project; nothing sent"
 resolve_key
 LISTED=1
 send_locked

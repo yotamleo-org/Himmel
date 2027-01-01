@@ -15,6 +15,8 @@ Files: `afk_sudo.py` (the helper, installed as `/usr/local/libexec/himmel/afk-su
 `install.sh`, and the session-side CLI `scripts/lib/afk-run`. Tests:
 `scripts/lib/test-afk-sudo.sh`.
 
+The operator runs `install.sh` with sudo, on a test VM first; an agent never runs it.
+
 ## The compiled switch
 
 `RUN_KIND_SHIPPED` is a constant in `afk_sudo.py`. While it is false every
@@ -152,12 +154,20 @@ broker's pending payload, not next to the record.
   `O_PATH | O_CLOEXEC` descriptor, which does not invoke a device driver's open operation.
   Before any read-open it resolves `/proc/self/fd/N`, rejects the same pseudo prefixes,
   requires a regular file with `fstat`, and checks the descriptor's filesystem type with
-  `fstatfs`: procfs and sysfs are refused even when a private mount reached through another
-  process's root gives the descriptor a non-pseudo path. An unresolved target or failed
+  `fstatfs`: a file on one of the kernel's own filesystems is refused even when a private mount
+  reached through another process's root gives the descriptor a non-pseudo path. The refused
+  types are the list `KERNEL_FS` in `afk_sudo.py`, by magic number: procfs, sysfs, tracefs, debugfs,
+  securityfs, cgroup, cgroup2, bpf, pstore, efivarfs, configfs, selinuxfs, smackfs, the AppArmor
+  one, binfmt_misc, devpts, fusectl, mqueue, resctrl, xenfs, openpromfs, usbfs, binder, and the
+  types the kernel uses only inside itself (nsfs, pidfs, pipefs, sockfs and the like). The numbers
+  come from `linux/magic.h`; configfs, fusectl and mqueue are not in it and come from the kernel's
+  source. Every other type is let through, tmpfs, hugetlbfs, overlay, network and FUSE mounts
+  included, and so is a kernel filesystem the list does not name. The suite proves procfs on a real
+  private mount and the other types by their number only. An unresolved target or failed
   filesystem query is refused too. Only a validated descriptor is reopened through
   `/proc/self/fd/N` for reading, never through the caller's path. The path-only descriptor
   is always closed; failures during the read-open or stream wrapping close any read fd too.
-  Thus a path swap cannot trigger a device/FIFO read-open; procfs and sysfs are refused
+  Thus a path swap cannot trigger a device/FIFO read-open, and the listed types are refused
   even through private-mount aliases.
   "Cannot walk" is the helper's own walk, a name at a time with `lstat` and `readlink`, link
   targets included, failing for any reason but a missing name or a non-directory in the way, plus a `..` after a non-directory (the kernel gives `ENOTDIR`;
@@ -187,6 +197,13 @@ broker's pending payload, not next to the record.
   A glued element such as `dd of=/path` is not read as a path: it is keyed by its lexical
   string, so a link above `/path` moved after the request is not seen. The slice 1b notice
   must show such an element as written, never as bound.
+- One file is read and hashed up to 2 GiB (`FILE_CAP`, 2147483648 bytes, a constant and no config
+  key). A larger one is refused by its size before the first read, so a sparse file costs nothing,
+  and the bytes are counted again while reading, so a file that grows past the limit meanwhile is
+  refused once the helper has taken one byte more (the read buffer under it may have fetched up to one block further). The limit is per file, not per request. It holds for every
+  file a run or grant request names, for argv[0] and for the script and the schema of an installed op when they are hashed; the manifest that root wrote is read whole. A named file over
+  it answers `bad-file` at request and `changed` at exec or `grant-spend`; an argv[0] found in the
+  fixed PATH answers `result=error` at request.
 - A directory element is bound by the path it resolves to, not by its contents: a directory
   changed in place compares equal. The slice 1b notice must not present a directory argument
   as bound.
@@ -277,14 +294,32 @@ and the stdin (never their program or push words), so `xargs git push --force or
 force word and main apart is not refused, nor is a lone `$x` argument, which no shell expands. The cost: a git
 wrapper, alias or shell function under another name; a value bound away from the push line
 by any other means (a variable in a non-shell file such as Python, `printf -v`, `mapfile`, a
-binding after `;`, `then` or `{`, a binding in another file copy, a value a loop reads from a
+`for`, `select`, `set` or `read` that does not start its line, a binding in another file copy, a value a loop reads from a
 file or a pipe); a program in argv whose push or delete verb comes from stdin or a file copy
 (`xargs git` with `push --force origin main` on stdin, `xargs -I{} git {} --force origin main`
 with `push` on stdin, `xargs gh repo` with `delete o/r` on stdin, `xargs gh api -X` with
 `DELETE repos/o/r/git/refs/heads/main` on stdin; the whole-request word set before this
 change refused each of these); or a push whose words a
 quote, heredoc or open bracket carries across lines. Each misses the floor and reaches the
-operator's phone ask instead.
+operator's phone ask instead. The reading counts words and brackets and does not parse the shell,
+so a bracket in a comment or a quoted word can end a value that spans lines too early (a miss of
+the same kind) or carry it on too far, and that, a `=` anywhere in a line, comments included, a
+`$` word in an argument of several words, or a program's name inside brackets or quotes can also
+refuse a harmless call whose words name push, a force word and main.
+
+A known writer only writes its text argument down, so the four other rules do not read that text. The writers are
+`append-results.sh` (its bullet, unless it is a `READY-TO-SIGN` one), `owe.sh` (`--text`, `--reason`, `--ruling`) and the
+Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, `--desc` of `create`, and `--desc` and `--description` of `edit`).
+A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
+one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the
+root-owned config names in `helper_update.checkout`. A shell line with an operator, a backtick, a `$(` or a `${`
+outside single quotes, or with any other assignment in front, is judged whole; a plain `$NAME` inside double quotes and
+an escaped `$`, backtick, quote or backslash run nothing and may stand in the text. A `$NAME` with a `[`, or with a
+`:` and a letter, right behind it is judged whole, because zsh works out what follows. What the results doc already holds is
+not read either, because that writer only adds a line to it. The program, every other argument, the
+text of every other file the request names and the stdin are judged as before; the script's own text is judged line by
+line. `main-history`, `oversize` and `never_remote_extra` still read everything. The request then goes to the operator,
+never past them.
 
 Config `never_remote_extra` only adds fnmatch patterns. A match answers
 `result=never-remote rule=<name>` (exit 5), is ledgered, and gives the operator no
@@ -417,7 +452,8 @@ approval, and the worker's retry passes the classifier for that one call.
      `approved: that session's next identical call runs once` (kind
      `afk-grant-approved`), `denied, nothing ran` or `approved but refused by the
      helper (<result>), nothing ran` (kind `afk-grant-denied`), `expired, nothing ran`
-     (kind `afk-grant-expired`). The waiter gives up at the expiry plus 130 s.
+     (kind `afk-grant-expired`). The waiter asks at least once, also when it starts late, and
+     asks no more from the expiry plus 130 s on, posting nothing.
    - any other result (busy, rate-limited, `notice-failed`, `no-notice-bot`, a floor
      refusal): one line through the bridge outbox as kind `afk-grant-refused`, also
      appended to the chief's bridge inbox: "AFK grant refused, no ask was sent and
@@ -521,13 +557,7 @@ closed until both are set. The one-time station step, after the op's VM proof ha
 `helper_update.checkout` to the station checkout's absolute path, and `helper_update.enabled` to `true`. A release
 that changes `never_remote.py` or a sudoers file still needs this command at a terminal.
 
-`helper_update.checkout` also names the one checkout whose `scripts/handover/chief-kit/brief-lint.sh` the
-`guards-off` rule treats as a reader of its brief. `helper_update.lint_sha256` pins that script's bytes:
-`install.sh` writes it from the checkout it runs from, replacing the previous value. If that checkout has no
-`brief-lint.sh`, the old value stays, and a missing script never matches it. The exception applies only to a
-single-line command that runs that script on one brief, with both fields set and the bound script matching the pin. In
-every other case the request is judged by the whole-word rule. Re-run `install.sh` after `brief-lint.sh` changes;
-a `helper-update` carries no copy of it and leaves the pin as it was. A run that is killed is
+A run that is killed is
 restored by the next call of the op, unless someone has installed since: a terminal re-install more than 305 s after the run started is never rolled back, and the op tells installs apart by file change time, so one inside that window is restored over.
 
 ## Turning it off
@@ -584,10 +614,10 @@ OPS-2 adds three more, each `<op>.sh` plus `<op>.json`:
 
 | op | runs as | what it does |
 | --- | --- | --- |
-| `autologin`, `reboot-recover`, `chief-restart` | root, root, operator user | What each does, its parameters and its guards: the header of `scripts/station-ops/<op>.sh` (`recover.sh` for the login-time half of `reboot-recover`) and the `effect` in `<op>.json`. |
+| `autologin`, `reboot-recover`, `chief-restart` | root, root, operator user | What each does, its parameters and its guards: `bash scripts/station-ops/<op>.sh --help` (`recover.sh --help` for the login-time half of `reboot-recover`) and the `effect` in `<op>.json`. |
 | `size-approval` (`size-approval.sh`; `key`, `label`, `files` of 1 to 3 digits, `scope` of 32 hex, `reason` one word of `A-Za-z0-9,.:_-`, all required) | root | The operator keeps one oversized brief whole: writes `/var/lib/himmel/size-approvals/<key>.<label>.<files>.<scope>` (root, 0644, in a root 0755 directory), one line `SIZE-APPROVAL <expires> <key> <label> <files> <scope> <id> <reason>`. `<expires>` is the run plus 7 days, and every run renews it (`changed`). Nothing reads the file now: `size-override.sh` has no operator route and the chief decides every size case, so this op is unused. |
 | `helper-update` (`helper-update.sh`; `commit` of 40 hex) | root | Re-installs the helper, broker, floor and ops by running the commit's own `install.sh` from a root stage, after the approval. The commit must be on GitHub's main (by main's sha) with a successful `ci.yml` run at that sha, not older than the installed commit (`/var/lib/himmel/afk-sudo/helper-commit`), and the checkout named in `helper_update.checkout` must hold the same files. At the request it fetches metadata only and runs nothing from GitHub; the notice names the PR, its merger and approvers, a compare link from the installed commit and a `WARN` for `install.sh`, `ci.yml` or `never_remote.py`. A changed `never_remote.py` or sudoers file needs a terminal. It snapshots libexec, the sudoers files and the config, restores them on any failure or after an interrupted run, and is off until `helper_update.enabled`. It checks only honest changes: a merged helper that skips the floor installs like any other. |
-| `docker` (`docker.sh`; `action=start\|stop`) | root | Starts or stops the three Docker units for the current boot and never enables or disables one: the header and body of `scripts/station-ops/docker.sh` and the `effect` in `docker.json`. |
+| `docker` (`docker.sh`; `action=start\|stop`) | root | Starts or stops the three Docker units for the current boot and never enables or disables one: `bash scripts/station-ops/docker.sh --help`, the script itself and the `effect` in `docker.json`. |
 
 An op whose schema says `"run_as": "operator-user"` runs as `operator_user` under `setpriv` (uid, gid and groups
 dropped, no new privileges, no capabilities, a fixed environment with that user's `HOME`) and its notice says "Run as: the

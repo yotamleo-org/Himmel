@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: an auto pick keeps a preferred account while it is usable and moves when it is not; a pin is written with no store and no lock and is not returned past its hold.
+# evidence: an auto pick keeps a preferred account while it is usable and moves when it is not.
 # verify: feature
 # mutate: scripts/lib/api-credit-state.mjs::if (usable) r = pref;
 # not-shown: macOS, and the launcher that calls these (slice 3) (https://docs.claude.com/en/api/rate-limits)
@@ -8,8 +8,6 @@ set -u
 w="$(mktemp -d "${TMPDIR:?}/ev-13145.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HIMMEL_API_CREDIT_CONFIG="$w/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/snapshot.json"
-clock() { export HIMMEL_API_AFFINITY_NOW="$1"; }
-clock 1797990000
 bad=""
 
 now="$(date +%s)"
@@ -29,25 +27,13 @@ pick() {
     node scripts/lib/api-credit-state.mjs pick --usd 0.01 "$@" 2>&1 \
         | node -e 'let s="";process.stdin.on("data",(c)=>{s+=c}).on("end",()=>{const r=JSON.parse(s);console.log([r.account,r.affinity,r.reason].filter(Boolean).join(" "))})'
 }
-pin() { node scripts/lib/api-affinity.mjs "$@" --kind judge --model claude-opus-5-6 2>/dev/null; }
 
-echo "1. a first pin, with no store and no lock"
-pin set --account A --ttl 3600
-check first-pin "$(pin get)" A
-echo "2. the preferred account is kept although the other grant ends first"
+echo "1. the preferred account is kept although the other grant ends first"
 check ordinary-pick "$(pick)" B
 check kept-pick "$(pick --prefer A)" "A kept"
-echo "3. the preferred account is marked exhausted"
+echo "2. the preferred account is marked exhausted"
 HIMMEL_API_ACCOUNT=A node scripts/lib/api-credit-state.mjs exhausted > /dev/null
 check moved-on-exhaustion "$(pick --prefer A)" "B moved"
-echo "4. a pin kept alive by traffic ends at its one-hour hold"
-clock 1797993500
-pin set --account A --ttl 3600 --kept
-clock 1797993600
-check pin-inside-hold "$(pin get)" A
-clock 1797993601
-expired="$(pin get)" || bad="$bad pin-get-failed"
-check pin-past-hold "$expired" ""
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

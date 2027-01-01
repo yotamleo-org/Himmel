@@ -1,69 +1,8 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/cr-disposition.sh - the disposition record for a
 # deferred Critical or Important CR finding, and the check go.sh runs on it.
-# A Critical or Important finding is never dropped: it ends fixed, disproved,
-# or deferred with a disposition a judge (or the chief) recorded:
-#   fix-here            the fix lands in this PR (a deferral it covers stays open)
-#   follow-up:<KEY>     the PR merges and <KEY> carries the fix; needs all three
-#                       risk attests: ci-green, no-data-loss, no-weakened-guard
-# A worker writing `deferred -> KEY` itself no longer clears the finding.
-#
-# Usage:
-#   cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> \
-#       fix-here|follow-up:<KEY> --source judge:<qid>|chief \
-#       [--attest ci-green,no-data-loss,no-weakened-guard]
-#   cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]
-#   cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief \
-#       --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]
-#
-# drift is the chief's ruling on a CodeRabbit review body at <prior-head> that
-# the parser cannot read (format drift), so no per-finding row can clear it.
-# <digest> is the 12-hex digest check-ci prints for the exact body it read, so
-# an edited or replacement body needs a new ruling. The chief reads the body
-# and gives one --finding per outside-diff finding in it. A fixed sha must be
-# on <head-sha> and, when <prior-head> resolves here, neither <prior-head> nor
-# one of its ancestors. It
-# writes a finding row cr-drift-<digest> at <prior-head> (ledger-append.sh
-# finding, a no-op when one is there) and a signed disposition row on it,
-# set.disposition = drift:<finding>,<finding>,... at <head-sha>. check-ci
-# (_cr_drift_ruled) accepts the drift only on the latest such row for this PR,
-# <head-sha>, <prior-head> and <digest> with a valid mac and a chief source; a
-# record never carries to another head or another body.
-#
-# record appends one ledger row (through ledger-append.sh disposition) to
-# <git-common-dir>/cr-critic-scores.jsonl:
-#   {"kind":"amend",...,"target_head","finding_id","set":{"disposition":...},
-#    "source":"judge:<qid>"|"console:<name>","attest":[...],"pr","head","mac"}
-# The mac is go_msg_mac himmel-disposition-v1 over pr|head|branch|finding_id|
-# target_head|disposition|source|attest (the GO key), so an edited row fails.
-# It refuses a chief-spawned worker or relay (exit 3), as go.sh does.
-#
-# check reads every finding on the PR's head branch, at any head, with amends
-# applied. A crit/imp whose verdict is deferred (or that carries deferred_to and
-# is not fixed or disproved) is open unless its LATEST disposition row for this
-# PR at <head-sha> has a valid mac, is follow-up:<KEY> with all three attests,
-# names a KEY the jira CLI finds, and comes from a judge when the finding is a
-# Critical or the PR is a trust path. A judge source counts only when that qid's
-# signed verdict rules GO on <head-sha> for this PR (go_trust_verdict).
-# A finding the rows leave open, whose latest row is neither fix-here nor
-# unsigned, and that carries a deferred_to (a diff finding, perspective off), is
-# also cleared by a judge's own signed GO: a record of any qid go_trust_verdict
-# accepts at <head-sha>, not a delta no-op, whose ## Verdict block holds the line
-#   <fid>@<finding head> follow-up:<KEY> attest:ci-green,no-data-loss,no-weakened-guard
-# with <KEY> equal to the finding's deferred_to and known to Jira. A NO-GO for the
-# PR at or after <head-sha> (go_nogo_after) vetoes every such ruling, and a root,
-# scope, directory or record that route cannot read whole is exit 2.
-# --repo <owner/repo> reads the judge verdicts from that adopted repo's bucket (where
-# write-verdict.sh --repo writes them); without it, today's harness bucket.
-# The head-branch read rides the read token through scripts/lib/gh-read.sh, main when none is set.
-# JIRA_CMD and GH_CMD replace the CLIs (tests).
-#
-# Exit codes: 0 recorded / PASS, 1 check refused, 2 usage or cannot evaluate (a head-branch
-#             read GitHub refused or that stalled past CR_DISPOSITION_GH_TIMEOUT also prints the
-#             one QUOTA-PAUSE / GH-STALL line and, on a check, leaves a quota marker),
-#             3 record or drift from a chief worker or relay.
-#
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 recorded or passed, 1 check refused, 2 usage or cannot evaluate, 3 record or drift from a chief worker or relay.
 set -u
 
 usage() {
@@ -75,6 +14,22 @@ usage() {
 ATTEST_ALL="ci-green,no-data-loss,no-weakened-guard"
 DRIFT_ID=""
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cr-disposition.sh: record and check what happens to a deferred Critical or Important review finding.
+Usage: cr-disposition.sh record <pr> <head-sha> <finding_id>@<finding_head> fix-here|follow-up:<KEY> --source judge:<qid>|chief [--attest ci-green,no-data-loss,no-weakened-guard]
+       cr-disposition.sh check <pr> <head-sha> [--trust-path yes|no] [--repo <owner/repo>]
+       cr-disposition.sh drift <pr> <head-sha> <prior-head> --body <digest> --source chief --finding fixed@<sha>|disproved|follow-up:<KEY> [--finding ...]
+       cr-disposition.sh ruled <pr>|branch:<name> <head-sha> <finding_id>@<finding_head> [...]   (read only)
+A follow-up clears a finding only with all three attests; on a Critical or a trust path only from a judge.
+drift rules on a CodeRabbit review body the parser cannot read; <digest> is what check-ci prints.
+Env: JIRA_CMD, GH_CMD (replace the CLIs), CR_DISPOSITION_GH_TIMEOUT.
+Exit: 0 recorded or passed, 1 check refused (ruled: not all upheld), 2 usage or cannot evaluate,
+3 record or drift from a chief worker or relay.
+EOF
+  exit 2 ;;
+esac
 VERB="${1:-}"; shift 2>/dev/null || true
 case "$VERB" in record|check|drift|ruled) ;; *) usage; exit 2 ;; esac
 PR="${1:-}"; SHA="${2:-}"; shift 2 2>/dev/null || { usage; exit 2; }

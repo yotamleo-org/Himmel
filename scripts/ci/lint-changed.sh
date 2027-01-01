@@ -36,6 +36,7 @@ run_lint() {
         env-values)
             from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
         platform-dropped)
+            rm -f "$gate"/scripts/handover/{,chief-kit/}platform-dropped.re || return
             p=scripts/handover/platform-dropped.re
             git cat-file -e "$rules:$p" 2> /dev/null || p=scripts/handover/chief-kit/platform-dropped.re
             from_rules scripts/lint/{check-platform-dropped.sh,platform-dropped-allow.json} "$p" && bash "$gate/scripts/lint/check-platform-dropped.sh" --range "$base" ;;

@@ -142,6 +142,12 @@
       "#      tested:` when the diff touches scripts/**, *.sh/.bash/.zsh/.ps1/.psm1/"
     ]
   },
+  "scripts/handover/known-findings.sh": {
+    "reason": "classifier vocabulary (platform names / extension list), not a Windows code path",
+    "lines": [
+      "    if (/\\bwindows\\b|\\.ps1\\b|powershell|\\bpwsh\\b|git.?bash|\\bmsys2?\\b|cygwin/i.test(r.text)) reason = \"windows\";"
+    ]
+  },
   "scripts/handover/librarian-cadence.sh": {
     "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
     "lines": [
@@ -151,6 +157,9 @@
   "scripts/handover/platform-dropped.re": {
     "reason": "the shared platform-dropped detector pattern itself",
     "lines": [
+      "# Windows and WSL are dropped platforms. gen-briefs.py and next-dispatchable.sh both read the",
+      "# case-sensitively (Windows / WINDOWS) so lowercase chief wording ('chief windows', '5-hour",
+      "# (each qualifier a whole word, so 'runtime Windows' still matches); 'Windowed' never matches.",
       "(?<!\\bcontext )(?<!\\btime )(?<!\\btoken )(?<!\\brate )(?<!\\bsliding )(?<!\\busage )(?-i:\\b(?:Windows|WINDOWS)\\b)|\\bwsl2?\\b|\\bpowershell\\b|\\bpwsh\\b|\\.ps1\\b|\\bgit[ -]bash\\b|\\bmsys2?\\b|\\bmingw(?:32|64)?\\b|\\bwin32\\b|\\bcmd\\.exe\\b|\\.exe\\b|\\bcygwin(?:_nt)?\\b|\\bMSYS_NO_PATHCONV\\b|\\bMSYS2_ARG_CONV_EXCL\\b"
     ]
   },

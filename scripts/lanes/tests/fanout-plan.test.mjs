@@ -1,4 +1,5 @@
 // scripts/lanes/tests/fanout-plan.test.mjs
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

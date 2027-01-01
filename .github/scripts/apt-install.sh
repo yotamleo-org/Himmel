@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # .github/scripts/apt-install.sh -- install apt packages on a CI runner so a
 # stalled Ubuntu archive mirror cannot kill the job.
-#
-# Order, each attempt under its own `timeout`:
-#   1. cached .debs  -- `install --no-download` from $APT_ARCHIVES (restored by
-#                       actions/cache); skipped when the cache is empty.
-#   2. plain install -- against the runner's configured (primary) mirror.
-#   3. alternate     -- rewrite the mirror host in the apt sources (or the
-#                       mirror+file: list they point at) to $APT_ALT_MIRROR
-#                       (default archive.ubuntu.com, us.archive.ubuntu.com when
-#                       that is already the primary), refresh the index, retry.
-# On final failure prints ONE line naming the mirrors and the packages.
-#
-# Usage: apt-install.sh <pkg>...      (a pkg may carry a version pin: 'ffmpeg=7:6.1.*')
-# Test seams (scripts/ci/test-apt-install.sh): APT_GET, APT_SUDO, APT_ARCHIVES,
-# APT_SOURCES_FILES, APT_ALT_MIRROR, APT_T_CACHED, APT_T_PLAIN, APT_T_ALT.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+apt-install.sh: install apt packages on a CI runner; a stalled mirror does not end the job at once.
+Usage: apt-install.sh <pkg>...    (a pkg may carry a version pin, like 'ffmpeg=7:6.1.*')
+Tries, each under its own timeout: the cached .debs, the configured mirror, then another mirror.
+Trying the other mirror rewrites the runner's apt sources, and they stay rewritten.
+Variables: APT_ARCHIVES (.deb cache), APT_ALT_MIRROR (other mirror host).
+Exit: 0 installed, 1 every attempt failed (one line names the mirrors and packages), 2 no package named.
+EOF
+  exit 0 ;;
+esac
 
 [ "$#" -gt 0 ] || { echo "usage: apt-install.sh <pkg>..." >&2; exit 2; }
 

@@ -1,26 +1,6 @@
 #!/usr/bin/env node
 // scripts/ci/js-suite-manifest.mjs — turns each JS/TS runner's own report into
-// per-file lines, beside the shell shard manifest:
-//   ran <rc> <repo-relative path>    skip <repo-relative path>
-//
-//   js-suite-manifest.mjs --out <file> --report <node|bun|vitest> <report-file> <cwd> [--report ...]
-//
-// Per file, from the reports only (no glob, no suffix list):
-//   node    a counted pass is a test:pass of kind "test", skip and todo unset, that
-//           is no parent (the line before it for the same file has no greater
-//           nesting) and is not the pass node writes for a file with no tests
-//           (named after its file); skip or todo set is a skip (a failing todo
-//           too); any other test:fail is a failure.
-//   bun     the top-level <testsuite> (no line=): tests - failures - skipped
-//           passes, skipped skips, failures fail.
-//   vitest  an assertionResults[] status "passed" passes; skipped, pending, todo
-//           or disabled skips; "failed", or a file status "failed", fails.
-// Then: any failure is `ran 1`, a counted pass `ran 0` (with a skip too, also a
-// `::notice title=js-suite-mixed::<path>` on stdout), only skips `skip`, else no
-// line. A path resolves against its report's <cwd> and is kept only when
-// `git ls-files` lists it. A missing report or cut Node stream adds "partial".
-// Exit 0 once the arguments parse: a writer fault means fewer
-// lines, so suites go local, never a red CI step.
+// per-file lines, beside the shell shard manifest
 import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -255,4 +235,15 @@ function main() {
   return 0;
 }
 
-process.exitCode = main();
+if (process.argv[2] === '-h' || process.argv[2] === '--help') {
+  console.log([
+    'js-suite-manifest.mjs: turn each JS test runner\'s report into `ran <rc> <path>` or `skip <path>` lines.',
+    'Usage: js-suite-manifest.mjs --out <file> --report <node|bun|vitest> <report-file> <cwd> [--report ...]',
+    'A path resolves against its report\'s <cwd>. Only paths git tracks are kept; a built file',
+    'git does not track counts as the one source its map names. A report that is missing or found cut adds `partial`.',
+    'Exit: 0 once the arguments parse (a writer fault only means fewer lines), otherwise 2.',
+  ].join('\n'));
+  process.exitCode = 0;
+} else {
+  process.exitCode = main();
+}

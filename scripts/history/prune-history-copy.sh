@@ -99,14 +99,22 @@ HAVE_LOCK=0
 trap 'rm -rf "$SCRATCH"; [ "$HAVE_LOCK" -eq 0 ] || rm -rf "$LOCK"' EXIT
 
 if [ "$APPLY" -eq 1 ]; then
-    if ! mkdir "$LOCK" 2>/dev/null; then # prim-ok: fail fast on a second prune run instead of queueing behind it, and reclaim a dead owner's lock
+    # shellcheck source=../lib/flock.sh
+    . "$HERE/../lib/flock.sh" || die "cannot load the archive mutex"
+    [ -n "$HIMMEL_FLOCK_BIN" ] || die "archive mutex is unavailable"
+    exec 9<"$DEST" || die "cannot open the archive mutex for $DEST"
+    himmel_flock -n -E 4 9
+    lock_rc=$?
+    [ "$lock_rc" -ne 4 ] || die "another prune run holds $LOCK"
+    [ "$lock_rc" -eq 0 ] || die "cannot lock the archive $DEST"
+    if [ -e "$LOCK" ] || ! mkdir "$LOCK" 2>/dev/null; then # prim-ok: retain the PID record for live and stale locks from older runs
         holder="$(cat "$LOCK/pid" 2>/dev/null)"
         [ -n "$holder" ] || { sleep 1; holder="$(cat "$LOCK/pid" 2>/dev/null)"; }
         if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
             die "another prune run (pid $holder) holds $LOCK"
         fi
         rm -rf "$LOCK"
-        mkdir "$LOCK" 2>/dev/null || die "cannot take the lock $LOCK" # prim-ok: same fail-fast lock as above
+        mkdir "$LOCK" 2>/dev/null || die "cannot create the owner directory $LOCK" # prim-ok: the archive directory mutex is already held
     fi
     HAVE_LOCK=1
     printf '%s\n' "$$" > "$LOCK/pid" || die "cannot write the lock owner"

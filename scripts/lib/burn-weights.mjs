@@ -1,7 +1,4 @@
 // burn-weights.mjs - the cache-read price per model for the JS/TS cost code.
-// Reads scripts/lanes/lib/cache-read-weights.tsv, the one table scripts/lanes/lib/burn-weights.sh also
-// reads. A model with no row, or none given, reads at the default (0.1);
-// WORKER_SESSION_BURN_W_CACHE_READ set in the environment prices every model flat.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

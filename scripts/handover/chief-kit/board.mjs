@@ -11,8 +11,6 @@
 // diffing the file itself. "Changed" compares the freshness signatures (below) against what the
 // board file on disk carried before this write.
 //
-// Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s); the line says so and no board is written.
-//
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
 //
@@ -32,7 +30,7 @@
 // PLATFORM GUARD: The chief kit is Linux-only (tick.sh
 // reads pgrep, atq and the konsole launch logs). Node ESM, no dependencies.
 //
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync as execChild, spawnSync as spawnChild } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -45,6 +43,13 @@ import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
 import { redact, goalOf } from './redact.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const startedAt = Date.now();
+const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(process.env.BOARD_TICK_TIMEOUT_MS) : 40000;
+let readsUntil = startedAt + Math.max(10000, 1.25 * tickTimeoutMs);
+const capped = (o) => (readsUntil === Infinity ? o
+    : { ...o, timeout: Math.max(1, Math.floor(Math.min(o.timeout, readsUntil - Date.now()))), killSignal: 'SIGKILL' });
+const execFileSync = (cmd, cmdArgs, o) => execChild(cmd, cmdArgs, capped(o));
+const spawnSync = (cmd, cmdArgs, o) => spawnChild(cmd, cmdArgs, capped(o));
 
 function handoverRoot() {
     try {
@@ -208,28 +213,49 @@ const tickEnv = { ...process.env };
 for (const k of ['DOC', 'TOKEN', 'WORKERS']) delete tickEnv[k];
 if (tickEnv.TICK_DEADLINE_SEC === undefined) tickEnv.TICK_DEADLINE_SEC = '30';
 tickEnv.TICK_FAST = '1';
-const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(process.env.BOARD_TICK_TIMEOUT_MS) : 40000;
 let tickLine = '';
 let fp = '';
 const queueLines = [];
-try {
-    const cmd = tickBin.endsWith('.sh') ? ['bash', [tickBin, ...tickArgs]] : [tickBin, tickArgs];
-    const out = execFileSync(cmd[0], cmd[1], { encoding: 'utf8', env: tickEnv, timeout: tickTimeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
+tickEnv.TICK_PROGRESS = '1';
+const parts = [];
+readsUntil = Infinity;
+const readTick = (out) => {
     for (const l of out.split('\n')) {
+        const part = /^# tick-part (\d+) ([a-z]+)(?: (.*))?$/.exec(l);
+        if (part) parts.push({ ms: Number(part[1]), name: part[2], fields: part[3] || '' });
         if (l.startsWith('TICK ') && !tickLine) tickLine = l;
         const m = /^board-fp=([0-9a-f]{16})$/.exec(l);
         if (m) fp = m[1];
         if (/^# queue(-head)?\t/.test(l)) queueLines.push(l.split('\t'));
     }
+};
+let timedOut = false;
+try {
+    const cmd = tickBin.endsWith('.sh') ? ['bash', [tickBin, ...tickArgs]] : [tickBin, tickArgs];
+    readTick(execFileSync(cmd[0], cmd[1], { encoding: 'utf8', env: tickEnv, timeout: tickTimeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] }));
 } catch (e) {
     if (e && e.code === 'ETIMEDOUT') {
-        console.error(`board: tick.sh did not finish within ${Math.round(tickTimeoutMs / 1000)}s (stalled); the board was not refreshed`);
+        timedOut = true;
+        readsUntil = startedAt + 2.5 * tickTimeoutMs;
+        readTick(String(e.stdout || ''));
+    }
+}
+const stoppedAt = timedOut ? parts.at(-1)?.name || 'setup' : '';
+if (parts.length || timedOut) {
+    const times = parts.map((p, i) => `${i ? parts[i - 1].name : 'setup'}=${p.ms - (i ? parts[i - 1].ms : 0)}ms`);
+    console.error(`board: tick parts ${[...times, ...(stoppedAt ? [`stalled=${stoppedAt}`] : [])].join(' ')}`);
+}
+if (timedOut) {
+    const late = `board: tick.sh did not finish within ${Math.round(tickTimeoutMs / 1000)}s (stalled)`;
+    if (parts.length < 2) {
+        console.error(`${late}; the board was not refreshed`);
         process.exit(3);
     }
+    console.error(`${late}; the board holds the parts that finished, not ${stoppedAt} or later`);
 }
 if (!tickLine) fp = '';
 const field = {};
-for (const m of tickLine.matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
+for (const m of [...parts.map((p) => p.fields), tickLine].join(' ').matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
 const pairs = (v) => new Map((v || '').split(',').map((p) => p.split(':')).filter((p) => /^N\d+[a-z]*$/.test(p[0] || '')).map((p) => [p[0], p.slice(1).join(':')]));
 const locks = pairs(field.workers);
 const usage = field.usage;
@@ -263,9 +289,12 @@ const projectLine = /The project this console is FOR is \*\*`([^`]*)`\*\*/.exec(
 const prRepo = projectLine && projectLine[1].startsWith('/') ? projectLine[1] : repo;
 const readHelper = fileURLToPath(new URL('../../lib/gh-read.sh', import.meta.url));
 const GH = process.env.BOARD_GH || (existsSync(readHelper) ? readHelper : 'gh');
+const ghUntil = timedOut ? Date.now() + Math.floor(0.75 * tickTimeoutMs) : Infinity;
 const ghJson = (ghArgs) => {
+    const left = Math.min(45000, ghUntil - Date.now());
+    if (left <= 0) return null;
     try {
-        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: 45000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
+        return JSON.parse(execFileSync(GH, ghArgs, { cwd: prRepo, encoding: 'utf8', timeout: left, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_READ_QUIET: '1' } }));
     } catch { return null; }
 };
 const gh = (ghArgs) => {
@@ -278,7 +307,7 @@ const mergedPrs = gh(['pr', 'list', '--state', 'merged', '--limit', '1000', '--s
 const primaryRoot = () => {
     try {
         const common = gitClean(['-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-            { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+            capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         if (common) return dirname(common);
     } catch { }
     return resolve(HERE, '..', '..', '..');
@@ -520,7 +549,7 @@ const trend = { cost: null, exploration: null, failures: null };
         if (existsSync(inboxPath)) inbox = readFileSync(inboxPath, 'utf8').split('\n').filter((l) => l.startsWith('- ')).length;
         trend.failures = { since: start, memory_inbox: inbox, classes: [] };
         if (!sorted.length) return;
-        const toolHealth = readToolHealth(process.env, new URLSearchParams({ since: start }));
+        const toolHealth = timedOut ? {} : readToolHealth(process.env, new URLSearchParams({ since: start }));
         const rates = toolHealth.class_rates || {}, counts = toolHealth.class_counts || {};
         const rateOf = (cls, c) => (typeof rates[cls] === 'number' && counts[cls] === c.events ? rates[cls] : null);
         trend.failures.classes = sorted.map(([cls, c]) => ({ class: redact(cls), sessions: c.workers.size, events: c.events, rate: rateOf(cls, c),
@@ -723,10 +752,10 @@ docResults.forEach((b, i) => {
 });
 const githubOf = (dir) => {
     try {
-        const url = gitClean(['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const url = gitClean(['-C', dir, 'remote', 'get-url', 'origin'], capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/.exec(url);
         if (!m) return null;
-        const top = gitClean(['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const top = gitClean(['-C', dir, 'rev-parse', '--show-toplevel'], capped({ encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
         return { base: `https://github.com/${m[1]}/${m[2]}`, top };
     } catch { return null; }
 };
@@ -913,6 +942,7 @@ const legTimeToday = legRows.map(({ m }) => m).concat(doneLegs.map((l) => legMod
 const boardModel = {
     schema: 'himmel.board/1',
     generated_at: isoOf(now.getTime()),
+    ...(stoppedAt ? { tick_stopped_at: stoppedAt } : {}),
     console: { name: consoleName, archive_legs: doneLegs.length },
     headline: { live: fleetOk ? fleetLive : liveLegs.length, cap: fleetOk ? fleetCap : null, merged_today: mergedToday, needs_you: needsYou.length, blocked: countState('blocked') },
     pool,

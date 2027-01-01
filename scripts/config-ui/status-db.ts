@@ -4,6 +4,8 @@
 import { openReader, resolveRoot, rowLog } from "../state/db.mjs";
 import { pilotLines } from "../state/chief-order.mjs";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
+// @ts-ignore plain ESM
+import { waiting } from "../state/tree-rows.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
@@ -175,4 +177,22 @@ export function readDbFacts(env: Env, onFile?: (file: string) => void, about?: s
   const { root, dbPath } = resolveRoot({ env });
   const db = openReader(dbPath) as Db;
   try { return factsOf(db, root, onFile, about); } finally { db.close(); }
+}
+
+/** who = who does the next step, holder = the thread that has the branch. */
+export type BranchRow = { wait: string; who: string; holder: string; since: string; name: string; ticket: string; head: string; host: string; pr: string };
+
+/** null = no branch rows to show: no database, it is switched off, or the first pass has not run here. "unread" = there is a database and reading it failed. */
+export function readBranches(env: Record<string, string | undefined>): BranchRow[] | "unread" | null {
+  try {
+    const root = resolveRoot({ env }), db = openReader(root.dbPath);
+    try {
+      if (!(db.prepare("SELECT 1 FROM meta WHERE key = 'enabled' AND value = '1'").all().length
+        && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length
+        && db.prepare("SELECT 1 FROM rows WHERE type = 'branch' LIMIT 1").all().length)) return null;
+    } finally { db.close(); }
+    return waiting(root) as BranchRow[];
+  } catch (e) {
+    return (e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message)) ? null : "unread";
+  }
 }

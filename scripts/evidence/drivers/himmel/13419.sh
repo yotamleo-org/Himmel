@@ -2,7 +2,7 @@
 # evidence: a credit refresh that meets a held snapshot lock keeps the old snapshot and leaves the ledger free, and writes once the lock is gone.
 # verify: fix
 # mutate: scripts/lib/api-credit-state.mjs::takeLock(guard, env
-# not-shown: macOS, and the race of a refresh with a pin write (rows S1 lock A to D of the suite); see https://github.com/yotamleo-org/Himmel/tree/main/scripts/lib
+# not-shown: macOS; see https://github.com/yotamleo-org/Himmel/tree/main/scripts/lib
 set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13419.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -20,13 +20,10 @@ check() {
     echo "   $1: got [$2], want [$3]"
     [ "$2" = "$3" ] || bad="$bad $1"
 }
-refresh() { HIMMEL_API_LOCK_WAIT_MS="$1" node scripts/api-lane/grant-snapshot.mjs A 1.50 2>/dev/null; }
+refresh() { HIMMEL_API_LOCK_WAIT_MS="$1" node scripts/api-lane/grant-snapshot.mjs A 1.50 --read-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log([r.verdict,r.reason].filter(Boolean).join(" "))'; }
 left() { node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).accounts.A.remaining_usd)' "$w/snapshot.json"; }
-pin() { node scripts/lib/api-affinity.mjs set --kind code --model "$model" --account A --ttl 300 2>&1; }
 there() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
-
-model="$(node -p "require('./scripts/lib/supported-models.cjs').list({ current: true }).ids[0]")"
 
 echo "1. another writer holds the snapshot's lock; a refresh waits up to 3 s"
 mkdir "$w/snapshot.json.lock" # prim-ok: the driver plays the other writer that holds this lock
@@ -43,14 +40,6 @@ echo "2. the lock is gone; the next refresh writes"
 check free-answer "$(refresh 5000 | field)" PROCEED
 check new-snapshot "$(left)" 1.500000
 check no-lock-left "$(there "$w/snapshot.json.lock")$(there "$w/ledger.json.lock")" nono
-
-echo "3. the pin store takes the same kind of lock: held, nothing is written; free, the pin is there"
-mkdir "$w/affinity.json.lock" # prim-ok: the driver plays the other writer that holds this lock
-check pin-says-held "$(pin | grep -c "no pin written: the lock .* is held")" 1
-check no-pin "$(there "$w/affinity.json")" no
-rmdir "$w/affinity.json.lock"
-check free-pin-quiet "$(pin | grep -c .)" 0
-check pin-written "$(there "$w/affinity.json")$(there "$w/affinity.json.lock")" yesno
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

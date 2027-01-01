@@ -1,29 +1,22 @@
 #!/usr/bin/env bash
 # scripts/guardrails/guard-gh.sh - verb/state dispatcher for himmel-gh.
-#
-# Usage:
-#   guard-gh.sh pr-create [--allow-dirty] [--allow-merged-base] [other gh args...]
-#   guard-gh.sh pr-push   [--allow-stale]                       [other gh args...]
-#   guard-gh.sh pr-merge  [--admin] <PR-N>                       [other gh args...]
-#
 # Exit codes:
 #   0 - proceed (no message on stderr; cleaned argv on stdout)
 #   1 - proceed-with-warning (stderr explains; cleaned argv on stdout)
 #   2 - refuse (stderr explains; stdout empty; do NOT run the underlying gh)
-#
-# Predicate errors (rc=2 from lib.sh) propagate as a fail-closed exit 2.
-#
-# Flag semantics:
-#   --allow-dirty       : skip is_dirty refusal for pr-create
-#   --allow-merged-base : skip is_merged_into_main refusal for pr-create
-#   --allow-stale       : skip is_behind_origin_main warning for pr-push
-#   GH_ADMIN_MERGE_OK=1 : env bypass for `pr-merge --admin` refusal
-#
-# Unknown flags pass through unchanged in the cleaned argv on stdout -
-# `gh` handles them. The dispatcher inspects only the flags listed above,
-# strips the `--allow-*` ones, and emits the remainder one-per-line.
-# `--admin` is INSPECTED for the refusal decision but FORWARDED unchanged.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat >&2 <<'EOF'
+guard-gh.sh: check git state before a gh call. It prints the cleaned arguments, one per line.
+Usage: guard-gh.sh pr-create [--allow-dirty] [--allow-merged-base] [gh args...]
+       guard-gh.sh pr-push   [--allow-stale] [gh args...]
+       guard-gh.sh pr-merge  [--admin] <PR> [gh args...]
+--admin is refused unless GH_ADMIN_MERGE_OK=1. Other flags pass through.
+Exit: 0 proceed, 1 proceed with a warning, 2 refuse (do not run gh).
+EOF
+  exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh

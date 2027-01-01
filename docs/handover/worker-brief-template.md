@@ -21,26 +21,20 @@ A worker inherits **nothing** from the chief's context. Everything it needs is
 in this file: if it is not written here, it does not exist.
 
 **v3: the invariant rules moved out of the brief.** They live in
-[`worker-preface.md`](worker-preface.md), which
-`headed-arm-worker.sh --profile <name>` appends to the worker's system prompt
-(`--append-system-prompt-file`). **No rule was dropped — every one of them
+[`worker-preface.md`](worker-preface.md), which the worker
+thread's first message names. **No rule was dropped — every one of them
 moved**, and the preface says so to the worker in its own words. What stays here
 is the part that is different for every worker: who this worker is, what it is doing,
-and what it must not touch. `headed-arm-worker.sh` **refuses** (exit 2) a launch
-with no `--profile`; `--no-profile` is the explicit opt-out, and
-then the preface is not injected, so paste it into the brief yourself or the
-worker is under-briefed.
+and what it must not touch.
 
-**Composed profiles.** `--profile` and the brief's `profile:` line
-take a comma list (`design,design-motion`, no spaces): the worker gets the union of
-the members' plugin sets. `operator`, `bare` and the chief/relay/judge role
-profiles cannot be members. A worker that needs a skill outside its fixed profile
-asks its chief for a read-only consult instead (`CONSULT <list> :: <question>
-:: read: <paths>`, see `worker-preface.md`); the chief launches it with
-`headed-arm-worker.sh --consult --profile <list> --chief <name> …` and relays the
+**One profile.** The brief's `profile:` line names one profile: the chief starts the
+worker on the T3 provider instance of that profile
+([provider instances](../internals/t3-provider-instances.md)), and a list of profiles
+has no instance. A worker that needs a skill outside its fixed profile
+asks its chief for a read-only consult instead (`CONSULT <profile> :: <question>
+:: read: <paths>`, see `worker-preface.md`); the chief starts it as a T3 thread and relays the
 answer back with `chief-kit/consult-relay.sh <consult-doc> <asker>`.
-Deepseek briefs no longer paste the coordination paragraph: `--lane deepseek`
-always appends [`worker-preface-claudex.md`](worker-preface-claudex.md).
+A deepseek worker also reads [`worker-preface-claudex.md`](worker-preface-claudex.md).
 
 ---
 
@@ -81,17 +75,14 @@ template_version: 3
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
 > `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
-> <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
-> refuses to launch an Opus or Fable
-> model without it.>
+> <Omit this line entirely for a Sonnet or Haiku worker — `gen-briefs.py`
+> refuses an Opus or Fable worker without it.>
 
 > <Live test line, only for a worker that writes to a real Jira (workers.json
 > `live_test: "jira"`): gen-briefs.py writes here the line
 > `> **Live test:** jira TEST own=KEY-1,KEY-2 — first run the jira CLI's `live-test --mark own=KEY-1,KEY-2`, then `live-test --require`: …`,
 > with TEST from `jira live-test --json` (the station's `JIRA_TEST_PROJECT`)
-> and `own=` from the worker's keys, and `headed-arm-worker.sh` turns that line
-> into the `HIMMEL_JIRA_LIVE_TEST` marker (it refuses `--headless` for such a
-> doc). A chief that rules a brief is not a live test although its text reads
+> and `own=` from the worker's keys. A chief that rules a brief is not a live test although its text reads
 > like one sets `live_test: {"none": "REASON"}`, which writes
 > `> **Live test:** none — REASON` and sets nothing. Otherwise there is no
 > line; gen-briefs refuses an unmarked brief that names a live Jira test phrase
@@ -453,15 +444,15 @@ Edit both together.
 | Explicit do-nots | Scope widens past the ticket into a neighbouring worker's job. |
 | Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time and at launch, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
 | Inherited PR block (resume or takeover only) | A resumed worker merges forward and pushes a PR the base has since made obsolete, because "no conflicts" reads as "still current". A takeover that rewrites the branch drops the original authors' credit. |
-| `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
-| Prior art line (required) | Without a line that asks for retrieval, hardly any worker searches first, so work is re-derived or duplicated. The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh` refuses the launch unless `--no-prior-art-check` is passed. |
+| `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`. Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
+| Prior art line (required) | Without a line that asks for retrieval, hardly any worker searches first, so work is re-derived or duplicated. The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes). |
 | Exemplar line (optional) | A worker told only to "add a gate" copies the nearest older gate, which may be the stale shape. Naming the one file that shows the paved path (e.g. `scripts/hooks/check-unchecked-mktemp.sh`, `scripts/handover/chief-kit/test-ready-check.sh`) makes the worker imitate that. Instructional only, no validator: judge it by drift before anyone gates it. |
-| The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. It is injected by `--profile`, so a brief that omits it AND uses `--no-profile` is a worker running on vibes (a launch with neither is refused). |
+| The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. A worker whose first message does not name it runs without those rules. |
 | `completes-ticket:` line | `merge-on-green.sh` closes the ticket only on `--jira-transition` (opt-in, because a default closes multi-PR tickets early). Without the line every worker guesses whether its PR finishes the ticket: in one shift six bare merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |
 | Proof leg section (`kind: proof`) | A hand-written proof brief keeps the PR Contract and overrides it in prose ("no commit, no PR"), so the worker reconciles two contracts: it opens a PR, or edits a repo file the brief never allowed, and a CLOSE rests on an exit code. The generated brief replaces the Contract and the Scope block as a unit, refuses a Writes that is not a bucket `specs/audits/*.md` file, and ends in three empty reads that show no repo write. |
 | Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
 | Guard escape tests block (guard/hook tickets) | A worker hand-writing bypass-shaped rows was stopped by a safety classifier and parked (N1308); without the block the next guard worker improvises instances again, or retries a stop by rephrasing it. |
-| Tier line (Opus/Fable only) | Without a trimmed, non-blank reason opening with one of the four exact-lowercase category tags (`design`, `unverified-finding`, `tier-return`, `operator-ruling`), `headed-arm-worker.sh` refuses the launch (CLAUDE.md: "raise effort before tier") — the tag is validated and the free text after it must be non-blank, but its content is otherwise unrestricted, so a paraphrase can never be falsely rejected. For a standing operator ruling on model choice, `operator-ruling:` free text names the ruling, its date and where it was given, so the chief can trace the Opus/Fable spend back to it. |
+| Tier line (Opus/Fable only) | Without a trimmed, non-blank reason opening with one of the four exact-lowercase category tags (`design`, `unverified-finding`, `tier-return`, `operator-ruling`), `gen-briefs.py` refuses the worker (CLAUDE.md: "raise effort before tier") — the tag is validated and the free text after it must be non-blank, but its content is otherwise unrestricted, so a paraphrase can never be falsely rejected. For a standing operator ruling on model choice, `operator-ruling:` free text names the ruling, its date and where it was given, so the chief can trace the Opus/Fable spend back to it. |
 
 ## What the chief must also do (2026-09-13)
 
@@ -503,8 +494,8 @@ Edit both together.
   cites that spec. This is the routing point: one config UI shipped a single
   fact as two findings because no one asked which existing surface already
   computed it. Limit: brief-template prose is the first layer; on its first
-  drift, escalate to a structural check in `headed-arm-worker.sh` that refuses a
-  surface ticket's launch without a lint-clean spec path.
+  drift, escalate to a structural check in `gen-briefs.py` that refuses a
+  surface ticket's brief without a lint-clean spec path.
 - (h) **A design worker's brief names the signing checks.** In a spec round it runs
   `bun <himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --lint`, in a
   plan round `sign-shape <spec> --plan <plan> --lint`, before every critic

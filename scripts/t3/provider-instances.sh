@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
-#
-# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--compose <a,b> --reason <why>] --settings-file <path>
-#   --dry-run  (default) print a diff of providerInstances against <path>, then the
-#              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
-#              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
-#              non-claudeAgent instance the settings carry (guard-t3-thread-tools.sh
-#              refuses an id missing from that list once it exists).
-#              It also names the built-ins "codex" and "claudeAgent", entry or none, since T3
-#              enables them unconfigured (pingdotgg/t3code c621d5fe,
-#              packages/contracts/src/settings.ts, DEFAULT_ENABLED_DEFAULT_INSTANCES); one is off
-#              the list only when its entry has enabled:false or config.enabled:false
-#              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
-#   --apply    refresh installed Codex role skills, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
-#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A changed profile with a working T3 session keeps its old entry and waits, the others are written (a dry run says which); --close-working-sessions writes all of them.
-# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 at least one changed profile waits because a T3 session on it works, also when others were written; when T3's state cannot be read, every change waits and nothing is written;
-# rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
-# launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
-# seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
-# nothing run).
-# Every claudeAgent_<profile> instance (new or already covering a profile) gets config.usageLimits
-# false when it carries none (null counts as none); a T3 Code that reads the key then skips the
-# usage-limits probe and shows no limits row for it, and an older one ignores it. An explicit
-# value is kept, and the built-in "claudeAgent" instance is left alone.
-# Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
-# gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
-# CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
-# entry the operator set is kept, and an environment that is not a list is left alone. Every instance also gets TMPDIR=<disk temp root>/session.t3-<id> (--apply makes it, mode 700), Claude ones CLAUDE_CODE_TMPDIR=/tmp. <settings file>.tmproot keeps every root used, so a moved root or a restored backup carries those entries along.
-# A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
-# Env seams: T3_PI_PROFILES (comma list). "operator" alone may resolve to no settings; it
-# gets an instance carrying only the resolver's default Artifact deny, as does the built-in
-# "claudeAgent" instance. Scripts, registries and the settings folder are the primary
-# checkout's only (docs/internals/t3-provider-instances.md).
-# Relay copies: .t3.relay_instances in $HOME/.himmel/config.json (absent or [] = none) adds
-# "<id>_relay" beside each listed instance; T3_PI_BUILTIN_RELAY=1 also lets the built-in
-# "codex" (no entry) get a driver-only copy.
-# Antigravity: antigravity_<p> (driver antigravity) is added for each profile that
-# antigravity-profiles.sh --list names, only when `T3CODE_HOME=<settings file's T3 home> ... --check
-# --profile <p>` exits 0 with "OK antigravity_<p>". rc 1 with "NOT OK antigravity_<p>..." adds nothing;
-# any other outcome, or a failed --list, writes nothing and exits 2. Existing antigravity entries
-# are never edited, and no "_relay" copy is made of any antigravity_* id.
-# Its seams are registered in scripts/chokepoints.json (docs/internals/t3-provider-instances.md).
 # Platform: POSIX bash 3.2+, jq, node (default resolver).
 set -u
 unset CDPATH
@@ -61,7 +20,132 @@ MAINT=0
 CLOSE=0
 COMPOSE=""
 REASON=""
+REMOVE=""
+UNOWNED=0
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
+
+usage() {
+    cat <<'EOF'
+provider-instances.sh — manage T3 Code providerInstances entries in a T3 settings file.
+
+Usage:
+  provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
+                        [--maintainer-hooks] [--only <id>]...
+                        --settings-file <path>
+  provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
+                        --compose <a,b> --reason <why>
+                        --settings-file <path>
+  provider-instances.sh [--dry-run | --apply] --remove <id>
+                        --settings-file <path>
+  provider-instances.sh --unowned --settings-file <path>
+  provider-instances.sh -h | --help
+
+Options:
+  --settings-file <path>     Target T3 settings JSON file (required; symlinks
+                             are refused).
+  --dry-run                  Default mode: print the proposed providerInstances
+                             diff, any working-session holds, session temp dirs
+                             that would be created, and recommended IDs for
+                             .t3.instance_narrow in ~/.himmel/config.json.
+                             Leaves <path> untouched.
+  --apply                    Refresh stale shared Codex role skills when no
+                             Codex session blocks it, create mode-700 session
+                             TMPDIR directories (when a disk temp root is
+                             available), back up <path> to
+                             <path>.bak.<UTC stamp> (keeping the newest
+                             T3_PI_MAX_BACKUPS, default 5), and atomically
+                             replace <path>. Changed profiles with working T3
+                             sessions keep their old entries and wait (exit 5);
+                             without --close-working-sessions, if working-
+                             session state cannot be read, all changes wait
+                             and <path> is not updated.
+  --close-working-sessions   With --apply: write all changed profiles without
+                             holding back profiles that have working sessions.
+  --maintainer-hooks         Include claudeAgent_maintainer-hooks (refused
+                             inside a Claude session where CLAUDECODE is set;
+                             cannot combine with --compose; ignored if --only
+                             does not include claudeAgent_maintainer-hooks).
+  --only <id>                Limit updates/removals to the named instance ID
+                             (repeatable; [A-Za-z0-9._-]+; cannot combine with
+                             --compose).
+  --compose <a,b>            Compose a profile from comma-separated parts
+                             (requires --reason; cannot combine with --only or
+                             --maintainer-hooks).
+  --reason <why>             Reason text for --compose.
+  --remove <id>              Take out this one entry, which no himmel profile
+                             owns. A built-in id is refused, and so is an entry
+                             with a profile's name or settings file. An entry
+                             with open threads is kept as it is. Cannot combine
+                             with --only, --compose or --maintainer-hooks.
+  --unowned                  Print the ids of the Claude, Antigravity and Codex
+                             entries no himmel profile owns, one per line, and
+                             exit. Writes nothing.
+  -h, --help                 Print this help and exit 0 (runs after the
+                             chokepoint seam guard).
+
+Behavior:
+  - Scripts, registries, and profile settings are read from the primary
+    checkout only; conflicting override env vars or an existing ~/.jq file
+    are refused (exit 2).
+  - Non-built-in claudeAgent entries covering a resolved profile get
+    config.usageLimits=false when unset or null (explicit values are kept).
+  - Every claudeAgent instance with a list/absent environment gets the
+    CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT defaults from
+    subagent-caps.sh if not already set.
+  - When a disk temp root is available, every instance with a list/absent
+    environment (except ids outside [A-Za-z0-9._-], and maintainer entries without
+    --maintainer-hooks, which keep their original form) gets
+    TMPDIR=<root>/session.t3-<id> (tracked in <path>.tmproot; a custom
+    TMPDIR is kept) and Claude instances also get
+    CLAUDE_CODE_TMPDIR set to the system temp directory if not already set.
+  - Maintainer-grant profiles refused by the resolver with rc 4 are skipped.
+    Built-in "claudeAgent" receives the default Artifact deny when it has no
+    custom launchArgs; profiles marked null or t3Entry=false in their registry
+    (including "operator") are skipped and get no new entry.
+  - Relay copies listed in .t3.relay_instances (~/.himmel/config.json) add
+    <id>_relay entries (skipped for denied roles, Antigravity profile
+    instances, and registered Codex roles; built-in "codex" with no settings
+    entry requires T3_PI_BUILTIN_RELAY=1).
+  - Antigravity profile instances (antigravity_<p>) are checked and added only
+    when <path> is <T3 home>/userdata/<file>, and when
+    antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
+    "NOT OK" skips; other failures exit 2); existing Antigravity entries are
+    not replaced wholesale, though generated displayName labels, missing
+    worker HIMMEL_CONSOLE_LEG=1 or TMPDIR env entries, and retirement cleanup
+    still apply.
+  - Codex profile instances (codex_<p>) are added—or have their launchArgs
+    updated while preserving operator launch policy—when codex-profiles.sh
+    --check --profile <p> exits 0 with "OK codex_<p>". An entry with a custom
+    homePath or shadowHomePath keeps its config, but its generated
+    displayName label, worker HIMMEL_CONSOLE_LEG and TMPDIR env entries
+    still apply. With --apply, stale shared Codex role skills are refreshed
+    once first (not when run from a Codex thread's own home; it waits while
+    a working session uses the shared Codex home or has no instance ID, or
+    working-session state cannot be read, unless --close-working-sessions),
+    and a profile that then checks OK is added or updated. rc 1 "NOT OK" skips the entry; other failures exit 2.
+  - Retired profile entries written by this tool are dropped unless open
+    threads still reference them (or open thread state is unreadable).
+
+Environment:
+  T3_PI_PROFILES             Comma-separated Claude profile list (default:
+                             plugin-profiles.mjs --list).
+  T3_PI_MAX_BACKUPS          Max <path>.bak.* backups to keep (1-9999;
+                             default: 5).
+  T3_PI_BUILTIN_RELAY=1      Allow a relay copy for built-in "codex" with no settings entry.
+  HIMMEL_TMP_ROOT            Disk temp root for per-instance TMPDIR dirs.
+
+Exit codes:
+  0   Succeeded, or --help.
+  2   Usage error, missing/symlinked/malformed <path>, ~/.jq present, pinned
+      env var conflict, resolver/helper/jq failure, or <path> changed mid-run.
+  3   Malformed launchArgs, or an instance environment/launchArgs carries a
+      guard-bypass or permission-bypass flag (<path> left untouched).
+  5   --apply: a changed profile waits on a working T3 session, a retired
+      entry is kept because open threads use it, or working/open thread state
+      could not be read (changes wait, retired entries are kept).
+  96  Chokepoint seam guard refusal (seam mismatch or unreadable guard lib).
+EOF
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -76,13 +160,24 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
+        --remove)
+            [ $# -ge 2 ] || die 2 "--remove needs an instance id"
+            case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --remove instance id '$2'" ;; esac
+            [ -z "$REMOVE" ] || die 2 "--remove takes one instance id"
+            REMOVE="$2"; shift 2 ;;
+        --unowned) UNOWNED=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] [--remove <id> | --unowned] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
 [ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
     || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
+if [ -n "$REMOVE" ]; then
+    [ -z "$COMPOSE$ONLY" ] && [ "$MAINT$UNOWNED" = 00 ] || die 2 "--remove goes without --only, --compose, --unowned and --maintainer-hooks"
+    ONLY=" $REMOVE"
+fi
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -207,16 +302,57 @@ fi
 
 NOENTRY='{}'
 RETIRED='{}'
+OWNED='[]'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
+    OWNED="$(jq -c --arg d "${pair%%:*}" --argjson had "$OWNED" '$had + [(.profiles // {}) | keys[] | $d + "_" + .]' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
     [ "${pair%%:*}" != codex ] || continue
     RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
+# shellcheck disable=SC2016
+ARGS_JQ='def arg_step($c):
+    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
+    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
+    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
+    elif $c == "\\" then .escape = true | .open = true
+    else .word += $c | .open = true end;
+  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
+      if .escape then .escape = false
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+      else arg_step($c) end)
+    | if .escape then .word += "\\" else . end
+    | if .open then .words + [.word] else .words end;
+  def settings_arg: reduce arg_words[] as $w ({};
+      if .done then .
+      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif $w == "--" then .done = true
+      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
+      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
+      else .flag = null end)
+    | .value // empty;'
+SUM_READ="$(cksum < "$FILE")"
+if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
+    NOT_OURS="$(jq -c --argjson owned "$OWNED" "$ARGS_JQ"'
+      [(.providerInstances // {}) | to_entries[]
+        | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
+        | ((.value.config | objects | .launchArgs | strings
+            | settings_arg | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null) as $made
+        | (.key | rtrimstr("_relay")) as $name
+        | select($name != $d and ($owned | index($name) or index($made) | not) and ($made // "" | startswith("claudeAgent_x-") | not)) | .key]' "$FILE")" || die 2 "jq failed"
+    if [ "$UNOWNED" = 1 ]; then
+        printf '%s' "$NOT_OURS" | jq -r '.[]'
+        exit 0
+    fi
+    jq -e --arg i "$REMOVE" '(.providerInstances // {}) | has($i)' "$FILE" >/dev/null || die 2 "--remove $REMOVE: no such entry; nothing written"
+    printf '%s' "$NOT_OURS" | jq -e --arg i "$REMOVE" 'index($i) != null' >/dev/null \
+        || die 2 "--remove $REMOVE: a himmel profile or T3 Code itself owns this entry; nothing written"
+fi
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
 
 TMP_BASE=""
@@ -414,27 +550,7 @@ fi
 
 MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
-MARK_JQ='def arg_step($c):
-    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
-    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
-    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
-    elif $c == "\\" then .escape = true | .open = true
-    else .word += $c | .open = true end;
-  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
-      if .escape then .escape = false
-        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
-      else arg_step($c) end)
-    | if .escape then .word += "\\" else . end
-    | if .open then .words + [.word] else .words end;
-  def settings_arg: reduce arg_words[] as $w ({};
-      if .done then .
-      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
-      elif $w == "--" then .done = true
-      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
-      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
-      else .flag = null end)
-    | .value // empty;
-  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
+MARK_JQ="$ARGS_JQ"'  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
     | if $d == "antigravity" then $b != "antigravity_chief"
       elif $d == "claudeAgent" or $d == "codex" then
@@ -488,10 +604,12 @@ else DENY_HASH="$(printf '%s\n' "$DENY_JSON" | shasum -a 256 | cut -c1-12)"; fi
 DENY_DIR="$HOME/.himmel/launch-profiles/$DENY_HASH"
 DENY_FILE="$DENY_DIR/artifact-deny.json"
 case "$DENY_FILE" in *[[:space:]]*) die 2 "default deny settings path has whitespace; launchArgs would split it: $DENY_FILE" ;; esac
-mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
-if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
-    rm -f "$DENY_FILE.tmp.$$"
-    die 2 "cannot write $DENY_FILE"
+if [ -z "$REMOVE" ]; then
+    mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
+    if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
+        rm -f "$DENY_FILE.tmp.$$"
+        die 2 "cannot write $DENY_FILE"
+    fi
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
@@ -524,7 +642,6 @@ bus_free() {
     put_list "$p" "$src" "$body"
 }
 
-SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
 add_made() {
@@ -810,6 +927,7 @@ CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKS
 FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
+[ -z "$REMOVE" ] || DROP="$(jq -nc --arg i "$REMOVE" '[$i]')" || die 2 "jq failed"
 KEPT=0
 if [ "$DROP" != '[]' ]; then
     drop_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
@@ -831,11 +949,12 @@ fi
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
+        [ "$oid" != "$REMOVE" ] || continue
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done
-    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" '
-      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" --arg remove "$REMOVE" '
+      reduce $only[] as $id (.; if $id != $remove and (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
         elif ($drop | index($id)) then del(.providerInstances[$id]) else . end)' "$FILE")" \
         || die 2 "--only merge failed"
     case " $ONLY " in
@@ -920,6 +1039,8 @@ if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_bac
 TDIRS=""
 session_dirs() {
     [ -n "$TMP_BASE" ] || return 0
+    TDIRS=""
+    [ -z "$REMOVE" ] || return 0
     TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" --argjson held "${HELD:-[]}" '(.providerInstances // {}) | to_entries[]
         | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id) and ($held | index($id) | not)) | .value')" || die 2 "jq failed"
@@ -1004,7 +1125,7 @@ if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     done
     echo "provider-instances: applied; backup at $BAK" >&2
 fi
-if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
+if [ "$MODE" = apply ] && [ -z "$REMOVE" ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
     { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" >> "$FILE.tmproot"; } \
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
