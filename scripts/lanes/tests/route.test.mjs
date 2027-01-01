@@ -89,7 +89,7 @@ test('row order is P1, W4, W3, W1, W2 and requirements add up', () => {
 });
 
 test('a pending field returns the caller choice under today gates', () => {
-  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-5', caller_effort: 'high' });
+  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-6', caller_effort: 'high' });
   assert.deepEqual([onSonnet.alias, onSonnet.effort], ['sonnet', 'high']);
   const noCaller = decide(FIXTURE, snap(), { kind: 'pendkind' });
   assert.deepEqual([noCaller.alias, noCaller.effort], ['sonnet', 'medium'], 'no caller returns today');
@@ -157,7 +157,7 @@ test('lane-less mode names no lane and still names the class model', () => {
   const r = decide(FIXTURE, { trust: 'no', class: '', session_trust: 'no', lanes: null, openings: {} }, { kind: 'research' });
   assert.equal(r.lane, null);
   assert.equal(r.alias, 'sonnet');
-  assert.equal(r.model, 'claude-sonnet-5-5');
+  assert.equal(r.model, 'claude-sonnet-5-6');
 });
 
 test('the api transport names the api lane, then refuses; it never reaches a native lane', () => {
