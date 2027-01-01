@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# compacted-check.sh - G11: prove a chief's COMPACTED bullet matches the pre-compaction snapshot.
+# compacted-check.sh - G11: prove a chief's COMPACTED bullet matches the pre-compaction snapshot. Nothing in Himmel writes that snapshot any more; older ones can still be checked.
 # Platform guard: POSIX bash 3.2+, sha256sum or shasum.
 # Exit: 0 match, 1 loss, 2 no or corrupt snapshot (treat as a loss), 64 usage.
 set -uo pipefail
@@ -7,6 +7,7 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 compacted-check.sh: check a chief doc's last COMPACTED bullet against the newest pre-compaction snapshot.
+Nothing in Himmel writes a snapshot any more; older ones can still be checked.
 Usage: compacted-check.sh <chief-doc> <snap-dir>
 Exit: 0 match; 1 a field differs or there is no bullet; 2 no or corrupt snapshot
 (preservation unverified, treat as a loss); 64 usage.

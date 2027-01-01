@@ -1331,12 +1331,12 @@ review certifies, and resolves the base from `origin/HEAD` in that repo.
 remote default is `trunk`, despite local `main` and `master` decoys, and verifies
 that the base-skew counts also follow `origin/trunk`.
 **CodeRabbit runs only on an armed repo** — the same predicate
-the trigger hooks are scoped with (`cr_trigger_repo_armed`:
+the trigger comment is scoped with (`cr_trigger_repo_armed`:
 `git config --local himmel.coderabbit true` on a clone whose origin is that nwo,
 or the nwo named in `CR_TRIGGER_REPOS`). The `/pr-check` runbook posts no
-CodeRabbit request (it only reads the App's commit status, as a note); the one
-thing that posts `@coderabbitai` is the trigger hook, and on an unarmed repo it
-prints `CR_TRIGGER_FOREIGN_ADVISORY`
+CodeRabbit request (it only reads the App's commit status, as a note). Only
+`scripts/lib/forge-github.sh` and `merge-on-green.sh` post `@coderabbitai`, and on
+an unarmed repo their shared helper prints `CR_TRIGGER_FOREIGN_ADVISORY`
 (`foreign repo — not triggering CodeRabbit; …`) and exits 0 — an advisory,
 never a failure. No `coderabbit=unarmed` token is emitted anywhere. The critic
 panel carries the gate. `scripts/cr/test-pr-check-pair.sh` check (iii) pins the
@@ -3610,8 +3610,8 @@ construction), `scripts/lib/test-cr-merge-gate.sh` and
 **Operator ruling 2026-12-14 (supersedes the 2026-09-07 CLI retirement ruling
 below).** Internal Himmel work is reviewed by the local adapter,
 `node scripts/cr/coderabbit-local.mjs [--base <ref>]`, which
-`scripts/cr/panel-first-pass.sh` starts beside the critic panel (see below), and the trigger hooks
-post no App comment on an internal Himmel PR (same-repo head on
+`scripts/cr/panel-first-pass.sh` starts beside the critic panel (see below), and `scripts/lib/forge-github.sh`
+and `merge-on-green.sh` post no App comment on an internal Himmel PR (same-repo head on
 `yotamleo-org/Himmel`). Outside-contributor PRs, other armed repos, a manual
 `@coderabbitai review` and the unresolved-thread gate are unchanged. A PR whose
 origin cannot be read still gets the trigger.

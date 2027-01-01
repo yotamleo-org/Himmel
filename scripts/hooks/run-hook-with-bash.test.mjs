@@ -1284,9 +1284,9 @@ test('a missing or duplicated member fails the whole chain closed before anythin
   });
 });
 
-test('an old hook list that still names a deleted check goes on with the rest, and only that', () => {
+for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
   withChain((dir) => {
-    const gone = join(dir, 'hooks', 'guard-memory-capture.sh');
+    const gone = join(dir, 'hooks', name);
     const rest = runChain(dir, [gone, 'allow.sh']);
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(rest.stderr, '');
