@@ -98,7 +98,7 @@ OWE = "scripts/handover/chief-kit/owe.sh"
 JIRA = "scripts/jira/dist/index.js"
 WRITERS = ((APPEND_RESULTS, "bash"), (OWE, "bash"), (JIRA, "node"))
 OWE_TEXT = ("--text", "--reason", "--ruling")
-JIRA_TEXT = {"create": ("--desc",), "edit": ("--description",)}
+JIRA_TEXT = {"create": ("--desc",), "edit": ("--desc", "--description")}
 PLAIN_LINE = re.compile(r"""(?:[A-Za-z0-9_./:@%+,= \t-]|\\'|'[^'\0]*'|"(?:[^"$`\\\0]|\\["$`\\]|\$[A-Za-z_]\w*(?!\w|\[|:[A-Za-z&]))*")*""")
 
 
