@@ -1,8 +1,8 @@
 ---
-description: Local code review of a himmel branch (not CI). Use on the finished version of a change.
+description: Local code review of a himmel branch (not CI). Use before opening or updating a PR.
 ---
 
-Run `/pr-check` with no arguments in the repository under review. Follow steps 5 and 6 of Himmel's `AGENTS.md` in the order below. In Himmel's own repository the version under review is the pushed one with green checks, and repairs are pushed too. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
+Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
 
 1. **Check the branch.** Confirm the repository and clean, committed HEAD with `git status` and `git rev-parse HEAD`. Refuse a detached HEAD or the default branch. Run this check and stop on failure. If origin/HEAD is missing or stale, confirm the remote default and refresh it with `git remote set-head origin --auto` first.
 
@@ -16,4 +16,10 @@ Run `/pr-check` with no arguments in the repository under review. Follow steps 5
 
 4. **Judge.** Only after the reader answers `none`, start one read-only judge from another model family with the judge brief, ticket, worktree, full HEAD SHA and proof. Repair findings and rerun affected checks. After any edit, commit and return to the reader before asking the judge again with updated proof. Continue until both answer `none` on the same HEAD.
 
-5. **Report.** Give the repository, branch, reviewed SHA, both models and their answers. A missing answer leaves the review incomplete.
+5. **Record.** When both answered `none` on the same HEAD, run both lines in the reviewed worktree, with the full SHA and the exact model id that answered. The merge check of a project that installed Himmel reads them. Never record an answer nobody gave.
+
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" reader <branch> <sha> <reader model>`
+
+   `bash "$HIMMEL_REPO/scripts/handover/record-review.sh" judge <branch> <sha> <judge model>`
+
+6. **Report.** Give the repository, branch, reviewed SHA, both models and their answers. A missing answer leaves the review incomplete.

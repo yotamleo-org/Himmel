@@ -2,7 +2,7 @@
 import { READY, brief, byPlace, inView, otherWorkEntry, partitionWork, says, weigh, whose, withItems } from "./status-items.js";
 import { filters, match } from "./status-breakdown.js";
 import { inPlace } from "./status-now.js";
-import { STOP, stageSum, stepCount, unreadMark } from "./status.js";
+import { STOP, jiraLink, stageSum, stepCount, trackerWord, unreadMark } from "./status.js";
 import { droppedRows } from "./status-dropped.js";
 
 export const make = (tag, cls, text) => {
@@ -51,7 +51,6 @@ const link = (href, text) => {
   a.rel = "noopener";
   return a;
 };
-export const jiraLink = (model, key) => link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`, key);
 /** The ticket, or the number of a row of the list that has none. */
 export const idLink = (model, t) => (t.bare ? link("", t.key) : jiraLink(model, t.key));
 export const prLink = (model, pr) => link(model.prBase?.endsWith(`/${pr.repo}`) && `${model.prBase}/pull/${pr.number}`, `PR #${pr.number}`);
@@ -154,7 +153,7 @@ const KIND = { build: "building", design: "designing", review: "reviewing", othe
 const INSIDE = {
   todo: "A ticket gets a design, the design is approved, then it is ready to start. A ready ticket can still wait on another, or have parts already merged.",
   agent: "Handed to an agent, who builds it and tests its own work before anyone reviews it. Stuck and paused are side states.",
-  built: "The proof runs first, in a sandbox or on a test machine. When tests and proof pass on the same change, a pull request opens. Review comes after that.",
+  built: "The proof runs first, in a sandbox or on a test machine. Then other agents review and the agent fixes. When tests, proof and review all pass on the same change, a pull request opens.",
   review: "A reviewer reads the pull request, the agent answers the comments, and that repeats until it is approved.",
   checks: "CI runs on every new change. A failure goes back to the agent, and CI runs again on the fix.",
   go: "CI passed and the agent says it is ready. A chief starts the final checklist and signs the go.",
@@ -327,7 +326,7 @@ export function live(given, ui, go) {
   const sorter = () => {
     const box = make("span", "w21-sorter"), turn = tip(btn("w21-chip", dir > 0 ? "↓" : "↑", () => go({ ldir: -dir })), dir > 0 ? "In order. Click to reverse." : "Reversed. Click for the normal order.");
     turn.setAttribute("aria-label", dir > 0 ? "Reverse the order" : "Back to the normal order");
-    box.append(make("span", "w21-lbl", "Sort"), pick("Sort the tracks", [["step", "Step in the workflow"], ["changed", "Last changed"], ["jira", "Jira priority"], ["name", "Name"], ["blocks", "Most waiting on it"]], ui.lsort ?? "step", (v) => go({ lsort: v })), turn);
+    box.append(make("span", "w21-lbl", "Sort"), pick("Sort the tracks", [["step", "Step in the workflow"], ["changed", "Last changed"], ["jira", `${trackerWord(model)} priority`], ["name", "Name"], ["blocks", "Most waiting on it"]], ui.lsort ?? "step", (v) => go({ lsort: v })), turn);
     return box;
   };
   const shown = Math.max(ui.lshown ?? 0, LIVE_PAGE);
@@ -350,7 +349,7 @@ export function live(given, ui, go) {
 
   band("now", "Being worked on now", ...nowLine(model, weigh(b.now)), b.now.sort(by));
   band("queue", "Waiting in a queue", fmt(weigh(b.queue)), `Started${work ? ", opened or waiting for something" : " or opened"}, and no session is on it now.`, b.queue.sort(by));
-  band("next", "Next in line", fmt(weigh(b.next)), `Ready to start, ${work ? "in the order of work, then " : ""}by Jira priority, then the oldest first.`, b.next);
+  band("next", "Next in line", fmt(weigh(b.next)), `Ready to start, ${work ? "in the order of work, then " : ""}by ${trackerWord(model)} priority, then the oldest first.`, b.next);
 
   const foot = make("div", "w21-hint w21-rest"), n = (step) => b.rest.filter((t) => t.step === step).length;
   const waitsN = n("todo/waits"), design = n("todo/design"), backlog = n("todo/backlog");

@@ -601,7 +601,7 @@
         210,
         52
       ],
-      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start once GitHub's checks on the pull request are green. You start the review yourself: nothing refuses a pull request that had none.",
+      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start side by side, before the pull request opens. You start the review yourself: nothing refuses a pull request that had none.",
       "loop": [
         "Read the diff",
         "Repair findings",
@@ -830,7 +830,7 @@
               "next": "It waits for the operator's approval.",
               "source": {
                 "file": "AGENTS.md",
-                "line": 23,
+                "line": 22,
                 "text": "Only a change from outside or from a robot account waits for the operator's approval."
               },
               "reach": {

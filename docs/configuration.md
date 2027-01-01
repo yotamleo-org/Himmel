@@ -55,6 +55,12 @@ after this one are the full map.
 
 ### Review by a second model
 
+`/pr-check` uses one reader and one judge and starts no review panel. The
+critic tier and the cross-model rule below set up the panel, which runs only
+when you start `scripts/cr/critic-panel.sh` yourself; `CR_PROFILE=none` also
+tells the merge gate that no reviewer gates the repo. How the review works:
+[Review by a second model](guide/second-model-review.md).
+
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Critic tier: `none` (Claude only, no external spend), `free` or `paid`. No free reviewer is listed today, so `free` uses the paid Codex reviewer where Codex is set up; only `none` is sure to spend nothing outside Claude | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
@@ -62,7 +68,7 @@ after this one are the full map.
 | Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next clear of the review-owed marker | a Claude-only review no longer clears the marker | remove the key | `scripts/cr/clear-review-marker.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
-| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
 | Which lock file keeps a run-alone suite (`scripts/ci/parallel-deny.txt`) from overlapping any other suite on the host. Order: `SUITE_HOST_LOCK`, else the parent runner's path, else under a test fixture `$TMPDIR/himmel-shell-suite-host`, else `<account home>/himmel_tmp/locks/himmel-shell-suite-host` (from the account database, never `HOME`). The wait for this lock has no deadline: a run prints `WAITING: host suite lock` and waits until the holders release it. A nested runner that drops `HIMMEL_SUITE_HOST_LOCK_HELD` can wait on its own parent until the parent's suite timeout ends it, so give such a fixture its own `SUITE_HOST_LOCK`. `SUITE_LOCK=0` is the only opt-out (no machine lock, no host lock) and is unsafe for concurrent local runs. fast-local does not recheck a failing suite on a merge base whose runner predates this lock protocol (`base-runner-legacy`): merge main first | shell · `SUITE_HOST_LOCK=<path>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/himmel-tmp.sh`, `scripts/cr/impacted-suites.sh` |
@@ -124,13 +130,17 @@ Every off switch, by layer: [§5](#5-off-switches).
 
 ### Preferred GPT model
 
-Himmel uses `gpt-6.3-astra` as its GPT model unless you pick another.
+Himmel uses `gpt-6.2-sol` as its GPT model unless you pick another. Himmel takes another one when you name it, or for work that asks for the top class.
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
-| Your preferred GPT model, for example `gpt-6.2-sol` | user · `{"models": {"gpt": "gpt-6.2-sol"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
+| Your preferred GPT model, for example `gpt-6.3-astra` | user · `{"models": {"gpt": "gpt-6.3-astra"}}` in `~/.himmel/config.json` (`HIMMEL_CONFIG_DIR`), written only by you | the next launch or routing call, with no release | `node scripts/lanes/route.mjs ask --kind implement --lane codex-t3 --no-lanes` names your model | delete the `models.gpt` key | `scripts/lib/supported-models.cjs`, `scripts/lanes/route.mjs` |
 
-An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model list and in lane routing, and the model list prints a warning naming `models.gpt`.
+An id that is not a current GPT model falls back to `gpt-6.2-sol` in the model list and in lane routing, with a warning naming `models.gpt`.
+
+Himmel's own default is one line, `gpt` under `family_defaults` in `scripts/models/supported-models.json`. Your key wins over it.
+
+A Codex thread that is started without a model does not ask Himmel. It takes the `model` line of Codex's own settings, `~/.codex/config.toml`.
 
 ### Codex spent limit
 
@@ -194,10 +204,10 @@ flowchart TD
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
     B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
     C --> V["proof + end-to-end check"]
-    V --> PR["git push & gh pr create<br/>PR CI: scans, lint-changed, catalogs, tests"]
-    PR -->|green| R["reader (other model family), then judge<br/>read-only"]
+    V --> R["reader (other model family) + judge<br/>side by side, read-only"]
     R -->|findings| B
-    R -->|clean| M{"merge gate<br/>block-unresolved-cr-merge:<br/>CI green + threads resolved<br/>(only where the installer added it;<br/>branch protection also applies, see §3.3)"}
+    R -->|clean| PR["git push & gh pr create<br/>PR CI: scans, lint-changed, catalogs, tests"]
+    PR --> M{"merge gate<br/>block-unresolved-cr-merge:<br/>CI green + threads resolved<br/>(only where the installer added it;<br/>branch protection also applies, see §3.3)"}
     M -->|"operator: gh pr merge"| MAIN["main<br/>(origin — the public repo)"]
     M -->|"operator: /mergepub pr sha12 via Telegram<br/>(never agent-run — merge-public-on-green.sh refuses inside a session)"| MAIN
     MAIN --> H["/handover<br/>state survives to the next session"]
@@ -211,8 +221,8 @@ Step-by-step, with the enforcing file:
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
 | Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
+| Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
-| Review | reader sub-agent, then judge sub-agent | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) once the checks are green (`AGENTS.md`) |
 | Merge | `gh pr merge`, or Telegram `/mergepub <pr> <sha12>` (`merge-public-on-green.sh`); armed auto-merge (`merge-on-green.sh`, `ARMAUTOMERGE=1`) admits a confirmed-private repo, or the ONE configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present | `scripts/hooks/block-unresolved-cr-merge.sh`, only where the installer added it — CI green + zero unresolved review threads. Branch protection is also active on `main` (required status checks, `enforce_admins`, and the `protect-main` ruleset: squash-only, review threads resolved, no force-push, no deletion; it requires no approving review, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check); this hook is one gate among several, not the whole gate |
 | Handover | `/handover` | state written to your handover store (`docs/internals/handover-system.md`) |
 
@@ -393,7 +403,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 |---|---|---|---|
 | `block-edit-on-main` *(only where the installer added it, to your project or your user)* | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
+| `block-destructive-commands` | recursive `rm` (except [build and cache folders](../marketplace/plugins/himmel-guard/README.md) that git does not track), `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
@@ -403,7 +413,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
 | `block-git-stash` *(Codex and Antigravity)* | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
-| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
+| `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder. It sees the command of a call, also inside `bash -c` and here-documents, but not what a script file or a program runs, and it does not count copies | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
 | `mcp-policy` | every `mcp__*` call, classified against `scripts/guardrails/mcp-policy.json` and audited | denies a `destructive` call on a registered server unless `allow_destructive` names it; otherwise warn-only (`observe` mode), and a server set to `enforce` denies | the registry's `mode` and `enforce_classes` |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
@@ -495,7 +505,7 @@ The cache is a head-bound file per PR: a snapshot is used only for the head SHA
 the run bound at start, so a push never reads a stale-head green. `scripts/ci/api-budget.sh`
 prints the live budget as one read-only line (`gh-api: remaining=R/5000 reset=HH:MMZ graphql=G/5000`).
 `ghq_routes` in `scripts/lib/gh-quota.sh` is the one table of the callers whose reads ride the read token
-(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `ready-go`, `shepherd`, `cr-disposition`,
+(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `ready-go`, `cr-disposition`,
 `next-dispatchable` and `ticket-status`; every other caller is `main`. A scan gates on the token its
 reads ride (`ghq_scan_token`), and a `blocked/` marker records the caller's routes.
 `scripts/measurements/gh-graphql-callers.sh` is a read-only measurement that prints an estimate of GraphQL points per hour by calling script (1 point per call), with `watch` (samples the live fleet, changes nothing), `run` (one command under a counting shim) and `report` modes.
@@ -782,6 +792,9 @@ to `'0'`, or the CI range gate refuses every commit.
 
 **Review & merge (the automated review loop)**
 
+The `CR_*` and `CRITIC_*` rows act on the review panel, which `/pr-check` no longer
+starts ([Review by a second model](#review-by-a-second-model)).
+
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
@@ -833,8 +846,7 @@ flag and state, and the effective set.
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
 no standing claude row. A separate `standby` list holds `gemini-api` and `claude-pair`,
 the reviewers that make two on a guard change in family mode, which `CR_IMPL_FAMILY_SINCE`
-under `"policy"` in `~/.himmel/config.json` turns on; see
-[Two reviewers on guard changes](guide/second-model-review.md#two-reviewers-on-guard-changes).
+under `"policy"` in `~/.himmel/config.json` turns on.
 The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
@@ -871,11 +883,22 @@ A Codex-only gate drops the other one:
 { "panel": [ { "slug": "coderabbit", "drop": true } ] }
 ```
 
+**What the `codex` and `claude` rows mean in your project.** `/pr-check` ends with a
+record in `.git/cr-critic-scores.jsonl`: which model was the reader, which was the judge, and
+the commit for which both answered `none`. That record passes the shipped `codex` row, or the
+`claude` row the installer wrote, whichever models answered. Without it the merge goes through
+with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
+you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
+needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
+Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+`CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
+itself the `codex` row needs its own review.
+
 A project without Codex needs no hand edit. When `adopt.sh` installs into a project
 (`--scope project`) and finds no `codex` CLI on `PATH`, it writes this Claude-only
 overlay, which adds the `claude` row for that project, to `scripts/cr/critics.local.json`, only if the file is absent: codex stays
 listed as `best-effort` and not required, and a Claude row is the one `hard` reviewer, so
-the merge gate asks for the Claude review `/pr-check` records instead of a Codex one.
+a `/pr-check` by Claude alone is enough.
 
 ```json
 { "panel": [
@@ -887,8 +910,12 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 The generated file carries a `_generated` note and an install with
 `--commit-install` commits it, so worktrees carry it too. An overlay you wrote yourself
 is never replaced or committed by the installer. A project that has `codex` on `PATH`
-at install time gets no overlay and keeps codex `hard` and `required: true`. To make
-codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
+at install time gets no overlay and keeps codex `hard` and `required: true`. When you
+get codex later, run the install again: it replaces the generated overlay with one that
+changes nothing, so codex is a hard reviewer again, and back when codex is gone. It does so
+only with an overlay that an install on this computer wrote in this folder and nobody changed.
+Any other one stays, for example in a fresh clone, and the install says so; delete it to make
+codex a hard reviewer.
 
 **Rows whose provider has no launcher.** The supported providers are `openai-codex`,
 `claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.

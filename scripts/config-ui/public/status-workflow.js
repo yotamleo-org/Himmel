@@ -1,7 +1,8 @@
-// The Workflow view: today's state chart with main line, side ways, live counts and clickable details.
+// The Workflow view: the state chart with main line, side ways, live counts and clickable details. Names, order and ways back come from the one list of steps.
 import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
 import { CLEAR } from "./status-breakdown.js";
 import { btn, pick, tint } from "./status-live.js";
+import { STEPS, WRONG, entry } from "./status-flow-list.js";
 
 const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
 
@@ -18,39 +19,46 @@ const HOLD_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blo
 const READY_LIST = [...READY_STEPS];
 const HOLD_LIST = [...HOLD_STEPS, "wf/hold"];
 const STAGES = [
-  { id: "todo", label: "To do", gate: "Ready to start", gateWhy: "A worker takes one ticket in its own worktree.", step: ["todo/backlog", ...READY_LIST, ...HOLD_LIST].join(",") },
-  { id: "agent", label: "Building", gate: "Tests & proof pass", gateWhy: "The change has a test that fails before and passes after, plus end-to-end proof.", step: "agent/building" },
-  { id: "review", label: "Pull request", gate: "No conflicts", gateWhy: "The branch is pushed, opened as a pull request and merges cleanly with main.", step: "wf/upload,wf/conflict" },
-  { id: "checks", label: "PR checks", gate: "Checks green", gateWhy: "Safety scans, lint and affected tests in pr.yml all pass.", step: "wf/checks,wf/red-check" },
-  { id: "built", label: "Reviewing", gate: "Reader & judge clean", gateWhy: "A read-only reader from another model family and a read-only judge find nothing left to fix.", step: "", openStage: true },
-  { id: "go", label: "Ready to merge", gate: "Auto-merged", gateWhy: "Green pull requests enter the merge queue; outside or robot changes wait for your approval.", step: "wf/passed,wf/queue,wf/operator" },
-  { id: "done", label: "On main", gate: "Full run green", gateWhy: "The full suite runs on main after every tenth merge and nightly.", step: "done/merged" },
-];
-const STATES = [
-  { id: "backlog", t: "Backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"], why: "Not pulled into active work yet.", back: [] },
-  { id: "ready", t: "Ready to start", c: "todo", col: 0, row: 1, who: ["Chief"], where: ["local"], steps: READY_LIST, why: "Ready for one worker to take in its own copy of the code.", back: [] },
-  { id: "build", t: "Build and prove", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"], why: "One worker owns the ticket in its own worktree, writes a test that fails before and passes after, runs the proof on a test machine and shows it works end to end.", back: [] },
-  { id: "upload", t: "Pull request opened", c: "review", col: 0, row: 3, who: ["Worker"], where: ["github"], steps: ["wf/upload"], why: "The worker pushes the branch and opens the pull request.", back: [] },
-  { id: "checks", t: "PR checks", c: "checks", col: 0, row: 4, who: ["GitHub Actions"], where: ["ci"], steps: ["wf/checks"], why: "pr.yml runs three safety scans (secret-scan, leak-classes, security-scan), lint on the changed lines and the affected tests for the changed files.", back: [] },
-  { id: "review", t: "Reader and judge", c: "built", col: 0, row: 5, who: ["Reader", "Judge"], where: ["worktree"], steps: [], why: "Two read-only sub-agents look once the checks are green, one after the other: a reader from another model family checks the diff, then a judge checks the change and its proof against the ticket.", back: [] },
-  { id: "passed", t: "Checks passed", c: "go", col: 0, row: 6, who: ["GitHub"], where: ["github"], steps: ["wf/passed"], why: "All pull request checks passed and the pull request is not yet in the merge queue.", back: [] },
-  { id: "queue", t: "Merge queue", c: "go", col: 0, row: 7, who: ["GitHub"], where: ["github"], steps: ["wf/queue"], why: "Pull requests queued in merge-when-green or with auto-merge armed wait here to squash-merge into main.", back: [] },
-  { id: "merged", t: "Merged on main", c: "done", col: 0, row: 8, who: ["GitHub"], where: ["github"], steps: ["done/merged"], why: "Squash-merged into main and the ticket is done.", back: [] },
-  { id: "full-ci", t: "Full test run on main", c: "done", col: 0, row: 9, who: ["GitHub Actions"], where: ["ci"], steps: [], why: "main-full.yml runs the full ci.yml test suite on main after every tenth merge and once a night if main moved. A new version is tagged only where a full run passed.", back: [] },
-  { id: "hold", t: "On hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST, why: "Waiting on another ticket, a file held by another worker, a blocked start or a hold on the ticket or pull request.", back: [["ready", "the blocker merges or the hold lifts"]] },
-  { id: "finding", t: "Review finding", c: "built", col: 1, row: 5, who: ["Worker", "Reader"], where: ["worktree"], steps: [], why: "The reader or judge found a problem. The worker fixes it, checks again and sends the fix back to the one who found it.", back: [["review", "fixed and re-checked"]] },
-  { id: "conflict", t: "Conflict with main", c: "review", col: 1, row: 3, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"], why: "Main changed the same lines. The worker merges main in, resolves the conflict and checks run again.", back: [["checks", "conflicts resolved and pushed"]] },
-  { id: "red-check", t: "Red check", c: "checks", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"], why: "A safety scan, lint or test check failed. The worker fixes the cause, pushes a new commit and PR checks run again.", back: [["checks", "fix pushed"]] },
-  { id: "operator", t: "Waiting for the operator", c: "go", col: 1, row: 6, who: ["You"], where: ["github"], steps: ["wf/operator"], why: "Only a change from outside or from a robot account waits for your approval before merging.", back: [["passed", "approved"]] },
-  { id: "red-main", t: "Red main", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [], why: "The full test run on main failed. One worker is put on the repair while other green pull requests keep merging; the repair PR re-runs the full suite on main.", back: [["full-ci", "repair pull request merged"]] },
-];
+  { id: "todo", at: "ready", label: "To do", step: ["todo/backlog", ...READY_LIST, ...HOLD_LIST].join(",") },
+  { id: "agent", at: "build", label: "Building", step: "agent/building" },
+  { id: "review", at: "upload", label: "Pull request", step: "wf/upload,wf/conflict" },
+  { id: "checks", at: "checks", label: "PR checks", step: "wf/checks,wf/red-check" },
+  { id: "built", at: "read", label: "Reviewing", step: "", openStage: true },
+  { id: "go", at: "merge", label: "Ready to merge", step: "wf/passed,wf/queue,wf/operator" },
+  { id: "done", at: "full", label: "On main", step: "done/merged" },
+].map((s) => ({ ...s, ...(({ t, d }) => ({ gate: t, gateWhy: d }))(entry(s.at)) }));
+/** at: the entry of the one list that names the state. t and why stand here only where the state counts more than its entry says. */
+export const STATES = [
+  { id: "backlog", at: "ready.backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"] },
+  { id: "ready", at: "ready", c: "todo", col: 0, row: 1, who: ["Chief"], where: ["local"], steps: READY_LIST },
+  { id: "build", at: "build", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"] },
+  { id: "upload", at: "upload", c: "review", col: 0, row: 3, who: ["Worker"], where: ["local", "github"], steps: ["wf/upload"] },
+  { id: "checks", at: "checks", c: "checks", col: 0, row: 4, who: ["GitHub"], where: ["ci"], steps: ["wf/checks"] },
+  { id: "review", at: "read", c: "built", col: 0, row: 5, who: ["Reader", "Judge"], where: ["worktree"], steps: [] },
+  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. Once the reader and the judge found nothing, the chief hands it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
+  { id: "queue", at: "merge.hand", fix: entry("merge").fix, c: "go", col: 0, row: 7, who: ["Merge service"], where: ["local"], steps: ["wf/queue"] },
+  { id: "merged", at: "merge.main", c: "done", col: 0, row: 8, who: ["Merge service"], where: ["github"], steps: ["done/merged"] },
+  { id: "full-ci", at: "full", c: "done", col: 0, row: 9, who: ["GitHub"], where: ["ci"], steps: [] },
+  { id: "hold", at: "hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST },
+  { id: "operator", at: "approval", c: "go", col: 1, row: 3, who: ["You"], where: ["github"], steps: ["wf/operator"] },
+  { id: "red-check", at: "red", c: "checks", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"] },
+  { id: "finding", at: "finding", c: "built", col: 1, row: 6, who: ["Worker"], where: ["worktree"], steps: [] },
+  { id: "conflict", at: "clash", c: "review", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
+  { id: "red-main", at: "redmain", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [] },
+].map((s) => {
+  const { t, d, step, fix, to, ret } = entry(s.at);
+  return { t, why: d, step, fix, to, ret, ...s };
+});
+const MAIN_ROWS = Math.max(...STATES.map((s) => s.row));
 const STATE_BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
 const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
 const ROLES = [
-  ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Pushes, opens the pull request, fixes findings and arms auto-merge"]],
-  ["Reader", "Read-only sub-agent from another model family.", ["Reads the diff for faults and edits nothing", "Checks the worker’s fix when something was found"]],
-  ["Judge", "Read-only sub-agent that follows the reader.", ["Checks whether the change does what the ticket asks and the proof shows it"]],
-  ["GitHub Actions", "Automatic checks on pull requests and on main.", ["Runs three safety scans, lint and affected tests in pr.yml", "Runs the full test suite on main after every tenth merge and nightly"]],
+  ["Chief", "Decides what is built next and what goes to main.", ["Gives each ticket to one worker", "Hands a change in once it is read and green"]],
+  ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Uploads it, repairs what the checks or the readers find, joins main when both changed the same lines"]],
+  ["Reader", "Read-only, from another model family than the worker.", ["Looks for faults in the finished version", "Looks again at the repair of what it found"]],
+  ["Judge", "Read-only, beside the reader.", ["Says whether the change does what the ticket asks and the proof shows it"]],
+  ["GitHub", "Automatic checks on pull requests and on main.", ["Runs the seven checks on each new version", "Runs every test there is on main"]],
+  ["Merge service", "A small program on the chief’s computer.", ["Puts a change on main when it is read, green and unchanged", "Hands it back with the reason when one of these is missing"]],
   ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", "Answer what is under Needs you"]],
 ];
 
@@ -175,6 +183,7 @@ function drawArrow(edges, d, head, cls = "pele-edge", label = null) {
     g.append(t);
   }
   edges.append(g);
+  return g;
 }
 
 const arrowDown = (x, y) => `M${x},${y}L${x - 3.5},${y - 7}L${x + 3.5},${y - 7}Z`;
@@ -184,7 +193,7 @@ const arrowLeft = (x, y) => `M${x},${y}L${x + 7},${y - 3.5}L${x + 7},${y + 3.5}Z
 function subLine(s) {
   const who = s.who.join(", ");
   const where = s.where.map((p) => PLACES[p]).filter((p) => p !== who).slice(0, 1).join(", ");
-  return [who, where].filter(Boolean).join(" · ");
+  return [who, s.fix ? "being repaired" : where].filter(Boolean).join(" · ");
 }
 
 function drawNode(nodesG, s, x, y, w, h, data, ui, fits, choose) {
@@ -239,11 +248,11 @@ function drawChart(data, ui, go, fits, choose) {
   const NH = 74;
   const ROW = 118;
   const PAD = 72;
-  const W = 424;
+  const W = 436;
   const leftX = 6;
   const rightX = 238;
   const cx = leftX + NW / 2;
-  const H = PAD + 9 * ROW + NH + 18;
+  const H = PAD + MAIN_ROWS * ROW + NH + 18;
   const rowY = (r) => PAD + r * ROW;
 
   const host = make("div", "w21-pc");
@@ -261,45 +270,43 @@ function drawChart(data, ui, go, fits, choose) {
     svgEl("text", { x: cx, y: 18, "text-anchor": "middle" }, "Main line"),
     svgEl("text", { x: rightX + NW / 2, y: 18, "text-anchor": "middle" }, "Side ways"),
   );
-  for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id).map((x) => x.row))), data, ui, go);
+  for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id && x.col === 0).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 4: "green", 5: "clean", 6: "queued", 7: "auto-merge", 8: "10th / night" };
-  for (let r = 0; r < 9; r++) {
+  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "read, green", 8: entry("full.start").t };
+  for (let r = 0; r < MAIN_ROWS; r++) {
     const y1 = rowY(r) + NH;
     const y2 = rowY(r + 1);
     const lbl = mainLabels[r] ? { x: cx + 8, y: (y1 + y2) / 2 + 3, anchor: "start", text: mainLabels[r] } : null;
     drawArrow(edges, `M${cx},${y1}L${cx},${y2 - 5}`, arrowDown(cx, y2), "pele-edge", lbl);
   }
 
-  const x1 = leftX + NW;
-  const x2 = rightX;
-  const midX = (x1 + x2) / 2;
-  const sidePairs = [
-    [1, "blocked", "cleared", false],
-    [4, "fails", "re-pushed", true],
-    [5, "finding", "fixed", false],
-    [6, "outside", "approved", false],
-    [9, "main red", "repair", true],
-  ];
-  for (const [r, fwd, back, bad] of sidePairs) {
-    const y = rowY(r);
-    const yFwd = y + 24;
-    const yBack = y + 52;
-    drawArrow(edges, `M${x1},${yFwd}L${x2 - 5},${yFwd}`, arrowRight(x2, yFwd), bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: yFwd - 5, text: fwd });
-    drawArrow(edges, `M${x2},${yBack}L${x1 + 5},${yBack}`, arrowLeft(x1, yBack), "pele-edge w21-edge-back", { x: midX, y: yBack + 13, text: back });
+  const x1 = leftX + NW, x2 = rightX, midX = (x1 + x2) / 2, sideCx = rightX + NW / 2, lane = rightX + NW + 11;
+  const at = Object.fromEntries(STATES.map((s) => [s.id, rowY(s.row)]));
+  /** A side way leaves the box of the step that the list names for it. */
+  const from = (id) => { const { step } = STATE_BY_ID[id], main = STATES.filter((s) => s.col === 0 && s.step === step); return at[(main.find((s) => s.at === step) ?? main[0]).id]; };
+  const out = (id, dy, text) => {
+    const y = from(id) + dy, end = from(id) === at[id] ? y : at[id] + 37, bow = end === y ? `L${x2 - 5},${y}` : `C${midX + 10},${y} ${midX - 10},${end} ${x2 - 5},${end}`;
+    drawArrow(edges, `M${x1},${y}${bow}`, arrowRight(x2, end), STATE_BY_ID[id].bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: end > y ? end + 13 : end - 5, text }).dataset.way = id;
+  };
+  const beside = (id, text, back) => {
+    const y = at[id] + 52;
+    out(id, 24, text);
+    drawArrow(edges, `M${x2},${y}L${x1 + 5},${y}`, arrowLeft(x1, y), "pele-edge w21-edge-back", { x: midX, y: y + 13, text: back });
+  };
+  beside("hold", "blocked", "cleared");
+  beside("red-main", "main red", "repair");
+  const yAsked = from("operator") + 32, under = at.operator + NH;
+  out("operator", 12, "needs you");
+  drawArrow(edges, `M${sideCx},${under}C${sideCx},${under + 26} ${midX + 20},${under + 26} ${x1 + 5},${yAsked}`, arrowLeft(x1, yAsked), "pele-edge w21-edge-back", { x: sideCx + 30, y: under + 20, text: "approved" });
+  const toWorker = STATES.filter((s) => s.col === 1 && s.to === "build"), yBuild = at.build + 37;
+  for (const [id, dy, text] of [["red-check", 52, "red"], ["finding", 62, "finding"], ["conflict", 62, "clash"]]) out(id, dy, text);
+  for (const s of toWorker) {
+    const g = svgEl("g", { class: "pele-edge w21-edge-back" }), y = at[s.id] + 37;
+    g.append(svgEl("path", { d: `M${rightX + NW},${y}L${lane},${y}` }));
+    edges.append(g);
   }
-  const yBuild = rowY(2) + 14;
-  const yHoldBot = rowY(1) + NH;
-  const holdCx = rightX + NW / 2;
-  drawArrow(edges, `M${x1},${yBuild}C${midX + 14},${yBuild} ${holdCx},${yBuild} ${holdCx},${yHoldBot + 5}`, `M${holdCx},${yHoldBot}L${holdCx - 3.5},${yHoldBot + 7}L${holdCx + 3.5},${yHoldBot + 7}Z`, "pele-edge w21-edge-back");
-
-  const yUp = rowY(3) + 37;
-  drawArrow(edges, `M${x1},${yUp}L${x2 - 5},${yUp}`, arrowRight(x2, yUp), "pele-edge w21-edge-bad", { x: midX, y: yUp - 6, text: "conflict" });
-  const yConfBot = rowY(3) + NH;
-  const yChkTop = rowY(4) + 10;
-  const yMid45 = yConfBot + 19;
-  drawArrow(edges, `M${holdCx},${yConfBot}C${holdCx},${yMid45} ${midX + 8},${yMid45} ${x1 + 5},${yChkTop}`, arrowLeft(x1, yChkTop), "pele-edge w21-edge-back", { x: midX + 30, y: yMid45 - 4, text: "resolved" });
+  drawArrow(edges, `M${lane},${Math.max(...toWorker.map((s) => at[s.id])) + 37}L${lane},${yBuild}L${x1 + 5},${yBuild}`, arrowLeft(x1, yBuild), "pele-edge w21-edge-back", { x: sideCx, y: yBuild - 6, text: "back to the worker" });
 
   const nodesG = svgEl("g", { class: "pele-nodes" });
   for (const s of STATES) {
@@ -330,7 +337,7 @@ function prPopRow(s, p, model, go, tag) {
     const ciTag = p.ci === "green" ? "Checks passed" : p.ci === "running" ? "Checks running" : p.ci === "none" ? "No checks yet" : "Checks unknown";
     row.append(make("span", "w21-pop-tag", ciTag));
   } else if (isQueuedPr(p)) {
-    row.append(make("span", "w21-pop-tag", "In merge queue"));
+    row.append(make("span", "w21-pop-tag", "Handed in"));
   }
   if ((p.awaitingApproval || p.pullStep === "Waiting for you") && s.id !== "operator") row.append(make("span", "w21-pop-tag", "Waiting for your approval"));
   if (p.ticket) row.append(btn("w21-lnk", p.ticket, () => go({ t: p.ticket })));
@@ -424,10 +431,10 @@ function renderDetail(s, data, model, ui, go) {
   if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => openBreakdown(go, s.steps.join(","))));
   if (s.id === "review") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
   if (actions.children.length) box.append(actions);
-  if (s.back.length) {
-    box.append(make("div", "w21-lbl", "Goes back"));
-    for (const [to, why] of s.back) box.append(make("div", "w21-ilt", `To “${STATE_BY_ID[to]?.t ?? to}”: ${why}`));
-  }
+  if (s.fix) box.append(make("div", "w21-lbl", "This step is being repaired."));
+  if (s.to) box.append(make("div", "w21-lbl", "Goes back"), make("div", "w21-ilt", `To “${entry(s.to).t}”: ${s.ret}`));
+  const wrong = s.at === s.step || s.id === "queue" ? WRONG.filter((w) => w.at === s.step) : [];
+  if (wrong.length) box.append(make("div", "w21-lbl", "What can go wrong"), ...wrong.map((w) => make("div", "w21-ilt", `${w.t}: ${w.d}${w.fix ? " This is being repaired." : ""}`)));
   return box;
 }
 

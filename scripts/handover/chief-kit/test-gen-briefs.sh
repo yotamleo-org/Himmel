@@ -1942,8 +1942,9 @@ mk98 'w["keys"]=["'"$KP"'-9801"]; w["writes"]="scripts/x/ /etc/outside98.md "+sy
 gen98 "$WORK/g98o.json" "$WORK/bg98o"; rc=$?
 [ "$rc" = 0 ] && [ "$(grep '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*-N901-plain-fix-2026-10-08.md 2>/dev/null)" = "> **Writes:** scripts/x/" ] && pass "9598 a: an absolute path outside the handover root, and one with .., stay off the Writes line" || fail "9598 a: outside paths rc=$rc, Writes [$(grep -h '^> \*\*Writes:\*\* ' "$WORK/bg98o"/*.md 2>/dev/null)]"
 
-srmut lintref 'pass'
-rc=0; o="$(BRIEF_LINT_JIRA_CLI="$WORK/no-such-cli.js" srrun lintref)" || rc=$?
+srmut lintref 'w[0]["branch"] = "feat/acme-9301-sr-lint"'
+git init -q "$REPO/.claude/worktrees/feat+acme-9301-sr-lint"
+rc=0; o="$(srrun lintref)" || rc=$?
 { [ "$rc" = 1 ] && case "$o" in *"brief-lint refuses"*) true ;; *) false ;; esac; } && pass "9598 f: a series writer brief lint refuses exits 1" || fail "9598 f: series lint refusal rc=$rc: $o"
 [ -z "$(find "$WORK/sr-b-lintref" -type f \( -name '*.md' -o -path '*/series/*' \) -print -quit 2>/dev/null)" ] && pass "9598 f: and leaves no brief, series ledger or lock behind" || fail "9598 f: left $(find "$WORK/sr-b-lintref" -type f)"
 
@@ -2099,6 +2100,8 @@ pfmk p1 'pass'
 o="$(cgrun p1)"; rc=$?
 PB="$(cg_brief p1)"
 [ "$rc" = 0 ] && [ -f "$PB" ] && pass "P1 a kind proof entry with bucket-only Writes generates (rc 0)" || fail "P1 proof entry rc=$rc: $o"
+has "14774: a proof brief runs no foreign command" "$(cat "$PB" 2>/dev/null)" "never which foreign command to run"
+lacks "14774: and does not run the ticket as written" "$(cat "$PB" 2>/dev/null)" "DoD row as written"
 PBT="$(cat "$PB" 2>/dev/null)"
 if printf '%s\n' "$PBT" | grep -qE '^requirements-sha256 '"$KP"'-1=[0-9a-f]{64}$'; then pass "P1 generated proof freezes original requirement identity"; else fail "P1 generated proof has no original requirement binding"; fi
 has "P1 the brief carries the Proof leg line" "$PBT" "> **Proof leg:** $KP-1"
@@ -2500,7 +2503,8 @@ case "$G13" in
     *) fail "11532-proof-rows-line-in-brief: the line is not above ## Results" ;;
 esac
 has "11532-proof-rows-contract-scoped: the brief lists the woken row texts as the scope" "$G13" "Woken rows, the whole scope of this leg:** o11: run the live check on the station; o12: read the nightly log"
-has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Run only the woken rows named above as written, read-only"
+has "11532-proof-rows-contract-scoped: the contract runs only the woken rows" "$G13" "Show only the woken rows named above, read-only"
+has "14774: a brief for woken rows runs no foreign command" "$G13" "never which foreign command to run"
 has "11532-proof-rows-contract-scoped: and writes one evidence row per woken row" "$G13" "one row per woken row, named by its \`o<n>\` id"
 case "$G13" in
     *"each DoD and Proof line"*|*"each Proof step and each DoD row"*) fail "11532-proof-rows-contract-scoped: the whole-ticket execution scope is still in the contract" ;;

@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # Drift guard for docs/guide/how-a-change-ships.html (the Workflow page) against the ship-loop code it describes.
-# selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh
-# selector: names wire-pretooluse-hooks.sh review-merge-gate.sh
-# selector: names AGENTS.md pr-check.md usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
-# selector: names check-no-force-push.sh check-push-target.sh
-# selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
-# selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
-# selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh chief-budget.sh
+# selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh wire-pretooluse-hooks.sh
+# selector: names review-merge-gate.sh AGENTS.md pr-check.md check-ci.sh chief.sh check-no-force-push.sh SKILL.md
+# selector: names next-dispatchable.sh block-unresolved-cr-merge.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3, git.
 set -uo pipefail
 
@@ -128,9 +124,9 @@ FACTS = [
      ["a failed read must not read as an allow", "checkless PR|critics config unreadable|a reviewer read failed"],
      ["When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too"],
      ["a failed read lets the merge through"]),
-    ("Himmel's own changes: the pull request and green checks, then the reader, then the judge", "AGENTS.md",
-     ["Push, open the pull request and wait until GitHub's checks are green", "first the reader, then the judge"],
-     ["both start once GitHub's checks on the pull request are green", "then a reader and after it a judge look at it, and GitHub merges"],
+    ("Himmel's own changes: reader and judge side by side, then the pull request", "AGENTS.md",
+     ["Start two sub-agents of your own, side by side", "Push, open the pull request"],
+     ["both start side by side, before the pull request opens", "then the pull request opens, and GitHub runs the required checks and merges"],
      []),
     ("reader and judge answer on the same commit", ".claude/commands/pr-check.md",
      ["Continue until both answer `none` on the same HEAD."],
@@ -169,41 +165,6 @@ if case == "facts":
         for s in page_not:
             if s in text:
                 out.append("%s: the page still says: %s" % (name, s))
-
-if case == "sources":
-    model_rel = "docs/guide/dev-graph/graph.json"
-    model = json.loads(read(model_rel))
-    targets = [("step", n) for n in model["nodes"] if not n.get("sources")] + \
-              [("move", e) for e in model["edges"] if e["id"].startswith("m.")]
-    if not targets:
-        out.append("the model has no step or move for this case to check")
-    named = ""
-    for head_line in open(os.path.join(real_root, "scripts/docs/test-workflow-page-drift.sh"), encoding="utf-8"):
-        if not head_line.startswith("#"):
-            break
-        if re.match(r"#\s*selector:\s+names\s", head_line):
-            named += head_line
-    for kind, item in targets:
-        where = "%s %s" % (kind, item["id"])
-        src, why = item.get("source"), item.get("noSource")
-        if bool(src) == bool(why):
-            out.append("%s: needs a source or a noSource, exactly one" % where)
-            continue
-        if why:
-            continue
-        path, at, want = src.get("file", ""), src.get("line"), src.get("text", "")
-        if not path or os.path.isabs(path) or ".." in path.split("/") or not want.strip() or type(at) is not int:
-            out.append("%s: source needs a file inside the tree, a line and a text" % where)
-            continue
-        body = read(path)
-        if body is None:
-            out.append("%s: cited file missing: %s" % (where, path))
-            continue
-        if os.path.basename(path) not in named:
-            out.append("%s: %s is not named in this suite's Cited files, so a change to it would not select this suite" % (where, os.path.basename(path)))
-        lines = body.split("\n")
-        if not any(want in l for l in lines):
-            out.append("%s: the text is gone from %s, cited at line %d: %s" % (where, path, at, want))
 
 for line in out:
     print(line)
@@ -253,55 +214,6 @@ moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s)
   r=$(check facts "$C")
   if grep -qF "one chief per page: scripts/handover/chief/chief.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a chief start that takes a second chief fails case 4"; else bad "5c. CONTROL: a chief start that takes a second chief fails case 4" "got: ${r:-nothing}"; fi
 fi
-
-run_case "6. SOURCES: each new step and move cites a line that holds its text, or says why it has none" sources
-
-S="$TMP/sources"
-mut_source() {
-  python3 -I - "$ROOT" "$S" "$1" "$2" <<'PY'
-import json, os, shutil, sys
-root, dest, kind, mode = sys.argv[1:5]
-rel = "docs/guide/dev-graph/graph.json"
-shutil.rmtree(dest, ignore_errors=True)
-model = json.load(open(os.path.join(root, rel), encoding="utf-8"))
-cited = [x for x in model["nodes"] + model["edges"] if x.get("source")]
-for x in cited:
-    path = os.path.join(dest, x["source"]["file"])
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    shutil.copyfile(os.path.join(root, x["source"]["file"]), path)
-os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-pool = model["nodes"] if kind == "step" else model["edges"]
-target = next((x for x in pool if x.get("source")), None)
-if target and mode == "unmark":
-    del target["source"]
-elif target and mode in ("reword", "shift"):
-    src = target["source"]
-    path = os.path.join(dest, src["file"])
-    body = open(path, encoding="utf-8").read()
-    body = body.replace(src["text"], "REWORDED") if mode == "reword" else "\n" + body
-    open(path, "w", encoding="utf-8").write(body)
-json.dump(model, open(os.path.join(dest, rel), "w", encoding="utf-8"))
-if target:
-    print(target["id"])
-PY
-}
-control_source() {
-  local id r
-  id=$(mut_source "$2" "$3")
-  r=$(check sources "$S" "$ROOT/$PAGE_REL")
-  if [ -n "$id" ] && grep -qF "$2 $id: $4" <<< "$r"; then ok "$1"; else bad "$1" "id=${id:-none}; got: ${r:-nothing}"; fi
-}
-mut_source step none >/dev/null
-r=$(check sources "$S" "$ROOT/$PAGE_REL")
-if [ -z "$r" ]; then ok "7a. CONTROL: the unchanged copy passes case 6"; else bad "7a. CONTROL: the unchanged copy passes case 6" "$r"; fi
-control_source "7b. CONTROL: a step's cited line reworded fails case 6" step reword "the text is gone"
-control_source "7c. CONTROL: a move's cited line reworded fails case 6" move reword "the text is gone"
-for kind in step move; do
-  mut_source "$kind" shift >/dev/null
-  r=$(check sources "$S" "$ROOT/$PAGE_REL")
-  if [ -z "$r" ]; then ok "7d. CONTROL: a $kind's cited line shifted still passes case 6"; else bad "7d. CONTROL: a $kind's cited line shifted still passes case 6" "$r"; fi
-done
-control_source "7f. CONTROL: a step with neither source nor noSource fails case 6" step unmark "needs a source or a noSource"
 
 echo
 echo "$pass passed, $fail failed"

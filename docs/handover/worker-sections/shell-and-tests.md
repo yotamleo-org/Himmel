@@ -43,10 +43,8 @@ Read on demand: `worker-preface.md` names this file when a command is refused or
   `bash scripts/handover/chief-kit/bucket-gitleaks.sh <file>` before posting:
   pass that file to `--body-file`, or its exact text as `/gh-pr-reply`'s body.
   Lead with the conclusion, cite the file:line, check or output, and keep
-  verified fact apart from judgement. Two kinds of comment carry no callout: a
-  marker comment whose first line a script parses (`CLOUD-DONE`,
-  `CLOUD-BLOCKED`), and the thread-resolve reply above, whose body the CLI
-  builds from the reason and posts before it resolves the thread (tstack
+  verified fact apart from judgement. One kind of comment carries no
+  callout: the thread-resolve reply above, whose body the CLI builds from the reason and posts before it resolves the thread (tstack
   leaving-pr-comments @ 7de017b3 :8-24, :35-44).
 - **Never pipe into a gate script.** Write the input to a file with `Write`,
   then pass it as an argument if the script takes one; otherwise pipe into
@@ -131,8 +129,8 @@ suite with stand-ins around the script proves the stand-in: it is not a layer. A
 new script needs no paired suite; a wired hook keeps its paired suite (checked,
 unchanged).
 
-**The proof is the last step of building**, before the upload. The reader and the judge come after that. Without it the change goes
-nowhere: nobody uploads it, reads it or judges it. Show the real thing working, from end to end, and write
+**The proof is the last step of building**, before the reader and the judge. Without it the change goes
+nowhere: nobody reads it, judges it or uploads it. Show the real thing working, from end to end, and write
 what you ran and what it showed under `## Proof` in the pull request text. That is the one place; nothing
 asks for it again.
 
@@ -156,11 +154,9 @@ a busy slot, a timeout). Do not benchmark, or compare old against new beyond the
 proof, unless your brief asks. A bug that is hard to reproduce
 or a migration gets as many checks as it needs.
 
-**A change to a modelled source is replayed before you freeze.** When
-`scripts/qa/qa-select.mjs` answers Q2 for your change, run
-`scripts/qa/qa-model-replay.mjs` with the same `--base` and `--head`. Exit 1 is a
-confirmed defect; exit 2 is not a pass. Not where no test may run on your computer:
-run it on a rented machine there.
+**A change to a modelled source is replayed by its pull request.** Red in the check
+`formal models` is a defect in the change. Grey with a warning means not checked:
+it is not a pass.
 
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing

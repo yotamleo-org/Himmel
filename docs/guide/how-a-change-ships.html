@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How a change ships</title>
 <meta name="description" content="How a change moves through himmel: planned, built, checked three ways at once, passed through a merge gate, approved and shipped. Every step has a loop inside it, and every move in that loop is decided by a chain of checks.">
-<link rel="stylesheet" href="dev-graph/tokens.css">
+<link rel="stylesheet" href="how-a-change-ships/tokens.css">
 <link rel="stylesheet" href="how-a-change-ships/how-a-change-ships.css">
 <script src="how-a-change-ships/how-a-change-ships.js" defer></script>
 </head>
@@ -27,7 +27,7 @@
   </header>
 
   <main>
-    <p class="lede">The drawing shows your own project. A change to Himmel itself goes one after the other: the pull request opens and GitHub runs the required checks, then a reader and after it a judge look at it, and GitHub merges.</p>
+    <p class="lede">The drawing shows your own project. A change to Himmel itself goes one after the other: a reader and a judge look at it side by side, then the pull request opens, and GitHub runs the required checks and merges.</p>
     <ol class="glevels" aria-label="Levels">
       <li class="on" data-l="1"><b>1</b> The graph</li>
       <li data-l="2"><b>2</b> The loop inside a step</li>
@@ -186,7 +186,7 @@
       <details class="gnd" id="gn-review" data-t="review">
         <summary><span class="gnd-n">Second-model review</span><span class="reach r-clone">from your himmel clone</span></summary>
         <div class="gbody">
-          <p class="gwhat">A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start once GitHub's checks on the pull request are green. You start the review yourself: nothing refuses a pull request that had none.</p>
+          <p class="gwhat">A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start side by side, before the pull request opens. You start the review yourself: nothing refuses a pull request that had none.</p>
           <h3 class="gl-h"><b>2</b> The loop inside this step</h3>
           <ol class="inner"><li>Read the diff</li><li>Repair findings</li><li>Rerun affected checks</li><li>Check the request and proof</li><li>Report both answers for the same commit</li></ol>
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
@@ -226,7 +226,7 @@
           <h4 class="gsubh">Before the merge</h4>
           <ol class="chain">
             <li class="ck" data-k="ci" data-src="scripts/check-ci.sh:6"><span class="cq">CI red, or threads open?</span><span class="cby">the CI reader <span class="reach">in your project</span></span><span class="oc o-refuse">Back to Build</span><span class="cnext">Same exits as Tests &amp; CI.</span></li>
-            <li class="ck" data-k="outside" data-src="AGENTS.md:23"><span class="cq">In Himmel's own repository: does the change come from outside or from a robot account?</span><span class="cby">the rules of the repository <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-ask">Ask</span><span class="cnext">It waits for the operator's approval.</span></li>
+            <li class="ck" data-k="outside" data-src="AGENTS.md:22"><span class="cq">In Himmel's own repository: does the change come from outside or from a robot account?</span><span class="cby">the rules of the repository <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-ask">Ask</span><span class="cnext">It waits for the operator's approval.</span></li>
             <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The merge runs when you say so, or by itself if you turned that on.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="ci">a check is red</button><button type="button" data-hit="outside">a stranger sends a change to Himmel</button><button type="button" data-hit="ok">every check passes</button></p>
