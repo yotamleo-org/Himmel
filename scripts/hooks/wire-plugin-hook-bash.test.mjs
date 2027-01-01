@@ -217,7 +217,7 @@ test('refuses a command in the wrong inventory slot without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /command inventory mismatch: expected block-docker-privesc\.sh/);
+    assert.match(result.stderr, /command inventory mismatch: expected block-agent-native-egress\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
