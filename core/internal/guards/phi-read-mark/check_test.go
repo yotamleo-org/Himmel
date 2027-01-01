@@ -107,17 +107,20 @@ func TestSameMarkAsScript(t *testing.T) {
 
 // The script's to read: a list with a rare blank, as which blanks end a line
 // differs per system, unless another line already gives the mark; and a link to
-// a folder with a line break in its name, which the script's shell cuts off.
+// a folder whose name ends in a line break, which the script's shell cuts off, as
+// it does in the name of a tool and in the start of a pattern.
 func TestNoAnswerForRareBlanks(t *testing.T) {
 	for _, c := range []struct {
-		layout, file string
-		handed       bool
+		layout, tool, file string
+		handed             bool
 	}{
-		{"oddblank", "blank\u00a0/d.txt", true},
-		{"oddblank", "work/open/a.txt", true},
-		{"oddblank", "listed/c.txt", false},
-		{"newline", "work/alias", true},
-		{"newline", "work/open/a.txt", false},
+		{"oddblank", "Read", "blank\u00a0/d.txt", true},
+		{"oddblank", "Read", "work/open/a.txt", true},
+		{"oddblank", "Read", "listed/c.txt", false},
+		{"newline", "Read", "work/alias", true},
+		{"newline", `Read\n`, "marked/.salus", true},
+		{"newline", "Glob", `marked\n*`, true},
+		{"newline", "Read", "work/open/a.txt", false},
 	} {
 		for _, lang := range []string{"", "C.UTF-8"} {
 			handed := false
@@ -126,10 +129,10 @@ func TestNoAnswerForRareBlanks(t *testing.T) {
 				handed = errors.Is(err, guards.ErrNoAnswer)
 				return d, err
 			}})
-			input := `{"tool_name":"Read","session_id":"s-1","tool_input":{"file_path":"` + scripttest.RootMark + "/" + c.file + `"}}`
+			input := `{"tool_name":"` + c.tool + `","session_id":"s-1","tool_input":{"path":"` + scripttest.RootMark + `/work/open","file_path":"` + scripttest.RootMark + "/" + c.file + `","pattern":"` + scripttest.RootMark + "/" + c.file + `"}}`
 			w.Go(scripttest.Case{Input: input, Layout: c.layout, Env: map[string]string{"LANG": lang}})
 			if handed != c.handed {
-				t.Errorf("%q with LANG=%q: handed to the script = %v", c.file, lang, handed)
+				t.Errorf("%s %q with LANG=%q: handed to the script = %v", c.tool, c.file, lang, handed)
 			}
 		}
 	}

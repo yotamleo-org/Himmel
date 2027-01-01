@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"himmel/core/internal/guards"
@@ -44,6 +45,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	}
 	parsed, ok := input.Call()
 	if !ok {
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	if strings.Contains(parsed.Tool, "\n") {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	switch parsed.Tool {
@@ -99,6 +103,9 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 		return guards.Decision{}, nil
 	case len(c.paths) > maxPaths:
 		return c.mark(), nil
+	}
+	if slices.ContainsFunc(c.paths, func(p string) bool { return strings.Contains(p, "\n") }) {
+		return guards.Decision{}, guards.ErrNoAnswer
 	}
 	for _, p := range c.paths {
 		if c.salusAbove(p) {
