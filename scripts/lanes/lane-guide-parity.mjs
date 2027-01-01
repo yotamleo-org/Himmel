@@ -22,7 +22,7 @@ const read = (rel) => {
 
 const lanes = JSON.parse(read('scripts/lanes/lanes.json')).lanes;
 const criticPin = JSON.parse(read('scripts/handover/critics.json')).panel.find((c) => c.slug === 'codex')?.model;
-const launcherDefault = read('scripts/claude-openrouter').match(/^OPENROUTER_MODEL="\$\{OPENROUTER_MODEL:-([^}]+)\}"/m)?.[1];
+const launcherDefault = read('scripts/claude-openrouter').match(/ OPENROUTER_MODEL="\$\(or_default ([^)]+)\)"/)?.[1];
 
 const code = (values) => values.map((v) => `\`${v}\``).join(', ');
 const defaultOf = (l) => (CRITIC_PIN_LANES.includes(l.id) ? criticPin : l.defaultModel ?? l.profileDefaultModel);

