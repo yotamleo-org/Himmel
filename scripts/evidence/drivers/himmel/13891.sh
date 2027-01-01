@@ -10,8 +10,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 echo "1. the two review critics that run on Claude name claude-opus-5-6"
-pair="$(jq -r '.standby[] | select(.slug == "claude-pair") | .model' scripts/cr/critics.json)"
-floor="$(jq -r '.claude_floor.model' scripts/cr/critics.json)"
+pair="$(jq -r '.standby[] | select(.slug == "claude-pair") | .model' scripts/handover/critics.json)"
+floor="$(jq -r '.claude_floor.model' scripts/handover/critics.json)"
 echo "claude-pair names $pair, claude_floor names $floor"
 [ "$pair $floor" = "claude-opus-5-6 claude-opus-5-6" ] || fail "critics name $pair and $floor"
 

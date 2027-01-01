@@ -346,12 +346,12 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
-        scripts/api-lane/*/*|scripts/cr/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
+        scripts/api-lane/*/*|scripts/cr/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
             echo "impacted-suites.sh: --runner: no CI job runs a test below a sub-folder: '${path}' — refusing to guess" >&2
             return 2 ;;
         scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
             printf 'node --test %q\n' "$path" ;;
-        scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
+        scripts/handover/chief-kit/*.test.ts)
             printf 'bun test ./%q --dots\n' "$path" ;;
         marketplace/plugins/claude-hud/tests/*.test.js)
             rel="${path#marketplace/plugins/claude-hud/}"

@@ -22,7 +22,7 @@ const RM_ATTEMPTS = 10;
 const RM_BACKOFF_MS = 100;
 
 const key = (p: string) => {
-  const norm = resolve(p).replace(/[\\/]+$/, "");
+  const norm = resolve(p).replace(/\/+$/, "");
   return norm;
 };
 

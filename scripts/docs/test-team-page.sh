@@ -18,11 +18,11 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '
 
 fixture() {
     local d="$TMP/$1"
-    mkdir -p "$d/.claude" "$d/scripts/cr" "$d/scripts/jira/src/commands" || return 1
+    mkdir -p "$d/.claude" "$d/scripts/handover" "$d/scripts/jira/src/commands" || return 1
     cp -R "$ROOT/docs" "$d/docs" || return 1
     cp "$ROOT/AGENTS.md" "$d/" || return 1
     cp -R "$ROOT/.claude/agents" "$d/.claude/agents" || return 1
-    cp "$ROOT/scripts/cr/critics.json" "$d/scripts/cr/" || return 1
+    cp "$ROOT/scripts/handover/critics.json" "$d/scripts/handover/" || return 1
     cp "$ROOT/scripts/jira/src/commands/release.ts" "$d/scripts/jira/src/commands/" || return 1
     echo "$d"
 }
@@ -85,7 +85,7 @@ if d=$(fixture nomodel); then
 p = sys.argv[1]
 data = json.load(open(p, encoding="utf-8"))
 data["panel"].append({"slug": "ghost", "mode": "hard"})
-json.dump(data, open(p, "w", encoding="utf-8"))' "$d/scripts/cr/critics.json"
+json.dump(data, open(p, "w", encoding="utf-8"))' "$d/scripts/handover/critics.json"
     expect_fail "no model: a panel row with no model or provider fails" "$d" "panel row ghost has no model or provider"
 else
     bad "no model: fixture" "could not build the fixture"
