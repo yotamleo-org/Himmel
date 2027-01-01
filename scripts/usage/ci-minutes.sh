@@ -96,7 +96,6 @@ LOCK="$STORE/.ci-minutes.lock"; n=0
 until mkdir "$LOCK" 2>/dev/null && claim_file "$LOCK/owner"; do
   if [ "$?" -eq 2 ]; then
     rmdir "$LOCK" 2>/dev/null || true
-    die "cannot claim store lock: $LOCK"
   fi
   n=$((n + 1)); [ "$n" -lt 600 ] || die "store locked: $LOCK (remove it if no run is active)"
   sleep 0.5

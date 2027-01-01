@@ -215,8 +215,6 @@ lock_tries=0
 until mkdir "$lock_path" 2>/dev/null && claim_file "$lock_path/owner"; do
     if [ "$?" -eq 2 ]; then
         rmdir "$lock_path" 2>/dev/null || true
-        printf 'ERR tool-call-census: cannot claim %s\n' "$lock_path" >&2
-        exit 2
     fi
     lock_tries=$((lock_tries + 1))
     if [ "$lock_tries" -ge 50 ]; then
