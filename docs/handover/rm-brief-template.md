@@ -44,7 +44,7 @@ template_version: 1
 > **Tier:** opus — operator-ruling: decision 104 (the model) and 1777 item 2 (the effort), the release manager runs at opus medium
 
 > **Release:** `<R>` = <versions, current first>. State directory
-> `<absolute release/<R>/ dir>`. Mode: `<observe|live>`.
+> `<absolute release/<R>/ dir>`.
 
 > **Lease:** acquire with `--expect-epoch <n>` (the epoch now in the state).
 > `<n>` = 0 for the first RM of a release.
