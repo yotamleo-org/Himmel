@@ -660,7 +660,7 @@ rs_edits_in_place() {
     for w in ${words[@]+"${words[@]}"}; do
         case "$prog:${w//[\'\"\\]/}" in sed:--d*|*awk:*inplace::*) return 1 ;; esac
     done
-    local found='' first='' explicit='' ended='' bare='' s script q='[[:space:]]*' addr sub one
+    local found='' quiet='' joined='' first='' explicit='' ended='' bare='' s script q='[[:space:]]*' addr sub one
     local redir='^[0-9&]*[<>]'
     local -a scripts=()
     for ((j = 0; j < k; j++)); do
@@ -692,6 +692,11 @@ rs_edits_in_place() {
                 [ -n "$first" ] || first=$s
                 continue
             fi
+            case "$w" in
+                -i|-i.*|--in-place) ;;
+                *) if [[ $d =~ ^-([nErsuzb]*i|-in-place) ]]; then joined=1; fi ;;
+            esac
+            case "$d" in --quiet|--silent) quiet=1 ;; esac
             case "$d" in
                 --in-place|--in-place=*)
                     [ -n "$found" ] || [ -z "$first" ] || return 1
@@ -709,11 +714,11 @@ rs_edits_in_place() {
                         c=${rest:0:1}; rest=${rest:1}
                         case "$c" in
                             i)
-                                case "${d%%i*}" in *n*) return 1 ;; esac
                                 [ -n "$found" ] || [ -z "$first" ] || return 1
                                 found=1
                                 if [ -z "$rest" ]; then bare=$j; else rest=''; fi ;;
-                            n|E|r|s|u|z|b) ;;
+                            n) quiet=1 ;;
+                            E|r|s|u|z|b) ;;
                             e)
                                 explicit=1
                                 if [ -n "$rest" ]; then scripts[${#scripts[@]}]=${s#*e}; else skip=script; fi
@@ -758,6 +763,7 @@ rs_edits_in_place() {
     done
     if [ "$prog" = sed ]; then
         [ -n "$found" ] || return 1
+        [ -z "$quiet" ] || [ -z "$joined" ] || return 1
         [ -n "$explicit" ] || [ -z "$first" ] || scripts=("$first")
         addr='([0-9]+|\$|/([^/\]|\\.)*/I?)'
         sub='s(/([^/\]|\\.)*/([^/\]|\\.)*/|[|]([^|\]|\\.)*[|]([^|\]|\\.)*[|]|#([^#\]|\\.)*#([^#\]|\\.)*#|,([^,\]|\\.)*,([^,\]|\\.)*,)[gpiImM0-9]*'
