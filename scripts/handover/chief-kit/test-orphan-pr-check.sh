@@ -507,7 +507,7 @@ arm_three_reads() {
     went_on=no
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null; rc=$?
-    [ "$rc" -eq 143 ] && [ "$(wc -l < "$READS")" -ge 3 ] && went_on=yes
+    case "$rc" in 143 | 137) [ "$(wc -l < "$READS")" -ge 3 ] && went_on=yes ;; esac
 }
 
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\n' "$KPL" > "$STUB/orphans.out"
