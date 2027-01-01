@@ -77,7 +77,7 @@ def lenders(repos):
             pass
         except PermissionError:
             no_folder_in_it = os.lstat(c).st_nlink == 2
-            if not no_folder_in_it:
+            if os.path.lexists(os.path.join(c, '.git')) or not no_folder_in_it:
                 raise
     return lent
 
