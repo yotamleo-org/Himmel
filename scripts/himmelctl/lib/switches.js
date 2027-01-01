@@ -116,7 +116,7 @@ function stopRows(root) {
   const dir = path.join(home(), '.himmel', 'state', 'cp');
   let stops = [];
   try {
-    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.') && name !== 'off.line-pass').sort();
+    stops = fs.readdirSync(dir).filter((name) => name.startsWith('off.') && name !== 'off.line-pass' && name !== 'off.wake-threads').sort();
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }

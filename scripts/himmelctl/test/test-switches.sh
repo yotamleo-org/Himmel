@@ -188,6 +188,9 @@ check "with no missing-file line" lacks "$LIFT" "No such file"
 : > "$HOME/.himmel/state/cp/off.line-pass"
 check "the line pass switch is no merge stop" is merge-stop:line-pass state '<none>'
 check "the line pass switch has its own row" is line-pass state off
+: > "$HOME/.himmel/state/cp/off.wake-threads"
+check "the thread wake switch is no merge stop" is merge-stop:wake-threads state '<none>'
+check "the thread wake switch has its own row" is wake-threads state off
 
 export HOME="$W/home with space"
 mkdir -p "$HOME/.himmel/state/cp"
