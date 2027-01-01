@@ -115,7 +115,7 @@ export function envFilePath(override) {
   }
   if (process.env.HIMMEL_REPO) candidates.push(join(process.env.HIMMEL_REPO, '.env'));
   return candidates.find((c) => existsSync(c)) ??
-    join(process.env.HOME || process.env.USERPROFILE || '.', '.config', 'himmel-cli', 'jira.env');
+    join(process.env.HOME || '.', '.config', 'himmel-cli', 'jira.env');
 }
 
 export async function jiraFetch(method, path, body) {

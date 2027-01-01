@@ -213,7 +213,7 @@ for entry in $(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' --
     out=$(cd "$fx" && env -i PATH="$ev/fakebin:/usr/bin:/bin" HOME="$fx" bash "$fx/$entry" 2>&1 </dev/null | tr '\n' ' ')
     check "$out|$([ -e "$sent" ] && echo sourced || echo clean)" "REACHED |clean" "T25 $entry: a PATH-shadowed dirname must not pick the sourced hand-off"
 done
-t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
+t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/known-findings.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
 t25_got=$(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' -- scripts/cr scripts/handover ':!*test-*' | sort | tr '\n' ' ' | sed 's/ $//')
 check "$t25_got" "$t25_want" "T25 hand-off entry set matches the pinned list ($t25_n found)"
 
@@ -248,6 +248,7 @@ t27() {
     check "$t27_out|$(grep -cF "handing off to the anchor's copy ($t27/scripts/cr/$m.sh)" "$tmp/t27-err")" "MAIN|2|--x|a b|rc=0|1" "T27 $m: an old file changed after its hand-off block never answers: the main checkout's program does, and stderr says so"
 }
 t27 cr-scores
+t27 known-findings
 
 echo "anchor-handoff: $pass passed, $([ "$fail" = 0 ] && echo 0 || echo some) failed"
 exit "$fail"

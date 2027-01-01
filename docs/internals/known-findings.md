@@ -8,7 +8,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 
 ## The artifact
 
-`scripts/cr/known-findings.json` — one entry per recurring class:
+`scripts/handover/known-findings.json` — one entry per recurring class:
 
 | field | meaning |
 |---|---|
@@ -29,7 +29,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 1. **`/pr-check` step 2.8** — every open hit is closed before step 3. Commands,
    hit states and the ledger record:
    [`20-step2-lanes.md`](../../scripts/cr/pr-check-ref/20-step2-lanes.md) and
-   the `scripts/cr/known-findings.sh` header.
+   the `scripts/handover/known-findings.sh` header.
 2. **Critic prompts** — `scripts/cr/critic-first-pass.sh` adds the
    `known-findings.sh --prompt` block to diff-mode prompts.
 3. **`/cr-learnings-refresh`** — `known-findings.sh --refresh [--learnings <csv>]`
@@ -55,7 +55,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
    Nothing is deleted or written beyond the summary counts.
 
 The `--list`, `--json` and `--ladder` outputs, including the promotion queue, are
-described in the `scripts/cr/known-findings.sh` header.
+described in the `scripts/handover/known-findings.sh` header.
 
 `scripts/cr/class-recurrence.sh` is the restructure trigger (operator-run; the
 weekly cadence wiring is a separate slice). It reads the ledger over a rolling 14 days and acts on a class when one (directory cut to 3
@@ -118,7 +118,7 @@ values the gates depend on are written out:
 - `knowledge_base.opt_out: false`: `true` deletes the stored learnings.
 - `learnings.scope: local` keeps an archived repo's learnings out, and
   `approval_delay: 3` leaves three days to prune a new one. A lasting rule belongs in
-  `path_instructions` or `scripts/cr/known-findings.json`, not only in a learning.
+  `path_instructions` or `scripts/handover/known-findings.json`, not only in a learning.
 - `base_branches: ".*"` has no effect while `auto_review` is off. It stays a
   catch-all because the default covers only the default branch, and a stacked pull
   request then gets a green check without a review.

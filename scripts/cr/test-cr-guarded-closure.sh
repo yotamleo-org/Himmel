@@ -147,7 +147,7 @@ scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIM
 scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/cr/mark-deferred-escape.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" && JIRA_PROJECT_KEY=\"\\\$\\{JIRA_PROJECT_KEY:-HIMMEL\\}\" node scripts/jira/dist/index\\.js
-scripts/cr/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
+scripts/handover/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
 scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js

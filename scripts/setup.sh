@@ -269,9 +269,9 @@ else
 fi
 echo ""
 
+_user_settings="$HOME/.claude/settings.json"
 if [ "$_user_scope" -eq 1 ]; then
   echo "[9/9] Wiring statusline + HIMMEL_REPO + UNIVERSAL hooks (user scope)..."
-  _user_settings="$HOME/.claude/settings.json"
   if ! bash "$REPO_ROOT/scripts/lib/wire-statusline.sh" "$_user_settings" "$REPO_ROOT"; then
     echo "  WARNING: wire-statusline failed; setup continues." >&2
   fi
@@ -286,9 +286,12 @@ if [ "$_user_scope" -eq 1 ]; then
     :
   fi
 else
-  echo "[9/9] Skipped: your user settings are left alone. To install himmel, go to your own project:"
+  echo "[9/9] Skipped: in your user settings only the session history period is set, when it is missing. To install himmel, go to your own project:"
   echo "  cd <your-project>"
   echo "  node \"$REPO_ROOT/scripts/himmelctl/bin.js\" install --scope project"
+fi
+if ! ( . "$REPO_ROOT/scripts/lib/settings-write.sh" && . "$REPO_ROOT/scripts/lib/claude-config-dir.sh" && settings_keep_history "$(claude_config_dir)/settings.json" ); then
+  echo "  WARNING: the session history period was not set; setup continues." >&2
 fi
 echo ""
 

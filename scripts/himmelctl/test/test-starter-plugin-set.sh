@@ -83,14 +83,12 @@ done
 new_repo() {
   mkdir -p "$1" && git -C "$1" init -q && git -C "$1" commit -q --allow-empty -m init || die "repo $1"
 }
-sha() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
 enabled() { jq -c '[(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key] | sort' "$1" 2>&1; }
 starter='["himmel-ops@himmel"]'
 floor=$(jq -c '[.enabledPlugins | to_entries[] | select(.value == true) | .key] | sort' "$template")
 user_file="$CLAUDE_CONFIG_DIR/settings.json"
 
 P1="$work/starter"; new_repo "$P1"
-user_before=$(sha "$user_file")
 ( cd "$P1" && "${noclaude[@]}" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install.log" 2>&1 \
   || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $P1 failed"; }
 grep -q 'does not change a project settings file' "$work/install.log" && pass "starter: the installer says a project file is not changed" || fail "starter: the installer says a project file is not changed"
@@ -102,7 +100,7 @@ for f in "$P1/.claude/settings.json" "$P1/.claude/settings.local.json" "$user_fi
   jq -e '(.enabledPlugins["himmel-guard@himmel"] // false) != true' "$f" >/dev/null 2>&1 \
     && pass "starter: himmel-guard is not enabled in ${f#"$work"/}" || fail "starter: himmel-guard is not enabled in ${f#"$work"/}"
 done
-[ "$(sha "$user_file")" = "$user_before" ] && pass "starter: the user settings are byte-identical" || fail "starter: the user settings are byte-identical"
+[ "$(jq -c . "$user_file")" = '{"cleanupPeriodDays":180}' ] && pass "starter: the user settings gain only the history period" || fail "starter: the user settings gain only the history period" "$(jq -c . "$user_file")"
 for spec in lean-skills@himmel pstack@himmel qmd@himmel handover@himmel find-docs@himmel graphify@himmel; do
   grep -qxF "$spec" "$STUB_INSTALLS" && fail "starter: $spec is not installed" || pass "starter: $spec is not installed"
 done

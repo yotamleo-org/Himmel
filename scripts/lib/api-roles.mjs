@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNTS, configPathFor, configuredLetters } from './api-credit-state.mjs';
 
-export const ROLES = ['graphify', 'judge', 'critic'];
+export const ROLES = ['judge', 'critic'];
+const DROPPED_ROLES = ['graphify'];
 
 export const rolesPathFor = (env = process.env) => join(dirname(configPathFor(env)), 'roles.json');
 
@@ -28,6 +29,7 @@ export function roleMap(env = process.env) {
   if (!object(doc.roles)) return invalid('roles-shape');
   const errors = [];
   for (const [role, value] of Object.entries(doc.roles)) {
+    if (DROPPED_ROLES.includes(role)) continue;
     if (!ROLES.includes(role)) { errors.push(`unknown-role:${role}`); continue; }
     const live = [];
     if (Array.isArray(value)) {
@@ -98,13 +100,10 @@ function noteFor(map, kind) {
 export function walkKind(env, kind) {
   const map = roleMap(env);
   if (map.state === 'invalid') return { refuse: map.errors[0] };
-  if (kind === 'graphify' && map.errors.includes('empty-role:graphify')) return { refuse: 'empty-role:graphify' };
   const live = accountsFor(map, kind);
   if (live.length) return { letters: live, note: noteFor(map, kind) };
   try { return { letters: configuredLetters(env), note: noteFor(map, kind) }; } catch { return { letters: ACCOUNTS, note: noteFor(map, kind) }; }
 }
-
-export const walkGraphify = (env = process.env) => walkKind(env, 'graphify');
 
 function main() {
   const [command, ...args] = process.argv.slice(2);

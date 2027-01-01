@@ -57,6 +57,22 @@ jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))]
   || fail "luna/project did not wire the SessionEnd hook into the local file"
 echo "ok: luna/project scaffolds the vault, wires the SessionEnd hook locally and writes no station key into the shared file"
 
+for hist_profile in core luna; do
+  hist_home="$work/history-home-$hist_profile"; mkdir -p "$hist_home"
+  hist_file="$hist_home/.claude/settings.json"
+  [ "$hist_profile" = luna ] || mkdir -p "$work/history-$hist_profile"
+  out=$(HOME="$hist_home" CLAUDE_CONFIG_DIR="" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" --dry-run 2>&1) || fail "$hist_profile dry run failed: $out"
+  grepq "$out" -F "DRY: would set cleanupPeriodDays to 180 in $hist_file" || fail "$hist_profile dry run does not show the history period: $out"
+  [ ! -e "$hist_file" ] || fail "$hist_profile dry run wrote the user settings"
+  HOME="$hist_home" CLAUDE_CONFIG_DIR="" bash "$adopt" --profile "$hist_profile" --scope project --target "$work/history-$hist_profile" >/dev/null || fail "$hist_profile install failed"
+  [ "$(jq .cleanupPeriodDays "$hist_file")" = 180 ] || fail "$hist_profile project install did not set the history period"
+done
+hist_home="$work/history-home-moved"; mkdir -p "$hist_home" "$work/history-moved"
+tilde='~'
+HOME="$hist_home" CLAUDE_CONFIG_DIR="$tilde/other-claude" bash "$adopt" --profile core --scope project --target "$work/history-moved" >/dev/null || fail "install with a moved Claude folder failed"
+[ "$(jq .cleanupPeriodDays "$hist_home/other-claude/settings.json")" = 180 ] || fail "the history period is not set in the Claude folder that CLAUDE_CONFIG_DIR names"
+echo "ok: a project install sets the session history period in the user settings, a dry run only shows it"
+
 preserve_vault="$work/preserve-vault"
 preserve_target="$work/preserve-target"; mkdir -p "$preserve_target/.claude"
 printf '%s' '{"env":{"HANDOVER_DIR":"/some/operator/chosen/handovers"}}' > "$preserve_target/.claude/settings.json"

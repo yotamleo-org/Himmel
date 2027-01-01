@@ -83,7 +83,7 @@ reviews:
         instructions: >-
           If a review comment in this PR would rest on a repository-specific
           rule that is not stated in .coderabbit.yaml path_instructions, a
-          CLAUDE.md, or scripts/cr/known-findings.json, say so explicitly in
+          CLAUDE.md, or scripts/handover/known-findings.json, say so explicitly in
           the summary ("rule not codified: …") so it is codified instead of
           learned.
   path_instructions:

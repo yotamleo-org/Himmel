@@ -24,7 +24,7 @@ carry no media_enriched_at: marker:
     revert-on-failure.
 
 Media/audio/transcripts never leave the
-machine. Run under `uv run --python 3.12` (Windows python3 is a flaky Store stub).
+machine. Run under `uv run --python 3.12`.
 
 Exit codes: 0 run completed (may include failed/partial clips), 1 bad usage,
 2 preflight (missing ffmpeg or the Scrapling backend), 3 scoped-G-3 verify
@@ -461,8 +461,7 @@ def preflight(scrapling: bool):
     if missing or not scrapling:
         print(
             "ig-media-fetch: " +
-            ("missing required binaries: ffmpeg\n  install: winget install "
-             "Gyan.FFmpeg   (or: apt/brew install ffmpeg)" if missing else
+            ("missing required binaries: ffmpeg\n  install: ffmpeg, with your package manager (apt, dnf, pacman or brew)" if missing else
              "no cookieless Scrapling backend") +
             ("" if scrapling else SCRAPLING_HINT),
             file=sys.stderr,
@@ -591,8 +590,7 @@ def write_markers(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
 
 def extract_wav(video: Path, wav: Path) -> bool:
     """Transcode video -> mono 16kHz WAV. The WAV lives in a caller-owned temp
-    dir; the video NEVER enters the vault. Resolve ffmpeg via shutil.which so a
-    PATHEXT-shimmed binary (Windows .bat) is honored (mirrors download_media)."""
+    dir; the video NEVER enters the vault."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
@@ -615,8 +613,7 @@ def whisper_transcribe(wav: Path, model: str):
     transcript), "no_speech" (rc=0 but empty/whitespace-only stdout - the
     audio decoded fine but whisper heard no speech; a PERMANENT
     outcome, distinct from a retryable failure), or "error" (uv missing,
-    timeout, or the helper itself failed - always retryable). Resolve uv via
-    shutil.which (same PATHEXT reason as extract_wav)."""
+    timeout, or the helper itself failed - always retryable)."""
     helper = Path(__file__).with_name("transcribe.py")
     uv = shutil.which("uv")
     if not uv:
@@ -740,8 +737,7 @@ def transcribe_videos(videos, model):
 def recompress_slide(src: Path, dst: Path) -> bool:
     """Recompress one carousel image to a <=LONG_EDGE_MAX-px long-edge JPEG at
     ~q80. The min() scale filter naturally skips enlarging an already-smaller
-    image. Resolve ffmpeg via shutil.which so a PATHEXT-shimmed binary (Windows
-    .bat) is honored (mirrors extract_wav / download_media)."""
+    image."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False

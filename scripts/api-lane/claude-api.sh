@@ -222,14 +222,6 @@ send_alert() {
   return 0
 }
 
-graph_alert() {
-  ( for v in $(compgen -e); do
-      case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
-    done
-    exec bash "$REPO/scripts/luna/cadence-alert.sh" "$@" ) </dev/null >/dev/null 2>&1
-  return 0
-}
-
 sub_preflight() {
   env -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
     -u CADENCE_USAGE_LAUNCH -u CADENCE_USAGE_CALLER_PID -u WORKER_SESSION_LANE \
@@ -634,14 +626,13 @@ if [ "$CHAIN_ON" = 1 ]; then
 elif [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   _walk_rc=0
   ROLE_ACCTS="$(node "$REPO/scripts/lib/api-roles.mjs" walk "$KIND")" || _walk_rc=$?
-  _walk_what="$KIND"; [ "$KIND" != graphify ] || _walk_what="graph"
   if [ "$_walk_rc" -eq 3 ]; then
-    echo "claude-api: refused: $_walk_what role map broken (${ROLE_ACCTS#refuse }); fix or remove roles.json" >&2
-    fail_over 2 refused-role-map "$_walk_what role map broken"; exit 2
+    echo "claude-api: refused: $KIND role map broken (${ROLE_ACCTS#refuse }); fix or remove roles.json" >&2
+    fail_over 2 refused-role-map "$KIND role map broken"; exit 2
   fi
   if [ "$_walk_rc" -ne 0 ] || ! llm_backend_api_account_list_ok "$ROLE_ACCTS"; then
-    echo "claude-api: refused: the $_walk_what walk cannot be read (api-roles.mjs walk $KIND exit $_walk_rc)" >&2
-    fail_over 2 refused-role-map "$_walk_what walk unreadable"; exit 2
+    echo "claude-api: refused: the $KIND walk cannot be read (api-roles.mjs walk $KIND exit $_walk_rc)" >&2
+    fail_over 2 refused-role-map "$KIND walk unreadable"; exit 2
   fi
 fi
 if [ "$HIMMEL_API_ACCOUNT" = auto ] && [ "$CHAIN_ON" != 1 ]; then
@@ -1081,11 +1072,8 @@ if [ -n "$REJECTED" ]; then
 fi
 if [ "$REJECTED" = key_invalid ]; then
   state key-rejected >/dev/null 2>&1 || echo "claude-api: account $HIMMEL_API_ACCOUNT API key rejected, but the key-rejected mark was not saved" >&2
-  [ "$KIND" != graphify ] || graph_alert fail "graph-key-$HIMMEL_API_ACCOUNT" "account $HIMMEL_API_ACCOUNT API key rejected" \
-    "$STATE_DIR/launches.jsonl" "the provider answered invalid api key" \
-    "rotate ~/.himmel/state/api-credit/key-$HIMMEL_API_ACCOUNT.env, or remove $HIMMEL_API_ACCOUNT from the route or the graphify role"
-elif [ "$RC" -eq 0 ] && [ "$(state key-ok 2>/dev/null)" = cleared ]; then
-  graph_alert clear "graph-key-$HIMMEL_API_ACCOUNT"
+elif [ "$RC" -eq 0 ]; then
+  state key-ok >/dev/null 2>&1 || true
 fi
 [ "$RC" -ne 0 ] || state clear-exhausted >/dev/null 2>&1 || true
 
