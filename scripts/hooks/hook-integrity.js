@@ -1061,7 +1061,7 @@ function changedVerdict(files) {
   if (file === null) return null;
   const root = normalize(resolveReal(process.env.CLAUDE_PROJECT_DIR || ''));
   const real = normalize(resolveReal(file));
-  return { ok: false, relPath: real.startsWith(`${root}/`) ? real.slice(root.length + 1) : real, reason: CHANGED_DENY };
+  return { ok: false, changed: true, relPath: real.startsWith(`${root}/`) ? real.slice(root.length + 1) : real, reason: CHANGED_DENY };
 }
 
 const RUNNER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];

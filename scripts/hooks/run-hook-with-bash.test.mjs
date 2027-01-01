@@ -1686,9 +1686,18 @@ for (const form of Object.keys(RUN_FORMS)) {
     });
   });
   test(`changed while it ran, ${form}: at the end of a turn it is told and the session goes on`, () => {
-    runSwap(swapTree(SWAPS['a file it loads is changed'][0]), form, 'Stop', (run) => {
+    const files = swapTree(SWAPS['a file it loads is changed'][0], 'echo \'{"systemMessage":"from the check"}\'\n');
+    runSwap(files, form, 'Stop', (run) => {
       assert.equal(run.status, 0, run.stderr);
       assert.match(run.stderr, /changed while the check ran/);
+      assert.doesNotMatch(run.stdout, /from the check/);
+      assert.match(JSON.parse(run.stdout).systemMessage, /the answer of starter\.sh on Stop does not count, because scripts\/lib\/part\.sh changed/);
+    });
+  });
+  test(`changed while it ran, ${form}: nothing changed at the end of a turn, so its output arrives`, () => {
+    runSwap(swapTree('', 'echo \'{"systemMessage":"from the check"}\'\n'), form, 'Stop', (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(JSON.parse(run.stdout).systemMessage, 'from the check');
     });
   });
 }

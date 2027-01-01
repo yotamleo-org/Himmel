@@ -38,6 +38,9 @@ const DRIFT_FALLBACK = 'its content differs from the session pin';
 function skipNotice(hookInput, member, integrity) {
   const event = hookInput && typeof hookInput.hook_event_name === 'string' ? hookInput.hook_event_name : '';
   if (!NON_GATING_EVENTS.has(event)) return null;
+  if (integrity.changed) {
+    return `himmel hook-integrity: the answer of ${path.basename(member)} on ${event} does not count, because ${integrity.relPath} changed while it ran; the session is allowed to continue.`;
+  }
   return `himmel hook-integrity: ${path.basename(member)} was NOT run on ${event} `
     + `(${integrity.reason || DRIFT_FALLBACK}); the session is allowed to continue. Start a new session to restore the guard.`;
 }
@@ -2070,7 +2073,8 @@ function main() {
   const readinessGuard = failClosedActive && path.basename(hookScript) === READINESS_GUARD;
   const keptMs = LONE_KEPT_TIMEOUT_MS.get(path.basename(hookScript));
   const bounded = readinessGuard || keptMs !== undefined;
-  const capture = integrity.unvouched === true || bounded;
+  const goesOn = NON_GATING_EVENTS.has(hookInput && hookInput.hook_event_name);
+  const capture = integrity.unvouched === true || bounded || goesOn;
   const loneDeadlineMs = bounded ? Math.min(loneGuardTimeoutMs(), keptMs || DEFAULT_LONE_GUARD_TIMEOUT_MS) : 0;
   const result = spawnSync(bash, hookArgs, {
     input: translated.text,
@@ -2086,7 +2090,7 @@ function main() {
   const changed = result.status === 2 ? null : changedVerdict(integrity.files);
   if (changed) {
     denyIntegrityMismatch(hookScript, changed.relPath, changed.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
-    if (skipNotice(hookInput, hookScript, changed) === null) process.exit(verdict(2));
+    process.exit(verdict(skipOnNonGatingEvent(hookInput, hookScript, changed) ? 0 : 2));
   }
   if (readinessTimeout) {
     process.exit(verdict(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`)));
