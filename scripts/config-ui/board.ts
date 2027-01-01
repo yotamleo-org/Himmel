@@ -1,34 +1,20 @@
-// The Board page's two reads beside GET /api/roadmap, and the one run that replaces the saved drift file (refreshDrift, below): the saved status-drift summary (drift-summary.mjs) and the
-// chain read (chain-state.mjs).
-import { execFile, execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+// What the Status page reads from the chief's files: the owed ledger, the chief document, the worker records and the repository's name.
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { runChild } from "./lock";
-import { mirrorHead, readRoadmap } from "./roadmap";
+import { bucketOf, isOpen, mirrorHead, readMirror, runningVersion, versionOf } from "./roadmap";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
 export type Absent = { state: "absent"; reason: string };
-export type BoardExtras = { drift: Record<string, unknown> | Absent; chains: Record<string, unknown> | Absent; versionChains: Record<string, unknown> | Absent; prs: PrRead | Absent; owed: Owed };
 export type PrRead = { state: "ok"; repo?: string; prs: Record<string, { pr: number; head: string; ci: string }[]>; seen: Record<string, string>; unread: string[] };
 
 const HANDOVER = resolve(import.meta.dir, "../handover");
-const KIT = resolve(HANDOVER, "chief-kit");
-export const TIMEOUT_MS = 10_000;
-const absent = (reason: string): Absent => ({ state: "absent", reason });
-
-const KEEP = ["PATH", "HOME", "HIMMEL_CONFIG_DIR", "HIMMEL_TRACKER_TEAM_MODE", "DRIFT_SUMMARY_KNOWN", "JIRA_PROJECT_KEY", "TICKET_STATUS_STATE_DIR"];
+const TIMEOUT_MS = 10_000;
+const KEEP = ["PATH", "HOME", "HIMMEL_CONFIG_DIR", "HIMMEL_TRACKER_TEAM_MODE", "JIRA_PROJECT_KEY", "TICKET_STATUS_STATE_DIR"];
 const childEnv = (env: Env) => Object.fromEntries(KEEP.map((k) => [k, env[k] ?? (k === "PATH" ? process.env.PATH : undefined)]).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv;
-
-export function runReader(script: string, args: string[], env: Env, what: string, timeoutMs = TIMEOUT_MS): Promise<Record<string, unknown> | Absent> {
-  return new Promise((done) => {
-    execFile("node", [script, ...args], { env: childEnv(env), timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return done(absent(`${what} failed: ${String(stderr || (err as Error).message).trim().split("\n").pop()?.slice(0, 200)}`));
-      try { done(JSON.parse(stdout) as Record<string, unknown>); } catch { done(absent(`${what} printed no JSON`)); }
-    });
-  });
-}
+const absent = (reason: string): Absent => ({ state: "absent", reason });
 
 export function inHandoverRoot(env: Env, name: string): string | undefined {
   if (!env.HANDOVER_DIR) return undefined;
@@ -42,11 +28,6 @@ export function inHandoverRoot(env: Env, name: string): string | undefined {
   } catch { }
   return best?.p;
 }
-
-export function driftFile(env: Env): string | undefined {
-  return env.HIMMEL_FOCUS_DRIFT || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "focus-drift.txt") : inHandoverRoot(env, "focus-drift.txt"));
-}
-export const chainRegistry = (env: Env) => env.HIMMEL_CHAIN_REGISTRY || inHandoverRoot(env, "chains.json");
 
 export function repoSlug(env: Env, checkout = HANDOVER): string | undefined {
   const named = env.GH_REPO || env.GITHUB_REPOSITORY;
@@ -74,58 +55,6 @@ export function readPrs(env: Env): PrRead | Absent {
     if (open.length) prs[m[1]] = open;
   }
   return { state: "ok", repo: repoSlug(env), prs, seen, unread };
-}
-
-function boardVersions(mirror: string, env: Env, read: typeof readRoadmap): { running: string | undefined; names: string[] } | Absent {
-  try {
-    const r = read({ mirrorDir: mirror, projects: [{ key: env.JIRA_PROJECT_KEY || "HIMMEL", dir: mirror }], workers: { state: "absent" } });
-    return { running: r.versions[r.cur]?.n, names: r.versions.map((v) => v.n) };
-  } catch (e) { return absent(`the running version could not be read: ${(e as Error).message}`); }
-}
-
-type BurnTicket = { done?: boolean; check?: { merge?: { ts?: string } | null } | null };
-export function burnDown(read: { now?: string; tickets?: Record<string, BurnTicket> }) {
-  const all = Object.values(read.tickets ?? {});
-  const dated = all.filter((t) => t.done && t.check?.merge?.ts).map((t) => t.check!.merge!.ts!.slice(0, 10)).sort();
-  const undated = all.filter((t) => t.done).length - dated.length, total = all.length - undated;
-  const points: { day: string; open: number; merged: number }[] = [];
-  const last = Date.parse(`${(read.now ?? new Date().toISOString()).slice(0, 10)}T00:00:00Z`);
-  let open = total;
-  for (let at = dated.length ? Date.parse(`${dated[0]}T00:00:00Z`) : Infinity; at <= last; at += 86_400_000) {
-    const day = new Date(at).toISOString().slice(0, 10), merged = dated.filter((d) => d === day).length;
-    open -= merged;
-    points.push({ day, open, merged });
-  }
-  return { total, undated, points };
-}
-
-export const DRIFT_BUDGET_S = 200;
-export const DRIFT_REFRESH_MS = 220_000;
-export type DriftRefresh = { state: "ok"; sdrift: string } | { state: "failed"; reason: string };
-export const driftCheck = (env: Env) => env.CONFIG_UI_DRIFT_CHECK || join(KIT, "status-drift.sh");
-export async function refreshDrift(env: Env, cwd: string, timeoutMs = DRIFT_REFRESH_MS): Promise<DriftRefresh> {
-  const failed = (reason: string): DriftRefresh => ({ state: "failed", reason });
-  const file = driftFile(env);
-  if (!file) return failed("nowhere to save the run: no saved drift file under the handover root, and HIMMEL_FOCUS_DRIFT is not set");
-  let r;
-  try { r = await runChild(["bash", driftCheck(env)], { cwd, env: { ...env, TICKET_STATUS_DRIFT_BUDGET: String(DRIFT_BUDGET_S) }, timeoutMs }); } catch (e) { return failed(`the check could not start: ${(e as Error).message}`); }
-  if (r.timedOut) return failed(`the check ran past its ${Math.round(timeoutMs / 1000)} s limit`);
-  if (r.rc !== 0) return failed(`the check failed with rc ${r.rc}: ${r.stderr.trim().split("\n").pop()?.slice(0, 200) ?? ""}`);
-  const lines = r.stdout.split("\n").filter((l) => l.trim()), last = lines[lines.length - 1] ?? "";
-  if (last === "sdrift=unknown") {
-    const health = lines.filter((l) => l.startsWith("HEALTH ")).pop()?.split(" | ")[0];
-    return failed(`the check could not read the open PRs or the Jira search in full${health ? ` (${health.slice(0, 200)})` : ""}`);
-  }
-  if (!/^sdrift=\d+:\S+$/.test(last)) return failed("the check printed no sdrift line");
-  const stage = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(stage, r.stdout);
-    renameSync(stage, file);
-  } catch (e) {
-    rmSync(stage, { force: true });
-    return failed(`the run could not be saved: ${(e as Error).message}`);
-  }
-  return { state: "ok", sdrift: last.slice("sdrift=".length) };
 }
 
 export type OwedActor = "chief" | "operator" | "worker" | "external" | "unknown";
@@ -425,7 +354,7 @@ export function newestChiefDoc(env: Env): string | undefined {
   } catch { }
   return best?.p;
 }
-export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed {
+export function readOwed(env: Env): Owed {
   const mirror = jiraMirrorDir(env), proj = env.JIRA_PROJECT_KEY || "HIMMEL";
   const doc = newestChiefDoc(env), bucket = env.HIMMEL_BUCKET_DIR || (doc ? dirname(doc) : undefined);
   const items: OwedItem[] = [], unread: string[] = [], why: string[] = [], skipped: string[] = [];
@@ -438,13 +367,13 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
   const allOpen = new Map<string, string>();
   const terminalKeys = new Set<string>(), unknownKeys = new Set<string>();
   try {
-    const r = read({ mirrorDir: mirror, projects: [{ key: proj, dir: mirror }], workers: { state: "absent" } });
-    running = r.versions[r.cur]?.n.replace(new RegExp(` \\(${proj}\\)$`), "");
+    const all = readMirror(mirror, proj), { current, list } = runningVersion(mirror, proj, all);
+    running = current ?? undefined;
     const terminal = /^(done|resolved|closed|in public|won['’]?t do|won['’]?t fix)$/i;
-    for (const t of r.tickets) {
-      const key = t.id ?? `${proj}-${t.k}`;
-      if (["done", "wont"].includes(t.b) || terminal.test(t.s.trim())) { terminalKeys.add(key); continue; }
-      if (!["todo", "prog", "rev", "ci"].includes(t.b)) continue;
+    for (const t of all) {
+      const key = `${proj}-${t.k}`, version = versionOf(t, list);
+      if (version === null) continue;
+      if (!isOpen(bucketOf(t)) || terminal.test((t.sn || t.cat).trim())) { terminalKeys.add(key); continue; }
       let head = "";
       try { head = mirrorHead(join(mirror, `${key}.md`), proj); } catch (e) {
         unknownKeys.add(key); unsure(`${key} status`, (e as Error).message);
@@ -457,8 +386,9 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
         else if (terminal.test(parsed.trim())) { terminalKeys.add(key); continue; }
         else if (!/^(to do|in progress)$/i.test(parsed.trim())) { unknownKeys.add(key); unsure(`${key} category`, "unrecognized raw category"); }
       }
-      allOpen.set(key, t.t);
-      if (t.v === r.cur) open.set(key, t.t);
+      const title = clip(t.title, 90);
+      allOpen.set(key, title);
+      if (version === current) open.set(key, title);
     }
   } catch (e) { broke("open tickets", e); }
   const tryRead = (what: string, f: () => OwedItem[] | undefined, none: string) => {
@@ -481,26 +411,4 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
     return [...(held ?? []), ...(live ?? []), ...more];
   }, "");
   return OWED_SOURCES.every((u) => unread.includes(u)) ? absent(why.join("; ")) : { state: "ok", items, unread, skipped, failed: [...failed, ...unread.filter((u) => /^chief doc \S+ status$/.test(u))] };
-}
-
-export async function readBoardExtras(env: Env, read: typeof readRoadmap = readRoadmap, asked?: string): Promise<BoardExtras> {
-  const mirror = jiraMirrorDir(env);
-  const file = driftFile(env);
-  const registry = chainRegistry(env);
-  const drift = file ? runReader(join(HANDOVER, "drift-summary.mjs"), ["--json", "--drift", file, "--mirror-dir", mirror], env, "the drift summary")
-    : Promise.resolve(absent("no saved drift run: none found under the handover root, and HIMMEL_FOCUS_DRIFT is not set"));
-  if (!registry) {
-    const none = absent("no chain registry: none found under the handover root, and HIMMEL_CHAIN_REGISTRY is not set");
-    return { drift: await drift, chains: none, versionChains: none, prs: readPrs(env), owed: readOwed(env, read) };
-  }
-  const chainRead = (extra: string[]) => runReader(join(KIT, "chain-state.mjs"), ["--json", "--registry", registry, "--mirror", mirror, ...extra], env, "the chain read");
-  const withBurn = (r: Record<string, unknown> | Absent) => ("tickets" in r ? { ...r, burn: burnDown(r as Parameters<typeof burnDown>[0]) } : r);
-  const whole = chainRead([]);
-  const vs = boardVersions(mirror, env, read);
-  const bare = asked?.endsWith(` (${env.JIRA_PROJECT_KEY || "HIMMEL"})`) ? asked.slice(0, asked.lastIndexOf(" (")) : asked;
-  const pick = "state" in vs ? undefined : bare && vs.names.includes(bare) ? bare : vs.running;
-  const fell = !("state" in vs) && asked && pick !== bare ? { fellBack: { asked, to: vs.running ?? null } } : {};
-  const forTab = "state" in vs ? Promise.resolve(vs) : (pick ? chainRead(["--version", pick]) : whole).then(withBurn).then((r) => ("tickets" in r ? { ...r, ...fell } : r));
-  const [d, chains, versionChains, owed] = await Promise.all([drift, whole, forTab, readOwed(env, read)]);
-  return { drift: d, chains, versionChains, prs: readPrs(env), owed };
 }

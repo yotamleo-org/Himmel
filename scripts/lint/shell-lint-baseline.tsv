@@ -221,7 +221,6 @@ scripts/guardrails/test-lib.sh	mktemp	5
 scripts/guardrails/test-lint-fail-open.sh	mktemp	1
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	The worker cleanup enumerates Linux processes only if procfs is available at scripts/handover/chief-kit/stop-worker-processes.sh:87. The alternate branch lists processes with ps at :102.
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	The worker round-trip test observes Linux process liveness and exit state. It skips other hosts at scripts/handover/chief-kit/test-chief-kit-e2e.sh:8.

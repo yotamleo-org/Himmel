@@ -648,7 +648,7 @@ TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
 for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh scripts/hooks/t3-maintainer-lib.sh \
     scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
-    .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
+    .codex/hooks.json .codex/hook-chains.conf marketplace/plugins/p/hooks/hooks.json \
     marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js; do
     n=$((n + 1))
     case "$tp" in marketplace/plugins/himmel-ops/hooks/*.js) [ -f "$HERE/../../$tp" ] || fail "11: $tp is not a file in the repo" ;; esac

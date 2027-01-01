@@ -39,7 +39,7 @@ cursor.
 
 All fields read by `chief-wait.sh` or `board.mjs` retain their values and
 order, even at defaults: `workers`, `livestate`, `prs`, `tails`, `workerset`,
-`board`, `tracker`, `vault`, `cloud`, `orphans-wip`, `vmrun`, `denials`, `usage`,
+`board`, `tracker`, `vault`, `orphans-wip`, `vmrun`, `denials`, `usage`,
 `fleet`, `gql`, `capacity` and `unowned-prs`, plus the existing conditional
 `parked`, `closable` and `deadwin` alerts. In particular, `capacity=ok`,
 `unowned-prs=none` and non-stale `tracker=` must stay present to clear the

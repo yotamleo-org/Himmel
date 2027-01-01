@@ -60,7 +60,7 @@ trap 'rm -f "$SHIPPED"' EXIT
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 T13A_BASE="$SHIPPED.t13a-base"
 T13A_HEAD="$SHIPPED.t13a-head"
-trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE" "$T13A_HEAD"' EXIT
+trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$T13A_BASE"* "$T13A_HEAD"*' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     base="${f##*/}"
@@ -251,14 +251,29 @@ try {
 }
 T13A
     }
+    t13a_table() {
+        git show "$1:$2" > "$3" || return 1
+        [ "$2" = .codex/hooks.json ] || return 0
+        if git cat-file -e "$1:.codex/hook-chains.conf" 2>/dev/null; then
+            git show "$1:.codex/hook-chains.conf" > "$3.list" || return 1
+            node "$REPO/scripts/codex/hook-chains.mjs" "$3" "$3.list" > "$3.full" || return 1
+            mv "$3.full" "$3"
+        fi
+        jq 'walk(if type == "object" and (.command | type) == "string" then .command |= sub("^sh -c \u0027[^\u0027]*\u0027 (?=run-hook[.]sh --)"; "") else . end)' "$3" > "$3.full" || return 1
+        mv "$3.full" "$3"
+    }
     t13a_hit=0
     t13a_base="$(git merge-base "$BASE" HEAD)" || { echo "test-ws5-invariants.sh: no merge base with $BASE" >&2; exit 2; }
     while IFS= read -r hf; do
         [ -n "$hf" ] || continue
         git cat-file -e "HEAD:$hf" 2>/dev/null || continue
-        git show "HEAD:$hf" > "$T13A_HEAD" || exit 2
+        if ! t13a_table HEAD "$hf" "$T13A_HEAD"; then
+            t13a_hit=1
+            echo "FAIL T13(a): the checks of $hf cannot be read" >&2
+            continue
+        fi
         if git cat-file -e "$t13a_base:$hf" 2>/dev/null; then
-            git show "$t13a_base:$hf" > "$T13A_BASE" || exit 2
+            t13a_table "$t13a_base" "$hf" "$T13A_BASE" || exit 2
         else
             printf '{}\n' > "$T13A_BASE"
         fi
@@ -272,7 +287,8 @@ T13A
             fi
         done
     done < <(git diff "$BASE...HEAD" --name-only \
-        | grep -E '(^|/)hooks\.json$|^\.claude/settings\.json$' || true)
+        | sed 's#^\.codex/hook-chains\.conf$#.codex/hooks.json#' \
+        | grep -E '(^|/)hooks\.json$|^\.claude/settings\.json$' | sort -u || true)
 
     if [ "$t13a_hit" -eq 0 ]; then
         echo "PASS T13 no-always-on: no new hook registration."
