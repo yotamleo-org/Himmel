@@ -24,7 +24,7 @@ carry no media_enriched_at: marker:
     revert-on-failure.
 
 Media/audio/transcripts never leave the
-machine. Run under `uv run --python 3.12` (Windows python3 is a flaky Store stub).
+machine. Run under `uv run --python 3.12`.
 
 Exit codes: 0 run completed (may include failed/partial clips), 1 bad usage,
 2 preflight (missing ffmpeg or the Scrapling backend), 3 scoped-G-3 verify
@@ -591,8 +591,7 @@ def write_markers(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
 
 def extract_wav(video: Path, wav: Path) -> bool:
     """Transcode video -> mono 16kHz WAV. The WAV lives in a caller-owned temp
-    dir; the video NEVER enters the vault. Resolve ffmpeg via shutil.which so a
-    PATHEXT-shimmed binary (Windows .bat) is honored (mirrors download_media)."""
+    dir; the video NEVER enters the vault."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
@@ -740,8 +739,7 @@ def transcribe_videos(videos, model):
 def recompress_slide(src: Path, dst: Path) -> bool:
     """Recompress one carousel image to a <=LONG_EDGE_MAX-px long-edge JPEG at
     ~q80. The min() scale filter naturally skips enlarging an already-smaller
-    image. Resolve ffmpeg via shutil.which so a PATHEXT-shimmed binary (Windows
-    .bat) is honored (mirrors extract_wav / download_media)."""
+    image."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False

@@ -254,12 +254,11 @@ import { makeCliWebFn } from "$lib_url";
 
 // null when FOLLOW_WEB_CLI unset (default OFF).
 console.log("NULL_UNSET=" + (makeCliWebFn({}) === null));
-for (const cmd of ["agy", "/opt/bin/agy", "C:\\\\tools\\\\agy.EXE", "agy.cmd"]) {
+for (const cmd of ["agy", "/opt/bin/agy", "/opt/bin/AGY"]) {
   console.log("AGY_REFUSED=" + (makeCliWebFn({ FOLLOW_WEB_CLI: cmd, FOLLOW_WEB_CLI_ARGS: "-p" }) === null));
 }
 
-// set + good stub -> {found:true,...}. Run the stub via bash (portable on
-// Git-Bash where the shebang path isn't directly exec'able).
+// set + good stub -> {found:true,...}.
 const good = makeCliWebFn({ FOLLOW_WEB_CLI: "bash", FOLLOW_WEB_CLI_ARGS: "$tmpdir/good-cli.sh" });
 const g = good("founder of acme");
 console.log("GOOD_FOUND=" + (g.found === true && g.url === "https://acme.dev"));

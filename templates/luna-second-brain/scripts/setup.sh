@@ -84,7 +84,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   for _tool in "${_missing[@]}"; do
     case "$_tool" in
       bash)    echo "    bash      — brew install bash (macOS) | already-default (Linux/GitBash)" >&2 ;;
-      git)     echo "    git       — https://git-scm.com (includes Git Bash on Windows)" >&2 ;;
+      git)     echo "    git       — https://git-scm.com" >&2 ;;
       python3) echo "    python3   — 3.10+; system python on most distros, brew install python on macOS" >&2 ;;
     esac
   done

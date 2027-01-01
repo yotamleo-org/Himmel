@@ -9,7 +9,7 @@ _ENGINE = os.environ.get("VAULT_LINT_ENGINE") or os.path.join(
 
 
 class TestCliEncoding(unittest.TestCase):
-    """Regression: non-ASCII output must not crash when stdout is cp1252 (Windows)."""
+    """Regression: non-ASCII output must not crash when stdout is cp1252."""
 
     def test_non_ascii_output_survives_cp1252_stdout(self):
         d = tempfile.mkdtemp()

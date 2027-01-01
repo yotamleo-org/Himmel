@@ -19,8 +19,7 @@ export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
-# ONE uv stub for the whole harness (exec-final-command - Git-Bash
-# grandchild-reaping trap). ASCII only.
+# ONE uv stub for the whole harness .
 case "$*" in
   *transcribe.py*)
     exec echo "THIS IS THE FIXED TRANSCRIPT" ;;
@@ -132,27 +131,6 @@ HOME="$tmp/home"
 mkdir -p "$HOME/.luna/cookies"
 export HOME
 
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-REM Extract -D and its argument
-setlocal enabledelayedexpansion
-set dest=
-for %%i in (%*) do (
-    if "!prev_flag!"=="-D" (
-        set dest=%%i
-        setlocal disabledalayedexpansion
-    )
-    set prev_flag=%%i
-)
-if "!dest!"=="" (
-    echo gallery-dl-stub: no -D specified >&2
-    exit /b 1
-)
-if not exist "!dest!" mkdir "!dest!"
-(echo fake jpeg 1) > "!dest!\image-1.jpg"
-(echo fake jpeg 2) > "!dest!\image-2.jpg"
-exit /b 0
-STUB
 
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
@@ -172,13 +150,6 @@ exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
 
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-:findlast
-if not "%~2"=="" ( shift & goto findlast )
-type nul > "%~1"
-exit /b 0
-STUB
 
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
@@ -296,13 +267,13 @@ grep -qF "Clippings/clip.md: 2 slides + 0 transcript" "$tmp/stale.out" && a=ok |
 assert "stale-cache outcome line correct" ok "$a"
 
 echo "Test 6: missing ffmpeg"
-rm "$tmp/bin/ffmpeg" "$tmp/bin/ffmpeg.bat"
+rm "$tmp/bin/ffmpeg"
 hide_ffmpeg_path() {
   local d out="" n=0 mirror
   local IFS=:
   for d in $PATH; do
     case "$d" in *[Ff][Ff][Mm][Pp][Ee][Gg]*) continue ;; esac
-    if [ -x "$d/ffmpeg" ] || [ -x "$d/ffmpeg.exe" ] || [ -x "$d/ffmpeg.bat" ]; then
+    if [ -x "$d/ffmpeg" ]; then
       mirror="$tmp/no-ffmpeg-path.$n"; n=$((n+1)); mkdir -p "$mirror"
       ln -s "$d"/* "$mirror"/ 2>/dev/null
       rm -f "$mirror"/ffmpeg "$mirror"/ffmpeg.*
@@ -324,10 +295,6 @@ assert "missing ffmpeg exit 2" 2 "$rc"
 grep -q "winget" "$tmp/no-ffmpeg.err" && a=ok || a=no
 assert "stderr mentions winget" ok "$a"
 
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-exit /b 0
-STUB
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 exit 0
@@ -336,11 +303,6 @@ chmod +x "$tmp/bin/ffmpeg"
 
 fail_gallery_dl() {
   local msg="$1"
-  cat > "$tmp/bin/gallery-dl.bat" <<STUB
-@echo off
-echo $msg 1>&2
-exit /b 1
-STUB
   cat > "$tmp/bin/gallery-dl" <<STUB
 #!/usr/bin/env bash
 echo "$msg" >&2
@@ -412,19 +374,6 @@ echo "fake video data" > "$dest/video.mp4"
 exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set dest=
-for %%i in (%*) do (
-    if "!prev_flag!"=="-D" set dest=%%i
-    set prev_flag=%%i
-)
-if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )
-if not exist "!dest!" mkdir "!dest!"
-(echo fake video data) > "!dest!\video.mp4"
-exit /b 0
-STUB
 
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
@@ -433,43 +382,7 @@ for last in "$@"; do :; done
 exit 0
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set last=
-for %%i in (%*) do set last=%%i
-type nul > "!last!"
-exit /b 0
-STUB
 
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 (
-  echo THIS IS THE FIXED TRANSCRIPT
-  exit /b 0
-)
-set "found="
-:shift_loop
-if "%~1"=="" goto no_python
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args )
-shift
-goto shift_loop
-:build_args
-set "args="
-:build_loop
-if "%~1"=="" goto exec_py
-set "args=!args! %1"
-shift
-goto build_loop
-:exec_py
-python!args!
-exit /b !errorlevel!
-:no_python
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 
 run_tool "$VR" >"$tmp/reel.out" 2>"$tmp/reel.err"
 rc=$?
@@ -495,13 +408,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-:findlast
-if not "%~2"=="" ( shift & goto findlast )
-type nul > "%~1"
-exit /b 0
-STUB
 
 # shellcheck disable=SC2016
 emit_gallery_dl() {
@@ -515,19 +421,6 @@ emit_gallery_dl() {
     echo 'exit 0'
   } > "$tmp/bin/gallery-dl"
   chmod +x "$tmp/bin/gallery-dl"
-  {
-    echo '@echo off'
-    echo 'setlocal enabledelayedexpansion'
-    echo 'set dest='
-    echo 'for %%i in (%*) do ('
-    echo '    if "!prev_flag!"=="-D" set dest=%%i'
-    echo '    set prev_flag=%%i'
-    echo ')'
-    echo 'if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )'
-    echo 'if not exist "!dest!" mkdir "!dest!"'
-    for f in "$@"; do echo "(echo data) > \"!dest!\\$f\""; done
-    echo 'exit /b 0'
-  } > "$tmp/bin/gallery-dl.bat"
 }
 
 echo "Test 10: carousel -> vault _media slides"
@@ -992,24 +885,6 @@ case "$src" in *2.jpg) exit 1 ;; esac
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:scan
-if "%~1"=="" goto endscan
-if "!prev!"=="-i" set "src=%~1"
-set "last=%~1"
-set "prev=%~1"
-shift
-goto scan
-:endscan
-echo !src!| findstr /C:"2.jpg" >nul && exit /b 1
-type nul > "!last!"
-exit /b 0
-STUB
 VPART="$tmp/vault-partial"
 mkdir -p "$VPART/Clippings"
 cat > "$VPART/Clippings/clip.md" <<'EOF'
@@ -1065,13 +940,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-:findlast
-if not "%~2"=="" ( shift & goto findlast )
-type nul > "%~1"
-exit /b 0
-STUB
 VFULL="$tmp/vault-full"
 mkdir -p "$VFULL/Clippings"
 cat > "$VFULL/Clippings/clip.md" <<'EOF'
@@ -1143,19 +1011,6 @@ echo "just a text file, no media" > "$dest/info.txt"
 exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set dest=
-for %%i in (%*) do (
-    if "!prev_flag!"=="-D" set dest=%%i
-    set prev_flag=%%i
-)
-if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )
-if not exist "!dest!" mkdir "!dest!"
-(echo just a text file) > "!dest!\info.txt"
-exit /b 0
-STUB
 VNM="$tmp/vault-nomedia"
 mkdir -p "$VNM/Clippings"
 cat > "$VNM/Clippings/clip.md" <<'EOF'
@@ -1187,10 +1042,6 @@ cat > "$tmp/bin/ffmpeg" <<'STUB'
 exit 1
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-exit /b 1
-STUB
 VNC="$tmp/vault-nocontent"
 mkdir -p "$VNC/Clippings"
 cat > "$VNC/Clippings/clip.md" <<'EOF'
@@ -1278,23 +1129,6 @@ echo data > "$dest/2.jpg"
 exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set dest=
-set url=
-set prev=
-for %%i in (%*) do (
-    if "!prev!"=="-D" set dest=%%i
-    set url=%%i
-    set prev=%%i
-)
-if not exist "!dest!" mkdir "!dest!"
-> "!dest!\url.txt" echo !url!
-(echo data) > "!dest!\1.jpg"
-(echo data) > "!dest!\2.jpg"
-exit /b 0
-STUB
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 src=""; prev=""; last=""
@@ -1305,13 +1139,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-:findlast
-if not "%~2"=="" ( shift & goto findlast )
-type nul > "%~1"
-exit /b 0
-STUB
 VMOB2="$tmp/vault-mobile-run"
 mkdir -p "$VMOB2/Clippings"
 cat > "$VMOB2/Clippings/mob.md" <<'EOF'
@@ -1370,7 +1197,7 @@ fm_after="$(sed -n '/^---$/,/^---$/p' "$AS/Clippings/clip.md" | sha256sum | cut 
 assert "smuggle: frontmatter byte-identical after apply (scoped-G-3 held)" "$fm_before" "$fm_after"
 
 echo "Test 34: no-op runs exit 0 before preflight"
-rm -f "$tmp/bin/gallery-dl" "$tmp/bin/gallery-dl.bat" "$tmp/bin/ffmpeg" "$tmp/bin/ffmpeg.bat"
+rm -f "$tmp/bin/gallery-dl" "$tmp/bin/ffmpeg"
 noop_saved_path="$PATH"
 noop_path="$(echo "$PATH" | tr ':' '\n' | grep -v -i -e ffmpeg -e gallery | tr '\n' ':' | sed 's/:$//')"
 export PATH="$noop_path"
@@ -1421,21 +1248,6 @@ printf 'SLIDETEN\n' > "$dest/10.jpg"
 exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set dest=
-for %%i in (%*) do (
-    if "!prev_flag!"=="-D" set dest=%%i
-    set prev_flag=%%i
-)
-if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )
-if not exist "!dest!" mkdir "!dest!"
-(echo SLIDEONE) > "!dest!\1.jpg"
-(echo VIDEODATA) > "!dest!\2.mp4"
-(echo SLIDETEN) > "!dest!\10.jpg"
-exit /b 0
-STUB
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 src=""; prev=""; last=""
@@ -1446,23 +1258,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:scan
-if "%~1"=="" goto endscan
-if "!prev!"=="-i" set "src=%~1"
-set "last=%~1"
-set "prev=%~1"
-shift
-goto scan
-:endscan
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VNS="$tmp/vault-natsort"
 mkdir -p "$VNS/Clippings"
 cat > "$VNS/Clippings/clip.md" <<'EOF'
@@ -1507,21 +1302,6 @@ echo "SLIDETHREE" > "$dest/3.jpg"
 exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
-cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-set dest=
-for %%i in (%*) do (
-    if "!prev_flag!"=="-D" set dest=%%i
-    set prev_flag=%%i
-)
-if "!dest!"=="" ( echo gallery-dl-stub: no -D specified 1>&2 & exit /b 1 )
-if not exist "!dest!" mkdir "!dest!"
-(echo SLIDEONE) > "!dest!\1.jpg"
-(echo VIDEODATA) > "!dest!\2.mp4"
-(echo SLIDETHREE) > "!dest!\3.jpg"
-exit /b 0
-STUB
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 # stub: -vn (WAV extract) fails like a soundless video; the audio
@@ -1552,34 +1332,9 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 (
-  if defined IG_PROBE_WITNESS <nul set /p="%LC_ALL%">"%IG_PROBE_WITNESS%"
-  if "%LC_ALL%"=="C" ( echo Stream map '0:a:0' matches no streams. 1>&2 ) else ( echo Stream-Zuordnung '0:a:0' passt zu keinem Stream. 1>&2 )
-  exit /b 1
-)
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk36
-if "%~1"=="" goto done36
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk36
-:done36
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VSL="$tmp/vault-soundless"
 make_ig_vault "$VSL" SLNT036
-IG_PROBE_WITNESS="$(cygpath -m "$tmp/ig-probe-locale" 2>/dev/null || printf '%s' "$tmp/ig-probe-locale")"
+IG_PROBE_WITNESS="$tmp/ig-probe-locale"
 export IG_PROBE_WITNESS
 LC_ALL=POSIX run_tool "$VSL" >"$tmp/soundless.out" 2>"$tmp/soundless.err"
 assert "soundless run exit 0" 0 "$?"
@@ -1624,27 +1379,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Conversion failed! 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 exit /b 0
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk37
-if "%~1"=="" goto done37
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk37
-:done37
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VAP="$tmp/vault-audio-partial"
 make_ig_vault "$VAP" AUDP037
 run_tool "$VAP" >"$tmp/audiopart.out" 2>"$tmp/audiopart.err"
@@ -1674,27 +1408,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Conversion failed! 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Error while decoding stream 1>&2 & exit /b 1 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk38
-if "%~1"=="" goto done38
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk38
-:done38
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VIP="$tmp/vault-inconclusive"
 make_ig_vault "$VIP" INCP038
 run_tool "$VIP" >"$tmp/inconc.out" 2>"$tmp/inconc.err"
@@ -1722,27 +1435,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk39
-if "%~1"=="" goto done39
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk39
-:done39
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VOR="$tmp/vault-only-reel"
 make_ig_vault "$VOR" ONLY039
 run_tool "$VOR" >"$tmp/onlyreel.out" 2>"$tmp/onlyreel.err"
@@ -1771,29 +1463,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-echo %*| findstr /C:"-frames:v" >nul
-if not errorlevel 1 ( echo Error extracting frame 1>&2 & exit /b 1 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk40
-if "%~1"=="" goto done40
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk40
-:done40
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VFF="$tmp/vault-frame-fail"
 make_ig_vault "$VFF" FRMF040
 run_tool "$VFF" >"$tmp/framefail.out" 2>"$tmp/framefail.err"
@@ -1828,31 +1497,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Conversion failed! 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if errorlevel 1 goto copy41
-echo %*| findstr /C:"2.mp4" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-exit /b 0
-:copy41
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk41
-if "%~1"=="" goto done41
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk41
-:done41
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VMX="$tmp/vault-mixed-probe"
 make_ig_vault "$VMX" MXPR041
 run_tool "$VMX" >"$tmp/mixedprobe.out" 2>"$tmp/mixedprobe.err"
@@ -1881,29 +1525,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-echo %*| findstr /C:"-frames:v" >nul
-if not errorlevel 1 ( ping -n 6 127.0.0.1 >nul & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk42
-if "%~1"=="" goto done42
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk42
-:done42
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VFT="$tmp/vault-frame-timeout"
 make_ig_vault "$VFT" FRTO042
 IG_MEDIA_FRAME_TIMEOUT=1 run_tool "$VFT" >"$tmp/frametimeout.out" 2>"$tmp/frametimeout.err"
@@ -1933,29 +1554,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( ping -n 3 127.0.0.1 >nul & echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-echo %*| findstr /C:"-frames:v" >nul
-if not errorlevel 1 ( ping -n 6 127.0.0.1 >nul & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk42b
-if "%~1"=="" goto done42b
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk42b
-:done42b
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VFTR="$tmp/vault-frame-timeout-race"
 make_ig_vault "$VFTR" FRTR042
 IG_MEDIA_FRAME_TIMEOUT=1 run_tool "$VFTR" >"$tmp/framettrace.out" 2>"$tmp/framettrace.err"
@@ -1993,27 +1591,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk43
-if "%~1"=="" goto done43
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk43
-:done43
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VSC="$tmp/vault-slidecap-frame"
 make_ig_vault "$VSC" SCAP043
 run_tool "$VSC" >"$tmp/slidecapframe.out" 2>"$tmp/slidecapframe.err"
@@ -2046,28 +1623,6 @@ case "$src" in *frame*) exit 1 ;; esac
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"-vn" >nul
-if not errorlevel 1 ( echo Output file does not contain any stream 1>&2 & exit /b 1 )
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo Stream map '0:a:0' matches no streams. 1>&2 & exit /b 1 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk44
-if "%~1"=="" goto done44
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk44
-:done44
-echo !src!| findstr /C:"frame" >nul && exit /b 1
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 VFF="$tmp/vault-frame-recompress-fail"
 make_ig_vault "$VFF" FRCF044
 run_tool "$VFF" >"$tmp/framercfail.out" 2>"$tmp/framercfail.err"
@@ -2096,25 +1651,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo mean_volume: -17.4 dB 1>&2 & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk45
-if "%~1"=="" goto done45
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk45
-:done45
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -2127,31 +1663,6 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/uv"
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 ( exit /b 0 )
-set "found="
-:shift_loop45
-if "%~1"=="" goto no_python45
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args45 )
-shift
-goto shift_loop45
-:build_args45
-set "args="
-:build_loop45
-if "%~1"=="" goto exec_py45
-set "args=!args! %1"
-shift
-goto build_loop45
-:exec_py45
-python!args!
-exit /b !errorlevel!
-:no_python45
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 VNS="$tmp/vault-no-speech"
 mkdir -p "$VNS/Clippings"
 cat > "$VNS/Clippings/clip.md" <<'EOF'
@@ -2191,25 +1702,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo mean_volume: -17.4 dB 1>&2 & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk46
-if "%~1"=="" goto done46
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk46
-:done46
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -2222,31 +1714,6 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/uv"
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 ( echo whisper: decode error 1>&2 & exit /b 1 )
-set "found="
-:shift_loop46
-if "%~1"=="" goto no_python46
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args46 )
-shift
-goto shift_loop46
-:build_args46
-set "args="
-:build_loop46
-if "%~1"=="" goto exec_py46
-set "args=!args! %1"
-shift
-goto build_loop46
-:exec_py46
-python!args!
-exit /b !errorlevel!
-:no_python46
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 VWE="$tmp/vault-whisper-error"
 mkdir -p "$VWE/Clippings"
 cat > "$VWE/Clippings/clip.md" <<'EOF'
@@ -2286,25 +1753,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo [Parsed_volumedetect_0] mean_volume: -91.0 dB 1>&2 & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk47
-if "%~1"=="" goto done47
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk47
-:done47
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -2317,31 +1765,6 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/uv"
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 ( exit /b 0 )
-set "found="
-:shift_loop47
-if "%~1"=="" goto no_python47
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args47 )
-shift
-goto shift_loop47
-:build_args47
-set "args="
-:build_loop47
-if "%~1"=="" goto exec_py47
-set "args=!args! %1"
-shift
-goto build_loop47
-:exec_py47
-python!args!
-exit /b !errorlevel!
-:no_python47
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 VSA="$tmp/vault-silent-audio"
 make_ig_vault "$VSA" SLNT047
 run_tool "$VSA" >"$tmp/silentaudio.out" 2>"$tmp/silentaudio.err"
@@ -2368,25 +1791,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
-@echo off
-echo %*| findstr /C:"0:a:0" >nul
-if not errorlevel 1 ( echo mean_volume: -17.4 dB 1>&2 & exit /b 0 )
-setlocal enabledelayedexpansion
-set "src="
-set "prev="
-set "last="
-:walk48
-if "%~1"=="" goto done48
-if "!prev!"=="-i" set "src=%~1"
-set "prev=%~1"
-set "last=%~1"
-shift
-goto walk48
-:done48
-copy /y "!src!" "!last!" >nul
-exit /b 0
-STUB
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -2399,31 +1803,6 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/uv"
-cat > "$tmp/bin/uv.bat" <<'STUB'
-@echo off
-setlocal enabledelayedexpansion
-echo %*| findstr /C:"transcribe.py" >nul
-if not errorlevel 1 ( exit /b 0 )
-set "found="
-:shift_loop48
-if "%~1"=="" goto no_python48
-if /I "%~1"=="python" ( set "found=1" & shift & goto build_args48 )
-shift
-goto shift_loop48
-:build_args48
-set "args="
-:build_loop48
-if "%~1"=="" goto exec_py48
-set "args=!args! %1"
-shift
-goto build_loop48
-:exec_py48
-python!args!
-exit /b !errorlevel!
-:no_python48
-echo uv-stub: no python token in args 1>&2
-exit /b 9
-STUB
 VCN="$tmp/vault-carousel-no-speech"
 make_ig_vault "$VCN" CANS048
 run_tool "$VCN" >"$tmp/carons.out" 2>"$tmp/carons.err"

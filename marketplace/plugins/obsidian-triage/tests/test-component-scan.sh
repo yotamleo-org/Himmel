@@ -253,9 +253,6 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import os from "node:os";
 
-// Use os.tmpdir() so Node resolves paths consistently on all platforms
-// (bash mktemp produces POSIX /c/... paths on Windows that Node.js cannot
-// resolve without normalizeVaultPath — os.tmpdir() returns the native path).
 const vault4b = join(os.tmpdir(), "cvault4b-" + process.pid);
 mkdirSync(vault4b, { recursive: true });
 const opts = { vault: vault4b, componentsDir: "30-Resources/Components", dryRun: false };

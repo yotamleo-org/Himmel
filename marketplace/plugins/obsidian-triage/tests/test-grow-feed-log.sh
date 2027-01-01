@@ -362,17 +362,14 @@ body
 
 ## Notes
 EOF
-if command -v cygpath >/dev/null 2>&1 && MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$JUNCVAULT/20-Areas")" "$(cygpath -w "$JUNCOUTSIDE")" >/dev/null 2>&1; then
-  out="$(node "$SCRIPT" --vault "$JUNCVAULT" --mode feed --msg-id 1 --sender alice --date 2026-08-13 --vessel x 2>&1)"
-  rc=$?
-  assert "junction-escape write refused (exit 2)" 2 "$rc"
-  grep -q 'symlink/junction escape' <<<"$out" && a=ok || a=no
-  assert "junction-escape error names the real-path containment check" ok "$a"
-  n=$(grep -c '^| 2026-08-13 |' "$JUNCOUTSIDE/Grow/Grow-Feeding-Log.md")
-  assert "junction-escape refusal wrote nothing outside the vault" 0 "$n"
-else
-  echo "  SKIP  junction-escape containment test (mklink /J unavailable or denied in this environment)"
-fi
+ln -s "$JUNCOUTSIDE" "$JUNCVAULT/20-Areas"
+out="$(node "$SCRIPT" --vault "$JUNCVAULT" --mode feed --msg-id 1 --sender alice --date 2026-08-13 --vessel x 2>&1)"
+rc=$?
+assert "symlink-escape write refused (exit 2)" 2 "$rc"
+grep -q 'symlink/junction escape' <<<"$out" && a=ok || a=no
+assert "symlink-escape error names the real-path containment check" ok "$a"
+n=$(grep -c '^| 2026-08-13 |' "$JUNCOUTSIDE/Grow/Grow-Feeding-Log.md")
+assert "symlink-escape refusal wrote nothing outside the vault" 0 "$n"
 
 echo "Test 19: lost-write race — retry once, then fail loud"
 LWVAULT="$tmpdir/lwvault"
@@ -425,32 +422,17 @@ assert "missing product heading: error names the Products authority" ok "$a"
 after_sha="$(node -e "console.log(require('crypto').createHash('sha256').update(require('fs').readFileSync(process.argv[1])).digest('hex'))" "$PRODUCTTARGET")"
 assert "missing product heading: refusal leaves file byte-identical" "$before_sha" "$after_sha"
 
-echo "Test 22: containment predicate unit cases (cross-drive = round-4 ratchet)"
+echo "Test 22: containment predicate unit cases"
 cat > "$tmpdir/contain-cases.mjs" <<'EOF'
 import { pathToFileURL } from "node:url";
 const { isContainedIn } = await import(pathToFileURL(process.argv[2]).href);
 const cases = [];
 const add = (desc, base, full, want) => cases.push({ desc, base, full, want });
-if (process.platform === "win32") {
-  add("deep child is contained", "C:\\v\\vault", "C:\\v\\vault\\20-Areas\\Grow\\log.md", true);
-  add("base itself is contained (self)", "C:\\v\\vault", "C:\\v\\vault", true);
-  add("case-variant child is contained (NTFS is case-insensitive)", "C:\\V\\Vault", "c:\\v\\vault\\x.md", true);
-  add("sibling with base as name-prefix is NOT contained", "C:\\v\\vault", "C:\\v\\vault-evil\\x.md", false);
-  add("parent is NOT contained", "C:\\v\\vault", "C:\\v", false);
-  add("same-drive unrelated path is NOT contained", "C:\\v\\vault", "C:\\other\\x.md", false);
-  // THE round-4 bypass: cross-drive. relative(base, full) here is the
-  // ABSOLUTE "D:\\evil\\x.md" — no leading "..", unchanged by resolve().
-  add("cross-drive full is NOT contained (round-4 bypass)", "C:\\v\\vault", "D:\\evil\\x.md", false);
-  add("cross-drive full mirroring the vault layout is NOT contained", "C:\\v\\vault", "D:\\v\\vault\\x.md", false);
-  add("UNC full vs drive-letter base is NOT contained", "C:\\v\\vault", "\\\\srv\\share\\x.md", false);
-} else {
-  add("deep child is contained", "/v/vault", "/v/vault/20-Areas/Grow/log.md", true);
-  add("base itself is contained (self)", "/v/vault", "/v/vault", true);
-  add("sibling with base as name-prefix is NOT contained", "/v/vault", "/v/vault-evil/x.md", false);
-  add("parent is NOT contained", "/v/vault", "/v", false);
-  add("root-level unrelated path is NOT contained", "/v/vault", "/etc/passwd", false);
-  console.log("SKIP cross-drive + UNC + case-variant cases (Windows path semantics only: a single POSIX root cannot make relative() return an absolute path, so the round-4 bypass shape is structurally unreachable here)");
-}
+add("deep child is contained", "/v/vault", "/v/vault/20-Areas/Grow/log.md", true);
+add("base itself is contained (self)", "/v/vault", "/v/vault", true);
+add("sibling with base as name-prefix is NOT contained", "/v/vault", "/v/vault-evil/x.md", false);
+add("parent is NOT contained", "/v/vault", "/v", false);
+add("root-level unrelated path is NOT contained", "/v/vault", "/etc/passwd", false);
 let bad = 0;
 for (const c of cases) {
   const got = isContainedIn(c.base, c.full);
@@ -463,10 +445,6 @@ out="$(node "$tmpdir/contain-cases.mjs" "$SCRIPT" 2>&1)"
 rc=$?
 assert "all containment predicate unit cases hold" 0 "$rc"
 if [ "$rc" -ne 0 ]; then printf '%s\n' "$out" | sed 's/^/         /'; fi
-if grep -q '^ok cross-drive full is NOT contained' <<<"$out"; then a=ok
-elif grep -q '^SKIP cross-drive' <<<"$out"; then a=ok; echo "  SKIP  cross-drive predicate cases (POSIX — announced by the unit runner above)"
-else a=no; fi
-assert "cross-drive case ran (win32) or announced its skip (POSIX)" ok "$a"
 
 echo "Test 23: tmp-suffix path separators refused"
 TSVAULT="$tmpdir/tsvault"

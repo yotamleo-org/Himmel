@@ -190,21 +190,9 @@ function scanRepo(repo, opts) {
   return { records, scanned: selected.length, skipped, failures, branch };
 }
 
-/**
- * Normalise a vault path that may be a POSIX-style Git-Bash path on Windows
- * (e.g. /c/Users/...) to a proper Windows absolute path so that Node's
- * path.resolve() works correctly. No-op on Linux/macOS.
- */
-function normalizeVaultPath(p) {
-  if (process.platform !== "win32") return p;
-  const m = String(p || "").match(/^\/([a-zA-Z])(\/.*)?$/);
-  if (m) return `${m[1].toUpperCase()}:${(m[2] || "/").replace(/\//g, "\\")}`;
-  return p;
-}
-
 /** Resolve + path-safety-check the note path for a component record. */
 function notedPath(record, opts) {
-  const vaultRoot = resolve(normalizeVaultPath(opts.vault));
+  const vaultRoot = resolve(opts.vault);
   const target = resolve(vaultRoot, opts.componentsDir, record.type, `${componentSlug(componentIdentity(record))}.md`);
   const rel = relative(vaultRoot, target);
   if (rel.startsWith("..") || rel.includes("..")) {
@@ -368,7 +356,7 @@ async function upsertComponentNote(record, opts) {
 
 /** Main: scan repo, optionally write notes, emit JSON inventory. */
 async function mainEntryImpl(opts) {
-  if (opts.vault) opts.vault = normalizeVaultPath(opts.vault);
+  if (opts.vault) opts.vault = opts.vault;
   if (opts.vault && !existsSync(opts.vault)) {
     console.error(`vault not found: ${opts.vault}`); process.exit(2);
   }

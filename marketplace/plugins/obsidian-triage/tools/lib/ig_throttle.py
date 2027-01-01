@@ -78,7 +78,7 @@ def state_path(env) -> Path:
     override = (env.get("HIMMEL_IG_THROTTLE_STATE") or "").strip()
     if override:
         return Path(override)
-    home = env.get("HOME") or env.get("USERPROFILE") or str(Path.home())
+    home = env.get("HOME") or str(Path.home())
     return Path(home) / ".himmel" / "state" / "instagram-throttle.json"
 
 
