@@ -216,7 +216,7 @@ git -C "$G" rm -rq --cached notes-vault
 inrepo "$G" Grep '{"pattern":"x"}'; verdict "an untracked .obsidian dir still denied" 2 $?
 inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh over an untracked .obsidian dir still denied" 2 $?
 inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh scans only src, so an .obsidian dir elsewhere is not reached" 0 $?
-must() { "$@" || { FAILS=$((FAILS + 1)); echo "FAIL: git setup: $*"; }; }
+must() { "$@" || { FAILS=$((FAILS + 1)); echo "FAIL: setup: $*"; }; }
 gadd() { git -C "$1" -c core.excludesFile=/dev/null add -f "${@:2}"; }
 G2="$W/vaultrepo"
 mkdir -p "$G2/.obsidian" "$G2/Personal"
@@ -279,7 +279,7 @@ planted() {
   must git -C "$g" init -q
   must gadd "$g" templates .gitattributes
   must git -C "$g" config "$key" "$val"
-  touch -d '2000-01-01' "$g/templates/vault/.obsidian/app.json"
+  must touch -t 200001010000 "$g/templates/vault/.obsidian/app.json"
   rm -f "$PWN"/ran.*
   inrepo "$g" Grep '{"pattern":"x"}'
   local rc=$?

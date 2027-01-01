@@ -135,8 +135,9 @@ check "an estimate or bulk row with no band is written once per key and label" $
 for _ in 1 2 3 4 5 6 7 8; do run note estimate ACME-9502 N952 --files 41 --band hard >/dev/null & done
 wait
 check "eight concurrent notes of one case append one row" $((n0 + 9)) "$(count SIZE-ESCALATE)"
+: > "$tmp/plain-file"
 t0=$SECONDS
-bash "$SUT" note estimate ACME-9503 N953 --files 41 --band hard --root /proc/no-such-root >/dev/null 2>&1; rc=$?
+bash "$SUT" note estimate ACME-9503 N953 --files 41 --band hard --root "$tmp/plain-file/root" >/dev/null 2>&1; rc=$?
 check "a note into a root it cannot create exits 2" 2 "$rc"
 check "a note into a root it cannot create does not wait for a lock" 0 "$(( (SECONDS - t0) / 3 ))"
 out=$(run note estimate ACME-9500 N950 --files 41 --band huge); rc=$?

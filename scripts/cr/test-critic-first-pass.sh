@@ -766,7 +766,8 @@ check "retention: a raw artifact past the window is pruned" "$([ -e "$s_raw_dir/
 check "retention: a recent raw artifact survives" "$([ -e "$s_raw_dir/fresh-run.raw" ] && echo kept || echo pruned)" "kept"
 
 S_HEAD="7777777777777777777777777777777777777777"
-s_out_bad="$(printf '%s' "$DIFF" | CR_LEDGER="/proc/no-such-dir/ledger.jsonl" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter 2>/dev/null)"; s_rc_bad2=$?
+: > "$tmp/plain-file"
+s_out_bad="$(printf '%s' "$DIFF" | CR_LEDGER="$tmp/plain-file/ledger.jsonl" CR_TARGET_HEAD="$S_HEAD" HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug codex --provider openrouter 2>/dev/null)"; s_rc_bad2=$?
 check "unwritable ledger dir: rc 0 and stdout intact" "$s_rc_bad2:$(grepq "$s_out_bad" -F '## Suggestions (0 found)' && echo y || echo n)" "0:y"
 
 . "$HERE/failure-classify.sh"
