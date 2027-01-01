@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -301,6 +302,43 @@ func TestProjectStateRecordListing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLinkedRecordPath(t *testing.T) {
+	f := newFixture(t)
+	gitFixture(t, f)
+	physical, err := filepath.EvalSymlinks(f.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scratch := t.TempDir()
+	alias := filepath.Join(scratch, "alias")
+	if err := os.Symlink(physical, alias); err != nil {
+		t.Fatal(err)
+	}
+	home := &fixture{t: t, project: t.TempDir()}
+	home.write(".himmel/projects/fixture/policy.json", fmt.Sprintf(
+		`{"schema":1,"id":"fixture","activated":true,"scope":"project-local","paths":[%q]}`, alias,
+	))
+
+	r := run{}
+	t.Run("listed without project ID", func(t *testing.T) {
+		if got := r.projectState(physical, home.project, true); got.state != refused || got.notice != orphanText {
+			t.Fatalf("listed repository: %+v", got)
+		}
+	})
+	t.Run("unlisted sibling", func(t *testing.T) {
+		if got := r.projectState(scratch, home.project, true); got.state != inert {
+			t.Fatalf("unlisted repository: %+v", got)
+		}
+	})
+	t.Run("valid ID binds descendant", func(t *testing.T) {
+		f.write(".git/himmel/project-id", "fixture")
+		dir := filepath.Join(physical, "scripts")
+		if got := r.recordState(home.project, "fixture", dir, ""); got.state != activated {
+			t.Fatalf("listed descendant: %+v", got)
+		}
+	})
 }
 
 func TestRecordBinding(t *testing.T) {
