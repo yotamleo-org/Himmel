@@ -601,7 +601,7 @@
         210,
         52
       ],
-      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. You start the review yourself: nothing refuses a pull request that had none.",
+      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available. That is the order of the review command. In Himmel's own repository both start side by side, before the pull request opens. You start the review yourself: nothing refuses a pull request that had none.",
       "loop": [
         "Read the diff",
         "Repair findings",
@@ -672,7 +672,7 @@
         36,
         46
       ],
-      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, a recorded review if there is one, and CodeRabbit's review threads. Any merge Claude tries in your project goes through it; a merge you make yourself does not. It refuses on what it can read; a failed read lets the merge through with a warning, except in a clone armed with the CodeRabbit app, where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review.",
+      "what": "One gate sees everything the earlier steps produced: CI on this exact commit, a recorded review if there is one, and CodeRabbit's review threads. Any merge Claude tries in your project goes through it; a merge you make yourself does not. When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too; try again. Only a recorded review it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well.",
       "loop": [
         "Claude asks to merge",
         "The gate reads CI, the recorded review and CodeRabbit's threads",
@@ -736,7 +736,7 @@
                 "kind": "refuse",
                 "text": "Refuse"
               },
-              "next": "Read the change, then merge it yourself at your Git host or in your own terminal.",
+              "next": "Read the change, then merge it yourself at your Git host or in your own terminal. With a chief, its signed approval for exactly this commit lets the merge through as well.",
               "source": {
                 "file": "scripts/hooks/block-unresolved-cr-merge.sh",
                 "line": 565,

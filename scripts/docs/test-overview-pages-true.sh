@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the architecture, system design and glossary pages name no check that nothing starts, and describe no step of the older approval flow as today's.
-# selector: tree-scan
+# selector: names docs/architecture.md docs/system-design.md docs/glossary.md scripts/testing/unwired-hooks-allowlist.txt
 # Usage: bash scripts/docs/test-overview-pages-true.sh [<docs folder>]
 set -uo pipefail
 
@@ -30,8 +30,8 @@ idle() {
 }
 
 named() { today "$1" | grep -oE '[a-z][a-z0-9]*(-[a-z0-9]+)+' | sort -u | grep -Fxf "$TMP/idle"; }
-OLD_FLOW='review-owed|CR marker|GO file|signed GO|nonce mint|READY report|attestation trailer|prepublish certificate|merge-on-green'
-old_flow() { today "$1" | grep -nEi "$OLD_FLOW" | grep -vE '^[0-9]+:\| \*\*(Gate integrity|Chokepoint|Nonce)\*\*' | cut -c1-120; }
+OLD_FLOW='review-owed|CR marker|GO file|signed GO|nonce mint|READY report|attestation trailer|prepublish certificate|merge-on-green|clear-review-marker|(needs?|requires?) (a )?signed approval'
+old_flow() { today "$1" | grep -nEi "$OLD_FLOW" | cut -c1-120; }
 
 idle > "$TMP/idle"
 if [ "$(wc -l < "$TMP/idle")" -ge 20 ] && grep -qx guard-implementor-dispatch "$TMP/idle" && ! grep -qx block-edit-on-main "$TMP/idle"; then
@@ -49,7 +49,7 @@ for page in architecture system-design glossary; do
 done
 
 # shellcheck disable=SC2016
-printf 'Before the merge, `guard-judge-writes.sh` looks.\nA push writes a review-owed marker.\n' > "$TMP/planted.md"
+printf 'Before the merge, `guard-judge-writes.sh` looks.\nHimmel requires signed approval before merge.\n' > "$TMP/planted.md"
 if [ "$(named "$TMP/planted.md")" = guard-judge-writes ] && [ -n "$(old_flow "$TMP/planted.md")" ]; then
   ok "control: a planted page with both faults is caught"
 else
