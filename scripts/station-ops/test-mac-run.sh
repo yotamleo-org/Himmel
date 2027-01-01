@@ -213,7 +213,9 @@ check "the same again gives no line" "$(seen)" ""
 mr --load-unsaid
 check "unless the chief did not get it" "$(seen | grep -c 'has waited')" 1
 echo 2 > "$W/memory"
-check "a second reason is said too" "$(seen | grep -c 'overloaded: memory is short; no processor')" 1
+check "a second reason is said too, without the first" "$(seen | grep -c 'overloaded: memory is short. Right now')" 1
+mr --load-unsaid
+check "and alone again when the chief did not get it" "$(seen | grep -c 'overloaded: memory is short. Right now')" 1
 echo 1 > "$W/memory"
 ten_minutes_idle_and_outside 27 30
 check "calm again" "$(seen)" ""
@@ -223,7 +225,7 @@ echo 1 > "$W/memory"
 : > "$W/i1.stop"
 kill "$i1"
 wait "$i1" 2>/dev/null
-mr --load-unsaid
+rm "$W/state/said"
 SINCE=$(($(date +%s) - 965)) hold H h2
 check "a run that waits for its own ticket is there" "$(until_true waits H)" yes
 ten_minutes_idle_and_outside 0.5 30

@@ -359,14 +359,15 @@ def load_line():
     why = {}
     if memory_short():
         why["memory"] = "memory is short"
-    if now - looks[0][0] >= LONG_S - 60:
+    if now - looks[0][0] >= LONG_S - 60 and len(looks) >= LONG_S / 120:
         waited, outside = longest_wait(now), mean(looks, 2) / 100
         if mean(looks, 1) * cpus < 100 and waited >= LONG_WAIT_S:
             why["wait"] = "no processor was free for ten minutes and a run has waited %d minutes for its turn" % (waited // 60)
         if outside >= FEW:
             why["outside"] = "work outside the waiting line took %d of %d processors for ten minutes" % (outside, cpus)
-    said = kept("alerted", {})
-    if all(now - said.get(w, 0) < ALERT_S for w in why):
+    said = kept("said", {})
+    why = {w: text for w, text in why.items() if now - said.get(w, 0) >= ALERT_S}
+    if not why:
         return
 
     def names(of):
@@ -376,7 +377,7 @@ def load_line():
     print("The Mac is overloaded: %s. Right now %d %% of the processors work for programs, %d %% for the system (starting and ending programs, files), %d %% do nothing."
           " Outside the waiting line: %s. In it: %s. Turns: %s."
           % ("; ".join(why.values()), *used, names({n: c for n, c in where[False].items() if c[0] >= MIN_OUTSIDE_PERCENT}), names(where[True]), summary()))
-    keep("alerted", {**said, **dict.fromkeys(why, now)})
+    keep("said", {**said, **dict.fromkeys(why, now)})
 
 
 def main(words):
@@ -391,7 +392,8 @@ def main(words):
     elif words == ["--load"]:
         load_line()
     elif words == ["--load-unsaid"]:
-        os.unlink(os.path.join(STATE, "alerted"))
+        said = kept("said", {})
+        keep("said", {w: when for w, when in said.items() if when < max(said.values())})
     elif len(words) == 2 and words[0] == "--auto":
         named, folder = NAMED.search(words[1]), FOLDER.search(words[1])
         ticket = named.group(2) if named else folder.group(1) if folder else "ssh-%d" % os.getpid()
