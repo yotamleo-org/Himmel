@@ -1353,7 +1353,7 @@ git -C "$BR_TEMPLATE" commit -q -m base
 
 br_from_template() {
     local dest="$1" branch="$2"
-    cp -r "$BR_TEMPLATE" "$dest"
+    cp -R "$BR_TEMPLATE" "$dest"
     if [ "$branch" != "master" ]; then
         git -C "$dest" branch -q -m master "$branch"
     fi
