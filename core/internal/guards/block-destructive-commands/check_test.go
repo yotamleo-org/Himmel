@@ -129,15 +129,21 @@ func TestNoAnswerWithoutTheSwitchNames(t *testing.T) {
 
 func TestNoAnswerForBuildFolders(t *testing.T) {
 	for cmd, handed := range map[string]bool{
-		"rm -rf node_modules":                true,
-		"rm -rf ./dist/* && npm run build":   true,
-		"rm -rf /p/target/debug":             true,
-		"rm -rf notes node_modules":          true,
-		"rm -rf notes":                       false,
-		"rm -rf notes && rm -rf dist":        false,
-		"cd notes && rm -rf dist":            false,
-		"rm -rf distant":                     false,
-		"echo ok && rm -rf notes && ls dist": false,
+		"rm -rf node_modules":                                true,
+		"rm -rf ./dist/* && npm run build":                   true,
+		"rm -rf /p/target/debug":                             true,
+		"rm -rf notes node_modules":                          true,
+		"rm -rf .venv":                                       true,
+		"rm -rf package-lock.json":                           true,
+		"find . -name '*.pyc' -delete":                       true,
+		"find . -name __pycache__ -type d -exec rm -rf {} +": true,
+		"find . -name '*.log' -delete":                       false,
+		"find notes -name '*.pyc' -delete":                   false,
+		"rm -rf notes":                                       false,
+		"rm -rf notes && rm -rf dist":                        false,
+		"cd notes && rm -rf dist":                            false,
+		"rm -rf distant":                                     false,
+		"echo ok && rm -rf notes && ls dist":                 false,
 	} {
 		for _, cwd := range []string{"", "/p"} {
 			call := map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": cmd}}

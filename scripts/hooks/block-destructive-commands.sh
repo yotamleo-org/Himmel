@@ -78,6 +78,8 @@ guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
 _rb_git() { env -i PATH="$PATH" HOME="$HOME" LC_ALL=C git -c core.fsmonitor=false -C "$@" 2>/dev/null; }
 _rb_caches=' node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output '
 _rb_outputs=' dist build target coverage htmlcov '
+_rb_locks=' package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb '
+_rb_mounts() { if [ -r /proc/self/mountinfo ]; then cat /proc/self/mountinfo; else mount; fi; }
 _rb_target() {
     local p=$1 rel rest part at kind='' up found typed parts
     case "$p" in */\*) p=${p%/\*} ;; */) p=${p%/} ;; esac
@@ -92,8 +94,12 @@ _rb_target() {
     for part in "${parts[@]}"; do
         case "$_rb_caches" in *" $part "*) kind=${kind:-cache} ;; esac
         case "$_rb_outputs" in *" $part "*) kind=output ;; esac
+        case "$part" in venv|.venv) kind=${kind:-env} ;; esac
     done
-    [ -n "$kind" ] || return 1
+    if [ -z "$kind" ]; then
+        case "$1/" in */\*/|*//) return 1 ;; esac
+        case "$_rb_locks" in *" ${typed##*/} "*) kind=lock ;; *) return 1 ;; esac
+    fi
     at=$_rb_root up=$_rb_root rest=$rel/
     while [ -n "$rest" ]; do
         part=${rest%%/*} rest=${rest#*/}
@@ -101,39 +107,46 @@ _rb_target() {
         [ ! -d "$at" ] || up=$at
         at=$at/$part
         [ ! -L "$at" ] || return 1
+        if [ "$kind" = env ] && [ -e "$at" ]; then
+            case "$part" in venv|.venv) [ -f "$at/pyvenv.cfg" ] || return 1 ;; esac
+        fi
     done
     [ "$(_rb_git "$up" rev-parse --show-toplevel)" = "$_rb_root" ] || return 1
+    if [ "$kind" = lock ]; then [ -f "$at" ] || [ ! -e "$at" ]; return; fi
     found=$(_rb_git "$_rb_root" ls-files -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     if [ "$kind" = output ]; then
         found=$(_rb_git "$_rb_root" ls-files --others --exclude-standard -- ":(icase,literal)$rel") && [ -z "$found" ] || return 1
     fi
     [ -e "$at" ] || return 0
-    if [ -r /proc/self/mountinfo ]; then found=$(cat /proc/self/mountinfo) || return 1; else found=$(mount) || return 1; fi
+    found=$(_rb_mounts) || return 1
     for part in "$at" "${at// /\\040}"; do
         case "$found" in *" $part "*|*" $part/"*) return 1 ;; esac
     done
     found=$(find "$at" \( -iname .git -o -name HEAD \) -print) && [ -z "$found" ]
 }
+_rb_start() {
+    local home
+    [ -z "$_rb_root" ] || return 0
+    case "${HOME:-}" in /*) ;; *) return 1 ;; esac
+    _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd + "." else "" end' <<<"$input" 2>/dev/null) || return 1
+    case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
+    _rb_cwd=$(cd -P -- "${_rb_cwd%.}" 2>/dev/null && pwd -P && echo .) || return 1
+    _rb_cwd=${_rb_cwd%$'\n.'}
+    case "$_rb_cwd" in *$'\n'*) return 1 ;; esac
+    home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
+    _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
+    case "$_rb_root" in /?*) ;; *) return 1 ;; esac
+    case "$_rb_cwd/" in "$_rb_root"/*) ;; *) return 1 ;; esac
+    case "$home/" in "$_rb_root"/*) return 1 ;; esac
+}
 _rm_build_only() {
-    local w n=0 end_opts=0 home words
+    local w n=0 end_opts=0 words
     local plain='[-_./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ]'
     local re="^rm(( +$plain+(/\*)?)+) *(&& *([^&].*))?\$"
     [ "$tool" = Bash ] && [[ $1 =~ $re ]] || return 1
     REPLY=${BASH_REMATCH[5]}
     read -ra words <<<"${BASH_REMATCH[1]}"
-    case "${HOME:-}" in /*) ;; *) return 1 ;; esac
-    if [ -z "$_rb_root" ]; then
-        _rb_cwd=$(jq -rs 'if length == 1 and (.[0].cwd | type) == "string" and ((.[0].tool_input | keys) - ["command", "description", "timeout", "run_in_background"]) == [] then .[0].cwd + "." else "" end' <<<"$input" 2>/dev/null) || return 1
-        case "$_rb_cwd" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
-        _rb_cwd=$(cd -P -- "${_rb_cwd%.}" 2>/dev/null && pwd -P && echo .) || return 1
-        _rb_cwd=${_rb_cwd%$'\n.'}
-        case "$_rb_cwd" in *$'\n'*) return 1 ;; esac
-        home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
-        _rb_root=$(_rb_git "$_rb_cwd" rev-parse --show-toplevel) || return 1
-        case "$_rb_root" in /?*) ;; *) return 1 ;; esac
-        case "$_rb_cwd/" in "$_rb_root"/*) ;; *) return 1 ;; esac
-        case "$home/" in "$_rb_root"/*) return 1 ;; esac
-    fi
+    _rb_start || return 1
     for w in "${words[@]}"; do
         if [ "$end_opts" = 0 ]; then
             case "$w" in
@@ -147,8 +160,40 @@ _rm_build_only() {
     done
     [ "$n" -ge 1 ]
 }
+_find_python_only() {
+    local found part name bad
+    local cache="-name [\"']?__pycache__[\"']?" files="-name (\"\\*\\.py(c|o|\\[co\\])\"|'\\*\\.py(c|o|\\[co\\])')" rest=' *(&& *([^&].*))?$'
+    local re_cache="^find \\./? ($cache -type d|-type d $cache)( -prune)? -exec rm (-rf|-fr|-r) (\\{\\}|'\\{\\}') (\\+|\\\\;|';')$rest"
+    local re_files="^find \\./? ($files|$files -type f|-type f $files) -delete$rest"
+    [ "$tool" = Bash ] || return 1
+    if [[ $1 =~ $re_cache ]]; then
+        name=__pycache__ bad=(-path '*/__pycache__/*' ! '(' -type f -name '*.py[co]' ')')
+    elif [[ $1 =~ $re_files ]]; then
+        name='*.py[co]' bad=(-name '*.py[co]' ! -type f)
+    else
+        return 1
+    fi
+    REPLY=${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}
+    _rb_start || return 1
+    for part in "**/$name" "**/$name/**"; do
+        found=$(_rb_git "$_rb_cwd" ls-files -- ":(icase,glob)$part") && [ -z "$found" ] || return 1
+    done
+    found=$(_rb_mounts) || return 1
+    for part in "$_rb_cwd" "${_rb_cwd// /\\040}"; do
+        case "$found" in *" $part/"*) return 1 ;; esac
+    done
+    found=$(cd -- "$_rb_cwd" && find . -path ./.git -prune -o '(' -iname .git -o -name HEAD -o "${bad[@]}" ')' -print) && [ -z "$found" ] || return 1
+    if [ -d "$_rb_cwd/.git" ]; then
+        found=$(find "$_rb_cwd/.git/" -name "$name" -print) && [ -z "$found" ] || return 1
+    fi
+    [ "$name" != __pycache__ ] || return 0
+    found=$(cd -- "$_rb_cwd" && find . -name "$name" ! -path '*/__pycache__/*' -print) || return 1
+    while IFS= read -r part; do
+        [ -z "$part" ] || [ -f "$_rb_cwd/${part%?}" ] || return 1
+    done <<<"$found"
+}
 _rb_root='' _rb_cwd=''
-while _rm_build_only "$cmd"; do
+while _rm_build_only "$cmd" || _find_python_only "$cmd"; do
     cmd=$REPLY
     [ -n "$cmd" ] || exit 0
 done
