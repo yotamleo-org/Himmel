@@ -35,7 +35,7 @@ _unwire_list_pat() {
     | jq -r --arg which "$1" '
         (if $which != "chain" then map(select(.name != "block-unresolved-cr-merge")) else . end)
         | ([.[] | .name, .aliases[]] | join("|")) as $names
-        | if $which == "codex" then "[.]codex/run-hook[.]sh.* --sandbox (" + $names + ")[.]sh$"
+        | if $which == "codex" then "^sh -c .for r in .*[.]codex/run-hook[.]sh.* --sandbox (" + $names + ")[.]sh$"
           else "scripts/hooks/(" + $names + ")[.]sh" end'
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
