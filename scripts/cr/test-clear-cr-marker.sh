@@ -84,6 +84,8 @@ build_repo_template() {
         || { echo "FAIL: cp model-family.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$LOCK_LIB" "$REPO_TEMPLATE/scripts/lib/shared-branch-lock.sh" \
         || { echo "FAIL: cp shared-branch-lock.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$LOCK_LIB")/prim.sh" "$REPO_TEMPLATE/scripts/lib/prim.sh" \
+        || { echo "FAIL: cp prim.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$DEFAULT_BASE_LIB" "$REPO_TEMPLATE/scripts/lib/review-default-base.sh" \
         || { echo "FAIL: cp review-default-base.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$TIMEOUT_BIN_LIB" "$REPO_TEMPLATE/scripts/lib/timeout-bin.sh" \
