@@ -285,8 +285,10 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
-In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
-known), what it waits for, and how many of its tickets are on main.
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
+known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
+could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
+is known to be open, and is not known while a source that would say so cannot be read; when nothing else is left, its row waits for the ticket to be closed.
 The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
 of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
 

@@ -504,8 +504,7 @@ imports, so its suite runs in CI without an install.
   `feed-background.test.ts` covers the progress `202`, on-demand loading and
   stale-while-revalidate; `poll-etag.test.ts` and `agui-poll.test.ts` cover the
   `304` polls.
-- Toggles end to end (`toggles.test.ts`, CI-gated, skipped on
-  Windows): every console toggle through the real `himmelctl` and the real
+- Toggles end to end (`toggles.test.ts`, CI-gated): every console toggle through the real `himmelctl` and the real
   server routes (preview, run), checking that the setting is written, that its
   owner reads it back, and that the run's re-probe and a fresh feed show it,
   then the opposite flip. It runs against a temp `HOME` and a temp repo of
