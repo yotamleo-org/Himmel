@@ -42,7 +42,7 @@ noticed 'another word for an agent' \
 noticed 'a new check' "d.checks.push({...c,name:'Brand new'})" '**Brand new.**'
 noticed 'another limit' "c.limits='Only on Sundays.'" 'Only on Sundays.'
 noticed 'another example on a card' "c.example='A sample day.'" '- **Example:** A sample day.' "$CARDS"
-noticed 'a check that is switched on for a new user' "c=d.checks.find(c=>c.switch?.kind==='plugin');c.default='on';c.switch.key='sample'" \
+noticed 'a check that is switched on for a new user' "c.default='on';c.switch={kind:'plugin',key:'sample'}" \
     '/plugin disable sample' "$CARDS"
 
 change "d.checks.push({...c,name:'Inside only',audience:'maintainers'})"
