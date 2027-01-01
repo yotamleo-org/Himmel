@@ -517,7 +517,6 @@ index_serves() {
   [ "$(args_port "$last_args")" = "$url_port_n" ]
 }
 
-# claim_dir DIR FILE TEXT: mkdir can say yes to two callers, so the one who creates FILE in DIR, in one step with TEXT, holds it.
 claim_dir() {
   local rc=0
   # prim-ok: the plugin installs without scripts/lib; the one mkdir of every lock here, whose winner is settled below it

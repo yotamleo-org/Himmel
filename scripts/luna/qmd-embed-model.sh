@@ -248,7 +248,6 @@ swap_lock_stale() {
     esac
 }
 
-# claim_dir DIR FILE TEXT: mkdir can say yes to two callers, so the one who creates FILE in DIR, in one step with TEXT, holds it.
 claim_dir() {
     local rc=0
     mkdir "$1" 2>/dev/null || return 1
