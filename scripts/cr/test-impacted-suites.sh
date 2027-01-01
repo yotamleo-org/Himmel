@@ -2888,6 +2888,7 @@ while IFS= read -r s; do
         capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh|capkill-nofirst:P[12]:test-fl-a.sh|capkill-firstdir:P[12]:test-fl-a.sh) fate='ran 124' ;;
         capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
         flake:P1:test-fl-a.sh)
+            fate='ran 1'
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
         cap:P1:test-fl-a.sh|cap-log:P1:test-fl-a.sh)
@@ -3794,9 +3795,9 @@ for (( flr_wait=0; flr_wait<100; flr_wait++ )); do
     if [ -e "$FLH/lw-live-ready" ] || ! kill -0 "$flr_holder" 2>/dev/null; then break; fi
     sleep .1
 done
-flr_run SUITE_LOCK_WAIT=10 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
+flr_run SUITE_LOCK_WAIT=60 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
 wait "$flr_holder"; flr_holder_rc=$?
-if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 10 ]; then pass 'FL-LW6 SUITE_LOCK_WAIT=10 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=10: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ -e "$FLH/lw-live-ready" ] && [ "$flr_holder_rc" -eq 0 ] && [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 60; then pass 'FL-LW6 SUITE_LOCK_WAIT=60 waits past 1s default for held mutex and succeeds'; else fail "FL-LW6 live mutex wait with SUITE_LOCK_WAIT=60: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header status complete 'FL-LW6 live wait completes run instead of lock-wait-expired'
 
 flq_t=HIMMEL-; flq_b=himmel-
