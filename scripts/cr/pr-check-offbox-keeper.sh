@@ -576,15 +576,23 @@ wave() {
     wait "${lanes[@]}"
     end_all
 }
-[ "$js_jobs" != 1 ] || one_at_a_time=1
-wave "$js_jobs"
-one_at_a_time=1
-if [ ! -e "$own/broken" ] && ! js_wrote=$(guard check) && [ ! -e "$own/over" ]; then
+withdraw_js() {
+    local file
     for file in "$own"/logs/*.job; do
         grep -q $'^js\t' "$file" || continue
         grep -qx "OFFBOX-END $nonce 0" "${file%.job}.log" || : >"${file%.job}.was-red"
         rm -f "$file"
     done
+}
+js_unseen=1
+[ "$js_jobs" != 1 ] || one_at_a_time=1 js_unseen=0
+wave "$js_jobs"
+one_at_a_time=1
+if [ -e "$own/broken" ]; then :
+elif js_wrote=$(guard check); then js_unseen=0
+elif [ ! -e "$own/over" ]; then
+    withdraw_js
+    js_unseen=0
     if guard restore >/dev/null && [ -n "$js_wrote" ]; then
         echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
         for group in "$own"/groups/*.taken; do rmdir "$group"; done
@@ -624,6 +632,11 @@ kill "$clock"
 wait "$clock" 2>/dev/null
 
 end_all
+if [ -e "$own/over" ] && [ ! -e "$own/broken" ] && ! guard check >/dev/null; then
+    [ "$js_unseen" = 0 ] || withdraw_js
+    as_test rm -f "$co/.git/index.lock" </dev/null
+    guard restore >/dev/null || : >"$own/broken"
+fi
 left="" after=none
 left=$(sudo -n test ! -L "$co" && sudo -n find "$co" -mindepth 2 -name .git -print -quit) || left="?"
 [ -n "$left" ] || after=$(tree_on_disk after) || after=none

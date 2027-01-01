@@ -2409,7 +2409,7 @@ case_js_again_limit() {
 js_restore_limit() {
     own_anchor
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
-    swap "$ANCHOR/scripts/cr/pr-check-offbox-checkout.sh" 'g clean -qffd || exit 2' 'g clean -qffd && sleep 120 || exit 2'
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-checkout.sh" 'g clean -qffd || exit 2' '{ [ -e "$dir/.git/slept" ] || { touch "$dir/.git/slept"; '"$2"'; }; } && g clean -qffd || exit 2'
     real_places
     publish "$CASE_NAME"
     write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
@@ -2419,8 +2419,22 @@ js_restore_limit() {
     check "$CASE_NAME: the finished shell suite keeps its result" says ok pass 0
     check "$CASE_NAME: the writer whose checkout was being put back has no result" says writes.test.mjs cut - "not finished before the limit"
 }
-case_js_restore_limit() { js_restore_limit 1; }
-case_js_wave_limit() { js_restore_limit 2; }
+case_js_restore_limit() { js_restore_limit 1 'sleep 120'; }
+case_js_wave_limit() { js_restore_limit 2 'sleep 120'; }
+case_js_clean_limit() { js_restore_limit 2 'g clean -qffd; sleep 120'; }
+case_js_wave_cut() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    write "$T/slow.test.mjs" 'import { test } from "node:test"; test("one", async () => { await new Promise((r) => setTimeout(r, 120000)); });'
+    jobs_are ok writes.test.mjs slow.test.mjs
+    ask google --js-jobs 2
+    check "js-wave-cut: the run counts" ran_at google
+    check "js-wave-cut: the finished shell suite keeps its result" says ok pass 0
+    check "js-wave-cut: the writer no look has seen has no result" says writes.test.mjs cut - "not finished before the limit"
+}
 case_shell_stop() {
     real_places
     mkdir -p "$WT/scripts/ci"
@@ -2702,7 +2716,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit shell-stop js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut shell-stop js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
