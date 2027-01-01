@@ -265,10 +265,12 @@ fetch_pin() {
         rm -rf "$tmp"
         die 2 "cannot fetch $repo@$commit"
     fi
-    if ! sh "$HERE/../lib/run-node.sh" -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$dir" 2>"$WORK/rename.err"; then
-        rm -rf "$tmp"
-        [ -d "$dir" ] || { cat "$WORK/rename.err" >&2; die 2 "cannot move the fetched checkout into $dir"; }
+    if [ ! -e "$dir" ]; then
+        # prim-ok: rename of a private temp checkout; where another run was first it lands inside that copy and is taken out below
+        mv "$tmp" "$dir" 2>"$WORK/mv.err"
     fi
+    rm -rf "$tmp" "${dir:?}/${tmp##*/}"
+    [ -d "$dir" ] || { cat "$WORK/mv.err" >&2; die 2 "cannot move the fetched checkout into $dir"; }
 }
 
 resolve_pins() {

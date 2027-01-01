@@ -129,14 +129,12 @@ done
 expect_eq "3 no entry under providers/antigravity or .agents/.gemini" "$fence_hits" 0
 
 RACE="$T/pin-first-bin"; mkdir -p "$RACE"
-for tool in mv node; do
-    cat > "$RACE/$tool" <<STUB
+cat > "$RACE/mv" <<STUB
 #!/usr/bin/env bash
 case "\$*" in *"/.fetch."*) [ -e "\$RACE_TARGET" ] || { mkdir -p "\$RACE_TARGET"; cp -R "\${RACE_FIRST:?}/." "\${RACE_TARGET:?}"; echo first > "\$RACE_TARGET/.git/first"; } ;; esac
-exec "$(command -v "$tool")" "\$@"
+exec "$(command -v mv)" "\$@"
 STUB
-    chmod +x "$RACE/$tool"
-done
+chmod +x "$RACE/mv"
 RACE_FIRST="$CACHE_DIR"
 fresh
 out="$(RACE_FIRST="$RACE_FIRST" RACE_TARGET="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" PATH="$RACE:$PATH" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
@@ -146,15 +144,6 @@ expect_eq "2 and no second copy or temporary folder is left" "$(find "$HIMMEL_AG
 fresh
 expect_ok "2 control: a fetch into an empty cache" bash "$GEN" --apply --profile design
 expect_eq "2 control: and it leaves the pin and no temporary folder" "$(git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" rev-parse HEAD):$(find "$HIMMEL_AGY_SKILL_CACHE" -maxdepth 3 -name '.fetch.*' | wc -l | tr -d ' ')" "$PIN:0"
-
-NO_NODE="$T/no-node-bin"; mkdir -p "$NO_NODE" "$T/found-node"
-ln -s "$(command -v node)" "$T/found-node/node"
-IFS=: read -r -a path_dirs <<< "$PATH"
-for tool in ${path_dirs[@]+"${path_dirs[@]}"}; do ln -s "$tool"/* "$NO_NODE/" 2>/dev/null; done
-rm -f "$NO_NODE/node"
-fresh
-out="$(RESOLVE_NODE_PROBE_DIRS="$T/found-node" PATH="$NO_NODE" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
-expect_eq "2 node away from PATH: a fetch into an empty cache ends well" "$(PATH="$NO_NODE" command -v node):$rc:$(git -C "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" rev-parse HEAD)" ":0:$PIN"
 
 fresh
 out="$(bash "$GEN" --dry-run --profile design 2>&1)"; rc=$?
