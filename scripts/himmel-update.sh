@@ -5194,6 +5194,7 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
