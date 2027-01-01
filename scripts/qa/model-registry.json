@@ -142,26 +142,26 @@
         }
       ],
       "synced": {
-        "commit": "71193933355e46eacd51dbb5968bbfb8ac4069d9",
+        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/succession-tracker.sh",
-            "blob": "be64faf88ddb1f59e889652fec67cc8a6ff698ef"
+            "blob": "69cefaa008c1d262141223afb4e1bf258347f0a2"
           },
           {
             "path": "scripts/lib/worker-successor.sh",
-            "blob": "4b670c3d2033405e670dc8af2a6e7743748f604a"
+            "blob": "941c84348d0a5bb39163fc6444e8349dc5a3bfbb"
           },
           {
             "path": "scripts/lib/worker-tail-status.sh",
-            "blob": "3d1d95355846d5f064515d21f279e24a8e47837a"
+            "blob": "7f692efe2913b2082035aa7e541d29b226a0eac9"
           },
           {
             "path": "scripts/lib/succession-bullet.sh",
-            "blob": "874173b87bb371c68b015f901518a4df6f891f2c"
+            "blob": "9b6bbe36718b8e74a4979b8007cf9956cd109958"
           }
         ],
-        "note": "re-matched to the code at 71193933355e"
+        "note": "Re-read the diff: comments, how a bullet is read (fenced lines, a comma before hand-off) and one grep; which worker counts as closed, replaced, live or quoted is the same"
       },
       "replay": [
         {
@@ -1207,18 +1207,18 @@
         }
       ],
       "synced": {
-        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
+        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "20587216ca1c9499d523c21baeb9781990c243ce"
+            "blob": "c5a95a60c49c53f401e000f7ff70ba2d4590286f"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "1a8ea6ed4bc9329437ddd5a957cb22fa6d3c0fe5"
+            "blob": "9807c84ea5a7caeea0f57d3b561160855806433c"
           }
         ],
-        "note": "Re-read the diff: creditExpiry is new and read-only, readAllowance now orders rows by time; creditState and anchorLedger, the writers this model maps, are the same"
+        "note": "Re-read the code: reserve and settle still read, check and save under the one lock. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
       },
       "replay": [
         {
@@ -1239,6 +1239,22 @@
             "src/release/allowance.test.ts"
           ]
         }
+      ]
+    }
+  ],
+  "path_checks": [
+    {
+      "id": "state-database",
+      "sources": [
+        "scripts/state/db.mjs",
+        "scripts/state/reducers.mjs",
+        "scripts/state/ingest.mjs",
+        "scripts/state/shadow.mjs",
+        "scripts/state/model/"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/state/model/check.sh"
       ]
     }
   ],

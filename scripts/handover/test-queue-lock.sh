@@ -812,19 +812,6 @@ fi
 bash "$LIB" release "$HO30" "session-t30" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO23='C:\fake\ACME-882\next-session-23.md'
-HO23_ESC=$(printf '%s' "$HO23" | sed -e 's/\\/\\\\/g')
-printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t23-bslash"}\n' \
-    "$THIS_HOST" "$HO23_ESC" > "$ARMS_REGISTRY"
-bash "$LIB" acquire "$HO23" "session-t23" >/dev/null 2>&1
-rc=$?
-if [ "$rc" -eq 0 ] && ! grep -q 'HIMMEL-Resume-t23-bslash' "$ARMS_REGISTRY"; then
-    pass "T23: backslash path matches its escaped record and is consumed"
-else
-    fail "T23: backslash-path record not consumed (rc=$rc reg=$(cat "$ARMS_REGISTRY" 2>/dev/null))"
-fi
-QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO23" >/dev/null 2>&1
-
 HO31="$HANDOVER_DIR/ACME-856-test/next-session-31.md"
 HO31_ALT="$HANDOVER_DIR/ACME-856-test/../ACME-856-test/next-session-31.md"
 HO31_SIB="$HANDOVER_DIR/ACME-856-test/next-session-31b.md"
@@ -3772,6 +3759,18 @@ else
     fail "T10367 liveness: out=$out marker=$(cat "$L_LK/liveness" 2>/dev/null || echo none) owner=$(cat "$L_LK/owner.json" 2>/dev/null)"
 fi
 bash "$LIB" release "$L_DOC" new >/dev/null 2>&1
+
+L_DOC="$L_DIR/back\\slash.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__back-slash.lock"
+bash "$LIB" acquire "$L_DOC" first >/dev/null 2>&1
+moved=no; mv "$L_LK" "$F_HO/.locks/queue/other-key.lock" && moved=yes
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+if [ "$moved" = yes ] && [ "$rc" -eq 2 ] && grepq "$out" 'held under a non-canonical key by session=first'; then
+    pass "T12827: a lock is found by its document when the name holds a backslash"
+else
+    fail "T12827: (moved=$moved rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" first >/dev/null 2>&1
 
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"

@@ -766,15 +766,14 @@ registry_lookup_for_project() {
     local dir="$1" reg rr_canon bn_slug out rc
     reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
     [ -f "$reg" ] || return 1
-    # shellcheck disable=SC1003  # '\\' is a literal backslash for tr, not a quote escape
-    rr_canon="$(printf '%s' "$dir" | tr '\\' '/' | sed 's:/*$::' | tr '[:upper:]' '[:lower:]')"
+    rr_canon="$(printf '%s' "$dir" | sed 's:/*$::' | tr '[:upper:]' '[:lower:]')"
     bn_slug="$(slugify "$(basename "$dir")")"
     out="$(REG="$reg" RR="$rr_canon" BN="$bn_slug" node -e '
         const fs = require("fs"), e = process.env;
         let j;
         try { j = JSON.parse(fs.readFileSync(e.REG, "utf8")); } catch (err) { process.exit(2); }
         const repos = (j && j.repos) || {};
-        const norm = p => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        const norm = p => String(p || "").replace(/\/+$/, "").toLowerCase();
         for (const k of Object.keys(repos)) {
             if (norm(repos[k].path) === e.RR) {
                 process.stdout.write([k, repos[k].jira_project || ""].join("\t"));
@@ -787,7 +786,7 @@ registry_lookup_for_project() {
         // match: an unrelated project sharing a basename (a repo named
         // himmel, internal or docs at another path) must not silently inherit
         // another projects bucket/prefix.
-        const display = p => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        const display = p => String(p || "").replace(/\/+$/, "");
         for (const k of Object.keys(repos)) {
             const aliases = (repos[k].aliases || []).map(a => String(a).toLowerCase());
             if (k.toLowerCase() === e.BN || aliases.includes(e.BN)) {

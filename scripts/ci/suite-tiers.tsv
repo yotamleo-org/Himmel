@@ -398,7 +398,6 @@ scripts/handover/chief-kit/test-inbox-follow.sh	local	behaviour suite, 0 catches
 scripts/handover/chief-kit/test-inbox-send.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-judge-ladder.sh	pr	trust-path
-scripts/handover/chief-kit/test-launch-cloud.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-worker-doc-lock.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-event.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -429,7 +428,6 @@ scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches 
 scripts/handover/chief-kit/test-run-suite.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (series ledger L0)
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
-scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path

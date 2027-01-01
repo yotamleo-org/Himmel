@@ -110,8 +110,8 @@ registry's suites from the PR head on private checkouts, without network where
 [`blackbox-qa.md`](blackbox-qa.md#model-replay)). Do not run a model id on a
 change you do not trust there, or where no test may run. With
 `PREPUBLISH_OFFBOX` on `google` or `boat-google` a model id starts nothing: the
-script says so, exits 3 and writes no report. The run of a covered change is asked
-for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#before-a-merge)). Java (`JAVA`) and the pinned jar are the same.
+script says so, exits 3 and writes no report. The pull request runs
+the models it touches by itself (see [`blackbox-qa.md`](blackbox-qa.md#on-a-pull-request)). Java (`JAVA`) and the pinned jar are the same.
 The replay takes the registry's own model files from the state bucket, not the
 `.tla` argument.
 
