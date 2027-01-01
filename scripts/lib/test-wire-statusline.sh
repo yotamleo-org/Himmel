@@ -215,7 +215,7 @@ printf '{"display":{"showPromptCache":false}}\n' > "$cfg16/claude-hud.json"
 mkdir -p "$TMP/bin18"
 cat > "$TMP/bin18/rm" <<SHIM
 #!/bin/sh
-if [ -f "$hud16/daily-cost.json" ]; then mv "$hud16/daily-cost.json" "$hud16/data/daily-cost.json"; fi
+case "\$*" in *"$hud16/data"*) [ ! -f "$hud16/daily-cost.json" ] || mv "$hud16/daily-cost.json" "$hud16/data/daily-cost.json" ;; esac
 exec /bin/rm "\$@"
 SHIM
 chmod +x "$TMP/bin18/rm"
