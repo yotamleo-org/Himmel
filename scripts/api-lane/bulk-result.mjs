@@ -1,9 +1,4 @@
 // Reads a bulk call's result and builds the bounded artifact the parent gets.
-//   parse <raw-result.json> <paths-file> <sites-out>
-//     prints one JSON line: {status, reason, cost_usd, site_count}; status OK means the reply was one JSON object
-//     {"sites":[{"file","line","why"}]} whose every file is one of the paths asked about; the sites are in <sites-out>.
-//   artifact <out.json> [key=value ...] [--sites <file>]
-//     writes the artifact (mode 600): every field bounded, the sites list read back from <sites-out>.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const SITES_MAX = 200;

@@ -12,7 +12,7 @@ const SCRIPTS = fileURLToPath(new URL('..', import.meta.url));
 export const SCHEMAS = {
   state: { dirs: ['state/schema'], busyMs: 10000, autoVacuum: null, writerMinKey: true },
   review: { dirs: ['storage/schema/review'], busyMs: 5000, autoVacuum: 'INCREMENTAL', writerMinKey: false },
-  telemetry: { dirs: ['telemetry/schema', 'storage/schema/telemetry'], busyMs: 3000, autoVacuum: 'INCREMENTAL', writerMinKey: false },
+  telemetry: { dirs: ['storage/schema/telemetry'], busyMs: 3000, autoVacuum: 'INCREMENTAL', writerMinKey: false },
 };
 
 export class StoreError extends Error {

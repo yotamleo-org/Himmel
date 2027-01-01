@@ -57,16 +57,13 @@ _af_file_hash() {
 _af_lock() {
     local _lockdir="${1}.lock" _tries=0
     # prim-ok: with_lock waits without a deadline; record must give up after ~10s so a stalled holder cannot hang publishing
-    until mkdir "$_lockdir" 2>/dev/null && claim_file "$_lockdir/owner"; do
-        if [ "$?" -eq 2 ]; then
-            rmdir "$_lockdir" 2>/dev/null || true
-        fi
+    while ! mkdir "$_lockdir" 2>/dev/null; do
         _tries=$((_tries + 1))
         [ "$_tries" -lt 100 ] || _af_die "record: could not acquire lock $_lockdir after 10s -- a stale lock from a crashed run? remove it manually if so"
         sleep 0.1
     done
 }
-_af_unlock() { rm -f "${1}.lock/owner"; rmdir "${1}.lock" 2>/dev/null || true; }
+_af_unlock() { rmdir "${1}.lock" 2>/dev/null || true; }
 
 _af_registry_path() {
     local _root

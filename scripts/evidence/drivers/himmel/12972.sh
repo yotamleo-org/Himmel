@@ -31,7 +31,8 @@ const write = (path, accounts, extra) => writeFileSync(path, JSON.stringify({ ve
 write(config, Object.fromEntries(["A", "B"].map((a) => [a, { ...identity(a), cap_usd: "50.00", reset_at: "2099-01-01T00:00:00Z" }])),
   { ledger_path: join(dir, "ledger.json") });
 write(snapshot, Object.fromEntries([["A", "0"], ["B", "20.00"]].map(([a, remaining]) => [a, { ...identity(a),
-  grant_usd: "50.00", remaining_usd: remaining, starts_at: now - 21 * DAY, expires_at: now + 9 * DAY, observed_at: now }])));
+  grant_usd: "50.00", remaining_usd: remaining, starts_at: now - 21 * DAY, expires_at: now + 9 * DAY, observed_at: now,
+  reconciled_spent_usd: "0", exclusive_org: true, discrepancy: false, source: "operator-console-snapshot" }])));
 const env = { HOME: dir, HIMMEL_API_CREDIT_CONFIG: config, HIMMEL_API_CREDIT_SNAPSHOT: snapshot };
 const page = () => renderCost({ state: "nodata", phases: [], models: [], calls: 0, basis: "b", coverageNote: "c", credit: creditExpiry(env) }, {});
 
