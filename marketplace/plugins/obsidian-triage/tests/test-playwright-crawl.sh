@@ -58,7 +58,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 fake_vault="$tmpdir/vault"
 mkdir -p "$fake_vault/Clippings"
 HOME_SAVED="${HOME:-}"
-HOME="$tmpdir" USERPROFILE="$tmpdir" YT_SCRAPLING_PYTHON="" node "$cy" --vault "$fake_vault" --dry-run >/dev/null 2>"$tmpdir/y.err"
+HOME="$tmpdir" YT_SCRAPLING_PYTHON="" node "$cy" --vault "$fake_vault" --dry-run >/dev/null 2>"$tmpdir/y.err"
 y_rc=$?
 HOME="$HOME_SAVED"
 assert "crawl-youtube.mjs rc=2 on missing scrapling venv" "2" "$y_rc"

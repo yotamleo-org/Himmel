@@ -276,8 +276,11 @@ rm -f "$STUB/schtasks"
 assert_not_has "E06 a host with schtasks on PATH still lists no logon task" "logon task" "$out"
 
 fixture s1
+printf '%s\n' "$SETTINGS_JSON" | jq '. + {cleanupPeriodDays: 180}' > "$FX_HOME/.claude/settings.json"
 run_uninstall --yes --skip-plugins
 assert_rc "S1 default uninstall" 0 "$rc"
+assert_has "S1 the session history period stays" "180" "$(jq .cleanupPeriodDays "$FX_HOME/.claude/settings.json")"
+assert_has "S1 says why the session history period stays" "kept: cleanupPeriodDays in $FX_HOME/.claude/settings.json (without it Claude Code deletes sessions after 30 days)" "$out"
 assert_exists "S1 telegram pairing kept by default" "$FX_HOME/.claude/channels/telegram/access.json"
 assert_exists "S1 bridge state kept by default" "$FX_HOME/.claude/handover/bridge/sessions/S1/inbox.jsonl"
 assert_absent "S1 himmelctl cache removed (himmel's own code/cache)" "$FX_HOME/.claude/himmel"
@@ -296,6 +299,9 @@ assert_absent "S1 graphmap-cadence dir removed (himmel's own code)" "$FX_HOME/.c
 assert_absent "S1 observability registry removed (himmel's own bookkeeping)" "$FX_HOME/.himmel/observability.json"
 assert_absent "S1 config audit backups removed (each holds a .env copy)" "$FX_HOME/.himmel/state/config-audit/backups"
 assert_exists "S1 config audit log kept (key names only)" "$FX_HOME/.himmel/state/config-audit/audit.jsonl"
+mkdir -p "$FX_HOME/other-claude"; printf '{"cleanupPeriodDays":180}' > "$FX_HOME/other-claude/settings.json"
+CLAUDE_CONFIG_DIR=" $FX_HOME/other-claude " run_uninstall --dry-run --skip-plugins
+assert_has "S1 the message names the folder CLAUDE_CONFIG_DIR points to" "kept: cleanupPeriodDays in $FX_HOME/other-claude/settings.json" "$out"
 
 fixture s2
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state

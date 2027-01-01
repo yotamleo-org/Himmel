@@ -34,7 +34,7 @@ pbs.twimg.com/media/ reference and which carry no media_enriched_at: marker:
     + revert-on-failure.
 
 Media/audio/transcripts never leave the
-machine. Run under `uv run --python 3.12` (Windows python3 is a flaky Store stub).
+machine. Run under `uv run --python 3.12`.
 
 Subtitles first, with provenance:
   - A clip with no twimg body reference and no media_probe_at gets ONE
@@ -186,7 +186,7 @@ def write_clip(path: Path, text: str, has_crlf: bool, expect: str = None) -> boo
     then os.replace() onto the destination - so a mid-write crash / disk-full /
     I/O error can never truncate the existing note (a bare write_text truncates
     before writing, and the G-3 revert never runs when the write call itself
-    dies). os.replace is atomic within a filesystem on POSIX and Windows."""
+    dies). os.replace is atomic within a filesystem."""
     out = text.replace("\n", "\r\n") if has_crlf else text
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".x-media-", suffix=".tmp")
     try:
@@ -1183,8 +1183,7 @@ def prov_line(t: dict) -> str:
 
 def extract_wav(video: Path, wav: Path) -> bool:
     """Transcode video -> mono 16kHz WAV. The WAV lives in a caller-owned temp
-    dir; the video NEVER enters the vault. Resolve ffmpeg via shutil.which so a
-    PATHEXT-shimmed binary (Windows .bat) is honored."""
+    dir; the video NEVER enters the vault."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False

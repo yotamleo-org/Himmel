@@ -47,7 +47,7 @@ const r = resolveVaultRoot();
 if (r !== null) { console.error("FAIL: expected null, got", r); process.exit(1); }
 console.log("OK no-vault degrade");
 JS
-LIB="$LIBURL" HOME="$tmp/empty" USERPROFILE="$tmp/empty" OBSIDIAN_VAULT_PATH="" node "$tmp/t1b.mjs" || { echo "degrade test FAILED"; exit 1; }
+LIB="$LIBURL" HOME="$tmp/empty" OBSIDIAN_VAULT_PATH="" node "$tmp/t1b.mjs" || { echo "degrade test FAILED"; exit 1; }
 
 echo "TASK1 PASS"
 
