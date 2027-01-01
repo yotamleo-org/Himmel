@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/check-started-head.sh - a run of the pull request checks that was started by workflow_dispatch counts for the head of its branch, so that head must show its whole change.
 # The checks read HEAD^1..HEAD. That is the whole change only when HEAD is a merge whose first parent is a commit of main, the shape GitHub gives a pull request.
-# A branch on an older main brings that main's checks along, so nothing that decides them may have changed on main since.
 # Usage: check-started-head.sh, in the checkout, with GITHUB_REPOSITORY and GH_TOKEN. Exit 0 when it is so, 1 when not. Platform guard: POSIX bash 3.2+, git, gh.
 set -uo pipefail
 
