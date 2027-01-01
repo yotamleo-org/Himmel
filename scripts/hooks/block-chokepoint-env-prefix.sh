@@ -1520,7 +1520,7 @@ obf_ast_relief() {
     # shellcheck source=../lib/timeout-bin.sh
     { [ -r "$lib" ] && [ -r "$SCRIPT_DIR/../lib/timeout-bin.sh" ] && . "$SCRIPT_DIR/../lib/timeout-bin.sh"; } 2>/dev/null || return 1 # swallow-ok: no model or no resolver keeps the deny
     if [ -z "$_TIMEOUT_BIN" ]; then
-        echo "block-chokepoint-env-prefix: no time limit program works here, so this command is judged by its text alone. Install coreutils: brew install coreutils (macOS), sudo apt-get install -y coreutils (Ubuntu), sudo pacman -S coreutils (Arch). A station install goes to a test VM first." >&2
+        echo "block-chokepoint-env-prefix: no working timeout or gtimeout on PATH, so this command is judged by its text alone. Install coreutils: brew install coreutils (macOS), sudo apt-get install -y coreutils (Ubuntu), sudo pacman -S coreutils (Arch). A station install goes to a test VM first." >&2
         return 1
     fi
     if ! command -v shfmt >/dev/null 2>&1; then
