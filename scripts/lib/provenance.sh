@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+, jq + sha256sum|shasum + dd only.
 # Twin: scripts/himmelctl/lib/provenance.js (node) writes byte-identical rows.
-#
-# provenance.sh -- the install-provenance ledger writer.
-# SOURCE it (it sets no shell options, defines only prov_* / _prov_* names):
-#
-#   . "$(dirname "$0")/lib/provenance.sh"
-#   prov_begin --writer adopt.sh -- "$@"        # opens a session, exports HIMMEL_PROVENANCE_IID
-#   ... the writer does its atomic write ...
-#   prov_record replace file "$dest" --pre-file "$snapshot" --backup \
-#       --post-file "$dest" --scope project --class code --row adopter-scripts
-#   prov_end ok
-#
-# Format, kinds, write points and rationale: docs/internals/install-provenance.md
-# (format reference) and the design spec (§2). The contract, in short:
-#   * one JSON object per line, append-only, at
-#     ${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/provenance.jsonl
-#   * call prov_record AFTER the writer's own write succeeded and BEFORE it
-#     prints its success line; the pre-state is captured (and backed up) from
-#     bytes/values the writer still holds -- --pre-file names a file holding the
-#     PRE bytes (the original, or the writer's own snapshot of it), never the
-#     already-overwritten destination.
-#   * dry runs (DRY_RUN=1 or --dry-run) write nothing and print
-#     "DRY: record <op> <kind> <path>".
-#   * a failure returns non-zero with "provenance: ..." on stderr (rc 2 = usage,
-#     rc 1 = I/O or missing tool). The caller decides whether that is fatal.
-#
-# Test seams: HIMMEL_PROVENANCE_NOW (fixed "t"), prov_begin --iid (fixed session).
 
 _PROV_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/canon-path.sh

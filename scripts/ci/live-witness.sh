@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/live-witness.sh — a decoy station home and a witness that says which
 # suite (or CI step) wrote into it.
-#
-# Each suite runs with HOME at a decoy laid out like the station; after it, the witness
-# checks the decoy. A write, edit or delete in a watched root fails the suite and
-# names the path.
-#
-# Sourced by scripts/ci/run-shell-tests.sh (per lane) and scripts/ci/home-canary.sh,
-# or run as a command:
-#   live-witness.sh run --label <name> -- <command...>
-# which runs the command with HOME at a fresh decoy and the XDG vars unset, prints
-# `[LIVE-STATE] <name> — <msg>` per hit and one `live-witness: on, <name>, <h> hits,
-# cmd rc=<n>` line on every exit path, and exits 86 on any hard hit, else the
-# command's own rc. SUITE_LIVE_EXEMPT names the exempt file (an empty value: none).
-#
-# Also owns the account-home watch: the passwd home's himmel roots, which no HOME
-# change reaches. live_witness_account_begin / _end stamp and compare them on a
-# GitHub-hosted runner.
-#
 # Platform guard: bash 3.2+, GNU/BSD coreutils (touch -t, find -newer).
 
 LW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -325,6 +308,15 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -uo pipefail
   case "${1:-}" in
     run) shift; _lw_cli_run "$@"; exit $? ;;
+    -h|--help)
+      cat <<'EOF'
+live-witness.sh: run a command with HOME at a decoy home and name what it wrote there.
+Usage: live-witness.sh run --label <name> -- <command...>
+Also sourced by run-shell-tests.sh and home-canary.sh. The XDG variables are unset for the command.
+Variables: SUITE_LIVE_EXEMPT (the exempt file; empty: none).
+Exit: 86 on a hard hit, else the command's own code; 2 usage.
+EOF
+      exit 2 ;;
     *) echo "usage: live-witness.sh run --label <name> -- <command...>" >&2; exit 2 ;;
   esac
 fi

@@ -4,6 +4,8 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/portable-time.sh
+. "$HERE/../lib/portable-time.sh" || exit 1
 CAD="$HERE/state-feed-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:?}/state-feed-cadence-test.XXXXXX")" || { echo "test-state-feed-cadence: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
@@ -310,7 +312,7 @@ check "a removed checkout with its branch left behind counts as a removal" '[ "$
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
-printf '{}' >"$TMP/state/wt-prs"; touch -d '2 hours ago' "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"
+printf '{}' >"$TMP/state/wt-prs"; portable_touch_ago 120 "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a stale PR cache after a failed refresh is never handed to prune" '[ "$rc" = 1 ] && ! grep -q "^prune" "$TMP/worktree.calls"'
 STUB_PRUNE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
@@ -363,7 +365,7 @@ PATH="$TMP/room:$PATH" STATE_FEED_MEMINFO="$TMP/none" STATE_FEED_DISK_LIMIT=101 
 check "what cannot be read is neither an alert nor good" 'grep -q "memory-full could not be read" "$TMP/unread.out" && grep -q "backup-failed could not be read" "$TMP/unread.out" && ! grep -qE "memory-full|backup-failed" "$CADENCE_ALERT_FILE"'
 
 hourly() { PATH="$TMP/shim:$PATH" STUB_TIMEOUT=5 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hr.out" 2>&1; rc=$?; }
-next_day() { [ ! -e "$TMP/state/report-last" ] || touch -d '25 hours ago' "$TMP/state/report-last"; }
+next_day() { [ ! -e "$TMP/state/report-last" ] || portable_touch_ago 1500 "$TMP/state/report-last"; }
 fresh() { rm -rf "$TMP/state" "$TMP/alert-sent"; : >"$TMP/alerts.log"; : >"$TMP/worktree.calls"; }
 reports() { grep -c -- "--accounting-only" "$TMP/worktree.calls"; }
 
@@ -389,9 +391,9 @@ check "a report that fails outright between timeouts sets the count back" '! gre
 
 fresh; hourly; hourly
 check "the report does not run again within the day" '[ "$(reports)" = 1 ]'
-touch -d '23 hours ago' "$TMP/state/report-last"; hourly
+portable_touch_ago 1380 "$TMP/state/report-last"; hourly
 check "the report does not run after 23 hours" '[ "$(reports)" = 1 ]'
-touch -d '24 hours ago' "$TMP/state/report-last"; hourly
+portable_touch_ago 1440 "$TMP/state/report-last"; hourly
 check "the report runs again after 24 hours" '[ "$(reports)" = 2 ]'
 
 fresh; STUB_REPORT_RC=1 hourly

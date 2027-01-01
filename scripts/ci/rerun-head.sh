@@ -1,34 +1,24 @@
 #!/usr/bin/env bash
 # scripts/ci/rerun-head.sh
-#
-# The one safe way to rerun CI: only ever a PR's HEAD run. The concurrency group
-# ci-pr-<N> has cancel-in-progress, so a rerun counts as the newest request in
-# the group; rerunning a run at a superseded sha therefore cancels the PR's real
-# head run (2026-10-19: one bulk rerun of stale-sha runs held 34 of 61 running
-# slots and cancelled 13 head runs).
-#
-#   rerun-head.sh [--dry-run] <pr>     rerun the newest CI run at the PR's current
-#                                      head iff it is completed and failure /
-#                                      cancelled / timed_out
-#   rerun-head.sh [--dry-run] --run <id>  same, but refuse (exit 1) when <id>'s
-#                                      head_sha is not its PR's current head or its
-#                                      PR is a fork PR; it then reruns the newest
-#                                      head run, which may be a newer id than <id>
-#   rerun-head.sh [--dry-run] --fleet  cancel-superseded-runs.sh first, then <pr>
-#                                      mode for every open PR: the sanctioned
-#                                      recovery after an outage
-#   <pr> and --fleet do not check isCrossRepository.
-#
-# A live head run, a green one, a run already rerun once (attempt above 1) or no
-# run at the head are no-ops. Fails SAFE: every run read happens before the first
-# rerun, so a gh or jq error there means nothing is rerun and exit 1; the PR heads
-# are re-read right before each rerun and a head that moved is skipped, and so is a
-# head run that is no longer the planned run or no longer rerunnable (gh has no
-# atomic compare-and-rerun: each recheck narrows the race, none closes it). A rerun
-# or re-read that itself fails is reported, the rest still go, and the exit is 1.
-# -R comes from GH_REPO or the origin remote, never a hardcoded slug.
-# Run by the chief, and by .github/workflows/no-result-rerun.yml through no-result-rerun.sh.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+rerun-head.sh: rerun CI only on a PR's HEAD run; rerunning an older head cancels the real one.
+Usage: rerun-head.sh [--dry-run] <pr>             the newest run at the current head, if it failed,
+                                                  was cancelled or timed out
+       rerun-head.sh [--dry-run] --run <id>       refuse when <id> is not at its PR's head or is a fork PR;
+                                                  may rerun a newer run at the same head
+       rerun-head.sh [--dry-run] --exact-run <id> as --run, but never another run
+       rerun-head.sh [--dry-run] --fleet          cancel superseded runs, then every open PR
+<pr> and --fleet do not check whether a PR comes from a fork.
+A live or green run, one already rerun, or no run at the head is a no-op. Rechecks before each rerun
+narrow the race with a moving head but do not close it.
+Variables: GH_REPO (default: the origin remote).
+Exit: 0 done, 1 a read or rerun failed or the run was refused, 2 usage.
+EOF
+  exit 0 ;;
+esac
 
 WORKFLOW="pr.yml"
 RUN_LIMIT=50

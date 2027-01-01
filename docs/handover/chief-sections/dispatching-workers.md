@@ -553,7 +553,9 @@ from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
 Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
 only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
-unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. Nonces remain chief-only
+unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. A reader of the family's pause switch
+(`scripts/lib/fleet-control.sh`) starts managed work only on `state=ok` with `mode=active`, and
+the read itself reserves nothing. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:

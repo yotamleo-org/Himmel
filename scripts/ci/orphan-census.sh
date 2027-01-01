@@ -1,50 +1,6 @@
 #!/usr/bin/env bash
 # orphan-census.sh — READ-ONLY census of orphaned himmel suite/probe processes.
-#
-# WHY. run-shell-tests.sh caps each suite with a watchdog that
-# terminates the suite's process tree, and worker lanes time out around their
-# own children. Neither reliably collects grandchildren: ~107 stray bash
-# processes were alive on the OVERLORD8 box by the end of one afternoon, and
-# process-spawn latency on that box swings ~10x under that load. This tells you
-# which ones are actually abandoned before anyone reaches for a kill switch.
-#
-# A process is an ORPHAN CANDIDATE when all of these hold:
-#   1. its parent PID is not in the live process list, and
-#   2. its command line names a himmel suite / probe / harness script INSIDE
-#      THIS checkout (see the root anchor below), and
-#   3. it is older than --min-age minutes (default 10) — a young process whose
-#      parent just exited is normal, not abandoned, and
-#   4. it is not a check-ci / merge-on-green watcher. Those are SUPPOSED to
-#      outlive the session that armed them; killing one silently drops a merge
-#      gate. They are listed as WATCHER and never reaped.
-#
-# WHAT THE CLASSIFIER IS. A heuristic over command-line TEXT, not a shell
-# parser. It knows argv[0], path boundaries and interpreter tokens; it does not
-# know quoting or command semantics, so a line that QUOTES an invocation it
-# never performs can still be claimed. That is precisely why the reap step is
-# operator-run behind a census you read first, and why every ambiguity above is
-# resolved toward claiming less.
-#
-# DEFAULT IS READ-ONLY. `--reap` exists for the operator; it is not usable from
-# a Claude session (the destructive-command hook denies kill from an agent,
-# by design). Run it yourself in a terminal, after
-# reading the census.
-#
-# TEST SEAM. ORPHAN_CENSUS_INPUT=<file> substitutes a canned process table for
-# the live one, so the classifier can be tested without spawning anything.
-# The format is one record per line:
-#   pid|ppid|pgid|comm|age_seconds|start_token|command line
-# The command line is last and may contain anything, including `|`. start_token
-# is the process's creation time as the platform reports it, whitespace folded
-# to `_`; --reap re-reads it per PID and refuses to signal a PID whose token
-# has changed (that PID was recycled onto a different process).
-#
-# Usage:
-#   bash scripts/ci/orphan-census.sh [--min-age <minutes>] [--reap] (see --help)
-#
-# Exit codes:
-#   0 — census printed (whether or not orphans were found)
-#   2 — usage error, no process listing, unwritable selection file, or a --reap refusal
+# Exit: 0 census printed, 2 usage, no process listing, unwritable selection file or a --reap refusal.
 set -uo pipefail
 
 MIN_AGE_MIN=10
@@ -66,9 +22,14 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap] [--expect <n>] [--max <n>
   --run-dir <dir> where reap-selection.txt is written (--reap defaults to
                   ~/.himmel/orphan-census/run-<utc>-<pid>)
 
+The census matches command-line text: a line that only quotes a call can be listed.
+Read it before you use --reap.
+
 A live run prints the selection and selected=<n>. A floor process (pid 1, this
 census or its ancestors, its session leader, systemd, sshd, launchd, a system
 exe or com.apple job) is printed as FLOOR; --reap then, or over a cap, exits 2.
+Exit: 0 census printed (orphans or not), 2 usage, no process listing, an unwritable selection
+file or a --reap refusal.
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-[<n>-]<id>.sh, argv[0] is a shell, pid == pgid,
