@@ -936,6 +936,7 @@ sum_14=${sum_14%% *}
     echo "export PHASE_PIN_PROGRAM=$sum_14"
     for system_14 in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do echo "export PHASE_PIN_PROGRAM_$system_14=$sum_14"; done
     echo "export PHASE_PIN_WRAPPER=$sum_14"
+    echo "export PHASE_PIN_ENTRY='shell-chain $sum_14 $sum_14'"
 } > "$CHECKOUT_DIR/scripts/hooks/lib/phase-pin.sh"
 cat > "$TMP/net14/curl" <<'STUB'
 #!/bin/sh

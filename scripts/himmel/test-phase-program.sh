@@ -91,7 +91,7 @@ write_pin "$zeros"
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
 check "wrong digest: refused" "$rc" "1"
 check "wrong digest: nothing placed" "$(place_state)" "absent"
-check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "wrong digest: no leftover file" "$(find "$HOME/.himmel/phase" -type f ! -name off 2>/dev/null | wc -l | tr -d ' ')" "0"
 write_pin "$digest"
 
 mkdir -p "$tmp/failing"; printf '#!/bin/sh\nexit 1\n' > "$tmp/failing/sha256sum"; chmod 755 "$tmp/failing/sha256sum"
@@ -188,6 +188,7 @@ check "a pin file lets the wrapper start the program before a call" \
 cmd off
 
 cmd off
+rm "$HOME/.himmel/phase/off"
 git -C "$co" init -q -b main
 git -C "$co" config user.name t
 git -C "$co" config user.email t@invalid
@@ -236,8 +237,14 @@ check "it is placed already: nothing is due" "$rc" "3"
 printf '\n' >> "$BIN"
 fetch fetch "$built"
 check "the placed file was changed: the named one comes back" "$rc $(sha_of "$BIN")" "0 $digest"
-echo '# own change' >> "$PIN"
 cmd off
+fetch fetch "$built"
+check "switched off by hand: an update does not place it again" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "3 absent 0"
+cmd on "$built" "$digest"
+rm "$BIN"
+fetch due "$built"
+check "switched on by hand again: an update goes on placing it" "$rc $said" "0 $digest"
+echo '# own change' >> "$PIN"
 fetch fetch "$built"
 check "a pin file with a change of one's own: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
 pin_of "$zeros" "$(line_of "$mine" "$(sha_of "$tmp/second")")" "$wrapper"

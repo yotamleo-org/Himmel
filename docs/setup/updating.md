@@ -598,6 +598,7 @@ The update refreshes four services itself, so there is no manual follow-up:
   each system. If the program in `~/.himmel/phase` is another one or missing, the updater downloads the
   named one from Himmel's releases on GitHub and places it only if its checksum fits. If that fails, or
   there is none for your system, the scripts go on answering: slower, never less strict. `--check` previews it.
+  After `bash scripts/himmel/phase-program.sh off` it stays off until you switch it on again.
 - **telegram bridge** (`--only telegram`, Linux with systemd only; on a Mac run
   `himmelctl bridge disable` and then `himmelctl bridge enable` after the bridge
   changes). When the pull changed

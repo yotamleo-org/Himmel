@@ -44,7 +44,7 @@ pinned_program() {
 due_program() {
     local pin want commit
     pin=$here/../hooks/lib/phase-pin.sh
-    grep -q '^export PHASE_PIN_PROGRAM_' "$pin" 2>/dev/null || return 3
+    [ ! -e "$dir/off" ] && grep -q '^export PHASE_PIN_PROGRAM_' "$pin" 2>/dev/null || return 3
     want=$(pinned_program "$pin") || return
     if [ -f "$dir/himmel" ] && [ "$(sha256_of "$dir/himmel")" = "$want" ]; then return 3; fi
     commit=$(git -C "$here" log -1 --format=%H -- ../hooks/lib/phase-pin.sh) && [ -n "$commit" ] &&
@@ -86,6 +86,7 @@ case "${1:-}" in
         mtime=$(stat -c %Y "$new" 2>/dev/null || stat -f %m "$new") || die "cannot read the file's time"
         printf 'sha256=%s\nsize=%s\nmtime=%s\n' "$3" "$(wc -c < "$new" | tr -d ' ')" "$mtime" > "$new.placed" || die "cannot write the record"
         [ $# -eq 3 ] || { cp -- "$4" "$new.live" && chmod 600 "$new.live"; } || die "cannot copy the live list; nothing changed"
+        rm -f "$dir/off" || die "cannot remove $dir/off"
         mv -f "$new" "$dir/himmel" || die "cannot place the file"
         mv -f "$new.placed" "$dir/placed" || die "cannot place the record"
         if [ $# -eq 4 ]; then
@@ -114,6 +115,7 @@ case "${1:-}" in
     off)
         [ $# -eq 1 ] || usage
         rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"
+        { mkdir -p "$dir" && : > "$dir/off"; } || die "it is off, but the next update may place it again: cannot write $dir/off"
         echo "phase program: off" ;;
     state)
         [ $# -eq 1 ] || usage
