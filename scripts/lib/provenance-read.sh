@@ -557,7 +557,7 @@ prov_read_apply() {
             ;;
         file)
             if [ "$action" = "remove" ]; then
-                if [ -f "$path" ] && [ ! -L "$path" ]; then _provread_guarded rm -f -- "$path" || { _provread_err "cannot remove $path"; return 1; }; fi
+                if [ -f "$path" ] || [ -L "$path" ]; then _provread_guarded rm -f -- "$path" || { _provread_err "cannot remove $path"; return 1; }; fi
                 return 0
             fi
             local backup mode eff_sha

@@ -195,7 +195,9 @@ temporary name first, so a half copy never takes the sidecar's name. A sidecar
 that already holds the bytes of a live plain file, as a broken-off run leaves
 it, is reused. The temporary name is `<sidecar>.tmp.<pid>`, one per run; the
 next save removes those of runs that are gone. The step goes on only when the
-published sidecar matches the live file. If the save cannot be made (a sidecar with other
+published sidecar matches the live file. Several changed units of one file, such
+as two keys of `settings.json`, share the sidecar the first of them made in this
+run: it holds the whole file as it was. If the save cannot be made (a sidecar with other
 bytes or a symlink already sits at that path, or the copy fails) nothing is
 restored: the unit is recorded `failed` and its backup is kept.
 `--yes` never restores. The offer reads the terminal through fd 8, saved at
@@ -205,7 +207,8 @@ not a terminal.
 The same save guards `[d]elete`. A `keep user-modified` unit that himmel
 created (no readable backup) offers `[k]eep` (default) or `[d]elete anyway`.
 `[d]` copies the live file to the same sidecar and prints the path before it
-removes anything; if the save cannot be made the file is kept, the unit is
+removes anything; when a link stands in the file's place, the link is removed and
+its target stays; if the save cannot be made the file is kept, the unit is
 recorded `failed` and the run exits non-zero. `--yes` and non-TTY runs never
 reach the prompt, so they never delete.
 

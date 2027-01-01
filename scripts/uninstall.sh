@@ -1622,6 +1622,14 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+_SAVED_LIVE=$'\n'
+# One file can hold several changed units; the save this run made before the first change covers them all.
+save_live_once() {
+  case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*) [ -f "$2" ] && [ ! -L "$2" ]; return ;; esac
+  save_live_copy "$1" "$2" || return 1
+  _SAVED_LIVE="$_SAVED_LIVE$1"$'\n'
+}
+
 save_live_copy() {
   local live="$1" side="$2" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
@@ -1641,7 +1649,7 @@ save_live_copy() {
 }
 
 ledger_apply_unit() {
-  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
+  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args _live _side
   if ! verdict=$(prov_read_verdict "$u"); then
     if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
     else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
@@ -1699,7 +1707,7 @@ $unit"
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_once "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1725,7 +1733,7 @@ $unit"
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_once "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" remove; then
                     echo "  removed $unit"
