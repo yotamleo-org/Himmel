@@ -216,8 +216,7 @@ export async function truncateFullyConsumed(file: string, cursorFile: string): P
   const handle = await open(file, constants.O_WRONLY | constants.O_NOFOLLOW);
   try {
     await atomicWrite(cursorFile, "0");
-    if (process.env.PROBE_PAUSE) await new Promise((r) => setTimeout(r, 400));
-    if (!process.env.PROBE_NOTRUNC) await handle.truncate(0);
+    await handle.truncate(0);
   } finally { await handle.close(); }
   return true;
 }
