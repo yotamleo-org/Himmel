@@ -170,6 +170,17 @@ out=$(later later-codex) || fail "L1: the third install failed: $out"
 cmp -s "$work/later-codex/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L1: a third install changed the reviewer list again"
 echo "ok: L1 a project that gets codex later asks for the codex review after the next install"
 
+cp -R "$work/later-codex" "$work/later-clone" || fail "L3: fixture"
+git -C "$work/later-codex" status >/dev/null 2>&1 || fail "L3: fixture"
+out=$(HOME="$work/later-codex-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/later-codex" 2>&1) || fail "L3: the install after codex left failed: $out"
+grepq "$out" 'no codex CLI found any more' || fail "L3: the install does not say that Claude reviews alone again: $out"
+rc=0; out=$(gate_run later-codex "$claude_ok" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "L3: a project that lost codex is held after the Claude review (rc=$rc): $out"
+out=$(HOME="$work/later-codex-home" PATH="$hermetic_path" bash "$adopt" --profile core --scope project --target "$work/later-clone" 2>&1) || fail "L3: the install in a copy failed: $out"
+grepq "$out" 'there is no codex CLI here' || fail "L3: the install in a copy does not name the list it kept: $out"
+cmp -s "$work/later-clone/scripts/cr/critics.local.json" "$work/relaxed.json" || fail "L3: a list that another install wrote was replaced"
+echo "ok: L3 a project that loses codex again reviews with Claude alone after the next install"
+
 adopt_project later-changed "$hermetic_path" || fail "L2: adopting without codex failed"
 changed="$work/later-changed/scripts/cr/critics.local.json"
 jq '.panel[1].effort = "high"' "$changed" > "$work/changed.json" || fail "L2: fixture"
