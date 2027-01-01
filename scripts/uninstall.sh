@@ -2855,7 +2855,7 @@ EOF
 
 unwire_antigravity_project() {
   local dir="$1" f="$1/.agents/hooks.json" id=0 u
-  grep -q '"himmel-project-checks"' "$f" 2>/dev/null || return 0
+  [ -f "$f" ] && grep -q '"himmel-project-checks"' "$f" 2>/dev/null || return 0
   project_is_himmel_checkout "$dir" || id=$?
   [ "$id" -ne 0 ] || return 0
   if [ "$id" -ne 1 ]; then

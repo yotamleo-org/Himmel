@@ -237,7 +237,7 @@ case_broken() {
 case_named() {
   new_case
   mkdir "$P/.agents"
-  printf '{"%s":{"Stop":[{"type":"command","command":"echo bye >&2"}]}}\n' "$KEY" > "$P/.agents/hooks.json"
+  printf '{"%s":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"echo before antigravity-checks.sh >&2"}]}]}}\n' "$KEY" > "$P/.agents/hooks.json"
   cp "$P/.agents/hooks.json" "$X/hooks.before"
   install_it
   if cmp -s "$X/hooks.before" "$P/.agents/hooks.json"; then ok "named: an entry of the user with our name is left alone"; else bad "named: the entry changed"; fi
@@ -258,6 +258,7 @@ case_empty() {
   rm "$P/.agents/hooks.json"
   mkfifo "$P/.agents/hooks.json"
   if install_it; then says "empty: a pipe in its place does not stop the install" "$LEFT_ALONE"; fi
+  uninstall_it "empty: nor the uninstall"
   echo DONE
 }
 
