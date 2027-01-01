@@ -2059,6 +2059,24 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
     return 0
 }
 
+function has_lang_fork(s,   part) {
+    gsub(/\047[^\047]*\047/, "Q", s)
+    while (match(s, /[$<>]?\([^()]*\)/)) {
+        part = substr(s, RSTART, RLENGTH)
+        s = substr(s, 1, RSTART - 1) "Q" substr(s, RSTART + RLENGTH)
+        gsub(/"[^"]*"/, "Q", part)
+        if (part ~ ENVIRON["LANG_FORK"]) return 1
+    }
+    while (match(s, /\$\(/)) {
+        s = substr(s, RSTART)
+        part = s
+        gsub(/"[^"]*"/, "Q", part)
+        if (part ~ ENVIRON["LANG_FORK"]) return 1
+        s = substr(s, 3)
+    }
+    return 0
+}
+
 FNR == 1 {
     lang_at_start = 0
     finish_mkdir_claim("")
@@ -2189,12 +2207,9 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
-    if (index($0, "|| export LANG=C")) lang_at_start = 1
-    if (!lang_at_start && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
-        code = $0
-        gsub(/\047[^\047]*\047/, "Q", code)
-        gsub(/<\([^()]*\)/, "Q", code)
-        if (code ~ ENVIRON["LANG_FORK"]) finding("lang-fork", FNR, $0)
+    if (/^\[ -n .*\] \|\| export LANG=C[[:space:]]*$/) lang_at_start = 1
+    if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
+        if (has_lang_fork(strip_unquoted_comment($0))) finding("lang-fork", FNR, $0)
     }
     code = strip_prim_messages($0)
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}

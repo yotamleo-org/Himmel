@@ -506,6 +506,7 @@ scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belo
 scripts/lib/own-tree.sh	gnu-flag	4	The search for a process that still works in a file tree walks Linux processes. Only a btrfs tree, which exists on Linux alone, gets there: every other folder leaves at scripts/lib/own-tree.sh:99. What could not be read counts as busy.
 scripts/lib/own-tree.sh	lang-fork	1	The crash happens on a Mac only. This search walks Linux processes, and every folder that is not on btrfs leaves at scripts/lib/own-tree.sh:99.
 scripts/lib/proc-query.sh	gnu-flag	6	Procfs supplies Linux process fields and UUIDs. The capability check at scripts/lib/proc-query.sh:3 selects the ps and lsof fallbacks for process queries at :21, :31, :44, :53 and :63. UUID generation falls back to uuidgen at :71.
+scripts/lib/proc-tree.sh	lang-fork	1	The line reads only the text of the answer. The crash on a Mac comes after the text and changes only the exit code, which is not read.
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
