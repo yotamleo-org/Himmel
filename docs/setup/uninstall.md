@@ -55,9 +55,9 @@ The full list of what the uninstall touches is in
 ## Only one project
 
 No command removes himmel completely from a single project. `himmelctl projects remove <path>`
-only takes himmel out of Claude Code's settings there, such as the checks and the status line;
-the Git hooks, the copied files and the checks of Codex stay. Do not run it before a full
-uninstall: the uninstall then stops before its last step.
+takes himmel's checks and status line out of Claude Code's settings there. The plugins listed in
+the project's `.claude/settings.json`, the Git hooks, the copied files and the checks of Codex
+stay. Do not run it before a full uninstall: the uninstall then stops before its last step.
 
 ## If the uninstall stops
 
