@@ -9,6 +9,11 @@ case "$1" in
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
+        if [ -f "$f/limited" ]; then
+            [ ! -f "$f/after" ] || cp "$f/after" "$f/usage"
+            echo '{"error":{"code":"rate_limited","message":"starts per day limit reached","status":429,"retryable":true,"retryAt":"2027-01-02T00:00:00Z"}}'
+            exit 5
+        fi
         if [ -f "$f/signal" ]; then
             p=$PPID top=""
             while [ "$p" -gt 1 ]; do
@@ -39,6 +44,7 @@ case "$1" in
             */stderr) : >"$4" ;;
             *) exit 2 ;;
         esac ;;
-    rm) [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
+    rm) [ ! -f "$f/limited" ] || exit "$(cat "$f/limited")"
+        [[ "$2" = i_demo || "$2" = pool-* ]] && [ "$3" = --yes ] ;;
     *) exit 2 ;;
 esac

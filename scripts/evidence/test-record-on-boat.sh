@@ -28,6 +28,8 @@ git -C "$FIX" init -q -b main
 for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs; do
     [ -f "$ROOT/$p" ] && cp "$ROOT/$p" "$FIX/$p"
 done
+mkdir -p "$FIX/scripts/vm/boat/lib"
+cp "$ROOT/scripts/vm/boat/lib/instabox-starts.jq" "$FIX/scripts/vm/boat/lib/" 2>/dev/null
 cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'pool %s\n' "${*//$'\n'/ }" >> "$SUITE/calls"
@@ -141,7 +143,7 @@ printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
     usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
-    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; echo '{"id":"m_t1"}' ;;
+    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; exit 5; }; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
         for a; do last="$a"; done
@@ -357,6 +359,14 @@ for why in '.cost.costUSD = 98' '.cost.costUSD = 98.1 | .cost.creditsUSD = 0.1' 
     '.cost.starts.nextStartUSD = "0"' '.cost.overageUSD = 0.1' '.cost.starts.extraDayUSD = 16'; do
     reset; PLACE=instabox; plan "$why"; refused_before "14687 on the plan, refused: $why" no-sandbox-available
 done
+full='.cost.starts |= (.extraStarts = "fail" | .nextStartUSD = null | .windows = [{window: "day", used: 2500, included: 2500, max: 2500, freesAt: "2027-01-02T00:00:00Z"}])'
+starts="record-on-boat: InstaBox starts no machine: the included starts for today are used up; new ones from 2027-01-02 00:00:00 UTC"
+reset; PLACE=instabox; plan "$full"; refused_before "14689 used-up starts are refused" no-sandbox-available
+grep -qxF "$starts" <<<"$OUT" && pass "14689 used-up starts are named, with the time new ones come" || bad "14689 reason (got: $(head3))"
+reset; PLACE=instabox; plan '.cost.costUSD = 100'; run
+! grep -q 'included starts' <<<"$OUT" && pass "14689 a used-up allowance is not called used-up starts" || bad "14689 other reason (got: $(head3))"
+reset limited; PLACE=instabox; plan "$full"; mv "$SUITE/usage" "$SUITE/after"; plan .; run
+[ "$RC" -ne 0 ] && grep -qxF "$starts" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls" && pass "14689 a start InstaBox refuses is named too, and Boat is not asked" || bad "14689 refused start (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 mkdir -p "$FIX/scripts/lib"
