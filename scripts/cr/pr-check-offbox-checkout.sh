@@ -11,10 +11,12 @@ g() {
     git --no-optional-locks -C "$dir" --git-dir=.git --work-tree=. -c core.hooksPath=/dev/null -c core.fsmonitor=false \
         -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"
 }
+own_repo() { [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] && [ ! -e "$dir/.git/commondir" ]; }
 repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
 check() {
     local head branch status found
     [ ! -L "$dir" ] || { echo "a link in its place"; return 1; }
+    own_repo || { echo .git; return 1; }
     head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --no-renames --untracked-files=all) && found=$(repos_left -print) || return 2
     branch=$(g symbolic-ref --short -q HEAD) || branch=""
     if [ "$head" = "$commit" ] && [ "$branch" = offbox ] && [ -z "$status$found" ]; then return 0; fi
@@ -37,7 +39,10 @@ changed_by_a_fresh_look() {
     )
 }
 all_changes_seen() {
-    local told real committed path
+    local told real committed path flagged
+    flagged=$(g ls-files -v) || return 1
+    path=$(sed -n '/^[a-zS] /{s/^..//p;q;}' <<<"$flagged")
+    [ -z "$path" ] || { echo "a write that the settings of this checkout hide: $path" >&2; return 1; }
     told=$(check) || [ $? = 1 ] || return 1
     committed=$(g diff --name-only --no-renames "$commit" HEAD) && real=$(changed_by_a_fresh_look) || return 1
     while IFS= read -r path; do
@@ -47,7 +52,7 @@ all_changes_seen() {
 case "$verb" in
     check) check ;;
     restore)
-        [ ! -L "$dir" ] && [ "$(g symbolic-ref --short HEAD)" = offbox ] && all_changes_seen || exit 2
+        [ ! -L "$dir" ] && own_repo && [ "$(g symbolic-ref --short HEAD)" = offbox ] && all_changes_seen || exit 2
         repos_left -exec rm -rf {} + && g reset -q --hard "$commit" && g clean -qffd || exit 2
         check ;;
     *) exit 2 ;;

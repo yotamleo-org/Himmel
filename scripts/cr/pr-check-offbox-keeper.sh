@@ -475,7 +475,7 @@ job() {
     if [ "$one_at_a_time" = 1 ]; then
         end_all
         if ! wrote=$(guard check) && [ ! -e "$own/over" ]; then
-            guard restore >/dev/null || : >"$own/broken"
+            guard restore >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
             printf '%s\n' "$wrote" >>"$own/rewrote"
             printf '\nthis test wrote into the checkout, so its result is void: %s\n' "$(head -n 20 <<<"$wrote" | paste -sd ' ' -)" >>"$log"
             [ "$rc" != 0 ] || rc=125
@@ -592,7 +592,7 @@ if [ ! -e "$own/broken" ] && ! js_wrote=$(guard check) && [ ! -e "$own/over" ]; 
         [ -e "$own/over" ] || while IFS= read -r path; do
             grep -qxF -e "$path" "$own/rewrote" 2>/dev/null || echo 'a write no test repeated alone' >"$own/broken"
         done <<<"$js_wrote"
-    else
+    elif [ ! -e "$own/over" ]; then
         : >"$own/broken"
     fi
 fi

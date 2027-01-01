@@ -230,10 +230,28 @@ repo outer/inner
 suite a-drops-git 'mv "$R/.git" "$E/git"'
 commit
 mkdir "$SB/around" && (fixture_enter_git_init_dir "$SB/around" && git init -q && git checkout -q -b offbox && echo sent > theirs && git add theirs &&
-    git -c user.name=t -c user.email=t@localhost commit -qm outer && mv .git "$SB/outer/.git" && echo edited > "$SB/outer/theirs") || exit 1
+    git -c user.name=t -c user.email=t@localhost commit -qm outer && git fetch -q "$R" offbox && mv .git "$SB/outer/.git" && echo edited > "$SB/outer/theirs") || exit 1
+tip=$(git -C "$SB/outer" rev-parse HEAD) || exit 1
 run 1 "$GUARD"
 ended "G23 a checkout without its repository stops the run" 2
-if [ "$(cat "$SB/outer/theirs")" = edited ]; then pass "G23 the repository around it is left alone"; else fail "G23 the repository around it is left alone"; fi
+if [ "$(cat "$SB/outer/theirs")" = edited ] && [ "$(git -C "$SB/outer" rev-parse HEAD)" = "$tip" ]; then pass "G23 the repository around it is left alone"; else fail "G23 the repository around it is left alone"; fi
+
+repo elsewhere
+suite a-points-away 'mv "$R/.git" "$E/git"; printf "gitdir: %s\n" "$E/other/.git" > "$R/.git"'
+commit
+git clone -q "$R" "$E/other" && echo staged > "$E/other/suites/tracked" && git -C "$E/other" add suites/tracked || exit 1
+run 1 "$GUARD"
+ended "G24 a checkout that points to another repository stops the run" 2
+if [ "$(git -C "$E/other" diff --cached --name-only)" = suites/tracked ]; then pass "G24 the other repository keeps its staged change"; else fail "G24 the other repository keeps its staged change"; fi
+
+repo staged
+suite a-stages-and-hides 'echo staged > "$R/suites/tracked"; git -C "$R" add suites/tracked; git -C "$R" update-index --assume-unchanged suites/tracked; echo later > "$R/suites/tracked"'
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G25 a write hidden behind a staged one stops the run" 2
+says "G25 the stop names the hidden write" "hide: suites/tracked"
+if [ "$(cat "$R/suites/tracked")" = later ]; then pass "G25 the hidden write is still there to be found"; else fail "G25 the hidden write is still there to be found"; fi
 
 repo off
 suite a-writes "$writes"
