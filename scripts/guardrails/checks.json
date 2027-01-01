@@ -432,7 +432,7 @@
       "example": "The commit text says \"fixed stuff\". It is refused, and the right form is shown.",
       "whenStopped": "Write the text as type and subject, for example \"fix: the login page loads again\".",
       "whenOff": "The history fills with texts that say nothing.",
-      "limits": "Himmel's own git hooks ask for a ticket number by default. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
+      "limits": "Himmel's own git hooks ask for a ticket number once you chose a ticket system. TICKET_ID_REQUIRED=0 turns that off, and so does TRACKER=none unless you require a number yourself. Where only the project pack runs, a number is asked for only if you switched that on. If your project has its own .pre-commit-config.yaml, only that list runs, so this check has to stand in it.",
       "default": "on",
       "switch": null,
       "group": "work",
