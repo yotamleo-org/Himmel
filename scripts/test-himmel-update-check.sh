@@ -124,8 +124,8 @@ printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
-assert_contains "off a terminal the first step prints one plain line" "\\[1/24\\] checkout (" "$out"
-assert_contains "the step total matches the steps run" "\\[24/24\\] cron runners (" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/25\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[25/25\\] cron runners (" "$out"
 assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
 git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
 cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"
@@ -274,6 +274,7 @@ else
     assert_fail "rewire idempotent second run: changed unexpectedly"
 fi
 
+export HIMMEL_USER_SCOPE_INSTALL=1
 echo "Test 6: update_codex → skips when codex absent/unprovisioned, re-syncs when provisioned"
 
 run_update_codex() {
@@ -366,6 +367,28 @@ codex_wait_case() {
     assert_eq "$name: the installer" "$want" "$got"
     [ -z "$text" ] || assert_contains "$name: says why" "$text" "$out"
 }
+
+echo "Test 6c: a project install leaves Codex's own settings alone, unless Himmel's plugins are there already"
+mkdir -p "$CW/root/scripts/lib"
+cp "$(dirname "$SCRIPT")/lib/user-scope-install.sh" "$CW/root/scripts/lib/"
+cp "$(dirname "$SCRIPT")/codex/himmel-plugin-set.conf" "$CW/root/scripts/codex/"
+CODEX_HOME_C="$TMP/codex-project"
+mkdir -p "$CODEX_HOME_C/plugins/cache/ext-desc"
+idle='{"working":0,"unnamed":0,"instances":{}}'
+unset HIMMEL_USER_SCOPE_INSTALL
+codex_wait_case "project install, a foreign plugin in Codex" "$idle" 0 waits "installed in projects only"
+export HIMMEL_USER_SCOPE_INSTALL=1
+codex_wait_case "user-wide install, a foreign plugin in Codex" "$idle" 0 runs ""
+unset HIMMEL_USER_SCOPE_INSTALL
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops"
+codex_wait_case "project install, only an empty folder of Himmel's in Codex" "$idle" 0 waits "installed in projects only"
+printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME_C/config.toml"
+codex_wait_case "project install, Himmel's plugins in Codex's settings but their files lost" "$idle" 0 runs ""
+rm "$CODEX_HOME_C/config.toml"
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/himmel-ops/1.0.0"
+codex_wait_case "project install, Himmel's plugins in Codex" "$idle" 0 runs ""
+rm "$CW/root/scripts/lib/user-scope-install.sh" "$CW/root/scripts/codex/himmel-plugin-set.conf"
+CODEX_HOME_C="$TMP/codex-present"
 
 codex_wait_case "no working session" '{"working":0,"unnamed":0,"instances":{}}' 0 runs "outside T3 is not seen"
 codex_wait_case "a working Claude session" '{"working":1,"unnamed":0,"instances":{"claudeAgent_one":1}}' 0 runs ""
@@ -1322,6 +1345,40 @@ if [ -z "$agy_skip" ] && [ ! -e "$AGY_EMPTY_HOME/.gemini/config/hooks.json" ]; t
 else
     assert_fail "34g: expected clean skip when antigravity is absent (out=$agy_skip)"
 fi
+
+PB="$TMP/projects-behind"; mkdir -p "$PB/himmel/scripts/himmelctl/lib" "$PB/cache"
+cp "$REAL_ROOT/scripts/himmelctl/lib/"*.js "$PB/himmel/scripts/himmelctl/lib/"
+cat > "$PB/himmel/scripts/adopt.sh" <<'STUB'
+case "$*" in
+    *--dry-run*) [ ! -f broken ] || exit 1; [ ! -f old ] || echo "  would replace scripts/worktree.sh (backed up to x)"; [ ! -f lacks ] || echo "  would add scripts/new.sh" ;;
+    *) echo "$*" >> "$(dirname "$0")/ran"; rm -f old lacks; : > renewed ;;
+esac
+STUB
+for p in current behind "new file" dirty broken; do
+    mkdir -p "$PB/$p/scripts/hooks"; : > "$PB/$p/scripts/hooks/check-commit-msg.sh"
+    case "$p" in behind|dirty) : > "$PB/$p/old" ;; "new file") : > "$PB/$p/lacks" ;; broken) : > "$PB/$p/broken" ;; esac
+    git -C "$PB/$p" init -q; git -C "$PB/$p" add -A; git -C "$PB/$p" -c user.name=t -c user.email=t@example.invalid commit -qm one
+    HIMMELCTL_CACHE_DIR="$PB/cache" node "$REAL_ROOT/scripts/himmelctl/lib/state.js" add-target "$PB/$p" >/dev/null
+done
+mkdir "$PB/gone"; git -C "$PB/gone" init -q; HIMMELCTL_CACHE_DIR="$PB/cache" node "$REAL_ROOT/scripts/himmelctl/lib/state.js" add-target "$PB/gone" >/dev/null; rm -r "$PB/gone"
+echo mine > "$PB/dirty/mine.txt"
+behind_run() {
+    HIMMELCTL_CACHE_DIR="$PB/cache" UPD_PROJECTS="$1" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; report_projects_behind' _ "$SCRIPT" "$PB/himmel" 2>&1
+}
+pb_out=$(behind_run "")
+assert_contains "projects behind: the changed copy is named with its line" "cd $PB/behind && bash $PB/himmel/scripts/adopt.sh --profile core --scope project" "$pb_out"
+assert_contains "projects behind: a missing copy counts, and a space in the folder is quoted" "cd $PB/new.*file && bash" "$pb_out"
+assert_contains "projects behind: the one command for all" "himmel-update.sh --projects" "$pb_out"
+assert_contains "projects behind: a failed preview is named" "not checked: $PB/broken" "$pb_out"
+if grepq "$pb_out" -E "/(current|gone)"; then assert_fail "projects behind: a current or a gone project is named: $pb_out"; else assert_pass "projects behind: current and gone projects are not named"; fi
+assert_eq "projects behind: nothing was run in a project" "no" "$([ -e "$PB/himmel/scripts/ran" ] && echo yes || echo no)"
+pb_out=$(behind_run 1)
+assert_contains "--projects: a clean project is renewed" "renewed: $PB/behind" "$pb_out"
+assert_contains "--projects: uncommitted work is left alone" "left alone: $PB/dirty" "$pb_out"
+assert_contains "--projects: the one left alone keeps its line" "cd $PB/dirty && bash" "$pb_out"
+assert_eq "--projects: the adopter ran in the two clean projects only" "2 yes yes no" "$(grep -c . "$PB/himmel/scripts/ran") $(for p in behind "new file" dirty; do [ -e "$PB/$p/renewed" ] && echo yes || echo no; done | paste -sd' ' -)"
+rm "$PB/dirty/old" "$PB/broken/broken"
+assert_eq "projects behind: all current, no line" "" "$(behind_run "")"
 
 help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?
 assert_eq "--help exits 0" "0" "$help_rc"

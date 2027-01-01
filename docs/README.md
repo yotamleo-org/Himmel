@@ -8,7 +8,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [adoption-trail.html](adoption-trail.html) — the adoption trail's main page, opened in a browser: what himmel is, what it installs and where, and how to undo it. [adoption-trail-levels.html](adoption-trail-levels.html) is the trail itself, a practice climb and then each level with what it turns on, what it changes and how to turn it off; [adoption-trail-questions.html](adoption-trail-questions.html) holds the questions and the words it uses. Public URL: https://yotamleo-org.github.io/Himmel/adoption-trail.html ([how the site is published](#publishing-these-docs-github-pages))
 - [system-design.md](system-design.md) — the narrative design document: goals, the parts, one ticket's flow from file to merge, the trust and safety model, and the trade-offs behind the key decisions.
 - [architecture.md](architecture.md) — five diagrams: the enforcement layers, the handover system, the chief and its workers, how the Jira CLI plugs in, the metrics pipeline.
-- [getting-started.md](getting-started.md) — protect a spare project, see a guard refuse an edit, then undo it.
+- [getting-started.md](getting-started.md) — first steps in five phases: paste one prompt, choose, see a check refuse, make a first change with a cross-family code review, go on.
 - [daily-loop.md](daily-loop.md) — one full loop (worktree → PR → merge → clean → handover), with every hook and gate explained where it fires.
 - [configuration.md](configuration.md) — the canonical configuration + control-surface reference: the chains (mermaid), every gate classified HARD / auth-gated / warn-only, every knob by surface, and the off-switches. Pairs with [.env.example](../.env.example), the per-key flag map.
 - [ui.md](ui.md) — the UI surfaces: the `himmelctl ui` config UI, the chief's board, and the roadmap tracker; what each is, how to start it, where it opens.
@@ -17,7 +17,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## Guides
 
 - [guide/how-a-change-ships.html](guide/how-a-change-ships.html) — how a change moves from plan to merge, and the checks at each step.
-- [guide/dev-graph.html](guide/dev-graph.html): the older development graph, from the time when every merge needed a signed approval.
 - [guide/installer-journey.html](guide/installer-journey.html) — every installer question, what you see, and what each answer changes.
 - [guide/loops-and-graphs.html](guide/loops-and-graphs.html) — how himmel's loops run, what its graphs show, and what each setting changes.
 - [guide/lead-and-worker.md](guide/lead-and-worker.md) — one agent leads, others work: how to start, with any agent in T3 Code.
@@ -29,6 +28,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/remote-setup.md](setup/remote-setup.md) — set up the remote pieces from one page, one part at a time: the main bot, and the optional sudo bot.
 - [setup/install.md](setup/install.md) — install himmel into an existing repo with `himmelctl`: scopes, install profiles, and the adaptation checklist.
 - [setup/migrating.md](setup/migrating.md) — converge an older himmel install (old `adopt.sh`, hand-wired, or a pre-`himmelctl` station) onto the current installer.
+- [setup/update.md](setup/update.md) — bring himmel up to date: the clone first, then the copies in each project.
 - [setup/updating.md](setup/updating.md) — update the harness (`/himmel-ops:himmel-update`) and upgrade luna vaults (`/luna-upgrade`); also points to the symmetric `scripts/uninstall.sh` teardown.
 - [setup/global-claude-md.md](setup/global-claude-md.md) — Claude Code global config (`~/.claude/`).
 - [setup/vms.md](setup/vms.md) — the machines himmel runs on (stations), the test VMs, and the registry that lists the VMs.
