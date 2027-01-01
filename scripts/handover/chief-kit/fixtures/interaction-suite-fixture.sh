@@ -56,9 +56,10 @@ while IFS= read -r s; do
       line="CAP-ALERT $s (ran 60s, cap 60s, rc=124) - watchdog cap hit again on the retry, no FAIL row of its own; not failing the run"
       echo "$line"; [ -z "$d" ] || printf '%s\n' "$line" >> "$d/cap-alerts.txt"; mf "ran 0 $s"; continue ;;
     no-retry) echo "[NO-RETRY] $s (ran 60s) exceeded its 60s cap"; mf "ran 124 $s"; fail=1; echo "[FAIL] $s (rc=124, 60s)"; continue ;;
-    flake)
-      echo "[FLAKE] $s (first run rc=1, passed on retry, 2s)"
-      [ -z "$d" ] || printf '{"suite":"%s"}\n' "$s" >> "$d/flake-ledger.jsonl"; mf "ran 0 $s"; continue ;;
+    flake|flake-cap)
+      first=1; [ "$dir" = flake ] || first=124
+      echo "[FLAKE] $s (first run rc=$first, passed on retry, 2s)"
+      [ -z "$d" ] || printf '{"suite":"%s"}\n' "$s" >> "$d/flake-ledger.jsonl"; mf "ran $first $s"; continue ;;
     skip-pass)
       mf "ran 0 $s"; echo "[PASS] $s (1s)"; skipped=$((skipped + 1))
       [ -n "${!nf:-}" ] || [ -z "$d" ] || printf '%s\n' "$s" >> "$d/skip-passes.txt"; continue ;;

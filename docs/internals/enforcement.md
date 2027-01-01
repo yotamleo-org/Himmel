@@ -244,6 +244,7 @@ runs it; the check before the upload does not.
 | `no-new-ticket-ids` | `scripts/ci/lint-changed.sh`, `new-ticket-ids`: the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
 | `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `pip-hashes` | `scripts/ci/lint-changed.sh`, `pip-hashes`: the base copy of `check-pip-hashes.sh` over the changed `requirements*.txt` files; a base without the gate is a red job |
+| `git-env-scrub` | `scripts/ci/lint-changed.sh`, `git-env-scrub`: the base copy of `scripts/guardrails/check-git-env-scrub.sh` over the changed files; over every trust path when the scan, its baseline, a scrub helper or the lint list changes. A change that adds a baseline row is red; taking one out is fine. The full run on main scans every trust path in the `git-env-scrub` job of `ci.yml` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree. The step "tree-only pre-commit gates (PR range)" in `ci.yml` is for pull requests only, and no pull request starts `ci.yml` any more. In that step each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -6210,7 +6211,7 @@ idle guard. A post to Telegram waits for a send receipt, longer than a Stop hook
 block, so the hook only hands the work to the stop queue and returns. When the
 payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
-scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
+scripts/handover/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
 wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
 which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the

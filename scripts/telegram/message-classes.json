@@ -76,7 +76,7 @@
       "kind": "chief-ask",
       "class": "escalate",
       "group": "needs-you",
-      "sender": "scripts/handover/chief-kit/ask-mirror.sh",
+      "sender": "scripts/handover/ask-mirror.sh",
       "cap": "none"
     },
     {
@@ -149,7 +149,7 @@
     {
       "kind": "silent-go-merge",
       "class": "monitor",
-      "sender": "scripts/handover/chief-kit/silent-go-merge.sh",
+      "sender": "scripts/handover/silent-go-merge.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",

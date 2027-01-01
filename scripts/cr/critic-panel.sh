@@ -64,6 +64,7 @@ exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout moved
         at --head (review refused)
 exit 9: review-family mode: no cross-family critic answered for the branch's
         author, or its lineage is not ready (family-review spec D6)
+        any mode: main's reviewer list cannot be read, nothing was dispatched
 USAGE
 }
 
@@ -101,6 +102,11 @@ elif [ -r "$SCRIPT_DIR/../lib/critics-config.sh" ] && . "$SCRIPT_DIR/../lib/crit
         REG="$_MERGED_REG"
         grep -q '"local":null' "$REG" || echo "critic-panel.sh: merged critics.local.json over critics.json" >&2
     else
+        case "$_reg_err" in
+            *" on main cannot be read")
+                echo "critic-panel.sh: ${_reg_err} - dispatching nothing (exit 9)" >&2
+                exit 9 ;;
+        esac
         echo "critic-panel.sh: critics config error (${_reg_err}) — using $_REG_BASE" >&2
         rm -f "$_MERGED_REG"; _MERGED_REG=""; REG="$_REG_BASE"
     fi
@@ -2572,10 +2578,10 @@ citation_guard_id=""
 if [ "$ndb" -gt 0 ]; then
     nc=$((nc + 1))
     _guard_digest="$(printf '%s\n' "$drop_blocking" | sha256sum 2>/dev/null | awk '{print $1}')"
-    if ! printf '%s' "$_guard_digest" | grep -qE '^[0-9a-f]{64}$'; then
+    if ! grep -qE '^[0-9a-f]{64}$' <<< "$_guard_digest"; then
         _guard_digest="$(printf '%s\n' "$drop_blocking" | shasum -a 256 2>/dev/null | awk '{print $1}')"
     fi
-    if ! printf '%s' "$_guard_digest" | grep -qE '^[0-9a-f]{64}$'; then
+    if ! grep -qE '^[0-9a-f]{64}$' <<< "$_guard_digest"; then
         echo "critic-panel.sh: FATAL cannot compute the citation-guard SHA-256 id (sha256sum/shasum missing or failing) — refusing to certify this run (exit 6). Blocking findings were rejected by the citation validator; fix the digest tooling and re-run." >&2
         if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" avail --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \

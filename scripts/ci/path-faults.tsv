@@ -57,18 +57,18 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/chief-wait.sh::WAKE worker-ready %s pr=%s head=%s	-	scripts/handover/chief-kit/test-chief-wait-t3-relay.sh#(pathA) a READY written by the thread wakes worker-ready
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::has live subagents (above); retry once they finish::+7	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subagents: worker with a live child -> rc 7
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::if pid_is_siblings_window "$pid"; then continue; fi	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9648 1: the original doc closes with its relaunch live -> rc 0
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::if pid_is_siblings_window "$pid"; then continue; fi	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9648 1: the original doc closes with its relaunch live -> rc 0
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::live session(s) matched worker names::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#two-match: rc 5
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::live session(s) matched worker names::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#two-match: rc 5
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::proof-handoff persistence failed::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9848 failed persistence blocks direct retirement
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::refusing - the doc's last Results marker-bullet is::+1	close: a WRAPPED above a later LIVE bullet is refused (rc 4)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#not-wrapped: rc 4
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::refusing - the queue lock on $DOC is not free::+1	close: a WRAPPED worker with its lock still held is refused (rc 3)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#held-lock: rc 3
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::proof-handoff persistence failed::+1	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#9848 failed persistence blocks direct retirement
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::refusing - the doc's last Results marker-bullet is::+1	close: a WRAPPED above a later LIVE bullet is refused (rc 4)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#not-wrapped: rc 4
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::refusing - the queue lock on $DOC is not free::+1	close: a WRAPPED worker with its lock still held is refused (rc 3)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#held-lock: rc 3
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::start_sweep || echo	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#sweep started detached: the sweep was called once with --drain
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/close-wrapped-worker.sh::wrap-subtree-check.sh did not report CLOSABLE (see above)::+1	close: a live worker-spawned child refuses the close (rc 6)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subtree-withheld: rc 6
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::start_sweep || echo	-	scripts/handover/chief-kit/test-close-wrapped-worker.sh#sweep started detached: the sweep was called once with --drain
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/close-wrapped-worker.sh::wrap-subtree-check.sh did not report CLOSABLE (see above)::+1	close: a live worker-spawned child refuses the close (rc 6)	scripts/handover/chief-kit/test-close-wrapped-worker.sh#subtree-withheld: rc 6
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::*'status: STALE-DEAD'*) lock_status=STALE-DEAD ;;	-	scripts/handover/chief-kit/test-tick-b.sh#a past-TTL dead-owner lock reads STALE-DEAD
 # not caught on 2026-12-25, reported

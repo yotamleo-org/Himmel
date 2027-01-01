@@ -220,6 +220,15 @@ git -C "$U4/src" init -q -b main && git -C "$U4/src" -c user.name=fixture -c use
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/logs"\nprintf "    pull           up-to-date     already at v1.1.2 (stable)\\n    marketplace    updated        re-synced\\n    jira_cli       failed\\n" >"$HOME/.himmel/logs/himmel-update-latest.log"\necho "ERROR: boom"\nexit "${FAKE_RC:-0}"\n' >"$U4/src/scripts/himmel-update.sh"
 touch -t 200101010000 "$U4/home/.himmel/logs/himmel-update-latest.log"
 upd() { OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 60 2>&1); RC=$?; }
+OUT=$(
+    . "$GUEST"
+    # shellcheck disable=SC2329  # called by lc_uptime_ms in the sourced guest helper
+    read() { return 1; }
+    HOME="$U4/home" lc_update 0 "$U4/src" "$U4/wk" 60 2>&1
+); RC=$?
+expect "U4: an unreadable guest uptime stops the update" "$RC" 2
+has "U4: an unreadable guest uptime names the missing clock" '^update: Linux guest uptime is unavailable$'
+expect "U4: an unreadable guest uptime leaves no update console" "$([ ! -e "$U4/wk/update-0.console" ] && echo yes)" yes
 upd
 expect "U4: update exits 0 on a run that ran" "$RC" 0
 has "U4: a log written by the run is fresh" '^LC-LOG fresh$'
