@@ -453,7 +453,7 @@ jobs=0 one_at_a_time=0
 job() {
     local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc wrote
     shift 3
-    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] || return 0
+    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] && [ ! -e "$own/stopped" ] || return 0
     rm -f "$pipe" && mkfifo -m 622 "$pipe" || return 1
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
@@ -509,6 +509,7 @@ done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
     guard check >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
+    ! grep -aqs '^run-shell-tests.sh: .* refusing to run more suites$' "$own/logs/$jobs.log" || : >"$own/stopped"
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
@@ -525,7 +526,7 @@ batch daily daily daily daily daily-
 unbuilt=" "
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
-    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] || return 0
+    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] && [ ! -e "$own/stopped" ] || return 0
     as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 && return 0
     [ ! -e "$own/over" ] || return 0
     echo "offbox-guest: cannot build $2 for $1" >&2
@@ -575,6 +576,7 @@ wave() {
     wait "${lanes[@]}"
     end_all
 }
+[ "$js_jobs" != 1 ] || one_at_a_time=1
 wave "$js_jobs"
 one_at_a_time=1
 if [ ! -e "$own/broken" ] && ! js_wrote=$(guard check) && [ ! -e "$own/over" ]; then
@@ -587,7 +589,7 @@ if [ ! -e "$own/broken" ] && ! js_wrote=$(guard check) && [ ! -e "$own/over" ]; 
         done
         for group in "$own"/groups/*.taken; do rmdir "$group"; done
         wave 1
-        while IFS= read -r path; do
+        [ -e "$own/over" ] || while IFS= read -r path; do
             grep -qxF -e "$path" "$own/rewrote" 2>/dev/null || echo 'a write no test repeated alone' >"$own/broken"
         done <<<"$js_wrote"
     else

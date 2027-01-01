@@ -8,14 +8,14 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 verb=${1:-} dir=${2:-} commit=${3:-}
 [ -d "$dir" ] && [ -n "$commit" ] || exit 2
 g() {
-    git --no-optional-locks -C "$dir" --work-tree=. -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+    git --no-optional-locks -C "$dir" --git-dir=.git --work-tree=. -c core.hooksPath=/dev/null -c core.fsmonitor=false \
         -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"
 }
 repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
 check() {
     local head branch status found
     [ ! -L "$dir" ] || { echo "a link in its place"; return 1; }
-    head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --untracked-files=all) && found=$(repos_left -print) || return 2
+    head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --no-renames --untracked-files=all) && found=$(repos_left -print) || return 2
     branch=$(g symbolic-ref --short -q HEAD) || branch=""
     if [ "$head" = "$commit" ] && [ "$branch" = offbox ] && [ -z "$status$found" ]; then return 0; fi
     {
@@ -26,10 +26,28 @@ check() {
     }
     return 1
 }
+changed_by_a_fresh_look() {
+    local own objects
+    objects=$(g rev-parse --path-format=absolute --git-path objects) && own=$(mktemp -d -t checkout-look.XXXXXX) || return 1  # prim-ok: runs alone, without scripts/lib
+    (
+        trap 'rm -rf "$own"' EXIT
+        git init -q "$own/look" && cd "$dir" || exit 1
+        export GIT_DIR="$own/look/.git" GIT_WORK_TREE=. GIT_OBJECT_DIRECTORY="$objects"
+        git read-tree "$commit" && git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null status --porcelain --no-renames --untracked-files=all | cut -c4-
+    )
+}
+all_changes_seen() {
+    local told real committed path
+    told=$(check) || [ $? = 1 ] || return 1
+    committed=$(g diff --name-only --no-renames "$commit" HEAD) && real=$(changed_by_a_fresh_look) || return 1
+    while IFS= read -r path; do
+        [ -z "$path" ] || grep -qxF -e "$path" <<<"$told"$'\n'"$committed" || return 1
+    done <<<"$real"
+}
 case "$verb" in
     check) check ;;
     restore)
-        [ ! -L "$dir" ] && [ "$(g symbolic-ref --short HEAD)" = offbox ] || exit 2
+        [ ! -L "$dir" ] && [ "$(g symbolic-ref --short HEAD)" = offbox ] && all_changes_seen || exit 2
         repos_left -exec rm -rf {} + && g reset -q --hard "$commit" && g clean -qffd || exit 2
         check ;;
     *) exit 2 ;;

@@ -2016,7 +2016,7 @@ stop_on_fail="${SUITE_STOP_ON_FAIL:-}"
 unset SUITE_STOP_ON_FAIL
 checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
 unset SUITE_CHECKOUT_GUARD
-_guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_seen=$'\n'
+_guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_mute=0 _guard_seen=$'\n'
 _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_was=() _gs_red=""
 stopped=0
 stopped_suites=""
@@ -2995,7 +2995,8 @@ _guard_settle() {
   [ "$_guard_pending" -eq 1 ] || return 0
   _lanes_drain
   local _next=("$suite" "$relpath" "$suite_key" "${mf_rel:-}" "${suite_alone:-0}") _gs_i _wave _wrote
-  _wave=$(_guard check) || [ $? -eq 1 ] || {
+  _wave=$(_guard check) || [ $? -eq 1 ] || _guard_mute=1
+  [ "$_guard_mute" -eq 0 ] || {
     echo "run-shell-tests.sh: the checkout cannot be read after the suites that ran at once — refusing to run more suites" >&2
     exit 2
   }
@@ -3499,8 +3500,11 @@ _lane_reap() {
   witness_watched=$((witness_watched + _w_witness_watched))
   witness_hard=$((witness_hard + _w_witness_hard))
   witness_warn=$((witness_warn + _w_witness_warn))
-  if [ "$_guard_on" -eq 1 ] && { [ "$_guard_pending" -eq 1 ] || ! _guard check >/dev/null; }; then
-    _guard_pending=1
+  if [ "$_guard_on" -eq 1 ] && [ "$_guard_pending" -eq 0 ]; then
+    _guard check >/dev/null
+    case $? in 0) ;; 1) _guard_pending=1 ;; *) _guard_pending=1 _guard_mute=1 ;; esac
+  fi
+  if [ "$_guard_pending" -eq 1 ]; then
     _guard_hold
   else
     timed_out=$((timed_out + _w_timed_out))

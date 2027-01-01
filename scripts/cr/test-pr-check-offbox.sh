@@ -2383,6 +2383,37 @@ case_js_writes() {
     ask google
     check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
 }
+case_js_one_lane() {
+    real_places
+    write "$T/a-once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    write "$T/b-reads.test.mjs" 'import assert from "node:assert"; import { existsSync } from "node:fs"; import { test } from "node:test"; test("one", () => { assert(!existsSync("stray.txt")); });'
+    jobs_are ok a-once.test.mjs b-reads.test.mjs
+    ask google --js-jobs 1
+    check "js-one-lane: the run counts" ran_at google
+    check "js-one-lane: a test that writes once is red at once" says a-once.test.mjs red 125
+    check "js-one-lane: the next one finds a clean checkout" says b-reads.test.mjs pass 0
+    check "js-one-lane: the shell suite keeps its result" says ok pass 0
+}
+case_js_again_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    write "$T/slow.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) await new Promise((r) => setTimeout(r, 120000)); writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    jobs_are ok slow.test.mjs good.test.mjs
+    ask google
+    check "js-again-limit: the run counts" ran_at google
+    check "js-again-limit: the finished shell suite keeps its result" says ok pass 0
+    check "js-again-limit: the test that was run again and cut has none" says slow.test.mjs cut - "not finished before the limit"
+}
+case_shell_stop() {
+    real_places
+    mkdir -p "$WT/scripts/ci"
+    write scripts/ci/run-shell-tests.sh 'echo "run-shell-tests.sh: no write is left to name a writer — refusing to run more suites" >&2; exit 2'
+    jobs_are ok good.test.mjs
+    ask google
+    check "shell-stop: after the shell runner stopped no other test is started" says good.test.mjs red 125 "no log"
+}
 case_js_setup_limit() {
     own_anchor
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
@@ -2653,7 +2684,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails clip-packages js-writes js-one-lane js-again-limit shell-stop js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

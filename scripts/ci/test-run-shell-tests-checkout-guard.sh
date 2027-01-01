@@ -208,6 +208,33 @@ run 1 "$GUARD"
 rm -rf "$SB/xdg"
 row "G20 a write is seen after a suite told git to ignore every file" "ran 1 suites/test-a-ignores.sh"
 
+repo silent-once
+printf '#!/usr/bin/env bash\nif [ "$1" = check ] && [ -e %q ]; then rm -f %q; exit 2; fi\nexec bash %q "$@"\n' "$E/mute" "$E/mute" "$GUARD" > "$SB/guard-mute-once" || exit 1
+suite a-reads ': > "$E/mute"'
+suite b-reads "$clean"
+commit
+run 3 "$SB/guard-mute-once"
+ended "G21 one look without an answer after suites that ran at once stops the run" 2
+says "G21 the stop says why" "cannot be read after the suites that ran at once"
+
+repo hides
+suite a-hides 'git -C "$R" update-index --assume-unchanged suites/tracked; '"$writes"
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G22 a hidden write beside a visible one stops the run" 2
+says "G22 the stop says why" "cannot be put back"
+if [ "$(cat "$R/suites/tracked")" = changed ]; then pass "G22 the hidden write is still there to be found"; else fail "G22 the hidden write is still there to be found"; fi
+
+mkdir "$SB/outer" && (fixture_enter_git_init_dir "$SB/outer" && git init -q && git checkout -q -b offbox) && echo sent > "$SB/outer/theirs" || exit 1
+git -C "$SB/outer" add -A && git -C "$SB/outer" -c user.name=t -c user.email=t@localhost commit -qm outer && echo edited > "$SB/outer/theirs" || exit 1
+repo outer/inner
+mkdir -p "$E" && suite a-drops-git 'mv "$R/.git" "$E/git"'
+commit
+run 1 "$GUARD"
+ended "G23 a checkout without its repository stops the run" 2
+if [ "$(cat "$SB/outer/theirs")" = edited ]; then pass "G23 the repository around it is left alone"; else fail "G23 the repository around it is left alone"; fi
+
 repo off
 suite a-writes "$writes"
 suite b-reads "$clean"
