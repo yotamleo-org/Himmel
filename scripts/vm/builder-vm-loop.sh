@@ -363,7 +363,7 @@ manifest() {
         [ -n "$p" ] || continue
         printf '120000\t%s\t%s\n' "$(readlink "$stage/$p" | git hash-object --stdin)" "$p" >> "$out.rows"
     done < "$out.lnk"
-    LC_ALL=C sort "$out.rows" > "$out" || { rm -f "$out" "$out".*; rm -rf "$stage"; return 1; }
+    env LC_ALL=C sort "$out.rows" > "$out" || { rm -f "$out" "$out".*; rm -rf "$stage"; return 1; }
     rm -f "$out".*
     return 0
 }
