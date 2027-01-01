@@ -3347,9 +3347,6 @@ if pj_new 53; then
 fi
 
 echo "== Case 55: a stopped run leaves no suite behind =="
-if [ -r "/proc/$$/winpid" ]; then
-  echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
-else
 st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
 st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
@@ -3449,7 +3446,6 @@ if [ "$st_reuse" = 'kept stopped orphan' ]; then
   pass "55: a reused number is left alone, the recorded process and an exited suite's child are stopped"
 else
   fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
-fi
 fi
 
 echo "== Case 56: a suite starts with interrupts at their default =="

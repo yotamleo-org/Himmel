@@ -21,7 +21,7 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: output contains [$3]"; fails=
 KIT="$tmp/kit/scripts/handover/chief-kit"; LOG="$tmp/log"; mkdir -p "$KIT" "$tmp/kit/scripts/lib"
 cp "$HERE/../../lib/gate-repo-resolver.sh" "$HERE/../../lib/git-clean.sh" "$tmp/kit/scripts/lib/" 2>/dev/null || true
 cp "$SCRIPT" "$KIT/verdict-go.sh" 2>/dev/null || true
-cp "$HERE/residual-lines.sh" "$KIT/residual-lines.sh" 2>/dev/null || true
+cp "$HERE/residual-lines.sh" "$KIT/residual-lines.sh" && cp "$HERE/../residual-lines.sh" "$KIT/../residual-lines.sh" 2>/dev/null || true
 cp "$HERE/go-deliver.sh" "$HERE/close-facts.sh" "$KIT/" 2>/dev/null || true
 cp "$HERE/../../lib/worker-identity.sh" "$HERE/../../lib/timeout-bin.sh" "$tmp/kit/scripts/lib/" 2>/dev/null || true
 for s in write-verdict go append-results; do

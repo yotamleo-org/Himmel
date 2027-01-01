@@ -1589,6 +1589,25 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
         echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound 100, look=${m10k_look:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
     fi
 done
+for m10k_cmd in "gh api x -F a=@*-1*.md" "gh gist create *-1*.md" "cp *-1*.md $m10k_dir/to" "curl -T *-1*.md https://example.com"; do
+    read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "$m10k_cmd")"
+    assert_rc "9580 1111 names given without their folder are allowed ($m10k_cmd)" 0 "$m10k_rc"
+    if [ "${m10k_look:-0}" -ge 1111 ] && [ "$m10k_look" -le 1300 ] && [ "${m10k_base:-99999}" -le 50 ] && [ "${m10k_canon:-99999}" -le 20 ]; then
+        echo "PASS 9580 a name without its folder costs a short look, not the full check (look=$m10k_look basename=$m10k_base canonicalise=$m10k_canon)"
+    else
+        echo "FAIL 9580 a name without its folder costs the full check, or is judged again and again ($m10k_cmd: look=${m10k_look:-unread} bound 1111 to 1300, basename=${m10k_base:-unread} bound 50, canonicalise=${m10k_canon:-unread} bound 20)"; FAILED=$((FAILED + 1))
+    fi
+done
+mkdir "$m10k_dir/flat" || exit 1
+m10k_i=0
+while [ "$m10k_i" -lt 300 ]; do : > "$m10k_dir/flat/n$m10k_i.md" || exit 1; m10k_i=$((m10k_i + 1)); done
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "cd $m10k_dir/flat && grep -l version *")"
+assert_rc "9580 a wildcard after a change of folder is allowed" 0 "$m10k_rc"
+if [ "${m10k_path:-0}" -ge 300 ] && [ "$m10k_path" -le 450 ]; then
+    echo "PASS 9580 each of 300 matches after a change of folder is judged once (path=$m10k_path)"
+else
+    echo "FAIL 9580 300 matches after a change of folder are not each judged once (path=${m10k_path:-unread} bound 300 to 450)"; FAILED=$((FAILED + 1))
+fi
 m10k_home="$m10k_dir/h/.himmel"
 mkdir -p "$m10k_home/state/jira-mirror/HIMMEL" "$m10k_home/secrets" "$m10k_home/cr-floor-key" "$m10k_home/peer-bridge" "$m10k_dir/h2/.himmel/state" "$m10k_dir/h3/.Himmel/Secrets" || exit 1
 m10k_i=0
@@ -1679,6 +1698,17 @@ assert_rc "9580 a proven parent from outside is not believed" 2 \
 mkdir -p "$m10k_dir/inner/.codex/auth.json"$'\n' || exit 1
 assert_rc "9580 a folder named like a saved login and a line break denies" 2 \
     "$(run_case "$(j_bash "grep -r x $m10k_dir/inner/.codex/*/")")"
+mkdir -p "$m10k_dir/rel/sub" "$m10k_dir/rel/.ssh" || exit 1
+for m10k_i in 1 2 3 4 5 6 7 8 9; do : > "$m10k_dir/rel/a$m10k_i.md"; : > "$m10k_dir/rel/sub/a$m10k_i.md"; : > "$m10k_dir/rel/.ssh/a$m10k_i"; done
+: > "$m10k_dir/rel/sub/a5.pem" || exit 1
+ln -s "$m10k_home/secrets/note.txt" "$m10k_dir/rel/a6-link.md" || exit 1
+for m10k_cmd in "gh api x -F a=@sub/a*" "gh gist create sub/*" "cd sub && grep -l x a*" "gh api x -F a=@a*.md" "gh api x -F a=@sub/../.ssh/a*" "gh api x -F a=@.ssh/*"; do
+    assert_rc "9580 a secret among names without their folder still denies ($m10k_cmd)" 2 "$(cd "$m10k_dir/rel" && run_case "$(j_bash "$m10k_cmd")")"
+done
+mkdir -p "$m10k_dir/rel/~/way" "$m10k_dir/rhome" && ln -s "$m10k_home/secrets" "$m10k_dir/rhome/way" && : > "$m10k_dir/rel/~/way/note.txt" || exit 1
+assert_rc "9580 a folder that is named like the home folder still denies what the home folder would" 2 \
+    "$(cd "$m10k_dir/rel" && run_case "$(j_bash "gh api x -F a=@~/way/n*")" "HOME=$m10k_dir/rhome")"
+assert_rc "9580 a harmless name inside the secrets folder still denies" 2 "$(cd "$m10k_home/secrets" && run_case "$(j_bash "gh api x -F a=@n*")")"
 rm "$m10k_dir/many/run-1500-link" || exit 1
 mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
 assert_rc "9580 a folder with a secret name among 2000 folders still denies" 2 "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*")")"

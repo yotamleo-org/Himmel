@@ -882,7 +882,7 @@ assert_eq "the follow-ups rebuild the whole command exactly" "echo $HUGE" "$(reb
 assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
 MB="a$(printf 'é%.0s' $(seq 1 4000))"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
-card_out=$(LC_ALL=C card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
+card_out=$(export LC_ALL=C; card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
 assert_eq "a multi-byte description and command under LC_ALL=C: the card is still sent" 0 "$card_rc"
 assert_eq "multi-byte: every message is valid UTF-8, so no chunk cuts a character" 0 "$(grep '^text=' "$tmp/curl.args.all" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
 assert_eq "multi-byte: the card text is valid UTF-8" 0 "$(card_text | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"

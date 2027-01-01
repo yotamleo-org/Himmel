@@ -393,7 +393,7 @@ if { [ "$RC" -eq 0 ] && [ -z "$STATUS" ]; } || { [ "$STATUS" = ERROR ] && [ "$RC
     [ -z "$BRANCH" ] || WV_ARGS+=(--branch "$BRANCH")
     [ -z "$ROUTE_ID" ] || WV_ARGS+=(--route-id "$ROUTE_ID" --provider "$PROVIDER")
     if [ -n "$PR" ]; then WV_ARGS+=(--pr "$PR"); else WV_ARGS+=(--base "$BASE"); fi
-    WRITER_SH="$REPO/scripts/handover/chief-kit/write-verdict.sh"
+    WRITER_SH="$REPO/scripts/handover/write-verdict.sh"
     if [ "$LVERDICT" != none ]; then
       LQID=$QID
       [ -z "$PR" ] || LQID="lane-pr$PR"
