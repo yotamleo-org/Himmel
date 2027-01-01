@@ -94,7 +94,14 @@ idle 0.5
 HIMMEL_MAC_RUN_FEW=2
 hold K k1
 check "a run starts on a Mac whose processors are all busy" "$(until_true test -s "$W/k1.up")" yes
-hold L l1
+mkdir "$W/checking"
+printf '#!/bin/sh\nPATH=/bin:/usr/bin ps "$@"\ncat "%s"\n' "$W/checks" > "$W/checking/ps"
+chmod +x "$W/checking/ps"
+echo "990009 1 90.0 /opt/homebrew/bin/shellcheck" > "$W/checks"
+PATH="$W/checking:$PATH" hold L l1
+sleep 2
+check "the short checks outside the line count as one of the few" "$([ -e "$W/l1.up" ] && echo started || echo waits)" waits
+: > "$W/checks"
 check "so does another while only few runs work" "$(until_true test -s "$W/l1.up")" yes
 hold N n1
 sleep 2

@@ -12,7 +12,7 @@
 
 Room is: macOS does not call memory short, the system itself took at most 35 % of the processors over the last minute, and at least one
 processor did nothing, both over that minute and since the last start. While fewer runs than a third of the processors work, none needs to
-do nothing: work outside the line would hold everyone back. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
+do nothing: work outside the line would hold everyone back. The builders' ShellChecks, which do not wait in the line, count as one run there. One run may always go. Runs work in the class "utility", so a person's programs go first. A run ends with its ssh connection, and its process
 group ends with the run, so nothing may be left behind on purpose. A place is a kernel lock: it is free again when its holder is gone.
 """
 import collections
@@ -114,7 +114,8 @@ class Idle:
         since = [x for x in every if x[0] - STEP_S >= max(e["began"] for e in runs)]
         if len(since) < LOOKS_SINCE_START or mean(every, 1) > MAX_SYSTEM_PERCENT or memory_short():
             return False
-        return len(runs) < FEW or all(mean(x, 2) * os.cpu_count() >= 100 for x in (every, since))
+        short_checks = any(name == "shellcheck" for _, _, name in table().values())
+        return len(runs) + short_checks < FEW or all(mean(x, 2) * os.cpu_count() >= 100 for x in (every, since))
 
     def stop(self):
         if self.top:
