@@ -388,8 +388,11 @@ mk_member auto-arm-on-cap.sh 'exit 1'
 
 mk_member cbothlong.sh 'echo "the reason on stdout"' 'head -c 20000 /dev/zero | tr "\000" x >&2' 'exit 2'
 mk_member cbothlong2.sh 'echo "the reason on stderr" >&2' 'head -c 20000 /dev/zero | tr "\000" x' 'exit 2'
+mk_member cblanks.sh 'echo "the reason on stdout"' 'printf "%9000s\n" "" >&2' 'exit 2'
+mk_member cblanks2.sh 'echo "the reason on stderr" >&2' 'printf "%9000s\n" ""' 'exit 2'
+mk_member cblanks3.sh 'printf "%9000s%s\n" "" "the reason behind blanks"' 'head -c 20000 /dev/zero | tr "\000" x >&2' 'exit 2'
 for ev in PreToolUse PermissionRequest; do
-  for row in 'cbothlong.sh|the reason on stdout' 'cbothlong2.sh|the reason on stderr'; do
+  for row in 'cbothlong.sh|the reason on stdout' 'cbothlong2.sh|the reason on stderr' 'cblanks.sh|the reason on stdout' 'cblanks2.sh|the reason on stderr' 'cblanks3.sh|the reason behind blanks'; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "${row%%|*}"
     if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "${row#*|}" && [ "${#text}" -lt 8100 ]; then ok "$ev, ${row#*|}: a long other output does not push it out"
     else bad "$ev, ${row#*|}: a long other output does not push it out (${cout:0:200})"; fi
@@ -397,6 +400,9 @@ for ev in PreToolUse PermissionRequest; do
 done
 
 mk_member cnan.sh 'echo "{\"systemMessage\":NaN}"'
+mk_member cplus.sh 'echo "{\"flag\":+1}"'
+mk_member czero.sh 'echo "{\"flag\":01}"'
+mk_member cpoint.sh 'echo "{\"flag\":1.}"'
 mk_member ccut.sh 'printf "%s" "{\"hookSpecificOutput\":{\"permissionDecision\":\"de"'
 mk_member ccutspaced.sh 'printf "\n  %s" "{\"decision\":"' 'echo "a warning" >&2'
 mk_member cextra.sh 'printf "%s\n" "{\"systemMessage\":\"one\"}" "and more"'
@@ -408,7 +414,7 @@ mk_member cbrace2.sh 'echo "{a,b} is a word of the shell"'
 mk_member cindent.sh 'printf "%300s%s\n" "" "a text with { behind a long indent"'
 mk_member ccutindent.sh 'printf "%300s%s" "" "{\"decision\":"'
 for ev in PreToolUse PermissionRequest; do
-  for member in ccut.sh ccutspaced.sh ccutindent.sh cextra.sh cnan.sh; do
+  for member in ccut.sh ccutspaced.sh ccutindent.sh cextra.sh cnan.sh cplus.sh czero.sh cpoint.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
     if text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "no verdict from $member (its answer is not complete); the call was not run." && [ "$clog" = "$member c2.sh " ]; then
       ok "$ev, $member: an answer that breaks off is no answer, and the check is named"

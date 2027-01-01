@@ -320,10 +320,11 @@ judge_answer() {
     start="${start#"${start%%[![:space:]]*}"}"
     case "${start:0:1}" in '"'|'}'|'') ;; *) return 0 ;; esac
   fi
-  found="$(printf '%s' "$1" | jq -rs 'if length == 1 and (.[0] | type) == "object" and (any(.. | numbers; isnan) | not) then .[0]
-      | if .decision == "block" or ((.hookSpecificOutput | type) == "object" and .hookSpecificOutput.permissionDecision == "deny")
-        then "deny" else "pass" end
-    else "unread" end' 2>/dev/null)"
+  found="$(printf '%s' "$1" | node -e '
+    const answer = JSON.parse(require("node:fs").readFileSync(0, "utf8").replace(/^\uFEFF/, ""));
+    const isObject = answer && typeof answer === "object" && !Array.isArray(answer);
+    const isDeny = isObject && (answer.decision === "block" || answer.hookSpecificOutput?.permissionDecision === "deny");
+    console.log(isDeny ? "deny" : isObject ? "pass" : "unread");' 2>/dev/null)"
   case "$found" in pass|deny) verdict=$found ;; *) verdict=unread ;; esac
 }
 end_mark=$'\036'"$RANDOM$RANDOM$RANDOM:"
@@ -403,9 +404,13 @@ for script in "${scripts[@]}"; do
     run_log 2
     case "$ev" in
       PreToolUse|PermissionRequest)
-        if [ "${#out}" -gt 8000 ] && [[ $remarked =~ [^[:space:]] ]] && [[ $said =~ [^[:space:]] ]]; then
-          [ "${#remarked}" -le 3900 ] || remarked="${remarked:0:3900} [shortened]$nl"
-          [ "${#said}" -le 3900 ] || said="${said:0:3900} [shortened]"
+        if [ "${#out}" -gt 8000 ]; then
+          if [[ $remarked =~ [^[:space:]].* ]]; then remarked="${BASH_REMATCH[0]}"; else remarked=""; fi
+          if [[ $said =~ [^[:space:]].* ]]; then said="${BASH_REMATCH[0]}"; else said=""; fi
+          if [ -n "$remarked" ] && [ -n "$said" ]; then
+            [ "${#remarked}" -le 3900 ] || remarked="${remarked:0:3900} [shortened]$nl"
+            [ "${#said}" -le 3900 ] || said="${said:0:3900} [shortened]"
+          fi
           out="$remarked$said"
         fi
         emit_deny "$out" "$ev"
