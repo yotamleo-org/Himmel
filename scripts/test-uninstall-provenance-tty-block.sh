@@ -637,18 +637,18 @@ new_case red90
   done
   prov_end ok >/dev/null )
 printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
-mkdir -p "$CASE_DIR/editjq"
-cat > "$CASE_DIR/editjq/jq" <<EOF
+cp -p "$FAKE_JQ" "$CASE_DIR/jq.lib"
+cat > "$FAKE_JQ" <<EOF
 #!/usr/bin/env bash
 case "\$*" in *'.path // empty'*)
   if ! grep -q mine-1 "$CASE_SETTINGS" && grep -q mine-2 "$CASE_SETTINGS"; then
     sed 's/mine-2/mine-3/' "$CASE_SETTINGS" > "$CASE_DIR/red90.edited" && cat "$CASE_DIR/red90.edited" > "$CASE_SETTINGS"
   fi ;;
 esac
-exec "$(command -v jq)" "\$@"
+exec "$CASE_DIR/jq.lib" "\$@"
 EOF
-chmod +x "$CASE_DIR/editjq/jq"
-PATH="$CASE_DIR/editjq:$PATH" RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+cp -p "$CASE_DIR/jq.lib" "$FAKE_JQ"
 check "RED90: the value typed in the meantime is still there" "$(jq -c .env "$CASE_SETTINGS")" '{"LUNA_VAULT_PATH":"/opt/mine-3","MY_KEY":"stays"}'
 
 echo "==== RED89: a link in the file's place is removed when the user says delete, and what it points to stays ===="
