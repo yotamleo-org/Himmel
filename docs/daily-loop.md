@@ -20,8 +20,8 @@ This page has two routes. Take the one that matches where you work.
 | your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. No review-owed marker, no attestation trailers, and few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
 | a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, cross-model review before opening a PR, and PR CI. |
 
-The agent loop (chief, workers, judges) is drawn out
-in [the development graph](guide/dev-graph.html).
+The steps of a change, and what decides each, are drawn out in
+[How a change ships](guide/how-a-change-ships.html).
 
 ---
 
@@ -258,7 +258,7 @@ Two kinds of reviewer look at a change:
 
 - **Pre-push review** runs in step 6 (the cross-model reader and judge side by
   side before push; for repositories using the `/pr-check` critic panel,
-  `scripts/cr/critics.json` configures its reviewers and `claude_floor`
+  `scripts/handover/critics.json` configures its reviewers and `claude_floor`
   fallback).
 - **CodeRabbit** is a GitHub App. It reviews the PR after `gh pr create`,
   posts review threads and a `CodeRabbit` commit status, and is read by
@@ -276,7 +276,7 @@ an unavailable CodeRabbit never makes you wait.
 
 ### Reviewer modes
 
-Every reviewer, a row of `scripts/cr/critics.json`, has a **mode** in
+Every reviewer, a row of `scripts/handover/critics.json`, has a **mode** in
 config: `hard`, `best-effort` or `advisory`. The merge gate holds each one to its
 mode at the PR's head. A `hard` reviewer must pass, and one that is unavailable
 holds the merge. A `best-effort` reviewer holds it only on a posted, open
@@ -335,7 +335,7 @@ gh pr merge --squash
 A `PreToolUse` hook (`block-unresolved-cr-merge.sh`) refuses `gh pr merge`
 until four gates pass:
 
-1. every **hard** reviewer in `scripts/cr/critics.json` passes at the head,
+1. every **hard** reviewer in `scripts/handover/critics.json` passes at the head,
    and no reviewer has an open finding: no unresolved CodeRabbit thread, no
    undisposed CodeRabbit body finding, no open critic finding. A
    **best-effort** reviewer (CodeRabbit, as shipped) that is pending, rate

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# block-chokepoint-env-prefix.sh -- PreToolUse hook (matcher "Bash|PowerShell"):
+# block-chokepoint-env-prefix.sh -- PreToolUse hook (matcher "Bash"):
 # DENY env-prefixed invocations of the REGISTERED sanctioned chokepoints.
 #
 # The sanctioned chokepoints (scripts/chokepoints.json -- one registry, one
@@ -184,7 +184,7 @@
 # posture -- the determined-bypass class this belt does not target;
 # the classifier still sees these commands): deliberately
 # case-varied paths/vars, a path assembled from shell variables ($X.sh),
-# PowerShell-native $env: syntax, sudo / xargs / find -exec wrappers (the
+# sudo / xargs / find -exec wrappers (the
 # transparent nice / timeout / stdbuf / ionice / chrt wrappers are NOT a
 # residual: scan_segment steps over them, and an option
 # wrapper_skip cannot model denies when the segment names a chokepoint),
@@ -254,7 +254,7 @@ kind="${cmd%%$'\n'*}"
 kind="${kind%$'\r'}"
 cmd="${cmd#*$'\n'}"
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 if [ "$kind" = "x" ]; then

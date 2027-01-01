@@ -128,7 +128,7 @@ function offTrackBlock(model, ui, go, here, by) {
     badge.dataset.reason = item.reason;
     const title = tip(btn("w21-ot-title", item.title, () => go({ t: item.key })), item.title);
     const links = make("span", "w21-ot-links");
-    links.append(boardTicketLink(item.key, `${item.key} · Board`, "w21-mono w21-ot-board", go));
+    links.append(boardTicketLink(item.key, `${item.key} · Status`, "w21-mono w21-ot-board", go));
     const jira = jiraOutLink(model, item.key);
     if (jira) links.append(jira);
     if (item.jira) links.append(make("span", "w21-ot-jira-state", item.jira));

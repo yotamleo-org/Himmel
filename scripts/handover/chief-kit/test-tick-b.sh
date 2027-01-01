@@ -496,7 +496,11 @@ case "$1 ${2:-}" in
     "collection add") printf '%s\n' "$3" > "$reg"; exit 0 ;;
     "collection show") [ -f "$reg" ] && echo "Path: $(cat "$reg")"; exit 0 ;;
 esac
-[ -n "${QMD_SLEEP:-}" ] && [ "$1" = embed ] && sleep "$QMD_SLEEP"
+if [ -n "${QMD_GO:-}" ] && [ "$1" = embed ]; then
+    : > "$QMD_CALLS.held"
+    for ((i = 0; i < 600; i++)); do [ ! -e "$QMD_GO" ] || break; sleep 0.1; done
+    : > "$QMD_CALLS.done"
+fi
 if [ "${QMD_FAIL:-0}" = 1 ] && [ "$1" = embed ]; then exit 3; fi
 exit 0
 STUB
@@ -552,13 +556,15 @@ STUB
 
     echo four >> "$p4051_mir/${KP}-111.md"; bump4051 four
     rm -f "$p4051_out/.last-fail" "$p4051_out/.last-run"
-    s4051=$SECONDS
-    o4051="$(TICK_PLAN_INDEX_MIN_SECS=0 QMD_SLEEP=4 t4051)"
-    e4051=$((SECONDS - s4051))
+    o4051="$(TICK_PLAN_INDEX_MIN_SECS=0 QMD_GO="$p4051/go" t4051)"
     contains 'a slow qmd still reads plan-index=REFRESHING' "$o4051" ' plan-index=REFRESHING'
-    [ "$e4051" -le 2 ] && pass "the tick does not wait on the refresh (${e4051}s)" || fail "tick waited ${e4051}s on a 4s qmd"
+    [ ! -e "$p4051_calls.done" ] && pass 'the tick does not wait on the refresh' || fail 'the tick came back only after qmd had ended'
+    for ((i = 0; i < 600; i++)); do [ ! -e "$p4051_calls.held" ] || break; sleep 0.1; done
+    [ -e "$p4051_calls.held" ] && pass 'the detached refresh reaches qmd' || fail 'the detached refresh did not reach qmd within a minute'
     contains 'while the refresh holds the lock the tick reads REFRESHING' "$(t4051)" ' plan-index=REFRESHING'
+    : > "$p4051/go"
     wait4051
+    [ -e "$p4051_calls.done" ] && pass 'the held refresh ends when it is let go' || fail 'the held refresh never reached qmd'
 
     echo five >> "$p4051_mir/${KP}-111.md"
     mkdir "$p4051_out/.launch"; echo 77 > "$p4051_out/.last-run"

@@ -158,7 +158,7 @@ function scraplingPython() {
 function scrapeViaScrapling(py, url, vault) {
   const id = videoIdOf(url);
   if (!id) return { ok: false, partial: false, error: "no_video_id" };
-  const got = spawnSync(py, [SCRAPLING_HELPER, "--video-id", id, "--vault", vault],
+  const got = spawnSync(py, [SCRAPLING_HELPER, `--video-id=${id}`, "--vault", vault],
     { encoding: "utf-8", timeout: SCRAPLING_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
   if (got.error) return { ok: false, partial: false, error: `scrapling_unavailable: ${got.error.code || got.error.message}` };
   let out;

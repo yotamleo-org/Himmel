@@ -245,8 +245,8 @@ EOF
 fi
 OWNER="$(printf '%s\n' "$LANE_JSON" | jq -r '.dispatch.workspaceOwner // (if .dispatch.kind == "oneshot" then "dispatcher" else "lane" end)')"
 case "$OWNER" in
-  lane|dispatcher|external) ;;
-  *) die2 "lane '$LANE' has invalid dispatch.workspaceOwner '$OWNER' (expected lane, dispatcher, or external)" ;;
+  lane|dispatcher) ;;
+  *) die2 "lane '$LANE' has invalid dispatch.workspaceOwner '$OWNER' (expected lane or dispatcher)" ;;
 esac
 DELIVERY="$(printf '%s\n' "$LANE_JSON" | jq -r '.dispatch.briefDelivery // "flag"')"
 case "$DELIVERY" in
@@ -369,11 +369,8 @@ EOF
   fi
   SESSION_DIR="$BRIDGE/lane-sessions/$LANE-$NAME-$(date +%s)-$$"
   mkdir -p "$SESSION_DIR" || exit 1
-elif [ "$OWNER" = "external" ]; then
-  WORKTREE="$(printenv CODEX_WSL_CLONE 2>/dev/null || true)"
-  RUN_BRANCH="external"
 fi
-if [ -n "$WORKTREE" ] && [ "$OWNER" != "external" ]; then WORKTREE="$(normalize_path "$WORKTREE")"; fi
+if [ -n "$WORKTREE" ]; then WORKTREE="$(normalize_path "$WORKTREE")"; fi
 if [ -n "$SESSION_DIR" ]; then SESSION_DIR="$(normalize_path "$SESSION_DIR")"; fi
 
 CMD=()
@@ -510,9 +507,7 @@ echo "branch: ${RUN_BRANCH:-unavailable}"
 echo "push protection: contract-only; pushing, opening a PR, and merging are NOT mechanically prevented by this dispatcher"
 echo "final status: $STATUS (child-reason=$END_REASON, child-exit=$RC, dispatcher-exit=$FINAL_RC)"
 echo "--- diff $TRUNK_REF --stat ---"
-if [ "$OWNER" = "external" ]; then
-  echo "[dispatcher] diff stat unavailable: external lane worktree is an in-distro path and cannot be inspected by host-side git"
-elif [ -n "$WORKTREE" ] && git -C "$WORKTREE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if [ -n "$WORKTREE" ] && git -C "$WORKTREE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git -C "$WORKTREE" diff "$TRUNK_REF" --stat 2>&1 || echo "[dispatcher] diff stat unavailable"
   UNTRACKED_FILES="$(git -C "$WORKTREE" ls-files --others --exclude-standard 2>/dev/null || true)"
   if [ -n "$UNTRACKED_FILES" ]; then

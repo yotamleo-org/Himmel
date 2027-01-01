@@ -5,8 +5,8 @@ files, guard messages, internals docs — links here instead of restating a
 definition, because a term defined in two places drifts.
 
 Adding himmel to your own project? A handful of terms cover it: **guard**,
-**gate**, **worktree isolation**, **review-owed marker** (listed as CR
-marker), **trust path** and **off switch** (listed as bypass flag), all in the
+**gate**, **worktree isolation**, **trust path** and **off switch** (listed
+as bypass flag), all in the
 [harness wiring lexicon](#harness-wiring-lexicon),
 plus **chief** and **worker** if you run a fleet. Most of the rest is the
 vocabulary of himmel's own development and release process.
@@ -34,25 +34,25 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | Term | Meaning |
 |---|---|
 | **Agentic OS** | What himmel is: the control plane for AI workflows. It governs, inventories, controls and observes the AI work in your repositories and helps you understand it, across the harnesses and models you already use, to hold cost, safety and quality standards. It adds guarded sessions, handover and memory, a command layer (Jarvis) and its surface (the himmel UI and the other views of the fleet). Every part is modular and can be turned on or off, and it is installed on top of an unopinionated T3 Code, never as a fork of it. It is not itself a harness: that word names Claude Code, Codex and the other agent programs it governs. It is not an agent SDK. |
-| **Jarvis** | The agentic OS's command layer: the chief, its workers, the judge, the GO and the unattended-run parts (arming, the usage-cap watchdog, shifts). See [jarvis-subsystems.md](jarvis-subsystems.md). In prose say "Jarvis" for the layer and "the chief" for the session that runs it. |
+| **Jarvis** | The agentic OS's command layer: the chief, its workers, the reader and the judge, and the unattended-run parts (arming, shifts). See [jarvis-subsystems.md](jarvis-subsystems.md). In prose say "Jarvis" for the layer and "the chief" for the session that runs it. |
 | **himmel UI** [config UI] | The local web app that `himmelctl ui` serves on `127.0.0.1`, where you configure himmel and watch the fleet. Its Fleet page is the one fleet page: every live Claude session, a run view per session, and the chief's board. With the Telegram bridge, the statusline, the morning report and the metrics it is Jarvis's surface. It shows the fleet but gives it no orders; you steer by messaging the chief. See [ui.md](ui.md). |
-| **Automated review** [CR, code review] | The pre-PR review gate and everything named for it: the review-owed marker (CR marker), the CR ledger, the critic panel, `/pr-check`. A human read of the PR is "human review". CodeRabbit is one best-effort CI reviewer inside that gate and is always spelled out, never abbreviated CR. |
-| **Chief** [supervisor session, console] | The operator's chief of staff: a persistent, operator-facing session that owns the shift. It holds the queue lock on its own document, the GO authority and the token (nonce) mint. It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself. `/chief new` starts one. In prose say "the chief"; never "chief session" and never a bare "supervisor": `scripts/telegram/supervisor.ts` is a process keeper. |
-| **Judge session** / **judge subagent** [judge, judge call] | A clean session, headed or headless, spawned for one question, sometimes on a deliberately thin brief. **It rules, the chief acts, and the ruling is binding where a path requires one:** a trust-path merge (`go.sh --trust-reviewed`) needs a signed judge GO at the head. `auto-go.sh` requires one in four cases (a trust-path hit, a brief that asks for a judge, a docs PR, or a standing judge NO-GO) and waits while a judge dispatched for the head has no verdict (`judge-pending`); `go.sh` refuses a standing judge NO-GO at the head it signs. Elsewhere the verdict is advice. Several may run in parallel on one question with different scopes. A judge session is a worker of the judge kind; a judge subagent is an in-process child. See [Judge: call and session](#judge-call-and-session). A judge verdict stays "judge verdict". |
+| **Automated review** [CR, code review] | The review before a pull request opens: a reader of another model family reads the change, a judge checks the request and the proof, and both answer with findings or "none". `/pr-check` starts it. A human read of the PR is "human review". CodeRabbit is a separate reviewer on GitHub and is always spelled out, never abbreviated CR. |
+| **Chief** [supervisor session, console] | The operator's chief of staff: a persistent, operator-facing session that owns the shift. It holds the queue lock on its own document. It dispatches workers, watches the fleet, answers their questions and brings you only the calls that need you, and does no implementation itself. `/chief new` starts one. In prose say "the chief"; never "chief session" and never a bare "supervisor": `scripts/telegram/supervisor.ts` is a process keeper. |
+| **Judge session** / **judge subagent** [judge, judge call] | A clean, read-only session or sub-agent that says whether a change does what its ticket asks and whether the proof shows it. It answers with a short list of findings or "none". It changes nothing, and it does not merge. A chief can also give a judge a single question to rule on. See [Judge: call and session](#judge-call-and-session). A judge verdict stays "judge verdict". |
+| **Reader** | A read-only session or sub-agent of another model family than the author. It reads the change for faults and answers with a short list of findings or "none". |
 | **Consolidator** | Combines several judges' outputs into one reconciled answer, so the chief does not absorb N judgments. A lexicon term only: nothing in the repo implements it yet. |
 | **Relay** [communicator] | Transport. Receives and moves messages and owns the machine wakes. Also called the *communicator* in the design spec; the code name is `relay`. It is a worker of the chief, never a chief. |
-| **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. `HIMMEL_CONSOLE_LEG` marks every chief-spawned worker of any kind. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
+| **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
 | **Dependency chain** [chain, ticket sequence] | A set of workers that must run in order, because each needs the one before it to merge (the Jira "is blocked by" link; GitHub Actions jobs joined by `needs:`). Fleet sense only; the hook chain and the token chain keep "chain". |
-| **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit that the shared-file listing, single-writer and `HIMMEL_FLEET_CAP` apply to. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
+| **Parallel wave** [wave, batch] | A group of workers dispatched together: the unit for which shared files are listed before the start. Argo CD's sync waves are the closest industry precedent. `batch mode` in a cadence script and a ledger batch row are other senses. |
 | **Arming** [scheduled launch] | Launching a headed or headless session on a schedule. |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
 | **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). No session starts it any more; the chief and its workers write T3 thread messages. Its stored records are data, never a ruling, whoever sent them (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
 
-**Not roles.** *Orchestrator* is a rule (`orchestrator-inline-guard`: a
-top-tier parent must not implement inline), not a session role; the word also
-names a script (`scripts/worktree.sh`) and CI components. *Conductor* is
-the cross-project layer, not a role in this fleet.
+**Not roles.** *Orchestrator* is not a session role; the word names a script
+(`scripts/worktree.sh`) and CI components. *Conductor* is the cross-project
+layer, not a role in this fleet.
 
 ## Plain names for harness terms
 
@@ -68,11 +68,11 @@ the plain name, and say the old name once, the first time, in brackets.
 | **auto-ship step** | leg (initiative sense) | A step `HIMMEL_INITIATIVE` takes by itself, such as prcheck or merge. |
 | **usage** | bank | Slice V1 of the rename turned `PARKED-BANK` into `PARKED-USAGE` and the `CADENCE_BANK_*` variables into `CADENCE_USAGE_*`. The old variable names are gone. The marker readers still accept `PARKED-BANK`, because handover docs written before the rename carry it; write `PARKED-USAGE`. |
 | **weekly limit override** | bank lift | Renamed by slice V1; the old names are gone. |
-| **review-owed marker** | CR marker | |
+| **review-owed marker** | CR marker | Not part of the flow any more, see [Older words](#older-review-and-approval-words). |
 | **finding status** | verdict (of a CR finding) | A judge verdict stays "judge verdict". |
 | **variant sweep** | class sweep | Replaces "sibling sweep", an earlier interim name. Named for CodeQL's "variant analysis". The `SWEEP` ledger keyword is unchanged. |
 | **review round** / **diff-only round** | round / delta round | Docs only. The printed `pr-check:` line is unchanged. |
-| **GO file (merge approval)** | GO file | The other GO is written "judge verdict GO". |
+| **GO file (merge approval)** | GO file | Not part of the flow in Himmel's own repository any more, see [Older words](#older-review-and-approval-words). The other GO is written "judge verdict GO". |
 | **off switch** | bypass flag | Never "bypass" alone: `bypassPermissions` is a different thing. |
 | **sanctioned script** | chokepoint | Docs only. |
 | **warn-only** | advisory | |
@@ -86,8 +86,8 @@ the plain name, and say the old name once, the first time, in brackets.
 | **shift handoff** | succession | `succession-tracker.sh` and `succession.md` keep their names. |
 
 Not renamed on purpose: handover (the command, the directory and the doc keep
-the word; "handoff" already has four senses), attestation trailer ("trailer" is
-git's own term), floor, anchor, lane, queue lock. The identifiers that stay are
+the word; "handoff" already has four senses), trailer (git's own
+term), floor, anchor, lane, queue lock. The identifiers that stay are
 listed under [Do not rename](#do-not-rename).
 
 ## Identifier renames
@@ -107,7 +107,7 @@ change.
 
 | Family | Old name | New name | Slice |
 |---|---|---|---|
-| F1 | `HIMMEL_CONSOLE_LEG`, `_RELAY`, `_JUDGE` | kept (OD-1): historical prefix, set only by launchers; the chief and its workers carry it | — |
+| F1 | `HIMMEL_CONSOLE_LEG`, `_RELAY`, `_JUDGE` | kept (OD-1): historical prefix, set only by launchers | — |
 | F1b | `HIMMEL_CONSOLE_{DOC,NAME,WORKDIR,RUNDIR}`, `HIMMEL_CONSOLE_JUDGE_{DOC,QID,EFFORT}` | kept (OD-1) | — |
 | F1c | operator-typed `CONSOLE_*` (`CONSOLE_FG_OK`, `CONSOLE_DISPATCH_OK`, `CONSOLE_DISPATCH_DISABLE`, `CONSOLE_CONTEXT`, …) | `CHIEF_*` | V5 |
 | F2 | `HIMMEL_LEG_*`, `HIMMEL_LEAN_LEG`, `LEG_*`, `HEADED_ARM_LEG_*` | `HIMMEL_WORKER_SESSION_*`, `HIMMEL_LEAN_WORKER_SESSION`, `WORKER_SESSION_*`, `HEADED_ARM_WORKER_*` (never `HIMMEL_WORKER_*`) | V4a |
@@ -151,37 +151,31 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 
 ## Who holds what
 
-| Authority | Chief | Judge session | Judge subagent | Relay | Worker |
-|---|---|---|---|---|---|
-| Queue lock on the **chief's** document | yes | no | no | no | no |
-| Queue lock on its **own** document | yes | yes | no (in-process child: no document, no lock) | yes | yes |
-| Run `go.sh` (write a GO) | yes | no | no | no | no |
-| Mint a token (nonce), send a token-quoting message (`inbox-send.sh --token`) | yes | no | no | no | no |
-| Send tokenless messages (narrowing, halt, RUN notes) | yes | no | no | yes | to its chief |
-| Rule on a question | acts on the ruling | rules, advisory | rules, advisory | never | escalates |
+| | Chief | Worker | Reader | Judge |
+|---|---|---|---|---|
+| Queue lock on the **chief's** document | yes | no | no | no |
+| Writes the change | no | yes | no | no |
+| Says whether the change is good | no | no | yes: faults | yes: the request and the proof |
+| Widens a worker's task | yes | no | no | no |
+| Pushes to main | no | no | no | no |
 
-A judge session is a worker kind, so it inherits the worker guards; a judge
-subagent runs inside the caller's process and holds nothing of its own.
+Who merges: in Himmel's own repository GitHub does, once its required checks
+are green; the worker only turns automatic merge on. A change from outside or
+from a robot account also waits for the operator's approval. In your own
+project you decide; see [How a change ships](guide/how-a-change-ships.html).
 
-`go.sh` refuses under `HIMMEL_CONSOLE_LEG` (every chief-spawned session) and
-under `HIMMEL_CONSOLE_RELAY`; `inbox-send.sh` refuses `--token` under
-`HIMMEL_CONSOLE_RELAY`. The revision channel that these tokens belong to is in
+How a chief changes the task of a running worker, and when it must quote the
+token of the brief, is in
 [`internals/retask-channel.md`](internals/retask-channel.md).
 
 ## Judge: call and session
 
-A judge is a **worker kind**: a *judge session*. The chief starts a judge session
-as a T3 thread, on one of the profiles that
-`scripts/lanes/routing-table.json` lists for a judge. What differs from an implementing worker is the job: it reads, verifies, writes one verdict file and stops. It
-does not implement, push or merge.
+A judge reads, checks and answers. It does not implement, push or merge.
 
 | Shape | What it is | Brief |
 |---|---|---|
-| judge **session** | a judge worker with its own worktree, queue lock and lifecycle; survives past one turn | [`handover/judge-brief-template.md`](handover/judge-brief-template.md), verdict per [`handover/verdict-template.md`](handover/verdict-template.md) |
-| judge **subagent** [judge call] | an in-process child (`.claude/agents/judge-ro.md`, or `judge.md`) for one question that fits in one dispatch | the dispatch prompt |
-
-The chief template (`chief-template.md`) records which shape asked each question as
-`grade: call|session`.
+| judge **session** | a read-only session of its own, for example a T3 Code thread on another model family | `.claude/agents/judge.md` |
+| judge **subagent** [judge call] | an in-process child (`.claude/agents/judge.md`, or `judge-ro.md`) for one question that fits in one dispatch | `.claude/agents/judge.md` |
 
 ## Session-name suffix contract
 
@@ -223,11 +217,11 @@ How work is grouped, sized and shipped. The layers, widest first:
 Idea → POC → Usable → Proven (end-to-end or on a VM) → Hardened (monitored
 and wired into the checks that keep it working).
 
-**Ticket lifecycle.** Jira statuses follow the dev loop: dispatch → live
-worker → review (`/pr-check`) → prepublish certificate → PR → CI → READY → GO → merged →
-wrapped, with a proof-owed step after a partial merge until the owed proof is discharged.
-Review runs before the PR exists, and there is no "waiting for GO" status: a ticket
-awaiting its GO keeps the status its PR gives it (`In Progress`, `In Review` or `IN CI`; `ticket-status.sh` rules D1 to D4), and a wait is a hold (`ticket-hold.sh`). The
+**Ticket lifecycle.** Jira statuses follow the work: started → built and
+proven → reader and judge → pull request → CI → merged. Review runs before the
+pull request exists. A ticket with an open pull request has the status that pull
+request gives it (`In Progress`, `In Review` or `IN CI`), and a wait is a hold
+(`ticket-hold.sh`). The
 dependency graph is not a status: it is checked before a ticket is pulled or
 dispatched, and feeds its priority and availability.
 
@@ -236,7 +230,7 @@ dispatched, and feeds its priority and availability.
 | Sector | Covers |
 |---|---|
 | Fleet orchestration | Chief and workers, lanes and model routing, delegation and briefs, the message bus. |
-| Ship loop | From commit to merge: review, CI, GO, merge, and the attestation gates. |
+| Ship loop | From commit to merge: review, CI and merge. |
 | Safety & enforcement | Guards, the structural permission layer, hook and settings wiring. |
 | Cost & efficiency | Usage banks, token cost, budget planning. |
 | Visibility | Observability and failure feedback, the fleet UI, the Telegram side of remote ops. |
@@ -280,7 +274,7 @@ redefining it.
 | Industry term | In himmel |
 |---|---|
 | Automated check | A gate: a hook, a pre-commit or pre-push check, a CI job. Deterministic, pass or fail. |
-| Automated review | The critic panel and `/pr-check`. An agent reviews another agent's work, so it is not deterministic and it is not a check. |
+| Automated review | The reader and the judge, started by `/pr-check`. An agent reviews another agent's work, so it is not deterministic and it is not a check. |
 | Human review | The operator reading a PR. Write it out, never "CR". |
 | Handoff, handoff artifact | A handover doc, a RESUME doc or a HANDOFF file. The artifact is a secondary source: verify it against the code. |
 | Compaction, autocompact | The summary Claude Code writes when the context fills. `Compact instructions` in `CLAUDE.md` steer it. |
@@ -292,7 +286,7 @@ redefining it.
 | AX | `internals/context-architecture.md`: what a session sees, what loads always and what loads on demand. |
 | Memory system | `MEMORY.md` plus its topic files. The index routes; it does not store. |
 | Supervisor (LangGraph) | The chief. LangGraph's `langgraph-supervisor` names the agent that routes work to worker agents; himmel uses `/chief`. |
-| Orchestrator-workers (Anthropic, "Building effective agents") | The chief and its workers: one session splits the job, workers do the parts, the chief synthesizes. Not himmel's "orchestrator", which is a rule (`orchestrator-inline-guard`). |
+| Orchestrator-workers (Anthropic, "Building effective agents") | The chief and its workers: one session splits the job, workers do the parts, the chief synthesizes. himmel has no role named "orchestrator". |
 | Handoff (OpenAI Agents SDK) | There a handoff passes a conversation to another agent. himmel keeps "handover" for the command, the directory and the doc, because "handoff" already has four senses here (see Same word, different thing). |
 | LLM-as-a-judge (Zheng et al., 2023) | A judge session or subagent: a clean model that rules on one question. |
 | Sync wave (Argo CD) | A parallel wave: ordered groups whose members run together. |
@@ -310,11 +304,11 @@ collision are not listed: they now use the new wording.
 | **chief** | The session that runs the shift (formerly supervisor session, console). | "Chief judge", a real title for the head judge. | The fleet docs and `/chief` mean the session. A title means the other, which is why the judge agent ids are `judge` and `judge-ro`, never `chief-judge*`. |
 | **worker** | A worker: one ticket, one worktree, one PR (formerly worker session). | A lane worker (a process on a dispatch backend: `scripts/lanes/stop-worker.sh`), a dispatched subagent worker (`internals/worker-spawn-matrix.md`), a Codex lane worker, `reconcile-workers.sh` and `max_workers`. Also `HIMMEL_WORKER`, the dispatched-lane marker, which a worker does not carry. | A bare "worker" is the fleet sense; every other sense is qualified (lane, subagent, Codex lane). Worker env names are `HIMMEL_WORKER_SESSION_*`, never `HIMMEL_WORKER_*`. |
 | **chain** | A **dependency chain**: workers that must run in order. A bare "chain" is never the fleet sense in new prose. | A serial hook chain and the hook runner's `--chain` flag; the token chain of a succession (`worker-sections/succession.md`); the handover skill's chain files (`next-session-N.md`); `/himmel-ops:himmel-update`'s five-item dependency chain; the dependency supply chain of package security (see the overlap map); the pin chain (`PIN_CHAIN_*`). | "Dependency chain" next to tickets or workers means the fleet sense. The `/himmel-ops:himmel-update` docs and package security use the same two words for the other senses. Hooks, tokens and chain files always carry their qualifier. The hook sense is in `architecture.md` and `harness-compat.md`. |
-| **wave** | A **parallel wave**: a group of workers started together. | The idiom "wave … through" ("a guard must not wave it through"); a subagent wave (`MID-AGENT-WAVE` in `auto-arm-on-subagent-cap.sh`, `FIRST_WAVE` in `lane-readiness.mjs`); Argo CD sync waves. | "Parallel wave", or a wave of workers or tickets, means the fleet sense. The idiom is a verb. A subagent wave is a burst of `Agent` dispatches inside one session. |
+| **wave** | A **parallel wave**: a group of workers started together. | The idiom "wave … through" ("a guard must not wave it through"); a subagent wave (`FIRST_WAVE` in `lane-readiness.mjs`); Argo CD sync waves. | "Parallel wave", or a wave of workers or tickets, means the fleet sense. The idiom is a verb. A subagent wave is a burst of `Agent` dispatches inside one session. |
 | **batch** | Not a fleet term any more: a group of workers started together is a parallel wave ("batch" was an earlier interim name). | `batch mode` in a scheduled script, a ledger batch row, a panel batch spec. | A fleet doc means a parallel wave. A script flag or a ledger means the other. |
 | **armed** | Arming (scheduled launch): launching a session on a schedule. | Opt-in auto-merge (`ARMAUTOMERGE`). That use of "armed" is kept on purpose. Starting a Monitor loop is no longer called arming, and the tick now runs in `chief-wait.sh`. | A session or a schedule means arming. A PR merge means the other. |
-| **orchestrator** / **coordinator** | Not session roles. Orchestrator is a rule, `orchestrator-inline-guard`. | The external pattern catalog's names for the parent session. | A hook name means the rule. A pattern description means the catalog. The catalog is `orchestration-patterns.md`. |
-| **GO** | The chief's GO file that authorises one merge. | A judge verdict `GO` or `NO-GO`, written by `write-verdict.sh`. It is one input the chief reads before it signs a GO file. | In prose write "judge verdict GO" for the verdict and "GO file" for the merge authorisation. The verdict format is in `handover/verdict-template.md`. |
+| **orchestrator** / **coordinator** | Not session roles. | The external pattern catalog's names for the parent session. | A pattern description means the catalog, `orchestration-patterns.md`. |
+| **GO** | The chief's GO file that authorises one merge ([older word](#older-review-and-approval-words)). | A judge verdict `GO` or `NO-GO`, written by `write-verdict.sh`. | In prose write "judge verdict GO" for the verdict and "GO file" for the merge authorisation. The verdict format is in `handover/verdict-template.md`. |
 | **supervisor** | The industry word for the chief ("supervisor session" is an accepted prose alias; the command is `/chief`). Never a bare "supervisor" in himmel prose. | `scripts/telegram/supervisor.ts`, the process that keeps the Telegram poller alive. Also a generic "external timeout or supervisor" in the shell docs. | A session means the chief. A bun process or a restart loop means the other. |
 | **handoff** | A session passing its work to another: a handover doc, a RESUME doc, a HANDOFF file. | A scope handoff, a launch handoff, and the anchor handoff (`anchor-handoff.sh`). | The fleet docs mean the document. A launcher or a gate script means the other. |
 
@@ -329,30 +323,30 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 
 | Term | Meaning | Avoid |
 |---|---|---|
-| **Hook** | A script an event runs. Six homes: a Claude Code hook (`.claude/settings.json`), a plugin hook (`marketplace/plugins/himmel-ops/hooks/hooks.json`), a Codex hook (`.codex/hooks.json`, through `.codex/run-hook.sh`), a git hook staged by `.pre-commit-config.yaml` (pre-commit, commit-msg, pre-push), the installed `reference-transaction` shim (`install-main-ref-transaction.sh`), and the installed single-writer `pre-push` shim (`install-single-writer-floor.sh`, which runs `check-single-writer-push-floor.sh`). The `himmel-guard`, `lean-skills`, `obsidian-triage` and `qmd` plugins carry their own `marketplace/plugins/<name>/hooks/hooks.json` too. One home sits outside those files: the `rtk hook claude` PreToolUse rewriter that `rtk init -g` registers in the user's `~/.claude/settings.json`. `SessionEnd` and `Stop` are events inside the homes above, not homes of their own. | trigger |
+| **Hook** | A script an event runs. Six homes: a Claude Code hook (`.claude/settings.json`), a plugin hook (`marketplace/plugins/himmel-ops/hooks/hooks.json`), a Codex hook (`.codex/hooks.json`, through `.codex/run-hook.sh`), a git hook (in Himmel's own repository the pre-commit checks of `.pre-commit-config.yaml`; in your project also the commit-msg and pre-push hooks the install adds), the installed `reference-transaction` shim (`install-main-ref-transaction.sh`), and the installed single-writer `pre-push` shim (`install-single-writer-floor.sh`, which runs `check-single-writer-push-floor.sh`). The `himmel-guard`, `lean-skills`, `obsidian-triage` and `qmd` plugins carry their own `marketplace/plugins/<name>/hooks/hooks.json` too. One home sits outside those files: the `rtk hook claude` PreToolUse rewriter that `rtk init -g` registers in the user's `~/.claude/settings.json`. `SessionEnd` and `Stop` are events inside the homes above, not homes of their own. | trigger |
 | **Wirer / inventory** | The two scripts that write hook entries, each from its own hand-kept ordered list (the inventory): `wire-hook-bash.mjs` (`EXPECTED_SCRIPT_ORDER`, into `.claude/settings.json`) and `wire-plugin-hook-bash.mjs` (`EXPECTED_HOOKS`, into the himmel-ops `hooks.json`). A wirer run installs an inventory entry its target lacks. | hook list |
 | **Impostor** | A `scripts/hooks/*.sh` call under an event the wirer owns (`PreToolUse`, `PostToolUse`, `SessionStart`) that its inventory does not list; `wire-hook-bash.mjs` refuses it. | — |
 | **Hook runner** | `run-hook-with-bash.js`: runs one hook, or a `--chain` of them in one process, under the right bash on every platform. The Codex twin is `.codex/run-hook.sh`. | wrapper |
-| **Guard** | A PreToolUse hook that can deny a tool call before it runs (`block-*`, `guard-*`). It judges the call's text, not its effect. A `guard-` prefix or a "guard" in a file name does not mean this role: `stop-chief-idle-guard.sh` is a Stop hook and `check-doc-guard.sh` is a pre-commit and pre-push gate. | gate (for a session hook) |
-| **Gate** | A check that stops work moving to its next stage: a git hook (commit, push), a CI job, or a precondition inside a chokepoint (the CR gate, the CI-green gate, the GO gate). | guard (for a git or CI check) |
-| **Fence** | A guard that confines writes or egress to an allowed set and that the session cannot lift (the egress fences, the judge write fence). It fails closed. | wall |
-| **Speed bump** | A guard documented as stopping only the accidental shape; a determined caller can route around it (`block-himmel-config-writes.sh`). Its header says so. | fence |
+| **Guard** | A PreToolUse hook that can deny a tool call before it runs (`block-*`, `guard-*`). It judges the call's text, not its effect. A guard works only where a hook list starts it; `scripts/hooks/` also keeps programs that nothing starts ([the list](../scripts/testing/unwired-hooks-allowlist.txt)). A "guard" in a file name does not mean this role: `stop-chief-idle-guard.sh` is a Stop hook. | gate (for a session hook) |
+| **Gate** | A check that stops work moving to its next stage: a git hook (commit, push), a CI job, or a condition of the merge (the reviewer gate, the green-CI gate, the trust-path gate). | guard (for a git or CI check) |
+| **Fence** | A guard that confines writes or egress to an allowed set and that the session cannot lift (the egress fences). It fails closed. | wall |
+| **Speed bump** | A guard documented as stopping only the accidental shape; a determined caller can route around it. Its header says so. | fence |
 | **Floor** | The deterministic minimum that still holds when every other layer is absent: the destructive-command floor (`block-destructive-commands.sh`, shared by Claude and Codex) and the single-writer force-push floor (`check-single-writer-push-floor.sh`). | baseline |
-| **Gate integrity** | A gate's own collaborators are fixed paths, never environment seams, so a contaminated environment cannot forge the evidence it reads. `clear-review-marker.sh` and `merge-on-green.sh` carry a `GATE INTEGRITY` note: the CR ledger path, `check-ci.sh` and `gh` are not overridable there. | — |
-| **Reviewer mode** | A reviewer's row in `scripts/cr/critics.json` says `hard`, `best-effort` or `advisory`. A hard reviewer that cannot review the head holds the merge; a best-effort one is relaxed (a NOTE) when it cannot review. A finding a hard or best-effort reviewer did post must be resolved either way. An advisory row's open findings print a NOTE until its `precision` reaches `advisory_precision_floor`; then the row is hard. Walkthrough: [daily-loop step 7a](daily-loop.md#7a-review-on-the-pull-request-coderabbit-and-the-review-gate). | soft gate |
+| **Gate integrity** | A gate's own collaborators are fixed paths, never environment seams, so a contaminated environment cannot forge the evidence it reads. The merge gate in a project works this way: when one of them is missing or cannot be read, it refuses with `GATE INTEGRITY` in the message. | — |
+| **Reviewer mode** | A reviewer's row in `scripts/handover/critics.json` says `hard`, `best-effort` or `advisory`. A hard reviewer that cannot review the head holds the merge; a best-effort one is relaxed (a NOTE) when it cannot review. A finding a hard or best-effort reviewer did post must be resolved either way. An advisory row's open findings print a NOTE until its `precision` reaches `advisory_precision_floor`; then the row is hard. Walkthrough: [daily-loop step 7a](daily-loop.md#7a-review-on-the-pull-request-coderabbit-and-the-review-gate). | soft gate |
 | **CI release** | Retired. It was an opt-in (the `CI_GO_GATE` repository variable set to `on`) under which the station added the `ci:go` label once the review gate passed at a head, and that label event started the heavy CI jobs. A pull request's CI now starts every job at once and ignores both. | CR-first trigger |
 | **Advisory** | A hook or check that prints and never blocks (exit 0): `scripts/cr/doc-freshness-advisory.sh`, `qmd-staleness-notice.sh`, `jira-nudge-on-end.sh`, the `api` backend tier. | soft gate |
-| **Nudge** | A hook that steers a habit rather than protecting a secret or a checkout (`require-quiet-run.sh`, `guard-worker-wakeup.sh`, `jira-nudge-on-end`, `inject-worktree-nudge`). Advisory-only versus may-deny is a separate axis, so both kinds count: some only print, some deny. A denying nudge fails open on its own errors (missing `jq`, unparsed input). Its opposite is a security fence, which fails closed. | — |
-| **Watchdog** | A hook that watches a resource and acts on its own, deliberately fail-open: `auto-arm-on-cap.sh` and `auto-arm-on-subagent-cap.sh` block once as a usage cap nears, to force a handover; they schedule no resume (off with `AUTO_ARM_DISABLE=1`). | monitor |
-| **Chokepoint** | The one sanctioned script for a privileged action, registered with its seam variables in `scripts/chokepoints.json` (`merge-on-green.sh`, `clear-review-marker.sh`, the codex dispatchers). Agents run it by its literal path. | wrapper, helper |
-| **Seam variable** | An environment variable a chokepoint reads as a test seam or opt-in. Set only in the launching shell; a per-call `VAR=` prefix on a chokepoint is denied (`block-chokepoint-env-prefix.sh`). | override |
+| **Nudge** | A hook that steers a habit rather than protecting a secret or a checkout (`jira-nudge-on-end`, `inject-worktree-nudge`). Advisory-only versus may-deny is a separate axis, so both kinds count: some only print, some deny. A denying nudge fails open on its own errors (missing `jq`, unparsed input). Its opposite is a security fence, which fails closed. | — |
+| **Watchdog** | A hook that watches a resource and acts on its own, deliberately fail-open: `auto-arm-on-cap.sh` blocks once as a usage cap nears, to force a handover; it schedules no resume. Only the Mac setup script can add it. | monitor |
+| **Chokepoint** | The one sanctioned script for a privileged action, registered with its seam variables in `scripts/chokepoints.json` (for example `stop-worker.sh`, which ends a worker). Agents run it by its literal path. | wrapper, helper |
+| **Seam variable** | An environment variable a chokepoint reads as a test seam or opt-in. Set only in the launching shell, never as a per-call `VAR=` prefix. | override |
 | **Bypass flag** | An environment variable that switches one guard off for a whole session, set in the launching shell (`EDIT_ON_MAIN_OK=1 claude`); a per-call prefix never reaches a hook process. Registry: `scripts/himmelctl/lib/bypass-flags.json`. | escape hatch |
-| **Fail-open / fail-closed** | What a guard does when it cannot evaluate (missing `jq`, unparsable input): allow, or deny. Hygiene guards fail open, fences fail closed; `check-fail-open-lint.sh` lints the shape. | — |
-| **Classifier** | Claude Code's auto-mode permission classifier: model judgement on a call no allow rule matched, denying by named category (`[CI Bypass]`, `[Merge Without Review]`, `[Out-of-Place Publication]`). Not a himmel script; `log-classifier-denial.sh` records its denials. Codex has none. | the guard |
+| **Fail-open / fail-closed** | What a guard does when it cannot evaluate (missing `jq`, unparsable input): allow, or deny. Hygiene guards fail open, fences fail closed. | — |
+| **Classifier** | Claude Code's auto-mode permission classifier: model judgement on a call no allow rule matched, denying by named category (`[CI Bypass]`, `[Merge Without Review]`, `[Out-of-Place Publication]`). Not a himmel script. Codex has none. | the guard |
 | **Allow rule** | A literal entry the native permission matcher compares against the command *text*. A `VAR=` prefix, a quote, `$(…)` or a compound drops the call to the classifier; `auto-approve-safe-bash.sh` approves the shapes the matcher refuses. | whitelist |
 | **Hook integrity** | Every guard script pinned to its committed blob hash at session start (`record-hook-integrity.sh`); a pinned guard edited mid-session locks tool use. | — |
-| **Shadow ledger** | `scripts/trust/shadow-ledger.mjs`: a passive, hash-chained record of every approval-shaped decision. It records and never denies. | audit log |
-| **Trust path** | A file that decides whether other changes are safe: your merge gate, your hooks, your CI checks and the list itself. A change to one can switch a safety check off, so the agent that wrote it may not approve it; it merges only after an independent reviewer has signed off on that exact commit (a trust-reviewed GO, `go.sh --trust-reviewed`). The list lives in `scripts/ci/ci-trust-paths.txt` on the default branch, never read from the PR. Add any file that guards your project (deploy scripts, release config); an adopted project's list must also keep himmel's core lines (`scripts/ci/ci-trust-paths-core.txt`). These checks run in himmel's merge script and in Claude sessions; a merge made another way (the GitHub or Bitbucket web UI, a raw `gh pr merge`) bypasses them, and the optional branch rules on your Git host enforce the list there. | protected file |
+| **Shadow ledger** | `scripts/trust/shadow-ledger.mjs`: a hash-chained record of approval-shaped decisions. Off until you turn it on with `himmelctl trust on`. | audit log |
+| **Trust path** | A file that decides whether other changes are safe: your merge gate, your hooks, your CI checks and the list itself. A change to one can switch a safety check off, so in your project a pull request that touches one does not merge from a Claude session; you merge it yourself, at your Git host or in your own terminal. The list lives in `scripts/ci/ci-trust-paths.txt` on your default branch and is never read from the pull request. Add any file that guards your project (deploy scripts, release config). Details, and the signed approval that is the one exception: [install guide](setup/install.md#persist-commit-it-before-you-branch). | protected file |
 
 ### Places and identity
 
@@ -363,42 +357,51 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 | **Anchor** | The primary checkout's absolute path, from which gate writers run. `scripts/cr/anchor-handoff.sh` hands a relative entry over to the anchor's copy, so bytes a branch controls never run as the gate. | — |
 | **Single-writer** | The rule: one writer per working tree and per state document, many readers. | — |
 | **`.single-writer`** | A gitignored sentinel file at a repo root that lets that repo commit on `main` by design (vaults, state repos); clones without it stay protected. | — |
-| **`.himmel-dev`** | A sentinel file that turns on the contributor-only gates (doc-guard, the doc invariants) in a checkout. | — |
+| **`.himmel-dev`** | A sentinel file that marks a checkout in which Himmel itself is developed, so checks meant only for that run there. | — |
 | **Queue lock** | `scripts/handover/queue-lock.sh`: one writer per handover document; acquiring prints the release token. | mutex |
 
 ### Review and merge
 
 | Term | Meaning | Avoid |
 |---|---|---|
-| **CR marker** | The untracked file `.git/cr-pending/<branch>` that pre-push `check-cr-before-push.sh` writes. While it exists, `gh pr create` is denied (`check-cr-marker-on-pr-create.sh`); only `clear-review-marker.sh` removes it. | review flag |
-| **CR ledger** | `<git-common-dir>/cr-critic-scores.jsonl`: one row per critic that responded at a head. `clear-review-marker.sh` and ready-check items 4 and 18 read it. | review log |
-| **Verdict (CR)** | One disposition per review finding. `scripts/cr/write-verdicts.sh` writes `agreed`, `disproved`, `conflict` (evidence both agrees and disproves), `unaddressed` (no verdict reached; blocks) or `deferred -> <TICKET>` (a bare `deferred` is refused); it never writes `fixed`. `fixed` comes from `review-round.sh promote`, which amends an `agreed` row on a clean round (`clear-review-marker.sh` gate 4c runs it), or from `ledger-append.sh --set verdict=fixed`. Terminal, per `promote`: `fixed`, `disproved`, `deferred`; `agreed` waits for promotion, and `conflict` and `unaddressed` are never promoted. | resolution |
-| **Variant sweep** [class sweep] | One `SWEEP` line per agreed or fixed finding on the branch, naming every site of the finding's class (the one exemption is a design-skill spec or plan finding at a non-commit head); `clear-review-marker.sh` refuses without it (`missing-variant-sweep`; log readers accept the old `missing-class-sweep` too). | — |
-| **Round** | One counted panel run on a branch, printed as `pr-check: round N of 3 on <branch>`. A CR round, a panel round and a pr-check round are the same counter. It advances once per panel run, not per critic or retry. | — |
-| **Delta round** | The one delta round allowed after round 3, printed as `pr-check: delta round 4 on <branch>`, only when the last reviewed head raised a finding or the new head only merges the base. It reviews only the diff since the last critic-reviewed head, and only a Critical or escape-class finding blocks. A fourth full round or another delta round exits 8, except the bounded rounds `scripts/cr/review-round.sh` admits (listed in its header and in [validation-gates.md](internals/validation-gates.md)). A signed judge GO at the exact head clears any later change instead. | 4th round |
-| **Ready-check** | `scripts/handover/chief-kit/ready-check.sh`: the numbered pre-GO checks on one PR head (head and merge state, check rollup, threads, open findings, signed plan, judge). `go.sh` runs it before it signs. | — |
-| **GO / GO file** | The chief's merge authorisation for one PR at one head sha, written by `go.sh`. The file *is* the GO: `merge-on-green.sh` refuses (exit 17) a chief-spawned worker without it, whatever any message says. | approval |
-| **Attestation trailer** | `Platforms tested: <os>` or `Security reviewed: <token>` in any non-merge commit of the branch (never a merge commit or the PR body), checked at pre-push and by CI commit-lint through `scripts/lib/attest-trailers.sh`. Put them in the branch's first commit; fix a missing one with a follow-up commit, never `--amend`. | sign-off |
-| **Ticket ID** | The `[KEY-n]` every commit subject and PR title carries. | — |
-| **Impacted suites** | The test suites that reference a file a range touches, listed by `scripts/cr/impacted-suites.sh`; PR CI runs only these. | affected tests |
+| **Required check** | A check on GitHub that must be green before a pull request can merge. | — |
+| **Ticket ID** | The ticket number a commit subject and a pull request title carry. In your project the commit hook asks for it; you can turn that off. | — |
+| **Impacted suites** | The test suites that a change can affect. A pull request on Himmel runs only these; all suites run on main after a number of merges and once a night. | affected tests |
+
+### Older review and approval words
+
+Himmel's own changes do not use these any more. The programs are still in the
+repository, old records use the words, and the merge gate in your project still
+reads a recorded review where there is one.
+
+| Term | What it meant |
+|---|---|
+| **CR marker** [review-owed marker] | A file that a push wrote and that kept a pull request from opening until a review had passed. Nothing writes or reads it at a push or a pull request today. |
+| **CR ledger** | `cr-critic-scores.jsonl` in the git common dir: one row per reviewer that answered at a commit. Once your clone of a project has one, the merge gate there asks for a passed review. |
+| **Verdict (CR)** | The answer recorded for one review finding: fixed, disproved or deferred to a ticket. |
+| **Variant sweep** [class sweep] | The list of every place with the same fault, recorded with a finding. |
+| **Round**, **delta round** | One counted run of the old review panel, and the one shorter run allowed after the third. |
+| **Ready-check** | The chief's numbered checks before it signed a GO. |
+| **GO / GO file** | The chief's signed approval for one pull request at one commit. Today the merge gate in a project asks for it in two cases: a worker that a chief started wants to merge, or the change touches a [trust path](#mechanisms). |
+| **Attestation trailer** | The lines `Platforms tested:` and `Security reviewed:` in a commit. No check asks for them on a pull request today. |
+| **Preface** | The rules that older start scripts added to every worker's instructions ([`handover/worker-preface.md`](handover/worker-preface.md)). Today a worker follows `AGENTS.md` and its brief. |
 
 ### Fleet plumbing
 
 | Term | Meaning | Avoid |
 |---|---|---|
 | **Bank** [usage] | The subscription usage budget (5-hour and 7-day). `scripts/lib/usage-preflight.sh` prints one verdict token (`PROCEED`, …) and always exits 0. | quota |
-| **Bank lift** [weekly limit override] | `~/.himmel/state/usage-lift.json`, which relaxes the 7-day bank check. Setting it is operator-only; `block-bank-lift-writes.sh` denies every agent write. | — |
+| **Bank lift** [weekly limit override] | `~/.himmel/state/usage-lift.json`, which relaxes the 7-day bank check. Only the operator sets it. | — |
 | **Plugin profile** | A plugin set a session launches with (defined in `scripts/lanes/plugin-profiles.json`). | — |
-| **Preface** | [`handover/worker-preface.md`](handover/worker-preface.md): the rules appended to every worker's system prompt at launch. Seven prefaces exist (worker core, worker native, worker claudex, worker openrouter, judge, consult, release manager); a worker launch gets the core plus exactly one channel block. Write "worker preface" or "judge preface", never a bare "preface". | system prompt |
-| **Brief** | In this glossary, the per-worker header of a handover document, not a task prompt (`brief.md` and `--brief-file` name whole task prompts). It holds: ticket, worktree, base sha, token, chief, contract. The brief wins over the preface where they disagree. | — |
-| **Nonce** [token] | The revision token minted per child; a revision must quote it ([`internals/retask-channel.md`](internals/retask-channel.md)). | password |
+| **Brief** | In this glossary, the per-worker header of a handover document, not a task prompt (`brief.md` and `--brief-file` name whole task prompts). It holds: ticket, worktree, base commit, token and chief. | — |
+| **Nonce** [token] | A token a brief can name; a message that widens the task must then quote it ([`internals/retask-channel.md`](internals/retask-channel.md)). | password |
 | **Tick** | `scripts/handover/chief-kit/tick.sh`: one batched snapshot line of the fleet, read from each worker's newest status-marker bullet. | poll |
 | **Waiter** | `scripts/handover/chief-kit/chief-wait.sh`: the chief's one background command, silent until the first real event, then it exits. | monitor loop |
 | **Board** | The chief's board: a generated HTML page of fleet state and worker phases. | dashboard |
 | **Tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none` ([configuration](configuration.md)). | — |
 | **Status marker** | The leading word of a worker's Results bullet (`LIVE`, `FINDING`, `RESOLVED`, `READY`, `BLOCKED`, `HALTED`, `WRAPPED`, `PARKED-USAGE`, `RESUMED`), written by `scripts/handover/chief-kit/append-results.sh`. | state |
 | **Ponytail comment** | A retired code-comment marker for a deliberate simplification; the ceiling it recorded is now a row in the ceilings ledger ([`internals/code-comments.md`](internals/code-comments.md)). | TODO |
-| **Backend tier** | The CLI-over-MCP routing registry `scripts/backends.json`, enforced by `block-backend-tier.sh`. | — |
+| **Backend tier** | The registry `scripts/backends.json`, which says for each service whether the CLI or the MCP server comes first. Agents follow it as a rule; nothing enforces it. | — |
 
 ### Same harness word, different thing
 
@@ -408,7 +411,7 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 
 | Word | What it means in this glossary | Other things it is used for | How to tell which one |
 |---|---|---|---|
-| **marker** | Two things: a status marker and the CR marker. | Nothing else now. The other former uses are renamed: sentinel file, identity variable and ponytail comment. | A status marker is the leading word of a Results bullet. The CR marker is an untracked file under `.git/cr-pending/`. |
+| **marker** | Two things: a status marker and the older CR marker. | Nothing else now. The other former uses are renamed: sentinel file, identity variable and ponytail comment. | A status marker is the leading word of a Results bullet. The CR marker was an untracked file under `.git/cr-pending/`. |
 | **verdict** | One disposition per review finding, written by `write-verdicts.sh`. | A judge's verdict file. The one-word answer `usage-preflight.sh` prints. These are three different objects. | A review verdict sits in the CR ledger. A judge verdict is a file written for one question (`handover/verdict-template.md`). The bank token is script output. |
 | **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger, the claudex inbox ledger, and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
 | **board** | The chief's board, a generated HTML page of fleet state. | The Jira board, set by `JIRA_BOARD_ID`. The chief's board does not replace it. | A `JIRA_BOARD_ID` or a Jira URL means the Jira board. |
@@ -425,24 +428,13 @@ stages, with the installed reference-transaction and single-writer shims),
 [enforcement.md](internals/enforcement.md). A hand-kept matrix of invariant by layer drifted
 from those files, so it is not kept here.
 
-Several invariants are enforced at more than one layer on purpose. The pairs that look
-redundant on a first read:
+Some rules are checked at more than one point on purpose:
 
-- `guard-agent-model` (settings) and `guard-subagent-model` (plugin) both read
-  an `Agent` call's `model` field, but split the job. `guard-agent-model`
-  denies a blocked model (Fable), a `judge` tier override and a critic or
-  closure check sent as a judge, and otherwise allows a missing model. `guard-subagent-model` denies a missing model for
-  every subagent type except a fork (`SUBAGENT_MODEL_OK=1` lets one through),
-  and a Haiku model on a type that keeps the Agent tool (general-purpose,
-  claude, untyped, or an agent definition that leaves Agent available),
-  pointing at `haiku-worker`.
-- The green-CI check runs in `block-unresolved-cr-merge` (on `gh pr merge`) and
-  in `merge-on-green.sh` (on its own merge); they guard two entry points to one
-  action.
-- The trust-path rule runs in `block-unresolved-cr-merge` (gate 4, on
-  `gh pr merge`, every session) and in `merge-on-green.sh`. Both ask the same
-  `trust_path_check` in `scripts/lib/go-gate.sh`.
-- `check-merged-branch` (pre-commit, warns) and `block-merged-pr-commit`
-  (PreToolUse, denies) catch the same commit at two moments.
-- Most pre-commit checks re-run in CI. That is by design: a commit made with
-  `--no-verify` skips every git hook, and CI is where that is caught.
+- **Secrets:** before a tool call that would read them, at the commit, and on
+  GitHub when a pull request opens. A commit made with `--no-verify` skips the
+  git hooks, and GitHub is where that is caught.
+- **The main branch:** in your project before an edit, at the commit and at the
+  push. In Himmel's own repository GitHub refuses the push.
+- **Green CI:** in your project the merge gate reads it when Claude starts a
+  merge. In Himmel's own repository GitHub's required checks decide.
+

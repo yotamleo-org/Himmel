@@ -235,7 +235,7 @@
     <nav aria-label="Site">
       <a href="../README.md">Docs home</a>
       <a href="installer-journey.html">Installer journey</a>
-      <a href="dev-graph.html">Development graph</a>
+      <a href="how-a-change-ships.html">How a change ships</a>
       <a href="../adoption-trail.html">Adoption trail</a>
     </nav>
     <button class="theme-btn" id="theme" type="button" aria-label="Switch colour theme">Theme: auto</button>
@@ -244,7 +244,7 @@
   <header class="hero">
     <p class="kicker">himmel guide</p>
     <h1>Loops and graphs</h1>
-    <p class="lede">himmel keeps work moving with a few loops: AFK (unattended) runs and scheduled jobs that keep everything fresh. How one change travels from a chief's dispatch (the chief is the session that runs the shift) to a merged pull request has its own page, <a href="dev-graph.html">the development graph</a>. Its graphs map the code so sessions can find their way. Change a setting on the right and see which loop it touches.</p>
+    <p class="lede">himmel keeps work moving with a few loops: AFK (unattended) runs and scheduled jobs that keep everything fresh. How one change travels from a ticket to a merged pull request has its own page, <a href="how-a-change-ships.html">How a change ships</a>. Its graphs map the code so sessions can find their way. Change a setting on the right and see which loop it touches.</p>
   </header>
 
   <!-- source: docs/internals/config-layers.md (new layout, in review), docs/configuration.md §4.1 -->
@@ -285,7 +285,7 @@
 
     <!-- no-JS fallback: generated from the loops and explain data in the script below, at the default settings -->
     <div class="static-loops" id="static-loops">
-      <p class="section-lede">Each loop below shows who does every step at the default settings a fresh install has. With scripts enabled, this becomes an explorer where changing a setting lights up the steps it changes. For how one change travels from dispatch to merge, see <a href="dev-graph.html">the development graph</a>.</p>
+      <p class="section-lede">Each loop below shows who does every step at the default settings a fresh install has. With scripts enabled, this becomes an explorer where changing a setting lights up the steps it changes. For how one change travels to a merge, see <a href="how-a-change-ships.html">How a change ships</a>.</p>
       <details class="sloop" open>
         <summary>AFK mode<small>An unattended AFK shift</small></summary>
         <p class="blurb">/afk-shift fans a fixed list of well-scoped tickets out to agents inside one session while you sleep. HIMMEL_AFK switches which steps run without asking. <span class="loop-meta">source: afk-mode</span></p>
@@ -350,7 +350,7 @@
       <div class="card stage">
         <div class="tabrow">
           <div class="tabs" role="tablist" aria-label="Loops" id="tabs"></div>
-          <a class="tab" href="dev-graph.html">See the development graph</a>
+          <a class="tab" href="how-a-change-ships.html">See how a change ships</a>
         </div>
         <div id="loop-panel" role="tabpanel" aria-live="polite">
           <div class="loop-head"><div><h3 id="loop-title"></h3><p id="loop-blurb"></p></div><span class="loop-meta" id="loop-meta"></span></div>
@@ -411,7 +411,7 @@
                 <select id="s-crf" data-set="floor"><option value="unset">unset</option><option value="claude-only">claude-only</option></select></div>
               <span class="where policy">policy</span>
             </div>
-            <!-- source: docs/configuration.md Reviewer modes; scripts/cr/critics.json; docs/daily-loop.md step 7a -->
+            <!-- source: docs/configuration.md Reviewer modes; scripts/handover/critics.json; docs/daily-loop.md step 7a -->
             <div class="setting">
               <div class="setting-row"><label for="s-mcx">codex mode</label>
                 <select id="s-mcx" data-set="mCodex"><option value="hard">hard</option><option value="best-effort">best-effort</option><option value="absent">absent</option></select></div>
@@ -485,7 +485,7 @@
 
   <section aria-labelledby="graphs-h">
     <h2 id="graphs-h">The diagrams</h2>
-    <p class="section-lede">Pictures of how the parts connect, beside the development graph.</p>
+    <p class="section-lede">Pictures of how the parts connect.</p>
     <div class="graphs">
       <div class="card graph">
         <svg viewBox="0 0 240 130" role="img" aria-label="Boxes connected left to right, a flow diagram">

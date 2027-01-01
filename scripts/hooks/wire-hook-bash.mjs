@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 import configAudit from '../lib/config-audit.cjs';
+import { BEFORE_CALL, declaredSeconds } from '../himmel/phase-share.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWNED_EVENTS = Object.freeze(new Set(['PreToolUse', 'PostToolUse', 'SessionStart', 'PostToolUseFailure', 'PermissionRequest']));
@@ -85,6 +86,9 @@ function hookEntries(settings) {
         }
         if (c.phase &&(c.phase.event !== event || c.phase.declared !== hook.timeout)) {
           fail(`${entryPath} wraps a phase entry under another event or time limit`);
+        }
+        if (c.phase && c.phase.matcher !== group.matcher) {
+          fail(`${entryPath} wraps ${c.phase.name} for ${group.matcher ?? 'every tool'}, its list says ${c.phase.matcher ?? 'every tool'}`);
         }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
@@ -167,9 +171,10 @@ export function readPhaseEntry(command) {
   }
   if (!m) return null;
   const [, event, key, limit, body] = m;
-  const before = event === 'PreToolUse' || event === 'PermissionRequest';
+  const before = BEFORE_CALL.has(event);
   if (refusing !== before) return null;
-  const single = before && !phaseLines('chain').includes(`${event} ${key}`);
+  const chained = phaseLines('chain').includes(`${event} ${key}`);
+  const single = before && !chained;
   if (single && !key.startsWith(`${event}.`)) return null;
   const name = single ? key.slice(event.length + 1) : key;
   const parts = body.split("'\\''");
@@ -177,9 +182,11 @@ export function readPhaseEntry(command) {
   const today = parts.join("'");
   const wired = today.match(WIRED_RE);
   const checks = phaseLines(`${key}.checks`).join();
-  if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
-  const share = name === 'record-subagent-state' ? 1 : Math.max(1, Math.min(5, Math.floor(Number(limit) / 3)));
-  return { event, name, limit: Number(limit), declared: single ? Number(limit) + share + 2 : Number(limit), today };
+  const members = wired && launcherSuffixScripts(wired[1].slice(1));
+  if (!members || !checks || members.scripts.join() !== checks) return null;
+  if (chained ? members.declaredS === null : wired[1].startsWith(' --chain ')) return null;
+  const { matcher } = JSON.parse(readFileSync(join(PHASE_DIR, `${key}.json`), 'utf8')).groups[0];
+  return { event, name, limit: Number(limit), declared: declaredSeconds(event, name, Number(limit)), matcher, today };
 }
 
 export function classifyCommand(command) {
@@ -391,8 +398,9 @@ function assertDeclaredCeilings(entries) {
   for (const { path: where, hook, classified } of entries) {
     const declared = classified.declaredS;
     if (!declared) continue;
-    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
-      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    const limit = classified.phase ? classified.phase.limit : hook.timeout;
+    if (declared < 61 || declared > 600 || limit !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${limit}, from 61 to 600`);
     }
   }
 }

@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # Hermetic test for scripts/cr/impacted-suites.sh.
-# Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
+# Platform guard: POSIX bash 3.2+.
 # Exit: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
 impacted_part=a
@@ -468,13 +468,13 @@ out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
 rm -f "$FX/ci-dropped.yml"
 nested=""
-for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
     bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
 done
 if [ -z "$nested" ]; then pass "--runner refuses a test below a sub-folder of a flat glob"; else fail "--runner maps tests no job runs:$nested"; fi
-out="$(bash "$IS" --runner scripts/alibaba/x.test.ts 2>&1)"
-if [ "$out" = 'bun test ./scripts/alibaba/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
+out="$(bash "$IS" --runner scripts/handover/chief-kit/x.test.ts 2>&1)"
+if [ "$out" = 'bun test ./scripts/handover/chief-kit/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
 
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
@@ -1030,13 +1030,13 @@ done
 mkf scripts/handover/chief-kit/grant-round.sh
 mkf scripts/hooks/lib/headless-spawn-join.sh
 mkf docs/plan-charter.md
-mkf scripts/handover/chief-kit/relay-batch.sh
+mkf scripts/handover/chief-kit/next-dispatchable.sh
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: real widening suites"
 for pair in scripts/handover/chief-kit/grant-round.sh:scripts/docs/test-dev-graph.sh \
             scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
             docs/plan-charter.md:scripts/docs/test-workflow-page-drift.sh \
-            scripts/handover/chief-kit/relay-batch.sh:scripts/docs/test-how-a-change-ships.sh; do
+            scripts/handover/chief-kit/next-dispatchable.sh:scripts/docs/test-how-a-change-ships.sh; do
     named="${pair%%:*}"; suite="${pair#*:}"
     change "$named"
     out="$( cd "$FX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$range" 2>/dev/null | awk '$1 == "LOCAL" { print $2 }' )"

@@ -65,7 +65,7 @@ ROLES = [
         "tier": r(LANES, r"The Opus lane runs \*\*([^*]+)\*\* \(the chief default"),
         "may": [s(GLOSSARY, "It holds the queue lock on its own document"),
                 s(GLOSSARY, "It dispatches workers, watches the fleet")],
-        "never": [r(GLOSSARY, r"\((`orchestrator-inline-guard`: a top-tier parent must not implement inline)\)")],
+        "never": [s("docs/handover/running-a-chief.md", "The chief writes no code itself")],
         "runs": [r("docs/handover/chief-template.md", r"(you ship from and always run in \*\*`\{\{REPO\}\}`\*\*)")],
     },
     {
@@ -86,7 +86,7 @@ ROLES = [
         "title": "The reviewers",
         "claims": ["docs/guide/second-model-review.md", ".claude/agents/reader.md"],
         "job": s("docs/guide/second-model-review.md", "Every change is reviewed twice"),
-        "tier": ("critics", "scripts/cr/critics.json"),
+        "tier": ("critics", "scripts/handover/critics.json"),
         "may": [s("docs/guide/second-model-review.md", "Critical and Important findings block"),
                 s("docs/guide/second-model-review.md", "reviewer must pass at the pull request's head")],
         "never": [s("docs/guide/second-model-review.md", "zero responders is a missing review")],
@@ -101,7 +101,7 @@ ROLES = [
         "tier": ("fm", [".claude/agents/judge.md", ".claude/agents/judge-ro.md"], "model"),
         "may": [s("docs/handover/judge-preface.md", "you read, you verify, you write one verdict, and you stop.")],
         "never": [s("docs/handover/judge-preface.md", "You do not implement, you do not open or push a PR")],
-        "runs": [r(GLOSSARY, r"\| judge \*\*session\*\* \| (a judge worker with its own worktree[^|]*?) \|"),
+        "runs": [r(GLOSSARY, r"\| judge \*\*session\*\* \| (a read-only session of its own[^|]*?) \|"),
                  r(GLOSSARY, r"\| judge \*\*subagent\*\* \[judge call\] \| (an in-process child) \(")],
     },
     {

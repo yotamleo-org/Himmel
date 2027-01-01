@@ -89,7 +89,7 @@ test('row order is P1, W4, W3, W1, W2 and requirements add up', () => {
 });
 
 test('a pending field returns the caller choice under today gates', () => {
-  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-5', caller_effort: 'high' });
+  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-6', caller_effort: 'high' });
   assert.deepEqual([onSonnet.alias, onSonnet.effort], ['sonnet', 'high']);
   const noCaller = decide(FIXTURE, snap(), { kind: 'pendkind' });
   assert.deepEqual([noCaller.alias, noCaller.effort], ['sonnet', 'medium'], 'no caller returns today');
@@ -157,7 +157,7 @@ test('lane-less mode names no lane and still names the class model', () => {
   const r = decide(FIXTURE, { trust: 'no', class: '', session_trust: 'no', lanes: null, openings: {} }, { kind: 'research' });
   assert.equal(r.lane, null);
   assert.equal(r.alias, 'sonnet');
-  assert.equal(r.model, 'claude-sonnet-5-5');
+  assert.equal(r.model, 'claude-sonnet-5-6');
 });
 
 test('the api transport names the api lane, then refuses; it never reaches a native lane', () => {
@@ -408,7 +408,7 @@ function grantFixture() {
   const grants = join(dir, 'route-grants.log');
   const ledger = join(dir, 'route-ledger.jsonl');
   const env = {
-    ...process.env, HOME: dir, USERPROFILE: dir, HIMMEL_TEST_FIXTURE: '1',
+    ...process.env, HOME: dir, HIMMEL_TEST_FIXTURE: '1',
     HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
     PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
   };
@@ -457,7 +457,7 @@ test('a grant file read error has no effect on a step preview', () => {
 test('a brief can key the route before its parent directory exists', () => {
   const { dir, grants, ask, run } = grantFixture();
   const alias = join(dir, 'alias');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const parent = join(dir, 'new');
   const path = join(parent, 'brief.md');
   assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
@@ -478,7 +478,7 @@ test('operator grant steps W5 one rung and binds both spellings of a brief to on
   assert.equal(asked.status, 0, asked.stdout);
   assert.deepEqual(out(asked).step, { from: 'deep:medium', to: 'deep:high', authority: 'operator', pointer: 'worker' });
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(checked.status, 0, checked.stdout);
   const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -1289,6 +1289,7 @@ const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir),
 
 function repoCopy(fenceBody) {
   const dir = makeTmpDir('route-copy-');
+  cpSync(join(REPO, 'scripts', 'models', 'supported-models.json'), join(dir, 'scripts', 'models', 'supported-models.json'));
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
@@ -2457,7 +2458,7 @@ test('the vault enrichment script has a pending row that keeps its Haiku model a
 test('the enrichment script default Claude model is the one the pending row keeps', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
-  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+  assert.match(src, /"model": "haiku"/, 'the script default is no longer the routed Haiku');
 });
 
 test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {

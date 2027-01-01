@@ -167,7 +167,7 @@
     <nav aria-label="Site">
       <a href="../README.md">Docs home</a>
       <a href="loops-and-graphs.html">Loops and graphs</a>
-      <a href="dev-graph.html">Development graph</a>
+      <a href="how-a-change-ships.html">How a change ships</a>
       <a href="../getting-started.md">Getting started</a>
     </nav>
     <button class="theme-btn" id="theme" type="button" aria-label="Switch colour theme">Theme: auto</button>
@@ -346,10 +346,10 @@
       <details class="sstep">
         <summary><span class="n">13</span> Commit rules <small>tracker and ticket IDs</small></summary>
         <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
-<span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: none)</span>
+<span>  1) jira — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
 <span>  2) local — commits name a ticket from your local ticket files; the secrets walk-through is still offered</span>
-<span>  3) none — no ticket tracker; a commit needs no ticket ID</span>
+<span>  3) none (recommended — press Enter) — no ticket tracker; a commit needs no ticket ID</span>
 <span class="in">&gt; jira</span>
 <span class="q">? ticket ID required [yes|no] (default: yes)</span>
 <span>  1) yes (recommended — press Enter) — the commit-msg gate refuses a commit that names no ticket</span>
@@ -649,7 +649,7 @@
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
       intro: 'This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
-        var t = menu('tracker', ['jira', 'local', 'none'], 'jira', help.tracker).concat(answer('jira'));
+        var t = menu('tracker', ['jira', 'local', 'none'], 'none', help.tracker).concat(answer('jira'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
         t = t.concat([['q', '? ticket ID pattern (regex; blank = the commit gate\'s own default)'], ['in', '> ']]);
         return t.concat([['q', '? write these commit rules to ~/.himmel/himmel.conf now (TRACKER=jira, TICKET_ID_REQUIRED=1; consented, --dry-run shows it) [yes|no] (default: no)'], ['in', '> yes']]);
