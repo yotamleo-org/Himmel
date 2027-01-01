@@ -102,6 +102,7 @@ cp "$LANES" "$tmp/new-lanes.json"
 cp "$tmp/old-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then bad "a new default on no lane passes"; fi
 for name in $NAMES; do has "a new default on no lane" "$out" "claude-$name-9-9"; done
+has "the router does not fall back to the older model" "$(node "$T/scripts/lanes/route.mjs" ask --kind telegram-run --no-lanes 2>&1)" "but has no row on that lane"
 cp "$tmp/new-lanes.json" "$LANES"
 if out="$(node "$T/scripts/lanes/route.mjs" table --lint 2>&1)"; then ok; else bad "the routing lint refuses the new models: $out"; fi
 

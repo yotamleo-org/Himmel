@@ -41,7 +41,7 @@ export const TABLE_PATH = join(HERE, 'routing-table.json');
 
 export function loadTable(path = TABLE_PATH) {
   const table = JSON.parse(readFileSync(path, 'utf8'));
-  return { alias: shortNames(), ...table, ...modelData?.derivedRungs() };
+  return { ...table, ...modelData?.derivedRungs(), alias: shortNames() };
 }
 
 export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
@@ -155,7 +155,7 @@ function latestFirst(rows) {
   return rows.map((row) => {
     const entry = listed.get(row.model.id);
     return entry?.status === 'current' ? { ...row, idx: place.get(entry.line) - 0.5 } : row;
-  });
+  }).sort((a, b) => a.idx - b.idx).map((row, idx) => ({ ...row, idx }));
 }
 
 export function rankedModels(registry, entry, cls, chainName, { effort = null, kind = null } = {}) {
@@ -857,6 +857,10 @@ function decideOne(table, snapshot, ask, registry) {
   if (fell) lane = fell.lane;
   if (lane.bank_refuse || lane.no_model || lane.refuse) {
     return lane.bank_refuse ? refuse('bank-spent', lane.bank_refuse, base.id) : refuse(lane.no_model ? 'no-model-for-class' : 'no-lane', lane.no_model ?? lane.refuse, base.id);
+  }
+  const latest = table.alias?.[lane.laneId];
+  if (latest && !present(ask.caller_model) && !claudeLanes(registry).some((l) => l.id === lane.laneId && l.models?.some((m) => m.id === latest))) {
+    return refuse('no-model-for-class', `${latest} is the default ${lane.laneId} but has no row on that lane in lanes.json`, base.id);
   }
   const { resolved, error } = fell ?? resolveRouted(registry, lane, { selection, cls, chainName, effort, ruleId: base.id, refuse, snapshot });
   if (error) return error;

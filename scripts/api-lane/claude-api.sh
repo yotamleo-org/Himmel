@@ -620,7 +620,11 @@ if [ "$PROBE" = 1 ]; then
     refuse "a probe names one account: no auto, chain or fallback"
   [ -z "${HIMMEL_API_TOOLS:-}" ] || refuse "a probe is tool-free"
   [ "$HAS_EFFORT$HAS_APPEND_SYS_FILE" = 00 ] || refuse "a probe takes no --effort or --append-system-prompt-file"
-  case "$MODEL" in haiku|"$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku)") ;; *) refuse "a probe runs haiku only" ;; esac
+  case "$MODEL" in
+    haiku) ;;
+    claude-haiku-*) [ "$MODEL" = "$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku)" ] || refuse "a probe runs haiku only" ;;
+    *) refuse "a probe runs haiku only" ;;
+  esac
   [ "$FORMAT" = json ] || refuse "a probe needs --output-format json"
   awk -v b="$BUDGET" 'BEGIN { exit !(b ~ /^[0-9]+([.][0-9]+)?$/ && b + 0 > 0 && b + 0 <= 0.02) }' ||
     refuse "a probe budget is at most 0.020"

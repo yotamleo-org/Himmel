@@ -1,12 +1,13 @@
 import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classOfModel, decide, loadTable, lintInputs, lintTable, rankedModels, resolveModel } from '../route.mjs';
+import { TABLE_PATH, classOfModel, decide, loadTable, lintInputs, lintTable, rankedModels, resolveModel, withSites } from '../route.mjs';
 import { classTable, mergeLocalOverlay } from '../resolve.mjs';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
@@ -283,4 +284,31 @@ test('Decision 2102 calibrates both Codex judges by effort and leaves unratified
   assert.equal(effectiveJudgeClass('antigravity', 'gemini-4-carbon', 'high', REG), 'deep');
   const judge = decide(REAL, snapshotOf(REG), { kind: 'judge', phase: 'first', named_lane: 'codex-t3' }, REG);
   assert.deepEqual([judge.model, judge.effort], ['gpt-6.3-astra', 'high']);
+});
+
+test('the current model goes first within its line and lane, and the order of the lanes stays', () => {
+  const row = (id) => ({ id, model_class: 'standard', chains: ['impl'], efforts: ['medium'], evidence: 'x' });
+  const lane = (id, ...models) => ({ id, class: 'claude-tier', provider: 'anthropic', models: models.map(row) });
+  const ids = (...lanes) => rankedModels({ lanes }, 'native', 'standard', 'impl').map((r) => r.model.id);
+  assert.deepEqual(ids(lane('sonnet', 'claude-sonnet-5-5'), lane('opus', 'claude-opus-5-6')), ['claude-sonnet-5-5', 'claude-opus-5-6']);
+  const [older, current] = ['claude-sonnet-5-5', 'claude-sonnet-5-6'];
+  assert.deepEqual(ids(lane('sonnet', older, current)), [current, older]);
+});
+
+test('a short name inside a routing table does not count', () => {
+  const dir = makeTmpDir('own-alias-');
+  const path = join(dir, 'table.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(TABLE_PATH, 'utf8')), alias: { opus: 'claude-opus-5-5' } }));
+  assert.deepEqual(loadTable(path).alias, loadTable().alias);
+});
+
+test('a new default without a lane row is refused, with and without live lane states', () => {
+  const reg = structuredClone(REG);
+  const opus = reg.lanes.find((l) => l.id === 'opus');
+  opus.models = opus.models.filter((m) => m.id !== REAL.alias.opus);
+  opus.models.push({ ...REG.lanes.find((l) => l.id === 'opus').models.find((m) => m.id === REAL.alias.opus), id: 'claude-opus-1-0' });
+  for (const snap of [null, snapshotOf(REG)]) {
+    assert.match(JSON.stringify(decide(withSites(REAL), snap, { kind: 'telegram-run' }, reg)), /has no row on that lane/);
+    assert.equal(decide(withSites(REAL), snap, { kind: 'telegram-run' }, REG).model, REAL.alias.opus);
+  }
 });
