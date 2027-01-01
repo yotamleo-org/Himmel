@@ -2072,7 +2072,7 @@ elif ! class_removes "$_ix_channel" && ! class_removes "$_ix_bridge"; then
   elif state_removed; then
     say_machine "  kept (manifest class keep): $CHANNEL_DIR, $BRIDGE_ROOT"
   else
-    echo "  kept (operator state; pass --purge-state to remove): $CHANNEL_DIR, $BRIDGE_ROOT"
+    say_machine "  kept (operator state; pass --purge-state to remove): $CHANNEL_DIR, $BRIDGE_ROOT"
   fi
 else
   for _ix_dir in "$_ix_channel" "$_ix_bridge"; do
@@ -2414,6 +2414,7 @@ else
   done; })
   _plug_args=(--plugins-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
+  [ "$ONLY_PROJECT" -eq 0 ] || _plug_args+=(--no-kept-notes)
   if { _kept_plugins=$(PATH="$(dirname "$_claude_bin"):$PATH" \
       bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "${_plug_args[@]}" --report-kept 3>&1 >&4 4>&-); } 4>&1; then
     _plug_outcome="removed"; _plug_reason="ours"
@@ -2560,7 +2561,7 @@ else
 fi
 echo ""
 
-echo "[6/8] Unwiring ~/.claude/settings.json (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, HANDOVER_DIR, hooks)..."
+say_machine "[6/8] Unwiring ~/.claude/settings.json (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, HANDOVER_DIR, hooks)..."
 HIMMEL_HOOK_PAT="$( . "$SCRIPT_DIR/lib/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s|%s|%s' "${_UNWIRE_PRE_PAT:-}" "${_UNWIRE_SS_PAT:-}" "${_UNWIRE_SE_PAT:-}" )"
 [ "$HIMMEL_HOOK_PAT" = "||" ] && HIMMEL_HOOK_PAT=""
 HIMMEL_SL_PAT="$( . "$SCRIPT_DIR/lib/unwire-statusline.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SL_PAT:-}" )"
@@ -2916,7 +2917,7 @@ unwire_user_files() {
     case "$_ix" in
       "$_ix_ucm"|"$_ix_uam"|"$_ix_ugm")
         if [ -L "$_p" ] || [ -L "${_p%/*}" ]; then
-          echo "  kept (symlink): $_p"
+          say_machine "  kept (symlink): $_p"
           continue
         fi ;;
     esac
@@ -3122,7 +3123,7 @@ else
   [ "$_hist_moved" != "$_user_settings" ] || _hist_moved=""
   for _hist_file in "$_user_settings" ${_hist_moved:+"$_hist_moved"}; do
     if jq -e 'has("cleanupPeriodDays")' "$_hist_file" >/dev/null 2>&1; then
-      echo "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
+      say_machine "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
     fi
   done
   [ "$HALTED" -eq 1 ] || unwire_user_files
@@ -4038,7 +4039,7 @@ qmd_print_stub_kept_line() {
   fi
 }
 
-echo "[qmd] provenance-recorded qmd install:"
+say_machine "[qmd] provenance-recorded qmd install:"
 # shellcheck source=lib/qmd-bin.sh
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 _qmd_stub_unit=""
@@ -4322,7 +4323,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
 fi
 
 if [ "$ONLY_PROJECT" -eq 1 ]; then
-  echo "Done: himmel is out of this project."
+  if [ "$DRY_RUN" -eq 1 ]; then echo "This was the preview: nothing has changed."
+  else echo "Done: himmel is out of this project."; fi
   exit 0
 fi
 
