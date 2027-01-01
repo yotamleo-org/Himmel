@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the default Sonnet is claude-sonnet-5-6 in the model list and the router alias, Sonnet 5.5 stays selectable and ranked standard, the price table prices Sonnet 5.6 at $2 in and $10 out, and the router table lint passes.
 # verify: feature
-# mutate: scripts/models/supported-models.json::"sonnet": "claude-sonnet-5-6"
+# mutate: scripts/lib/supported-models.cjs::.line.startsWith('claude:')
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-sonnet-5-6 (https://platform.claude.com/docs/en/models/sonnet-5-6/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
 set -u
 work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox

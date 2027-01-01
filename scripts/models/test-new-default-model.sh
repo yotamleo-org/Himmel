@@ -16,7 +16,7 @@ tmp="$(himmel_tmp_mkdir new-default-model-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 T="$tmp/tree"
 mkdir -p "$T" "$tmp/home" "$tmp/config" || exit 1
-(cd "$ROOT" && git ls-files -z -- scripts docs/internals .claude/agents ':!scripts/evidence' ':!scripts/eval' |
+(cd "$ROOT" && git ls-files -z -- scripts docs/internals .claude/agents marketplace/plugins/himmel-ops ':!scripts/evidence' ':!scripts/eval' |
   tar --null -T - -cf -) | tar -C "$T" -xf - || { bad "the tree was not copied"; exit 1; }
 
 export HOME="$tmp/home" HIMMEL_CONFIG_DIR="$tmp/config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/home/no-policy.json"
@@ -110,7 +110,16 @@ printf '%s\n' "$before" | sed -e "s/: $OPUS\$/: $NEW_OPUS/" -e "s/: $HAIKU\$/: $
 picks > "$tmp/after" || bad "the router gave no picks after the change"
 if out="$(diff "$tmp/want" "$tmp/after")"; then ok; else bad "the router does not take the new models everywhere it took the old ones: $out"; fi
 
-out="$(cd "$tmp" && OPENROUTER_API_KEY=not-a-key OPENROUTER_NO_SEED=1 bash "$T/scripts/claude-openrouter" --print-env 2>&1)" || bad "claude-openrouter ended red"
+printf '%s\n' '{"providers": {"openrouter": {"region": "US", "note": "test"}}, "default": "deny",
+  "rules": [{"corpus": "*", "provider": "openrouter", "purpose": "*", "verdict": "allow", "why": "test"}]}' > "$tmp/matrix.json"
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+printf '{"data":{"total_credits":21,"total_usage":1,"limit":null,"limit_remaining":null}}'
+SH
+chmod +x "$tmp/bin/curl"
+out="$(cd "$tmp" && PATH="$tmp/bin:$PATH" CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/matrix.json" OPENROUTER_API_BASE=http://127.0.0.1:9 \
+  OPENROUTER_API_KEY=not-a-key OPENROUTER_NO_SEED=1 bash "$T/scripts/claude-openrouter" --print-env 2>&1)" || bad "the OpenRouter start ended red"
 has "the OpenRouter start" "$out" "ANTHROPIC_MODEL=anthropic/claude-opus-9.9"
 has "the OpenRouter start" "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-9.9"
 
@@ -147,9 +156,9 @@ if [ -f "$tmp/seen" ]; then is "the note summary" "$(cat "$tmp/seen")" "$NEW_OPU
 
 probe() {
   HIMMEL_API_KIND=probe HIMMEL_PROBE_RUN=1 HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A HIMMEL_API_CLAUDE_BIN="$tmp/claude" \
-    bash "$T/scripts/api-lane/claude-api.sh" -p x --model "$1" --output-format text --max-budget-usd 0.01 2>&1
+    bash "$T/scripts/api-lane/claude-api.sh" -p x --model "$1" --permission-mode default --output-format json --max-budget-usd 0.5 2>&1
 }
-has "the probe takes the new Haiku" "$(probe "$NEW_HAIKU")" "a probe needs --output-format json"
+has "the probe takes the new Haiku" "$(probe "$NEW_HAIKU")" "a probe budget is at most 0.020"
 has "the probe takes no other model" "$(probe "$NEW_OPUS")" "a probe runs haiku only"
 
 cat > "$tmp/notes.py" <<'PY'
