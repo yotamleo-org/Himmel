@@ -38,6 +38,7 @@ _t_hook() {
     dclaim:post-verify|dclaim:post-rename) HOOK_FIRED=$((HOOK_FIRED + 1)); _inject_d "$2" ;;
     release-and-claim:post-verify) HOOK_FIRED=$((HOOK_FIRED + 1)); _inject_release_and_claim "$2" ;;
     swap-fresh:post-verify) HOOK_FIRED=$((HOOK_FIRED + 1)); _inject_swap_fresh "$2" ;;
+    swap-fresh-late:post-verify) HOOK_FIRED=$((HOOK_FIRED + 1)); _inject_swap_fresh "$2"; MK_LATE=4242 ;;
     pid-write-fails:post-verify) HOOK_FIRED=$((HOOK_FIRED + 1)); PRINTF_FAIL=1 ;;
     break-race:gate-break) HOOK_FIRED=$((HOOK_FIRED + 1)); HOOK_MODE=""; _inject_breaker_one "$2" ;;
     count-retry:release-retry) HOOK_FIRED=$((HOOK_FIRED + 1)) ;;
@@ -91,9 +92,15 @@ rm() {
   fi
   command rm "$@"; local rc=$?; case " $* " in *" $RM_GATE/fence."*) [ -n "$RM_INJECT" ] && "$RM_INJECT" ;; esac; return $rc
 }
-MK_INJECT=""; MK_GATE=""
+MK_INJECT=""; MK_GATE=""; MK_LATE=""
 # shellcheck disable=SC2317
-mkdir() { command mkdir "$@"; local rc=$?; case " $* " in *" $MK_GATE/revoked "*) [ -n "$MK_INJECT" ] && "$MK_INJECT" ;; esac; return $rc; }
+mkdir() {
+  if [ -n "$MK_LATE" ] && [ "$1" = "$admit" ]; then
+    command mkdir "$1"; builtin printf '%s\n' "$NOW" > "$1/acquired"; builtin printf '%s\n' "$MK_LATE" > "$1/pid"
+    MK_LATE=""; command mkdir -p "$1"; return
+  fi
+  command mkdir "$@"; local rc=$?; case " $* " in *" $MK_GATE/revoked "*) [ -n "$MK_INJECT" ] && "$MK_INJECT" ;; esac; return $rc
+}
 PRINTF_FAIL=0
 # shellcheck disable=SC2317,SC2059
 printf() { if [ "$PRINTF_FAIL" = 1 ] && [ "${1:-}" = '%s\n' ] && [ "${2:-}" = "$$" ]; then return 1; fi; builtin printf "$@"; }
@@ -519,6 +526,62 @@ check "(o) leading-zero long-seen debris is pruned" gone "$([ -e "$slots_o/.admi
 check "(o) overlong stamp is refused: debris kept" present "$([ -e "$slots_o/.admit.stale.2.2" ] && echo present || echo gone)"
 check "(o) overlong stamp is re-stamped to a nonempty numeric value within the production bound" bounded \
   "$(case "$(cat "$slots_o/.admit.stale.2.2/seen" 2>/dev/null)" in (''|*[!0-9]*|????????????*) echo unbounded ;; (*) echo bounded ;; esac)"
+
+mk_admit "$admit" "$((NOW - 61))" 999999
+MK_LATE="$A_PID"; _fleet_steal_stale_admit "$admit" "$((NOW - 61))"; u_rc=$?; MK_LATE=""
+check "(u) late mkdir after the old lock is moved away: another process took it, C does not own it" 1 "$u_rc"
+check "(u) ...and the lock still names that process" "$A_PID" "$(cat "$admit/pid" 2>/dev/null)"
+mk_admit "$admit" "$((NOW - 61))" 999999
+HOOK_FIRED=0; HOOK_MODE=swap-fresh-late
+_fleet_steal_stale_admit "$admit" "$((NOW - 61))"; v_rc=$?
+HOOK_MODE=""; MK_LATE=""
+check "(v) late mkdir while a wrongly moved lock is put back: C does not own it" "1 1" "$HOOK_FIRED $v_rc"
+check "(v) ...and the lock still names the process that took it in between" 4242 "$(cat "$admit/pid" 2>/dev/null)"
+command rm -rf "$admit" "$admit.reclaim"
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+# shellcheck disable=SC1091
+. "$REPO/scripts/lib/testlib-late-mkdir.sh"
+sed -n '/^  _fleet_reserve() {$/,/^  }$/p' "$SUT" > "$W/reserve.sh"
+check "(w) the reserve function was found" 1 "$(grep -c '^  _fleet_reserve() {$' "$W/reserve.sh")"
+race_two() {
+  local name="$1" folder="$2" mode="$3" body="$4" pids="" _
+  RACE="$W/race-$name-$mode"; mkdir -p "$RACE/slots"
+  late_mkdir "$RACE/bin" "$folder" "$mode" || { check "($name) $mode: stand-in mkdir" made missing; return 1; }
+  cat > "$RACE/body.sh" <<RACER
+D='$RACE' LANE=native WORKER=race
+. '$W/fns.sh'
+. '$W/reserve.sh'
+trap ': > "\$D/done"' EXIT
+hold() {
+  echo in >> "\$D/in"
+  for _ in \$(seq 300); do
+    [ ! -e "\$D/done" ] && [ "\$(wc -l < "\$D/in")" -lt 2 ] || break
+    sleep 0.1
+  done
+}
+$body
+RACER
+  for _ in 1 2; do
+    env -u FLEET_ADMIT_TEST_HOOK -u FLEET_LAUNCH_ATTEMPT PATH="$RACE/bin:$PATH" bash "$RACE/body.sh" >> "$RACE/log" 2>&1 & pids="$pids $!"
+  done
+  # shellcheck disable=SC2086
+  wait $pids
+  check "($name) $mode mkdir: both callers met" 2 "$(count_glob "$RACE"/bin/looked.*)"
+  RACE_IN="$(grep -c in "$RACE/in" 2>/dev/null)" || RACE_IN=0
+}
+# shellcheck disable=SC2016
+for MODE in once late; do
+  race_two admit .admit "$MODE" '_fleet_claim_admit "$D/slots/.admit" || exit 0
+hold
+[ "$(cat "$D/slots/.admit/pid")" = "$$" ] || echo "lost: in" >> "$D/in"'
+  check "(x) $MODE mkdir: one of two gets the admission lock and keeps it" 1 "$RACE_IN"
+  race_two gate .gate "$MODE" '_fleet_gate_take "$D/slots/.gate" || exit 0
+hold'
+  check "(y) $MODE mkdir: never two in the gate" yes "$([ "$RACE_IN" -le 1 ] && echo yes || echo no)"
+  race_two reserve RACE-1 "$MODE" '_fleet_reserve "$D/slots/RACE-1"; echo "$?" >> "$D/rcs"'
+  check "(z) $MODE mkdir: one of two gets the reservation, the other is a duplicate" "0 2" "$(sort "$RACE/rcs" | xargs)"
+done
 
 echo "--- $PASS passed, $FAIL failed ---"
 [ "$FAIL" -eq 0 ]
