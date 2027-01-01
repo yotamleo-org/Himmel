@@ -14,7 +14,7 @@ Usage: look-timeout.sh --name <text> --log <file> --report <file> --limit <s> --
   --limit   from here on the command is looked at and goes on only while it works
   --most    it ends here in any case (never less than --limit)
   --grace   seconds between TERM and KILL
-Exit: 124 when it was stopped, 2 usage, else the command's own code.
+Exit: 124 when it was stopped, 143 when a signal ended this script (the command ends too), 2 usage, else the command's own code.
 EOF
     exit 2
 }
@@ -28,31 +28,27 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$#" -gt 0 ] && [ -n "$log" ] && [ -n "$report" ] && [ "$log" != "$report" ] || usage
 for n in "$limit" "$most" "$grace"; do case "$n" in ''|*[!0-9]*) usage ;; esac; done
+limit=$((10#$limit)) most=$((10#$most)) grace=$((10#$grace))
 [ "$limit" -ge 1 ] || usage
+: > "$report" || exit 2
 
-done_file=$report.rc
-{ : > "$report" && : > "$done_file"; } || exit 2
 set -m
-{ "$@"; printf '%s\n' "$?" > "$done_file"; } <&0 &
+"$@" <&0 &
 pid=$!
 (
-    proc_tree_watch "$name" "$pid" "$log" "$done_file" "$limit" "$most" > "$report"
-    [ "$?" -ne 1 ] || exit 0
+    proc_tree_watch "$name" "$pid" "$log" '' "$limit" "$most" > "$report"
     proc_tree_terminate "$pid" "$grace"
 ) &
 watch=$!
 set +m
-trap 'kill -TERM -"$pid" -"$watch" 2>/dev/null; rm -f "$done_file"; exit 143' TERM INT HUP
+trap 'trap "" TERM INT HUP; kill -TERM -"$watch" 2>/dev/null; proc_tree_terminate "$pid" "$grace"; exit 143' TERM INT HUP
 
 wait "$pid" 2>/dev/null
 rc=$?
-if [ -s "$done_file" ]; then
-    read -r rc < "$done_file"
-elif grep -q ', stopping it\. Its processes:$' "$report"; then
+if grep -q ', stopping it\. Its processes:$' "$report"; then
     wait "$watch" 2>/dev/null
-    rc=124
+    exit 124
 fi
 kill -TERM -"$watch" 2>/dev/null
 wait "$watch" 2>/dev/null
-rm -f "$done_file"
 exit "$rc"

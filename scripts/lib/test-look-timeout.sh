@@ -36,11 +36,13 @@ cat > "$t/killed.sh" <<'SHEOF'
 kill -KILL $$
 SHEOF
 cat > "$t/outside.sh" <<'SHEOF'
+trap '' TERM
 echo $$ > "$1"
-sleep 50
+while :; do sleep 1; done
 SHEOF
 
-look slow 3 60 bash "$t/slow.sh" &
+alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
+look slow 03 60 bash "$t/slow.sh" &
 look hung 3 60 bash "$t/hung.sh" &
 look spin 3 60 bash "$t/spin.sh" &
 look endless 3 6 bash "$t/endless.sh" &
@@ -51,11 +53,11 @@ bash "$HERE/look-timeout.sh" --name term --log "$t/none" --report "$t/term.look"
     bash "$t/outside.sh" "$t/term.pid" &
 term=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -s "$t/term.pid" ] || break; sleep 0.5; done
+check "the command of the next rows runs" "$(alive "$t/term.pid")" yes
 kill -TERM "$term"
 wait "$term"
 check "a stop from outside is passed on" "$?" 143
 wait
-alive() { if kill -0 "$(cat "$1")" 2>/dev/null; then echo yes; else echo no; fi; }
 check "and the command is gone" "$(alive "$t/term.pid")" no
 check "a command that writes past its limit ends by itself, with its own code" "$(cat "$t/slow.code")" 7
 says "and a line says so" '^\[LOOK\] slow after .*still working, not stopped$' slow

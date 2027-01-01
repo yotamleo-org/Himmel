@@ -227,6 +227,7 @@ stopped() {
     [ "$(grep -c '^\[TIMEOUT\] hang — attempt [12]: .* last test file started: .*hang/b-blocks\.test\.ts$' "$tmp/output")" -eq 2 ] &&
     grep -q "^\[FAIL\] hang — failed both attempts (first rc=$rc, retry rc=$rc)\$" "$tmp/output" &&
     grep -q 'output before the wait' "$tmp/output" &&
+    grep -q '^\[LOOK\] hang attempt 1 after .*no sign of progress, stopping it' "$tmp/output" &&
     grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
   [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
   while IFS= read -r pid; do

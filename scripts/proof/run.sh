@@ -98,11 +98,11 @@ run_check() {
 
     exec 4<>/dev/null 8> "$latest" || { say "$key not run: its output cannot be kept"; return 1; }
     (cd "$ROOT" || exit 125
-        exec bash "$LIB/look-timeout.sh" --name "$key" --log "$latest" --report "$tmp/look" --limit "$LIMIT" --most $((LIMIT * 5)) --grace 5 -- \
+        exec bash "$LIB/look-timeout.sh" --name "$key" --log "$latest" --report "$STATE/run.look" --limit "$LIMIT" --most $((LIMIT * 5)) --grace 5 -- \
             env -i PATH="$PATH" HOME="$HOME" LANG=C TMPDIR="$tmp" PROOF_BUCKET="$BUCKET" bash "$file" <&4 >&8 2>&8 3<&- 4<&- 8>&-)
     rc=$?
     exec 4<&- 8>&-
-    cat "$tmp/look" >> "$latest"
+    cat "$STATE/run.look" >> "$latest"
     art="$STATE/runs/$key-${1%%:*}-$TODAY-$(printf '%s' "$blob" | cut -c1-8)"
     case "$rc" in
         0)

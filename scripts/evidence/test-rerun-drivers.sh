@@ -55,9 +55,11 @@ bash "$RUN" --driver "$scratch/d/01-holds.sh" > /dev/null 2>&1; check "strict mo
 mkdir -p "$scratch/slow"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\nfor i in {1..20}; do echo row; sleep 0.3; done\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/slow/01-writes.sh"
 printf '#!/usr/bin/env bash\n# evidence: synthetic\necho row\nsleep 60\n' > "$scratch/slow/02-hangs.sh"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\nexit 124\n' > "$scratch/slow/03-own-code.sh"
 out=$(bash "$RUN" --dir "$scratch/slow" --timeout 2 --report-only 2>&1)
 check "a driver that still writes past its limit is not cut off" "$(row 01-writes)" holds
 check "a silent driver is stopped" "$(row 02-hangs)" timeout
+check "a driver that exits 124 by itself is broken, not stopped" "$(row 03-own-code)" broken
 case "$out" in *"02-hangs.sh after "*"no sign of progress, stopping it"*) ok "and what was seen is printed" ;; *) bad "no [LOOK] line: $out" ;; esac
 
 out=$(bash "$RUN" --dir "$scratch/d" --limit 2 --report-only 2>&1)
@@ -106,8 +108,9 @@ out=$(cd "$scratch" && TMPDIR=rel bash "$top/$RUN" --driver "$scratch/d/01-holds
 case "$out" in *"holds=1 "*) ok "a relative TMPDIR still scratches" ;; *) bad "relative TMPDIR: $out" ;; esac
 
 fx="$scratch/fx"
-mkdir -p "$fx/scripts/evidence/drivers/himmel"
+mkdir -p "$fx/scripts/evidence/drivers/himmel" "$fx/scripts/lib"
 cp "$RUN" "$fx/scripts/evidence/rerun-drivers.sh"
+cp scripts/lib/look-timeout.sh scripts/lib/proc-tree.sh "$fx/scripts/lib/"
 cp "$scratch/d/01-holds.sh" "$fx/scripts/evidence/drivers/himmel/a.sh"
 git -C "$fx" init -q
 git -C "$fx" add -A
@@ -131,7 +134,8 @@ bash "$RUN" --dir "$scratch/missing" > /dev/null 2>&1; check "missing dir exits 
 bash "$RUN" --driver "$scratch/missing.sh" > /dev/null 2>&1; check "missing driver exits 2" "$?" 2
 
 tx="$scratch/tx"
-mkdir -p "$tx/scripts/evidence" "$scratch/txd"
+mkdir -p "$tx/scripts/evidence" "$tx/scripts/lib" "$scratch/txd"
+cp scripts/lib/look-timeout.sh scripts/lib/proc-tree.sh "$tx/scripts/lib/"
 cp "$RUN" scripts/evidence/mutate-resolve.awk "$tx/scripts/evidence/"
 printf '%s\n' '#!/usr/bin/env bash' 'x=1' 'y=2' '# a comment line' 'dup=1' 'dup=1' > "$tx/src.sh"
 mkdir -p "$scratch/outside"; cp "$tx/src.sh" "$scratch/outside/"
