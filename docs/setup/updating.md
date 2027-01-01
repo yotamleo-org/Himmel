@@ -40,7 +40,7 @@ machine, and where it is wired.
 | A git checkout (`git clone`), no release channel recorded | `git pull --ff-only` on the checked-out branch, then the rest of the chain | [The update chain](#the-update-chain) |
 | A git checkout with `channel: stable` or `pre` (what `himmelctl install` records on a new station) | Detaches onto the newest matching release tag; never downgrades | [Release channels](#release-channels) |
 | A release tarball with the versioned layout (`~/.local/share/himmel/<version>/`, `current` symlink) | `himmelctl update` downloads, verifies and swaps `current` | [Installs without a git checkout](#installs-without-a-git-checkout) |
-| A native package (the Arch recipe installs to `/opt/himmel`) | Your package manager. The Arch package is not on the AUR yet: build and install the newer recipe from [`packaging/aur/`](../../packaging/aur/) with `makepkg -si` | [Installs without a git checkout](#installs-without-a-git-checkout) |
+| A native package (the Arch recipe installs to `/opt/himmel`) | Your package manager. The Arch package is not on the AUR yet: set the new version and its checksum in [`packaging/aur/PKGBUILD`](../../packaging/aur/PKGBUILD), then run `makepkg -si` there | [Installs without a git checkout](#installs-without-a-git-checkout) |
 
 **Where it is wired** (the installation scope you chose at install):
 
@@ -847,7 +847,7 @@ release (a pre-release too, as long as no newer full version exists), verifies i
 logged in), extracts it into a new version directory and only then swaps
 `current`. A failed download or verify leaves `current` untouched. The previous
 version is kept, so `ln -sfn <previous-version> ~/.local/share/himmel/current`
-rolls back. For a native package, use the package manager (Arch: build the newer
+rolls back. For a native package, use the package manager (Arch: set the new version in the
 recipe, as in the table at the top). For any other tarball install, download the next release tarball from
 the [releases page](https://github.com/yotamleo-org/Himmel/releases), verify its
 sha256 checksum, and extract it into a fresh directory (or remove the old
