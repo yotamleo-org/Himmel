@@ -588,4 +588,12 @@ check "the old place prints the same scorecard" "$(place "$HERE/cr-scores.sh")" 
 contains "the old place prints a scorecard" "$(place "$HERE/cr-scores.sh")" "alpha"
 check "the old place refuses an unknown option" "$(place "$HERE/cr-scores.sh" --bogus)" $'cr-scores.sh: unknown option --bogus\nrc=2'
 
+git init -q "$tmp/here" && git init -q "$tmp/other" || exit 1
+cp "$L" "$tmp/here/.git/cr-critic-scores.jsonl" && sed 's/alpha/elsewhere/g' "$L" > "$tmp/other/.git/cr-critic-scores.jsonl" || exit 1
+for at in "$HERE/cr-scores.sh" "$CS"; do
+  git_dir_out="$(cd "$tmp/here" && env -u CR_LEDGER GIT_DIR="$tmp/other/.git" bash "$at" 2>&1)"
+  contains "a set GIT_DIR does not pick the ledger: ${at#"$REPO"/} reads the one it stands in" "$git_dir_out" "alpha"
+  not_contains "${at#"$REPO"/} does not read the ledger of GIT_DIR" "$git_dir_out" "elsewhere"
+done
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
