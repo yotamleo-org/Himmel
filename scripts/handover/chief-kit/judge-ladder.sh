@@ -127,7 +127,7 @@ print(d["rule"], d["alias"], d["effort"])' 2>/dev/null)" \
     lock="$state.lock"
     tries=0
     # prim-ok: a bounded ~10 s try that refuses with exit 3; with_lock waits without a deadline
-    until { mkdir "$lock" && ( set -C; : > "$lock/owner" ); } 2>/dev/null; do
+    until { mkdir "$lock" && { ( set -C; : > "$lock/owner" ) || { rmdir "$lock"; false; }; }; } 2>/dev/null; do
       tries=$((tries + 1))
       [ "$tries" -lt 100 ] || { echo "judge-ladder: state lock busy; refusing" >&2; exit 3; }
       sleep 0.1

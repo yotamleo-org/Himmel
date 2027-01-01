@@ -94,7 +94,7 @@ sweep_one() {
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
         route_ask dependabot-judge || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
-        { mkdir -p "$judged" && mkdir "$judged/$qid" && ( set -C; : > "$judged/$qid/owner" ); } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
+        { mkdir -p "$judged" && mkdir "$judged/$qid" && { ( set -C; : > "$judged/$qid/owner" ) || { rmdir "$judged/$qid"; false; }; }; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
             --model "$ROUTED_MODEL" --max-budget-usd 0.50 --effort "$ROUTED_EFFORT" --timeout 600 --judge dbot-judge 2>&1); then
             rm -f "$q"

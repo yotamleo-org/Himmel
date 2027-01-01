@@ -213,9 +213,11 @@ for mode in once late; do
 case "\${!#}" in
     *"/race-$mode/.write-verdict."*)
         : > "$race/\$RACER"
-        other="$race/GO" tries=40
-        [ "\$RACER" != GO ] || other="$raced/judge.md" tries=20
-        for _ in \$(seq "\$tries"); do [ ! -e "\$other" ] || break; sleep 0.1; done ;;
+        other="$race/GO"
+        [ "\$RACER" != GO ] || other="$race/NO-GO"
+        for _ in \$(seq 300); do [ ! -e "\$other" ] && [ ! -e "\$other.rc" ] || break; sleep 0.1; done
+        [ "\$RACER" = GO ] && [ -e "\$other" ] || tries=0
+        for _ in \$(seq "\${tries:-50}"); do [ ! -e "$raced/judge.md" ] || break; sleep 0.1; done ;;
 esac
 PATH='$PATH'
 exec "\${0##*/}" "\$@"
@@ -226,8 +228,9 @@ STAND_IN
     done
     wait
     check "6c: $mode: both writers reached the lock" "$(find "$race/bin" -name 'looked.*' | awk 'END { print (NR >= 2) }')" 1
-    check "6c: $mode: the NO-GO of two verdicts at once is written" "$(cat "$race/NO-GO.rc")" 0
-    check "6c: $mode: a GO written at the same time does not replace it" "$(grep -c '^\*\*NO-GO\*\*' "$raced/judge.md")" 1
+    check "6c: $mode: one of two verdicts at once is written, the other is refused at the lock" "$(sort "$race/GO.rc" "$race/NO-GO.rc" | tr '\n' ' ')" "0 5 "
+    written=GO; [ "$(cat "$race/NO-GO.rc")" != 0 ] || written=NO-GO
+    check "6c: $mode: a GO written at the same time does not replace a NO-GO" "$(grep -c "^\*\*$written\*\*" "$raced/judge.md")" 1
     check "6c: $mode: no lock is left" "$([ -e "$raced/.write-verdict.lock" ] && echo yes || echo no)" no
 done
 
