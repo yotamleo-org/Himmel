@@ -64,7 +64,7 @@ ask() {
     | .hooks[].command | select(contains(".codex/run-hook.sh"))' "$P/.codex/hooks.json" > "$X/entries" 2>/dev/null
   while IFS= read -r cmd; do
     n=$((n + 1)); rc=0
-    ( cd "$cwd" && printf '%s' "$payload" | env HOME="$X/home" PATH="$REALPATH" sh -c "$cmd" ) >> "$X/answers" 2>> "$X/ask.err" || rc=$?
+    ( cd "$cwd" && printf '%s' "$payload" | env HOME="$X/home" PATH="${ASKBIN:+$ASKBIN:}$REALPATH" sh -c "$cmd" ) >> "$X/answers" 2>> "$X/ask.err" || rc=$?
     [ "$rc" -eq 0 ] || echo "\"exit $rc\"" >> "$X/answers"
   done < "$X/entries"
   asked=$n
@@ -89,14 +89,14 @@ passes() {
 patch_text() { printf '*** Begin Patch\n*** Update File: notes.txt\n@@\n-hello\n+changed\n*** End Patch\n'; }
 
 case_checks() {
-  local want f
+  local want f merge
   new_case
   stub codex
   if install_it --commit-install; then
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
-    says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch\.$'
-    says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you\.$'
+    says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments\.$'
+    says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: harmless commands run without a question to you\.$'
     says "checks: the closing text names the agents without checks" '^Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
 
     ask Bash 'cat .env' "$P"
@@ -105,9 +105,20 @@ case_checks() {
     denied "checks: an edit on main is denied"
     ask Bash 'ls' "$P"
     passes "checks: an ordinary command passes"
+    git -C "$P" remote add origin https://github.com/adopter/project.git || bad "checks: fixture remote"
+    printf 'false\n' > "$P/.git/fixture-resolved"
+    merge='gh pr merge 42 --squash --match-head-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    for f in codex claude; do printf '{"kind":"avail","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","model":"%s","status":"ok"}\n' "$f"; done > "$P/.git/cr-critic-scores.jsonl"
+    git -C "$P" config --local himmel.coderabbit true
+    ASKBIN="$R/scripts/tests/merge-gate-bin" ask Bash "$merge" "$P"
+    denied "checks: a merge with an open review comment is denied"
+    if grep -q 'unresolved CodeRabbit review thread' "$X/answers"; then ok "checks: the answer names the open comment"; else bad "checks: the merge was denied for something else: $(head -c 400 "$X/answers")"; fi
+    printf 'true\n' > "$P/.git/fixture-resolved"
+    ASKBIN="$R/scripts/tests/merge-gate-bin" ask Bash "$merge" "$P"
+    passes "checks: the same merge passes once the comment is resolved"
     if [ -s "$P/.claude/logs/hook-runs.jsonl" ]; then ok "checks: the run log is in the project"; else bad "checks: no run log"; fi
 
-    want="$(bash "$R/scripts/lib/wire-pretooluse-hooks.sh" --print-trio /h | jq -c '[.[].name] | sort')"
+    want="$(bash "$R/scripts/lib/wire-pretooluse-hooks.sh" --print-chain /h | jq -c '[.[].name] | sort')"
     if [ "$(jq -c '[.hooks.PreToolUse[].hooks[].command | capture("--sandbox (?<n>.*)[.]sh$").n] | sort' "$P/.codex/hooks.json")" = "$want" ]; then
       ok "checks: Codex has the checks of the one list, each once"
     else bad "checks: the entries differ from $want"; fi

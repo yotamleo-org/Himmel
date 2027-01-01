@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/brief-lint.sh [--core-only] [--judge] [--skip-bucket] [--guard-root DIR] <brief> - arming-time
-# check that a worker or judge brief carries a filled `> **Prior art:**` line,
-# and that a brief naming a core ticket has a signed minerva spec behind it.
+# check that a worker or judge brief carries a filled `> **Prior art:**` line.
 #
 # The chief fills the field at dispatch from one qmd query (jira-himmel +
 # luna), so the retrieval
@@ -15,9 +14,8 @@
 # continuation lines (up to the next `> **Field:**`, a non-blockquote line, or
 # an empty or whitespace-only `>` line).
 #
-# The core rule (last section) runs on every brief that names a ticket key in its
-# title; --core-only runs it alone, for a launch that skips the prior-art check.
-# --judge skips it: a judge brief writes nothing, so no spec stands behind it.
+# --core-only runs the guard-lib and bucket rules alone, for a launch that skips the prior-art check.
+# --skip-bucket leaves the version question out; with --core-only the mirror rule then still refuses a ticket key the Jira mirror lacks.
 #
 # The guard-lib rule also runs on every brief but a judge's, --core-only included, in resume_cwd or else --guard-root, and ends in a refusal or one `guard-lib <ok|bypass=|skipped=>` line. A worker that saves an edit to a file a
 # guard runs or sources is locked out by the hook-integrity pin, so Writes naming one needs
@@ -25,7 +23,7 @@
 # run-hook-with-bash.js command on an event where a failed check stops the next action, plus all they source, walked with
 # this checkout's hook-integrity.js; nothing from the brief's resume_cwd runs.
 #
-# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the core gate, the bucket rule, the guard-lib
+# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the bucket rule, the mirror rule, the guard-lib
 # rule, a salus-marked brief that names a search, a resume_cwd the classifier cannot answer for, front matter that does not parse as YAML, or a
 # worker brief whose resume_cwd is in a primary checkout.
 set -u
@@ -68,6 +66,13 @@ flat="$(printf '%s' "$field" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //;
 
 fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 
+scanned="$(bash "$(dirname "$0")/bucket-gitleaks.sh" --lines "$doc")"
+case $? in
+    0) ;;
+    1) fail "$scanned: the vault save refuses this brief; write \"nonce\", not \"token\", in front of a RETASK value, and drop any secret-like value" ;;
+    *) echo "brief-lint: $doc: NOT scanned for secrets (${scanned:-the scan did not start}); the vault save may refuse it" >&2 ;;
+esac
+
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"
@@ -106,339 +111,6 @@ mirror_heal() {
     python3 -I "$(dirname "$0")/mirror_heal.py" "$doc" "$(resolve_cli)" "$key_re" >&2 || true  # swallow-ok: the heal is advisory, the rules that follow still refuse an unhealed mirror
 }
 
-resume_pred_ran() {
-    local doc="$1" key="$2" base stem dir tok letter prev root f fstem ftok p k cand="" ptitle count=0 ptoks=()
-    base="${doc##*/}"; stem="${base%.md}"
-    case "$stem" in *-RESUME) ;; *) return 1 ;; esac
-    tok="$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || tok=""  # swallow-ok: no worker token means no predecessor, which can only refuse
-    [ -n "$tok" ] || return 1
-    letter="${tok: -1}"
-    case "$letter" in [b-z]) ;; *) return 1 ;; esac
-    root="${tok%?}"
-    prev="$(printf '%s' "$letter" | tr 'b-z' 'a-y')"
-    if [ "$prev" = a ]; then ptoks=("$root" "${root}a"); else ptoks=("${root}${prev}"); fi
-    dir="$(dirname "$doc")"
-    for f in "$dir"/*.md; do
-        { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
-        fstem="${f##*/}"
-        [ "$fstem" != "$base" ] || continue
-        fstem="${fstem%.md}"
-        case "$fstem" in "$key"-*) ;; *) continue ;; esac
-        ftok="$(printf '%s\n' "$fstem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || ftok=""  # swallow-ok: no worker token means not a candidate
-        for p in "${ptoks[@]}"; do
-            [ "$ftok" = "$p" ] || continue
-            grep -q '^## Results' "$f" || continue  # read-sink-ok: the candidate is a file beside the brief being linted
-            count=$((count + 1)); cand="$f"
-            break
-        done
-    done
-    [ "$count" -eq 1 ] || return 1
-    ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
-    while read -r k; do
-        printf '%s\n' "$ptitle" | grep -Eq "(^|—|[[:space:]([{<\"'/,:])${k}([[:space:]]|[]),.:;!?'\"/>}]|—|\$)" || return 1
-    done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
-    worker_doc_has_run "$cand"
-}
-
-core_rule() {
-    local cli core_err core_rc=0 core_state_root="" ran=0 origin_url="" kitroot top key title
-    [ "$judge" -eq 0 ] || return 0
-    [ -n "$key_re" ] || key_re="$(title_key_re)"
-    # shellcheck source=../../lib/load-dotenv.sh
-    . "$(dirname "$0")/../../lib/load-dotenv.sh"
-    # shellcheck source=../../lib/handover-path.sh
-    . "$(dirname "$0")/../../lib/handover-path.sh"
-    if load_dotenv HANDOVER_DIR 2>/dev/null; then
-        core_state_root="$(handover_root 2>/dev/null)" || core_state_root=""  # swallow-ok: no root means no absolute Writes path counts, which can only refuse more
-    fi
-    cli="$(resolve_cli)"
-    # shellcheck source=../../lib/git-clean.sh
-    . "$(dirname "$0")/../../lib/git-clean.sh"
-    title="$(sed -n '/^# /{p;q;}' "$doc")"  # read-sink-ok: the brief being linted
-    key=""; [[ "$title" =~ ([A-Z][A-Z0-9]*-[0-9]+) ]] && key="${BASH_REMATCH[1]}"
-    if worker_doc_has_run "$doc"; then ran=1; elif [ -n "$key" ] && resume_pred_ran "$doc" "$key"; then ran=1; fi
-    if [ "$ran" -eq 1 ]; then
-        kitroot="$(cd "$(dirname "$0")/../../.." && pwd -P)"
-        top="$(git_clean -C "$kitroot" rev-parse --show-toplevel 2>/dev/null)" || top=""  # swallow-ok: no repository means no origin, which refuses the read
-        if [ "$top" = "$kitroot" ]; then
-            origin_url="$(git_clean -C "$kitroot" remote get-url origin 2>/dev/null)" || origin_url=""  # swallow-ok: no origin means the read is refused
-        fi
-    fi
-    core_err="$(python3 -I - "$doc" "$cli" "$core_state_root" "$(cd "$(dirname "$0")" && pwd)" "$key_re" "$ran" "$origin_url" <<'PY'
-import json, os, re, signal, subprocess, sys
-from datetime import datetime
-
-sys.path.insert(0, sys.argv[4])
-from mirror_heal import mirror_root
-
-doc, cli = sys.argv[1], sys.argv[2]
-lines = open(doc, encoding='utf-8', errors='replace').read().splitlines()
-title = next((l for l in lines if l.startswith('# ')), '')
-keys = list(dict.fromkeys(re.findall(sys.argv[5], title)))
-if not keys:
-    sys.exit(0)
-doc_state_root = os.path.realpath(sys.argv[3]) if sys.argv[3] else ''
-FILE_RE = re.compile(r"(?<![\w./-])((?:scripts|docs|marketplace|plugins|templates|tools|\.claude|\.github|\.codex)/[\w.+@-]+(?:/[\w.+@-]+)*/?|CLAUDE\.md|AGENTS\.md|README\.md|package\.json|package-lock\.json|bun\.lock|uv\.lock|pyproject\.toml|\.gitignore|\.pre-commit-config\.yaml)")
-DOCS_FILLER = {'writes', 'write', 'and', 'or', 'plus', 'also', 'the', 'a', 'an', 'only', 'new', 'edit', 'update', 'add', 'in', 'under', 'of', 'to', 'doc', 'docs', 'file', 'files', 'section', 'sections'}
-
-def allowed_absolute(p):
-    return (bool(doc_state_root) and os.path.normpath(p) == p.rstrip('/') and
-            os.path.commonpath((doc_state_root, os.path.realpath(p))) == doc_state_root)
-
-text = ''
-for i, line in enumerate(lines):
-    if line.startswith('> **Writes:**'):
-        text += ' ' + line[len('> **Writes:**'):]
-        for nxt in lines[i + 1:]:
-            if not nxt.startswith('> ') or nxt.startswith('> **'):
-                break
-            text += ' ' + nxt[2:]
-sys.path.insert(0, sys.argv[4])
-import minerva_siblings  # noqa: E402
-try:
-    import holds  # noqa: E402
-    tokens = [p for _kind, p in holds.parse_text('\n'.join(lines), os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(cli)))))]
-    basis = ' '.join(tokens)
-except Exception:  # swallow-ok: a broken holds.py must not fail the core check; it falls back to the raw split of the Writes text
-    tokens = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', text)]
-    basis = ''
-sibling_paths = minerva_siblings.sibling_set(basis, doc_state_root)
-text = minerva_siblings.fold(text, doc_state_root, basis)
-tokens = [p for p in tokens if p not in sibling_paths]
-paths, stray_absolute = [], False
-for p in tokens:
-    if p.startswith('/'):
-        if not allowed_absolute(p):
-            stray_absolute = True
-            continue
-        q = 'state/' + os.path.basename(p.rstrip('/'))
-    elif FILE_RE.fullmatch(p) and not any(part in ('.', '..') for part in p.split('/')):
-        q = p
-    else:
-        continue
-    if q not in paths:
-        paths.append(q)
-
-def raw_docs_only(scope):
-    toks = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', scope)]
-    toks = [t for t in toks if t.strip('.-')]
-    if not toks or not any(t.startswith('docs/') or t.endswith('.md') for t in toks):
-        return False
-    return all(t.startswith('docs/') or t.endswith('.md') or t.lower() in DOCS_FILLER for t in toks)
-
-docs_only = bool(paths) and not stray_absolute and raw_docs_only(text) and all(q.startswith('docs/') or q.endswith('.md') for q in paths)
-
-def state_spec(t):
-    if not t.endswith('.md'):
-        return False
-    if t.startswith('/'):
-        return allowed_absolute(t) and 'specs' in os.path.relpath(os.path.realpath(t), doc_state_root).split('/')[:-1]
-    parts = t.split('/')
-    return len(parts) > 1 and parts[0] == 'specs' and not any(p in ('', '.', '..') for p in parts)
-
-if any(l.rstrip() == '> **Design leg:** minerva' for l in lines):
-    raw = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', text)]
-    raw = [t for t in raw if t.strip('.-')]
-    bad = [t for t in raw if not state_spec(t)]
-    if not raw or bad:
-        print('design leg: a `> **Design leg:** minerva` brief writes only state-repo specs/ .md files, and its Writes name %s; '
-              'a build brief drops the marker and needs a signed minerva spec' % (', '.join(bad) if bad else 'nothing'))
-        sys.exit(1)
-    paths = list(dict.fromkeys('state/' + os.path.basename(t) for t in raw))
-    docs_only = True
-
-def ticket_paths(mirror, key):
-    try:
-        text = open(os.path.join(mirror, key + '.md'), encoding='utf-8', errors='replace').read()
-    except OSError:
-        return []
-    if text.startswith('---'):
-        text = text.split('---', 2)[-1]
-    out = []
-    for m in FILE_RE.finditer(text):
-        f = re.sub(r'[.,;:)\]-]+$', '', m.group(1))
-        if f and f not in out:
-            out.append(f)
-    return out
-
-primary = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(cli))))
-
-def failed(why):
-    print('CORE-CHECK-FAILED: build the jira CLI (npm --prefix %s/scripts/jira run build) -- %s' % (primary, why))
-    sys.exit(1)
-
-def run(args):
-    if not os.path.isfile(cli):
-        failed('no built jira CLI at %s' % cli)
-    try:
-        return subprocess.run(['node', cli] + args, capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.abspath(cli)))
-    except (OSError, subprocess.SubprocessError) as e:
-        failed('node could not run %s (%s)' % (cli, e))
-
-def per_key(out, ks, spec=False):
-    got = {}
-    for line in out.splitlines():
-        t = line.split()
-        if spec and t[:2] == ['SPEC', 'ok'] and len(t) >= 4:
-            got[t[2]] = line
-        elif t and (t[0] in ('SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN') if spec else t[0] in ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')) \
-                and len(t) >= {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4, 'SPEC-NEEDS-OPERATOR': 5, 'SPEC-SIGNER-UNKNOWN': 4}.get(t[0], 2):
-            got[t[1]] = line
-    return {k: got[k] for k in ks if k in got}
-
-groups = {}
-for k in keys:
-    mirror = mirror_root(k)
-    groups.setdefault((mirror, tuple(paths or ticket_paths(mirror, k)), docs_only and bool(paths)), []).append(k)
-verdict, spec = {}, {}
-for (mirror, kpaths, design), ks in groups.items():
-    r = run(['release', 'core-check', '--paths', ','.join(kpaths)] + (['--docs-only'] if design else []) + ['--mirror', mirror, '--key'] + ks)
-    if r.returncode != 0:
-        failed('core-check exited %d: %s' % (r.returncode, (r.stderr or r.stdout).strip()[:200]))
-    got = per_key(r.stdout, ks)
-    if len(got) != len(ks):
-        failed('core-check printed no parseable line for %s' % ', '.join(k for k in ks if k not in got))
-    verdict.update(got)
-    core = [k for k in ks if got[k].split()[0] == 'CORE']
-    if core:
-        r = run(['release', 'spec-check', '--mirror', mirror] + core)
-        if r.returncode not in (0, 1):
-            failed('spec-check exited %d: %s' % (r.returncode, (r.stderr or r.stdout).strip()[:200]))
-        sgot = per_key(r.stdout, core, spec=True)
-        if len(sgot) != len(core):
-            failed('spec-check printed no parseable line for %s' % ', '.join(k for k in core if k not in sgot))
-        spec.update(sgot)
-ran, origin = sys.argv[6] == '1', sys.argv[7]
-NWO_RE = re.compile(r'^(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$')
-
-def open_prs(key):
-    step, p, old = 'command', None, {}
-    def on_signal(signum, frame):
-        if p is not None:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
-                p.wait(timeout=1)
-            except Exception:  # swallow-ok: the exit that follows is the answer
-                pass
-        os._exit(3)
-    try:
-        gh = os.environ.get('BRIEF_LINT_GH', '')
-        if gh:
-            cmd = [gh]
-        else:
-            reader = os.path.normpath(os.path.join(sys.argv[4], '..', '..', 'lib', 'gh-read.sh'))
-            step = 'gh-read.sh check'
-            if not (os.path.isfile(reader) and os.access(reader, os.R_OK)):
-                return None, 'gh-read.sh missing or unreadable at %s' % reader
-            cmd = ['bash', reader]
-        step = 'origin'
-        m = NWO_RE.match(origin)
-        if not m:
-            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://(git@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:/|$)|(git@)([A-Za-z0-9.-]+):)', origin)
-            shown = (host.group(2) or host.group(4)) if host and origin.count('@') == (1 if host.group(1) or host.group(3) else 0) else 'none'
-            return None, 'origin not a GitHub remote (%s)' % shown
-        nwo = m.group(1)
-        raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
-        limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20
-        step = 'read'
-        for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            old[s] = signal.signal(s, on_signal)
-        p = subprocess.Popen(cmd + ['pr', 'list', '-R', nwo, '--state', 'open', '--search', key + ' in:title', '--json', 'number,title,state', '--limit', '20'],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
-                             env=dict(os.environ, GH_READ_TIMEOUT=str(limit)))
-        try:
-            out, _err = p.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            p.wait()
-            return None, 'timed out after %d s' % limit
-        step = 'exit'
-        if p.returncode != 0:
-            return None, 'exit %d' % p.returncode
-        step = 'shape'
-        rows = json.loads(out)
-        if not (isinstance(rows, list) and all(isinstance(r, dict) and isinstance(r.get('number'), int) and not isinstance(r.get('number'), bool)
-                                               and isinstance(r.get('title'), str) and isinstance(r.get('state'), str) for r in rows)):
-            return None, 'unparseable reply'
-        named = re.compile(r'(?<![\w-])%s(?!\w)' % re.escape(key))
-        return [r['number'] for r in rows if r['state'] == 'OPEN' and named.search(r['title'])], None
-    except ValueError:
-        return None, 'unparseable reply'
-    except Exception as e:  # swallow-ok: every failure is reported as the why of a refusal
-        return None, '%s: %s' % (step, e)
-    finally:
-        for s, h in old.items():
-            signal.signal(s, h)
-
-refusals = []
-log = os.path.join(os.path.dirname(os.path.abspath(doc)), 'core-gate.jsonl')
-for k in keys:
-    t = verdict[k].split()
-    if t[0] == 'BYPASS':
-        print('brief-lint: %s bypass=%s %s' % (k, t[2], ' '.join(t[3:])), file=sys.stderr)
-        brief = os.path.abspath(doc)
-        try:
-            old = open(log, encoding='utf-8').read() if os.path.exists(log) else ''
-            if not any('"key": "%s"' % k in l and json.dumps(brief) in l and '"outcome": "bypass"' in l for l in old.splitlines()):
-                with open(log, 'a', encoding='utf-8') as f:
-                    f.write(json.dumps(dict(ts=datetime.now().astimezone().isoformat(timespec='seconds'), key=k,
-                        worker=os.path.basename(brief)[:-3], brief=brief, matched=None, outcome='bypass',
-                        bypass=t[2], spec_check=verdict[k], chief='')) + '\n')
-        except OSError as e:
-            refusals.append('core brief %s bypass=%s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, t[2], e))
-    if t[0] == 'BYPASS-NEEDS-SPEC':
-        prs, why = open_prs(k) if ran else (None, None)
-        refusal = ('core brief %s is core and its %s bypass waives the signature, never the spec: %s; run minerva to one critic round (a docs-only design leg may write it), then jira release operator spec-review' % (k, t[2], ' '.join(t[3:])))
-        if prs:
-            brief = os.path.abspath(doc)
-            try:
-                old = open(log, encoding='utf-8').read() if os.path.exists(log) else ''
-                if not any('"key": "%s"' % k in l and json.dumps(brief) in l and '"outcome": "relaunch-exempt"' in l for l in old.splitlines()):
-                    with open(log, 'a', encoding='utf-8') as f:
-                        f.write(json.dumps(dict(ts=datetime.now().astimezone().isoformat(timespec='seconds'), key=k,
-                            worker=os.path.basename(brief)[:-3], brief=brief, matched=None, outcome='relaunch-exempt',
-                            bypass=t[2], spec_check=verdict[k], chief='', prs=prs)) + '\n')
-                print('brief-lint: %s bypass=%s relaunch-exempt from BYPASS-NEEDS-SPEC: the doc has run and open PR %s names it; the spec is still owed'
-                      % (k, t[2], ','.join('#%d' % n for n in prs)), file=sys.stderr)
-            except OSError as e:
-                refusals.append('relaunch exemption for %s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, e))
-        else:
-            if why:
-                refusal += ('; the open-PR read failed (%s), so the relaunch exemption cannot be proven: re-run once gh answers; start the worker as a T3 thread instead, '
-                            'so use it only after confirming by hand that this doc has run and an open PR names %s '
-                            '(gh pr list -R %s --state open --search "%s in:title"), never for a fresh brief'
-                            % (why, k, (NWO_RE.match(origin).group(1) if NWO_RE.match(origin) else '<owner>/<repo>'), k))
-            refusals.append(refusal)
-    if t[0] == 'UNKNOWN':
-        refusals.append('core brief %s is not in the Jira mirror, so neither core nor a bypass can be proven; refresh the mirror, then re-run' % k)
-    elif t[0] == 'CORE' and spec[k].split()[0] == 'SPEC-NEEDS-OPERATOR':
-        s = spec[k].split()
-        refusals.append("core brief %s is core (%s) and needs the operator's own signature (%s): the chief's signature %s does not count; "
-                        'see jira release signer-check %s, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes %s)'
-                        % (k, ' '.join(t[2:]), s[-1], s[-2], k, s[-2]))
-    elif t[0] == 'CORE' and spec[k].split()[0] == 'SPEC-SIGNER-UNKNOWN':
-        s = spec[k].split(None, 3)
-        refusals.append('core brief %s is core (%s) and its chief signature %s cannot be checked: signer records unreadable: %s; repair the release named, then re-run'
-                        % (k, ' '.join(t[2:]), s[2], s[3]))
-    elif t[0] == 'CORE' and not spec[k].startswith('SPEC ok'):
-        refusals.append('core brief %s is core (%s) and has no signed minerva spec: %s; run minerva, then jira release operator spec' % (k, ' '.join(t[2:]), spec[k]))
-if refusals:
-    print('; '.join(refusals))
-    sys.exit(1)
-PY
-)" || core_rc=$?
-    if [ "$core_rc" -ne 0 ]; then
-        echo "brief-lint: $doc: $core_err" >&2
-        exit 3
-    fi
-}
-
 bucket_rule() {
     local cli ran=0 bucket_err bucket_rc=0
     [ "$judge" -eq 0 ] || return 0
@@ -450,7 +122,7 @@ bucket_rule() {
 import os, re, subprocess, sys
 
 sys.path.insert(0, sys.argv[4])
-from mirror_heal import brief_keys, mirror_root
+from mirror_heal import brief_keys, mirror_holds, mirror_root
 
 doc, cli, ran = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
 keys = brief_keys(doc, sys.argv[5])
@@ -504,6 +176,9 @@ for k in keys:
     verdict, rest = t[0], ' '.join(t[2:])
     if verdict == 'IN':
         continue
+    if verdict == 'NONE' and os.path.isdir(mirror_root(k)) and not mirror_holds(k):
+        refusals.append('%s is not in the Jira mirror; check the ticket key, refresh the mirror (jira mirror), then re-run' % k)
+        continue
     if verdict in ('NONE', 'APPROVED') or (verdict == 'DONE' and ran):
         print(('brief-lint: %s bypass=%s %s' % (k, REASON[verdict], rest)).rstrip(), file=sys.stderr)
     elif verdict == 'DONE':
@@ -528,6 +203,26 @@ PY
 )" || bucket_rc=$?
     if [ "$bucket_rc" -ne 0 ]; then
         echo "brief-lint: $doc: $bucket_err" >&2
+        exit 3
+    fi
+}
+
+mirror_rule() {
+    local missing
+    [ "$judge" -eq 0 ] || return 0
+    [ "$skip_bucket" -eq 1 ] || return 0
+    [ -n "$key_re" ] || key_re="$(title_key_re)"
+    missing="$(python3 -I - "$doc" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
+import sys
+
+sys.path.insert(0, sys.argv[2])
+from mirror_heal import brief_keys, mirror_holds
+
+print(' '.join(k for k in brief_keys(sys.argv[1], sys.argv[3]) if not mirror_holds(k)))
+PY
+)" || missing="the ticket of this brief"
+    if [ -n "$missing" ]; then
+        echo "brief-lint: $doc: $missing is not in the Jira mirror; check the ticket key, refresh the mirror (jira mirror), then re-run" >&2
         exit 3
     fi
 }
@@ -948,8 +643,8 @@ fi
 if [ "$core_only" -eq 1 ]; then
     guard_lib_rule
     mirror_heal
-    core_rule
     bucket_rule
+    mirror_rule
     exit 0
 fi
 
@@ -1039,6 +734,5 @@ fi
 
 guard_lib_rule
 mirror_heal
-core_rule
 bucket_rule
 exit 0

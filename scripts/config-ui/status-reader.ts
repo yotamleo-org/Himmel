@@ -345,7 +345,7 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
-  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -569,17 +569,18 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
-    const { slug, named, copy } = settings(), key = JSON.stringify([asked ?? null, slug, named, copy, stamps()]);
-    if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
+    const { slug, named, copy } = settings(), what = JSON.stringify([asked ?? null, slug, named, copy]), key = what + stamps(), from = o.now();
+    if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+    /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
+    const run = { what, key, at: o.now(), until: Infinity, out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return result;
     }) };
-    run.out.catch(drop);
+    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
     return (shared = run).out;
   };
   return {

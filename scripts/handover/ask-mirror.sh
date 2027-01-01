@@ -43,7 +43,6 @@ chief_doc=""
     [ -f "$lockdir/owner.json" ] || continue
     doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
     [ -n "$doc" ] || continue
-    doc="${doc//\\//}"
     digest="$(digest_of "$session_id|$doc")"
     [ -n "$digest" ] || exit 0
     for tokfile in "$token_dir/$digest".*; do
