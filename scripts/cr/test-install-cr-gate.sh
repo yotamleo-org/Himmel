@@ -382,9 +382,9 @@ out=$(bash "$old" --bogus 2>&1); rc=$?
 
 echo "T35: a set GIT_DIR does not change the repository that --target names"
 for at in "$old" "$INSTALLER"; do
-    d="$TMP_ROOT/f35-$(basename "$(dirname "$at")")"; mk_foreign_repo "$d/a" || exit 1; mk_foreign_repo "$d/b" || exit 1
-    out=$(GIT_DIR="$d/b/work/.git" bash "$at" --target "$d/a/work" 2>&1); rc=$?
-    [ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$d/a/work/.git/hooks/pre-push" && [ ! -e "$d/b/work/.git/hooks/pre-push" ] \
+    f35="$TMP_ROOT/f35-$(basename "$(dirname "$at")")"; mk_foreign_repo "$f35/a" || exit 1; mk_foreign_repo "$f35/b" || exit 1
+    out=$(GIT_DIR="$f35/b/work/.git" bash "$at" --target "$f35/a/work" 2>&1); rc=$?
+    [ "$rc" -eq 0 ] && grep -Fq '# himmel-cr-gate-v1' "$f35/a/work/.git/hooks/pre-push" && [ ! -e "$f35/b/work/.git/hooks/pre-push" ] \
         && pass || fail "T35 $at rc=$rc out=$out"
 done
 
