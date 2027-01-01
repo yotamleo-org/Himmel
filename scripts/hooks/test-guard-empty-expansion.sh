@@ -164,8 +164,9 @@ recheck() {
     . "$HERE/../lib/guard-empty-expansion.sh"
     c='x ${A:-a} ${B:-b} ${C:-c} ${D:-d} ${E:-e}'
     guard_expansion_recheck "$T/stub.sh" "$(jq -cn --arg c "$c" '{tool_input:{command:$c}}')" "$c"
-  ) 2> "$T/log/err"
-  echo $?
+    echo $? > "$T/log/rc"
+  ) 2>&1 | cat > "$T/log/err"
+  cat "$T/log/rc"
 }
 most() { sort -n "$T/log/side" | tail -1; }
 row 'five default words, all combinations allowed' 0 "$(recheck none none '')"

@@ -96,7 +96,7 @@ guard_expansion_recheck() {
         fi
         fd=3
         while [ "$fd" -lt 7 ] && [ "$mask" -le "$full" ]; do
-            eval "exec $fd< <(_gee_beside \"\$hook\" \"\$input\" \"\$cmd\" $mask $depth </dev/null)"
+            eval "exec $fd< <(exec </dev/null 2>/dev/null; _gee_beside \"\$hook\" \"\$input\" \"\$cmd\" $mask $depth)"
             fd=$((fd + 1)) mask=$((mask + 1))
         done
         last=$fd fd=3
