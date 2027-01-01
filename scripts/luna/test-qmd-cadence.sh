@@ -79,7 +79,6 @@ default_jobs_snapshot() {
 }
 DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
 export HIMMEL_PROVENANCE_DIR="$HOME/.himmel"
-export USERPROFILE="$HOME"
 export CADENCE_ALERT_SEND_CMD=/bin/true
 export HIMMEL_FLOW_RUNS_LEDGER="$HOME/flow-runs.jsonl"
 export BUN_INSTALL="$TMP_ROOT/bun-none"
@@ -830,13 +829,6 @@ echo "TEST: unknown platform (OSTYPE=beos) exits 2"
 rc=0; out=$(env OSTYPE=beos bash "$SCRIPT" status 2>&1) || rc=$?
 assert_rc "unknown platform rc 2" 2 "$rc"
 assert_contains "unknown platform message" "unsupported platform" "$out"
-
-for ostype in msys cygwin; do
-    echo "TEST: Windows platform (OSTYPE=$ostype) exits 2"
-    rc=0; out=$(env OSTYPE="$ostype" bash "$SCRIPT" status 2>&1) || rc=$?
-    assert_rc "$ostype rc 2" 2 "$rc"
-    assert_contains "$ostype unsupported platform message" "unsupported platform" "$out"
-done
 
 CRON_DIR_FDA="$TMP_ROOT/cron-runners-darwin"
 run_fda() {

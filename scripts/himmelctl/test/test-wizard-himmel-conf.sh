@@ -6,9 +6,9 @@ repo_root=$(git rev-parse --show-toplevel)
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-himmel-conf.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
-HOME="$work" USERPROFILE="$(winpath "$work")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/.himmel/config.json")" \
-  node - "$(winpath "$repo_root")" <<'NODE'
+HOME="$work" HIMMELCTL_CACHE_DIR="$work/cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/.himmel/config.json" \
+  node - "$repo_root" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -210,7 +210,7 @@ async function main() {
       scope: 'user', vault: { mode: 'none', path: '' }, handover: { mode: 'inline', path: '' },
       pluginSet: 'lean', lanes: [], lanesMeaningful: true, alwaysOn: false, secretsWalk: 'run',
       behaviourConfig: { USER_SLUG: 'wizard-user' } }));
-    const env = { ...process.env, HOME: dir, USERPROFILE: dir, HIMMELCTL_REPO_ROOT: repo,
+    const env = { ...process.env, HOME: dir, HIMMELCTL_REPO_ROOT: repo,
       HIMMELCTL_INTERACTIVE: '0', HIMMELCTL_UI_HANDOFF: '0', HIMMELCTL_BIN_DIR: path.join(dir, 'bin'),
       HIMMELCTL_CACHE_DIR: path.join(dir, 'cache'), HIMMEL_LUNA_CONFIG_PATH: policy };
     const invoke = extra => spawnSync(process.execPath, [path.join(root, 'scripts/himmelctl/bin.js'),
@@ -277,7 +277,7 @@ async function main() {
     fs.writeFileSync(profile, JSON.stringify({ schemaVersion: 2, profile: 'starter', devOverlay: false,
       scope: 'user', vault: { mode: 'none', path: '' }, handover: { mode: 'inline', path: '' },
       pluginSet: 'lean', lanes: [], lanesMeaningful: true, alwaysOn: false, secretsWalk: 'skip' }));
-    const env = { ...process.env, HOME: dir, USERPROFILE: dir, HIMMELCTL_REPO_ROOT: repo,
+    const env = { ...process.env, HOME: dir, HIMMELCTL_REPO_ROOT: repo,
       HIMMELCTL_INTERACTIVE: '0', HIMMELCTL_UI_HANDOFF: '0', HIMMELCTL_BIN_DIR: path.join(dir, 'bin'),
       HIMMELCTL_CACHE_DIR: path.join(dir, 'cache'), HIMMEL_LUNA_CONFIG_PATH: policy };
     for (const extra of [['--dry-run'], []]) {
