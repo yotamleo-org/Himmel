@@ -1033,7 +1033,7 @@ check_c23() {
 
 _systemd_user_unit_state() {
     local bin="$1" unit="$2" out
-    out="$(LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
+    out="$(env LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
     case "$out" in
         *"Failed to connect to"*"bus"*)
             printf 'unknown'
@@ -5002,7 +5002,7 @@ c130_station_heal() {
     since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
     case "$since" in
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
-        *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+        *) since=" since $(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || env LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
     esac
     rest="$(cat "$1" 2>/dev/null)" || rest=""
     case "$rest" in
