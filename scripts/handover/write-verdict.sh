@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # write-verdict.sh - the one writer of a judge's signed verdict record.
 # Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github [--suite-skip <test> ...]]
-# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) refused, 7 PR or branch verdicts unreadable.
+# Exit: 0 written, 2 usage, 3 refused caller, 4 refused record, 5 write failed, 6 (--bind) refused, 7 PR or branch verdicts unreadable, 96 test-only seam refused.
 set -u
 if [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; then
     echo "write-verdict: refusing - HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict); nothing written" >&2
