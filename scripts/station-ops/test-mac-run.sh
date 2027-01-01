@@ -180,8 +180,8 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     idle 0
     check "a run that names its ticket keeps that name and does not wait for itself" "$(over_ssh "python3 -I $W/mac-run TICKET-3 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -o 'TICKET-3\", \"waited' $W/state/runs.jsonl; python3 -I $W/mac-run --list | grep -c 'runs .* TICKET-3 '")" "TICKET-3
 1"
-    check "nor does one that says since when it waited, and that time counts" "$(over_ssh "python3 -I $W/mac-run --since $(($(date +%s) - 500)) TICKET-4 -- bash $W/inner_tmp/TICKET-2/prove.sh; grep -cE 'TICKET-4\", \"waited_s\": 50[0-9]' $W/state/runs.jsonl")" "TICKET-4
-1"
+    check "nor does one that says since when it waited" "$(over_ssh "python3 -I $W/mac-run --since $(($(date +%s) - 500)) TICKET-4 -- bash $W/inner_tmp/TICKET-2/prove.sh")" TICKET-4
+    check "and that time counts" "$(grep -cE 'TICKET-4", "waited_s": 50[0-9]' "$W/state/runs.jsonl")" 1
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
     check "nor does a shell that did not come over ssh" "$(ZDOTDIR="$W/z" SSH_CONNECTION="" zsh -c "bash $W/inner_tmp/TICKET-2/prove.sh")" ""
