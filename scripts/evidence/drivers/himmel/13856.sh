@@ -7,6 +7,8 @@
 set -u
 
 repo="$PWD"
+# shellcheck source=../../../lib/portable-time.sh
+. "$repo/scripts/lib/portable-time.sh" || exit 1
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 w="$(mktemp -d "$TMPDIR/ev-log.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -53,8 +55,8 @@ echo "2. a copy 8 days old and one 6 days old, then another run"
 mkdir -p "$log.d" || fail " no-copy-folder"
 printf 'old\n' | gzip -c >"$log.d/run.eightday.gz"
 printf 'young\n' | gzip -c >"$log.d/run.sixdays0.gz"
-touch -d '8 days ago' "$log.d/run.eightday.gz"
-touch -d '6 days ago' "$log.d/run.sixdays0.gz"
+portable_touch_ago 11520 "$log.d/run.eightday.gz"
+portable_touch_ago 8640 "$log.d/run.sixdays0.gz"
 tick "run three" || bad="$bad third-run"
 show
 if [ -e "$log.d/run.eightday.gz" ]; then echo "   8 day copy: still there"; bad="$bad old-copy-kept"; else echo "   8 day copy: removed"; fi
