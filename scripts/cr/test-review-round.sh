@@ -732,9 +732,6 @@ case "${RR_STUB_PS:-}" in
 esac
 exec "$RR_REAL_PS" "$@"
 STUB
-# The start's bound waits for an event, so a slow machine cannot end it early:
-# RR_STUB_BOUND=hung runs its seconds once the stub hangs, =gate ends it when the row opens RR_GATE.
-# From then on each wait the program asks for is written down: that sum, not the clock, is how long a refusal takes.
 cat > "$sb/sleep" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${RR_STUB_BOUND:-}" ] && [ "${1:-}" = "${CR_REVIEW_START_TIMEOUT_SECS:-}" ]; then
