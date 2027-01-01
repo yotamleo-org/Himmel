@@ -772,7 +772,7 @@ js_end_rows() {
         case "$want" in
             green) [ "$got" -eq 0 ] && ok=1 ;;
             early) [ "$got" -ne 0 ] && grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
-            red) [ "$got" -ne 0 ] && grep -q 'seen-failure' "$FX/js-end.out" && ! grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+            red) [ "$got" -eq 1 ] && grep -q 'seen-failure' "$FX/js-end.out" && ! grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
         esac
         if [ "$ok" = 1 ]; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
     done <<'ROWS'
@@ -785,7 +785,11 @@ ROWS
 }
 js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";' '["--test", new URL("./inner.test.mjs", import.meta.url).pathname]'
 js_end_rows bun scripts/vault/tests/js-end.test.ts 'import { test } from "bun:test";' '["test", new URL("./inner.test.ts", import.meta.url).pathname]'
-rm -rf "$FX/scripts/lessons" "$FX/scripts/vault" "$FX/js-end.out"
+mkf ended.mjs-other.mjs 'export default async function* (events) { for await (const event of events) yield `${event.type}\n`; }'
+mkf scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test"; test("one", () => { process.exit(0); });'
+( cd "$FX" && HIMMEL_OFFBOX_NODE_REPORTER="$FX/ended.mjs" NODE_OPTIONS="--test-reporter=$FX/ended.mjs-other.mjs --test-reporter-destination=stdout" bash "$IS" --run scripts/lessons/tests/js-end.test.mjs >"$FX/js-end.out" 2>&1 ); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'did not report the end of its run' "$FX/js-end.out"; then pass "13966 --run node: another reporter with a longer path does not stand in for the end record"; else fail "13966 --run node, longer reporter path: rc=$rc: $(tail -n 5 "$FX/js-end.out")"; fi
+rm -rf "$FX/scripts/lessons" "$FX/scripts/vault" "$FX/js-end.out" "$FX/ended.mjs-other.mjs"
 rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
 
 change scripts/machine-setup/uninstall-plugins.sh

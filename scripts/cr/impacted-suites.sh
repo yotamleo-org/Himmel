@@ -505,7 +505,7 @@ run_suite() {
                     fi ;;
             esac
             case "$cmd" in
-                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && "${NODE_OPTIONS:-}" = *"--test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER"* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
+                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && " ${NODE_OPTIONS:-} " = *" --test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER "* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
                 *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
             esac
             eval "$cmd"
