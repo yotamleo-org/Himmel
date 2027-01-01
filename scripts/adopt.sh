@@ -756,16 +756,30 @@ find_others_edits() {
     fi
   done
 }
-settings_besides_plugins() {
+settings_now() {
   local f="$TARGET/.claude/settings.json"
-  [[ -s "$f" ]] || { echo '{}'; return 0; }
+  if [[ -s "$f" ]]; then cat "$f"; else echo '{}'; fi
+}
+only_plugins_added() {
+  local starter=false also=""
+  [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && starter=true
+  [[ $WITH_GUARD_PLUGIN -eq 1 ]] && also=himmel-guard@himmel
   # shellcheck disable=SC2016
-  jq -S --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
-    reduce ("enabledPlugins", "extraKnownMarketplaces") as $k (.;
+  jq -e -n --argjson starter "$starter" --arg also "$also" --slurpfile old <(printf '%s' "$1") --slurpfile new <(settings_now) --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
+    def rest: reduce ("enabledPlugins", "extraKnownMarketplaces") as $k (.;
       if (.[$k] | type) == "object" then
         .[$k] |= with_entries(select(.key as $name | $himmel[0][$k] | has($name) | not))
         | if .[$k] == {} then del(.[$k]) else . end
-      else . end)' "$f" 2>/dev/null || cat "$f"
+      else . end);
+    def changed($k): $himmel[0][$k] | keys[] | select($old[0][$k][.] != $new[0][$k][.]);
+    ($old[0] | rest) == ($new[0] | rest)
+    and all(changed("enabledPlugins"); . as $name
+      | $new[0].enabledPlugins[$name] == ($name == $also or ($himmel[0].enabledPlugins[$name] == true
+          and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null)))))
+    and all(changed("extraKnownMarketplaces");
+      $himmel[0].extraKnownMarketplaces[.] as $ours | $new[0].extraKnownMarketplaces[.] as $now
+      | $now != null and ($now.autoUpdate // $ours.autoUpdate) == $ours.autoUpdate
+        and ($ours.source.source != "github" or $now.source == $ours.source))' >/dev/null 2>&1
 }
 wrote() {
   [[ "$STEP_FILE" == "$1" ]] || return 0
@@ -775,7 +789,7 @@ wrote() {
 settings_written() { wrote .claude/settings.json; }
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
-  if [[ -n "$STEP_KEEPS" && "$(settings_besides_plugins)" != "$STEP_KEEPS" ]]; then note_others_edit "$STEP_FILE"; fi
+  if [[ -n "$STEP_KEEPS" ]] && ! only_plugins_added "$STEP_KEEPS"; then note_others_edit "$STEP_FILE"; fi
   if [[ $STEP_HASHED -eq 1 ]]; then find_others_edits "$STEP_FILE"; else remember_written "$STEP_FILE"; fi
   STEP_FILE=""; STEP_KEEPS=""; STEP_HASHED=0
 }
@@ -783,7 +797,7 @@ writes() {
   local rc
   find_others_edits "$1"
   STEP_FILE="$1"; shift
-  if [[ "$1" == install_plugins ]]; then STEP_KEEPS="$(settings_besides_plugins)"; fi
+  if [[ "$1" == install_plugins ]]; then STEP_KEEPS="$(settings_now)"; fi
   "$@"; rc=$?
   end_write
   return "$rc"
@@ -893,6 +907,7 @@ commit_in_own_index() {
   for f in "${PORTABLE_FILES[@]}"; do
     if ! git -C "$TARGET" cat-file --filters ":$f" > "$GIT_INDEX_FILE.copy" || ! copy_matches "$f" "$GIT_INDEX_FILE.copy"; then note_others_edit "$f"; fi
   done
+  while IFS= read -r f; do note_others_edit "$f"; done < <(git -C "$TARGET" diff --name-only -- "$@")
   local -a ours=()
   for f in "$@"; do
     if edited_by_others "$f"; then git -C "$TARGET" reset -q -- "$f" || return 1; else ours+=("$f"); fi
