@@ -88,6 +88,9 @@ function seedOrder(db) {
   line('Import events from a phone', 'front', 'Two of three kinds of event file work. The third is being tested.', { rank: '1', why: 'phones first' });
 }
 
+/** A machine of a user without a state database: the real one of this computer is never looked at. */
+export const noStateDb = (root) => ({ HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: path.join(root, 'no-db') });
+
 /** events = more rows of [kind, subject, body, ts], in the order they are written. */
 export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, top = false, waves = false, pieces = false, events = [], now = new Date() } = {}) {
   const d = dirs(scratch);
