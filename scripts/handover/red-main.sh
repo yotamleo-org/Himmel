@@ -269,7 +269,7 @@ robot_runs() {
         | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
         | select((.created_at | fromdate) > now - 8 * 86400)
         | .what = (.display_title | capture("^(?<e>[^ ]+ in [^ ,]+)[^ ]*(, [^ ]+)*(?<f>( for .*?)?)( - Update.*)?$") // {e: .display_title, f: ""} | .e + .f)]
-        | group_by(.what)[] | max_by(.id) | select(.conclusion != "success") | "Dependabot could not look for \(.what): run \(.id)"'
+        | group_by(.what)[] | max_by(.id) | select(.conclusion != "success") | "Dependabot could not look for \(.what | gsub("[^A-Za-z0-9 ._/@,-]"; "") | .[0:120]): run \(.id)"'
 }
 
 look_robots() {

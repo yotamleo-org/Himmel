@@ -18,7 +18,7 @@ cat report
 SH
 cat > "$W/bin/gh" <<'SH'
 #!/usr/bin/env bash
-if [ "$1 $2" = "issue list" ]; then [ ! -e "$STAND/list-fails" ] || exit 1; cat "$STAND/open"; exit 0; fi
+if [ "$1 $2" = "issue list" ]; then case "$*" in *"--app github-actions"*) ;; *) exit 1 ;; esac; [ ! -e "$STAND/list-fails" ] || exit 1; cat "$STAND/open"; exit 0; fi
 printf '%s|' "$@" >> "$STAND/writes"
 echo >> "$STAND/writes"
 SH
@@ -28,8 +28,8 @@ git -C "$W/repo" init -q
 touch "$W/repo/a/bun.lock" "$W/repo/b/bun.lock"
 git -C "$W/repo" add a/bun.lock b/bun.lock
 audit() { : > "$W/writes"; bash "$SCRIPT" "$W/repo" > "$W/out" 2>&1; rc=$?; }
-fault='{"minimist":[{"url":"https://github.com/advisories/GHSA-aaaa","severity":"critical","vulnerable_versions":"<1.2.6"}]}'
-title='critical security fault in minimist, used in a (GHSA-aaaa)'
+fault='{"minimist":[{"url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"critical","vulnerable_versions":"<1.2.6"}]}'
+title='critical security fault in minimist, used in a (GHSA-aaaa-bbbb-cccc)'
 
 echo '{}' > "$W/repo/a/report"
 echo '{}' > "$W/repo/b/report"
@@ -39,6 +39,13 @@ yes "without a fault nothing is written" '[ "$rc" = 0 ] && [ ! -s "$W/writes" ]'
 echo "$fault" > "$W/repo/a/report"
 audit
 yes "a fault opens one issue that names package, folder and advisory" '[ "$rc" = 0 ] && [ "$(grep -c "^issue|create" "$W/writes")" = 1 ] && grep -Fq -- "--title|$title|" "$W/writes"'
+echo '{"minimist":[{"url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"critical","vulnerable_versions":"<1.2.6 @someone [x](http://y)"}]}' > "$W/repo/a/report"
+audit
+yes "text in an advisory mentions nobody and links nowhere" '[ "$rc" = 0 ] && [ "$(grep -c "^issue|create" "$W/writes")" = 1 ] && ! grep -Eq "@|\[|\(http" "$W/writes"'
+echo '{"minimist":[{"url":"https://example.com/x","severity":"critical","vulnerable_versions":"<1.2.6"}]}' > "$W/repo/a/report"
+audit
+yes "an advisory at another address is an error and writes nothing" '[ "$rc" = 1 ] && [ ! -s "$W/writes" ]'
+echo "$fault" > "$W/repo/a/report"
 printf '7\t%s\n' "$title" > "$W/open"
 audit
 yes "a fault with an open issue opens no second one and closes nothing" '[ "$rc" = 0 ] && ! grep -q "^issue" "$W/writes"'
