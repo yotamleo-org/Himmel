@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: .codex/codex-hook-adapter.sh::refused this call and gave no reason
+# mutate: .codex/codex-hook-adapter.sh::[ "$code" = "2" ] && is_deny=1
 # evidence: In Codex every refusal by a check before a tool call carries a reason: a check that gives none is named, the older block answer is understood on one line and over several, and an ordinary call runs (https://github.com/yotamleo-org/Himmel).
 # not-shown: a real Codex session; it runs by hand on a test machine (https://github.com/yotamleo-org/Himmel)
 set -u
