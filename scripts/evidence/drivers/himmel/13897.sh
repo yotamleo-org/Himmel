@@ -75,6 +75,12 @@ check bash $s/profile-settings.sh 2 'HIMMEL_PROFILE_REPO'
 check node $s/vendored-skill-dupes.mjs 2 'keep the upstream plugin'
 check bash $s/worker-cost-report.sh 0 'Tab-separated: group, number of workers'
 
+check bash scripts/api-lane/strip-env.sh 2 'without the Anthropic credentials'
+check node scripts/api-lane/cache-report.mjs 2 'cheaper TTL per call kind and model'
+check bash scripts/cr/cr-reset.sh 2 'not deleted'
+check bash scripts/handover/chief-kit/run-suite.sh 2 'CHECKPOINT <i>/<n> <root>'
+check bash scripts/handover/chief-kit/delta-class.sh 2 'sage: delta-class.sh'
+
 if [ -n "$fails" ]; then
     echo "EVIDENCE-CLAIM fails:$fails"
     exit 1
