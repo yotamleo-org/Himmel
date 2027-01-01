@@ -52,12 +52,14 @@ async function silence(page: Page, path: string) {
   await page.route((u) => u.pathname === path && !u.searchParams.has("part"), (route) => { if (on) held.push(route); else return route.fallback(); });
   return { begin: () => { on = true; }, held: () => held.length, end: async () => { on = false; for (const r of held.splice(0)) await r.abort(); } };
 }
+/** The server may keep one status answer for a minute. */
+const SERVER_KEEPS_MS = 60_000;
 /** Lets the page's clock run until `check` holds: the page asks by its clock, the server answers in real time. */
-const until = (page: Page, check: () => Promise<void>, step = 10_000) =>
-  expect(async () => { await page.clock.runFor(step); await check(); }).toPass({ timeout: 40_000 });
+const until = (page: Page, check: () => Promise<void>, step = 10_000, timeout = 40_000) =>
+  expect(async () => { await page.clock.runFor(step); await check(); }).toPass({ timeout });
 
 test("the Status page follows the server and recovers after silence, a restart and a key that no longer counts", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(210_000);
   const seed = (mode: string) => JSON.parse(execFileSync(process.execPath, [STATUS_FIXTURE, dir, mode], { encoding: "utf8" })).env;
   const start = service({ GH_REPO: "o/n", HIMMEL_STATUS_OPERATOR_VIEW: "on", ...seed("populated"), ...seed("sources") });
   const prs = join(dir, "gh-prs.json"), ticket = join(dir, "jira-copy", "PROJ-5.md");
@@ -75,7 +77,7 @@ test("the Status page follows the server and recovers after silence, a restart a
 
   writeFileSync(ticket, readFileSync(ticket, "utf8").replaceAll("Import events from a file", "Import events from a folder"));
   writeFileSync(join(dir, "jira-copy", ".cursor.json"), JSON.stringify({ lastSync: new Date().toISOString() }));
-  await until(page, () => expect(status).toContainText("Import events from a folder", { timeout: 1_000 }));
+  await until(page, () => expect(status).toContainText("Import events from a folder", { timeout: 1_000 }), 2_000, SERVER_KEEPS_MS + 20_000);
 
   quiet.begin();
   await page.clock.runFor(11_000);
