@@ -433,6 +433,28 @@ test('the count names unreviewed heads when CodeRabbit wrote no row at all', () 
   assert.match(r.stdout, /heads another reviewer saw with no CodeRabbit row: 1/);
 });
 
+test('the old place of the count gives the same exports, runs nothing when loaded, and runs when started', async () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
+  const env = gitCleanEnv();
+  delete env.CR_LEDGER;
+  const here = dirname(fileURLToPath(import.meta.url));
+  const old = join(here, 'coderabbit-count.mjs');
+  const moved = join(here, '../handover/coderabbit-count.mjs');
+  const node = (...args) => {
+    const r = spawnSync(process.execPath, args, { cwd: f.repo, encoding: 'utf8', env });
+    return [r.status, r.stdout, r.stderr];
+  };
+  assert.deepEqual(node('--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(old).href)})`), [0, '', '']);
+  const before = await import(pathToFileURL(old).href);
+  const now = await import(pathToFileURL(moved).href);
+  assert.deepEqual(Object.keys(before), Object.keys(now));
+  assert.equal(before.countReviews, now.countReviews);
+  assert.match(node(old)[1], /heads another reviewer saw/);
+  assert.deepEqual(node(old), node(moved));
+  assert.equal(node(old, '--bad')[0], 64);
+});
+
 test('a dirty or untracked checkout sends nothing', () => {
   const f = fixture();
   writeFileSync(join(f.repo, 'new.txt'), 'x\n');
