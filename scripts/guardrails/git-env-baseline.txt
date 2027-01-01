@@ -99,7 +99,6 @@ SHELL:scripts/hooks/inject-where-are-we.sh
 SHELL:scripts/hooks/install-cr-pre-push-legacy.sh
 SHELL:scripts/hooks/install-main-ref-transaction.sh
 SHELL:scripts/hooks/jira-nudge-on-end.sh
-SHELL:scripts/hooks/memory-index-state-notice.sh
 SHELL:scripts/hooks/orchestrator-inline-guard.sh
 SHELL:scripts/hooks/record-hook-integrity.sh
 SHELL:scripts/hooks/record-primary-baseline.sh
@@ -107,8 +106,6 @@ SHELL:scripts/hooks/refresh-statusline-caches-periodic.sh
 SHELL:scripts/hooks/refresh-where-are-we-on-end.sh
 SHELL:scripts/hooks/telegram-notification.sh
 SHELL:scripts/hooks/telegram-session-end.sh
-SHELL:scripts/lanes/bench/scorecard/dead-parts.sh
-SHELL:scripts/lanes/bench/scorecard/merged-count.sh
 SHELL:scripts/lanes/worker-pr-open.sh
 SHELL:scripts/lanes/stop-worker.sh
 
@@ -126,7 +123,6 @@ SHELL:scripts/cr/pr-check-context.sh
 # Shell test stub: a heredoc fake-git fixture that falls through to /usr/bin/git; not a gate call.
 SHELL:scripts/hooks/capture-baseline.sh
 # Shell test libs: sourced by the write-fence suites; bare sourced-lib marker has no reason yet.
-SHELL:scripts/hooks/lib-test-write-fence-matrix.sh
 SHELL:scripts/hooks/lib-test-write-fence.sh
 # Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked.
 FILE:scripts/handover/chief-kit/gen-briefs.py

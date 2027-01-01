@@ -1,5 +1,6 @@
 // scripts/lanes/tests/codex-bank-probe.test.mjs
 // Fixture-driven tests for the codex bank probe + TTL'd cache read.
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

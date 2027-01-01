@@ -333,8 +333,6 @@ runner_for() {
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
         scripts/telegram/*.test.mjs|scripts/telegram/*.test.js|scripts/telegram/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
-        scripts/vault/tests/*.test.mjs|scripts/vault/tests/*.test.js|scripts/vault/tests/*.test.ts)
-            printf 'bun test %q --dots\n' "$path" ;;
         scripts/config-ui/tests/*.test.mjs|scripts/config-ui/tests/*.test.js|scripts/config-ui/tests/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
         marketplace/plugins/luna-correlate/*.test.mjs|marketplace/plugins/luna-correlate/*.test.js|marketplace/plugins/luna-correlate/*.test.ts)
@@ -375,7 +373,6 @@ hook-lib-suites|hook-lib|check-hook-lib-suites.sh
 matrix-npm-test|npm-test|npm test
 luna-vitals|bun-test|scripts/luna-vitals && bun install
 telegram-suites|bun-test|scripts/telegram --dots
-vault-suites|bun-test|scripts/vault/tests --dots
 config-ui-suites|bun-test|scripts/config-ui --dots
 luna-correlate|bun-test|marketplace/plugins/luna-correlate && bun install
 telegram-himmel|bun-test|marketplace/plugins/telegram-himmel && bun install
@@ -503,6 +500,10 @@ run_suite() {
                         echo "impacted-suites: $d/node_modules/.bin/vitest is missing after the dep install: install $d's dependencies; this never falls back to npx" >&2
                         return 2
                     fi ;;
+            esac
+            case "$cmd" in
+                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && " ${NODE_OPTIONS:-} " = *" --test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER "* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
+                *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
             esac
             eval "$cmd"
             return $? ;;
@@ -1309,8 +1310,6 @@ scripts/himmelctl/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/hooks/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/lanes/* scripts/hooks/run-hook-with-bash.test.mjs
 marketplace/plugins/* scripts/hooks/run-hook-with-bash.test.mjs
-scripts/lanes/bench/* scripts/lanes/tests/bench-no-ledger-write.test.mjs
-scripts/lanes/bench/* scripts/lanes/tests/bench-no-telegram-spawner-grep.test.mjs
 marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/build-output.test.js
 scripts/hooks/*.sh scripts/hooks/test-check-hook-file-parse.sh
 scripts/hooks/*.sh scripts/hooks/test-crlf-boundary.sh
@@ -2850,6 +2849,8 @@ fl_phase_rows() {
             elif grep -Fxq "$s" "$p/flakes"; then
                 state=flaky detail=in-pool-retry
             fi
+        elif [ "$state" = fail ] && grep -Fxq "$s" "$p/flakes"; then
+            state=flaky detail=in-pool-retry
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
@@ -3514,6 +3515,10 @@ fi
 
 if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
+    if [ "$shell_only" -eq 0 ]; then
+        n_listed=$(wc -l < "$impacted" | tr -d ' ')
+        [ "$n_listed" -le 50 ] || printf 'impacted-suites: %s suites listed; for the ones to run locally: bash scripts/cr/impacted-suites.sh --plan %q\n' "$n_listed" "$range" >&2
+    fi
     exit 0
 fi
 [ -z "$ci_rest_into" ] || cat "$impacted" > "$ci_rest_into" || io_fail "writing the judged list"

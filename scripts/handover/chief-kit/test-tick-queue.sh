@@ -13,6 +13,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -34,13 +36,13 @@ for f in "$HERE"/../../*; do [ "${f##*/}" = handover ] || ln -s "$f" "$tq/script
 rm -f "$kit/next-dispatchable.sh"
 # shellcheck disable=SC2016  # the stub expands its own variables
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" --- >> "$TQ_ARGS"\nprintf "%%s\\n" "${NEXT_DISPATCH_DEADLINE:-unset}" > "$TQ_ARGS.deadline"\nsleep "${TQ_SLEEP:-0}"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
-cp -r "$W/repo" "$tq/repo"
+cp -RP "$W/repo" "$tq/repo"
 TM="$tq/mirror/$KP" TS="$tq/state"
 TQDOC="$W/handover/tq-chief.md"
 cp "$QF/chief-doc.md" "$TQDOC"
 export TQ_ARGS="$tq/args.log" TQ_ROWS="$tq/rows.txt"
 : > "$TQ_ARGS"; cp "$QF/expected.txt" "$TQ_ROWS"
-base="$TS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$TQDOC")" "$TM" | cksum | cut -d' ' -f1)"
+base="$TS/tick-pool-$(printf '%s\n%s' "$(canon_path_partial "$TQDOC")" "$TM" | cksum | cut -d' ' -f1)"
 
 tick_q() {
     env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" REPO="$tq/repo" TICK_POOL_WAIT="${TQ_WAIT:-0}" \

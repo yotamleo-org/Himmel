@@ -34,7 +34,7 @@
 ^(CODEOWNERS|CLAUDE\.md|AGENTS\.md)$
 ^scripts/trust/
 ^scripts/guardrails/([^/]+\.(json|txt)|check-git-env-scrub\.sh|graphify-fence\.sh|guard-gh\.sh|leak-classes\.sh|lesson-write-fence\.sh|lint-fail-open\.sh)$
-^scripts/ci/(test-root-vitest-sandbox\.sh$|test-check-doc-literals\.sh$|test-check-taught-search-forms\.sh$|test-check-bash32-parse\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
+^scripts/ci/(test-root-vitest-sandbox\.sh$|test-check-doc-literals\.sh$|test-check-taught-search-forms\.sh$|test-check-bash32-parse\.sh$|test-record-reads\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
 ^marketplace/plugins/obsidian-triage/tools/ensure-deps\.sh$
 # Policy read by CI helpers: the contexts check-ci.sh may drop and the check classes of the ci:go release.
 ^scripts/ci/fixtures/(maintainer-except-contexts\.txt|cr-first-check-classes\.tsv)$
@@ -65,7 +65,7 @@
 # The scripted GO: auto-go.sh repeats the chief's GO checks and, from slice A1b, writes the GO.
 ^scripts/handover/chief-kit/auto-go\.sh$
 # The silent-worker merge: silent-go-merge.sh runs merge-on-green.sh on a GO'd PR whose worker went silent.
-^scripts/handover/chief-kit/silent-go-merge\.sh$
+^scripts/handover/(chief-kit/)?silent-go-merge\.sh$
 ^scripts/handover/chief-kit/test-silent-go-merge\.sh$
 # The merge-forward gate and the flag-free planner and graph it runs (the flag-reading planner wrapper stays off).
 ^scripts/handover/merge-forward-check\.sh$
@@ -117,22 +117,22 @@
 ^scripts/hooks/(check-(cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy|worktree-owner-hook))
 # RED suites for the trust-path hook denials, allow logic and commit/push gates.
 ^scripts/hooks/test-(block|guard|cadence-deny)-.*\.sh$
-^scripts/hooks/fixtures/block-write-into-main-checkout-forms\.sh$
 ^scripts/hooks/test-(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|require-quiet-run|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs).*\.sh$
 ^scripts/hooks/test-(check-(commit-msg|cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy)).*\.sh$
 # RED suites for the integrity launcher and its canonical/plugin wiring.
 ^scripts/hooks/test-(hook-rewrite-integrity|launcher-lifecycle-integrity|plugin-hook-bash-wiring|wired-hooks-integrity-resolution)\.sh$
 # Verdict, GO and worker-launch authority in the kit.
-^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|grant-delta|go-batch|leg-pretrust|worker-pretrust|headed-arm-leg|headed-arm-worker|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|launch-cloud|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
+^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|grant-delta|go-batch|leg-pretrust|worker-pretrust|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|launch-cloud|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
 ^scripts/handover/chief-kit/session-pid\.sh$
-# The headed worker terminal input sink.
-^scripts/handover/bus-idle-waker\.sh$
+^scripts/handover/close-wrapped-worker\.sh$
+^scripts/handover/(chief-kit/)?platform-dropped\.re$
 # The review gate's verdict writers and deciders.
 ^scripts/cr/(write-verdicts|ledger-append|d1-verdict|triviality-gate|single-family|floor-review|known-findings|residue-scan|orphan-check|review-round|base-resolver|install-cr-gate|cr-pending-audit|cr-reset|pr-check-|emit-gate-fail|failure-classify|lane-classify|handover-bridge|claude-floor|critics\.json|file-deferred-issues|live-gate-e2e)
 # The critic behaviour set and the reviewer eval that measures it: every path
 # scripts/eval/review-panel/cbs.txt expands to, the eval's fixtures, key and rows, and the eval libraries score.py imports.
 ^scripts/cr/(critic-|panel-first-pass\.sh$|perspectives/)
 ^scripts/lib/critics-config\.sh$
+^scripts/handover/critics\.json$
 ^scripts/hermes/invoke\.sh$
 ^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
 ^scripts/eval/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.py$
@@ -143,6 +143,11 @@
 ^scripts/cr/perspectives/outside-security\.md$
 # The CodeRabbit thread recorder merge-on-green.sh runs after a merge.
 ^scripts/cr/cr-thread-recorder\.sh$
+# What the merge starts after it, and the files those load.
+^scripts/handover/(done-check|station-sync|chief-kit/(station-sync|append-results))\.sh$
+^scripts/handover/chief-kit/owed-events\.py$
+^scripts/setup/dedupe-plugin-installs\.sh$
+^scripts/eval/(escapes|conflicts/conflicts|bug-origin/bug-origin-report|cr-ledger/cr_ledger_eval|judge-accuracy/judge_accuracy)\.py$
 # The Telegram routing files that carry an approval: the chief route, live chief file, gate, router and poller.
 ^scripts/telegram/(chief-route|live-chief|gate|router|poller)\.ts$
 ^scripts/telegram/(bus|afk-sudo-route|config-restore-route)\.ts$
@@ -155,9 +160,9 @@
 ^scripts/telegram/run\.ts$
 ^scripts/(telegram/operator-words|jira/src/release/bridge-words)(\.test)?\.ts$
 # The operator's phone line for an out-of-version approval: the writer signs no record unless it exits 0.
-^scripts/handover/chief-kit/(test-)?version-approval-alert\.sh$
+^scripts/handover/(chief-kit/)?(test-)?version-approval-alert\.sh$
 # The operator's phone line for a spec-signer record or his signature: a lift, a station chief default or his signature is written only if it exits 0.
-^scripts/handover/chief-kit/(test-)?spec-signer-alert\.sh$
+^scripts/handover/(chief-kit/)?(test-)?spec-signer-alert\.sh$
 # The operator size-approval route: the station ops run as root after the operator's code, and size-override.sh reads the approval file they write, so an edit to either could mint an approval the operator never gave.
 ^scripts/station-ops/
 ^scripts/handover/chief-kit/(test-)?size-override\.sh$

@@ -13,7 +13,7 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-READERS="memory-bash-line-check check-hook-file-parse"
+READERS="check-hook-file-parse"
 proven=""
 
 state() {

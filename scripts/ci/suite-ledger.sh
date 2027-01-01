@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/suite-ledger.sh — append one row per local suite run to the ledger.
-#
-# Sourced, never executed. suite_ledger_append <suite> <rc> <sec> adds
-#   {"ts":"<UTC>","suite":"<suite>","head":"<sha>","rc":<n>,"sec":<n>,"station":"<host>"}
-# (plus the registry envelope v, host, source, kind) to $HIMMEL_SUITE_LEDGER, default $HOME/.himmel/state/suite-runs.jsonl (the
-# directory is created on demand). Read by suite-runs-summary.sh.
-#
-# It can never change a suite's verdict: every failure is swallowed and the
-# function returns 0. A fixture-marked run (HIMMEL_TEST_FIXTURE=1, set by
-# run-shell-tests.sh around every suite) and a GitHub Actions run record
-# nothing unless HIMMEL_SUITE_LEDGER names a file explicitly, so a suite that
-# drives quiet-run.sh or the runner never writes the operator's real ledger.
 
 suite_ledger_append() {
   local suite="$1" rc="$2" sec="$3" ledger head station ts esc

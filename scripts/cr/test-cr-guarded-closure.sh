@@ -211,6 +211,11 @@ done
 n_specs="$(printf '%s\n' "$pathspec_block" | grep -oE "':\\(top\\)[^']+'" | grep -c .)"
 n_guarded="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -c .)"
 check "$n_specs" "$n_guarded" "cr_pathspecs has exactly one :(top) include per cr_guarded entry"
+moved_missing=""
+for g in cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh claude-floor.mjs; do
+  case " $cr_guarded " in *" scripts/handover/$g "*) ;; *) moved_missing="$moved_missing $g" ;; esac
+done
+check "$moved_missing" "" "every review program that moves from scripts/cr to scripts/handover is compared at its new place"
 js_missing=""
 js_beside=""
 for g in $cr_guarded; do

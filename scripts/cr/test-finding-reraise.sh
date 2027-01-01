@@ -11,7 +11,7 @@ ROUND="$HERE/review-round.sh"
 . "$HERE/../lib/fixture-tempdir.sh"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/user" CR_TARGET_PR=1
+export HOME="$tmp/user" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_TARGET_PR=1
 mkdir -p "$HOME" || exit 1
 fails=0
 

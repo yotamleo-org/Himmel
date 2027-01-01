@@ -5,10 +5,8 @@ session** for one release, only to run STATUS, BURN-DOWN or READY. Requests
 are never ruled by a session: `jira release rm-run <R>` rules them in one
 batch (`chief-sections/release-manager.md`). The session does
 the verb it was launched for, reports, releases the lease and wraps; it never
-holds for a `REQ`. Launch the RM with
-`headed-arm-worker.sh --profile release-manager --rm-release <R>` (native lane
-only); the launcher exports `HIMMEL_RELEASE_MANAGER=1` into the session, and
-`release lease acquire` refuses without it. File it in
+holds for a `REQ`. `release lease acquire` refuses a session
+without `HIMMEL_RELEASE_MANAGER=1` in its environment. File the brief in
 the chief's bucket as `<PREFIX>-rm-<R>-<date>.md`, filled by hand from the
 block below. `gen-briefs.py` double-quotes the `description:` value for you;
 filled by hand, wrap it in double quotes yourself, since its `): ` is not

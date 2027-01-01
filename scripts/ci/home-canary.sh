@@ -1,43 +1,23 @@
 #!/usr/bin/env bash
-# scripts/ci/home-canary.sh -- run the shell suites with HOME pointed at a
-# sandbox that holds a honeytoken .env, and fail when a suite touches it.
-#
-# A suite that reads the real $HOME/.env (the PR 2883 shape) is caught only by
-# judge luck today. Here HOME points at a mktemp -d directory
-# whose .env carries a unique random token, so:
-#   1. the token reaching the captured output is a leak           (log scan)
-#   2. the .env being read at all is a leak, even a silent one    (atime check)
-# The .env is pre-aged (atime 1970, mtime 1970+1000s) so a read moves its atime
-# under relatime and strictatime mounts. A noatime mount cannot show a silent
-# read; a probe file says whether this one can, and HOME_CANARY_REQUIRE_ATIME=1
-# turns "cannot" into a failure so CI never degrades quietly.
-#
-# Usage: home-canary.sh [--runner <script>] [runner args...]
-#   default runner: scripts/ci/run-shell-tests.sh (args pass through, e.g.
-#   --impacted <base>..<head>). HOME_CANARY_TIMEOUT bounds the runner (seconds,
-#   default 1500). HOME_CANARY_RUNNER_FAIL_OK=1 downgrades only a suite-failure
-#   exit (rc 1) to a note, for a job that lacks the tools the real shard job
-#   installs; a timeout (124, or 137 after timeout -k) before the runner's Summary
-#   printed FAIL: 0 (after it, a CAP-ALERT line and exit 0, except on a pull-request
-#   run, where SUITE_IMPACTED_FROM_BASE is set and it fails rc 1) and the runner's refused
-#   or aborted codes (2-6, 96) still fail.
-#   The sandbox is removed on every exit path.
-#   PYTHONUSERBASE is pinned to the real home's Python user base before the swap,
-#   so a `pip install --user` tool (pre-commit on a fork-PR runner, which has no CI
-#   image) keeps its packages; a caller-set PYTHONUSERBASE is kept as is.
-# Exit: 0 clean; 1 leak, runner failure or timeout; 2 usage / setup error.
-#
-# The runner also gets HIMMEL_CANARY_HOME=<the sandbox home>, which turns on its
-# decoy-station-home witness (scripts/ci/live-witness.sh): a suite that writes the
-# live-shaped paths under HOME fails. For the default runner the shard must print
-# `live-witness: on, <n> suites watched, <h> hard, <w> warn` (HOME_CANARY_REQUIRE_WITNESS=0
-# is ignored there); for a --runner stub HOME_CANARY_REQUIRE_WITNESS=1 asks for it
-# (default 0). The account's passwd home, which no HOME change reaches, is watched
-# around the runner on a GitHub-hosted runner (live_witness_account_begin / _end).
-#
-#
 # Platform guard: POSIX bash 3.2+, GNU/BSD coreutils.
+# Runs the shell suites with HOME at a sandbox holding a fake .env and fails when one touches it.
+# Exit: 0 clean, 1 leak, runner failure or timeout, 2 usage or setup error.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+home-canary.sh: run the shell suites with HOME at a sandbox holding a fake .env, and fail when a
+suite prints it or, where the file system keeps access times, reads it.
+Usage: home-canary.sh [--runner <script>] [runner args...]    (default runner: run-shell-tests.sh)
+Variables: HOME_CANARY_TIMEOUT (seconds, default 1500), HOME_CANARY_RUNNER_FAIL_OK=1 (a suite failure,
+rc 1, is only a note), HOME_CANARY_REQUIRE_ATIME=1 (fail when a silent read cannot be seen),
+HOME_CANARY_REQUIRE_WITNESS (ask a --runner stub for the live-witness line), PYTHONUSERBASE (kept if set).
+A timeout passes with a CAP-ALERT line only when the runner had printed its `== Summary ==` with FAIL: 0,
+its report names no suites that never ran, and SUITE_IMPACTED_FROM_BASE is unset or empty.
+Exit: 0 clean, 1 leak, runner failure or timeout, 2 usage or setup error.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="$ROOT/scripts/ci/run-shell-tests.sh"

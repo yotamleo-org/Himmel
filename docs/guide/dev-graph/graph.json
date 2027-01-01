@@ -1455,8 +1455,8 @@
           "anchor": "a worker's MERGED and"
         },
         {
-          "file": "scripts/handover/chief-kit/close-wrapped-worker.sh",
-          "anchor": "chief-run wrapped-worker"
+          "file": "scripts/handover/close-wrapped-worker.sh",
+          "anchor": "closes a wrapped worker's window"
         }
       ],
       "pos": {

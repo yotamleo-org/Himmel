@@ -1,38 +1,20 @@
 #!/usr/bin/env bash
-# scripts/ci/check-host-file-read-sinks.sh -- flag NEWLY ADDED shell code that
-# reads a file whose path is taken from argv or an environment variable with no
-# allowlist in sight (the PR 2878 launcher class: any host file read as a prompt).
-#
-# Usage: check-host-file-read-sinks.sh --range [--merge-ref] <base>
-#   Scans the net diff merge-base(<base>, HEAD)..HEAD (with --merge-ref the
-#   range is HEAD^1..HEAD, for a CI merge-ref checkout). Only ADDED lines of
-#   *.sh / *.bash are considered, so the large pre-existing count never blocks
-#   an unrelated change; a renamed file counts only the lines the rename
-#   changed. Fail-closed: an unresolvable base is an error.
-#
-# A line is a sink when a reader (cat head tail less more source `.` or a `<`
-# redirect) takes, as its whole operand, one of:
-#   - an argv expansion       $1  ${1:-}  $@  $*
-#   - a variable assigned from argv in the same added lines (path laundering; the first
-#     name of the NAME=value run at the head of a line, or a later UPPER_CASE one), unless it was last assigned a
-#     value that IS a mktemp substitution (a file the script made itself); a value
-#     that merely contains the word, appends anything after the closing of the
-#     substitution, or is followed by a command word (out=$(mktemp) env true) does
-#     not count
-#   - an UPPER_CASE variable the file never assigns (environment-supplied path);
-#     a name counts as assigned only from the NAME=value run at the head of a line:
-#     plain, a command prefix (NAME=x cmd), or an export / local / readonly /
-#     declare / typeset list. NAME=x in a comment, a quoted or heredoc usage text,
-#     a case arm or as a command argument (run x NAME=1) is not an assignment
-# An operand with a suffix ("$ROOT/x", "$(dirname "$0")/lib.sh") is rooted and
-# passes. A sink passes when, within 3 lines either side, there is an allowlist
-# signal (`case ... in`, the word allowlist/allowed, or a realpath/readlink -f
-# compared with ==, =~ or a # prefix strip), or when the line (or the one above)
-# carries `# read-sink-ok: <why>`.
-#
-# Exit: 0 clean; 1 sink(s) found (file:line printed); 2 usage / git error.
 # Platform guard: POSIX bash 3.2+, git, awk.
+# Flags newly added shell code that reads a file named by argv or the environment with no allowlist.
+# Exit: 0 clean, 1 findings, 2 usage or git error.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-host-file-read-sinks.sh: flag newly added shell lines that read a file named by argv or the
+environment with no allowlist near them.
+Usage: check-host-file-read-sinks.sh --range <base> | --range --merge-ref
+Only added lines of *.sh and *.bash count. --merge-ref: the range is HEAD^1..HEAD.
+A line passes with an allowlist check within 3 lines, or `# read-sink-ok: <why>` on it or above it.
+Exit: 0 clean, 1 findings (file:line), 2 usage or git error.
+EOF
+  exit 2 ;;
+esac
 
 usage() { echo "usage: check-host-file-read-sinks.sh --range [--merge-ref] <base>" >&2; exit 2; }
 

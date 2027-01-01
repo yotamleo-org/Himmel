@@ -10,7 +10,7 @@ import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type Owe
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readDbFacts, readTicketRuns } from "./status-db";
+import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub, readMainCiRuns, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
@@ -316,6 +316,28 @@ export function readMainCi(
   return { running, red, ...(last ? { last } : {}) };
 }
 
+const STUCK: Record<string, string> = {
+  "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
+  approval: "waits for an approval", person: "waits for a person",
+};
+
+/** The threads the state feed last found standing still; no file means that nothing looks on this machine. */
+export function stuckNotes(file: string, now: number): StatusModel["notes"] {
+  if (!existsSync(file)) return [];
+  const note = (text: string, n = 1): StatusModel["notes"] => [{ id: "stuck-threads", kind: "audit", tone: "bad", text: "Waiting threads — " + text, n, refs: [] }];
+  try {
+    const { complete, rows, error } = JSON.parse(readFileSync(file, "utf8"));
+    if (!Number.isSafeInteger(complete) || now - complete * 1000 >= HOUR / 2) return note("no look in the last 30 minutes");
+    if (error) return note("T3's state could not be read");
+    if (!rows.length) return [];
+    const short = (id: string) => "…" + id.slice(-8);
+    const threads = (rows as { kind: string; thread: string; lead: string | null; since: string; ids?: string[] }[]).filter((r, i, all) => all.findIndex((o) => o.thread === r.thread) === i);
+    const each = threads.slice(0, 10).map((r) =>
+      `${short(r.thread)} ${STUCK[r.kind] ?? "stands still"}${r.ids?.length ? " (" + short(r.ids[0]) + ")" : ""} since ${r.since.slice(11, 16)} UTC (${r.lead ? "lead " + short(r.lead) : "no lead"})`);
+    return note(each.join("; ") + (threads.length > 10 ? `; and ${threads.length - 10} more` : ""), threads.length);
+  } catch { return note("the report could not be read"); }
+}
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
@@ -479,7 +501,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -495,7 +517,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);
@@ -504,6 +526,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
+      result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return result;
     }) };
