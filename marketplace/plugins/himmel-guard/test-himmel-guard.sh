@@ -158,13 +158,14 @@ want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq li
 printf '%s\n' '{}' > "$tmp/jq-project/.claude/settings.json"
 rm -f "$tmp/jq-home/.jq"
 for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GUARD/hooks/fences/hooks/block-infra-destroy.sh|terraform@destroy"; do
-    for hex in 20 0B 0C 'C2 85' 'C2 A0' 'E2 80 83' 'E2 80 AF' 'E3 80 80'; do
+    for hex in 20 09 0B 0C 'C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' \
+        'E2 80 85' 'E2 80 86' 'E2 80 87' 'E2 80 88' 'E2 80 89' 'E2 80 8A' 'E2 80 A8' 'E2 80 A9' 'E2 80 AF' 'E2 81 9F' 'E3 80 80'; do
         for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
             text=${row#*|}
             blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
             rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
             if [ "$hex" = 20 ]; then cp "$tmp/dg.err" "$tmp/plain.err"
-            elif ! { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)'; } | cmp -s - "$tmp/dg.err"; then rc="$rc for another reason"; fi
+            elif [ "$hex" != 09 ] && ! { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)'; } | cmp -s - "$tmp/dg.err"; then rc="$rc for another reason"; fi
             want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
         done
     done
