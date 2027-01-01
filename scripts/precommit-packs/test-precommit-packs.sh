@@ -81,7 +81,8 @@ if [ "$have_gitleaks" -eq 1 ]; then
   [ "$rc" -ne 0 ] || fail "core: staged conflict markers were not refused"
   case "$out" in *"conflict markers"*) ;; *) fail "core: refusal did not name conflict markers ($out)" ;; esac
   ok "core refuses staged conflict markers"
-  out="$(cd "$r" && env HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" LC_ALL=xx_NONE "$BASH" "$run_sh" --stage pre-commit --pack core 2>&1)"
+  out="$(cd "$r" && env HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin" LC_ALL=xx_NONE "$BASH" "$run_sh" --stage pre-commit --pack core 2>&1)"; lang_rc=$?
+  [ "$lang_rc" -eq "$rc" ] || fail "core: with a missing language the pack ended with $lang_rc, not $rc ($out)"
   case "$out" in *"conflict markers"*) ;; *) fail "core: with a missing language the refusal did not name conflict markers ($out)" ;; esac
   ! grep -q 'run.sh: .*setlocale' <<< "$out" || fail "core: the pack switches the language of bash itself ($out)"
   ok "core never switches the language of bash itself"
