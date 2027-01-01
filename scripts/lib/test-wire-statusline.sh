@@ -792,13 +792,28 @@ case "$err47" in *"$cfg47/claude-hud.json cannot be read as settings"*) ;; *) fa
 rm "$cfg47/claude-hud.json"; mkdir -p "$cfg47/plugins/claude-hud"; ln -s "$TMP/victim47" "$cfg47/plugins/claude-hud/config.json"
 CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: a linked older hud config stopped the wire"
 jq -e 'has("mine") | not' "$cfg47/claude-hud.json" >/dev/null || fail "47: a value behind the older link came into force"
-if [ "$(id -u)" != 0 ]; then
-  rm "$cfg47/claude-hud.json"; ln -sf "$TMP/victim47" "$cfg47/claude-hud.json"; chmod 000 "$TMP/victim47"
-  err47="$(CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" 2>&1 >/dev/null)" || fail "47: a link to a closed file stopped the wire"
-  chmod 600 "$TMP/victim47"
-  case "$err47" in *"cat:"*) fail "47: the file behind a link was opened: $err47" ;; esac
-fi
+mkdir "$TMP/bin47"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$TMP/reads47" "$(command -v cat)" > "$TMP/bin47/cat"
+chmod +x "$TMP/bin47/cat"
+for linked47 in "$cfg47/claude-hud.json" "$cfg47/plugins/claude-hud/config.json"; do
+  rm -f "$cfg47/claude-hud.json" "$cfg47/plugins/claude-hud/config.json" "$TMP/reads47"
+  ln -s "$TMP/victim47" "$linked47"
+  PATH="$TMP/bin47:$PATH" CLAUDE_CONFIG_DIR="$cfg47" bash "$HELPER" "$proj47/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "47: the wire failed with $linked47 as a link"
+  PATH="$TMP/bin47:$PATH" cat "$TMP/victim47" >/dev/null
+  grep -qxF "$TMP/victim47" "$TMP/reads47" || fail "47: the recording cat does not record"
+  ! grep -qF "$linked47" "$TMP/reads47" || fail "47: $linked47 was read although it is a link"
+done
 echo "ok 47 a broken or linked hud config stays as it is, and nothing behind a link comes into force"
+
+cfg49="$TMP/cfg49"; proj49="$TMP/proj49/.claude"; mkdir -p "$cfg49/plugins/claude-hud" "$proj49" "$TMP/lib49"
+cp "$(dirname "$HELPER")"/*.sh "$TMP/lib49/"
+printf '#!/bin/sh\nexit 2\n' > "$TMP/lib49/run-node.sh"
+printf '{"display":{"timeFormat":"relative"}}\n' > "$cfg49/plugins/claude-hud/config.json"
+CLAUDE_CONFIG_DIR="$cfg49" bash "$TMP/lib49/wire-statusline.sh" "$proj49/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "49: the wire failed while Node did not start"
+[ ! -e "$cfg49/claude-hud.json" ] || fail "49: new display settings hide the older ones that could not be checked"
+CLAUDE_CONFIG_DIR="$cfg49" bash "$HELPER" "$proj49/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || fail "49: the wire failed once Node started again"
+jq -e '.display | has("customLineCommand") and (has("timeFormat") | not)' "$cfg49/claude-hud.json" >/dev/null || fail "49: a default hides the value of the older config"
+echo "ok 49 older display settings are not hidden while Node does not start"
 
 if mkfifo "$TMP/fifo48" 2>/dev/null && command -v timeout >/dev/null 2>&1; then
   rm -f "$cfg47/claude-hud.json"; ln -s "$TMP/fifo48" "$cfg47/claude-hud.json"

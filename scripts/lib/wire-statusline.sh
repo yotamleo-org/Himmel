@@ -110,16 +110,25 @@ _WIRE_HUD_MAX_BYTES=65536
 _wire_statusline_hud_too_large() { [ "$(printf '%s\n' "$1" | wc -c)" -gt "$_WIRE_HUD_MAX_BYTES" ]; }
 
 _wire_statusline_read_hud() {
-  local content
+  local content rc=0
   [ ! -L "$1" ] || return 1
   [ -f "$1" ] || { echo '{}'; return 0; }
-  [ -r "$1" ] && [ "$(wc -c < "$1")" -le "$_WIRE_HUD_MAX_BYTES" ] || return 1
-  sh "$(dirname "${BASH_SOURCE[0]}")/run-node.sh" -e '
-    const value = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    process.exit(value && typeof value === "object" && !Array.isArray(value) ? 0 : 1);
-  ' "$1" >/dev/null 2>&1 || return 1
-  content="$(cat "$1")" || return 1
-  printf '%s' "$content"
+  content="$(sh "$(dirname "${BASH_SOURCE[0]}")/run-node.sh" -e '
+    const fs = require("fs");
+    const [path, max] = process.argv.slice(1);
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    try {
+      const fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      const info = fs.fstatSync(fd);
+      const bytes = info.isFile() && info.size <= max ? fs.readFileSync(fd) : "";
+      const value = JSON.parse(bytes.toString("utf8"));
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not settings");
+      fs.writeFileSync(1, bytes);
+    } catch {
+      process.exitCode = 3;
+    }
+  ' "$1" "$_WIRE_HUD_MAX_BYTES" </dev/null)" || rc=$?
+  case "$rc" in 0) printf '%s' "$content" ;; 3) return 1 ;; *) return 2 ;; esac
 }
 
 _wire_statusline_hud_jq() {
@@ -185,15 +194,18 @@ wire_statusline() {
   local hud_staged=""
   if [ -f "$hud_src" ]; then
     mkdir -p "$(claude_config_dir)"
-    local hud_template hud_own hud_legacy
+    local hud_template hud_own hud_legacy hud_rc=0
     hud_template="$(cat "$hud_src")"
     hud_template="${hud_template//<himmel-path>/$himmel_fwd}"
-    hud_legacy="$(_wire_statusline_read_hud "$hud_old_cfg")" || {
+    hud_legacy="$(_wire_statusline_read_hud "$hud_old_cfg")" || hud_rc=$?
+    if [ "$hud_rc" = 1 ]; then
       echo "wire-statusline: warning: $hud_old_cfg cannot be read as settings; it stays as it is" >&2
       hud_legacy='{}'
-    }
-    if _wire_statusline_hud_all_himmels "$hud_template" "$hud_legacy"; then hud_drop_legacy=1; hud_legacy='{}'; fi
-    if hud_own="$(_wire_statusline_read_hud "$hud_cfg_path")"; then
+    fi
+    if [ "$hud_rc" != 2 ] && _wire_statusline_hud_all_himmels "$hud_template" "$hud_legacy"; then hud_drop_legacy=1; hud_legacy='{}'; fi
+    if [ "$hud_rc" = 2 ]; then
+      echo "wire-statusline: warning: Node did not start, so $hud_old_cfg could not be checked; the display settings stay as they are" >&2
+    elif hud_own="$(_wire_statusline_read_hud "$hud_cfg_path")"; then
       hud_cfg="$(_wire_statusline_merge_hud "$hud_template" "$hud_own" "$hud_legacy")" || {
         echo "wire-statusline: the display settings could not be merged; nothing was changed" >&2
         return 1
