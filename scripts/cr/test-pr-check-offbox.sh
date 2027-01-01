@@ -1523,6 +1523,12 @@ unknown ticket or internal change|; use the Mac
 shared guard policy or barred list denied the change or is unavailable (rule: listed)|; use the Mac
 no free machine or included start, or limits unsafe or unreadable|
 ROWS
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: unpublished change to guard or trust files\nboat-pool: start refused: the scan found a secret' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the scan refuses after InstaBox: both reasons" nothing 75 "start refused: the scan found a secret; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox start unclear for pool-1; no retry' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: an unclear start is InstaBox's" nothing 75 "no result from a test machine (instabox: start unclear for pool-1; no retry)"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
