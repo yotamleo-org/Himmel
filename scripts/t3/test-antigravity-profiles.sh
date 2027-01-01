@@ -132,7 +132,9 @@ RACE="$T/pin-first-bin"; mkdir -p "$RACE"
 cat > "$RACE/mv" <<STUB
 #!/usr/bin/env bash
 case "\$*" in *"/.fetch."*) [ -e "\$RACE_TARGET" ] || { mkdir -p "\$RACE_TARGET"; cp -R "\${RACE_FIRST:?}/." "\${RACE_TARGET:?}"; echo first > "\$RACE_TARGET/.git/first"; } ;; esac
-exec "$(command -v mv)" "\$@"
+"$(command -v mv)" "\$@"; rc=\$?
+case "\$*" in *"/.fetch."*) git -C "\$RACE_TARGET" status --porcelain > "$T/race-status" 2>&1 ;; esac
+exit "\$rc"
 STUB
 chmod +x "$RACE/mv"
 RACE_FIRST="$CACHE_DIR"
@@ -140,6 +142,7 @@ fresh
 out="$(RACE_FIRST="$RACE_FIRST" RACE_TARGET="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN" PATH="$RACE:$PATH" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
 expect_eq "2 another run puts the pin there first: this one ends well" "$rc" 0
 expect_eq "2 and the copy that was first stays" "$(cat "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN/.git/first" 2>/dev/null)" first
+expect_eq "2 and it is unchanged right after the move, for a run that reads it then" "$(cat "$T/race-status" 2>&1)" ""
 expect_eq "2 and no second copy or temporary folder is left" "$(find "$HIMMEL_AGY_SKILL_CACHE" -maxdepth 3 -name '.fetch.*' | wc -l | tr -d ' ')" 0
 fresh
 expect_ok "2 control: a fetch into an empty cache" bash "$GEN" --apply --profile design
