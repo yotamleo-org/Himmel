@@ -3393,7 +3393,7 @@ SHEOF
     st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
     wait "$_pid" 2>/dev/null
   fi
-  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  ! pgrep -f -x "sleep $st_look" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
     && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
     pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
@@ -3402,10 +3402,11 @@ SHEOF
   fi
   for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
   kill -KILL "$_foreign" 2>/dev/null
-  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_look" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
   rm -rf "$pj"
 }
 st_cap=$((100000 + $$))
+st_look=$((st_cap - 30))
 st_int=130
 # shellcheck disable=SC2016  # expands in the runner's bash
 [ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129

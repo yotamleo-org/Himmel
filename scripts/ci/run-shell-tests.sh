@@ -401,6 +401,7 @@ _suite_watch() {
         why='the run has no time left'
       fi
       if [ -n "$why" ]; then
+        [ ! -s "$rcfile" ] || return 1
         printf '[LOOK] %s; %s, stopping it. Its processes:\n' "$seen" "$why"
         case "$procs" in *$'\n'*) printf '%s\n' "${procs%$'\n'*}" ;; esac
         return 0
@@ -420,6 +421,8 @@ case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
   *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
+watch_budget=$SUITE_RUN_BUDGET
+[ "$retry_budget" -ge "$watch_budget" ] || watch_budget=$retry_budget
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"
 
@@ -3097,7 +3100,8 @@ _suite_attempts() {
       ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
-  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((retry_budget - (SECONDS - run_start)))" || exit 0
+  ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))" || exit 0
+    [ -s "$rcfile" ] && exit 0
     if proc_tree_terminate "$suite_pid"; then
       printf '[TIME] %s — exceeded %ss; suite and its descendants terminated\n' \
         "$suite" "$suite_timeout"
