@@ -303,8 +303,8 @@ case "$broken" in threw:*broken\ link*) ok "criterion 2: a broken link fails the
 
 placeholder=$(cd "$here" && node --input-type=module -e "
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
-import { remarkDocs } from './src/plugins/remark-docs.mjs';
-const md = await createMarkdownProcessor({ remarkPlugins: [[remarkDocs, { base: '/Himmel', allow: [], html: [] }]] });
+import config from './astro.config.mjs';
+const md = await createMarkdownProcessor(config.markdown);
 const { code } = await md.render('Chief <name> is live<br>now', { fileURL: new URL('../docs/getting-started.md', 'file://$here/') });
 console.log(code);")
 case "$placeholder" in *'Chief &#x3C;name> is live'* | *'Chief &lt;name&gt; is live'*) ok "criterion 3: bare <name> renders as visible text" ;; *) ko "criterion 3: bare <name> renders as visible text (got: $placeholder)" ;; esac
