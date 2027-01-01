@@ -99,6 +99,11 @@ put scripts/hooks/g.sh '#!/usr/bin/env bash' 'D="$(cat x 2>/dev/null)" printenv 
 run
 if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && has "g.sh:4" && has "g.sh:5" && has "g.sh:6"; then pass "a look at the command behind an assignment is no look at the read"; else fail "before a command -> rc=$RC: $OUT"; fi
 
+put scripts/hooks/g.sh '#!/usr/bin/env bash' 'D="$(cat x 2>/dev/null)" 2>&1 printenv D; rc=$?' 'D=$(cat x 2>/dev/null) >"$a b" <y run || return 1' \
+    'D="$(cat x 2>/dev/null)$(date)" || return 1' 'D=$(cat x 2>/dev/null)-$(date) || return 1' 'D="$(cat x 2>/dev/null)$((n + 1))" || return 1'
+run
+if [ "$RC" -eq 1 ] && has "g.sh:2" && has "g.sh:3" && has "g.sh:4" && has "g.sh:5" && ! has "g.sh:6"; then pass "a redirection before the command and a second read in the word hide the first read"; else fail "redirection or second read -> rc=$RC: $OUT"; fi
+
 newroot handled
 put scripts/hooks/g.sh '#!/usr/bin/env bash' 'a="$(cat x 2>/dev/null)" || return 1' 'b="$(cat x 2>/dev/null)"; rc=$?' \
     'e="a $(cat x 2>/dev/null) b" || return 1' 'f=$(cat x 2>/dev/null) || { note "$(date) no" >&2; return 1; }' 'if g=$(cat "$x" 2>/dev/null) && ok; then run; else exit 1; fi' \

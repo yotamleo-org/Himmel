@@ -66,7 +66,8 @@ export P_ZERO="\\|\\|[ \\t]*(echo|printf)[ \\t]+(0|\"0\"|'0'|\\[\\]|\"\\[\\]\"|'
 export P_HANDLED='\)"?[ \t]*\|\|.*(return|exit)[ \t]+([1-9]|"?\$)|\)"?[ \t]*\|\|[ \t]*(return|exit)[ \t]*($|[;}])|^(if|elif|while|until)[ \t]+(![ \t]+)?[A-Za-z_][A-Za-z0-9_]*="?\$\('
 export P_ASSIGN='(^|[;&|{!()][ \t]*|(if|elif|then|else|do|while|until)[ \t]+)[A-Za-z_][A-Za-z0-9_]*\+?="?[^ \t]*\$\('
 export P_WORD='(^|[ \t;&|{!(])[A-Za-z_][A-Za-z0-9_]*\+?=[^ \t]*$'
-export P_COMMAND='^[^ \t;|&)]*[ \t]+[^ \t;|&)}#<>0-9\\]'
+export P_COMMAND='^[ \t]+[^ \t;|&)}#<>\\]'
+export P_REDIRECT='^[ \t]+([0-9]*[<>]+[&|]?|&>+)[ \t]*("[^"]*"|[^ \t;|&)"])+'
 export P_MASKED='(^|[;&|{][ \t]*)(local|declare|typeset|export|readonly)[ \t][^;]*="?\$\('
 OK_VALUE="(return[ \\t]+(0|''|\"\"|\\[\\]|\\{\\}|true)|process\\.exit\\(0\\))[ \\t]*;?"
 export P_RETURN="(^|[;{)][ \\t]*)$OK_VALUE([ \\t]*\\}.*)?\$"
@@ -78,10 +79,10 @@ scan() {
     awk -v F="$1" '
     BEGIN {
         pd = ENVIRON["P_DEVNULL"]; pt = ENVIRON["P_TRUE"]; pz = ENVIRON["P_ZERO"]; prev_ok = 0
-        ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
+        ph = ENVIRON["P_HANDLED"]; pm = ENVIRON["P_MASKED"]; pa = ENVIRON["P_ASSIGN"]; pw = ENVIRON["P_WORD"]; px = ENVIRON["P_COMMAND"]; pe = ENVIRON["P_REDIRECT"]; pr = ENVIRON["P_RETURN"]; pc = ENVIRON["P_CATCH"] "$"; pv = ENVIRON["P_CATCH_VALUE"]; pp = ENVIRON["P_PROMISE"]
         js = (F ~ /\.mjs$/)
     }
-    function unread(line,   i, c, n, part, parts, stack, top, two, from, lost) {
+    function unread(line,   i, c, n, part, parts, stack, top, two, from, lost, rest, word) {
         n = 1; from = 0; split("", lost); parts = ""; stack = ""
         for (i = 1; i <= length(line); i++) {
             c = substr(line, i, 1); two = substr(line, i, 2); top = substr(stack, length(stack))
@@ -102,8 +103,11 @@ scan() {
             else if ((c == ")" || c == "}") && top ~ /[ps]/) {
                 stack = substr(stack, 1, length(stack) - 1)
                 if (top == "s" && stack !~ /s/ && from && index(substr(parts, from), "2>/dev/null")) {
-                    two = substr(line, i + 1); if (stack ~ /d$/) sub(/^([^"\\]|\\.)*"/, "", two)
-                    if (two ~ px) lost[n] = 1
+                    rest = substr(line, i + 1); word = ""
+                    if (stack ~ /d$/ && match(rest, /^([^"\\]|\\.)*"/)) { word = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1) }
+                    if (match(rest, /^[^ \t;|&)]+/)) { word = word substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1) }
+                    while (sub(pe, "", rest)) continue
+                    if (word ~ /\$\([^(]/ || rest ~ px) lost[n] = 1
                 }
             }
             if (c == ";" && stack == "") { part[n++] = parts; parts = "" } else parts = parts c
