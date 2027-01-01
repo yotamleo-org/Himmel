@@ -90,7 +90,7 @@ and `obsidian-second-brain@himmel`). New installs never get them; machines
 provisioned before the removal still carry them.
 It is called from `scripts/himmel-update.sh` (so both `/himmel-ops:himmel-update` and
 `himmelctl update` carry it), from `himmelctl update` on a release tarball
-install, and from the `himmelctl install` pluginSet=full path.
+install (`--obsidian-only`: just the two Obsidian plugins), and from the `himmelctl install` pluginSet=full path.
 
 Contract: silent when the plugin is absent; on a TTY it prompts
 `Remove now? [Y/n]` with the default being **remove**; `n` keeps it with a

@@ -247,6 +247,11 @@ else
     fail "--advisory-only -> $out; calls: $(cat "$d/calls.log")"
 fi
 
+echo "== --obsidian-only (the tarball update) -> caveman is neither named nor removed =="
+d="$TMP/obsidian-only"; make_claude "$d" present
+out="$(run_case "$d" y --obsidian-only)"
+if [ -z "$out" ] && ! grepq "$(cat "$d/calls.log")" 'uninstall\|marketplace remove'; then pass "--obsidian-only -> caveman silent"; else fail "--obsidian-only -> $out"; fi
+
 echo "== both installed: each gets its own answer =="
 d="$TMP/both"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
 run_case "$d" $'n\ny' >/dev/null

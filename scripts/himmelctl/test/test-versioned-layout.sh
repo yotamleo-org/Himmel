@@ -146,6 +146,7 @@ out=$(FAKE_PLUGINS='[{"id":"claude-obsidian@himmel","scope":"user"}]' run_ctl "$
 [ "$rc" -eq 0 ] || fail "caseC: update exited $rc: $out"
 grepq "$out" -F 'claude plugin uninstall --scope user --keep-data claude-obsidian@himmel' \
   || fail "caseC: the update did not name the retired plugin: $out"
+grepq "$out" -F 'caveman' && fail "caseC: the tarball update named caveman: $out"
 [ "$(readlink "$td/share/current")" = 0.4.0 ] || fail "caseC: current -> '$(readlink "$td/share/current")', want 0.4.0: $out"
 [ "$(cat "$td/share/0.4.0/RELEASE-MARKER" 2>/dev/null)" = 0.4.0 ] || fail "caseC: share/0.4.0 is not the release's tree"
 [ -f "$td/share/0.3.0/VERSION" ] || fail "caseC: the previous version dir was not kept for rollback"

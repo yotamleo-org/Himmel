@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # remove-retired-plugin.sh — offer to remove the plugins himmel once installed and no longer ships.
-# Usage: bash remove-retired-plugin.sh [--advisory-only]
+# Usage: bash remove-retired-plugin.sh [--advisory-only | --obsidian-only]
 set -uo pipefail
 
 ADVISORY_ONLY=0
@@ -124,7 +124,7 @@ offer() {
     return 0
 }
 
-offer caveman@caveman caveman
+[ "${1:-}" = "--obsidian-only" ] || offer caveman@caveman caveman
 offer claude-obsidian@himmel ''
 offer obsidian-second-brain@himmel ''
 exit 0
