@@ -267,18 +267,64 @@ if [ "${#failed[@]}" -eq 0 ]; then
   printf '[PASS] %s\n' "$suite"
   exit 0
 fi
+record_flake() {
+  local cases="$1" ledger repo sha escaped retry_elapsed_ms=$(( (SECONDS - start) * 1000 ))
+  ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"
+  repo="${SUITE_FLAKE_REPO_ID:-}"
+  if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
+    # shellcheck source=scripts/lib/flake-repo-id.sh
+    . "$ROOT/scripts/lib/flake-repo-id.sh"
+    repo=$(_flake_repo_id "$ROOT")
+  fi
+  sha=$(git -C "$ROOT" rev-parse HEAD)
+  if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
+    if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
+        --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \
+        --arg case "${cases:0:1000}" --arg sha "$sha" --arg run "${GITHUB_RUN_ID:-}" \
+        --argjson ts "$(date +%s)" --argjson rc "$first_rc" --argjson retry_elapsed_ms "$retry_elapsed_ms" \
+        '{v:1,ts:$ts,host:$host,source:"run-bun-tests",kind:"flake",suite:$suite,repo:$repo,case:$case,rc:$rc,sha:$sha,run:$run,retry_elapsed_ms:$retry_elapsed_ms}' >> "$ledger"; }; then
+      printf 'WARN: could not append flake ledger: %s\n' "$ledger" >&2
+    fi
+  else
+    printf 'WARN: flake not recorded: missing ledger/repo or symlink ledger\n' >&2
+  fi
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    escaped="${suite//%/%25}"
+    escaped="${escaped//$'\r'/%0D}"
+    escaped="${escaped//$'\n'/%0A}"
+    printf '::warning title=FLAKE::%s\n' "$escaped"
+  fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
+    # shellcheck disable=SC2016 # Markdown backticks are literal.
+    printf '\n### FLAKE: suite passed on single retry\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+}
+recovered_cases() {
+  local i
+  for i in "${failed[@]}"; do
+    [ ! -e "$logs/$i.2.stopped" ] || continue
+    grep -Eq 'Ran [0-9]+ tests? across' "$logs/$i.2.log" || continue
+    awk '
+      { key = $0; sub(/ \[[0-9.]+m?s\]$/, "", key) }
+      /\.test\.[cm]?[jt]sx?:/ { file = $0; next }
+      !/^\(fail\)/ { next }
+      FILENAME == ARGV[1] { again[file key]; next }
+      !((file key) in again) { print substr(file, 1, 300); print substr($0, 1, 300) }
+    ' "$logs/$i.2.log" "$logs/$i.1.log"
+  done | head -n 6
+}
 start=$SECONDS
 report_of() { if [ "$nb" -eq 1 ]; then printf '%s' "$outfile"; else printf '%s' "$logs/$1.xml"; fi; }
 for i in "${failed[@]}"; do
   report=$(report_of "$i")
-  [ -z "$report" ] || ! grep -q ' failures="[1-9]' "$report" || cp "$report" "$logs/$i.first.xml"
+  [ -z "$report" ] || ! grep -q ' failures="[1-9]' "$report" || mv "$report" "$logs/$i.first.xml"
 done
 run_round 2 "${failed[@]}"
 for i in "${failed[@]}"; do
   [ -s "$logs/$i.first.xml" ] || continue
   report=$(report_of "$i")
   if [ "$(bucket_rc "$i" 2)" -ne 0 ] && [ -s "$report" ]; then
-    join_junit "$report" "$logs/$i.first.xml" "$report" || exit 1
+    join_junit "$report" "$logs/$i.first.xml" "$report" || rm -f "$report"
   else
     cp "$logs/$i.first.xml" "$report"
   fi
@@ -293,6 +339,11 @@ for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
   if only_time "${failed[@]}"; then mark_no_result; fi
+  recovered=$(recovered_cases)
+  if [ -n "$recovered" ]; then
+    printf '[FLAKE] %s — these passed on the single retry, others failed twice:\n%s\n' "$suite" "$recovered"
+    record_flake "$recovered"
+  fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
 done
@@ -302,34 +353,6 @@ if ! merge_junit; then
   exit 1
 fi
 printf '[FLAKE] %s — passed on single retry (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms"
-ledger="${SUITE_FLAKE_LEDGER:-${HOME:+$HOME/.himmel/suite-flake-ledger.jsonl}}"
-repo="${SUITE_FLAKE_REPO_ID:-}"
-if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
-  # shellcheck source=scripts/lib/flake-repo-id.sh
-  . "$ROOT/scripts/lib/flake-repo-id.sh"
-  repo=$(_flake_repo_id "$ROOT")
-fi
-sha=$(git -C "$ROOT" rev-parse HEAD)
 cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
-if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
-  if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
-      --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \
-      --arg case "${cases:0:1000}" --arg sha "$sha" --arg run "${GITHUB_RUN_ID:-}" \
-      --argjson ts "$(date +%s)" --argjson rc "$first_rc" --argjson retry_elapsed_ms "$retry_elapsed_ms" \
-      '{v:1,ts:$ts,host:$host,source:"run-bun-tests",kind:"flake",suite:$suite,repo:$repo,case:$case,rc:$rc,sha:$sha,run:$run,retry_elapsed_ms:$retry_elapsed_ms}' >> "$ledger"; }; then
-    printf 'WARN: could not append flake ledger: %s\n' "$ledger" >&2
-  fi
-else
-  printf 'WARN: flake not recorded: missing ledger/repo or symlink ledger\n' >&2
-fi
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  escaped="${suite//%/%25}"
-  escaped="${escaped//$'\r'/%0D}"
-  escaped="${escaped//$'\n'/%0A}"
-  printf '::warning title=FLAKE::%s\n' "$escaped"
-fi
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ ! -L "$GITHUB_STEP_SUMMARY" ]; then
-  # shellcheck disable=SC2016 # Markdown backticks are literal.
-  printf '\n### FLAKE: suite passed on single retry\n\n- `%s` (first rc=%s, retry_ms=%s)\n' "$suite" "$first_rc" "$retry_elapsed_ms" >> "$GITHUB_STEP_SUMMARY" || true
-fi
+record_flake "$cases"
 exit 1
