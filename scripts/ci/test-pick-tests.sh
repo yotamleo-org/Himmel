@@ -276,6 +276,37 @@ starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
 if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
+reviewers=scripts/handover/critics.json by_move=", which reads the moved scripts/handover/critics.json"
+blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$before" && in_copy git update-index --force-remove "$reviewers" &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null)
+if grep -qF "$by_move" <<< "$got"; then pass "a moved file starts the tests around the programs that read it"; else fail "a moved $reviewers starts no test of a program that reads it"; fi
+if grep -q '^scripts/handover/test-pr-merge\.sh	' <<< "$got"; then pass "and the one that turned main red"; else fail "a moved $reviewers does not start scripts/handover/test-pr-merge.sh"; fi
+if [ -z "$(cut -f1 <<< "$got" | sort | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(cut -f1 <<< "$got" | sort | uniq -d)"; fi
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null)
+if [ -n "$got" ] && ! grep -qF ", which reads the moved " <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place counts as moved: $got"; fi
+long_test=scripts/cr/test-pr-check-offbox-b.sh times=scripts/ci/suite-durations.tsv scans_list=scripts/ci/final-check-scans.txt
+in_copy git read-tree "$moved_list" && blob=$(in_copy git show "$before:$times" | awk -F'\t' -v OFS='\t' -v slow="$long_test" '$1 == slow { $2 = 490 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$times" && slower=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_WIDE=0 PICK_TREE="$slower" bash "$pick" scripts/ci/run-shell-tests.sh 2> /dev/null | cut -f1)
+if grep -qxF "$long_test" <<< "$got"; then pass "a test of 490 seconds that names the changed file starts"; else fail "a test of 490 seconds that names the changed file does not start"; fi
+in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$slower" bash "$pick" "$reviewers" scripts/cr/critics.json > "$fx/got" 2> "$fx/err"
+left=$(sed -n "s|^runs only in the full run, [0-9]* s: \([^ ]*\) .*$by_move)\$|\1|p" "$fx/err")
+if [ -n "$left" ] && ! cut -f1 "$fx/got" | grep -xF -f <(printf '%s\n' "$left") > /dev/null; then pass "a long test that only names a reader of a moved file is logged as left to the full run"; else fail "a long test around a moved file is not left out with a line: $left"; fi
+blob=$(in_copy git show "$before:$scans_list" | awk -F'\t' -v OFS='\t' '!done && $2 == "long" && $3 ~ /^[0-9]+$/ { $3 = $3 "s"; done = 1 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$scans_list" && unreadable=$(in_copy git write-tree) || exit 2
+if in_copy env PICK_WIDE=45 PICK_TREE="$unreadable" bash "$pick" LICENSE > /dev/null 2>&1; then fail "a scan with unreadable seconds is dropped without a word"; else pass "a scan with unreadable seconds stops the pick"; fi
+while read -r path wants; do
+    got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" "$path" 2> "$fx/err" | cut -f1)
+    for want in $wants; do
+        if grep -qxF "$want" <<< "$got"; then pass "$path starts $want by its links"; else fail "$path does not start $want by its links"; fi
+    done
+done << 'ROWS'
+scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test-pr-check-offbox-b.sh scripts/cr/test-pr-check-offbox-d.sh
+scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
+scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/test-own-limits.sh
+docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
+ROWS
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"
@@ -489,10 +520,10 @@ printf '%s\n' "$named" > "$fx/named"
 run=$(cd "$repo" && bash scripts/ci/run-shell-tests.sh --list --only-list "$fx/named" . 2> /dev/null | sed -n 's/^\[RUN \] //p')
 if [ "$(sort <<< "$run")" = "$(sort <<< "$named")" ]; then pass "and the runner runs each of them"; else fail "the runner leaves out: $(grep -vxF -f <(printf '%s\n' "$run") <<< "$named")"; fi
 
-limit=$(sed -n 's/.*PICK_SCANS_UP_TO=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
+limit=$(sed -n 's/.*PICK_WIDE=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
 short=$(awk -F'\t' -v most="${limit:-0}" '$2 == "long" && $3 ~ /^[0-9]+$/ && $3 + 0 <= most + 0 { print $1 }' "$repo/scripts/ci/final-check-scans.txt")
-for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/run.sh LICENSE; do
-    got=$(cd "$repo" && PICK_SCANS_UP_TO=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
+for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/run.sh scripts/api-lane/claude-api.sh LICENSE; do
+    got=$(cd "$repo" && PICK_WIDE=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
     absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$short")
     if [ -n "$short" ] && [ -z "$absent" ]; then pass "a pull request that changes $changed starts every scan of the whole tree up to ${limit}s"; else fail "$changed (limit '$limit') does not start: $absent"; fi
     if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi

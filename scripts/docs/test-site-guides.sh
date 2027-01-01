@@ -78,10 +78,15 @@ unknown_keys() {
 }
 
 link_ok() {
-  local ref="${2%%#*}"
+  local ref="${2%%#*}" file
   case "$ref" in
     *.md) return 1 ;;
-    */) [ -f "$1/${ref%/}.md" ] || [ -f "$1/${ref}README.md" ] ;;
+    */)
+      file="$1/${ref%/}.md"
+      [ -f "$file" ] || file="$1/${ref}README.md"
+      [ -f "$file" ] || return 1
+      file="$(cd "$(dirname "$file")" && pwd)/${file##*/}"
+      grep -qxF -- "${file#"$ROOT/docs/"}" "$ROOT/site/allowlist.txt" ;;
     *) [ -e "$1/$ref" ] ;;
   esac
 }
@@ -333,10 +338,11 @@ else
   bad "control: first_h2 misread the phase-list fixture" "want: The 11 phases (+ step 0: queue lock) / got: $(first_h2 "$tmp/entry.md" 2>/dev/null)"
 fi
 if link_ok "$ROOT/docs/guide" '../setup/install/#undo' && link_ok "$ROOT/docs/guide" '../' \
-    && ! link_ok "$ROOT/docs/guide" '../setup/install.md' && ! link_ok "$ROOT/docs/guide" '../setup/no-such-page/'; then
-  ok "control: a link to a raw file or to a missing page is refused"
+    && ! link_ok "$ROOT/docs/guide" '../setup/install.md' && ! link_ok "$ROOT/docs/guide" '../setup/no-such-page/' \
+    && ! link_ok "$ROOT/docs/guide" '../setup/vm-mode/'; then
+  ok "control: a link to a raw file, a missing page or a page the website leaves out is refused"
 else
-  bad "control: a link to a raw file or to a missing page is refused"
+  bad "control: a link to a raw file, a missing page or a page the website leaves out is refused"
 fi
 for want in "docs/handover/afk-mode.md|What an AFK shift does" \
             "docs/handover/running-a-chief.md|What the chief does" \
