@@ -951,6 +951,12 @@ for _form in \
     'if ! mkdir "$x" 2>/dev/null; then echo lost; fi' \
     'mkdir "$x" || return 1' \
     'mkdir "$x" && exit 0' \
+    'mkdir "$x" && run_job' \
+    'mkdir "$x" && { run_job; rmdir "$x"; }' \
+    'mkdir "$x" || true; mkdir "$y" || exit 1' \
+    'mkdir "$x" && claim_file "$x/owner"; mkdir "$y" || exit 1' \
+    $'mkdir "$x" 2>/dev/null \\\n    || exit 1' \
+    $'mkdir "$x" ||\n    exit 1' \
     'until mkdir "$x"; do sleep 1; done' \
     'while ! mkdir -- "$x"; do sleep 1; done' \
     'mkdir -m 700 "$x" || exit 1' \
@@ -993,6 +999,17 @@ done
 if mkdir "$x" 2>/dev/null; then
     if claim_file "$x/owner"; then echo won; fi
 fi
+if mkdir "$x"; then
+    claim_file "$x/owner" || exit 1
+fi
+if mkdir "$x"; then
+    if ! claim_file "$x/owner"; then exit 1; fi
+fi
+if mkdir "$x"; then
+    claim_file "$x/owner" && return 0
+fi
+mkdir "$x" || exit 1
+claim_file "$x/owner" || exit 1
 CLAIMEOF
 OUT15M="$(bash "$LINT" "$CLAIM_OK" 2>&1)"
 if grepq "$OUT15M" -F '[mkdir-claim]'; then fail "15m a mkdir that is no claim must pass" "$OUT15M"; else pass "15m a mkdir that is no claim passes"; fi
