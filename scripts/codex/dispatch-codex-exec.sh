@@ -56,7 +56,7 @@ Allowed codex passthrough flags:
   --model / -m                 Explicit model (warns on *-codex names, which may
                                return 400 on ChatGPT auth). When omitted, uses
                                model and effort of the codex row in
-                               scripts/cr/critics.json; a row without a valid
+                               scripts/handover/critics.json; a row without a valid
                                effort is refused unless --reasoning-effort is given
                                (requires node; fallback gpt-6.2-sol if unreadable).
   --sandbox / -s               Safe sandbox mode (defaults to workspace-write
@@ -755,7 +755,7 @@ if ! cd "$WORKTREE"; then
 fi
 
 FALLBACK_MODEL="gpt-6.2-sol"
-CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../cr/critics.json}"
+CRITICS_FILE="${CODEX_CRITICS_FILE:-$SCRIPT_DIR/../handover/critics.json}"
 pin_args=""
 if [ "$have_model" -eq 1 ]; then
     model_value=""
@@ -1080,7 +1080,7 @@ WATCH_PID=""
 if [ -s "$TIMEOUT_FLAG" ]; then
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
-    END_OUTCOME=timeout
+    END_OUTCOME="timeout"
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \
