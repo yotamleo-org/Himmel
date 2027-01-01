@@ -286,14 +286,19 @@ yes_record newer go-live paid100 2026-02-30T00:00:00Z; refused_record "a day tha
 yes_record newer go-live other 2026-12-18T10:00:00Z; refused_record "an unknown plan"
 : >"$gr/gates/newer.json"; refused_record "an empty file"
 echo '{"gate":"other"} {"gate":"other"}' >"$gr/gates/newer.json"; refused_record "a file with two records"
+printf '{"gate":"other","note":"a\0b"}' >"$gr/gates/newer.json"; refused_record "a file with a zero byte"
 echo '[]' >"$gr/gates/newer.json"; refused_record "a file that holds no record"
 printf '{"gate":"other"' >"$gr/gates/newer.json"; printf '}' >"$gr/gates/newes.json"; refused_record "a record cut over two files"
 rm "$gr/gates/newes.json"
 echo '{"gate":"go-live","decision":"yes","account_id":"","plan":"paid100"}' >"$gr/gates/newer.json"; refused_record "a record without an account"
 echo '{"gate":"go-live","decision":"yes","account_id":"acct_1","plan":"paid100","date":"2026-12-18T10:00:00Z","recorded_by":"chief"}' >"$gr/gates/newer.json"
 refused_record "a chief's record without a quote"
-echo '{"gate":"go-live","decision":"no","account_id":"acct_2","plan":"paid100"}' >"$gr/gates/newer.json"
+echo '{"gate":"go-live","decision":"no","account_id":"acct_2","plan":"paid100","date":"2026-12-18T10:00:00Z","recorded_by":"operator"}' >"$gr/gates/newer.json"
 both; check "gate-records: another account's record does not count" jq -e '.decision == "yes" and .account_id == "acct_1"' "$WORK/out"
+yes_record newer reconcile trial 2026-12-18T10:00:00Z
+jq -c '.scope = "all"' "$gr/gates/newer.json" >"$gr/scope" && mv "$gr/scope" "$gr/gates/newer.json"
+gates boat_gate_latest reconcile '.scope.account == "acct_1"'
+check "gate-records: a record the question cannot be put to is an error, not a missing record" answered "2:"
 
 echo "== guard-proof preflight =="
 gp="$WORK/gp"

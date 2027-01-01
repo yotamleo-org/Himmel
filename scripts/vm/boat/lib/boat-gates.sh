@@ -98,7 +98,8 @@ boat_gate_records() {
     done
     [ "${#files[@]}" -gt 0 ] || return 0
     rows="$(jq -nr "${files[@]}" --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '
-        $ARGS.named | to_entries[] | select(.key | startswith("file")) | .value | fromjson
+        $ARGS.named | to_entries[] | select(.key | startswith("file")) | .value
+        | if any(explode[]; . == 0) then error("a zero byte") else fromjson end
         | if type != "object" then error("not one object")
             elif .gate != $gate then empty
             elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then error("bad account")
@@ -119,7 +120,7 @@ boat_gate_latest() {
     local rows
     rows="$(boat_gate_records "$1")" || { echo '{"refused":"malformed"}'; return 0; }
     jq -cse "map(select($2))"' | if length == 0 then empty else (max_by(.epoch).epoch) as $m
-        | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return 1
+        | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return "$(($? == 4 ? 1 : 2))"
 }
 
 boat_gate_yes() {
