@@ -736,9 +736,21 @@ case_not_installed_names_the_install() {
     run_sut "$T/in" bot
     check "bot exits 3" eq "$RC" 3
     check "bot names the install" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
-    check "bot did not ask for the token" lacks "$OUT$ERR" "Paste the bot token"
+    check "bot did not ask for the token" lacks "$(cat "$T/out")" "Paste the bot token"
     check "and stored none" test ! -e "$(STORE_FILE)"
+    local plain=$ROOT
+    cp -R "$ROOT" "$T/a clone"
+    ROOT="$T/a clone"
+    run_sut "$T/in" status
+    ROOT=$plain
+    check "a path with a space is printed so that it can be pasted" has "$LAST" 'a\ clone/scripts/himmelctl/bin.js install'
     rm -f "$T/himmelctl.uninstalled"
+    : > "$T/himmelctl.vanishes"
+    feed "$tok"
+    run_sut "$T/in" bot
+    check "an install that goes away during the run is named too" has "$LAST" "scripts/himmelctl/bin.js install --scope user"
+    rm -f "$T/himmelctl.vanishes" "$T/himmelctl.uninstalled"
+    rm -rf "$HOME_FIX/.claude"
     feed "$tok"
     run_sut "$T/in" bot
     check "once installed, the same run goes on" eq "$(onboard_calls)" 1

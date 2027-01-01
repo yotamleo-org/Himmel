@@ -109,7 +109,7 @@ rs_not_installed() {
 }
 
 rs_install_fix() {
-    rs_fix "$RS_NOT_INSTALLED. Run: node $(rs_tilde "$RS_ROOT")/scripts/himmelctl/bin.js install --scope user, then run the same command again"
+    rs_fix "$RS_NOT_INSTALLED. Run: node $(printf '%q' "$RS_ROOT/scripts/himmelctl/bin.js") install --scope user, then run the same command again"
 }
 
 cmd_bot() {
@@ -161,6 +161,7 @@ cmd_bot() {
             rc=$?
             state=$(printf '%s' "$out" | jq -r '[.items[]? | select(.id == "distinct-tokens")] | first | .severity // ""' 2> /dev/null)
             if [ "$rc" -ne 0 ] || [ -z "$state" ]; then
+                if rs_not_installed; then rs_install_fix; fi
                 rs_fix "the new token is saved, but it could not be checked against your other bots because himmelctl status gave no answer: run the same command again, and if it repeats tell your chief"
             fi
             case "$state" in
@@ -204,6 +205,7 @@ cmd_bot() {
     out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" bridge enable 2> /dev/null)
     rc=$?
     if [ "$rc" -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok == true' 2> /dev/null)" != true ]; then
+        if rs_not_installed; then rs_install_fix; fi
         detail=$(rs_clean "$(printf '%s' "$out" | jq -r '.detail // "no detail"' 2> /dev/null)")
         rs_fix "the bridge could not be turned on (${detail:0:200}): fix that, then run the same command again"
     fi

@@ -12,6 +12,11 @@ if (read('himmelctl.uninstalled', null) !== null) {
   process.exit(2);
 }
 
+if (argv[0] === 'scope' && read('himmelctl.vanishes', null) !== null) {
+  fs.writeFileSync(at('himmelctl.uninstalled'), '');
+  process.exit(0);
+}
+
 if (argv[0] === 'status') {
   const failure = read('himmelctl.fail', null);
   if (failure !== null) {
