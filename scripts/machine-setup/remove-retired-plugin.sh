@@ -19,6 +19,11 @@ detect() {
     SPEC_PRESENT=0
     MARKET_PRESENT=0
     SPEC_UNKNOWN=0
+    if [ -z "$MARKETPLACE" ]; then
+        "$CLAUDE_BIN" plugin list --json 2>/dev/null \
+            | jq -e --arg s "$SPEC" 'any(.[]; .id == $s and .scope == "user")' >/dev/null 2>&1
+        return
+    fi
     if command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
         out="$("$CLAUDE_BIN" plugin list 2>/dev/null)" || list_rc=$?
         if [ "$list_rc" -ne 0 ]; then
@@ -26,12 +31,10 @@ detect() {
         else
             bounded_match "$SPEC" "$out" && SPEC_PRESENT=1
         fi
-        if [ -n "$MARKETPLACE" ]; then
-            out="$("$CLAUDE_BIN" plugin marketplace list 2>/dev/null || true)"
-            bounded_match "$MARKETPLACE" "$out" && MARKET_PRESENT=1
-        fi
+        out="$("$CLAUDE_BIN" plugin marketplace list 2>/dev/null || true)"
+        bounded_match "$MARKETPLACE" "$out" && MARKET_PRESENT=1
     fi
-    if [ -n "$MARKETPLACE" ] && command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ]; then
+    if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ]; then
         jq -e --arg s "$SPEC" '(.enabledPlugins // {}) | has($s)' "$SETTINGS" >/dev/null 2>&1 \
             && SPEC_PRESENT=1
         jq -e --arg m "$MARKETPLACE" '(.extraKnownMarketplaces // {}) | has($m)' "$SETTINGS" >/dev/null 2>&1 \
@@ -66,7 +69,7 @@ offer() {
             echo "      claude plugin uninstall $SPEC"
             echo "      claude plugin marketplace remove $MARKETPLACE"
         else
-            echo "      claude plugin uninstall --keep-data $SPEC"
+            echo "      claude plugin uninstall --scope user --keep-data $SPEC"
         fi
         return 0
     fi
@@ -100,7 +103,7 @@ offer() {
         return 0
     fi
     if [ -z "$MARKETPLACE" ]; then
-        "$CLAUDE_BIN" plugin uninstall --keep-data "$SPEC" </dev/null \
+        "$CLAUDE_BIN" plugin uninstall --scope user --keep-data "$SPEC" </dev/null \
             || echo "    warn: 'claude plugin uninstall $SPEC' failed (non-fatal)." >&2
         return 0
     fi

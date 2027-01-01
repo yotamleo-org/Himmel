@@ -3056,8 +3056,8 @@ async function applyLaneProfileStep(answers) {
   }
 }
 
-function offerRetiredPluginRemoval() {
-  const script = path.join(repoRoot(), 'scripts', 'machine-setup', 'remove-retired-plugin.sh');
+function offerRetiredPluginRemoval(root = repoRoot()) {
+  const script = path.join(root, 'scripts', 'machine-setup', 'remove-retired-plugin.sh');
   if (!fs.existsSync(script)) return;
   spawnSync(resolveBash(), [script], { stdio: 'inherit' });
 }
@@ -3698,6 +3698,7 @@ async function cmdUpdateVersioned(args, layout) {
       console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);
     }
   }
+  offerRetiredPluginRemoval(layout.current);
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }
