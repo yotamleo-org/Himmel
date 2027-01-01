@@ -61,7 +61,7 @@ const point = (x) => `<li><strong>${esc(LABEL[x.kind] || x.kind)}:</strong> ${es
 
 function linksHtml(ticket, jiraBase) {
   if (!ticket) return "";
-  const board = `<a class="jp-link" data-jp-board href="#/status?t=${encodeURIComponent(ticket)}">${esc(ticket)} · Board</a>`;
+  const board = `<a class="jp-link" data-jp-board href="#/status?t=${encodeURIComponent(ticket)}">${esc(ticket)} · Status</a>`;
   const jira = jiraBase ? `<a class="jp-link" data-jp-jira href="${esc(`${jiraBase}/browse/${encodeURIComponent(ticket)}`)}" target="_blank" rel="noopener noreferrer">Jira ↗</a>` : "";
   return `<div class="jp-links">${board}${jira}</div>`;
 }

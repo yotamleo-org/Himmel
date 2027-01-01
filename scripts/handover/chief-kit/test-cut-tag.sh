@@ -175,6 +175,18 @@ rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_STATUS_JSON='{"state":"f
 check "combined-status: rc 4" "$rc" "4"
 contains "combined-status: names it" "$out" "combined commit status"
 
+for status_json in 'not json' '{"state":"success"}' '{"state":"success","total_count":"1"}' '{"state":"pending","total_count":1}' '{"state":"","total_count":1}' '{"state":"odd","total_count":0}' '{"state":"success","total_count":-1}' '{"state":"success","total_count":1.5}' '{"state":"failure","total_count":0}' '{"state":"pending","total_count":1}{"state":"success","total_count":1}'; do
+    reset_calls
+    rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_STATUS_JSON="$status_json" run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+    check "combined-status [$status_json]: rc 4" "$rc" "4"
+    contains "combined-status [$status_json]: names it" "$out" "combined commit status"
+    not_contains "combined-status [$status_json]: never writes the tag" "$(cat "$CALLS")" "git/refs -f"
+done
+
+reset_calls
+rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_STATUS_JSON='{"state":"pending","total_count":0}' run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
+check "combined-status: pending with no status at all still cuts the tag" "$rc" "0"
+
 reset_calls
 rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" run "$CLEAN_VERSION" "$SHA" --dry-run 2>&1) || rc=$?
 check "dry-run: rc 0" "$rc" "0"
