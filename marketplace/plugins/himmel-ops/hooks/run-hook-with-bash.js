@@ -401,6 +401,40 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   READINESS_GUARD,
 ]);
 
+const REMOVED_CHECKS = new Set([
+  'block-leg-askuserquestion.sh',
+  'bus-deliver-hook.sh',
+  'bus-deliver-sessionstart.sh',
+  'claudex-inbox-hook.sh',
+  'claudex-inbox-sessionstart.sh',
+  'console-compact-reinject.sh',
+  'console-precompact-snapshot.sh',
+  'guard-leg-context-handoff.sh',
+  'guard-leg-wakeup.sh',
+  'guard-memory-capture.sh',
+  'memory-bash-line-check.sh',
+  'memory-index-state-notice.sh',
+  'speak-reply.sh',
+  'stop-console-idle-guard.sh',
+]);
+
+function removedCheck(script) {
+  if (!REMOVED_CHECKS.has(path.basename(script)) || path.basename(path.dirname(script)) !== 'hooks') return false;
+  try {
+    fs.statSync(script);
+    return false;
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
+function onlyRemovedChecks() {
+  const input = readAllStdin();
+  const hookInput = parseJsonObject(input);
+  const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  return translatedInput(input, sessionId, undefined, undefined, hookInput).refuse ? 2 : 0;
+}
+
 function envMs(name, fallback) {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
@@ -1959,7 +1993,13 @@ function main() {
     return;
   }
   if (chain) {
-    process.exitCode = verdict(runChain(hookArgs, lifecycle, entryTimeoutS));
+    const members = hookArgs.filter((member) => !removedCheck(member));
+    process.exitCode = verdict(members.length ? runChain(members, lifecycle, entryTimeoutS) : onlyRemovedChecks());
+    return;
+  }
+
+  if (removedCheck(hookArgs[0])) {
+    process.exitCode = verdict(onlyRemovedChecks());
     return;
   }
 
@@ -2085,6 +2125,7 @@ module.exports = {
   LONE_KEPT_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  REMOVED_CHECKS,
   parseHookArgs,
   claudeLane,
   memberTimeoutMs,
