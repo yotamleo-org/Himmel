@@ -178,7 +178,7 @@ printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >
 verdict() {
     local vf="$VDIR/$1/${4:-judge-$1}.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "${3:-77}" > "$vf"
+    printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "${3:-77}" > "$vf"
     [ "${5:-1}" = 1 ] || return 0
     # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
@@ -834,7 +834,7 @@ noop() {
 hverdict() {
     local vf="$VDIR/$1/${5:-judge-$1}.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n%s\n\npr: 77\nmodel: claude-opus-5-6\neffort: high\n%s\n\nclass: other\nclass-reason: CI was not finished\n\n## Evidence checked\n\ne\n' "$1" "$3" "$2" "$4" > "$vf"
     # shellcheck disable=SC2094  # the mac is computed from $vf's body before it is appended to
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
@@ -1144,7 +1144,7 @@ MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
 vat() {
     local vf="$VDIR/$1/judge-$1.md" vmac
     mkdir -p "$VDIR/$1"
-    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n%s\n' "$1" "$3" "$2" "${4:-77}" "${5:-}" > "$vf"
+    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n%s\n' "$1" "$3" "$2" "${4:-77}" "${5:-}" > "$vf"
     # read-sink-ok: $vf is a verdict file this test just wrote under its own temp dir
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$1" "judge-$1" < "$vf")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
     printf 'mac: %s\n' "$vmac" >> "$vf"

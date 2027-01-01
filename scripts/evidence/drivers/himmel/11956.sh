@@ -26,7 +26,7 @@ verdict() {
     local f="$dir/verdicts/$1/judge.md" mac
     mkdir -p "${f%/*}" || exit 2
     # shellcheck disable=SC2016  # literal verdict syntax
-    printf '# VERDICT %s - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$1" "$2" "$3" > "$f"
+    printf '# VERDICT %s - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$1" "$2" "$3" > "$f"
     mac=$(go_verdict_mac "$scope" "$1" judge < "$f") || exit 2 # read-sink-ok: a scratch file this driver wrote
     printf 'mac: %s\n' "$mac" >> "$f"
 }

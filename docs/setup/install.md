@@ -19,6 +19,72 @@ context across sessions.
 Developing himmel *itself* is a different path:
 [new-machine.md](new-machine.md#4-himmel-repo).
 
+## Paste one prompt
+
+The shortest way: open a chat with your agent in your home folder, in T3 Code or in a terminal, paste
+this, and answer its questions. It does the steps of this page for each project you name. To type the commands yourself, start at
+[Before you start](#before-you-start).
+
+```text
+Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the projects I choose.
+
+Rules for the whole job:
+- Ask me one question at a time and wait for my answer.
+- Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
+- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
+- Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
+- When a command needs my password, give me the line to run in my own terminal and wait.
+- When a command fails or shows something you did not expect, stop, show me the exact output and wait.
+- The installer needs Claude Code or Codex on this computer. If neither claude nor codex can be started from the command line, tell me and stop.
+
+1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
+Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
+Take it out: an old uninstaller can stop halfway, so rename ~/himmel to ~/himmel-old if that folder is there, do step 4 now, and run the new uninstaller in each project that has Himmel, the preview first:
+    node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
+    node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
+Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and delete nothing yourself.
+
+2. Ask me about my projects. Each is a git repository with at least one commit.
+a) Which projects get Himmel?
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
+Show me the answers as a table and let me confirm them.
+
+3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
+    brew install node git jq python bash uv gitleaks
+On Debian or Ubuntu:
+    sudo apt-get update
+    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+If git has no user.name or user.email yet, ask me for both and set them.
+
+4. Download Himmel, once, outside my projects:
+    git clone https://github.com/yotamleo-org/Himmel ~/himmel
+
+5. Then one project after the other. It must be on its main branch and have no uncommitted changes; if not, ask me.
+    cd <your-project>
+Preview, and tell me in two sentences what it will change:
+    node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
+After my yes, install. The first time can take a quarter of an hour: run it in the background and wait for its end.
+    node ~/himmel/scripts/himmelctl/bin.js install --scope project
+Only if this project has a vault:
+    bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
+    git switch -c chore/install-himmel
+    git add -A
+    git commit -m "chore: install himmel #1"
+No remote: finish with the next two lines. With a remote: push the branch and open a pull request instead; I merge it myself in the browser.
+    git switch main
+    git merge --ff-only chore/install-himmel
+
+6. Check each project and show me every line that is red:
+    node ~/himmel/scripts/himmelctl/bin.js status
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. A project with its own .pre-commit-config.yaml checks only what that file lists: then tell me that, and that this page names the Himmel hooks to add.
+End with a short table: project, vault or none, committed or waiting for my merge, anything red.
+```
+
+Session notes come from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
+computer.
+
 ## Before you start
 
 You need two folders: the **himmel download**, cloned once outside your project,
@@ -44,8 +110,20 @@ must be there first. It then starts the install wizard in that folder, so do not
 You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
 installer does not check for it, and the guards and commit checks work without it.
 
-**On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
-and `bun` if you want them. A new Mac leaves three things for you to do:
+**On Debian or Ubuntu** (Ubuntu's nodejs package ships without npm):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+```
+
+**On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
+
+```bash
+brew install node git jq python bash uv gitleaks
+```
+
+A new Mac leaves three things for you to do:
 
 - The Claude installer and `uv tool install` put commands in `~/.local/bin`. That folder is not
   on your `PATH`. See [Put `~/.local/bin` on your `PATH`](new-machine.md#put-localbin-on-your-path-macos).
@@ -219,6 +297,20 @@ A merge made another way, in your Git host's web UI or with a raw
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
 for the listed paths).
 
+## A notes vault for this project (optional)
+
+With a vault, each Claude session in the project leaves a short note in it when it ends. Run this
+from the project, with the full path of the vault:
+
+```bash
+bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+```
+
+It writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
+of your commits. A worktree made with `scripts/worktree.sh` gets both. Every project can have a vault
+of its own; a project without these entries writes no notes. The other ways to choose a vault are in
+[End-session notes](../luna/end-session-wiki.md#choosing-the-target-vault).
+
 ## Verify
 
 Open a Claude Code session at the repo root (`claude`); hooks only fire inside
@@ -237,8 +329,11 @@ a session. The install must already be committed on the default branch (see
    committed first. Edits on the worktree branch then proceed normally.
 3. Ask Claude to show your `.env` (if you have one). `block-read-secrets`
    should refuse the read before the file reaches the model.
-4. Run `node ~/himmel/scripts/himmelctl/bin.js status` for a severity-grouped diff of
-   what is installed versus what the manifest wants.
+4. From the project, list what is installed and what is missing, by severity:
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js status
+```
 
 **What the starter refuses, and what it does not.** The starter install refuses
 Claude's *edit tools* (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) for a file
@@ -265,8 +360,14 @@ previews first.
 
 ### Uninstalling
 
-`himmelctl uninstall` is the inverse of install, and it previews first with
-`--dry-run`. Without a terminal, pass `uninstall --yes`: a run without it
+Run from the project, the preview first:
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
+node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
+```
+
+`himmelctl uninstall` is the inverse of install. Without a terminal, pass `uninstall --yes`: a run without it
 aborts and removes nothing. Your Telegram pairing and the install record stay
 unless you add `--purge-state`, which is refused while the bridge is
 still running. The commands, what it removes and what it keeps on purpose:

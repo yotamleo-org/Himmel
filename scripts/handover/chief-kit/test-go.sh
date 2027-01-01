@@ -175,11 +175,11 @@ bash "$HERE/../../handover/set-impl-family.sh" --model gpt-6.3-astra --source t3
 m_opus() {
   local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md" rid
   rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$N_J" --no-lanes --record | jq -er .route_id) || return 1
-  printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' "$2" "$3" > "$M_T3/$2.json"
-  bash "$HERE/../launch-record.sh" "$1" bare claude-t3 judge "t3:$2" claude-opus-5-5 "$rid" "$3" --provider claudeAgent --head "$N_J" --branch fix/n9296 --pr 77 >/dev/null || return 1
+  printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-6","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' "$2" "$3" > "$M_T3/$2.json"
+  bash "$HERE/../launch-record.sh" "$1" bare claude-t3 judge "t3:$2" claude-opus-5-6 "$rid" "$3" --provider claudeAgent --head "$N_J" --branch fix/n9296 --pr 77 >/dev/null || return 1
   mkdir -p "$(dirname "$f")"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
+  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-6\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
   vsign "$1" "$f"
 }
 m_go() { (cd "$N_CO" && PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"); }
@@ -625,7 +625,7 @@ check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "
 rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-5\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
+printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-6\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
   > "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -792,13 +792,13 @@ unset READY_CHECK_ANCHOR
 
 ROOT22="$GO_TMP/root22"; mkdir -p "$ROOT22"
 REC22="$ROOT22/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md"
-rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes --model claude-opus-5-5 --effort high 77 "$SHA" 2>&1)" || rc=$?
+rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes --model claude-opus-5-6 --effort high 77 "$SHA" 2>&1)" || rc=$?
 check "22: a plain GO exits 0" "$rc" "0"
 check "22: the GO file is still written" "$(test -f "$ROOT22/.locks/go/77.$SHA" && echo yes)" "yes"
 check "22: the GO leaves a persisted record" "$(test -f "$REC22" && echo yes)" "yes"
 rec22="$(cat "$REC22" 2>/dev/null || true)"
 contains "22: the record rules GO on the head" "$rec22" "**GO** for head \`$SHA\`."
-contains "22: the record carries the model" "$rec22" "model: claude-opus-5-5"
+contains "22: the record carries the model" "$rec22" "model: claude-opus-5-6"
 contains "22: the record carries the effort" "$rec22" "effort: high"
 contains "22: the record names the PR" "$rec22" "pr: 77"
 rc=0
@@ -970,7 +970,7 @@ a28rec() {
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
+  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-6\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
   # read-sink-ok: test fixture; $vf is a record this helper just wrote under the suite's own temp root
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" u/acme--widget W6 "$1" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -1137,7 +1137,7 @@ br_rec() {
   local f="$1/$VSCOPE/verdicts/$2/judge.md"
   mkdir -p "${f%/*}"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" "$4" "$5" > "$f"
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$2" "$3" "$4" "$5" > "$f"
   vsign "$2" "$f"
 }
 br_go() {
