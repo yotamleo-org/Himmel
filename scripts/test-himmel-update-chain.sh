@@ -923,6 +923,21 @@ rm -f "$user_units_13"/himmel-cgroup-*.service
 run_13 --only cgroup_watch
 assert_eq "cgroup_watch, units not installed: rc 0" "0" "$rc_13"
 assert_eq "cgroup_watch, units not installed: nothing restarted" "" "$calls_13"
+assert_not_contains "cgroup_watch, units not installed: no row" "cgroup_watch  " "$out_13"
+
+units_13
+: > "$TMP/cw13/crash"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, a watcher that does not come back: rc 1" "1" "$rc_13"
+assert_contains "cgroup_watch, a watcher that does not come back: the row says failed" "cgroup_watch  *failed  *himmel-cgroup-warden.service (not active" "$out_13"
+echo failed > "$TMP/cw13/himmel-cgroup-warden.service.state"
+run_13 --only cgroup_watch
+assert_eq "cgroup_watch, healing a failed watcher: keeps the failure" "1" "$rc_13"
+assert_contains "cgroup_watch, failed service named" "himmel-cgroup-warden.service (not active: failed)" "$out_13"
+assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
+else
+    echo "Test 13: cgroup_watch — skipped (Linux only)"
+fi
 
 echo "Test 14: fast_checks — the update places the program the pin file names, a check only says so, and a failed download changes nothing"
 make_mock_clone
@@ -987,21 +1002,6 @@ assert_eq "fast_checks alone: the named program is placed" "the program" "$(cat 
 run_14 --only fast_checks
 assert_eq "fast_checks, the next run: rc 0" "0" "$rc_14"
 assert_not_contains "fast_checks, the next run: nothing to do, no row" "fast_checks  " "$out_14"
-assert_not_contains "cgroup_watch, units not installed: no row" "cgroup_watch  " "$out_13"
-
-units_13
-: > "$TMP/cw13/crash"
-run_13 --only cgroup_watch
-assert_eq "cgroup_watch, a watcher that does not come back: rc 1" "1" "$rc_13"
-assert_contains "cgroup_watch, a watcher that does not come back: the row says failed" "cgroup_watch  *failed  *himmel-cgroup-warden.service (not active" "$out_13"
-echo failed > "$TMP/cw13/himmel-cgroup-warden.service.state"
-run_13 --only cgroup_watch
-assert_eq "cgroup_watch, healing a failed watcher: keeps the failure" "1" "$rc_13"
-assert_contains "cgroup_watch, failed service named" "himmel-cgroup-warden.service (not active: failed)" "$out_13"
-assert_eq "cgroup_watch, healing does not start a failed service" "" "$calls_13"
-else
-    echo "Test 13: cgroup_watch — skipped (Linux only)"
-fi
 
 echo
 echo "RESULTS: $pass passed, $fail failed"
