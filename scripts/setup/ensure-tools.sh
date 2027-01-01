@@ -67,13 +67,11 @@ _ensure_detect_pm() {
 }
 
 _ensure_pm_candidate() {
-  local pm="$1" pkg="$2" cand out status
+  local pm="$1" pkg="$2" cand out
   case "$pm" in
     apt-get)
       command -v apt-cache >/dev/null 2>&1 || return 2
-      out=$(LC_ALL=C apt-cache policy "$pkg" 2>/dev/null)
-      status=$?
-      [ "$status" -eq 0 ] || return 3
+      { out=$(env LC_ALL=C apt-cache policy "$pkg"); } 2>/dev/null || return 3
       cand=$(printf '%s\n' "$out" | awk -F': *' '/^[[:space:]]*Candidate:/{print $2; exit}')
       [ -n "$cand" ] && [ "$cand" != "(none)" ] && return 0
       return 1

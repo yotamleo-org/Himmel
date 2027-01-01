@@ -16,7 +16,7 @@ fleet_launch_prepare() {
     FLEET_LAUNCH_MANAGED=$(printf '%s\n' "$scope" | jq -r .managed) || return 10
     [ "$FLEET_LAUNCH_MANAGED" = true ] || return 0
     FLEET_LAUNCH_MANIFEST=$(printf '%s\n' "$scope" | jq -r .manifest) || return 10
-    FLEET_LAUNCH_ATTEMPT="${4:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr 'A-F' 'a-f')}"
+    FLEET_LAUNCH_ATTEMPT="${4:-$(python3 -I -c 'import uuid; print(uuid.uuid4())')}"
     [ -n "$FLEET_LAUNCH_ATTEMPT" ] || return 10
     begun=$(fleet_launch_op begin --join-attempt "${6:-}") || return 10
     if [ -n "$(printf '%s\n' "$begun" | jq -r '.joined // empty')" ]; then
@@ -33,19 +33,6 @@ FLEET_BRAKE_LIFT_OWN_MARKER=HIMMEL_CONSOLE_LEG
 
 fleet_brake_lift_env() {
     FLEET_BRAKE_LIFT_ENV=(env -u "$FLEET_BRAKE_LIFT_OWN_MARKER" CADENCE_USAGE_BURST_CAP=off)
-}
-
-fleet_brake_hop_clean() {
-    local kv seen=1
-    local -a copy=()
-    declare -F _csg_has_marker >/dev/null && [ -n "${FLEET_BRAKE_LIFT_OWN_MARKER:-}" ] && [ -r "$1" ] || return 1
-    case "$1" in /proc/[0-9]*/environ) ;; *) return 1 ;; esac
-    while IFS= read -r -d '' kv; do
-        case "$kv" in "$FLEET_BRAKE_LIFT_OWN_MARKER"=*) continue ;; esac
-        copy+=("$kv"); [ "$kv" != HEADED_ARM_BRAKE_OFF=1 ] || seen=0
-    done < "$1"
-    [ "$seen" -eq 0 ] || return 1
-    ! _csg_has_marker <(printf '%s\0' "${copy[@]}")
 }
 
 fleet_launch_commit() {

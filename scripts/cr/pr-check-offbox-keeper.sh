@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox-keeper.sh — runs on a test machine as its login user, sent by pr-check-offbox.sh: makes a user for one check, runs every job as that user, writes the logs itself, prints one OFFBOX1 line and cleans up.
-# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages-<release>, tree.pack, guest.sh and jobs.
+# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages-<release>, tree.pack, guest.sh, checkout.sh and jobs.
 # Exit: 0 with a result; 91 with a result, but the machine is not clean afterwards; 90 when this machine may not take the run; anything else is no result either.
 # shellcheck disable=SC2015,SC2016,SC2024
 set -uo pipefail
@@ -381,7 +381,7 @@ look ways links "$kept" "$test_home" "${shared[@]}" /proc
 [ ! -L "$kept/bin" ] && [ ! -L "$kept/bin/goroot" ] && [ ! -L "$kept/bin/goroot/go.env" ] || die "the folder of the programs is refused: Go's settings are a link"
 sed "s|^GOMODCACHE=.*|GOMODCACHE=$kept/bin/gomod|" "$kept/bin/goroot/go.env" >"$own/go.env" && sudo -n install -m 644 "$own/go.env" "$kept/bin/goroot/go.env" ||
     die "cannot point Go at the kept module cache"
-sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
+sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && sudo -n install -m 644 "$own/checkout.sh" "$kept/checkout.sh" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
 
@@ -444,12 +444,14 @@ replay_job() {
 : >"$own/frame/replay" || die "cannot write the result"
 [ -z "$(names replay)" ] || replay_job
 
-jobs=0
+guard() { as_test bash "$kept/checkout.sh" "$1" "$co" "$commit" </dev/null; }
+
+jobs=0 one_at_a_time=0
 job() {
-    local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc
+    local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc wrote
     shift 3
-    [ ! -e "$own/over" ] || return 0
-    mkfifo -m 622 "$pipe" || return 1
+    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] && [ ! -e "$own/stopped" ] || return 0
+    rm -f "$pipe" && mkfifo -m 622 "$pipe" || return 1
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
     reader=$!
@@ -467,10 +469,21 @@ job() {
     done
     kill "$reader" 2>/dev/null
     wait "$reader" 2>/dev/null
+    if [ "$one_at_a_time" = 1 ]; then
+        end_all
+        if ! wrote=$(guard check) && [ ! -e "$own/over" ]; then
+            guard restore >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
+            printf '%s\n' "$wrote" >>"$own/rewrote"
+            printf '\nthis test wrote into the checkout, so its result is void: %s\n' "$(head -n 20 <<<"$wrote" | paste -sd ' ' -)" >>"$log"
+            [ "$rc" != 0 ] || rc=125
+        fi
+    fi
+    [ "$rc" != 0 ] || [ ! -e "$own/logs/$n.was-red" ] || printf '\nthis test was red beside a writer, and is green on its run again: %s\n' "$name" >>"$log"
     [ -e "$own/over" ] || printf '\nOFFBOX-END %s %s\n' "$nonce" "$rc" >>"$log"
     printf '%s\t%s\n' "$kind" "$name" >"$own/logs/$n.job"
 }
 
+shell_unseen=0
 batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
@@ -478,7 +491,7 @@ batch() {
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
-        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
+        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" SUITE_CHECKOUT_GUARD="$kept/checkout.sh" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
 bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
 rc=$?
@@ -493,6 +506,8 @@ while IFS= read -r suite; do
 done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
+    guard check >/dev/null || { [ -e "$own/over" ] && shell_unseen=1; } || : >"$own/broken"
+    ! grep -aqs '^run-shell-tests.sh: .* refusing to run \(more \)\{0,1\}suites$' "$own/logs/$jobs.log" || : >"$own/stopped"
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
@@ -524,11 +539,16 @@ fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
+unbuilt=" "
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] && [ ! -e "$own/stopped" ] || return 0
+    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >/dev/null 2>&1 && return 0
     [ ! -e "$own/over" ] || return 0
-    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >/dev/null 2>&1 ||
-        [ -e "$own/over" ] || die "cannot build $2 for $1"
+    echo "offbox-guest: cannot build $2 for $1" >&2
+    unbuilt+="$1 "
+    end_all
+    guard check >/dev/null || guard restore >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
@@ -554,17 +574,52 @@ lane() {
             options=()
             [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
             [ "$suite" != "$guest_suite" ] || [ -z "$vm_config" ] || options=(HIMMEL_VM_MODE_CONFIG="$vm_config")
-            job "$n" js "$suite" env HIMMEL_REPO="$co" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            if [[ "$unbuilt" == *" $suite "* ]]; then
+                job "$n" js "$suite" bash -c 'echo "the package of this test cannot be built on this machine"; exit 125'
+            else
+                job "$n" js "$suite" env HIMMEL_REPO="$co" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            fi
         done <"$group"
     done
 }
-lanes=()
-for ((i = 0; i < js_jobs; i++)); do
-    lane &
-    lanes+=("$!")
-done
-wait "${lanes[@]}"
-end_all
+wave() {
+    local i
+    local -a lanes=()
+    for ((i = 0; i < $1; i++)); do
+        lane &
+        lanes+=("$!")
+    done
+    wait "${lanes[@]}"
+    end_all
+}
+withdraw_js() {
+    local file
+    for file in "$own"/logs/*.job; do
+        grep -q $'^js\t' "$file" || continue
+        grep -qx "OFFBOX-END $nonce 0" "${file%.job}.log" || : >"${file%.job}.was-red"
+        rm -f "$file"
+    done
+}
+js_unseen=1
+[ "$js_jobs" != 1 ] || one_at_a_time=1 js_unseen=0
+wave "$js_jobs"
+one_at_a_time=1
+if [ -e "$own/broken" ]; then :
+elif js_wrote=$(guard check); then js_unseen=0
+elif [ ! -e "$own/over" ]; then
+    withdraw_js
+    js_unseen=0
+    if guard restore >/dev/null && [ -n "$js_wrote" ]; then
+        echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
+        for group in "$own"/groups/*.taken; do rmdir "$group"; done
+        wave 1
+        [ -e "$own/over" ] || while IFS= read -r path; do
+            grep -qxF -e "$path" "$own/rewrote" 2>/dev/null || echo 'a write no test repeated alone' >"$own/broken"
+        done <<<"$js_wrote"
+    elif [ ! -e "$own/over" ]; then
+        : >"$own/broken"
+    fi
+fi
 
 if [ -n "$(names fast)" ]; then
     jobs=$((jobs + 1))
@@ -593,6 +648,10 @@ kill "$clock"
 wait "$clock" 2>/dev/null
 
 end_all
+if [ -e "$own/over" ] && [ ! -e "$own/broken" ] && ! guard check >/dev/null; then
+    [ "$js_unseen" = 0 ] || withdraw_js
+    [ "$shell_unseen" = 0 ] && guard restore >/dev/null || : >"$own/broken"
+fi
 left="" after=none
 left=$(sudo -n test ! -L "$co" && sudo -n find "$co" -mindepth 2 -name .git -print -quit) || left="?"
 [ -n "$left" ] || after=$(tree_on_disk after) || after=none
@@ -601,6 +660,11 @@ if [[ "$after" =~ ^[0-9a-f]{40}$ ]]; then
         jq -Rs 'split("\u0000") | map(select(. != "")) | .[:20]' >"$own/frame/changed" || die "cannot compare the checkout"
 else
     jq -cn --arg left "${left#"$co"/}" '[if $left == "" or $left == "?" then "it can no longer be read" else "a test left a repository there: " + $left end]' >"$own/frame/changed" || die "cannot name the change"
+fi
+if [ -e "$own/broken" ]; then
+    after=none
+    [ "$(cat "$own/frame/changed")" != '[]' ] ||
+        jq -cn --arg why "$(cat "$own/broken")" '[if $why == "" then "it could not be put back" else $why end]' >"$own/frame/changed" || die "cannot name the change"
 fi
 
 file_row() {

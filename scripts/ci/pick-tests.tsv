@@ -29,6 +29,7 @@
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
+^scripts/handover/(cr-scores|cr-tune|standards-cadence|install-cr-gate|set-impl-family|single-family|known-findings)\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
 ^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
 ^scripts/state/[^/]*\.mjs$	scripts/cr/test-cr-guarded-closure.sh	wide
