@@ -41,19 +41,26 @@ It names everything that is red in one go:
    for a change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
 2. the form of the commit messages;
 3. the secret scan and the scan for private text, over the files, the messages, the title
-   and the text.
+   and the text;
+4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`). A missing tool is red too, and named.
 
-Only when these are green it asks for a rented machine. There it runs the lints of the
-changed lines (`scripts/ci/lint-changed.sh`, ShellCheck among them) on a merge of the change
-with main, as GitHub's `lint` job does, for a minute at most, and the tests of the touched piece. Neither runs on
-your computer. A red lint makes the check red and shows the finding.
-`scripts/ci/pick-tests.sh` chooses the tests. Without a free machine within a minute, and for a
+These run on your computer and take seconds. Only when they are green ShellCheck follows, in the
+version GitHub is pinned to, over the changed files and the ones that load them:
+
+- on the first other machine in `~/.himmel/machines.json` that is enabled, has an `sshAlias` and the capability
+  `shell`. `scripts/cr/shellcheck-away.sh` copies the shell files there and removes them afterwards;
+- when that machine gives no answer, on the rented machine, with the tests;
+- when that file names no other machine and no rented one answers, on your computer, one file at a time.
+
+Without an answer of ShellCheck there is no upload, and the check says what it waits for.
+
+Then it asks for a rented machine for the tests of the touched piece.
+`scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
 suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
-they run on the pull request. The lint is left to GitHub too when no machine gives an answer.
-Main is the one GitHub has at that moment, whatever commit your himmel copy is at.
+they run on the pull request.
 
-The last line says `GREEN` when the lint and every chosen test ran and passed, and `UPLOAD
-ALLOWED, TESTS NOT RUN`, `SOME TESTS NOT RUN` or `LINT NOT RUN` when GitHub has to run them. A `RED` line says `LINT NOT RUN` too when the lint gave no answer.
+The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD
+ALLOWED, TESTS NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.
 
 A green check writes a record for this exact commit. The push hook asks for it, and
 opening the pull request also needs the same title and text. After a new commit, run the

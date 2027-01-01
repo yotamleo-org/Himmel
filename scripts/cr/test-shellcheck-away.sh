@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Promise: ShellCheck runs on the other machine in the pinned version, its findings come back with the paths of this checkout, its copy is removed, and no answer is never a pass.
+# selector: names shellcheck-away.sh shellcheck-away-there.sh pinned-shellcheck.sh requirements-shellcheck.txt
+set -uo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/lib/prim.sh
+. "$root/scripts/lib/prim.sh" || exit 2
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR XDG_CACHE_HOME
+t=$(cd "$(tmpdir)" && pwd -P) || exit 2
+trap 'rm -rf "$t"' EXIT
+export HOME="$t/home" FAR="$t/far" HIMMEL_MACHINES_CONFIG="$t/machines.json"
+mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
+away=$root/scripts/cr/shellcheck-away.sh pinned=$root/scripts/ci/pinned-shellcheck.sh pins=$root/.github/ci-image/requirements-shellcheck.txt
+version=$(sed -n 's/^shellcheck-py==\([0-9.]*\).*/\1/p' "$pins")
+
+cat > "$t/bin/ssh" <<'FAKE'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do case "$1" in -o) shift 2 ;; -O) exit 0 ;; *) break ;; esac; done
+[ "$1" != dead ] || { echo 'ssh: no route to dead' >&2; exit 255; }
+HOME=$FAR exec sh -c "$2"
+FAKE
+program() {
+    mkdir -p "$1/bin" && cat > "$1/bin/shellcheck" <<FAKE && chmod +x "$1/bin/shellcheck"
+#!/usr/bin/env bash
+if [ "\$1" = --version ]; then echo "version: $2"; exit 0; fi
+printf '%s\n' "\$PWD" "\$@" > "$t/called"
+if grep -q broken lib/a.sh; then echo '[{"file":"lib/a.sh","line":1,"code":1,"message":"from there"}]'; exit 1; fi
+if grep -q dies lib/a.sh; then exit 137; fi
+echo '[]'
+FAKE
+}
+chmod +x "$t/bin/ssh" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
+export PATH="$t/bin:$PATH"
+machine() { printf '{"machines":[{"id":"me","sshAlias":"localhost","capabilities":["shell"],"enabled":true}%s]}\n' "$1" > "$HIMMEL_MACHINES_CONFIG"; }
+other=',{"id":"off","sshAlias":"dead","capabilities":["shell"],"enabled":false},{"id":"m","sshAlias":"mac","capabilities":["shell"],"enabled":true}'
+cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && git add -A || exit 2
+bad=0
+say() { local rc=$?; if [ "$rc" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
+copies() { find "$FAR" -maxdepth 1 -name '.himmel-shellcheck.*' | wc -l | tr -d ' '; }
+
+bash "$away" open "$t/none" 2> /dev/null; [ "$?" = 3 ]; say "without a list of machines there is no other machine"
+machine ""; bash "$away" open "$t/none" 2> /dev/null; [ "$?" = 3 ]; say "this computer is no other machine"
+machine ',{"id":"d","sshAlias":"dead","capabilities":["shell"],"enabled":true}'
+said=$(bash "$away" open "$t/gone" 2>&1); [ "$?:${said##*: }" = '1:no route to dead' ]; say "a machine that does not answer is an error with its reason"
+
+machine "$other"
+[ "$(bash "$away" open "$t/a")" = mac ] && [ "$(copies)" = 1 ]; say "the first machine in use is taken"
+out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
+[ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
+[ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
+bash "$away" close "$t/a"; [ "$(copies)" = 0 ]; say "the copy is removed"
+
+echo broken > lib/a.sh
+bash "$away" open "$t/b" > /dev/null; out=$("$t/b/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ]; say "a finding comes back with the path of this checkout"
+bash "$away" close "$t/b"
+echo dies > lib/a.sh
+bash "$away" open "$t/c" > /dev/null; "$t/c/shellcheck" -- "$t/work/lib/a.sh" > /dev/null; [ "$?" = 137 ]; say "a ShellCheck that dies there is no pass"
+bash "$away" close "$t/c"
+
+cat > "$t/bin/python3" <<'FAKE'
+#!/usr/bin/env bash
+while [ "$1" != --target ]; do shift; done
+[ -d "$MADE" ] && cp -R "$MADE/bin" "$2/"
+FAKE
+chmod +x "$t/bin/python3" && program "$t/right" "${version%.*}" && program "$t/wrong" 0.1 || exit 2
+MADE=$t/wrong bash "$pinned" "$pins" > /dev/null 2>&1; [ "$?" = 1 ] && [ ! -e "$HOME/.cache/himmel/shellcheck-$version" ]; say "another version is refused and not kept"
+at=$(MADE=$t/right bash "$pinned" "$pins" 2> /dev/null) && [ -x "$at/shellcheck" ]; say "the pinned version is installed once"
+[ "$(MADE=$t/none bash "$pinned" "$pins")" = "$at" ]; say "and used again without an install"
+exit "$bad"

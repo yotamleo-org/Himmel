@@ -290,7 +290,7 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
         cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    sc_workers = (min(cpus, 2) if os.environ.get("CI") else 1) if follow else cpus
+    sc_workers = min(cpus, int(os.environ.get("SHELL_LINT_JOBS") or (2 if os.environ.get("CI") else 1))) if follow else cpus
     workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:

@@ -77,13 +77,14 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 machine_pid=""
+failed=0 tests_at=none tested=0 linted=0 lint_here=0 lint_why="" machine_pid=""
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
+    if [ -f "$tmp/away/sock" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -100,7 +101,7 @@ texts() {
     else fail commits "a commit message is not type(scope): [TICKET] text:"; sed 's/^/  /' "$tmp/said"; fi
 }
 scan_range() {
-    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
+    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip found=0 f p out
     local -a drop=()
     mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
     out=$(git rev-list --min-parents=3 "$mb..$tip") || { fail secret-scan "the commits of the range cannot be read -> check the range"; return; }
@@ -133,10 +134,12 @@ scan_range() {
         fail secret-scan "the texts of the range cannot be collected -> check the range"
         return
     fi
-    while IFS= read -r -d '' f; do
+    (cd "$scan" && GOMAXPROCS=2 gitleaks detect --no-git --no-banner --redact --config "$main/.gitleaks.toml" --source . > /dev/null 2>&1) || found=1
+    while [ "$found" = 1 ] && IFS= read -r -d '' f; do
         out=$(cd "$scan" && bash "$main/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$main/.gitleaks.toml" "$f") ||
             { fail secret-scan "$f: $out -> remove it from every commit of the branch"; return; }
     done < "$tmp/scanned"
+    if [ "$found" = 1 ]; then fail secret-scan "the scan of all files together found something, or did not run -> gitleaks detect --no-git --redact shows it"; return; fi
     pass secret-scan
     if (cd "$scan" && xargs -0 bash "$main/scripts/guardrails/leak-classes.sh" --files < "$tmp/scanned"); then
         pass leak-scan
@@ -170,10 +173,40 @@ choose_tests() {
     ' "$tmp/changed" "$tmp/durations" "$tmp/picked" "$tmp/tree"
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
-lint_open() { printf 'NOTE lint: NOT RUN, %s; GitHub runs it on the pull request and may refuse the change\n' "$1"; }
+lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
+show_lint() {
+    linted=1
+    fail lint "GitHub will refuse these lines:"
+    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed 's/^/    /'
+}
+lint_runs() { bash "$tmp/lint-changed.sh" "$tmp/lint" "$mb" "$mb" "$@" < /dev/null > "$tmp/linted" 2>&1; }
+light_lints() {
+    git show "$mb:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { fail lint "main has no scripts/ci/lint-changed.sh"; return; }
+    if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
+    if grep -q '^FAIL ' "$tmp/linted"; then show_lint "$tmp/linted"; else fail lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
+}
+shellcheck_with() {
+    if PATH="$1:$PATH" lint_runs shell-lint; then linted=1; pass lint
+    elif grep -qxF 'FAIL shell-lint (exit 1):' "$tmp/linted"; then show_lint "$tmp/linted"
+    else lint_open "ShellCheck broke off ($2): $(tail -n 1 "$tmp/linted" | cut -c1-200)"; fi
+}
+shellcheck_away() {
+    local rc=0 host
+    host=$(bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" 2> "$tmp/away.said") || rc=$?
+    case "$rc" in
+        0) SHELL_LINT_JOBS=4 shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
+        3) lint_here=1 ;;
+        *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
+    esac
+}
+shellcheck_here() {
+    local bin
+    if bin=$(bash "$anchor/ci/pinned-shellcheck.sh" "$HIMMEL_REPO/.github/ci-image/requirements-shellcheck.txt" 2> "$tmp/pinned.said"); then shellcheck_with "$bin" here
+    else lint_open "$(tail -n 1 "$tmp/pinned.said")"; fi
+}
 no_answer() {
     [ "$tests_at" != github ] || left_to_github "$1"
-    lint_open "$1"
+    [ "$linted" = 1 ] || lint_open "$1"
 }
 judge_lint() {
     local log=$tmp/out/logs/changed-lines.log
@@ -182,9 +215,7 @@ judge_lint() {
         red:125) lint_open "${3:-no result there}" ;;
         red:*)
             if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$log"; then
-                linted=1
-                fail lint "GitHub will refuse these lines:"
-                awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$log" | head -n 200 | sed 's/^/    /'
+                show_lint "$log"
                 return
             fi
             case "$1:$2" in
@@ -223,7 +254,8 @@ run_tests() {
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
     if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
-    printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }
+    if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { fail lint "cannot ask for it"; return; }; fi
+    [ -s "$tmp/jobs" ] || return 0
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --jobs 8 --js-jobs 4 \
         --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
@@ -279,7 +311,11 @@ git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"
 rm -f "$cert" || die "cannot take back the old record"
 texts
 scan_range
+light_lints
+[ "$failed" != 0 ] || shellcheck_away
 [ "$failed" != 0 ] || run_tests
+[ "$failed$linted$lint_here" != 001 ] || shellcheck_here
+[ "$failed$linted" != 00 ] || fail lint "ShellCheck has NOT RUN, and the upload waits for it: $lint_why -> run this check again when one of them answers"
 if [ "$failed" = 0 ]; then
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
     mkdir -p "${cert%/*}" && printf '%s\n' 'short 1' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
@@ -289,14 +325,8 @@ if [ "$failed" = 0 ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
     fi
-    if [ "$linted" = 0 ]; then
-        [ "$word" != GREEN ] || word="UPLOAD ALLOWED:"
-        word="${word%:}, LINT NOT RUN:"
-    fi
     echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
 else
-    word=RED
-    [ "$linted" = 1 ] || word="RED, LINT NOT RUN:"
-    echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
+    echo "RED $branch at ${tip:0:12} in ${SECONDS}s"
 fi
 exit "$failed"
