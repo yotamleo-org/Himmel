@@ -122,6 +122,7 @@ bg station-status - >/dev/null; assert_rc "B4 a missing arg is bad input" 1 "$?"
 before="$(git -C "$PRIMARY" rev-parse HEAD)"
 out=$(bg station-status - -); rc=$?
 assert_rc "S1 station-status succeeds" 0 "$rc"
+assert_contains "S1a station-status names this host" "host $(hostname) up " "$out"
 mkdir -p "$TMP/noread"
 for tool in hostname cut; do printf '#!/bin/sh\nexit 1\n' > "$TMP/noread/$tool"; chmod +x "$TMP/noread/$tool"; done
 assert_contains "S1b a host name and an uptime that cannot be read are unknown" "host unknown up unknown" "$(PATH="$TMP/noread:$PATH" bg station-status - -)"

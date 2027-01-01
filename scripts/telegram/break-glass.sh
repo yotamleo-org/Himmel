@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 # shellcheck source=../lib/result.sh
-. "$SCRIPT_DIR/../lib/result.sh"
+. "$SCRIPT_DIR/../lib/result.sh" || { echo "ERR break-glass: cannot load scripts/lib/result.sh" >&2; exit 20; }
 git_env_scrub
 FLEET_WORKERS='.workers'
 
