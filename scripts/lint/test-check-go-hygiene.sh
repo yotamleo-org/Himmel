@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-check-go-hygiene.sh — tests for scripts/lint/check-go-hygiene.sh and its Go package.
-# Promise: a stray Go comment, bare nolint or commented-out code is refused at its file:line, and unreadable input never passes.
+# Promise: a stray Go comment, bare nolint, commented-out code or a function grown above the complexity limit is refused at its file:line, and unreadable input never passes.
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 set -uo pipefail
 
@@ -187,6 +187,40 @@ g mv notes.txt notes.go || exit 1
 printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > "$R/notes.go"
 staged
 expect "a file renamed into Go is allowed none" 1 "notes.go:4:"
+
+branches() {
+    printf 'package p\n\nfunc %s(a int) {\n' "$1"
+    local i=1
+    while [ "$i" -lt "$2" ]; do printf '\tif a == %s {\n\t\tprintln(a)\n\t}\n' "$i"; i=$((i + 1)); done
+    printf '}\n'
+}
+mkrepo
+branches N 30 > "$R/n.go"
+staged
+expect "a new function at the complexity limit passes" 0
+branches N 31 > "$R/n.go"
+staged
+expect "a new function above the limit is refused" 1 "n.go:3: N has a complexity of 31"
+commit over
+branches N 31 | sed 's/println(a)/print(a)/' > "$R/n.go"
+staged
+expect "a changed older function above the limit that did not grow passes" 0
+branches N 32 > "$R/n.go"
+staged
+expect "an older function above the limit that grows is refused" 1 "N has a complexity of 32"
+branches M 31 > "$R/n.go"
+staged
+expect "another function above the limit does not inherit the allowance" 1 "M has a complexity of 31"
+branches N 31 > "$R/n.go"
+g mv n.go moved.go || exit 1
+staged
+expect "a moved file keeps its older function" 0
+printf 'package p\n\nfunc L(a, b bool, c chan int) {\n\tfor a && b || a {\n\t\tselect {\n\t\tcase <-c:\n\t\tdefault:\n\t\t}\n\t}\n' > "$R/l.go"
+i=0
+while [ "$i" -lt 26 ]; do printf '\tfunc() {\n\t\tfor range c {\n\t\t}\n\t}()\n' >> "$R/l.go"; i=$((i + 1)); done
+printf '}\n' >> "$R/l.go"
+staged
+expect "loops, select cases, && and || count, also in a nested function" 1 "L has a complexity of 31"
 
 mkrepo
 g rm -q old.go || exit 1

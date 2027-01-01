@@ -5,6 +5,7 @@ on:
     paths:
       - 'controlplane/**'
       - '.github/workflows/controlplane.yml'
+      - 'scripts/lint/staticcheck/**'
       - 'scripts/ci/go-suite-manifest.py'
       - 'scripts/lib/usage-preflight.sh'
       - 'scripts/lib/usage-lift.sh'
@@ -45,6 +46,11 @@ jobs:
 
       - name: go vet
         run: go vet ./...
+
+      - name: staticcheck (bugs and unused code)
+        run: |
+          (cd "$GITHUB_WORKSPACE/scripts/lint/staticcheck" && go build -o "$RUNNER_TEMP/staticcheck" honnef.co/go/tools/cmd/staticcheck)
+          "$RUNNER_TEMP/staticcheck" -checks 'SA*,U1000' ./...
 
       - name: gofmt
         run: |

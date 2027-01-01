@@ -5,6 +5,8 @@ on:
     paths:
       - 'core/**'
       - '.github/workflows/core.yml'
+      - 'scripts/lint/staticcheck/**'
+      - 'scripts/lint/gohygiene/**'
       - 'scripts/ci/go-suite-manifest.py'
       - 'scripts/himmel/test-core-version.sh'
       - 'scripts/himmel/runtime-release.py'
@@ -150,6 +152,14 @@ jobs:
       - name: go vet
         working-directory: core
         run: go vet ./...
+
+      - name: staticcheck (bugs and unused code)
+        working-directory: core
+        run: |
+          (cd "$GITHUB_WORKSPACE/scripts/lint/staticcheck" && go build -o "$RUNNER_TEMP/staticcheck" honnef.co/go/tools/cmd/staticcheck)
+          "$RUNNER_TEMP/staticcheck" -checks 'SA*,U1000' ./...
+          cd "$GITHUB_WORKSPACE/scripts/lint/gohygiene"
+          "$RUNNER_TEMP/staticcheck" -checks 'SA*,U1000' ./...
 
       - name: gofmt
         working-directory: core

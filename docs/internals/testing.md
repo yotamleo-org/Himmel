@@ -283,7 +283,7 @@ changed file, so no such rule finds it: the scans of `scripts/ci/final-check-sca
 up to the seconds that `PICK_WIDE` in `pr.yml` gives. A longer one runs there only when a rule picks it. `scripts/ci/linked-tests.py` adds the tests that reach a
 changed file through a library, a copied folder or a program they name. The shell tests are split over as many runners as
 `plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
-beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
+beside them; `core.yml` and `controlplane.yml` add the race detector, format, build and staticcheck (bugs and unused code). A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
 
 ### The full run on main
