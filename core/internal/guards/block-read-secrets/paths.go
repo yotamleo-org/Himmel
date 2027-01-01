@@ -118,7 +118,7 @@ func (p proof) visits(segments [][]string) ([]string, bool) {
 		if !ok {
 			continue
 		}
-		if strings.ContainsAny(to, "$*?[{") {
+		if to == "-" || strings.ContainsAny(to, "$*?[{") {
 			return nil, false
 		}
 		if to == "~" || strings.HasPrefix(to, "~/") {
@@ -132,15 +132,23 @@ func (p proof) visits(segments [][]string) ([]string, bool) {
 			bases = []string{""}
 		}
 		for _, b := range bases {
-			f := b + "/" + to
-			if info, err := os.Stat(f); err != nil || !info.IsDir() {
-				continue
+			for _, f := range []string{filepath.Clean(b + "/" + to), b + "/" + to} {
+				if info, err := os.Stat(f); err != nil || !info.IsDir() {
+					continue
+				}
+				real, err := filepath.EvalSymlinks(f)
+				if err != nil || p.guarded(strings.ToLower(real)) {
+					return nil, false
+				}
+				for _, v := range []string{filepath.Clean(f), real} {
+					if !slices.Contains(at, v) {
+						at = append(at, v)
+					}
+				}
+				if len(at) > maxFolders {
+					return nil, false
+				}
 			}
-			real, err := filepath.EvalSymlinks(f)
-			if err != nil || p.guarded(strings.ToLower(real)) || len(at) >= maxFolders {
-				return nil, false
-			}
-			at = append(at, f)
 		}
 	}
 	return at, true

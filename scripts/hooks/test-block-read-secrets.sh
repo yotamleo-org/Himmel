@@ -2865,13 +2865,16 @@ assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Au
 for n in docker/config.json config/gcloud/plain config/gh/plain himmel/secrets/plain himmel/peer-bridge/plain codex/auth.json gemini/oauth_creds.json cursor/auth.json grok/auth.json kube/config himmel/page aws/page; do
     mkdir -p "$nf_dir/home/.${n%/*}" && echo made up > "$nf_dir/home/.$n" || exit 1
 done
+mkdir -p "$nf_dir/home/.ssh/sub" && ln -s "$nf_dir/home/.ssh/sub" "$nf_dir/deep" || exit 1
 ln -s "$nf_dir/home/.ssh" "$nf_dir/docs/way" && mkdir -p "$nf_dir/docs/sub" && echo made up > "$nf_dir/docs/sub/plain" || exit 1
+assert_rc "11262 refused: the mark of the second look comes from outside" 2 "$(run_case "$(j_bash 'ls')" RS_FOLLOWED=0)"
 go_rc() { (cd "$nf_dir" && HOME=$nf_dir/home && export HOME && run_case "$(j_bash "$1")"); }
 # shellcheck disable=SC2016 # $HOME is for the command under test
 for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*' 'cd ~/.ssh && cat *' 'cd ~/.ssh && grep -r x .' 'cd ~/.ssh && cat < plain' \
     'cd "$HOME/.ssh" && cat plain' 'cd ${HOME}/.ssh && cat plain' "cd $nf_dir/home/.ssh/ && cat plain" 'cd home/.ssh && cat plain' 'cd -P ~/.ssh && cat plain' \
     'cd -- ~/.ssh && cat plain' 'cd ~ && cd .ssh && cat plain' 'cd ~/.aws && cd ../.ssh && cat plain' 'cd way && cat plain' 'cd docs && cd way && cat plain' \
-    'cd ~/.ss? && cat plain' 'pushd ~/.ssh && cat plain' 'env -C ~/.ssh cat plain' 'env --chdir=home/.ssh cat plain' 'sudo -D ~/.ssh cat plain' \
+    'cd ~/.ss? && cat plain' 'pushd ~/.ssh && cat plain' 'env -C ~/.ssh cat plain' 'env --chdir=home/.ssh cat plain' 'sudo -D ~/.ssh cat plain' 'env -iC ~/.ssh cat plain' 'env -iChome/.ssh cat plain' \
+    'cd -P deep/.. && cat plain' 'cd -P deep && cd -P .. && cat plain' 'env -C deep/.. cat plain' \
     '(cd ~/.ssh && cat plain)' 'x=$(cd ~/.ssh && cat plain)' "bash -c 'cd ~/.ssh && cat plain'" "cd ~/.ssh && bash -c 'cat plain'" "cd ~ && bash -c 'cd .ssh && cat plain'" \
     'for f in plain; do cd ~/.ssh && cat $f; done' 'command cd ~/.ssh && cat plain' 'cd ~/.config/gcloud && cat plain' 'cd ~/.config && cat gcloud/plain' \
     'cd ~/.himmel/secrets && cat plain' 'cd ~/.himmel && cat secrets/plain' 'cd ~/.himmel/peer-bridge && cat plain' 'cd ~/.codex && cat auth.json' \
@@ -2880,7 +2883,8 @@ for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*'
 done
 for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
     'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
-    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md'; do
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' \
+    'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
     assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
 done
 rm -rf "$nf_dir"

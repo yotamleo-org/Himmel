@@ -946,8 +946,13 @@ rs_cd_targets() {
             elif [ "$i" -lt "$core" ]; then
                 case "$w" in
                     --chdir=*) rs_cd_add "${w#*=}" "${ST_G[idx[i]]:-0}" ;;
-                    --chdir | -C | -D | -[!-]*[CD]) take=1 ;;
-                    -[CD]?*) rs_cd_add "${w:2}" "${ST_G[idx[i]]:-0}" ;;
+                    --chdir) take=1 ;;
+                    --*) ;;
+                    -*[CD]*)
+                        while [[ $w == *[CD]* ]]; do
+                            w=${w#*[CD]}
+                            if [ -n "$w" ]; then rs_cd_add "$w" "${ST_G[idx[i]]:-0}"; else take=1; fi
+                        done ;;
                 esac
             else
                 case "$w" in
@@ -974,8 +979,7 @@ rs_cd_add() { RS_CD[${#RS_CD[@]}]=$1 RS_CD_GLOB[${#RS_CD_GLOB[@]}]=$2; }
 
 rs_guarded_folder() {
     local g lower
-    if ! lower=$(unset CDPATH; cd -P -- "$1" && pwd -P); then return 0; fi
-    _tolower_ascii "$lower"; lower=$_TOLOWER_OUT
+    _tolower_ascii "$1"; lower=$_TOLOWER_OUT
     if [[ $lower/ =~ /(\.ssh|\.aws|\.kube|\.docker|gh|gcloud|legacy_credentials|config-audit|\.himmel|userdata|proc|peer-bridge)/ ]]; then return 0; fi
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
         g=${g%/*}
@@ -985,11 +989,29 @@ rs_guarded_folder() {
     floor_key_dir_path "$lower"
 }
 
+rs_visit() {
+    local out logical real a
+    [[ $1 == *..* ]] || { [ -d "$1" ] && [ -x "$1" ]; } || return 0
+    out=$(
+        unset CDPATH
+        if cd -L -- "$1"; then printf '%s\001%s\001' "$PWD" "$(pwd -P)"; fi
+        if [[ $1 == *..* ]] && cd -P -- "$1"; then printf '%s\001%s\001' "$PWD" "$PWD"; fi
+    ) 2>&- || return 0
+    while [[ $out == *$'\001'*$'\001'* ]]; do
+        logical=${out%%$'\001'*} out=${out#*$'\001'}
+        real=${out%%$'\001'*} out=${out#*$'\001'}
+        for a in "${RS_AT[@]}"; do [ "$a" != "$logical" ] || continue 2; done
+        [ "${#RS_AT[@]}" -lt "$RS_FOLDER_CAP" ] || return 1
+        RS_AT[${#RS_AT[@]}]=$logical
+        if [ "$2" = 1 ] || rs_guarded_folder "$real"; then RS_FOLDERS[${#RS_FOLDERS[@]}]=$logical; fi
+    done
+}
+
 # shellcheck disable=SC2016 # the written forms of $HOME and $PWD
 rs_folders() {
     local i=0 k n t f all=0 re
-    local -a g at
-    at=("$PWD") RS_FOLDERS=()
+    local -a g
+    RS_AT=("$PWD") RS_FOLDERS=()
     rs_cd_targets "$1"
     [ "${#RS_CD[@]}" -gt 0 ] || return 0
     _tolower_ascii "$1"
@@ -1007,23 +1029,17 @@ rs_folders() {
             '$PWD/'*) t=.${t#'$PWD'} ;;
             '${PWD}/'*) t=.${t#'${PWD}'} ;;
         esac
-        n=${#at[@]} k=0
+        n=${#RS_AT[@]} k=0
         while [ "$k" -lt "$n" ]; do
             f=$t
-            case "$f" in /*) k=$n ;; *) f=${at[k]}/$f; k=$((k + 1)) ;; esac
+            case "$f" in /*) k=$n ;; *) f=${RS_AT[k]}/$f; k=$((k + 1)) ;; esac
             g=("$f")
             if [ "${RS_CD_GLOB[i]}" = 1 ]; then
                 local IFS=''
                 rs_expand "$f"
                 IFS=$' \t\n'
             fi
-            for f in "${g[@]}"; do
-                [ -d "$f" ] && [ -x "$f" ] || continue
-                case "$f" in *[!/]/) f=${f%/} ;; esac
-                if [ "${#at[@]}" -ge "$RS_FOLDER_CAP" ]; then return 1; fi
-                at[${#at[@]}]=$f
-                if [ "$all" = 1 ] || rs_guarded_folder "$f"; then RS_FOLDERS[${#RS_FOLDERS[@]}]=$f; fi
-            done
+            for f in "${g[@]}"; do rs_visit "$f" "$all" || return 1; done
         done
         i=$((i + 1))
     done
@@ -2713,8 +2729,8 @@ case "$tool" in
 
         if [ "$tool" = Bash ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] && [ "${GUARD_EXPANSION_DEPTH:-0}" = 0 ] \
             && [ "${RS_UNROLL_DEPTH:-0}" = 0 ]; then
-            if [ -n "${RS_AST_TOP_CMD+x}" ]; then
-                echo "⛔ block-read-secrets: refusing a call whose environment already sets RS_AST_TOP_CMD, which only this hook sets for its own child renders." >&2
+            if [ -n "${RS_AST_TOP_CMD+x}${RS_FOLLOWED+x}" ]; then
+                echo "⛔ block-read-secrets: refusing a call whose environment already sets RS_AST_TOP_CMD or RS_FOLLOWED, which only this hook sets for its own child renders." >&2
                 exit 2
             fi
             export RS_AST_TOP_CMD="$cmd"

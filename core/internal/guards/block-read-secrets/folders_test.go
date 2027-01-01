@@ -93,11 +93,17 @@ func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(w.home+"/.ssh", w.work+"/docs/way"); err != nil {
+	if err := os.Mkdir(w.home+"/.ssh/sub", 0o700); err != nil {
 		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"way": "/.ssh", "deep": "/.ssh/sub"} {
+		if err := os.Symlink(w.home+to, w.work+"/docs/"+link); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for c, want := range map[string]int{
 		"cd docs && cd way && cat plain": 2, "cd docs; cd ./way; head -n 3 plain": 2, "cd ~/.himmel && cat plain": 0,
+		"cd docs && cd -P deep/.. && cat plain": 2, "cd docs && cd - && ls": 0,
 	} {
 		if code, _, _ := w.script(t, bash(c)); code != want {
 			t.Errorf("%q: the script says %d, want %d", c, code, want)
