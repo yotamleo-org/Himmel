@@ -117,7 +117,7 @@ worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
 $T3CODE_HOME/worktrees/, links followed). A T3 thread worktree stays while an open
 T3 thread owns it, and when the T3 threads cannot be read. Without a merged PR it
 goes only when a settled, archived or deleted T3 thread names it, no open PR has
-its branch or commit, and it holds no new file. An ignored review-packet.md does not
+its branch or commit, and it holds no new file; --only waits the idle hours for it too. An ignored review-packet.md does not
 keep a tree whose PR merged at its exact head: it is first copied to
 <git dir>/himmel-review-packets/. --include-landed also takes a landed T3
 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
@@ -1611,7 +1611,7 @@ t3_keeps_unmerged() {
 reclaim_detached() {
     local wt="$1" head="$2" locked="$3" check_idle=1 verdict ig strays="" pin="" have
     local label="detached ${head:0:12}" remove_args=()
-    [ -z "$ONLY_TARGET" ] || check_idle=0
+    [ -z "$ONLY_TARGET" ] || t3_tree "$wt" || check_idle=0
     if [ -z "$head" ]; then
         log "  keep detached (no HEAD recorded): $wt"
         return 0

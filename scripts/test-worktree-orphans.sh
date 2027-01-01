@@ -595,6 +595,8 @@ T14_DTIP=$(git -C "$T14_DET" rev-parse HEAD)
 out=$(WORKTREE_ORPHAN_HOURS=24 run14)
 expect "14712: the tree of a settled thread stays within the idle hours" "$out" is_dir "$T14_DONE"
 expect "14712: a detached tree of a settled thread stays within the idle hours" "$out" is_dir "$T14_DET"
+out=$(WORKTREE_ORPHAN_HOURS=24 run14 --only "$T14_DET")
+expect "14712: a detached tree of a settled thread stays within the idle hours when it is named with --only" "$out" is_dir "$T14_DET"
 out=$(run14 --dry-run)
 expect "14712: a dry run names the tree of a settled thread" "$out" grepq "$out" -F "would reclaim parked t3/s-done"
 expect "14712: a dry run removes nothing" "$out" is_dir "$T14_DONE"
