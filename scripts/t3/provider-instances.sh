@@ -20,6 +20,8 @@ MAINT=0
 CLOSE=0
 COMPOSE=""
 REASON=""
+REMOVE=""
+UNOWNED=0
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 usage() {
@@ -33,6 +35,9 @@ Usage:
   provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
                         --compose <a,b> --reason <why>
                         --settings-file <path>
+  provider-instances.sh [--dry-run | --apply] --remove <id>
+                        --settings-file <path>
+  provider-instances.sh --unowned --settings-file <path>
   provider-instances.sh -h | --help
 
 Options:
@@ -67,6 +72,14 @@ Options:
                              (requires --reason; cannot combine with --only or
                              --maintainer-hooks).
   --reason <why>             Reason text for --compose.
+  --remove <id>              Take out this one entry, which no himmel profile
+                             owns. A built-in id is refused, and so is an entry
+                             with a profile's name or settings file. An entry
+                             with open threads is kept as it is. Cannot combine
+                             with --only, --compose or --maintainer-hooks.
+  --unowned                  Print the ids of the Claude, Antigravity and Codex
+                             entries no himmel profile owns, one per line, and
+                             exit. Writes nothing.
   -h, --help                 Print this help and exit 0 (runs after the
                              chokepoint seam guard).
 
@@ -147,14 +160,24 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
+        --remove)
+            [ $# -ge 2 ] || die 2 "--remove needs an instance id"
+            case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --remove instance id '$2'" ;; esac
+            [ -z "$REMOVE" ] || die 2 "--remove takes one instance id"
+            REMOVE="$2"; shift 2 ;;
+        --unowned) UNOWNED=1; shift ;;
         -h|--help) usage; exit 0 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] [--remove <id> | --unowned] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
 [ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
     || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
+if [ -n "$REMOVE" ]; then
+    [ -z "$COMPOSE$ONLY" ] && [ "$MAINT$UNOWNED" = 00 ] || die 2 "--remove goes without --only, --compose, --unowned and --maintainer-hooks"
+    ONLY=" $REMOVE"
+fi
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -279,16 +302,57 @@ fi
 
 NOENTRY='{}'
 RETIRED='{}'
+OWNED='[]'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
+    OWNED="$(jq -c --arg d "${pair%%:*}" --argjson had "$OWNED" '$had + [(.profiles // {}) | keys[] | $d + "_" + .]' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
     [ "${pair%%:*}" != codex ] || continue
     RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
+# shellcheck disable=SC2016
+ARGS_JQ='def arg_step($c):
+    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
+    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
+    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
+    elif $c == "\\" then .escape = true | .open = true
+    else .word += $c | .open = true end;
+  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
+      if .escape then .escape = false
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+      else arg_step($c) end)
+    | if .escape then .word += "\\" else . end
+    | if .open then .words + [.word] else .words end;
+  def settings_arg: reduce arg_words[] as $w ({};
+      if .done then .
+      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif $w == "--" then .done = true
+      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
+      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
+      else .flag = null end)
+    | .value // empty;'
+SUM_READ="$(cksum < "$FILE")"
+if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
+    NOT_OURS="$(jq -c --argjson owned "$OWNED" "$ARGS_JQ"'
+      [(.providerInstances // {}) | to_entries[]
+        | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
+        | ((.value.config | objects | .launchArgs | strings
+            | settings_arg | split("/")[-1] | $d + "_" + rtrimstr(".json")) // null) as $made
+        | (.key | rtrimstr("_relay")) as $name
+        | select($name != $d and ($owned | index($name) or index($made) | not) and ($made // "" | startswith("claudeAgent_x-") | not)) | .key]' "$FILE")" || die 2 "jq failed"
+    if [ "$UNOWNED" = 1 ]; then
+        printf '%s' "$NOT_OURS" | jq -r '.[]'
+        exit 0
+    fi
+    jq -e --arg i "$REMOVE" '(.providerInstances // {}) | has($i)' "$FILE" >/dev/null || die 2 "--remove $REMOVE: no such entry; nothing written"
+    printf '%s' "$NOT_OURS" | jq -e --arg i "$REMOVE" 'index($i) != null' >/dev/null \
+        || die 2 "--remove $REMOVE: a himmel profile or T3 Code itself owns this entry; nothing written"
+fi
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
 
 TMP_BASE=""
@@ -486,27 +550,7 @@ fi
 
 MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
-MARK_JQ='def arg_step($c):
-    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
-    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
-    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
-    elif $c == "\\" then .escape = true | .open = true
-    else .word += $c | .open = true end;
-  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
-      if .escape then .escape = false
-        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
-      else arg_step($c) end)
-    | if .escape then .word += "\\" else . end
-    | if .open then .words + [.word] else .words end;
-  def settings_arg: reduce arg_words[] as $w ({};
-      if .done then .
-      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
-      elif $w == "--" then .done = true
-      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
-      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
-      else .flag = null end)
-    | .value // empty;
-  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
+MARK_JQ="$ARGS_JQ"'  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
     | if $d == "antigravity" then $b != "antigravity_chief"
       elif $d == "claudeAgent" or $d == "codex" then
@@ -560,10 +604,12 @@ else DENY_HASH="$(printf '%s\n' "$DENY_JSON" | shasum -a 256 | cut -c1-12)"; fi
 DENY_DIR="$HOME/.himmel/launch-profiles/$DENY_HASH"
 DENY_FILE="$DENY_DIR/artifact-deny.json"
 case "$DENY_FILE" in *[[:space:]]*) die 2 "default deny settings path has whitespace; launchArgs would split it: $DENY_FILE" ;; esac
-mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
-if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
-    rm -f "$DENY_FILE.tmp.$$"
-    die 2 "cannot write $DENY_FILE"
+if [ -z "$REMOVE" ]; then
+    mkdir -p "$DENY_DIR" 2>/dev/null || die 2 "cannot create $DENY_DIR"
+    if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp.$$" "$DENY_FILE"; then
+        rm -f "$DENY_FILE.tmp.$$"
+        die 2 "cannot write $DENY_FILE"
+    fi
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
@@ -596,7 +642,6 @@ bus_free() {
     put_list "$p" "$src" "$body"
 }
 
-SUM_READ="$(cksum < "$FILE")"
 FULL='{}'
 GEN='{}'
 add_made() {
@@ -882,6 +927,7 @@ CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKS
 FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
+[ -z "$REMOVE" ] || DROP="$(jq -nc --arg i "$REMOVE" '[$i]')" || die 2 "jq failed"
 KEPT=0
 if [ "$DROP" != '[]' ]; then
     drop_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
@@ -903,11 +949,12 @@ fi
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
+        [ "$oid" != "$REMOVE" ] || continue
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done
-    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" '
-      reduce $only[] as $id (.; if (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
+    NEW="$(jq -c --argjson new "$NEW" --argjson only "$ONLY_JSON" --argjson drop "$DROP" --arg remove "$REMOVE" '
+      reduce $only[] as $id (.; if $id != $remove and (($new.providerInstances // {}) | has($id)) then .providerInstances[$id] = $new.providerInstances[$id]
         elif ($drop | index($id)) then del(.providerInstances[$id]) else . end)' "$FILE")" \
         || die 2 "--only merge failed"
     case " $ONLY " in
@@ -992,6 +1039,8 @@ if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_bac
 TDIRS=""
 session_dirs() {
     [ -n "$TMP_BASE" ] || return 0
+    TDIRS=""
+    [ -z "$REMOVE" ] || return 0
     TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" --argjson held "${HELD:-[]}" '(.providerInstances // {}) | to_entries[]
         | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
         | select(.name == "TMPDIR" and .value == ($p + $id) and ($held | index($id) | not)) | .value')" || die 2 "jq failed"
@@ -1076,7 +1125,7 @@ if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     done
     echo "provider-instances: applied; backup at $BAK" >&2
 fi
-if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
+if [ "$MODE" = apply ] && [ -z "$REMOVE" ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -e --arg r "$TMP_BASE" 'index($r) != null' >/dev/null; then
     { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" >> "$FILE.tmproot"; } \
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
