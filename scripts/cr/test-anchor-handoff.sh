@@ -224,7 +224,7 @@ for t26_v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRE
 done
 check "$t26_bad|$([ "$t26_sites" -ge 5 ] && echo sites-found)" "0|sites-found" "T26 every anchor-handoff env -u site scrubs the full 14-var set"
 
-t27() { # t27 <moved program>
+t27() {
     local m=$1 t27
     t27="$tmp/t27-$m"
     mkdir -p "$t27/scripts/cr" "$t27/scripts/handover"
