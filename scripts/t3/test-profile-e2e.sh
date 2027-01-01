@@ -81,6 +81,8 @@ for lanes in "" codex antigravity; do
 done
 out="$(run_e2e --lanes)"; rc=$?
 expect_eq "--lanes without a list is rc 2" "$rc" 2
+out="$(run_e2e --lanes codxe)"; rc=$?
+expect_eq "--lanes with an unknown name is rc 2" "$rc" 2
 
 out="$(run_e2e --bogus)"; rc=$?
 expect_eq "unknown flag is rc 2" "$rc" 2

@@ -5517,7 +5517,7 @@ check_c140_profile_e2e() {
     local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0 lanes what="every shipped Claude, Antigravity and Codex profile"
     [ -f "$prog" ] || return 0
     [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
-    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | "chosen:" + (.lanes | join(","))')"
+    lanes="$(install_answer 'select((.lanes | type) == "array" and (.lanes != [] or .lanesMeaningful == true)) | "chosen:" + (["codex", "antigravity"] - (["codex", "antigravity"] - .lanes) | join(","))')"
     set -- --quiet
     if [ -n "$lanes" ]; then
         set -- --quiet --lanes "${lanes#chosen:}"

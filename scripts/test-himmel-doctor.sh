@@ -3662,7 +3662,7 @@ c140_args() {
 }
 c140_args '{"lanes":[],"lanesMeaningful":true}' '--quiet --lanes '
 c140_args '{"lanes":["codex"],"lanesMeaningful":true}' '--quiet --lanes codex'
-c140_args '{"lanes":["codex","antigravity"]}' '--quiet --lanes codex,antigravity'
+c140_args '{"lanes":["antigravity","deepseek","codex"]}' '--quiet --lanes codex,antigravity'
 for answers in '{"lanes":[]}' '{}' broken; do c140_args "$answers" --quiet; done
 printf '{"lanes":["codex"]}\n' > "$t/home2/.claude/himmel/install-profile.json"
 out="$(c140_run "$t/ok.sh")"

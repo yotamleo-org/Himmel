@@ -17,6 +17,10 @@ while [ "$#" -gt 0 ]; do
         *) echo "usage: profile-e2e.sh [--quiet] [--lanes <codex,antigravity>]" >&2; exit 2 ;;
     esac
 done
+case ",$LANES," in
+    ,,|,codex,|,antigravity,|,codex,antigravity,|,antigravity,codex,) ;;
+    *) echo "profile-e2e: --lanes takes codex and antigravity, got: $LANES" >&2; exit 2 ;;
+esac
 command -v jq >/dev/null 2>&1 || { echo "profile-e2e: jq is required" >&2; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "profile-e2e: node is required" >&2; exit 2; }
 
