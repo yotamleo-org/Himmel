@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The flag registry check passes on the day after the rollout flags used to expire, because those flags stay registered as permanent rows with no expiry date, and a permanent row is never treated as expired.
+# evidence: the flag registry check passes for a later day too, because the rollout flags stay registered as permanent rows with no expiry date, and a permanent row is never treated as expired.
 # not-shown: Live harness flag reads on a running dispatch.
 # mutate: scripts/lib/flags.tsv::stacked_series
 set -u

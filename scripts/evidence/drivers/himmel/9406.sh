@@ -19,7 +19,7 @@ env SUITE_TIER_MODE=pr bash scripts/ci/run-shell-tests.sh --list >"$w/plan" || {
 bad=""
 
 echo "== the new suite is in the PR plan"
-line=$(grep -F "$b" "$w/plan" || true)
+line=$(awk -v b="$b" 'index($0, b)' "$w/plan")
 case "$line" in
 "") bad="$bad absent:$b" ;;
 *SKIP*) bad="$bad skipped:$b" ;;
