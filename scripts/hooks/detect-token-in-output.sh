@@ -83,10 +83,13 @@ while [[ $rest =~ $scan_re ]]; do
                tokens+=("$t")
            else
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac
-               case "$m" in github_pat_*) rest="${m#github_pat_}$rest" ;; gh[opusr]_*) rest="${m:4}$rest" ;; esac
            fi ;;
     esac
-    case "$m" in AIzaSy*) rest="${m#AIzaSy}$rest" ;; esac
+    case "$m" in
+        AIzaSy*) rest="${m#AIzaSy}$rest" ;;
+        github_pat_*) rest="${m#github_pat_}$rest" ;;
+        gh[opusr]_*) [ "${#m}" -ne 40 ] || rest="${m:4}$rest" ;;
+    esac
 done
 done
 
