@@ -10,7 +10,7 @@ In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/driv
 
 | You change | Look there too | Command that finds them | It happened in |
 |---|---|---|---|
-| **A default**, such as the default model | Tests and proof scripts that write the old value down; the model list `scripts/lanes/lanes.json`; the pages that name it | `git grep -lF '<old value>' -- TESTS scripts/lanes docs` | #9804: two proof scripts still expected the old model |
+| **A default**, such as the default model | Tests and proof scripts that write the old value down; the model lists `scripts/lanes/lanes.json` and `scripts/models/supported-models.json`; the pages that name it | `git grep -lF '<old value>' -- TESTS scripts/lanes scripts/models docs` | #9804: two proof scripts still expected the old model |
 | **A count**: you add or remove a row of a data file | The test that knows the number of rows | `git grep -nwF '<old number>' -- '<folder of its test>'` | #9199: a test still wanted 189 questions, there were 188 |
 | **A list** of exceptions or allowed things | Tests with an example for the entry you take out | `git grep -lF '<the entry>' -- TESTS` | #9429: a test still used a folder the secret scan no longer leaves out |
 | **The place of a file**, or a program reads one more file | Tests that build a small copy of Himmel. They name or copy the program that reads the file, not the file | `git grep -lF '<program that reads it>' -- TESTS` and `git grep -lE 'cp -[rR].*<folder of that program>' -- TESTS` | #9693: the merge test did not copy the reviewer list to its new folder |
