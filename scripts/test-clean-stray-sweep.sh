@@ -41,8 +41,7 @@ cd "$TMP_ROOT" || exit 1
 make_repo() { frg_make_repo "$TMP_ROOT" "$1"; }
 
 touch_old() {
-    find "$1" -exec touch -d '2 days ago' {} + 2>/dev/null \
-        || find "$1" -exec touch -t 202001010000 {} +
+    find "$1" -exec touch -t 202001010000 {} +
 }
 
 run_clean() {
@@ -94,7 +93,7 @@ WT_C="$REPO_C/.claude/worktrees/feat+registered"
 git -C "$REPO_C" worktree add -q "$WT_C" -b feat/registered >/dev/null 2>&1
 touch_old "$WT_C"
 out_c=$(run_clean "$REPO_C") || fail "run_clean exited nonzero (repo-c)" "$out_c"
-if [ -d "$WT_C" ] && git -C "$REPO_C" worktree list --porcelain | grep -Fq "worktree $WT_C"; then
+if [ -d "$WT_C" ] && git -C "$REPO_C" worktree list --porcelain | grep -F "worktree $WT_C" >/dev/null; then
     pass "registered worktree kept"
 else
     fail "registered worktree was swept or de-registered" "$out_c"

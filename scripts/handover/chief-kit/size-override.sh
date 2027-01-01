@@ -2,34 +2,10 @@
 # scripts/handover/chief-kit/size-override.sh - the size ledger: the SIZE-ESCALATE rows gen-briefs.py and
 # worker-pr-open.sh write when a count passes a band, the chief-only signed size-override record, and the pending
 # read the waiter turns into `WAKE size`.
-#
-# Usage:
-#   size-override.sh note    refuse|bulk|estimate|real <KEY> <label> --files <n> [--trust yes|no|unknown] [--band soft|hard|coderabbit] [--ref <branch>] [--detail <text>] [--root <dir>]
-#   size-override.sh record  <KEY> <label> --files <n> --reason <text> [--lines <n>] [--trust yes|no] [--root <dir>]
-#   size-override.sh check   <KEY> <label> --files <n> [--trust yes|no] [--root <dir>]
-#   size-override.sh pending --since <n> [--root <dir>]
-#
-# One tab-separated ledger, <handover root>/.locks/size-escalate.tsv (the root: --root, else the
-# GO root the anchor's .env configures, as go.sh resolves it):
 #   SIZE-ESCALATE <epoch> <refuse|bulk|estimate|real> <KEY> <label> <files> <trust> <detail>
 #   SIZE-OVERRIDE <epoch> <KEY> <label> <files> <lines> <trust> <source> <reason> <mac>
-# The mac is go_msg_mac himmel-size-override-v1 over KEY|label|files|lines|trust|source|reason
-# (the GO key), so a hand-written or edited row buys nothing.
-#
-# note    appends one SIZE-ESCALATE row: a brief estimate past a band (estimate), a bulk: mechanical brief (bulk),
-#         the real count of an opened PR (real), or an old refusal (refuse). Every kind but refuse starts the detail
-#         `band=<b> ref=<branch>` (the band may be empty), and a call whose kind, key, label, band and ref equal an earlier row's
-#         appends nothing, so a re-run or a push past the same band wakes the chief once; a higher band, or another branch,
-#         is a new row.
-# record  appends one signed SIZE-OVERRIDE row for any case the chief keeps whole. Refuses a chief-spawned worker or relay (exit 3).
-# check   exit 0 when a signed override for this KEY, label and file count exists, else exit 1.
-# pending always prints `total=<n>` (the SIZE-ESCALATE rows), then the rows after the first <n>;
-#         exit 0 when there are new rows, 1 when not.
-#
-# Exit codes: 0 done, 1 check found no override / pending found nothing, 2 usage or cannot evaluate,
-# 3 record from a chief worker or relay.
-#
 # Platform guard: POSIX bash 3.2+.
+# Exit: 0 done, 1 check found no override or pending found nothing, 2 usage or cannot evaluate, 3 record from a worker or relay.
 set -u
 
 usage() {
@@ -52,6 +28,21 @@ fi
 # shellcheck disable=SC1091
 . "$HERE/../../lib/handover-path.sh" 2>/dev/null || { echo "size-override: cannot load scripts/lib/handover-path.sh" >&2; exit 2; }
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+size-override.sh: the ledger of size escalations and the chief's signed size overrides.
+Usage: size-override.sh note refuse|bulk|estimate|real <KEY> <label> --files <n> [--trust yes|no|unknown] [--band soft|hard|coderabbit] [--ref <branch>] [--detail <text>] [--root <dir>]
+       size-override.sh record <KEY> <label> --files <n> --reason <text> [--lines <n>] [--trust yes|no] [--root <dir>]
+       size-override.sh check <KEY> <label> --files <n> [--trust yes|no] [--root <dir>]
+       size-override.sh pending --since <n> [--root <dir>]
+Only a signed record counts; a hand-written row buys nothing.
+pending prints total=<n>, then the rows after the first <n>.
+Exit: 0 done, 1 check found no override or pending found nothing, 2 usage or cannot evaluate,
+3 record from a chief worker or relay.
+EOF
+  exit 2 ;;
+esac
 VERB="${1:-}"; shift 2>/dev/null || true
 KIND="" KEY="" LABEL="" FILES="" LINES=0 TRUST=no DETAIL="" REASON="" ROOT="" SINCE="" BAND="" REF=""
 case "$VERB" in

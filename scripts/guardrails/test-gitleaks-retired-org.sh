@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# scripts/guardrails/test-gitleaks-retired-org.sh — regression:
-# .gitleaks.toml's himmel-retired-org-name rule blocks a retired third-party
-# org's name (a repo we no longer maintain) case-insensitively, while leaving
-# ordinary text and near-miss words alone.
-#
-# The fixture string is built at runtime (never written literally in this
-# file) so the scanner catches the SAME string a real leak would contain,
-# without this test file itself becoming a hit.
-#
+# scripts/guardrails/test-gitleaks-retired-org.sh — regression
 # Platform guard: POSIX bash 3.2+, same as the other guardrail tests here.
 set -uo pipefail
 

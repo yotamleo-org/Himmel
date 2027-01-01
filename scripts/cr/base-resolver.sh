@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Shared origin-first CR diff-base resolution.
-# Bash 3.2-safe. Sourcing defines functions only.
 # Platform guard: requires POSIX Bash 3.2+.
-
-# cr_fetch_base <repo> <bare-branch>
-# Refresh origin/<branch> once at the start of a review row. Repositories with
-# no origin (notably hermetic fixtures) have nothing to fetch and fall through
-# to the local-ref resolver below.
 cr_fetch_base() {
     local _cfr_repo="$1" _cfr_branch="$2"
     case "$_cfr_branch" in

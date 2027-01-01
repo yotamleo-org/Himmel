@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-silent-go-merge.sh — Exercises silent-go-merge.sh: a GO'd
-# READY PR whose worker went silent past CHIEF_WAIT_WORKER_SILENT_MIN merges
-# through merge-on-green.sh --go, once, with one operator alert and one chief-doc
-# bullet; every negative path merges nothing.
-#
-# SILENT_GO_MERGE overrides the script under test.
-# Run: bash scripts/handover/chief-kit/test-silent-go-merge.sh
+# test-silent-go-merge.sh — Exercises silent-go-merge.sh.
 # shellcheck disable=SC2016  # the stubs' bodies are single-quoted on purpose: they expand when the stub runs
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

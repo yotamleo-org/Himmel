@@ -46,6 +46,17 @@ check "a vault write without frontmatter is flagged" \
 out="$(run "$tmp/vault/20-Areas/good.md")"
 check "a conforming vault note passes silently" test -z "$out"
 
+part='Ab3dE6gH9kLmN2pQ5rS8tUvW1xYz4aBc7D0e'
+{ cat "$tmp/vault/20-Areas/good.md"; printf 'value KEY_ghs%s_%s\n' '' "$(printf 'a_b.c-%.0s' $(seq 1 20))"; } > "$tmp/vault/20-Areas/long.md"
+{ cat "$tmp/vault/20-Areas/good.md"; printf 'value ghs%s_%s\n' '' "$part"; } > "$tmp/vault/20-Areas/short.md"
+{ cat "$tmp/vault/20-Areas/good.md"; printf 'the ghs_ prefix, see ghs_installation_notes\n'; } > "$tmp/vault/20-Areas/words.md"
+out="$(run "$tmp/vault/20-Areas/long.md")"
+check "a note with a long GitHub app token is flagged" jq -e '.reason | contains("GitHub app token")' <<<"$out"
+out="$(run "$tmp/vault/20-Areas/short.md")"
+check "a note with a short GitHub app token is flagged" jq -e '.reason | contains("GitHub app token")' <<<"$out"
+out="$(run "$tmp/vault/20-Areas/words.md")"
+check "a note that only names the ghs_ prefix passes silently" test -z "$out"
+
 out="$(run "$tmp/outside.md")"
 check "a file outside the vault is ignored" test -z "$out"
 

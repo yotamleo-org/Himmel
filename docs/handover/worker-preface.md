@@ -96,7 +96,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Token discipline.** Batch every independent tool call of a step into ONE
   turn, never emit a text-only turn between tool calls; narrate in the Results
   bullet, not in chat. [prose]
-- **Need a skill your profile lacks?** `CONSULT <profile-list> :: <one question> ::
+- **Need a skill your profile lacks?** `CONSULT <profile> :: <one question> ::
   read: <paths>` to the chief: `worker-sections/consult.md`. [prose]
 
 ## Tests

@@ -134,20 +134,6 @@ PR_REPO = 'yotamleo-org/Himmel'  # env-literal-ok: the canonical slug, read the 
 
 
 def live_remainder(key):
-    """What the ticket's merged partial pull requests still leave undone, as their bodies on GitHub say.
-
-    The partial PRs come from the status log (TICKET_STATUS_STATE_DIR, else ~/.himmel/state) through merge-rows-effective.py, a
-    completing merge row clearing the earlier ones; each body is read with `gh pr view` through NEXT_DISPATCH_GH_CMD, else ND_GH_READ, else
-    scripts/lib/gh-read.sh when that file beside the kit is an executable file, else plain `gh`. The helper reads on the read token and retries a
-    refused read on the main token; next-dispatchable.sh exports GH_READ_NO_MAIN_FALLBACK=1 for its own reads through the helper, which stops that
-    retry on a rate limit, and this function does not set it. A helper that is present and fails leaves the body unreadable; there is no retry on plain `gh`.
-    A `warn:` line of the log helper makes the read unreadable when its final ` key=<KEY>` token names this key (any case) or when it has no
-    such token; a warning that names another ticket's key does not count.
-    The grammar and the newest-PR-wins rule are pr_remainder.py's own, and so is the path pattern a unit naming a file
-    is code by (holds.py's FILE_RE, the copy of the dispatcher's own). The whole read has one budget (PROOF_REMAINDER_BUDGET_SECS,
-    default 90 s), under the 100 s the Jira CLI waits for the validator; what it cannot finish is unreadable, never nothing.
-    Returns (blocking, unreadable): what stops a CLOSE (open code work, an owed chief or operator line, a body that records no
-    remainder) and what could not be read."""
     state = os.environ.get('TICKET_STATUS_STATE_DIR')
     if not state:
         home = os.environ.get('HOME')
@@ -275,7 +261,6 @@ def requirement_text(text):
 
 
 def requirement_body(text):
-    """The DoD and Proof text the digest covers, for checking that a citation names a real requirement."""
     found = requirement_sections(text)
     return ''.join(''.join(found[n]) for n in ('DoD', 'Proof'))
 
@@ -316,11 +301,6 @@ def requirement_sections(text):
 
 
 def decision(opt):
-    """Check immutable inputs, not semantic coverage or permission.
-
-    The authorized Jira CLI supplies its fresh description/status read. A chief's
-    coverage judgement remains explicit data; this helper has no Jira write path.
-    """
     rows = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json']))
     row = next((r for r in rows if r['id'] == (opt.check or opt.settle)), None)
     if not row or row.get('action') != 'validate-proof':

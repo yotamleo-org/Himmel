@@ -15,9 +15,6 @@ hook denies a call for context fill and no compaction is refused. A session may
 write its state into a summary page at any time; a reminder to do so refuses
 nothing.
 
-A launch that still passes `--context-guard` is refused by
-`headed-arm-worker.sh` with exit 2.
-
 ## Scope, hand-off calls and fail-open
 
 - **Scope.** The hook acts only on a chief-spawned worker: `HIMMEL_CONSOLE_LEG=1`
@@ -55,9 +52,9 @@ contracts are over 10 KB. So in 293 of 346 read-backs over 14 days to 2026-11-28
 the worker got only the first 2 KB of its brief back, and it was always told its
 launch chief, even after a succession.
 
-**The restore.** The launcher's SessionStart `compact` hook now runs
-`python3 -I scripts/handover/compact-restore.py --doc <worker doc>` (timeout 60
-seconds). It prints a header far under the cap (under 2,000 bytes) and writes
+**The restore.** `python3 -I scripts/handover/compact-restore.py --doc <worker doc>`
+is written for a SessionStart `compact` hook; a session has it only when its
+start sets that hook. It prints a header far under the cap (under 2,000 bytes) and writes
 two mode-600 files in `HIMMEL_WORKER_RESTORE_DIR`:
 
 - `contract-<n>.md`: the launch contract, copied only when its sha256 equals
@@ -72,18 +69,6 @@ fresh names. Line 1 of the header is `HIMMEL-RESTORE v1 n=<n>`, with
 relays never reached, and ` refused=<contract|pack|cap|deadline>` when the
 restore could not be built (it then appends one `BLOCKED` bullet). Where the
 header's chief and token come from: [`retask-channel.md`](retask-channel.md).
-
-**Who gets it.** The launcher sets the restore directory
-(`$XDG_RUNTIME_DIR/himmel-restore/<name>`, else `/tmp/himmel-restore-<uid>/<name>`,
-mode 700) and one `Read(//<that dir>/**)` permission rule.
-
-| Launch | Restore hook | Gate flag |
-|---|---|---|
-| A brief worker in this himmel checkout with a chief name | yes | yes |
-| A brief worker on an adopted repository, or with no chief name | yes | no |
-| A judge, consult or release-manager launch | yes | no |
-| A `--relay` launch | yes | no |
-| A readiness launch | no | no |
 
 **The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
 after its scope check, the subagent exemption and the PreCompact skip. It finds the newest compaction boundary (a main-chain row of

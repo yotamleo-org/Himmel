@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
 # silent-go-merge.sh — merge a GO'd PR whose worker went silent.
 # Usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file> | --go-scan [--dry-run [--pr <n>]] --state <file>
-# Exit: 0 it printed a line, 1 nothing new, 2 a usage error or a failed scan read.
+# Exit: 0 a result line was printed, 1 nothing new or an unreadable manifest, 2 usage or a failed scan read.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KIT_REAL="$(cd "$HERE/chief-kit" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd)"
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+silent-go-merge.sh: MERGE a PR that has a GO file but whose worker went silent.
+Usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file>
+       silent-go-merge.sh --go-scan [--dry-run [--pr <n>]] --state <file>
+Run it from the root of its own himmel checkout. It merges through merge-on-green.sh only,
+after ready-check passes. With --doc it alerts the operator on every merge, failure or hold.
+--go-scan only records an ordinary merge (one that is a slice of a larger ticket also asks for the next
+slice); a hold of 15 minutes or a failure it will not retry
+goes to the live chief, else to the operator.
+--state keeps what already happened, so a re-run neither merges nor alerts twice.
+Env: CHIEF_WAIT_WORKER_SILENT_MIN (default 45), CHIEF_WAIT_PARKED_SILENT_MIN (default 1),
+CHIEF_WAIT_PAGE_CMD (alert sender), CHIEF_SILENT_GO_TIMEOUT (merge bound, seconds, default 900).
+Exit: 0 a result line was printed, 1 nothing new or an unreadable manifest,
+2 usage or a failed scan read.
+EOF
+  exit 2 ;;
+esac
 usage() {
     echo "usage: silent-go-merge.sh --doc <chief doc> --workers-from <manifest> --state <file> | --go-scan [--dry-run [--pr <n>]] --state <file>" >&2
     exit 2
