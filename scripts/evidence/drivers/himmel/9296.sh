@@ -54,15 +54,15 @@ gow() {
 }
 
 rm -rf "$ROOT29/$VSCOPE/verdicts"
-mverdict J claude-opus-5-5 "$A" judge-A $'finding: src/a.txt:3-4'
+mverdict J claude-opus-5-6 "$A" judge-A $'finding: src/a.txt:3-4'
 mverdict J claude-sonnet-5-5 "$W" judge-W-sonnet
 got=$(gow "$W")
 echo "1. a Sonnet GO on a trust delta from the judged head: $got"
 [ "$got" = "10:none" ] || fail "a Sonnet GO on a trust delta was not refused: $got"
 
 rm -rf "$ROOT29/$VSCOPE/verdicts"
-mverdict J claude-opus-5-5 "$A" judge-A $'finding: src/a.txt:3-4'
-mverdict J claude-opus-5-5 "$W" judge-W-opus
+mverdict J claude-opus-5-6 "$A" judge-A $'finding: src/a.txt:3-4'
+mverdict J claude-opus-5-6 "$W" judge-W-opus
 got=$(gow "$W")
 echo "2. the same delta on a strong-class GO: $got"
 [ "$got" = "0:go" ] || fail "a strong-class GO on a trust delta was not written: $got"
@@ -87,7 +87,7 @@ echo "5. a Fable first judge of a trust head: $got"
 [ "$got" = "0:go" ] || fail "a Fable first judge was not written: $got"
 
 rm -rf "$ROOT29/$VSCOPE/verdicts"
-mverdict K claude-opus-5-5 "$W" judge-W-opus
+mverdict K claude-opus-5-6 "$W" judge-W-opus
 mverdict J claude-sonnet-5-5 "$S" judge-S-sonnet
 got=$(gow "$S")
 echo "6. a Sonnet GO on a docs-only descendant of a head only another judge's strong GO ruled on: $got"
