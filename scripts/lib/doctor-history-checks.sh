@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor-history-checks.sh — sourced by himmel-doctor.sh: C149, the scheduled session-history copy against Claude Code's retention, and C154, the retention itself in every Claude home.
+# doctor-history-checks.sh — sourced by himmel-doctor.sh: C149, the scheduled session-history copy against Claude Code's retention, and C156, the retention itself in every Claude home.
 
 . "$(dirname "${BASH_SOURCE[0]}")/claude-config-dir.sh"
 
@@ -62,7 +62,7 @@ _hist_low() {
 }
 
 history_check_retention() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C154-history-retention "jq missing — the session history period is not read"; return; }
+    command -v jq >/dev/null 2>&1 || { emit INFO C156-history-retention "jq missing — the session history period is not read"; return; }
     local main dir days low="" main_low=0 lane_low=0 managed main_managed="" managed_low="" project project_days="" own=0 helper="" fix=""
     main="$(claude_config_dir)"
     case "$main" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") main="$HOME/.claude" ;; esac
@@ -103,15 +103,15 @@ history_check_retention() {
     [ -z "$project_days" ] || fix="$fix${fix:+; }raise cleanupPeriodDays to 180 in $project, or remove it there"
     [ "$main_low" -eq 1 ] || [ "$lane_low" -eq 0 ] || fix="$fix${fix:+; }seed that home again, it takes the value over from $main: claude-deepseek --reseed or claude-openrouter --reseed"
     if [ -n "$managed_low" ]; then
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it${fix:+. For the rest: $fix}"
+        emit WARN C156-history-retention "Claude Code deletes session history before 180 days: managed settings decide, $managed_low${low:+; also in: $low}" "ask whoever manages these settings to raise cleanupPeriodDays to 180; your own number does not count against it${fix:+. For the rest: $fix}"
     elif [ -n "$low" ]; then
-        emit WARN C154-history-retention "Claude Code deletes session history before 180 days in: $low" "$fix"
+        emit WARN C156-history-retention "Claude Code deletes session history before 180 days in: $low" "$fix"
     elif [ -n "$helper" ]; then
-        emit INFO C154-history-retention "a helper program computes the managed settings when Claude Code starts ($helper), so the session history period in force is not known here"
+        emit INFO C156-history-retention "a helper program computes the managed settings when Claude Code starts ($helper), so the session history period in force is not known here"
     elif [ -n "$main_managed" ]; then
-        emit OK C154-history-retention "managed settings keep session history for ${main_managed%% *} days (${main_managed#* })"
+        emit OK C156-history-retention "managed settings keep session history for ${main_managed%% *} days (${main_managed#* })"
     else
-        emit OK C154-history-retention "every Claude home keeps session history for 180 days or more"
+        emit OK C156-history-retention "every Claude home keeps session history for 180 days or more"
     fi
 }
 

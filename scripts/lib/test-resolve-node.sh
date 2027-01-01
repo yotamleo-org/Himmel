@@ -165,10 +165,20 @@ for manager in volta asdf mise; do
     make_fake_node "$shim"
     out="$(found)"; rc=$?
     if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "14007 $manager stand-in alone is not taken"; else fail "14007 $manager stand-in alone is not taken -> rc=$rc out='$out'"; fi
+    make_fake_node "$root/lts-jod/bin"
+    out="$(found)"
+    if [ "$out" = "$root/lts-jod/bin/node" ]; then pass "14007 $manager: a folder named after a release line is taken when there is no other"; else fail "14007 $manager: a folder named after a release line is taken when there is no other -> out='$out'"; fi
+    mkdir -p "$root/23.0.0/bin/node"
+    out="$(found)"
+    if [ "$out" = "$root/lts-jod/bin/node" ]; then pass "14007 $manager: a folder in the place of node does not hide a working one"; else fail "14007 $manager: a folder in the place of node does not hide a working one -> out='$out'"; fi
+    rm -rf "$root/lts-jod" "$root/23.0.0"
     make_fake_node "$root/8.9.0/bin"
     make_fake_node "$root/20.5.0/bin"
     out="$(found)"; rc=$?
     if [ "$rc" -eq 0 ] && [ "$out" = "$root/20.5.0/bin/node" ]; then pass "14007 $manager found in a made-up home, newest first"; else fail "14007 $manager found in a made-up home, newest first -> rc=$rc out='$out'"; fi
+    make_fake_node "$root/lts-jod/bin"
+    out="$(found)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "$root/20.5.0/bin/node" ]; then pass "14007 $manager: a folder named after a release line does not hide the newest version"; else fail "14007 $manager: a folder named after a release line does not hide the newest version -> rc=$rc out='$out'"; fi
     make_fake_node "$tmp/probe"
     out="$(PROBE="$tmp/probe" found)"
     make_fake_node "$tmp/nvm/v18.0.0/bin"

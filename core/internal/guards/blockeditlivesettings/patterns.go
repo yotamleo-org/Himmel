@@ -30,6 +30,8 @@ var (
 	pyBareOpenRE       = shell.NewERE(`(^|[^a-z0-9_])open($|[^a-z0-9_])`)
 	pyDotOpenRE        = shell.NewERE(`\.[[:space:]]*open`)
 	bareHeredocRE      = shell.NewERE(`<<([^-[:blank:]'"\\]|(-|-?[[:blank:]]+)[^[:blank:]'"\\])`)
+	devicePathRE       = shell.NewERE(`^/+(dev|proc)/`)
+	homeTargetRE       = shell.NewERE(`^(~|[$](HOME|PWD|[{](HOME|PWD)…[}])|"[$](HOME|PWD|[{](HOME|PWD)…[}])(/([^"$Z-a]|[_Za^]|\[|\])*)?")((/|"([^"$Z-a]|[_Za^]|\[|\])*"|'[^']*')(([^ -*;<>?Z-a{|}]|[#%_Za])|"([^"$Z-a]|[_Za^]|\[|\])*"|'[^']*')*)?$`)
 	fileOptionRE       = shell.NewERE(`^(-[A-Za-z]*F|--fi)`)
 	messageNameRE      = shell.NewERE(`\.(txt|md|msg)$`)
 	unsafeMessageRE    = shell.NewERE(`(^|/)\.git/|^/(dev|proc)/`)

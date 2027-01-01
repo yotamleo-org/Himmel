@@ -284,6 +284,11 @@ func (w *World) input(c Case) (guards.Input, string) {
 }
 
 func (w *World) Go(c Case) Answer {
+	answer, _ := w.ask(c)
+	return answer
+}
+
+func (w *World) ask(c Case) (Answer, error) {
 	in, root := w.input(c)
 	d, err := w.suite.Check(in)
 	message := d.Message
@@ -294,7 +299,7 @@ func (w *World) Go(c Case) Answer {
 	if a := d.Attempt; a != nil {
 		answer.Row = w.mask(row(a.Action, physical(in.Dir, a.File), a.Session), root)
 	}
-	return answer
+	return answer, err
 }
 
 func row(action, file, session string) string { return action + " | " + file + " | " + session }
@@ -480,4 +485,10 @@ func Compare(t *testing.T, s Suite, record bool) {
 	if record {
 		save(t, path, cases)
 	}
+}
+
+// Marked reports whether a check left a file, named from the plain layout's root.
+func (w *World) Marked(name string) bool {
+	_, err := os.Stat(filepath.Join(w.roots["plain"], name))
+	return err == nil
 }

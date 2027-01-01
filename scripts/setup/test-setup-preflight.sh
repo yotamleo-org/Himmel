@@ -116,6 +116,8 @@ case "$(uname -s)" in
     out=$(run_setup "$td/no-shfmt"); rc=$?
     check "setup without shfmt stops" "$rc" "1"
     check "setup without shfmt names it" "$(has 'missing required tools: shfmt' "$out")" "yes"
+    check "setup names the programs some jobs want" "$(has 'some jobs want them: ffmpeg rg fd shellcheck' "$out")" "yes"
+    check "setup gives one command for them" "$(has 'sudo apt-get install -y ffmpeg ripgrep fd-find shellcheck' "$out")" "yes"
     check "setup without shfmt names the command" "$(has 'sudo apt-get install -y shfmt' "$out")" "yes"
 
     mk_path "$td/no-timeout" Linux timeout gtimeout

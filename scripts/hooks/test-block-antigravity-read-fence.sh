@@ -464,6 +464,24 @@ chmod 000 "$CLAUDE_GLM_CONFIG_DIR/phi-roots"
 assert_deny "unreadable phi-roots fails closed" "classify" "$(mk_read "$GRAPHIFY_HIMMEL_ROOT/README.md")"
 chmod 600 "$CLAUDE_GLM_CONFIG_DIR/phi-roots"
 
+NO_REALPATH="$TMP/no-realpath"
+NO_RESOLVER="$TMP/no-resolver"
+mkdir -p "$NO_REALPATH" "$NO_RESOLVER"
+printf '#!/bin/sh\nexit 1\n' > "$NO_REALPATH/realpath"
+cp "$NO_REALPATH/realpath" "$NO_RESOLVER/realpath"
+cp "$NO_REALPATH/realpath" "$NO_RESOLVER/python3"
+chmod +x "$NO_REALPATH/realpath" "$NO_RESOLVER/realpath" "$NO_RESOLVER/python3"
+assert_deny "a forbidden working folder that cannot be resolved denied" "cannot resolve" \
+    "$(mk_bash "cat hooks.json" "$HOME/.gemini/config")" PATH="$NO_RESOLVER:$PATH"
+assert_deny "any named working folder that cannot be resolved denied" "cannot resolve" \
+    "$(mk_bash "git status")" PATH="$NO_RESOLVER:$PATH"
+assert_allow "control: no working folder named, nothing to resolve" \
+    '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}' PATH="$NO_RESOLVER:$PATH"
+assert_allow "control: python3 resolves the working folder when realpath fails" \
+    "$(mk_bash "git status")" PATH="$NO_REALPATH:$PATH"
+assert_deny "control: python3 resolves a forbidden working folder when realpath fails" ".gemini" \
+    "$(mk_bash "cat hooks.json" "$HOME/.gemini/config")" PATH="$NO_REALPATH:$PATH"
+
 echo "== 5. The same cleaned paths under bash 3.2 =="
 if [ -z "$BASH32_BIN" ]; then
     echo "  SKIP no bash 3.2 found"

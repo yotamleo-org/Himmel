@@ -83,7 +83,7 @@ with open(path, "wb") as f:
     f.write(data)
 PY
 
-made_up="ghp_HIMMELFIXTURE$(printf 'a1b2c3d4e5%.0s' 1 2 3 | cut -c1-23)"
+made_up="ghp_$(printf 'a1b2c3d4e5%.0s' 1 2 3 4 | cut -c1-36)"
 
 new_repo() {
   d=$1
@@ -275,11 +275,9 @@ FORMS += [("notes.txt", bytes.fromhex(s) + b" words\n") for s in STARTS]
 FORMS += [("notes.txt", b" " * 128 + b"DICM\n"), ("notes.txt", b" " * 32769 + b"CD001\n"),
           ("notes.txt", b"x" * 125000 + b"MZ" * 60000 + b"\n")]
 FORMS += [(name, b"words\n") for name in ("a.svg", "a.pdf", "a.bin", "package-lock.json", "go.sum", "go.mod", "gitleaks.toml",
-          "vendor/bundle/a.txt", "node_modules/a.txt", "templates/luna-second-brain/.obsidian/plugins/a.js")]
+          "vendor/bundle/a.txt", "node_modules/a.txt")]
 for i, (name, start) in enumerate(FORMS):
     path = os.path.join(folder, str(i), name)
-    if name.startswith("templates/"):
-        path = os.path.join(folder, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(start + b"value " + value + b"\n")

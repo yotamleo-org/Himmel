@@ -12,7 +12,7 @@ KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HASH='#'
-SCRIPT="$HERE/write-verdict.sh"
+SCRIPT="$(cd "$HERE/../../.." && pwd)/scripts/handover/write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=89abcdef0123456789abcdef0123456789abcdef
@@ -65,8 +65,8 @@ STUB
 chmod +x "$tmp/ghbin/gh" || exit 1
 export PATH="$tmp/ghbin:$PATH"
 fails=0
-check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
-contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
+check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n'; }; }
+contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) failed="${failed:-}  $1"$'\n' ;; esac; }
 
 # shellcheck disable=SC2086  # WV_NOPR is a deliberate argument list
 wv() {
@@ -202,6 +202,37 @@ check "6b: a lock with an owner refuses rc 5" "$rc" 5
 contains "6b: names the owner pid and time" "$out" "pid=99999999 at=2026-10-07T00:00:00Z"
 contains "6b: says the owner is not running" "$out" "pid 99999999 is not running"
 contains "6b: prints the recovery line" "$out" "rm -r '$scope_dir/q9/.write-verdict.lock'"
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$REPO/scripts/lib/testlib-late-mkdir.sh"
+for mode in once late; do
+    race="$tmp/race-$mode" raced="$scope_dir/race-$mode"
+    mkdir -p "$raced" && late_mkdir "$race/bin" .write-verdict.lock "$mode" || check "6c: $mode: fixture" no yes
+    cat > "$race/bin/mktemp" <<STAND_IN
+#!/usr/bin/env bash
+case "\${!#}" in
+    *"/race-$mode/.write-verdict."*)
+        : > "$race/\$RACER"
+        other="$race/GO"
+        [ "\$RACER" != GO ] || other="$race/NO-GO"
+        for _ in \$(seq 300); do [ ! -e "\$other" ] && [ ! -e "\$other.rc" ] || break; sleep 0.1; done
+        [ "\$RACER" = GO ] && [ -e "\$other" ] || tries=0
+        for _ in \$(seq "\${tries:-50}"); do [ ! -e "$raced/judge.md" ] || break; sleep 0.1; done ;;
+esac
+PATH='$PATH'
+exec "\${0##*/}" "\$@"
+STAND_IN
+    chmod +x "$race/bin/mktemp"
+    for answer in GO NO-GO; do
+        ( PATH="$race/bin:$PATH" RACER="$answer" wv "race-$mode" "$answer" "$SHA_A" --evidence-file "$ev" > "$race/$answer.out" 2>&1; echo "$?" > "$race/$answer.rc" ) &
+    done
+    wait
+    check "6c: $mode: both writers reached the lock" "$(find "$race/bin" -name 'looked.*' | awk 'END { print (NR >= 2) }')" 1
+    check "6c: $mode: one of two verdicts at once is written, the other is refused at the lock" "$(sort "$race/GO.rc" "$race/NO-GO.rc" | tr '\n' ' ')" "0 5 "
+    written=GO; [ "$(cat "$race/NO-GO.rc")" != 0 ] || written=NO-GO
+    check "6c: $mode: a GO written at the same time does not replace a NO-GO" "$(grep -c "^\*\*$written\*\*" "$raced/judge.md")" 1
+    check "6c: $mode: no lock is left" "$([ -e "$raced/.write-verdict.lock" ] && echo yes || echo no)" no
+done
 
 contains "7: writer session stamped" "$(cat "$f1")" "writer-session: sess-4689"
 # shellcheck disable=SC2016  # the backticks are the injected verdict line's literal text
@@ -666,7 +697,7 @@ rdlog="$tmp/rd-jira.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$rdlog" > "$tmp/rd-jira"
 chmod +x "$tmp/rd-jira"
 . "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
-np_wv="$tmp/np/scripts/handover/chief-kit/write-verdict.sh"
+np_wv="$tmp/np/scripts/handover/write-verdict.sh"
 rdwv() { SCRIPT="$np_wv" WV_JIRA_CMD="$tmp/rd-jira" wv "$@"; }
 printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-901 tighten the regex\n- other thing, no-ticket: operator accepted\n' > "$evd/rd-ev1.md"
 : > "$rdlog"
@@ -948,10 +979,10 @@ mkdir -p "$kit/scripts/handover/chief-kit" "$kit/scripts/cr"
 cp -R "$REPO/scripts/lib" "$kit/scripts/lib"
 cp "$REPO/scripts/chokepoints.json" "$kit/scripts/chokepoints.json"
 cp "$REPO/scripts/cr/anchor-handoff.sh" "$kit/scripts/cr/"
-cp "$HERE/write-verdict.sh" "$HERE/residual-lines.sh" "$kit/scripts/handover/chief-kit/"
+cp "$HERE/../write-verdict.sh" "$HERE/../residual-lines.sh" "$kit/scripts/handover/"
 git init -q "$kit"
 rc=0; out=$(cd "$cx" && HIMMEL_REPO="$cx" HIMMEL_CEILINGS_LEDGER="$tmp/ceilings28.tsv" env -u HIMMEL_CONSOLE_LEG HANDOVER_DIR="$root" CLAUDE_CODE_SESSION_ID=sess-4689 \
-    bash "$kit/scripts/handover/chief-kit/write-verdict.sh" q28k GO "$H28" --pr 501 --evidence-file "$evd/ev28.md" 2>&1) || rc=$?
+    bash "$kit/scripts/handover/write-verdict.sh" q28k GO "$H28" --pr 501 --evidence-file "$evd/ev28.md" 2>&1) || rc=$?
 check "28: a writer in a tree with no scripts/ledger/ still writes" "$rc" 0
 contains "28: ...recording not read" "$(cat "$out" 2>/dev/null)" "CEILINGS: not read (no scripts/ledger/ceiling-lookup.sh"
 case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop record runs no lookup" looked none ;; *) check "28: a --delta-noop record runs no lookup" none none ;; esac
@@ -1158,11 +1189,11 @@ contains "32 row 4: ...with the marker's text" "$out" "$mk32"
 check "32 row 4: ...and no verdicts/q32d/ exists" "$(gone32 q32d)" none
 kit32="$tmp/kit32"
 mkdir -p "$kit32/scripts/handover/chief-kit" "$kit32/scripts/cr" || { echo "FAIL: 32 setup" >&2; exit 1; }
-cp "$HERE/write-verdict.sh" "$kit32/scripts/handover/chief-kit/"
+cp "$HERE/../write-verdict.sh" "$kit32/scripts/handover/"
 cp "$REPO/scripts/chokepoints.json" "$kit32/scripts/chokepoints.json"
 printf 'echo reached > %q\nexit 2\n' "$tmp/ah32.reached" > "$kit32/scripts/cr/anchor-handoff.sh"
 rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
-    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/chief-kit/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
 check "32 row 5: a handoff stub that would exit 2 is never reached under the marker (rc 3)" "$rc" 3
 check "32 row 5: ...the stub did not run" "$([ -e "$tmp/ah32.reached" ] && echo ran || echo not-run)" not-run
 rc=0; out=$(env -i PATH="$PATH" HOME="$HOME" HANDOVER_DIR="$root" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=m HIMMEL_VERDICT_EFFORT=high \
@@ -1683,4 +1714,5 @@ contains "...with the paper's answer" "$out" '"verdict":"NO-GO"'
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
+printf '%s' "${failed:-}"
 exit 1

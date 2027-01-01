@@ -626,6 +626,7 @@ p_tree() {
     PT="$P/tree-$1"; mkdir -p "$PT/scripts/handover" "$PT/marketplace/plugins/himmel-ops"
     cp -R "$HERE" "$PT/scripts/handover/chief-kit"
     cp "$HERE/../proof_staging.py" "$PT/scripts/handover/proof_staging.py"
+    cp "$HERE/../platform-dropped.re" "$PT/scripts/handover/platform-dropped.re"
     cp -R "$HERE/../../lib" "$PT/scripts/lib"
     cp -R "$HERE/../../../marketplace/plugins/himmel-ops/scripts" "$PT/marketplace/plugins/himmel-ops/scripts"
     P_SUT="$PT/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -647,7 +648,7 @@ p_run --why-ticket HIMMEL-11001; p_unknown 'P8(g) malformed mirror'
 has 'P8(g) absent key reason' "$P_OUT" 'not in the mirror or the body file'
 for missing in platform-dropped.re pr_remainder.py proof_staging.py; do
     p_reset; p_mk HIMMEL-11001; p_tree "$missing"
-    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
+    case "$missing" in pr_remainder.py) rm "$PT/scripts/lib/$missing" ;; platform-dropped.re) rm "$PT/scripts/handover/$missing" ;; *) rm "$PT/scripts/handover/chief-kit/$missing" ;; esac
     p_run --why-ticket HIMMEL-11001; p_unknown "P8(h/i/m) missing $missing"
 done
 p_reset; p_mk HIMMEL-11001
@@ -1137,6 +1138,7 @@ u8_root="$(cd "$(dirname "$SUT")/../../.." && pwd)"
 U8T="$U8/tree"; mkdir -p "$U8T/scripts/handover"
 cp -R "$u8_root/scripts/handover/chief-kit" "$U8T/scripts/handover/chief-kit"
 cp "$u8_root/scripts/handover/proof_staging.py" "$U8T/scripts/handover/proof_staging.py"
+cp "$u8_root/scripts/handover/platform-dropped.re" "$U8T/scripts/handover/platform-dropped.re"
 cp -R "$u8_root/scripts/lib" "$U8T/scripts/lib"
 mkdir -p "$U8T/marketplace/plugins/himmel-ops"
 cp -R "$u8_root/marketplace/plugins/himmel-ops/scripts" "$U8T/marketplace/plugins/himmel-ops/scripts"
@@ -2305,7 +2307,13 @@ z7="$(z_run --workers-from "$Z_DIR/fleet.json")"
 lacks "10557 Z7: a scope-less worker holds its Owns key" "$z7" "RESUME${TAB}HIMMEL-95"
 z_orphan Z7 "$z7"
 printf '# N26 resume\n\n> **Writes:** scripts/lib/z7.sh\n> **Owns:** HIMMEL-95\n' > "$Z7D"
-has "10557 Z7.lim: a scoped worker does not hold its Owns key (L5)" "$(z_run --workers-from "$Z_DIR/fleet.json")" "RESUME${TAB}HIMMEL-95"
+lacks "a scoped worker holds its Owns key" "$(z_run --workers-from "$Z_DIR/fleet.json")" "RESUME${TAB}$KP-95"
+printf '# N26 resume\n\n> **Writes:** scripts/lib/z7.sh\n> **Ticket:** %s-95\n' "$KP" > "$Z7D"
+lacks "a scoped worker holds its Ticket key" "$(z_run --workers-from "$Z_DIR/fleet.json")" "RESUME${TAB}$KP-95"
+printf '# N26 %s-95\n\n> **Writes:** scripts/lib/z7.sh\n' "$KP" > "$Z7D"
+lacks "a scoped worker still holds its title alone" "$(z_run --workers-from "$Z_DIR/fleet.json")" "RESUME${TAB}$KP-95"
+printf '# N26 resume\n\n> **Writes:** scripts/lib/z7.sh\n\nsee %s-95 for background\n' "$KP" > "$Z7D"
+has "a scoped worker does not hold a key its prose names" "$(z_run --workers-from "$Z_DIR/fleet.json")" "RESUME${TAB}$KP-95"
 z_mirror z7h1 "$KP-97:In Progress" "$KP-98:In Progress"
 Z7HD="$Z_DIR/HIMMEL-98-N28-h1-2026-11-22.md"
 printf '# N28 — HIMMEL-98\n\nnotes\n\n# HIMMEL-97 follow-up\n' > "$Z7HD"

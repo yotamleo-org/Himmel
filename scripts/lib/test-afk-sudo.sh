@@ -759,7 +759,7 @@ card() {
     PATH="$FAKE:$PATH" TELEGRAM_ENV="${CARD_ENV:-$tmp/bridge.env}" CURL_ARGS="$tmp/curl.args" CURL_STDIN="$tmp/curl.stdin" \
         HIMMEL_CONFIG_DIR="${CARD_CONF:-$tmp/no-conf}" TELEGRAM_ACCESS_PATH="${CARD_ACCESS:-$tmp/no-access.json}" \
         AFK_SUDO_CONFIG="${CARD_SUDO:-$tmp/no-sudo.json}" CURL_ERR_CHAT="${CARD_ERR_CHAT:-}" \
-        HIMMEL_CONSOLE_NAME="${CARD_CHIEF-AO-roadmap-chief}" bash "$REPO_ROOT/scripts/lib/afk-sudo-request" "$@" 2>&1
+        HIMMEL_CONSOLE_NAME="${CARD_CHIEF-AO-roadmap-chief}" env ${CARD_ENV_WORD:+"$CARD_ENV_WORD"} bash "$REPO_ROOT/scripts/lib/afk-sudo-request" "$@" 2>&1
 }
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 args=$(cat "$tmp/curl.args" 2>/dev/null)
@@ -882,7 +882,7 @@ assert_eq "the follow-ups rebuild the whole command exactly" "echo $HUGE" "$(reb
 assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
 MB="a$(printf 'é%.0s' $(seq 1 4000))"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
-card_out=$(LC_ALL=C card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
+card_out=$(CARD_ENV_WORD="LC_ALL=C" card --card abcdefgh --operator 4242 --session S1 --desc "$MB" --cmd "echo $MB"); card_rc=$?
 assert_eq "a multi-byte description and command under LC_ALL=C: the card is still sent" 0 "$card_rc"
 assert_eq "multi-byte: every message is valid UTF-8, so no chunk cuts a character" 0 "$(grep '^text=' "$tmp/curl.args.all" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
 assert_eq "multi-byte: the card text is valid UTF-8" 0 "$(card_text | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
@@ -1999,6 +1999,11 @@ fx=("ghp_$(printf 'b%.0s' $(seq 1 36))" "github_pat_$(printf 'C%.0s' $(seq 1 30)
     "AKIA$(printf 'E%.0s' $(seq 1 16))" "xoxb-$(printf '1%.0s' $(seq 1 12))-abc" "${NTOK}" "Bearer $(printf 'f%.0s' $(seq 1 24))"
     "password=hunter2x" "api_key: 'k$(printf 'g%.0s' $(seq 1 20))'" "--token $(printf 'h%.0s' $(seq 1 20))" "mysql -pS3cretpw"
     "x -----BEGIN RSA PRIVATE"" KEY----- abc -----END RSA PRIVATE"" KEY----- y" "ls -la /tmp")
+fx+=("the ghs_ prefix")
+app_tok="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee"
+port=$(printf 'x %s end' "$app_tok" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
+assert_eq "the port hides a long ghs_ token whole" "x [REDACTED] end" "$port"
+assert_eq "the hook hides a long ghs_ token whole" "x [REDACTED] end" "$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "x $app_tok end")"
 for f in "${fx[@]}"; do
     hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$f")
     port=$(printf '%s' "$f" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)

@@ -375,7 +375,7 @@ himmel ships as two delivery layers, and only one of them is a "plugin":
 | Slash commands (`.claude/commands/*`) | your checkout | **`git pull`** |
 | `settings.json` wiring, `scripts/*`, `CLAUDE.md`, docs | your checkout | **`git pull`** |
 | himmel plugins (`marketplace/plugins/*`) | your checkout, sourced `./plugins/*` | see below |
-| Upstream plugin (`claude-obsidian`) | GitHub `AgriciDaniel/claude-obsidian`, **tag-pinned** | only when the pin is bumped (= a `git pull`) |
+| Plugins from other projects | their own GitHub repository, **pinned** in himmel's marketplace | only when the pin is bumped (= a `git pull`) |
 
 The hooks and commands are **not plugins**: they execute out of your repo
 checkout, so nothing but a pull changes them.
@@ -492,7 +492,9 @@ plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
-the two manual commands and removes nothing), stale cadence-runner
+the two manual commands and removes nothing; for the two
+retired Obsidian helper plugins it asks `Remove now? [y/N]` with the default
+being keep), stale cadence-runner
 checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
@@ -1125,8 +1127,8 @@ that `settings.local.json` protects.)
 - Whether the *default* registration should switch to a github (floating) source
   so plugins auto-deliver without a pull is a deliberate trade-off (it would leave the core hooks pull-only regardless).
 - **Vendored plugin served from its external marketplace?** If `--plugins-check`
-  flags `claude-obsidian` as "served from another marketplace", an
-  external auto-updating copy is shadowing the himmel tag pin. Migrate it to the
+  flags a plugin as "served from another marketplace", you have a
+  copy of it installed from a marketplace other than himmel's. To use only the himmel copy, migrate it to the
   pinned `@himmel` source **operator-present, in a fresh session**:
   `bash scripts/machine-setup/migrate-plugin-to-himmel.sh --apply <name@market> …`
   (it mutates `settings.json` via `claude plugin`, so it is an operator step).

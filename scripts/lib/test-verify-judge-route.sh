@@ -7,7 +7,7 @@ JUDGE_CALL="$REPO/scripts/api-lane/judge-call.sh"
 VERIFY="$REPO/scripts/lib/verify-judge-route.mjs"
 ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
-SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
+SET_FAMILY="$REPO/scripts/handover/set-impl-family.sh"
 
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$REPO/scripts/api-lane/readonly-tools.test.mjs" || exit 1
 
@@ -29,6 +29,12 @@ has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; es
 
 export HOME="$TMP/home"
 unset HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+export FAKE_ACCOUNT_HOME="$TMP/account" NODE_OPTIONS="--require=\"$REPO/scripts/evidence/fixtures/fake-account-home.cjs\""
+if [ "$(node -p 'require("os").userInfo().homedir')" != "$TMP/account" ]; then
+    echo "FAIL: 0. the account home is not the scratch one, so nothing else runs" >&2
+    exit 1
+fi
+ok "0. the account home is the scratch one"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"
@@ -265,19 +271,6 @@ check "8. go_trust_verdict accepts the tool-enabled api-gemini verdict" "$rc" 0
 out="$(verify --require-cross-family true)"; rc=$?
 check "8b. strict cross-family verification accepts it" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
-
-pinned() (
-    export HIMMEL_API_CREDIT_CONFIG="$TMP/pin/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$TMP/pin/snapshot.json"
-    "$@"
-)
-mkdir -p "$TMP/pin"
-printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
-    "$TMP/pin/ledger.json" > "$TMP/pin/config.json"
-AFFINITY="$REPO/scripts/lib/api-affinity.mjs"
-pinned node "$AFFINITY" set --kind judge --model claude-opus-5-6 --account A --ttl 3600
-check "N3b. the judge pin is live" "$(pinned node "$AFFINITY" get --kind judge --model claude-opus-5-6)" A
-out="$(pinned verify --require-cross-family true)"; rc=$?
-check "N3b. strict cross-family verification accepts it beside a live pin" "$rc" 0
 out="$(judge second 201 "$SHA" feat/codex-work "$ROUTE")"; rc=$?
 check "9. a route holds one API judge record: a second qid is refused" "$rc" 2
 
@@ -359,9 +352,6 @@ verify_fallback() {
 }
 out="$(verify_fallback)"; check "marked API fallback verifies" "$?" 0
 out="$(verify_fallback --require-cross-family true)"; check "strict API verification overrides opt-in" "$?" 2
-pinned node "$AFFINITY" set --kind judge --model claude-opus-5-6 --account A --ttl 3600
-check "N3b. the judge pin is still live" "$(pinned node "$AFFINITY" get --kind judge --model claude-opus-5-6)" A
-out="$(pinned verify_fallback --require-cross-family true)"; check "N3b. a live pin does not admit the same family" "$?" 2
 echo '{"judge_fallback":{"allow_same_family_fallback":false}}' > "$HIMMEL_LANE_POLICY_PATH"
 out="$(verify_fallback)"; check "revoking consent invalidates API fallback" "$?" 2
 echo '{' > "$HIMMEL_LANE_POLICY_PATH"
@@ -380,7 +370,7 @@ check "22. judge-call records the routed NO-GO" "$rc" 0
 jd="$(bash "$REPO/scripts/judge-dir.sh" 201 z)"
 printf 'Hand-written ruling.\n' > "$jd/ev.md"
 (
-    cd "$FX" && bash "$REPO/scripts/handover/chief-kit/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
+    cd "$FX" && bash "$REPO/scripts/handover/write-verdict.sh" borrowed GO "$SHA" --pr 201 --branch feat/codex-work \
         --evidence-file "$jd/ev.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$VETO_ROUTE" >/dev/null
 )
 out="$(trust borrowed "$SHA" 201)"; rc=$?
@@ -434,6 +424,23 @@ VFILE="$(jq -r .verdict_path "$LOGS/judge-call-prepr-veto.json" 2>/dev/null)"
 out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$REPO" "$SHA" prepr-veto cross-family "$FX" branch-disposition "prepr-veto/${VFILE##*/}" main 2>&1)"; rc=$?
 check "29. the disposition refuses a NO-GO" "$rc" 2
 has "29b. names the NO-GO" "$out" "NO-GO"
+
+# shellcheck source=scripts/lib/testlib-late-mkdir.sh
+. "$HERE/testlib-late-mkdir.sh"
+for mode in once late; do
+    rm -f "$LOGS"/api-judge-*.log
+    RACE="$(mk_route "$SHA")"
+    late_mkdir "$TMP/race-$mode" "api-route-$RACE.claim" "$mode" || bad "30. $mode: no fixture"
+    for n in 1 2; do
+        ( cd "$FX" && PATH="$TMP/race-$mode:$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid "race-$mode-$n" --base main --head "$SHA" --question-file "$TMP/q.md" \
+            --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$RACE" > "$TMP/race-$mode/out$n" 2>&1 ) &
+        racers[n]=$!
+    done
+    wait "${racers[1]}" "${racers[2]}"
+    check "30. $mode: of two calls at once for one route, one is refused" "$(cat "$TMP/race-$mode/out1" "$TMP/race-$mode/out2" | grep -c 'holds route')" 1
+    check "30b. $mode: the other one is recorded" "$(cat "$LOGS/judge-call-race-$mode-"[12].json | jq -r .status)" RECORDED
+    check "30c. $mode: the route is free again" "$([ -e "$LOGS/api-route-$RACE.claim" ] && echo taken || echo free)" free
+done
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

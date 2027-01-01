@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: test-claude-api.sh turns red when a part registers no case, and splitting the launcher's one test file into four loses none of its 227 case names.
+# evidence: test-claude-api.sh turns red when a part registers no case, and splitting the launcher's one test file into four loses none of its 227 case names; the replaced one counts under its new name.
 # verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
 # not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions); the empty part is shown with a stub node, not with a real empty test file
@@ -162,7 +162,7 @@ cat >"$work/pinned.raw" <<'PINNED'
 333918123 72
 284853043 66
 2597014957 75
-2771170892 80
+1184207823 80
 742540784 71
 2992954154 60
 900448158 43
@@ -288,7 +288,7 @@ list scripts/api-lane >"$work/here" || fail "the runner could not list the cases
 echo "   listed: $(wc -l <"$work/here" | tr -d ' '), pinned from the unsplit file: $(wc -l <"$work/pinned" | tr -d ' ')"
 
 echo "2. every pinned name is still listed, as many times as before"
-lost="$(LC_ALL=C comm -23 "$work/pinned" "$work/here")"
+lost="$(env LC_ALL=C comm -23 "$work/pinned" "$work/here")"
 [ -z "$lost" ] || { printf '%s\n' "$lost" | head -5; fail "case names are missing (listed as cksum of the name)"; }
 echo "   missing: 0, added since: $(LC_ALL=C comm -13 "$work/pinned" "$work/here" | wc -l | tr -d ' ')"
 
@@ -300,7 +300,7 @@ file="$(grep -lF "$victim" "$work"/copy/scripts/api-lane/claude-api*.test.mjs)" 
 awk -v start="$victim" 'index($0, start) == 1 { skip = 1 } !skip { print } skip && /^}\);$/ { skip = 0 }' "$file" >"$work/cut" || fail "cut failed"
 cp "$work/cut" "$file"
 list "$work/copy/scripts/api-lane" >"$work/there" || fail "the runner could not list the copy"
-gone="$(LC_ALL=C comm -23 "$work/pinned" "$work/there")"
+gone="$(env LC_ALL=C comm -23 "$work/pinned" "$work/there")"
 echo "   missing from the copy (cksum of the name): $gone"
 [ "$gone" = "$(printf '%s\n' "a grant date that does not exist on the calendar is refused, not rolled over" | sums)" ] || fail "the removed case was not reported"
 echo "EVIDENCE-CLAIM holds"

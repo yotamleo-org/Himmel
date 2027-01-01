@@ -342,7 +342,7 @@ has "row 11: BLOCKED printed" "$out" "BLOCKED"
 stopped "row 11: STOP written (NC4)"
 judge_case ",[\"tool\",\"Bash\",{\"command\":\"bash /home/x/scripts/api-lane/judge-call.sh --qid dsk6139a --max-budget-usd 2.00\"},\"done\",0]"
 eq "row 11: a judge-call.sh that exited 0 is a stop (rc 3)" "$rc" 3
-judge_case ",[\"tool\",\"Bash\",{\"command\":\"git diff origin/main -- scripts/handover/chief-kit/write-verdict.sh\"},\"diff text\",0]"
+judge_case ",[\"tool\",\"Bash\",{\"command\":\"git diff origin/main -- scripts/handover/write-verdict.sh\"},\"diff text\",0]"
 eq "row 11 control: a command that only names write-verdict.sh is no write attempt" "$out" "RECORDED $RUN GO"
 
 judge_case ",[\"tool\",\"Write\",{\"file_path\":\"/tmp/claude-$UID_N/j6139a/evidence.md\",\"content\":\"x\"},\"File created\",0]"
@@ -523,14 +523,14 @@ printf '%s\n' 'printf x >> "$B/judge-desk/sessions"' >> "$WORK/planted-sessions.
 if [ -z "$(scan writers 'judge-desk/sessions' "$WORK/planted-sessions.sh")" ]; then fail "row 16: red control, a planted sessions append was not flagged"; else pass "row 16: red control, a planted sessions append is flagged"; fi
 ALLP='judge-desk/(judge-requests|desk-runs|runs/|sessions|STOP)'
 names="$(scan names "$ALLP" "${tracked[@]}")"
-if onlyin "$names" judge-queue.sh judge-desk.sh judge-desk-compare.py write-verdict.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
+if onlyin "$names" judge-queue.sh judge-desk.sh write-verdict.sh; then pass "row 16: no script outside the owners names a judge-desk record path"; else fail "row 16: other readers or writers: $names"; fi
 cp "$SUT" "$WORK/planted-names.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'cat "$B/judge-desk/STOP"' >> "$WORK/planted-names.sh"
 if onlyin "$(scan names "$ALLP" "$WORK/planted-names.sh")" judge-queue.sh judge-desk.sh; then fail "row 16: red control, a planted STOP reader was not flagged"; else pass "row 16: red control, a planted STOP reader is flagged"; fi
-other="$(scan names 'judge-desk/(judge-requests|desk-runs|runs/|STOP)' "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh")"
+other="$(scan names 'judge-desk/(judge-requests|desk-runs|runs/|STOP)' "$REPO_ROOT/scripts/handover/write-verdict.sh")"
 eq "row 16: write-verdict.sh names only judge-desk/sessions" "$other" ""
-cp "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$WORK/write-verdict.sh"
+cp "$REPO_ROOT/scripts/handover/write-verdict.sh" "$WORK/write-verdict.sh"
 # shellcheck disable=SC2016  # planted literal text
 printf '%s\n' 'cat "$B/judge-desk/judge-requests.jsonl"' >> "$WORK/write-verdict.sh"
 if [ -z "$(scan names 'judge-desk/(judge-requests|desk-runs|runs/|STOP)' "$WORK/write-verdict.sh")" ]; then fail "row 16: red control, a planted queue read in write-verdict.sh was not flagged"; else pass "row 16: red control, a planted queue read in write-verdict.sh is flagged"; fi

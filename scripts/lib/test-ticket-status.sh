@@ -943,13 +943,13 @@ pre='"result":"pending","stage":"pre-merge"' no='"result":"not-merged"' yes='"co
     mrow 4 a 12 "$pre"; mrow 4 a 13 "$yes"; mrow 4 a 14 "$no"
 } > "$tmp/mrnear.jsonl"
 check "13888: each pre-merge row is settled by the nearest later row of its own ticket, PR and head" \
-    "$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrnear.jsonl" 2>/dev/null | grep -o '"n":[0-9]*' | cut -d: -f2 | paste -sd' ')" \
+    "$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrnear.jsonl" 2>/dev/null | grep -o '"n":[0-9]*' | cut -d: -f2 | paste -sd' ' -)" \
     "2 3 5 6 8 10 11 12 13 14"
 
 { mrow 5 a 15 "$pre"; mrow 5 a 16 '"result":"moved"'; mrow 6 a 17 "$pre"; } > "$tmp/mrunread.jsonl"
 got=$(MERGE_ROWS_GH=false python3 -I "$HERE/merge-rows-effective.py" "$tmp/mrunread.jsonl" 2>"$tmp/mrunread.err")
 check "14337: an unreadable PR exits 0, keeps the other rows and warns with its key" \
-    "$? $(grep -o '"n":[0-9]*' <<<"$got" | cut -d: -f2 | paste -sd' ') $(grep -c 'warn: PR 6 unreadable.* key=ACME-1$' "$tmp/mrunread.err")" \
+    "$? $(grep -o '"n":[0-9]*' <<<"$got" | cut -d: -f2 | paste -sd' ' -) $(grep -c 'warn: PR 6 unreadable.* key=ACME-1$' "$tmp/mrunread.err")" \
     "0 16 1"
 
 u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
@@ -1310,6 +1310,28 @@ check "9801 three sweeps over a gone worker: two record rewrites" "$rewrites" 2
 check "9801 the gone count is capped at 2" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" wrapped/2
 gthree "$tmp/lock-held.sh"
 check "9801 control: a held lock is not counted" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" live/0
+
+printf -- '- 10:00 READY\n- 10:05 SUCCESSION\303\251\n' > "$tmp/lang-word.md"
+printf -- '- 10:00 READY\n- 10:05 SUCCESSION: next\n- 10:06 note\n' > "$tmp/lang-next.md"
+cat > "$tmp/lang-read.sh" <<'SH'
+. "$1/ticket-status.sh"
+if [[ "$(sed -n '2s/^- 10:05 //p' "$2/lang-word.md")" =~ ^SUCCESSION([^A-Za-z0-9-]|$) ]]; then want=SUCCESSION; else want=READY; fi
+[ "$(ts_marker_newest "$2/lang-word.md")" = "$want" ] && echo word
+[ "$(ts_marker_newest "$2/lang-next.md")" = SUCCESSION ] && echo next
+SH
+for lang_set in C C.UTF-8 en_US.UTF-8; do
+    check "14303 $lang_set: a succession is read in the caller's language" "$(env LC_ALL="$lang_set" bash "$tmp/lang-read.sh" "$HERE" "$tmp" 2>/dev/null | tr '\n' ' ')" "word next "
+done
+
+err="$(env LC_ALL=xx_NONE bash -s -- "$HERE/ticket-status.sh" "$tmp/lang-next.md" 2>&1 <<'SH'
+. "$1" && due=$(ts_await_due 2026-01-01T00:00:00Z chief 2026-01-02)
+echo "due: $due $?"
+echo "newest: $(ts_marker_newest "$2")"
+SH
+)"
+check "with a missing language ts_await_due still gives the due date" "$(grep '^due: ' <<< "$err")" "due: 2026-01-02T23:59:59Z 0"
+check "with a missing language ts_marker_newest still finds the newest" "$(grep '^newest: ' <<< "$err")" "newest: SUCCESSION"
+check "neither function switches the language of bash itself" "$(grep -c ': line [0-9]*: .*setlocale' <<< "$err")" 0
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"

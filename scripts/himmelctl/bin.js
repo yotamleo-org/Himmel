@@ -151,8 +151,9 @@ commands:
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
+                          (needs a T3 CLI with thread delete)
   t3-compact apply --plan <file> --confirm <sha>
-                          delete them through T3 (both need a T3 CLI with thread delete)
+                          refuses every plan: the usage store it needs is removed
   t3-update-compare --clone <dir> <old tag> <new tag>
                           what two T3 Code builds differ in, where himmel
                           depends on them. exit 0 nothing gone, 1 something is,
@@ -3055,10 +3056,10 @@ async function applyLaneProfileStep(answers) {
   }
 }
 
-function offerRetiredPluginRemoval() {
-  const script = path.join(repoRoot(), 'scripts', 'machine-setup', 'remove-retired-plugin.sh');
+function offerRetiredPluginRemoval(root = repoRoot(), flags = []) {
+  const script = path.join(root, 'scripts', 'machine-setup', 'remove-retired-plugin.sh');
   if (!fs.existsSync(script)) return;
-  spawnSync(resolveBash(), [script], { stdio: 'inherit' });
+  spawnSync(resolveBash(), [script, ...flags], { stdio: 'inherit' });
 }
 
 function applyPluginStep(answers) {
@@ -3632,6 +3633,8 @@ function applyHimmelctlPathShim(args) {
     const shBody = `#!/usr/bin/env sh\n# ${launcherLib.SHIM_MARKER}\nexec node "$(dirname "$0")/himmelctl.js" "$@"\n`;
     if (!launcherLib.writeMarkedLauncher(launcher, shBody, 0o755)) return false;
     launcherLib.writeMarkedLauncher(path.join(binDir, 'himmel'), shBody, 0o755);
+    const secrets = path.join(repoRootPath, 'scripts', 'lib', 'himmel-secrets').replace(/'/g, "'\\''");
+    launcherLib.writeMarkedLauncher(path.join(binDir, 'himmel-secrets'), `#!/usr/bin/env sh\n# ${launcherLib.SHIM_MARKER}\nexec bash '${secrets}' "$@"\n`, 0o755);
   } catch (e) {
     console.error(`himmelctl: failed to write PATH launcher in ${binDir}: ${e.message}`);
     return false;
@@ -3695,6 +3698,7 @@ async function cmdUpdateVersioned(args, layout) {
       console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);
     }
   }
+  offerRetiredPluginRemoval(layout.current, ['--obsidian-only']);
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }

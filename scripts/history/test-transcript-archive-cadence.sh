@@ -362,9 +362,9 @@ rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 echo "== the doctor warns when a Claude home keeps history for less than 180 days"
 export HIMMEL_DOCTOR_MANAGED_DIR="$WORK/managed"
-period() { bash "$REPO/scripts/himmel-doctor.sh" --only C154 --no-color --root "$REPO" 2>&1; }
+period() { bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
 out="$(period)"
-has "no settings file means 30 days: WARN" "$out" "WARN C154-history-retention"
+has "no settings file means 30 days: WARN" "$out" "WARN C156-history-retention"
 has "the WARN has the repair in one line" "$out" "set \"cleanupPeriodDays\": 180 in $CLAUDE_CONFIG_DIR/settings.json"
 for days in 30 179; do
     retention "$days"
@@ -372,11 +372,11 @@ for days in 30 179; do
 done
 for days in 180 3650; do
     retention "$days"
-    has "$days is OK" "$(period)" "OK   C154-history-retention"
+    has "$days is OK" "$(period)" "OK   C156-history-retention"
 done
 printf '{"cleanupPeriodDays": "canary-value", "env": {"X": "canary-value"}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
 out="$(period)"
-has "a value that is no number is WARN" "$out" "WARN C154-history-retention"
+has "a value that is no number is WARN" "$out" "WARN C156-history-retention"
 lacks "nothing of the file is printed" "$out" "canary-value"
 retention 180
 for extra in .claude-deepseek .claude-openrouter; do
@@ -398,9 +398,9 @@ retention 30; has "with both below 180 the repair names both files" "$(in_proj)"
 mkdir -p "$HOME/.claude-openrouter"; days_in "$HOME/.claude-openrouter/settings.json" 30
 has "a low project and a low launcher's home both get their repair" "$(in_proj)" "180 in $proj/.claude/settings.json, or remove it there; seed that home again"
 rm -rf "${HOME:?}/.claude-openrouter"
-has "outside that project the check is OK" "$(period)" "OK   C154-history-retention"
+has "outside that project the check is OK" "$(period)" "OK   C156-history-retention"
 days_in "$proj/.claude/settings.local.json" 3650
-has "a project's local number stands over its shared one" "$(in_proj)" "OK   C154-history-retention"
+has "a project's local number stands over its shared one" "$(in_proj)" "OK   C156-history-retention"
 retention 30; has "the user's 30 still deletes when Claude Code starts outside a project with 3650" "$(in_proj)" "$CLAUDE_CONFIG_DIR (30 days, in sessions started outside this project)"; retention 180
 m="$HIMMEL_DOCTOR_MANAGED_DIR"
 days_in "$m/managed-settings.json" 20
@@ -408,9 +408,9 @@ out="$(in_proj)"
 has "a managed number stands over the project's" "$out" "managed settings decide, $m/managed-settings.json"
 has "the managed number is named" "$out" "(20 days)"
 days_in "$m/managed-settings.d/10.json" 20; days_in "$m/managed-settings.d/20.json" 200
-has "the last managed drop-in counts" "$(in_proj)" "OK   C154-history-retention"
+has "the last managed drop-in counts" "$(in_proj)" "OK   C156-history-retention"
 retention 30
-has "a managed 200 stands over the user's 30: OK" "$(period)" "OK   C154-history-retention: managed settings keep session history for 200 days"
+has "a managed 200 stands over the user's 30: OK" "$(period)" "OK   C156-history-retention: managed settings keep session history for 200 days"
 printf '{"model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy without the key hides the managed files, so the user's 30 counts" "$(period)" "$CLAUDE_CONFIG_DIR (30 days)"
 printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
@@ -421,7 +421,7 @@ has "a lower source cannot switch merging on" "$(period)" "$CLAUDE_CONFIG_DIR (3
 printf '{"model": null}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy with empty keys alone hides nothing" "$(period)" "for 200 days"
 printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$m/managed-settings.json"; retention 180
-has "a computed policy is said to be unknown" "$(period)" "INFO C154-history-retention: a helper program computes the managed settings"
+has "a computed policy is said to be unknown" "$(period)" "INFO C156-history-retention: a helper program computes the managed settings"
 printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"; retention 30
 has "a helper of a lower source is not used, so the user's 30 counts" "$(period)" "before 180 days in: $CLAUDE_CONFIG_DIR (30 days)"
 printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
@@ -453,7 +453,7 @@ for extra in .claude-deepseek .claude-openrouter; do
     has "with 30 in the main settings file, that number is raised first: $extra" "$(period)" "180 in $CLAUDE_CONFIG_DIR/settings.json; the extra homes take it over when they are seeded again"
     retention 180
     days_in "$HOME/$extra/settings.json" 180; days_in "$HOME/$extra/remote-settings.json" 30
-    has "and does not blame it either: $extra" "$(period)" "OK   C154-history-retention: managed settings keep session history for 3650 days"
+    has "and does not blame it either: $extra" "$(period)" "OK   C156-history-retention: managed settings keep session history for 3650 days"
     rm -rf "${HOME:?}/$extra"
 done
 rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"

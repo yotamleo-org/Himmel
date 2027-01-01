@@ -838,11 +838,10 @@ by call id. The reason rows count only refusals with such a row; the rest are
 run-log row, `hook-runs.jsonl`) or "no reason row, cause not established", so
 the rows and the two residuals add up to Refused.
 
-The daily record: `bun scripts/config-ui/tool-health-record.ts [--day YYYY-MM-DD]
-[--dry-run]` writes one finished UTC day of the page's own counts
-(`worker-digest/tool-health-record.mjs`) as an eval-runs row with
-`eval: tool-health`, through `worker-digest/tool_health_record.py`. Run it by
-hand; nothing schedules it. The config names what a count means (count
+The daily record: `worker-digest/tool-health-record.mjs` makes an eval-runs row
+with `eval: tool-health` from one finished UTC day of the page's own counts, and
+`worker-digest/tool_health_record.py` writes it. The command that called the two
+is gone, so nothing records a day now. The config names what a count means (count
 definition, wiring fingerprint), never the day, so a series has one row per
 day, with the day in `meta.day`. `status` is `ok` only with the wiring, the
 hook-chain log, every call denominator and every guard's denominator known and

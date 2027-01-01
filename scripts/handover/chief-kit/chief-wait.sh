@@ -781,8 +781,9 @@ wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
 case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
 wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
 carry_left=$wake_cap
-cap_lines() {
-    LC_ALL=C awk -v b="$1" -v pre="$2" -v suf="$3" '
+cap_lines() (
+    export LC_ALL=C
+    awk -v b="$1" -v pre="$2" -v suf="$3" '
         { line[++n] = $0; tot += length($0) + 1 }
         END {
             if (tot <= b) { for (i = 1; i <= n; i++) print line[i]; exit }
@@ -790,7 +791,7 @@ cap_lines() {
             for (i = 1; i <= n && used + length(line[i]) + 1 <= room; i++) { print line[i]; used += length(line[i]) + 1 }
             print pre (n - i + 1) suf
         }'
-}
+)
 carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
 [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] || CHIEF_WAIT_ROOT_PID=$$
@@ -2975,7 +2976,7 @@ focus_rebuild() {
 
 pred_file="$inbox.wait.predecessor"
 sweep_turn_file="$inbox.wait.sweep-turn"
-close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/close-wrapped-worker.sh}"
+close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/../close-wrapped-worker.sh}"
 pred_hangs=0
 pred_hang_list=""; pred_hang_old=""; pred_tried=""
 pred_hang_max="${CHIEF_WAIT_CLOSE_HANGS:-3}"
@@ -3630,7 +3631,7 @@ silent_go_wake() {
     local out
     [ -n "$legs_from" ] && [ -n "$console_doc" ] || return 1
     heartbeat sampling
-    out="$(bash "${CHIEF_WAIT_SILENT_GO:-$HERE/silent-go-merge.sh}" --doc "$console_doc" --workers-from "$legs_from" --state "$inbox.wait.silentgo" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: a failed run reads as no wake; the helper alerts on its own outcomes
+    out="$(bash "${CHIEF_WAIT_SILENT_GO:-$HERE/../silent-go-merge.sh}" --doc "$console_doc" --workers-from "$legs_from" --state "$inbox.wait.silentgo" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: a failed run reads as no wake; the helper alerts on its own outcomes
     printf 'WAKE silent-go\n%s\n' "$out"
 }
 size_file="$inbox.wait.size"

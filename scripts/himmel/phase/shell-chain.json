@@ -26,6 +26,12 @@
           "guard": "block-destructive-commands",
           "order": 2,
           "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-whole-disk-search.sh",
+          "guard": "block-whole-disk-search",
+          "order": 3,
+          "timeout_ms": 9500
         }
       ]
     }

@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# scripts/ci/check-flags.sh — the feature-flag registry check. Fails on:
-#   expired      a scripts/lib/flags.tsv row whose expires date has passed (14 days from birth)
-#   unregistered a flag read in code (himmel_flag <n>, himmel_flag("n"), himmelFlag('n'),
-#                HIMMEL_FLAG_<N>) that the registry does not list
-#   unread       a registered flag that no code reads
-#   forbidden    a behaviour flag read on a trust path or one of its literal helpers,
-#                an operator flag read via env, or a behaviour flag read via policy
-#   malformed / duplicate   invalid lifecycle, expiry, scope, name, default or duplicate
-#
-# Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
-# Not a read: the readers (scripts/lib/flags.{sh,py,mjs}), the registry, this script, markdown,
-# and test files (test-*, *.test.*, fixtures/, tests/): a suite sets a flag to exercise both states.
-#
-#
-# A flag with 3 days or fewer left prints `WARN flag <name> expires <date> (in <n> days)` and does not fail.
-#
-# Exit: 0 clean; 1 findings (one `FAIL <class>: ...` line each); 2 usage or unreadable registry.
 # Platform guard: POSIX bash 3.2+, git or find, grep, awk, xargs.
+# The feature-flag registry check.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-flags.sh: the feature-flag registry check over scripts/lib/flags.tsv.
+Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
+Fails on: an expired row or a rollout longer than 14 days; a flag read in code but not registered;
+a registered flag no code reads; a behaviour flag read on a trust path or its helpers or through the
+policy reader; an operator flag read from the environment; a malformed or duplicate row.
+Markdown, test files, the flag readers and this check do not count as reads. A flag with 3 days or
+fewer left prints a WARN line and does not fail.
+Exit: 0 clean, 1 findings (FAIL lines), 2 usage or cannot evaluate.
+EOF
+  exit 2 ;;
+esac
 export LC_ALL=C
 
 usage() { echo "usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]" >&2; exit 2; }
@@ -132,7 +131,7 @@ TRUST="$SCRATCH/trust"
     [ -r "$f" ] || { echo "check-flags: cannot read $f (fail-closed)" >&2; exit 2; }
     grep -Ev '^[[:space:]]*(#|$)' "$f"
   done; } > "$TRUST"
-GATE_RE='^scripts/hooks/|^scripts/cr/|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/)merge-forward-check\.sh$'
+GATE_RE='^scripts/hooks/|^scripts/cr/|^scripts/handover/cr-scores\.sh$|^scripts/handover/cr-tune\.sh$|^scripts/handover/coderabbit-count\.mjs$|^scripts/handover/standards-cadence\.sh$|^scripts/handover/known-findings\.sh$|^scripts/handover/known-findings\.json$|^scripts/handover/critics\.json$|^scripts/handover/perspectives/evidence-claim\.md$|^scripts/handover/perspectives/outside-security\.md$|^scripts/handover/install-cr-gate\.sh$|^scripts/handover/set-impl-family\.sh$|^scripts/handover/blast-scope\.cjs$|^scripts/handover/critic-pair\.cjs$|^scripts/handover/single-family\.sh$|^scripts/handover/claude-floor\.mjs$|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/)merge-forward-check\.sh$'
 GATES="$SCRATCH/gates"
 { grep -E "$GATE_RE" "$FILES"; [ -s "$TRUST" ] && grep -E -f "$TRUST" "$FILES"; } | sort -u > "$GATES"
 

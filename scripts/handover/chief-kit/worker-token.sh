@@ -1,35 +1,9 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/worker-token.sh - the one writer of the record of each
 # worker's current RETASK token generation, <bucket>/worker-tokens.jsonl, the bucket
-# being the worker doc's directory. The record holds generations only, never a token
-# or a digest of one: the token of generation g is <dispatch prefix>-<8 hex of
-# go_msg_mac himmel-retask-v1 "<bucket key>/<doc stem>|<g>"> under the chief's GO key.
-# A v:2 generation uses the bucket's physical absolute path, independent of
-# HANDOVER_DIR. A v:1 generation keeps the caller-root-relative key until rotation.
-#
-#   mint <doc> <prefix>   gen 1, current at once (the brief delivers it). Repeats the
-#                         token while only its dispatch (with its v:2 fence) exists
-#                         and the doc is absent; completes a matching lone fence
-#   rotate <doc> --to <S> the next generation, pending until `sent` and S's handshake bullet; prints its token
-#   sent <doc> --to <S>   relay-batch.sh's delivery proof: the fresh token reached the worker
-#   reissue <doc>         the next generation after a bad relay, pending to nobody; only `set` confirms it
-#   current <doc>         the current token
-#   gen <doc>             current=<n|-> pending=<n|->:<to|-> state=<state>, no token
-#   tokens <doc>          <g> <token> per minted generation, for the recovery only
-#   set <doc> <g>         the chief records a quote-back it saw: g is current, earlier rotations retired
-#
-# Every subcommand but mint first confirms a pending (or superseded, still newer than
-# current) rotation whose chief a strict handshake bullet in the doc names
-# (lib/succession-bullet.sh succession_names) and a `sent` row. One flock covers each read and append.
-# State: ok, none (no rows), keymismatch (minted under another key, or no key; only
-# mint ever creates one), bad (the record, the key, the worker doc or the tools cannot
-# be read, a generation has mixed mint versions, or a confirm has no mint;
-# only a provably absent directory, key or doc reads as absent).
-#
-# Exit: 0 ok; 1 none or keymismatch; 2 usage; 3 refused in a worker or relay;
-# 4 refused transition; 6 bad; 96 the chokepoint seam guard refused or is missing.
-# A reader falls back only on 1 or 3, so no internal failure may exit with either.
+# being the worker doc's directory.
 # PLATFORM GUARD: the chief kit is Linux-only, as its siblings. Needs jq, openssl, flock.
+# Exit: 0 ok, 1 none or key mismatch, 2 usage, 3 worker or relay, 4 refused transition, 6 bad, 96 seam guard.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
@@ -68,11 +42,27 @@ usage() {
 safe_name() { case "$1" in ''|-*|*[!A-Za-z0-9_.-]*) return 1 ;; esac; return 0; }
 absent() {
     local e
-    e="$(LC_ALL=C ls -d -- "$1" 2>&1)" && return 1
+    e="$(export LC_ALL=C; ls -d -- "$1" 2>&1)" && return 1
     case "$e" in *": No such file or directory") return 0 ;; esac
     return 1
 }
 
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+worker-token.sh: the record of each worker's RETASK token generation.
+Usage: worker-token.sh mint <doc> <prefix>    first generation (the brief delivers it)
+       worker-token.sh rotate <doc> --to <chief>   next generation, pending until sent and confirmed
+       worker-token.sh sent <doc> --to <chief>     the fresh token reached the worker
+       worker-token.sh reissue <doc>          next generation after a bad relay; only set confirms it
+       worker-token.sh current <doc> | gen <doc> | tokens <doc>
+       worker-token.sh set <doc> <generation>   the chief records a quote-back it saw
+current, rotate and tokens print tokens; gen prints none.
+Exit: 0 ok, 1 none or key mismatch, 2 usage, 3 refused in a worker or relay,
+4 refused transition, 6 bad record, key, doc or tool, 96 seam guard refused or missing.
+EOF
+  exit 2 ;;
+esac
 sub="${1:-}"; doc="${2:-}"
 [ -n "$doc" ] || usage
 prefix=""; to=""; want=""

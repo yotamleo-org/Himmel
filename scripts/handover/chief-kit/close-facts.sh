@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/close-facts.sh - SOURCED, never run. The local
-# merged-or-not proof for a finished worker's branch: built from the worker doc
-# and the repo's own refs, with no `gh` and no network call.
-#
-#   doc_ready_head <doc> <pr>                  newest `READY <pr> <40-hex> GREEN` head
-#   doc_pr <doc>                               the PR of the newest READY or MERGED bullet
-#   merged_commit_of <repo> <pr>               the one first-parent commit on origin/main ending (#<pr>)
-#   is_pr_subject <subject> <pr>               rc 0 when the subject ends "(#<pr>)"
-#   pr_merged_commit <repo> <pr>               GitHub's "<merge sha> <merged-at> <head oid>" when merged, nothing when not, rc 1 unreadable
-#   doc_merged_prs <repo> <doc>                one "<pr> <sha> <merged-at>" line per merged READY PR of the doc, rc 1 unreadable
-#   doc_repo <doc>                             the repo that holds the doc's worktree, or its bucket's registry repo
-# pr_merged_commit and doc_merged_prs are the only functions here that call gh (bounded, CLOSE_FACTS_GH).
-#   merged_proof <repo> <doc> <branch> <tip>   one cache row when M1 to M4 all hold
-#   no_work_proof <repo> <doc> <branch> <tip>  a 0-row branch cache when the branch holds nothing to lose
-#   write_branch_cache <repo> <branch> [<row>] a branch-scoped `worktree.sh --pr-cache` file
-#   successor_live <doc> <predecessor 0|1> <named successor>  the named successor holds its lock, or a later RESUME doc keeps it live
-#   later_successor_live <doc>                 a later-lettered RESUME doc beside <doc> holds a lock or names a worktree <doc> names
-#
-# A proof only feeds `worktree.sh prune --only --pr-cache` a cache row; it never
-# decides a prune. Every failure prints nothing, so a missing proof keeps work.
-# Sourced by close-sweep.sh, the batched sweep.
-# bash 3.2-safe.
+# scripts/handover/chief-kit/close-facts.sh - SOURCED, never run.
 
 _CF_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
@@ -95,7 +74,7 @@ cf_bounded() {
         timeout -k 5 "$bound" "$@"
         return
     fi
-    python3 -c 'import os, signal, subprocess, sys
+    python3 -I -c 'import os, signal, subprocess, sys
 p = subprocess.Popen(sys.argv[2:], start_new_session=True)
 try:
     sys.exit(p.wait(timeout=float(sys.argv[1])))

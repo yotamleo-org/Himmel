@@ -33,18 +33,18 @@ case "$phase" in red|cut) ;; *) die "--phase red|cut is required" ;; esac
 case "$reps" in ''|*[!0-9]*|0|00*) die "--reps needs a positive integer, not '$reps'" ;; esac
 case "$tmo" in ''|*[!0-9]*|0|00*) die "--timeout needs a positive integer of seconds, not '$tmo'" ;; esac
 case "$ceiling" in *[!0-9]*) die "--ceiling needs an integer cost-eq, not '$ceiling'" ;; esac
-python3 -c 'import math,sys; v=float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
+python3 -I -c 'import math,sys; v=float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 python3 "$CULL" check >/dev/null || die "rows.json no longer matches its baseline fixtures (cull.py check)"
 
-ids="$(python3 -c 'import json,sys; print(" ".join(p["id"] for p in json.load(open(sys.argv[1]))["probes"]))' "$HERE/probes.json")"
+ids="$(python3 -I -c 'import json,sys; print(" ".join(p["id"] for p in json.load(open(sys.argv[1]))["probes"]))' "$HERE/probes.json")"
 if [ -n "$only" ]; then
     for p in ${only//,/ }; do case " $ids " in *" $p "*) ;; *) die "--probes names an unknown probe: $p" ;; esac; done
     ids="${only//,/ }"
 fi
-row_of() { python3 -c 'import json,sys; print([p["row"] for p in json.load(open(sys.argv[1]))["probes"] if p["id"]==sys.argv[2]][0])' "$HERE/probes.json" "$1"; }
-prompt_of() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))
+row_of() { python3 -I -c 'import json,sys; print([p["row"] for p in json.load(open(sys.argv[1]))["probes"] if p["id"]==sys.argv[2]][0])' "$HERE/probes.json" "$1"; }
+prompt_of() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))
 print(d["preamble"] + [p["prompt"] for p in d["probes"] if p["id"]==sys.argv[2]][0])' "$HERE/probes.json" "$1"; }
 
 mkdir -p "$out" || exit 2
@@ -62,7 +62,7 @@ if [ "$phase" = cut ]; then
     ids="$keep"
 fi
 isha="$(python3 "$CULL" inputs-sha)" || exit 2
-python3 -c 'import json,os,sys
+python3 -I -c 'import json,os,sys
 path = sys.argv[1]
 new = {"model": sys.argv[2], "effort": sys.argv[3], "reps": int(sys.argv[4]), "inputs_sha": sys.argv[5]}
 if os.path.exists(path) and json.load(open(path)) != new:
@@ -84,7 +84,7 @@ arm_dir() {
 }
 reserve=0
 if [ -n "$ceiling" ]; then
-    reserve="$(python3 -c 'import sys
+    reserve="$(python3 -I -c 'import sys
 from fractions import Fraction
 sys.path.insert(0, sys.argv[1])
 from cull import W_IN, W_OUT, W_CR, W_CC
@@ -102,7 +102,7 @@ if not rates:
     sys.exit("run.sh: cannot reserve cost-eq for an unpriced model")
 print(maximum * 1_000_000 / min(rates))' "$HERE" "$model" "$max_usd" "$REPO/scripts/lanes/lib/model-prices.tsv")" || exit 3
 fi
-spent() { python3 -c 'import json,sys,glob,os
+spent() { python3 -I -c 'import json,sys,glob,os
 from fractions import Fraction
 s = 0
 for p in glob.glob(glob.escape(sys.argv[1])+"/*/*/*.summary.json"):
@@ -149,9 +149,9 @@ for p in $ids; do
                 --no-session-persistence --output-format json --max-budget-usd "$max_usd") \
                 </dev/null >"$stem.raw.json" 2>"$stem.stderr"
             python3 "$CULL" summarize "$stem.raw.json" --probe "$p" >"$stem.summary.json.tmp"
-            ce="$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])).get("cost_eq"); print("" if c is None else c)' \
+            ce="$(python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])).get("cost_eq"); print("" if c is None else c)' \
                 "$stem.summary.json.tmp" 2>/dev/null)"
-            if python3 -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1]))["error"] else 0)' "$stem.summary.json.tmp"; then
+            if python3 -I -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1]))["error"] else 0)' "$stem.summary.json.tmp"; then
                 mv "$stem.summary.json.tmp" "$stem.summary.json"
             elif [ -n "$ce" ]; then
                 printf '%s\n' "$ce" >>"$out/errored-spend.log"
@@ -161,7 +161,7 @@ for p in $ids; do
                 echo "run.sh: $p $arm $r reported no usage to bill against the ceiling - stopped" >&2
                 exit 3
             fi
-            echo "run.sh: $p $arm $r -> $(python3 -c 'import json,sys
+            echo "run.sh: $p $arm $r -> $(python3 -I -c 'import json,sys
 try: s=json.load(open(sys.argv[1])); print("pass" if s["pass"] else "fail", s["cost_eq"])
 except Exception: print("error, retried on the next run")' "$stem.summary.json")"
         done

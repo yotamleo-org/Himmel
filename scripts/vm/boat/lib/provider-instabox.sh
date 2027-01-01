@@ -18,7 +18,8 @@ instabox_room() {
     jq -se "$money"'
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
             and (.overageUSD | money) and (.starts.extraMonthUSD | money) and (rated | money)
-            and (if .starts.extraStarts == "pay" then balance > 2
+            and (if .starts.extraStarts == "pay" then balance > 2 or (.starts.nextStartUSD == 0
+                and .overageUSD == 0 and ((([.allowanceUSD - spent, 0] | max) + balance) * 1000000 | round) > 2000000)
               else .overageUSD == 0 and ([.allowanceUSD - spent, 0] | max) + balance > 2 end))' <<<"$usage" >/dev/null 2>&1 ||
         { log "instabox refused: no prepaid money left, or it cannot be read"; return 1; }
     jq -se --argjson c "$config" "$money"'
@@ -42,6 +43,11 @@ instabox_room() {
                     and all(.windows[]; (.used | count) and (.included | count) and .used < .included
                         and (.window != "day" or .used < $c.startsPerDay))))' <<<"$usage" >/dev/null ||
         { log "instabox refused: no free machine or included start, or limits unsafe or unreadable"; return 1; }
+}
+
+instabox_has_image() {
+    INSTA_CLI_SECS=60 instabox_cli snapshot ls --json </dev/null |
+        jq -es --arg o "$1" --arg n "$2" 'any(.[] | .[]?; .name == $n and .orgId == $o and .status == "ready")' >/dev/null 2>&1
 }
 
 instabox_start() {

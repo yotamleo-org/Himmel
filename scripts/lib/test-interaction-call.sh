@@ -11,6 +11,8 @@ HELPER_SRC="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER HIMMEL_INTERACTION_ANCHOR INTERACTION_CALL_TIMEOUT INTERACTION_CALL_DRY INTERACTION_STATIC_BASE INTERACTION_VIA INTERACTION_EVAL INTERACTION_RUN IC_GROUP INTERACTION_TEST_STALL INTERACTION_TEST_NOW INTERACTION_TEST_FAIL_WRITE INTERACTION_TEST_PGID_FILE INTERACTION_TEST_LOG_BUDGET INTERACTION_TEST_CONFIRM_GAP 2> /dev/null || true
 
 . "$SRC/scripts/lib/himmel-tmp.sh"
+# shellcheck source=portable-time.sh
+. "$HERE/portable-time.sh"
 TOP="$(himmel_tmp_mkdir ci-icall)" || { echo "FAIL: himmel_tmp_mkdir"; exit 1; }
 cleanup() { pkill -KILL -f "$TOP" 2> /dev/null; rm -rf "$TOP"; }
 trap cleanup EXIT
@@ -550,18 +552,14 @@ check "IC8b reason" "$IC_REASON" blocked-retry:gate-timeout
 le "IC8b within 2 + 15" "$EL" 17
 check "IC8b groups gone" "$(pgone "$PGF" && echo yes)" yes; check "IC8b dir gone" "$(percall_gone && echo yes)" yes
 set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
-: > "$TOP/probe"
-( while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
-  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
-  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
-  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
-MON=$!
-cl8 2
-wait "$MON"
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { builtin kill "$@" || return 1; echo "signal $1 ${!#}" >> "$TOP/trace"; return 0; }
+cl8 5
+unset -f sleep kill
 check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
-contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
-contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
-le "IC8b2 within 2 + 15" "$EL" 17
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '$2 == "-TERM" { g = $3; n = 0 } g && $0 == "wait 0.1" { n++ } g && $2 == "-KILL" && $3 == g { k = 1; exit } END { print k ? n + 0 : 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
 check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
 set_gate enforce '( trap "sleep 2; exit 0" TERM; sleep 30 & wait ) & wait'
 cl8 2
@@ -975,7 +973,7 @@ for w in fifo lock; do
   check "IC15 worst case $w directory left" "$(percall_gone && echo gone || echo left)" left
   rm -f "$GL"; rmdir "$GL.lock" 2> /dev/null
   rm -f "$SHIM/rm"; hash -r
-  for d in "$HIMMEL_TMP_ROOT"/ic-call.*; do [ -e "$d" ] && touch -d '2 hours ago' "$d"; done
+  for d in "$HIMMEL_TMP_ROOT"/ic-call.*; do [ -e "$d" ] && portable_touch_ago 120 "$d"; done
   set_gate enforce "$PASS_BODY"; cl call 5
   check "IC15 worst case $w later call removed the old directory" "$(percall_gone && echo yes)" yes
   printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *ic-call.*) sleep 31.8; exit 1 ;; esac; done\nexec "%s" "$@"\n' "$(command -v rm)" > "$SHIM/rm"; chmod +x "$SHIM/rm"

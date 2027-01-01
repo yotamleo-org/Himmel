@@ -130,6 +130,20 @@ t0=$SECONDS
 assert_rc 'paren-pair run x5000 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL paren-pair run x5000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
+LIMIT="$(cd "$(dirname "$0")/../lib/shims" && pwd)/timeout"
+[ -x "$LIMIT" ] || { echo "FAIL no timeout command, so a check without an answer would hang this suite"; exit 1; }
+run_bounded() { printf '%s' "$1" | "$LIMIT" -k 5 60 bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" >/dev/null 2>&1; echo "$?"; }
+pad=$(awk 'BEGIN{for(i=0;i<3000;i++) printf "\"a%d b\" ", i}')
+t0=$SECONDS
+assert_rc 'quoted words x3000 ok (linear)' 0 "$(run_bounded "$(j_bash "cat $pad")")"
+assert_rc 'quoted words x3000 then a quoted recursive delete (linear)' 2 "$(run_bounded "$(j_bash "cat $pad; \"rm\" -rf '/home/x'")")"
+if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
+    echo "FAIL quoted words x3000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
+pad=$(awk 'BEGIN{print "cat > out.md <<\047EOF\047"; for(i=0;i<2000;i++) print "Der Plan sagt \"erst lesen\", dann (kurz) pruefen; es ist \047gut\047 so."; print "EOF"}')
+t0=$SECONDS
+assert_rc "heredoc of ${#pad} characters ok" 0 "$(run_bounded "$(j_bash "$pad")")"
+if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
+    echo "FAIL heredoc of ${#pad} characters took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
 assert_rc 'quoted path with (b) then shutdown'   2 "$(run_case "$(j_bash '"/tmp/a(b)/shutdown" now')")"
 assert_rc 'path with (b) then shutdown'          2 "$(run_case "$(j_bash '/tmp/a(b)/shutdown now')")"
 assert_rc 'quoted path with ) then shutdown'     2 "$(run_case "$(j_bash '"/tmp/a)/shutdown" now')")"

@@ -27,6 +27,7 @@ for pair in \
     marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh:fences/hooks/block-busy-loop.sh \
     marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh:fences/hooks/block-token-shaped-web-query.sh \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
+    scripts/hooks/lib/hook-jq.sh:lib/hook-jq.sh \
     scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
     scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
     scripts/hooks/lib/shell-tokenize.sh:lib/shell-tokenize.sh \
@@ -49,6 +50,43 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
     lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
 done
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
+cat > "$tmp/all-probe.sh" <<'PROBE'
+echo "${LC_ALL-unset} ${LANG-unset}" >"$LANG_SEEN"
+PROBE
+cp "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh"
+own_wants='unset C|unset en_US.UTF-8|C.UTF-8 unset|' host_wants='unset C|unset en_US.UTF-8|C.UTF-8 unset|' utf8=C.UTF-8
+if [ "$(uname -s)" = Darwin ]; then host_wants='C C|C en_US.UTF-8|C unset|' utf8=en_US.UTF-8; fi
+for row in 'not a call|{}' 'a call it translates|{"tool_name":"run_terminal_command","tool_input":{"command":"ls"}}' 'a call as it is|{"tool_name":"Read","tool_input":{}}'; do
+    for system in darwin24 linux-gnu; do
+        for probe in "$tmp/all-probe.sh" "$tmp/block-token-shaped-web-query.sh" block-token-shaped-web-query.sh; do
+            all_seen='' want=$host_wants
+            [ "$probe" = "$tmp/all-probe.sh" ] || want=$own_wants
+            for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+                : > "$tmp/all-seen"
+                printf '%s' "${row#*|}" | (cd "$tmp" && env -u LC_ALL -u LANG -u LC_CTYPE OSTYPE="$system" ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/all-seen" \
+                    bash "$GUARD/hooks/translate-tool-call.sh" "$probe") >/dev/null 2>&1
+                all_seen="$all_seen$(cat "$tmp/all-seen")|"
+            done
+            label="14306 ${row%%|*}, ${probe#"$tmp/"}$([ "${probe#/}" = "$probe" ] || echo ' by its path'), with OSTYPE=$system"
+            if [ "$all_seen" = "$want" ]; then ok "$label: the check's language"; else bad "$label: want '$want', got '$all_seen'"; fi
+        done
+    done
+done
+
+mkdir -p "$tmp/web-project/scripts/hooks"
+printf '%s\n' "tok_re='sample-[[:alnum:]]{4}'" > "$tmp/web-project/scripts/hooks/detect-token-in-output.sh"
+web_rc() {
+    local rc=0
+    jq -nc --arg q "$1" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' | env -u LC_ALL -u LANG -u LC_CTYPE -u WEB_TOKEN_QUERY_OK ${2:+"$2"} CLAUDE_PROJECT_DIR="$tmp/web-project" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$GUARD/hooks/fences/hooks/block-token-shaped-web-query.sh" >/dev/null 2>"$tmp/web.err" || rc=$?
+    [ "$rc" != 2 ] || grep -qF 'holds a GitHub-token-shaped string' "$tmp/web.err" || rc="2 for another reason: $(cat "$tmp/web.err")"
+    echo "$rc"
+}
+want 2 "$(web_rc 'what is sample-äöüé' "LANG=$utf8")" "14306 web search, LANG=$utf8: a project's own pattern still reads letters outside English"
+want 2 "$(web_rc 'what is sample-äöüé' "LC_ALL=$utf8")" "14306 web search, LC_ALL=$utf8: a project's own pattern still reads letters outside English"
+want 2 "$(web_rc 'what is sample-abcd' '')" "14306 web search, no language set: the check still refuses"
+want 0 "$(web_rc 'wie wird das Wetter in Köln' '')" "14306 web search, no language set: an ordinary search passes"
 
 cat > "$tmp/dg-lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
@@ -133,6 +171,59 @@ jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV=
 grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
 
+mkdir -p "$tmp/jq-home" "$tmp/jq-project/.claude"
+translate() {
+    local rc=0 payload=$1
+    shift
+    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER ${LANG_ROW+-u LC_ALL -u LANG -u LC_CTYPE} ${LANG_ROW:+"$LANG_ROW"} HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$@" >/dev/null 2>"$tmp/dg.err" || rc=$?
+    if grep -qF 'could not answer' "$tmp/dg.err"; then rc="$rc for another reason"; fi
+    echo "$rc"
+}
+foreign_rm='{"hook_event_name":"preToolUse","tool_name":"Shell","tool_input":{"command":"rm -rf /tmp/x"}}'
+privileged='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"docker run --privileged alpine true"}}'
+docker_guard="$GUARD/hooks/fences/hooks/block-docker-privesc.sh"
+jq -n '{hooks:{PreToolUse:[{matcher:"Write",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$tmp/jq-project/.claude/settings.json"
+# shellcheck disable=SC2016 # jq text, not shell
+printf '%s\n' 'def has($k): false;' > "$tmp/jq-home/.jq"
+want 2 "$(dg_rc 'rm -rf /tmp/x' HOME="$tmp/jq-home")" "12116 a jq library in the home folder that redefines has: rm -rf is still refused"
+printf '%s\n' 'def length: 0;' > "$tmp/jq-home/.jq"
+want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder that redefines length: another harness's rm -rf is still translated and refused"
+# shellcheck disable=SC2016 # jq text, not shell
+printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
+want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
+printf '%s\n' '{}' > "$tmp/jq-project/.claude/settings.json"
+rm -f "$tmp/jq-home/.jq"
+for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GUARD/hooks/fences/hooks/block-infra-destroy.sh|terraform@destroy"; do
+    for hex in 20 09 0B 0C 'C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' \
+        'E2 80 85' 'E2 80 86' 'E2 80 87' 'E2 80 88' 'E2 80 89' 'E2 80 8A' 'E2 80 A8' 'E2 80 A9' 'E2 80 AF' 'E2 81 9F' 'E3 80 80'; do
+        for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
+            text=${row#*|}
+            blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
+            rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
+            tr '\t' ' ' < "$tmp/dg.err" | grep -E '^(⛔ )?block-|^    ' > "$tmp/said.err"
+            case $hex in
+                20) cp "$tmp/said.err" "$tmp/plain.err"; [ -s "$tmp/plain.err" ] || rc="$rc without a reason" ;;
+                09) cmp -s "$tmp/plain.err" "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+                *) { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } | cmp -s - "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
+            esac
+            want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
+        done
+    done
+done
+fence_rc() {
+    local rc=0
+    printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+printf '%s\n' 'def join(s): "x";' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-infra-destroy '{"tool_name":"Bash","tool_input":{"command":"terraform destroy"}}')" "12116 a jq library in the home folder that redefines join: terraform destroy is still refused"
+printf '%s\n' 'def broken' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-busy-loop '{"tool_name":"Bash","tool_input":{"command":"while true; do :; done"}}')" "12116 a jq library in the home folder that does not parse: a sleepless loop is still refused"
+want 2 "$(fence_rc block-docker-privesc "$privileged")" "12116 a jq library in the home folder that does not parse: docker run --privileged is still refused"
+hidden=$(printf '{"tool_name":"WebSearch","tool_input":{"query":"\\u0067hp_%s"}}' "$(printf 'a%.0s' {1..36})")
+want 2 "$(fence_rc block-token-shaped-web-query "$hidden")" "12116 a jq library in the home folder that does not parse: a web query with an escaped token shape is still refused"
+
 if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
 like="$tmp/himmel-like"
@@ -153,7 +244,7 @@ runs() {
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
             rc=0
-            printf '%s' "$payload" | (cd "$project" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR \
+            printf '%s' "$payload" | (cd "${from:-$project}" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR \
                 HOME="$tmp/profile-home" HIMMEL_REPO="$like" CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$root" \
                 sh -c "$cmd") >/dev/null 2>&1 || rc=$?
             [ "$rc" = 2 ] && n=$((n + 1))
@@ -203,6 +294,10 @@ for f in block-docker-privesc block-token-shaped-web-query; do
 done
 
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook whose script is gone: guard still runs"
+mkdir -p "$adopted/scripts/hooks" "$adopted/scripts/lib"
+for f in block-destructive-commands block-docker-privesc block-infra-destroy; do : > "$adopted/$f.sh"; : > "$adopted/scripts/hooks/$f.sh"; done
+: > "$adopted/scripts/hooks/run-hook-with-bash.js"; : > "$adopted/scripts/lib/run-node.sh"
 ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
 printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-docker-priv\u0065sc.sh"}]}]}}' > "$adopted/.claude/settings.json"
@@ -214,6 +309,72 @@ jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash 
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
+own_says() {
+    local cmd
+    cmd=$(jq -r --arg t "$1" --arg f "$3.sh" '.hooks.PreToolUse[] | select(.matcher == $t) | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
+    printf '%s' "$2" | (cd "$own" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR HOME="$tmp/profile-home" CLAUDE_PROJECT_DIR="$own" sh -c "$cmd") >"$tmp/own.out" 2>&1
+    if [ "$?" = 2 ] && grep -qF "$3: " "$tmp/own.out"; then ok "$4"; else bad "$4: $(head -c 300 "$tmp/own.out")"; fi
+}
+own="$tmp/own"
+mkdir -p "$own/.claude" && git init -q "$own" && cp -R "$like/scripts" "$own/" && cp -R "$REPO/scripts/himmel" "$REPO/scripts/harnesses" "$own/scripts/"
+for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
+    p=$(payload_for "$f") at="\"\$CLAUDE_PROJECT_DIR/scripts/hooks"
+    launch="node $at/run-hook-with-bash.js\""
+    chain="$launch --chain --entry-timeout-s=180 $at/block-read-secrets.sh\" $at/$f.sh\" $at/auto-approve-safe-bash.sh\""
+    for c in "echo $f.sh" "ls $at/$f.sh\"" "true # bash $f.sh" "grep -c x $at/$f.sh\" || true" "bash -n $at/$f.sh\"" \
+        "bash $at/other.sh\" $at/$f.sh\"" "bash $at/$f.sh\" || true" "bash $at/$f.sh\"; exit 0" "echo bash $f.sh" \
+        "bash $at/not-$f.sh\"" "bash not-$f.sh" "bash $at/$f.sh.off\"" "bash \"\$(echo x)\" $f.sh" \
+        "$launch $at/other.sh\" $at/$f.sh\"" "echo $chain" "$chain || true" "$chain; exit 0" \
+        "$launch --chain --lifecycle $at/$f.sh\"" "$at/$f.sh\"" "sh $at/$f.sh\""; do
+        hook_for "$c"
+        want 1 "$(runs "$adopted" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that only names $f: $c"
+    done
+    for c in "bash $at/$f.sh\"" "bash scripts/hooks/$f.sh" "command -p bash $at/$f.sh\"" "$launch $at/$f.sh\"" "$chain" \
+        "if [ -f $at/../lib/run-node.sh\" ]; then command -p sh $at/../lib/run-node.sh\" ${chain#node }; else $chain; fi"; do
+        hook_for "$c" "$own"
+        own_says Bash "$p" "$f" "11625 a project hook that starts $f refuses by itself: $c"
+        want 0 "$(runs "$own" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
+    done
+done
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
+cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"
+own_bash=$(jq -r --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
+for c in "true # $own_bash" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0" \
+    "${own_bash/exec /: }" "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'exit 0\'}" \
+    "${own_bash/command -p sh -c \'b=*\$@\"\'/command -p sh -c \'BODY\'}"; do
+    hook_for "$c"
+    want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 himmel's own hook, but not started or its answer thrown away: ${c:0:20} ... ${c: -20}"
+done
+for t in Bash PowerShell; do
+    p=$(payload_for "$d" | jq -c --arg t "$t" '.tool_name = $t')
+    want 1 "$(runs "$own" "$t" "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once for $t"
+    own_says "$t" "$p" "$d" "11625 and it is $d that refuses for $t"
+    want 0 "$(runs "$own" "$t" "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d for $t a second time"
+done
+hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
+hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose launcher is gone: guard still runs"
+mkdir "$adopted/hooks" && : > "$adopted/hooks/$d.sh"
+hook_for "bash \"\$CLAUDE_PROJECT_DIR/team hooks/$d.sh\""
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a script that is gone from a folder with a space, its namesake is there: guard still runs"
+hook_for "bash scripts/hooks/$d.sh"
+want 1 "$(from=$tmp runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a relative path, started from another folder: guard still runs"
+mkdir "$tmp/nonode"
+for f in bash sh env jq git cat sed grep awk tr head tail cut sort uniq wc dirname basename mktemp rm mkdir date uname ps sleep; do ln -s "$(command -v "$f")" "$tmp/nonode/$f"; done
+hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
+want 1 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the launcher without Node on the machine: guard still runs"
+node_form=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$adopted/.claude/settings.json")
+hook_for "if [ -f \"\$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then $node_form; else $node_form; fi"
+want 1 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 plain node in both branches, without Node: guard still runs"
+hook_for "$node_form"
+ln -s "$(command -v node)" "$tmp/nonode/node"
+want 0 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the same with Node: the plugin steps aside"
+rm -f "$adopted/scripts/hooks/"block-*.sh
+hook_for "bash block-destructive-commands.sh"
+ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
 cp -R "$GUARD" "$tmp/any-tool"
 jq '.hooks.PreToolUse[0].matcher = "*"' "$GUARD/hooks/hooks.json" > "$tmp/any-tool/hooks/hooks.json"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$tmp/any-tool/hooks/$d.sh"

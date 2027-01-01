@@ -1,80 +1,6 @@
 #!/usr/bin/env bash
 # Resolver for the project's handover directory.
-#
-# Source this file and call `handover_root` (PURE, no fs mutation) or
-# `handover_root_ensure` (creates the Mode A inline dir on demand).
-#
-# Resolution order:
-#   1. $HANDOVER_DIR — explicit override. Must resolve to an existing
-#      directory; otherwise the resolver fails-closed (rc=2) rather than
-#      silently falling back, so a typo or unmounted external repo gets
-#      caught immediately instead of writing to the wrong location.
-#   2. <repo-root>/handovers — inline default. Used when HANDOVER_DIR is
-#      unset.
-#
-# Mode names (used by /handover-link diagnostics):
-#   A — inline:   HANDOVER_DIR unset, content under <repo>/handovers
-#   B — external: HANDOVER_DIR set, content under that path
-#
-# Return codes:
-#   0 — printed an absolute path to stdout
-#   2 — HANDOVER_DIR was set but did not resolve to a directory, OR
-#       Mode A inline path does not yet exist (pure `handover_root` only —
-#       use `handover_root_ensure` if you need the dir created)
-#
-# Pure / side-effecting split (back-port from luna-brain):
-#   - `handover_root` is now PURE — never mkdirs. Status/doctor/read-only
-#     callers cannot trigger filesystem mutation as a side effect of a
-#     read. Returns rc=2 with diagnostic when the Mode A inline dir is
-#     missing.
-#   - `handover_root_ensure` mkdirs the Mode A inline dir if missing, then
-#     delegates to `handover_root`. Direct callers in himmel:
-#     `scripts/handover/auto-commit.sh`,
-#     `scripts/afk/morning-report.sh` and
-#     `scripts/handover/generate-morning-briefing.sh` — write-op sites that
-#     legitimately need the dir to exist. (setup.sh + flush.sh do NOT call
-#     _ensure directly: setup.sh shells out to handover-link.sh doctor
-#     which uses pure; flush.sh refuses Mode A explicitly and only runs
-#     in Mode B where pure and _ensure behave identically.)
-#
-# Deployment guidance:
-#   Mode A (inline <repo>/handovers/) is the default and works out of the
-#   box. To centralize handover state in a separate repo (Mode B) — so
-#   handover commits don't land on your feature branches — run
-#   `/handover-setup`: it prompts for the location and writes HANDOVER_DIR
-#   into <repo>/.env. The shell loader scripts/lib/load-dotenv.sh feeds
-#   that value to handover scripts; you can also export it directly:
-#
-#       export HANDOVER_DIR="/abs/path/to/your-state-repo/handovers"
-#
-#   The bucket-layout layer (shipped 2026-05-25) splits
-#   <state-root>/ into per-repo subfolders
-#   (`cross/`, `himmel/`, `luna/`, `luna_brain/`). The v2 handover skill
-#   auto-detects the layer when any bucket dir exists. This resolver
-#   stays single-root; the bucket layer is applied by callers (skill +
-#   handover/*.sh) on top of the resolved root.
-#
-# Sub-folders of a bucket: scripts/lib/handover-layout.tsv (`kind<TAB>folder`)
-# names each once. Every writer and reader asks these PURE helpers (or the CLI
-# form) and none names a folder literally; a caller that writes runs `mkdir -p`
-# on the result.
-#   handover_subdir <bucket> <kind>      -> <bucket>/<folder>; rc 2 on an unknown
-#                                           kind or an unreadable table
-#   handover_launcher <bucket> <label>   -> the launch/ file if present, else the
-#                                           legacy top-level file if present, else
-#                                           the launch/ path
-#   handover_cloud_brief <bucket> <key>  -> the cloud-briefs/ file if present, else
-#                                           the legacy top-level file, else the
-#                                           cloud-briefs/ path
-# CLI form, run only when the file is executed rather than sourced:
-#   bash handover-path.sh subdir <bucket> <kind>
-#   bash handover-path.sh launcher <bucket> <label>
-#   bash handover-path.sh cloud-brief <bucket> <key>
-# Seam: HANDOVER_LAYOUT_TABLE names another table file (tests).
-
-# PURE resolver. No filesystem mutation. Returns rc=2 if Mode A inline
-# dir doesn't yet exist — callers that legitimately need the dir
-# created (bootstrap, write ops) should use `handover_root_ensure`.
+# Exit: 0 path printed, 2 cannot resolve.
 handover_root() {
     if [ -n "${HANDOVER_DIR:-}" ]; then
         if [ -d "$HANDOVER_DIR" ]; then
@@ -217,7 +143,7 @@ _arm_realpath() {
     # prim-ok: on the hook hot path, where sourcing prim.sh adds a process to every hook; canon_path also needs an existing path and this one tolerates a missing one (realpath -m)
     _p=$(realpath -m "$1" 2>/dev/null) || _p=""
     if [ -z "$_p" ] && command -v py_armor_capture >/dev/null 2>&1; then
-        if py_armor_capture -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False))' "$1" 2>/dev/null; then
+        if py_armor_capture -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False))' "$1" 2>/dev/null; then
             _p="$PY_ARMOR_OUT"
         fi
     fi

@@ -192,12 +192,19 @@ these fields.
 | --- | --- |
 | `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
 | `org` | Workspace ID from `instabox usage --json` |
-| `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `snapshot` | Optional; your own image: a clean Linux snapshot with the required tools and no private data |
 | `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
 | `atOnce` | Your maximum machine count |
 | `startsPerDay` | Your maximum daily start count |
 | `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
 | `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
+
+The pool names one test-machine image for both services, `TEST_IMAGE` in
+`scripts/vm/boat/boat-pool.sh`. `snapshot` on a `boat` or `instabox` entry
+replaces it. On Boat, `--from` or `--environment` of a call wins over both; a call
+with either never goes to InstaBox. With no
+image of that name on your account, Boat starts a plain machine and InstaBox is
+refused before a start.
 
 `never` on the Boat entry is obeyed the same way: a run it forbids goes to
 InstaBox when that is listed and takes it, and is refused otherwise. With a
@@ -219,14 +226,14 @@ reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool refuses unless the service reads automatic top-up as off. The upload check
 still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
-Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
-is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+Sign in to the InstaBox CLI separately. The pool rents only while the plan's
+allowance or prepaid money is left, with a small reserve kept back; a figure it cannot read refuses. Paid
 starts the service has not yet rated count as spent. It asks for no paid start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
-are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
-allowance plus the credits above the reserve, and no overage; with them on, the
-prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+are a limit, and `startsPerDay` can only lower the day. It also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with extra starts on,
+prepaid credit above the reserve is enough by itself. It does not read the spending cap. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
 and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at

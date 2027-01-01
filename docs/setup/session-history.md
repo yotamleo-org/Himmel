@@ -21,7 +21,7 @@ never deletes, moves or changes a transcript, and it makes no network call.
 - **Another number.** Write it into that file yourself, for example
   `"cleanupPeriodDays": 3650`. Himmel leaves every number you set alone, lower or
   higher. If you delete the line, the next update writes 180 again.
-- **The check.** `/himmel-doctor` (C154) warns when the number in force is missing
+- **The check.** `/himmel-doctor` (C156) warns when the number in force is missing
   or below 180, for your main Claude folder and for the extra ones the launchers
   make (`~/.claude-deepseek`, `~/.claude-openrouter`). The
   extra ones take the number of your main folder over each time they are seeded.

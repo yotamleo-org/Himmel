@@ -1,27 +1,22 @@
 #!/bin/bash
 # autologin v2: turn the display manager's automatic login for the operator user on or off.
-# Run by the afk-sudo helper as root after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/.
-#
-#   autologin.sh [--check] --id ID --operator-user U --action enable|disable [--session S]
-#
-# enable needs --session S, a desktop session installed as /usr/share/{xsessions,wayland-sessions}/S.desktop
-# (LightDM's own default is a distro session that may not be installed, and then it shows the greeter); disable
-# takes none. GDM starts the user's own default session and ignores S.
-#
-# The display manager is the one /etc/systemd/system/display-manager.service points at. SDDM gets
-# /etc/sddm.conf.d/himmel-autologin.conf, LightDM /etc/lightdm/lightdm.conf.d/50-himmel-autologin.conf (both
-# files of our own, removed on disable); GDM's /etc/gdm3/custom.conf (or /etc/gdm/custom.conf) has its two
-# [daemon] keys set or removed and nothing else touched. Any other display manager, or none, is refused.
-# Idempotent: the same call twice reports result=unchanged. --check reports result=would-change, writes nothing.
-# The detail always ends with keyring=<state>: an automatic login never types the login password, so a login
-# keyring that exists stays locked until something asks for it (keyring=present-locked-at-autologin), else
-# keyring=none.
-# Last stdout line: op=autologin id=ID result=changed|unchanged|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+autologin.sh: turn the display manager's automatic login for the operator user on or off.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
+A login keyring stays locked after an automatic login.
+Usage: autologin.sh [--check] --id ID --operator-user U --action enable --session S
+       autologin.sh [--check] --id ID --operator-user U --action disable
+--check writes nothing. S is an installed desktop session; GDM needs it too, but does not use it.
+Supports SDDM, LightDM and GDM; any other display manager is refused.
+Exit: 0 ok, 2 this help, 3 bad parameter, 1 failed. The last line is op=autologin ... result=...
+EOF
+  exit 2 ;;
+esac
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
     ROOT=${HIMMEL_OPS_ROOT:-}

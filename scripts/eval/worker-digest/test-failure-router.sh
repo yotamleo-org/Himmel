@@ -449,6 +449,11 @@ chmod +x "$N1/sweep.sh" "$N1/inbox-send.sh" "$N1/jira"
 export CADENCE_ALERT_FILE="$N1/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N1/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify" CADENCE_ALERT_SEND_FAILED_MARK="$N1/send-failed"
 FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.sh" bash "$N" chief "failure-router: filed ACME-1 (denied/x)" >/dev/null 2>&1
 check "the chief line goes to the newest held *-chief lock, not a worker or a stale lock" '[ "$(cat "$N1/sent.log")" = "newest-chief|failure-router: filed ACME-1 (denied/x)" ]'
+ND="$N1/default/scripts"; mkdir -p "$ND/eval/worker-digest" "$ND/lib" "$ND/handover"
+cp "$N" "$ND/eval/worker-digest/"; printf 'exit 0\n' >"$ND/lib/test-run-guard"
+printf 'printf "%%s|%%s\\n" "$1" "$2" >"%s/default.log"\n' "$N1" >"$ND/handover/inbox-send.sh"
+FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" env -u FAILURE_ROUTE_INBOX_SEND bash "$ND/eval/worker-digest/failure-route-notify.sh" chief "by default" >/dev/null 2>&1
+check "with no override the chief line goes through scripts/handover/inbox-send.sh" '[ "$(cat "$N1/default.log")" = "newest-chief|by default" ]'
 : >"$N1/sweep"
 FAILURE_ROUTE_SWEEP_CMD="$N1/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N1/inbox-send.sh" bash "$N" chief "failure-router: filed ACME-2 (denied/y)" >/dev/null 2>&1; rcn=$?
 check "no live chief: exit 1, nothing sent, one cadence alert naming the line" '[ "$rcn" = 1 ] && [ "$(grep -c . "$N1/sent.log")" = 1 ] && grep -q "failure-review-route .*ACME-2" "$N1/alerts.log"'

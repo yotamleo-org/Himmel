@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/live-witness.sh — a decoy station home and a witness that says which
 # suite (or CI step) wrote into it.
-#
-# Each suite runs with HOME at a decoy laid out like the station; after it, the witness
-# checks the decoy. A write, edit or delete in a watched root fails the suite and
-# names the path.
-#
-# Sourced by scripts/ci/run-shell-tests.sh (per lane) and scripts/ci/home-canary.sh,
-# or run as a command:
-#   live-witness.sh run --label <name> -- <command...>
-# which runs the command with HOME at a fresh decoy and the XDG vars unset, prints
-# `[LIVE-STATE] <name> — <msg>` per hit and one `live-witness: on, <name>, <h> hits,
-# cmd rc=<n>` line on every exit path, and exits 86 on any hard hit, else the
-# command's own rc. SUITE_LIVE_EXEMPT names the exempt file (an empty value: none).
-#
-# Also owns the account-home watch: the passwd home's himmel roots, which no HOME
-# change reaches. live_witness_account_begin / _end stamp and compare them on a
-# GitHub-hosted runner.
-#
 # Platform guard: bash 3.2+, GNU/BSD coreutils (touch -t, find -newer).
 
 LW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,9 +8,9 @@ LW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 declare -F tmpdir >/dev/null 2>&1 || . "$LW_DIR/../lib/prim.sh"
 
 LW_ROOTS=".himmel .claude .claude.json .codex .config .local/share/himmel .local/state/himmel .local/bin"
-LW_SEED_FILES=".himmel/himmel.conf .himmel/config.json .claude/settings.json .claude.json .codex/config.toml"
-LW_SEED_DIRS=".himmel .claude .codex"
-LW_ABSENT=".config .local/share/himmel .local/state/himmel .local/bin"
+LW_SEED_FILES=".himmel/himmel.conf .himmel/config.json .claude/settings.json .claude.json .codex/config.toml .config/go/telemetry/mode"
+LW_SEED_DIRS=".himmel .claude .codex .config .config/go .config/go/telemetry"
+LW_ABSENT=".local/share/himmel .local/state/himmel .local/bin"
 LW_ACCOUNT_ROOTS=".himmel .claude .claude.json .local/share/himmel .local/state/himmel"
 LW_SEED_MTIME=197001010016.40
 LW_STAMP_MTIME=197001010033.20
@@ -47,12 +30,13 @@ $2
 
 live_witness_seed() {
   local _lane="$1" _home="$2" _hroot="$3" _env="${4:-}" _p
-  mkdir -p "$_lane" "$_home/.himmel" "$_home/.claude" "$_home/.codex" "$_hroot" || return 1
+  mkdir -p "$_lane" "$_home/.himmel" "$_home/.claude" "$_home/.codex" "$_home/.config/go/telemetry" "$_hroot" || return 1
   printf 'HANDOVER_DIR=%s\n' "$_hroot" > "$_home/.himmel/himmel.conf" || return 1
   printf '{}\n' > "$_home/.himmel/config.json" || return 1
   printf '{}\n' > "$_home/.claude/settings.json" || return 1
   printf '{}\n' > "$_home/.claude.json" || return 1
   printf '# live-witness seed\n' > "$_home/.codex/config.toml" || return 1
+  printf 'off\n' > "$_home/.config/go/telemetry/mode" || return 1
   [ -z "$_env" ] || ln -sf "$_env" "$_home/.env" || return 1
   for _p in $LW_SEED_FILES; do _lw_age "$_home/$_p" || return 1; done
   for _p in $LW_SEED_DIRS; do _lw_age "$_home/$_p" || return 1; done
@@ -62,8 +46,8 @@ live_witness_seed() {
 }
 
 live_witness_env() {
-  export HOME="$1"
-  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
+  export HOME="$1" HIMMEL_POLICY_FOLLOWS_HOME=1
+  unset HIMMEL_LUNA_CONFIG_PATH HIMMEL_LANE_POLICY_PATH XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 }
 
 _lw_names() {
@@ -88,7 +72,7 @@ live_witness_check() {
   witness_msgs="${witness_msgs:-}"
   for _p in $LW_SEED_FILES; do
     _r="${_p%%/*}"
-    if [ ! -f "$_home/$_p" ]; then
+    if [ ! -f "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1
@@ -97,7 +81,7 @@ live_witness_check() {
     fi
   done
   for _p in $LW_SEED_DIRS; do
-    if [ ! -d "$_home/$_p" ]; then
+    if [ ! -d "$_home/$_p" ] || [ -L "$_home/$_p" ]; then
       witness_msgs="${witness_msgs}removed $_p from the decoy home (on the station this is ~/$_p)
 "
       _hit=1
@@ -325,6 +309,15 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -uo pipefail
   case "${1:-}" in
     run) shift; _lw_cli_run "$@"; exit $? ;;
+    -h|--help)
+      cat <<'EOF'
+live-witness.sh: run a command with HOME at a decoy home and name what it wrote there.
+Usage: live-witness.sh run --label <name> -- <command...>
+Also sourced by run-shell-tests.sh and home-canary.sh. The XDG variables are unset for the command.
+Variables: SUITE_LIVE_EXEMPT (the exempt file; empty: none).
+Exit: 86 on a hard hit, else the command's own code; 2 usage.
+EOF
+      exit 2 ;;
     *) echo "usage: live-witness.sh run --label <name> -- <command...>" >&2; exit 2 ;;
   esac
 fi

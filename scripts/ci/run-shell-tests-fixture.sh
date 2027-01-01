@@ -1,42 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/run-shell-tests-fixture.sh — shared fixtures for the
 # test-run-shell-tests* family.
-#
-# The runner's self-test was one 3086-line file until it was split
-# along its case boundaries, so the sharded shell-unit job could
-# place the pieces independently — the sharder parallelises across FILES, so
-# one 382s file was a hard floor on every shard count. Everything below was
-# file-scoped in that single file; it lives here so the six split suites share
-# ONE copy instead of six that drift apart.
-#
-# Sourced, never executed. Each suite in the family starts with:
-#
-#     set -uo pipefail
-#     # shellcheck source=run-shell-tests-fixture.sh
-#     # shellcheck disable=SC1091
-#     . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
-#
-# and ends with `rst_tally`. It provides: $RUNNER, grepq, pass/fail/$failures,
-# rst_tally, mk_rotate_sandbox, a sandboxed SUITE_LOCK_DIR / SUITE_ROTATE_STATE
-# (plus the EXIT trap that cleans them), the neutralized ambient suite-control
-# environment, and the red-control contract helper.
-#
-# It lives beside its consumers in scripts/ci/ rather than under scripts/lib/,
-# this repo's shared-library directory, because it is consumed only by the ci
-# self-tests for one runner — scripts/lib/ holds libraries the whole corpus
-# reaches for. The name is not test-*.sh, so the runner never discovers it as
-# a suite.
-#
 # Platform guard: this library is sourced by the bash-only suites in its own
-# directory. Everything here is portable bash: mktemp, printf, grep, chmod, trap.
-
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this family's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 RST_FIXTURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,6 +23,7 @@ export SUITE_LOCK_DIR="$SUITE_LOCK_SANDBOX/suite.lock"
 export SUITE_HOST_LOCK="$SUITE_LOCK_SANDBOX/host"
 export SUITE_ROTATE_STATE="$SUITE_LOCK_SANDBOX/rotate.cursor"
 export HIMMEL_CGROUP_EVENTS_LEDGER="$SUITE_LOCK_SANDBOX/cgroup-events.jsonl"
+export SUITE_FLAKE_LEDGER="$SUITE_LOCK_SANDBOX/flake-ledger.jsonl"
 export HIMMEL_BATCH_SCOPE=1
 trap 'rm -rf "$SUITE_LOCK_SANDBOX"' EXIT
 

@@ -333,8 +333,6 @@ runner_for() {
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
         scripts/telegram/*.test.mjs|scripts/telegram/*.test.js|scripts/telegram/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
-        scripts/vault/tests/*.test.mjs|scripts/vault/tests/*.test.js|scripts/vault/tests/*.test.ts)
-            printf 'bun test %q --dots\n' "$path" ;;
         scripts/config-ui/tests/*.test.mjs|scripts/config-ui/tests/*.test.js|scripts/config-ui/tests/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
         marketplace/plugins/luna-correlate/*.test.mjs|marketplace/plugins/luna-correlate/*.test.js|marketplace/plugins/luna-correlate/*.test.ts)
@@ -375,7 +373,6 @@ hook-lib-suites|hook-lib|check-hook-lib-suites.sh
 matrix-npm-test|npm-test|npm test
 luna-vitals|bun-test|scripts/luna-vitals && bun install
 telegram-suites|bun-test|scripts/telegram --dots
-vault-suites|bun-test|scripts/vault/tests --dots
 config-ui-suites|bun-test|scripts/config-ui --dots
 luna-correlate|bun-test|marketplace/plugins/luna-correlate && bun install
 telegram-himmel|bun-test|marketplace/plugins/telegram-himmel && bun install
@@ -503,6 +500,10 @@ run_suite() {
                         echo "impacted-suites: $d/node_modules/.bin/vitest is missing after the dep install: install $d's dependencies; this never falls back to npx" >&2
                         return 2
                     fi ;;
+            esac
+            case "$cmd" in
+                *"node --test "*) [[ -n "${HIMMEL_OFFBOX_NODE_REPORTER:-}" && " ${NODE_OPTIONS:-} " = *" --test-reporter=$HIMMEL_OFFBOX_NODE_REPORTER "* ]] || cmd="${cmd/node --test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- node --test }" ;;
+                *"bun test "*) cmd="${cmd/bun test /bash \"\$is_dir/../lib/js-tests-end.sh\" -- bun test }" ;;
             esac
             eval "$cmd"
             return $? ;;
@@ -1263,6 +1264,21 @@ scripts/*.js scripts/cr/test-pr-check-run.sh
 !scripts/handover/test-*.sh scripts/cr/test-pr-check-run.sh
 !*.test.mjs scripts/cr/test-pr-check-run.sh
 scripts/cr/* scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-scores.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/cr-tune.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/coderabbit-count.mjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/standards-cadence.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/known-findings.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critics.json scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/evidence-claim.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/perspectives/outside-security.md scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/install-cr-gate.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/set-impl-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/blast-scope.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/critic-pair.cjs scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/single-family.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/handover/claude-floor.mjs scripts/cr/test-cr-guarded-closure.sh
 *package.json scripts/test-check-plugin-drift.sh
 *package.json scripts/hooks/test-check-npm-licenses.sh
 !*/node_modules/* scripts/hooks/test-check-npm-licenses.sh
@@ -1309,8 +1325,6 @@ scripts/himmelctl/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/hooks/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/lanes/* scripts/hooks/run-hook-with-bash.test.mjs
 marketplace/plugins/* scripts/hooks/run-hook-with-bash.test.mjs
-scripts/lanes/bench/* scripts/lanes/tests/bench-no-ledger-write.test.mjs
-scripts/lanes/bench/* scripts/lanes/tests/bench-no-telegram-spawner-grep.test.mjs
 marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/build-output.test.js
 scripts/hooks/*.sh scripts/hooks/test-check-hook-file-parse.sh
 scripts/hooks/*.sh scripts/hooks/test-crlf-boundary.sh
@@ -2251,8 +2265,8 @@ fast_local_class() {
         git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
         awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
-        LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
-        LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
+        env LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
+        env LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
             LC_ALL=C comm -23 - "$dir/quarantine" |
             LC_ALL=C comm -23 - "$dir/changed" > "$dir/candidates.all" || exit 2
@@ -2673,7 +2687,7 @@ fl_write_record() {
                 printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tunrun\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase"
             fi
         done
-        LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
+        env LC_ALL=C sort -t $'\t' -k1,1 "$fl_row_file"
         } > "$tmp"
     ) || { rm -f -- "$tmp"; return 2; }
     if ! chmod 600 "$tmp"; then rm -f -- "$tmp"; return 2; fi
@@ -2850,6 +2864,8 @@ fl_phase_rows() {
             elif grep -Fxq "$s" "$p/flakes"; then
                 state=flaky detail=in-pool-retry
             fi
+        elif [ "$state" = fail ] && grep -Fxq "$s" "$p/flakes"; then
+            state=flaky detail=in-pool-retry
         fi
         safe=$(printf '%s' "$s" | sed 's/_/_u/g; s#/#_s#g')
         if [ "${p##*/}" = P1 ] && [ "$state" = fail ] && [ "$rc" = 124 ] && [ -f "$p/fail-logs/$safe.log" ] && grep -Fxq "$s" "$p/capkills" &&
@@ -3129,7 +3145,7 @@ fl_interrupt() {
         if [ -s "$work/fl.interrupted" ]; then
             fl_interrupt_surviving=1
             marker_tmp="$fl_lock_dir/.interrupted.$$"
-            if (set -C; LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
+            if (set -C; env LC_ALL=C sort -u "$work/fl.interrupted" > "$marker_tmp") && mv -f -- "$marker_tmp" "$fl_lock_dir/interrupted.tsv"; then
                 echo 'FAST-LOCAL interrupt deadline: live descendants remain; further runs refused until they exit' >&2
             else
                 (set -C; printf 'unknown\n' > "$fl_lock_dir/interrupted.tsv") || :
@@ -3514,6 +3530,10 @@ fi
 
 if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
+    if [ "$shell_only" -eq 0 ]; then
+        n_listed=$(wc -l < "$impacted" | tr -d ' ')
+        [ "$n_listed" -le 50 ] || printf 'impacted-suites: %s suites listed; for the ones to run locally: bash scripts/cr/impacted-suites.sh --plan %q\n' "$n_listed" "$range" >&2
+    fi
     exit 0
 fi
 [ -z "$ci_rest_into" ] || cat "$impacted" > "$ci_rest_into" || io_fail "writing the judged list"

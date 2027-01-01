@@ -1,46 +1,36 @@
 #!/usr/bin/env bash
-# scripts/eval/review-panel/run.sh - one review-panel recall sweep.
-# Lints the fixture set, feeds each frozen diff to critic-panel.sh on stdin from
-# an empty scratch dir outside any git checkout (the critic sees the diff and
-# nothing else: never the key, never this repo), then scores the outputs with
-# score.py and appends one eval-runs row.
-#
-# usage: run.sh --out <dir> [--fixtures <dir>] [--key <file>] [--tiers <t>]
-#               [--critics a,b] [--only case-01,...] [--meta-json <json>]
-#               [--ledger <path> | --no-ledger] [--model <m>] [--delta] [--allow-claude-api]
-#   --allow-claude-api  the explicit opt-in to run a claude-api critic (billed per API token,
-#              operator decision 525); without it a sweep whose roster holds one refuses before
-#              the first case.
-#   --delta    sweep only the delta cases (a subset sweep, like --only; exclusive with it).
-#              A delta case (key "delta": true, files <id>.patch + <id>.delta.patch) is fed as
-#              diff = the fix delta, with --context-file = the round-1 diff then the delta; any
-#              sweep feeds delta cases that way, with or without --delta.
-#   --tiers   CRITIC_PANEL_TIERS for the panel (default paid: the paid rows of the registry; a
-#              claude-api row an overlay adds is billed per token, so that sweep refuses without --allow-claude-api).
-#   --model    the critic model, recorded on the row and in its config.
-#   --critics  the critics the sweep runs and reports (default: the registry rows in --tiers).
-#              The registry is the swept tree's critics.json with critics.local.json merged over it
-#              (scripts/lib/critics-config.sh); the panel roster is it cut to these slugs, so
-#              "--critics codex" never calls a claude row and a slug the overlay drops never runs.
-#
-#   --src      the repo real cases' base and fix commits live in (default this checkout).
-#
-#        run.sh --paired <snapshot> [--head <rev>] [--repeats N] [--results <file>] --out <dir> [sweep flags]
-#   One run, one pinned commit: sweeps <snapshot> (base) and <head> (default HEAD) concurrently, each in its
-#   own scratch tree, N times each, and appends their rows (fields snapshot and side) to --results (default
-#   results.jsonl) only when every sweep exported. Refused unless <snapshot> is an ancestor of <head> and both
-#   carry the same fixtures and key; takes no --fixtures or --key. README: Paired snapshot sweeps.
-#
-#        run.sh --case-repo <case-id> --out <dest> [--src <repo>] [--fixtures <dir>] [--key <file>]
-#   Builds the case's scratch repo, no panel call: the case's `base` tree from
-#   <repo> (default this checkout) without scripts/eval/review-panel/, one commit,
-#   then the case diff as a second commit. No later history, no CR ledger, no key (I9).
-# Env: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh; the test seam),
-#      REVIEW_PANEL_SCRATCH (default a fresh mktemp -d), CRITIC_PARALLEL (default 1: the
-#      panel runs a case's critics at once; 0 runs them one by one; the manifest records it).
-# Exit: 0 scored; 2 usage, refused lint or bad dirs; 64 --subject refused (a named critic shares the subject's vendor, or no critic is vendor-disjoint); else score.py's exit.
-# Draws codex bank per fixture: the chief runs it, never a test (README).
+# One review-panel recall sweep.
+# Exit: 0 scored, 2 usage, refused lint or bad dirs, 64 --subject refused, else score.py's.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+run.sh: one review-panel recall sweep over frozen diffs. A sweep is billed and needs HIMMEL_BILLED_OK=1.
+Usage: run.sh --out <dir> [--fixtures <dir>] [--key <file>] [--tiers <t>] [--critics a,b]
+              [--only case-01,...] [--meta-json <json>] [--ledger <path> | --no-ledger] [--model <m>]
+              [--delta] [--allow-claude-api] [--subject <model>]... [--jobs 1-4] [--path <pin>]...
+       run.sh --paired <snapshot> [--head <rev>] [--repeats N] [--results <file>] --out <dir> [sweep flags but --fixtures, --key, --path]
+       run.sh --case-repo <case-id> --out <dest> [--src <repo>] [--fixtures <dir>] [--key <file>]
+--allow-claude-api  run a claude-api critic (billed per API token); without it such a sweep refuses
+--delta             only the delta cases (not with --only)
+--tiers             panel tiers (default paid)
+--critics           critics to run (default: the registry rows in --tiers)
+--model             recorded on the result row
+--subject           refuse or drop critics of the same vendor as the subject
+--jobs              run up to that many cases at once
+--path              pin a critic's launch path (not with --paired)
+--src               repo holding the cases' base commits (default this checkout)
+--paired            sweep <snapshot> and --head (default HEAD) side by side; <snapshot> must be an
+                    ancestor with the same fixtures and key; rows go to --results (default results.jsonl)
+--case-repo         build the case's scratch repo, no panel call
+Variables: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh), REVIEW_PANEL_SCRATCH (default a fresh
+temporary folder), CRITIC_PARALLEL (default 1; 0 runs critics one by one), REVIEW_PANEL_ADMIT_BACKOFF_SECS
+(with --jobs, 0-300, default 30).
+Exit: 0 scored (or case repo built), 2 usage, refused lint or bad dirs, 64 --subject refused, else
+score.py's exit.
+EOF
+  exit 0 ;;
+esac
 export CRITIC_PARALLEL="${CRITIC_PARALLEL:-1}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -111,7 +101,7 @@ if [ -n "$case_repo" ]; then
     src="${src:-$(git -C "$HERE" rev-parse --show-toplevel)}" || exit 2
     patch="$fixtures/$case_repo.patch"
     [ -f "$patch" ] || { echo "run.sh: no fixture $patch" >&2; exit 2; }
-    base="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cases"].get(sys.argv[2], {}).get("base") or "")' \
+    base="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["cases"].get(sys.argv[2], {}).get("base") or "")' \
         "$key" "$case_repo")" || exit 2
     [ -n "$base" ] || { echo "run.sh: $case_repo has no base in $key" >&2; exit 2; }
     [ ! -e "$out" ] || { echo "run.sh: $out exists - refusing to build a case repo into it" >&2; exit 2; }
@@ -301,13 +291,13 @@ fi
 critics_given=0
 [ -z "$critics" ] || critics_given=1
 if [ -z "$critics" ]; then
-    critics="$(python3 -c 'import json,sys
+    critics="$(python3 -I -c 'import json,sys
 tiers=set(sys.argv[2].split(","))
 print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"] if r.get("tier") in tiers))' \
         "$registry" "$tiers")" || critics=""
 fi
 
-deltas="$(python3 -c 'import json,sys
+deltas="$(python3 -I -c 'import json,sys
 print(",".join(sorted(c for c, v in json.load(open(sys.argv[1]))["cases"].items() if v.get("delta") is True)))' "$key")" || exit 2
 if [ "$delta_only" = 1 ]; then
     [ -z "$only" ] || { echo "run.sh: --delta and --only are exclusive - no panel call made" >&2; exit 2; }
@@ -315,7 +305,7 @@ if [ "$delta_only" = 1 ]; then
     only="$deltas"
 fi
 
-if [ -n "$only" ] && ! python3 -c 'import json,sys
+if [ -n "$only" ] && ! python3 -I -c 'import json,sys
 cases=json.load(open(sys.argv[1]))["cases"]
 bad=sorted({c for c in sys.argv[2].split(",") if c} - set(cases))
 if bad: sys.exit("run.sh: --only names cases the key lacks: %s - no panel call made" % ",".join(bad))' "$key" "$only"; then
@@ -331,7 +321,7 @@ if [ "${#subjects[@]}" -gt 0 ]; then
     . "$HERE/../lib/disjoint-graders.sh" || { echo "run.sh: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 2; }
     kept=""
     for slug in $(printf '%s' "$critics" | tr ',' ' '); do
-        cid="$(python3 -c 'import json,sys
+        cid="$(python3 -I -c 'import json,sys
 rows = {r["slug"]: r for r in json.load(open(sys.argv[1]))["panel"]}
 r = rows.get(sys.argv[2], {})
 print(r.get("model") or sys.argv[2])' "$registry" "$slug")" || exit 2
@@ -367,7 +357,7 @@ if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 roster="$out/critics.run.json"
-python3 -c 'import json,sys
+python3 -I -c 'import json,sys
 src,dst,critics,tiers,allow,base=sys.argv[1:7]
 reg=json.load(open(src)); keep=set(critics.split(","))
 base=json.load(open(base)); floor=base.get("claude_floor")
@@ -388,7 +378,7 @@ if bill and allow != "1":
     sys.exit("run.sh: the roster holds a billed claude-api critic (%s) - pass --allow-claude-api or drop it from --critics - no panel call made" % ",".join(bill))
 json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" || exit 2
 
-requests="$(python3 -c 'import json,os,subprocess,sys
+requests="$(python3 -I -c 'import json,os,subprocess,sys
 roster,launcher=sys.argv[1:3]
 def stop(why): sys.exit("run.sh: %s - no panel call made" % why)
 rows=json.load(open(roster))["panel"]; pins={}

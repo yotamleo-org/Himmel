@@ -269,7 +269,7 @@ jobs:
             local from=$SECONDS verdict=PASS
             "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
             echo "$verdict $((SECONDS - from)) s: $*"
-            if [ "$verdict" = PASS ]; then grep -a '^\[FLAKE' "$RUNNER_TEMP/check.log" || true; else tail -n 60 "$RUNNER_TEMP/check.log"; fi
+            [ "$verdict" = PASS ] || tail -n 60 "$RUNNER_TEMP/check.log"
           }
           git ls-files scripts > "$RUNNER_TEMP/scripts"
           [ -s "$RUNNER_TEMP/scripts" ]
@@ -282,7 +282,7 @@ jobs:
           check bash scripts/docs/gen-profiles-catalog.sh --check
           check bash scripts/lib/js-tests-end.sh -- node --test scripts/lanes/tests/skill-listing.test.mjs
           check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
-          check node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
+          check bash scripts/lib/js-tests-end.sh -- node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
           check env TK_ROWS=TK5 bash scripts/handover/chief-kit/test-tick-state-db.sh
           check python3 scripts/eval/retrieval-eval/retrieval-eval.py check --repo . --questions scripts/eval/retrieval-eval/questions.jsonl
           check bash scripts/lint/check-test-honesty.sh
@@ -318,7 +318,7 @@ jobs:
           git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-z"
           if grep -qzE '^(packaging/aur/|scripts/release/build-tarball\.sh$|\.github/workflows/pr\.yml$)' "$RUNNER_TEMP/changed-z"; then echo arch=true >> "$GITHUB_OUTPUT"; fi
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
+          PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh < "$RUNNER_TEMP/changed" | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
           bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
 
   go:
@@ -413,12 +413,25 @@ jobs:
           mkdir -p "$RUNNER_TEMP/uv-bin"
           tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP/uv-bin" --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
           echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
+      - name: Put pinned gitleaks on PATH (packed-files suite)
+        if: ${{ !job.container.id && !startsWith(matrix.part, 'others ') && contains(needs.pick.outputs.picked, 'test-check-packed-files.sh') }}
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Allow unprivileged user namespaces (bwrap sandbox)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
+          HOME_CANARY_REQUIRE_ATIME: "1"
+          HOME_CANARY_TIMEOUT: "3300"
+          SUITE_RUN_BUDGET: "2700"
           HIMMEL_REQUIRE_UV: "1"
           HIMMEL_REPO: ${{ github.workspace }}
           GUARD_CORPUS_TIER: fast
@@ -435,13 +448,14 @@ jobs:
               prepare_notes
             fi
             bash scripts/ci/pick-parts.sh --all-run-here "$RUNNER_TEMP/shell"
-            bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
+            bash scripts/ci/home-canary.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
           bash scripts/ci/pick-parts.sh --others "${PART#others }" "$RUNNER_TEMP/picked" > "$picked"
           [ -s "$picked" ] || { echo "empty part: $PART" >&2; exit 1; }
           prepare_notes
           if grep -qE '/(readiness-tools\.test\.mjs|test-proof-transition\.py)$' "$picked"; then (cd scripts/jira && npm ci --ignore-scripts && npm run build); fi
+          in_test_home() { bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label "$t" -- "$@"; }
           while IFS= read -r t <&3; do
             echo "== $t"
             case "$t" in
@@ -449,17 +463,17 @@ jobs:
                 (
                   cd "${t#package:}"
                   if [ -f bun.lock ]; then
-                    bun install --frozen-lockfile --ignore-scripts && bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
+                    bun install --frozen-lockfile --ignore-scripts && in_test_home bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- bun test
                   else
-                    npm ci --ignore-scripts && npm test
+                    npm ci --ignore-scripts && in_test_home bash "$GITHUB_WORKSPACE/scripts/lib/js-tests-end.sh" -- npm test
                   fi
                 ) || red="$red $t" ;;
               bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;
-              *.py) python3 "$t" || red="$red $t" ;;
+              *.py) in_test_home python3 "$t" || red="$red $t" ;;
               *.mjs | *.js | *.ts | *.tsx)
-                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- bun test "./$t"
-                elif grep -q "[\"']node:test[\"']" "$t"; then bash scripts/lib/js-tests-end.sh -- node --test "$t"
-                else node --test "$t"; fi || red="$red $t" ;;
+                if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then in_test_home bash scripts/lib/js-tests-end.sh -- bun test "./$t"
+                elif grep -q "[\"']node:test[\"']" "$t"; then in_test_home bash scripts/lib/js-tests-end.sh -- node --test "$t"
+                else in_test_home node --test "$t"; fi || red="$red $t" ;;
               *) echo "no runner here: $t" ;;
             esac
           done 3< "$picked"

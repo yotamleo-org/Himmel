@@ -432,7 +432,7 @@ if why_key:
 top = int(os.environ['ND_TOP']); mirror = os.environ['ND_MIRROR']
 repo = os.environ['ND_REPO']
 sys.path.insert(0, os.path.join(repo, 'scripts', 'lib'))
-from fleet_runtime import owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
+from fleet_runtime import KEY_PATTERN, owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
 worker_state = WorkerStates()  # one run: each doc's worker state is asked once, and each directory's manifests are read once for all of them
 
 RATE_LIMIT_RE = re.compile(r'rate limit|RATE_LIMIT|abuse detection|secondary rate', re.I)
@@ -786,10 +786,12 @@ def family_keys(doc, lines, seeds, who):
             keys += got
     return keys
 
+FIELD_LINE_RE = re.compile(r'^> \*\*(?:Ticket|Owns)(?: tickets)?:\*\*')
+
 def owned_keys(doc, lines, who, scopeless):
     keys = title_keys(lines)
     if not scopeless:
-        return keys
+        return keys + [k for l in above_results(lines) if FIELD_LINE_RE.match(l) for k in re.findall(KEY_PATTERN, l)]
     try:
         gkeys = gate_keys(doc)
     except UnicodeDecodeError:
@@ -1153,7 +1155,7 @@ def ranked(i):
 
 def load_platform_re():
     # The one pattern file gen-briefs.py reads too: its first non-blank, non-# line.
-    path = os.path.join(repo, 'scripts/handover/chief-kit/platform-dropped.re')
+    path = os.path.join(repo, 'scripts/handover/platform-dropped.re')
     try:
         for line in open(path):
             if line.strip() and not line.startswith('#'):

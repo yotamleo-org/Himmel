@@ -470,7 +470,15 @@ Bounds are the backstop for everything the seam does not cover:
 - `SUITE_TIMEOUT` (default 600s, plus a per-suite table for
   measured slow suites) and `SUITE_RUN_BUDGET` (default 7200s) in
   `scripts/ci/run-shell-tests.sh` already cap each suite and the whole run; an
-  expired suite is reported `rc=124` and counted under `TIMED OUT`.
+  expired suite is reported `rc=124` and counted under `TIMED OUT`. At its cap,
+  and every 30 seconds after it (half the cap, if that is shorter), a suite is
+  looked at: it goes on while its log
+  grew since the last look, or while the processor time of its processes changed
+  and its last line is less than one cap old. Otherwise a `[LOOK]` line says
+  what was seen (log, processor time, processes) before it is stopped. Past its
+  cap it goes on at most until the run budget is used up. `scripts/lib/look-timeout.sh`
+  gives any other command the same look; the bun tests, the nightly proof drivers
+  and the proof checks of a station run under it.
 - The whole-run budget can run out before a full corpus has run on a slow or
   loaded host, and a run it truncates is not reported green: it exits 1 and
   names the suites that did not run. `SUITE_ROTATE` (default on) leaves a
@@ -773,8 +781,7 @@ both:
    (i.e. non-zero-length) process value still wins over the file, in both
    loaders.
 
-The corollary bites in worker launchers: `arm-resume` re-exports `.env` into
-every worker, so an operator who sets `CR_FLOOR_FALLBACK=` (empty) to decline a
+The corollary bites wherever a script loads `.env`: an operator who sets `CR_FLOOR_FALLBACK=` (empty) to decline a
 fallback declines nothing — the file value wins over the empty process value.
 Decline with a non-empty sentinel the reader treats as "off".
 
@@ -1058,10 +1065,7 @@ start or return from the detached parent. The lost work is classified:
 | `telegram-session-end.sh` | best-effort | one Telegram end message |
 | `session-lifecycle-hook.mjs` (openai-codex plugin, not ours) | best-effort | the Codex broker and job state are not torn down; nothing himmel reads (no ledger, no HUD, no `HimmelSessionDead` input). `bump-codex-sessionend-timeout.sh` cannot raise it, because plugin timeouts do not raise the budget |
 
-Guaranteed regardless of a cancel: the resume launcher's own end path
-(flow-run ledger `--classify` / `--append-end`, `scripts/handover/arm-resume.sh`)
-runs from the launcher, not a hook, so the flow ledger is intact. Not guaranteed:
-the session-runs end row (`session-run-hook.ts`, enqueued through
+Not guaranteed after a cancel: the session-runs end row (`session-run-hook.ts`, enqueued through
 `stop-queue.mjs` from `.claude/settings.json`). A cancel there leaves a ghost
 session that `session_dead_total` / `HimmelSessionDead` (severity `warn`) counts
 as dead; `stop-queue.mjs` writes its `attempt` row first, so the cancel is

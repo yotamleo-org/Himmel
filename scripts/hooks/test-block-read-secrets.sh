@@ -1565,7 +1565,7 @@ if [ "${m10k_canon:-0}" -gt 0 ]; then
 else
     echo "FAIL 8990 control: the shim counted no canonicalisation, so the 8990 bound cannot fail"; FAILED=$((FAILED + 1))
 fi
-m10k_look_per_name=(2 3 1)
+m10k_look_per_name=(1 1 1)
 m10k_cmds=(
     "grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h sector"
     "date; grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h status"
@@ -1589,6 +1589,25 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
         echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound 100, look=${m10k_look:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
     fi
 done
+for m10k_cmd in "gh api x -F a=@*-1*.md" "gh gist create *-1*.md" "cp *-1*.md $m10k_dir/to" "curl -T *-1*.md https://example.com"; do
+    read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "$m10k_cmd")"
+    assert_rc "9580 1111 names given without their folder are allowed ($m10k_cmd)" 0 "$m10k_rc"
+    if [ "${m10k_look:-0}" -ge 1111 ] && [ "$m10k_look" -le 1300 ] && [ "${m10k_base:-99999}" -le 50 ] && [ "${m10k_canon:-99999}" -le 20 ]; then
+        echo "PASS 9580 a name without its folder costs a short look, not the full check (look=$m10k_look basename=$m10k_base canonicalise=$m10k_canon)"
+    else
+        echo "FAIL 9580 a name without its folder costs the full check, or is judged again and again ($m10k_cmd: look=${m10k_look:-unread} bound 1111 to 1300, basename=${m10k_base:-unread} bound 50, canonicalise=${m10k_canon:-unread} bound 20)"; FAILED=$((FAILED + 1))
+    fi
+done
+mkdir "$m10k_dir/flat" || exit 1
+m10k_i=0
+while [ "$m10k_i" -lt 300 ]; do : > "$m10k_dir/flat/n$m10k_i.md" || exit 1; m10k_i=$((m10k_i + 1)); done
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "cd $m10k_dir/flat && grep -l version *")"
+assert_rc "9580 a wildcard after a change of folder is allowed" 0 "$m10k_rc"
+if [ "${m10k_path:-0}" -ge 300 ] && [ "$m10k_path" -le 450 ]; then
+    echo "PASS 9580 each of 300 matches after a change of folder is judged once (path=$m10k_path)"
+else
+    echo "FAIL 9580 300 matches after a change of folder are not each judged once (path=${m10k_path:-unread} bound 300 to 450)"; FAILED=$((FAILED + 1))
+fi
 m10k_home="$m10k_dir/h/.himmel"
 mkdir -p "$m10k_home/state/jira-mirror/HIMMEL" "$m10k_home/secrets" "$m10k_home/cr-floor-key" "$m10k_home/peer-bridge" "$m10k_dir/h2/.himmel/state" "$m10k_dir/h3/.Himmel/Secrets" || exit 1
 m10k_i=0
@@ -1627,6 +1646,86 @@ for m10k_cmd in "cat $m10k_dir/HIMMEL/*" "grep -h sector $m10k_dir/HIMMEL/*"; do
         *) echo "FAIL 8990 deny text missing: $m10k_err"; FAILED=$((FAILED + 1)) ;;
     esac
 done
+
+mkdir -p "$m10k_dir/many" || exit 1
+m10k_i=0
+while [ "$m10k_i" -lt 2000 ]; do
+    m10k_w=run
+    if [ $((m10k_i % 10)) = 0 ]; then m10k_w=config-token; fi
+    mkdir "$m10k_dir/many/$m10k_w-$m10k_i" || exit 1
+    : > "$m10k_dir/many/$m10k_w-$m10k_i/note.md" || exit 1
+    m10k_i=$((m10k_i + 1))
+done
+for m10k_cmd in "grep -rl version $m10k_dir/many/*/ 2>/dev/null | head -3" \
+    "for m10k_f in a b; do grep -l \"\$m10k_f\" $m10k_dir/many/*/note.md; done" \
+    "bash -c 'grep -rl version $m10k_dir/many/*/'; echo \"\$HOME\""; do
+    read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "$m10k_cmd")"
+    assert_rc "9580 a glob over 2000 folders allows ($m10k_cmd)" 0 "$m10k_rc"
+    if [ "${m10k_look:-0}" -ge 2000 ] && [ "$m10k_look" -le 2500 ] && [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_path:-99999}" -le 500 ]; then
+        echo "PASS 9580 2000 folders are each judged once for the whole command (look=$m10k_look path=$m10k_path canonicalise=$m10k_canon)"
+    else
+        echo "FAIL 9580 2000 folders are judged again and again (look=${m10k_look:-unread} bound 2000 to 2500, path=${m10k_path:-unread} bound 500, canonicalise=${m10k_canon:-unread} bound 10)"; FAILED=$((FAILED + 1))
+    fi
+done
+read -r m10k_rc m10k_canon m10k_base m10k_path m10k_look <<<"$(m10k_count "ls -d $m10k_dir/many/*/*; cat /etc/hostname")"
+assert_rc "9580 a folder list beside a reader allows" 0 "$m10k_rc"
+if [ "${m10k_look:-99999}" -le 20 ]; then
+    echo "PASS 9580 a glob that no reader gets is not opened (look=$m10k_look)"
+else
+    echo "FAIL 9580 a glob that no reader gets is opened (look=${m10k_look:-unread} bound 20)"; FAILED=$((FAILED + 1))
+fi
+ln -s "$m10k_home/secrets" "$m10k_dir/many/run-1500-link" || exit 1
+for m10k_cmd in "grep -r x $m10k_dir/many/*/" "cat $m10k_dir/many/*/note.*" "cat $m10k_dir/many/*/*" \
+    "for f in a b; do grep \"\$f\" $m10k_dir/many/*/; done" "bash -c 'grep -r x $m10k_dir/many/*/'"; do
+    assert_rc "9580 a link to the secrets folder among 2000 folders still denies ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
+done
+m10k_memo=$(
+    set +f
+    IFS=' '
+    # shellcheck disable=SC2206 # the glob is the point
+    g=("$m10k_dir"/many/*/)
+    printf '\002%s|%s|%s\003%s\003' "$PWD" "$m10k_dir/many/*/" "$(printf '%s' "${g[*]}" | cksum)" "$m10k_dir/many/run-1/"
+)
+assert_rc "9580 a remembered glob from outside is not believed" 2 \
+    "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$m10k_memo")"
+assert_rc "9580 control: the same entry is used in a nested reading, so the row above can fail" 0 \
+    "$(export GUARD_UNWRAP_DEPTH=1 GUARD_EXPANSION_DEPTH=1 RS_UNROLL_DEPTH=1; run_case "$(j_bash "grep -r x $m10k_dir/many/*/")" "RS_GLOB_MEMO=$m10k_memo")"
+mkdir -p "$m10k_dir/inner/.himmel/secrets/deep" || exit 1
+ln -s "$m10k_dir/inner/.himmel/secrets" "$m10k_dir/inner/way" || exit 1
+: > "$m10k_dir/inner/.himmel/secrets/deep/note.txt"
+assert_rc "9580 a proven parent from outside is not believed" 2 \
+    "$(run_case "$(j_bash "cat $m10k_dir/inner/way/deep/note.txt")" "_CP_REAL=$m10k_dir/inner/way")"
+mkdir -p "$m10k_dir/inner/.codex/auth.json"$'\n' || exit 1
+assert_rc "9580 a folder named like a saved login and a line break denies" 2 \
+    "$(run_case "$(j_bash "grep -r x $m10k_dir/inner/.codex/*/")")"
+mkdir -p "$m10k_dir/rel/sub" "$m10k_dir/rel/.ssh" || exit 1
+for m10k_i in 1 2 3 4 5 6 7 8 9; do : > "$m10k_dir/rel/a$m10k_i.md"; : > "$m10k_dir/rel/sub/a$m10k_i.md"; : > "$m10k_dir/rel/.ssh/a$m10k_i"; done
+: > "$m10k_dir/rel/sub/a5.pem" || exit 1
+ln -s "$m10k_home/secrets/note.txt" "$m10k_dir/rel/a6-link.md" || exit 1
+for m10k_cmd in "gh api x -F a=@sub/a*" "gh gist create sub/*" "cd sub && grep -l x a*" "gh api x -F a=@a*.md" "gh api x -F a=@sub/../.ssh/a*" "gh api x -F a=@.ssh/*"; do
+    assert_rc "9580 a secret among names without their folder still denies ($m10k_cmd)" 2 "$(cd "$m10k_dir/rel" && run_case "$(j_bash "$m10k_cmd")")"
+done
+mkdir -p "$m10k_dir/rel/~/way" "$m10k_dir/rhome" && ln -s "$m10k_home/secrets" "$m10k_dir/rhome/way" && : > "$m10k_dir/rel/~/way/note.txt" || exit 1
+assert_rc "9580 a folder that is named like the home folder still denies what the home folder would" 2 \
+    "$(cd "$m10k_dir/rel" && run_case "$(j_bash "gh api x -F a=@~/way/n*")" "HOME=$m10k_dir/rhome")"
+assert_rc "9580 a harmless name inside the secrets folder still denies" 2 "$(cd "$m10k_home/secrets" && run_case "$(j_bash "gh api x -F a=@n*")")"
+rm "$m10k_dir/many/run-1500-link" || exit 1
+mkdir "$m10k_dir/many/.aws" "$m10k_dir/many/run-x.pem" || exit 1
+assert_rc "9580 a folder with a secret name among 2000 folders still denies" 2 "$(run_case "$(j_bash "grep -r x $m10k_dir/many/*")")"
+
+m10k_steps() {
+    local n=$1 i=0 c='cd /; '
+    while [ "$i" -lt "$n" ]; do c="${c}v=\$(grep -c x$i list.txt | cut -f3); "; i=$((i + 1)); done
+    printf '%s' "$(j_bash "$c")" | PS4='+${FUNCNAME[0]-} ' GUARD_UNWRAP_DEPTH=1 GUARD_EXPANSION_DEPTH=1 RS_UNROLL_DEPTH=1 bash -x "$HOOK" 2>&1 >/dev/null |
+        grep -cE '^\++(rs_shift_glob_secret|g4_segments) '
+}
+m10k_s20=$(m10k_steps 20)
+m10k_s80=$(m10k_steps 80)
+if [ "${m10k_s20:-0}" -gt 0 ] && [ "$m10k_s80" -le $((m10k_s20 * 6)) ]; then
+    echo "PASS 9580 four times the command costs about four times the steps ($m10k_s20, $m10k_s80)"
+else
+    echo "FAIL 9580 the steps grow with the square of the command ($m10k_s20 for 20 parts, $m10k_s80 for 80; bound 6 times)"; FAILED=$((FAILED + 1))
+fi
 rm -rf "$m10k_dir"
 
 thin_patterns() {
@@ -1656,7 +1755,7 @@ thin_table() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         [ -n "$def" ] || { echo "GAP no function $f"; exit 1; }
         eval "$def"
@@ -1667,6 +1766,7 @@ thin_table() (
     for f in "${HOOK%/*}/../harnesses"/*.json; do harness_args+=(--rawfile "${f##*/}" "$f"); done
     while IFS= read -r f; do HARNESS_TOKEN_GLOBS+=("$f"); done < <(jq -nr "${harness_args[@]}" --arg out tokens -f "${HOOK%/*}/../harnesses/registry.jq")
     [ "${#HARNESS_TOKEN_GLOBS[@]}" -gt 0 ] || { echo "GAP no harness globs"; exit 1; }
+    _fp_token_globs
     folders=(plain) bases=() base_acts=() seen="|plain|" bseen='|'
     while IFS=$'\t' read -r fn act pat; do
         [ "$act" != unread ] || { echo "GAP $fn has an arm this table cannot read ($pat)"; continue; }
@@ -1742,18 +1842,21 @@ thin_again() (
     cd "$1" || exit 1
     # shellcheck source=../guardrails/lib.sh
     . "${HOOK%/*}/../guardrails/lib.sh" || exit 1
-    for f in _canon_parent _fp_dir_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path rs_glob_thin rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
+    for f in _canon_parent _fp_token_globs _fp_plain_file login_token_path cloud_cred_path floor_key_dir_path g4_secret_path is_secret_path rs_glob_thin rs_glob_thin_once rs_expand rs_tokens is_reader_cmd is_interp_cmd rs_needs_glob; do
         def=$(sed -n "/^$f() {/,/^}/p" "$HOOK")
         eval "$def"
     done
     unset CR_FLOOR_KEY_DIR
     HARNESS_TOKEN_GLOBS=()
+    # shellcheck disable=SC2034 # rs_glob_thin_once reads it
+    RS_GLOB_MEMO=''
+    _fp_token_globs
     mkdir again || exit 1
     for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "again/n$n.md"; done
     rs_tokens "cat again/*"
-    : > again/n07.token.json
+    : > again/n07.pem
     rs_tokens "cat again/*"
-    for t in "${RS_TOKS[@]}"; do if [ "$t" = again/n07.token.json ]; then echo kept; fi; done
+    for t in "${RS_TOKS[@]}"; do if [ "$t" = again/n07.pem ]; then echo kept; fi; done
 )
 assert_rc "13321 a name that appears between two expansions is scanned" 0 "$(if [ "$(thin_again "$thin_dir")" = kept ]; then echo 0; else echo 1; fi)"
 mkdir "$thin_dir/place" || exit 1
@@ -2310,6 +2413,21 @@ rm -rf "$CC_ROOT"
 
 TMP11982=$(mktemp -d "${TMPDIR:-$HOME}/rs-inplace.XXXXXX") || exit 1
 mkfifo "$TMP11982/.env"
+mkdir "$TMP11982/many" "$TMP11982/folder" "$TMP11982/word" || exit 1
+for thin_n in a%b 01 02 03 04 05 06 08 09 10 11 12; do : > "$TMP11982/many/$thin_n"; : > "$TMP11982/folder/$thin_n"; : > "$TMP11982/word/$thin_n"; done
+mkdir "$TMP11982/folder/07" || exit 1
+: > "$TMP11982/folder/0 odd"
+: > "$TMP11982/word/07END"
+mkdir "$TMP11982/folder/00'q" || exit 1
+: > "$TMP11982/plain"
+mkdir "$TMP11982/link" || exit 1
+for thin_n in f1 f2 f3 f4 f5 f6 z1 z2 z3; do : > "$TMP11982/link/$thin_n"; done
+: > "$TMP11982/link/>END"
+ln -s "$TMP11982/plain" "$TMP11982/link/fEND" || exit 1
+assert_rc "9580 a link named like a word of awk among many files ends the exemption" 2 "$(cd "$TMP11982/link" && run_case "$(j_bash "awk -i inplace '{print}' .env *")")"
+assert_rc "9580 control: an in-place edit beside many files keeps its exemption" 0 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/many/*")")"
+assert_rc "9580 a folder among many files still ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/folder/*")")"
+assert_rc "9580 a word of awk among many files ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/word/*")")"
 assert_rc "11982 R1" 2 "$(run_case "$(j_bash 'sed -f -i .env')")"
 assert_rc "11982 R2" 2 "$(run_case "$(j_bash "awk -F -i inplace '{print}' .env")")"
 assert_rc "11982 R3" 2 "$(run_case "$(j_bash 'sed p "--" -i .env')")"
@@ -2700,6 +2818,138 @@ for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel e
     "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'fd -ex main' 'fd -tx'; do
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
+
+nf_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-forms.XXXXXX") || exit 1
+mkdir -p "$nf_dir/certs.pem" "$nf_dir/home/.ssh" "$nf_dir/home/.aws" "$nf_dir/docs/sub" "$nf_dir/many" || exit 1
+for n in certs.pem/a made.key home/.ssh/plain home/.ssh/plain.pub home/.aws/credentials home/.netrc docs/a.md; do echo made up > "$nf_dir/$n"; done
+ln -s made.key "$nf_dir/notes" && ln -s "$nf_dir/certs.pem" "$nf_dir/folder" && ln -s "$nf_dir/home/.ssh" "$nf_dir/way" \
+    && ln -s "$nf_dir/home/.aws" "$nf_dir/cloud" && ln -s home/.netrc "$nf_dir/login" && ln -s notes "$nf_dir/twice" \
+    && ln -s docs/a.md "$nf_dir/readme" && ln -s docs "$nf_dir/pages" && ln -s nowhere "$nf_dir/broken" || exit 1
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do : > "$nf_dir/many/n$n.md"; done
+ln -s ../made.key "$nf_dir/many/n07-more.md" || exit 1
+nf_rc() { (cd "$nf_dir" && run_case "$1"); }
+for w in 'grep -r x certs.pem/' 'grep -r x certs.pem//' 'grep -r x certs.pem/.' 'grep -r x ./certs.pem/' "grep -r x 'certs.pem/'" \
+    'grep -r x "certs.pem/"' "grep -r x $nf_dir/certs.pem/" 'grep -r x *.pem/' 'rg x certs.pem/' 'grep -r x gone/certs.pem/' \
+    'cd docs && grep -r x ../certs.pem/' "bash -c 'grep -r x certs.pem/'" 'cat < certs.pem/' \
+    'cat notes' 'cat ./notes' "cat $nf_dir/notes" 'cat twice' 'head -3 "notes"' 'cat < notes' "for f in notes; do cat \$f; done" \
+    'grep -r x folder' 'grep -r x folder/' 'cat folder/../notes' 'cat login' 'cat way/plain' 'cat way/*' 'grep -r x way' 'cat cloud/credentials' \
+    'cat many/*' "bash -c 'cat notes'" 'cd docs && cat key-[[:upper:]].env' 'cd docs && cat key-[[:lower:]].env' 'cd docs && grep -r x *.pem/' \
+    'cd docs && cat key-[![:upper:]].env' 'cd docs && cat key-[![:lower:]].env' 'cd docs && cat key-[!_[:lower:]].env' 'cd docs && cat [[:lower:]]d_rs[^[:lower:]]' 'cd docs && cat [[:lower:]]d_rs[!_[:lower:]]' 'cd docs && grep -r x s/sub/certs.pem/' 'cd docs && grep -r red s/sub/certs.pem/' 'cd docs && grep -r sed s/sub/certs.pem/' "cd docs && grep -rE 'sed|perl' s/sub/certs.pem/" "cd docs && sed -n 1p a.md; grep -r x s/sub/certs.pem/" 'cd docs && grep -r x y/certs.pem/'; do
+    assert_rc "14638 refused: $w" 2 "$(nf_rc "$(j_bash "$w")")"
+done
+for w in 'cat readme' 'cat ./readme' 'grep -r x pages' 'grep -r x pages/' 'grep -r x docs/' 'cat broken' 'cat way/plain.pub' 'cat many/n0[1-6].md' \
+    'ls certs.pem/' 'ls -l notes' "sed -E 's/a/x.key/' docs/a.md" "sed -n -E 's/a/.env/' docs/a.md" "sed -E '1s/a/.env/' docs/a.md" \
+    "sed -E 's/a/.env/;y/ab/cd/' docs/a.md" "awk -F: '/x.pem/' docs/a.md" 'cd docs && cat n[[:upper:]].md' 'cd docs && cat n[![:lower:]].md' 'cd docs && cat key-[![:upper:][:lower:]].env'; do
+    assert_rc "14638 allowed: $w" 0 "$(nf_rc "$(j_bash "$w")")"
+done
+assert_rc "14638 Read of a link to a key file" 2 "$(nf_rc "$(j_read "$nf_dir/notes")")"
+assert_rc "14638 Grep in a folder with a key file's name" 2 "$(nf_rc "$(j_grep "$nf_dir/certs.pem/")")"
+assert_rc "14638 Grep in such a folder that is not there" 2 "$(nf_rc "$(j_grep "$nf_dir/gone/certs.pem/")")"
+assert_rc "14638 allowed: a folder change and an expression of sed" 0 "$(nf_rc "$(j_bash "cd docs && sed -E 's/a/x.key/' a.md")")"
+assert_rc "14638 allowed: the same with the full name of sed" 0 "$(nf_rc "$(j_bash "cd docs && /usr/bin/sed 's/a/x.key/' a.md")")"
+assert_rc "14638 allowed: every folder after a folder change" 0 "$(cd "$nf_dir/docs" && run_case "$(j_bash 'cd sub && grep -r x */')")"
+assert_rc "14638 Read of a link to a page" 0 "$(nf_rc "$(j_read "$nf_dir/readme")")"
+assert_rc "14638 Grep in a linked folder of pages" 0 "$(nf_rc "$(j_grep "$nf_dir/pages/")")"
+for n in home/.ssh/config home/.ssh/known_hosts home/.aws/config home/.aws/notes; do echo made up > "$nf_dir/$n"; done
+here_rc() { (cd "$nf_dir/home/$1" && run_case "$(j_bash "$2")"); }
+for w in 'cat plain' 'cat ./plain' 'cat "plain"' 'cat pla*n' 'cat < plain' 'cp plain /x/' 'gh api x -F a=@pla*n' "bash -c 'cat plain'" 'grep -r x .' 'cat plain.pub plain'; do
+    assert_rc "14652 refused: $w" 2 "$(here_rc .ssh "$w")"
+done
+assert_rc "14652 refused: cat config" 2 "$(here_rc .aws 'cat config')"
+for w in 'cat plain.pub' 'cat ./plain.pub' 'cat known_hosts' 'cat config' 'ls -l plain'; do
+    assert_rc "14652 allowed: $w" 0 "$(here_rc .ssh "$w")"
+done
+assert_rc "14652 allowed: cat notes" 0 "$(here_rc .aws 'cat notes')"
+mkdir -p "$nf_dir/home/Config-Audit/backups" && echo made up > "$nf_dir/home/Config-Audit/backups/kept" || exit 1
+assert_rc "14652 refused: a folder name in other letters" 2 "$(here_rc Config-Audit/backups 'cat kept')"
+for n in docker/config.json config/gcloud/plain config/gh/hosts.yml himmel/secrets/plain himmel/peer-bridge/plain codex/auth.json gemini/oauth_creds.json cursor/auth.json grok/auth.json kube/config himmel/page aws/page claude/.credentials.json config/cursor/auth.json config/gcloud/legacy_credentials/plain t3/userdata/providers/x/auth.json; do
+    mkdir -p "$nf_dir/home/.${n%/*}" && echo made up > "$nf_dir/home/.$n" || exit 1
+done
+mkdir -p "$nf_dir/home/.ssh/sub" && ln -s "$nf_dir/home/.ssh/sub" "$nf_dir/deep" && ln -s home/.ssh "$nf_dir/-dash" || exit 1
+ln -s "$nf_dir/home/.ssh" "$nf_dir/docs/way" && mkdir -p "$nf_dir/docs/sub" && echo made up > "$nf_dir/docs/sub/plain" || exit 1
+go_rc() { (cd "$nf_dir" && HOME=$nf_dir/home && export HOME && run_case "$(j_bash "$1")"); }
+# shellcheck disable=SC2016 # $HOME is for the command under test
+for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*' 'cd ~/.ssh && cat *' 'cd ~/.ssh && grep -r x .' 'cd ~/.ssh && cat < plain' \
+    'cd "$HOME/.ssh" && cat plain' 'cd ${HOME}/.ssh && cat plain' "cd $nf_dir/home/.ssh/ && cat plain" 'cd home/.ssh && cat plain' 'cd -P ~/.ssh && cat plain' \
+    'cd -- ~/.ssh && cat plain' 'cd ~ && cd .ssh && cat plain' 'cd ~/.aws && cd ../.ssh && cat plain' 'cd way && cat plain' 'cd docs && cd way && cat plain' \
+    'cd ~/.ss? && cat plain' 'pushd ~/.ssh && cat plain' 'env -C ~/.ssh cat plain' 'env --chdir=home/.ssh cat plain' 'sudo -D ~/.ssh cat plain' 'env -iC ~/.ssh cat plain' 'env -iChome/.ssh cat plain' 'env -u X -C ~/.ssh cat plain' 'sudo -nD ~/.ssh cat plain' 'cd -- -dash && cat plain' \
+    'cd -P deep/.. && cat plain' 'cd -P deep && cd -P .. && cat plain' 'env -C deep/.. cat plain' \
+    '(cd ~/.ssh && cat plain)' 'x=$(cd ~/.ssh && cat plain)' "bash -c 'cd ~/.ssh && cat plain'" "cd ~/.ssh && bash -c 'cat plain'" "cd ~ && bash -c 'cd .ssh && cat plain'" \
+    'for f in plain; do cd ~/.ssh && cat $f; done' 'command cd ~/.ssh && cat plain' 'cd ~/.config/gcloud && cat plain' 'cd ~/.config && cat gcloud/plain' \
+    'cd ~/.himmel/secrets && cat plain' 'cd ~/.himmel && cat secrets/plain' 'cd ~/.himmel/peer-bridge && cat plain' 'cd ~/.codex && cat auth.json' \
+    'cd ~/.gemini && cat oauth_creds.json' 'cd ~/.cursor && cat auth.json' 'cd ~/.grok && cat auth.json' 'cd ~/.kube && cat config' 'cd ~/.docker && cat config.json' 'cd ~/.aws && cat config' \
+    'cd ~/.claude && cat .cred*' 'cd ~/.claude && cat .credentials.json' 'cd ~/.config/gh && cat hosts.yml' 'cd ~/.config/gh && cat ho*' 'cd ~/.config/cursor && cat auth.json' 'cd ~/.config/gcloud/legacy_credentials && cat plain' \
+    'cd ~/.t3/userdata/providers/x && cat auth.json' 'cd ~/Config-Audit/backups && cat kept' \
+    'cd ~/.aws && cat con*' 'cd ~/.kube && cat con*' 'cd ~/.docker && cat con*' 'cd ~/.config/gcloud && cat pla*' 'cd ~/.himmel/secrets && cat pla*' 'cd ~/.himmel/peer-bridge && cat pla*' \
+    'cd ~/.codex && cat au*' 'cd ~/.gemini && cat oa*' 'cd ~/.cursor && cat au*' 'cd ~/.config/cursor && cat au*' 'cd ~/.grok && cat au*' \
+    'cd ~/.config/gcloud/legacy_credentials && cat pla*' 'cd ~/.t3/userdata/providers/x && cat au*' 'cd ~/Config-Audit/backups && cat ke*'; do
+    assert_rc "11262 refused: $w" 2 "$(go_rc "$w")"
+done
+for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
+    'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'cd docs && grep -rn gcloud sub' 'cd . && env -uChome/.ssh cat plain' 'cd . && sudo -u D home/.ssh cat plain' 'cd . && env -u -Chome/.ssh cat plain' 'cd . && env --unset -Chome/.ssh cat plain' \
+    'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
+    assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
+done
+assert_rc "11262 a link to a file is no folder, and nothing is said" "" "$(cd "$nf_dir" && printf '%s' "$(j_bash 'cd readme && ls')" | bash "$HOOK" 2>&1)"
+mkdir -p "$nf_dir/home/.claude/projects" "$nf_dir/home/.grok/notes" "$nf_dir/moved/notes" "$nf_dir/plain/.claude" "$nf_dir/home/.t3/userdata/providers/y/notes" || exit 1
+for n in home/.claude/projects/a.md home/.claude/settings.json home/.grok/notes/a.md moved/auth.json moved/notes/a.md plain/.claude/a.md home/.t3/userdata/providers/y/notes/a.md; do
+    echo made up > "$nf_dir/$n" || exit 1
+done
+ln -s "$nf_dir/home/.codex" "$nf_dir/docs/codex" && ln -s "$nf_dir/moved" "$nf_dir/docs/moved" || exit 1
+mkdir -p "$nf_dir/home/.t3/userdata/providers/z" && echo made up > "$nf_dir/home/.t3/userdata/providers/z/login-token.txt" && mkdir -p "$nf_dir/home/.t3/userdata/providers/m" && echo made up > "$nf_dir/home/.t3/userdata/providers/m/oauth.md" || exit 1
+mkdir -p "$nf_dir/home/.t3/userdata/providers/l" && ln -s "$nf_dir/moved/auth.json" "$nf_dir/home/.t3/userdata/providers/l/auth.json" || exit 1
+in_rc() { (cd "$nf_dir/$1" && HOME=$nf_dir/home && CODEX_HOME=${3-$nf_dir/moved} && export HOME CODEX_HOME && run_case "$2"); }
+j_search() { jq -cn --arg p "$1" --arg g "$2" '{tool_name:"Grep",tool_input:({pattern:"x"} + (if $p == "" then {} else {path:$p} end) + (if $g == "" then {} else {glob:$g} end))}'; }
+# shellcheck disable=SC2016 # $HOME is for the command under test
+for w in 'grep -r x ~/.codex' 'grep -rn x ~/.claude' 'grep -R x ~/.gemini/' 'grep -rn x $HOME/.grok' 'egrep -ri x "$HOME/.cursor"' 'grep --recursive x ~/.config/cursor' 'grep x -r ~/.codex' \
+    'grep -d recurse x ~/.codex' 'grep -drecurse x ~/.codex' 'grep -d rec x ~/.codex' 'grep -R x ~/.t3/userdata/providers/l' 'grep --directories=recurse x ~/.codex' 'grep --directories recurse x ~/.codex' 'grep -rn x ~/.t3/userdata/providers/z' 'grep -rn --include=*.txt x ~/.t3/userdata/providers/z' 'grep -rn --include=*.md x ~/.t3/userdata/providers/m' 'grep -r -e x ~/.codex' 'grep -rex ~/.codex' 'grep -r -A 2 x docs ~/.codex' 'grep -r x docs/codex' 'grep -r x ~/.cod*' 'grep -rn x ~/.t3/userdata/providers/x' 'grep -rn x ~/.t3/userdata/providers' \
+    'rg x ~/.codex' 'ag x ~/.codex' 'rgrep x ~/.codex' 'rg -u x ~/.claude' 'rg -t json x ~/.codex' 'rg --files-with-matches x ~/.claude' 'git grep --no-index x ~/.codex' 'git grep --no-index x -- ~/.codex' 'git grep --no-index --color x -- ~/.codex' 'rg --color never x ~/.codex' 'rg -g "*.toml" -g "*.md" x ~/.t3/userdata/providers/m' \
+    'grep -r --include=*.json x ~/.codex' 'grep -r --include=* x ~/.codex' 'grep -r --exclude=*.log --include=*.md x ~/.codex' 'grep -r --exclude *.log --include=*.md x ~/.codex' 'grep -r --exclude-from=docs/a.md --include=*.md x ~/.codex' "grep -r --include=*.md --include='!*' x ~/.codex" 'rg -g "!*.md" x ~/.codex' 'rg -g "*.md" -g "*.json" x ~/.codex' \
+    'cd ~/.codex && grep -r x .' 'cd ~/.codex && grep -r x' 'cd ~/.claude && rg x' 'cd ~ && grep -r x .claude' 'cd ~/.claude && grep -r settings.json' "bash -c 'grep -r x ~/.codex'" 'ls && grep -r x ~/.codex | head' \
+    'grep -r x moved' 'grep -r x docs/moved' 'cat moved/auth.json' 'cd moved && cat auth.json' 'cd moved && grep -r x .' 'cat docs/moved/auth.json' \
+    'rg x "$CODEX_HOME"' 'grep -r x ${CODEX_HOME}/' 'cat $CODEX_HOME/auth.json' 'cat "${CODEX_HOME}/auth.json"' 'cd "$CODEX_HOME" && cat auth.json' 'cd $CODEX_HOME && rg x'; do
+    assert_rc "11262 refused: $w" 2 "$(in_rc . "$(j_bash "$w")")"
+done
+# shellcheck disable=SC2016 # $CODEX_HOME is for the command under test
+for w in 'grep -r x docs' 'grep -rn x ~/.claude/projects' 'grep -n x ~/.claude/settings.json' 'grep -rn x ~/.grok/notes' 'rg x ~/.claude/projects' 'grep -rn --include=*.md x ~/.claude' "grep -rn --include='*.md' x ~/.codex" \
+    'rg -g "*.md" x ~/.claude' 'rg -g "**/*.md" x ~/.codex' 'grep -r --include=*.md --exclude=a.md x ~/.codex' 'grep -r --exclude-dir=sub --include=*.md x ~/.codex' 'rg -g "*.md" -g "!vendor/**" x ~/.codex' 'rg -g "*.toml" x ~/.t3/userdata/providers/m' 'grep -rn --include=*.md x ~/.t3/userdata/providers/x' 'cd ~/.claude && grep -rn x projects' 'cd ~/.claude && ls | rg x' 'cd ~/.claude && grep -n x settings.json' 'grep -rn x plain/.claude' 'grep -rn x moved/notes' 'cat moved/notes/a.md' \
+    'grep -rn x ~/.t3/userdata/providers/y/notes' 'ls ~/.claude' 'git grep x' 'grep --directories=skip x ~/.codex' 'grep --directories skip x ~/.codex' 'grep -d skip x ~/.codex' 'rg --files ~/.codex' 'git grep -r x -- plain' 'git -C plain grep -r x -- ~/.codex' 'grep -rn x $CODEX_HOME/notes' 'cd ~/.claude && rg --files'; do
+    assert_rc "11262 allowed: $w" 0 "$(in_rc . "$(j_bash "$w")")"
+done
+assert_rc "11262 refused: a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'grep -r x moved')" moved)"
+assert_rc "11262 refused: a file in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cat moved/auth.json')" ./moved/)"
+assert_rc "11262 refused: into a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd moved && cat auth.json')" moved)"
+assert_rc "11262 refused: a search in a moved home with a relative name" 2 "$(in_rc . "$(j_bash 'cd docs && cd ../moved && grep -r x .')" moved)"
+assert_rc "11262 allowed: the same folder without CODEX_HOME" 0 "$(in_rc . "$(j_bash 'grep -r x moved')" '')"
+while IFS='|' read -r want at path glob; do
+    assert_rc "11262 Grep in $at, path=$path glob=$glob" "$want" "$(in_rc "$at" "$(j_search "${path/\~/$nf_dir/home}" "${glob/SEP/$'\001'}")")"
+done <<'E'
+2|.|~/.codex|
+2|.|~/.claude/|
+2|.|~/.gemini|
+2|.|docs/codex|
+2|.|~/.codex|*.json
+2|.|~/.codex|!*.md
+2|.|~/.codex|*.{md,json}
+2|home/.codex||
+2|home/.codex|.|
+2|moved||
+2|.|moved|
+2|.|moved/auth.json|
+2|.|~/.t3/userdata/providers/x|
+2|.|docs|aSEPb
+0|.|docs|
+0|.||
+0|.|~/.claude/projects|
+0|.|~/.claude|*.md
+2|.|~/.t3/userdata/providers/m|*.md
+0|.|~/.t3/userdata/providers/m|*.jsonl
+0|home/.claude||**.md
+0|.|plain/.claude|
+0|.|moved/notes|
+E
+rm -rf "$nf_dir"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

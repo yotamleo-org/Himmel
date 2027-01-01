@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
 # session-transcript.sh — JSONL transcript parsing for end-session-wiki.
-#
-# Source this file, then call the functions below.  All functions set
-# named globals directly (bash 3.2-safe; no mapfile / declare -A).
 # shellcheck disable=SC2034  # globals (FIRST_TS, LAST_TS, LAST_ASSISTANT, etc.) are read by callers
-#
-# Functions:
-#   parse_session_transcript <transcript_path>
-#     Sets: FIRST_TS, LAST_TS, LAST_ASSISTANT, FINAL_TURN, EDITED_PATHS, TRANSCRIPT_FORMAT,
-#           COMMANDS, TRANSCRIPT_READABLE, HAS_CONTENT (1 if any salvageable signal, 0 for a husk)
-#
-#   compute_duration <first_ts> <now_epoch>
-#     Sets: DURATION_SECONDS, DURATION_MINUTES
-#
-#   filter_commands <commands_text>
-#     Sets: KEPT_COMMANDS
-
-# parse_session_transcript <transcript_path>
-# Reads the JSONL transcript file and populates transcript-derived globals.
-# On success: FIRST_TS (may be empty), LAST_TS (may be empty), LAST_ASSISTANT, COMMANDS set.
-# TRANSCRIPT_READABLE is set to 1 on success, 0 if file unreadable.
 parse_session_transcript() {
     local transcript_path="$1"
     local format timestamp_key=timestamp lib_dir
@@ -50,7 +31,7 @@ parse_session_transcript() {
             codex)
                 lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
                 if ! LAST_ASSISTANT="$(set -o pipefail
-                    python3 -B -c '
+                    python3 -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from transcript_adapters import codex_rows
@@ -60,7 +41,7 @@ for _, record in codex_rows(sys.argv[2]):
                     ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"; then
                     printf '%s\n' 'session-transcript: Codex assistant extraction failed' >&2
                 fi
-                FINAL_TURN="$(python3 -B -c '
+                FINAL_TURN="$(python3 -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from transcript_adapters import codex_rows

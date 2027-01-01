@@ -479,7 +479,7 @@ check "16b all 702 letters claimed: reports past-ZZ exhaustion" "$(printf '%s\n'
 blocked16A="$root/tester/createerror/DEMO-nextleg-${today}A-chief.md"
 mkdir -p "$blocked16A"
 rc16c=0
-out16c="$(LC_ALL=C chief new --bucket createerror 2>&1)" || rc16c=$?
+out16c="$(LC_ALL=C; export LC_ALL; chief new --bucket createerror 2>&1)" || rc16c=$?
 check "16c non-collision at A: exits 1" "$rc16c" "1"
 check "16c non-collision at A: reports the underlying error" "$(printf '%s\n' "$out16c" | grep -ci 'is a directory')" "1"
 check "16c non-collision at A: never tries B" "$([ -e "$root/tester/createerror/DEMO-nextleg-${today}B-chief.md" ] && echo yes || echo no)" "no"
@@ -487,7 +487,7 @@ check "16c non-collision at A: does not report exhaustion" "$(printf '%s\n' "$ou
 
 long16_name="$(printf '%0260d' 0)-chief"
 rc16d=0
-out16d="$(LC_ALL=C chief new --bucket longname --name "$long16_name" 2>&1)" || rc16d=$?
+out16d="$(LC_ALL=C; export LC_ALL; chief new --bucket longname --name "$long16_name" 2>&1)" || rc16d=$?
 check "16d non-collision with no candidate: exits 1" "$rc16d" "1"
 check "16d non-collision with no candidate: reports the underlying error" "$(printf '%s\n' "$out16d" | grep -ci 'file name too long')" "1"
 check "16d non-collision with no candidate: does not report exhaustion" "$(printf '%s\n' "$out16d" | grep -c 'all 26 letters')" "0"
@@ -1607,7 +1607,8 @@ next120() {
         bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
 }
 doc_outside() {
-    PIN="${tmp:?missing fixture root}" LC_ALL=C awk '
+    # shellcheck disable=SC2016  # awk expands its own field references
+    env PIN="${tmp:?missing fixture root}" LC_ALL=C awk '
         BEGIN { t = ENVIRON["PIN"] }
         { while ((i = index($0, t))) $0 = substr($0, 1, i - 1) "/srv/doc-budget-fixed-length-root0" substr($0, i + length(t)) }
         { b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b }
@@ -1714,8 +1715,6 @@ check "120 T9 the short template carries no needed-to-act block" "$(grep -c 'nee
 check "120 T9 the rendered doc carries no needed-to-act block" "$(grep -c 'needed-to-act' "$docB120")" "0"
 check "120 T9 the rendered doc carries no unresolved placeholders" "$(grep -c '{{[A-Z_]*}}' "$docB120")" "0"
 
-sect120="$REPO_REAL/docs/handover/chief-sections"
-check "120 T10 the rule-tag lint is clean on the template and the new section files" "$(bash "$REPO_REAL/scripts/lint/check-rule-tags.sh" "$REPO_REAL/docs/handover/chief-template.md" "$sect120/action-zero.md" "$sect120/dispatch.md" "$sect120/merge-go.md" "$sect120/handing-over.md" >/dev/null 2>&1; echo $?)" "0"
 check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## Start|## Live state|## Must disposition|## Current direction|## Compact instructions|## Standing rules|## Results (newest at the bottom)|"
 check "120 T11 the card keeps its numbered start steps in order" "$(grep -oE '^(1|2|3|4)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 3. ** 4. ** "
 out120c="$(chief new --bucket b120card)"
@@ -1724,7 +1723,7 @@ check "120 T11b a next doc leaves the release token none yet" "$(grep -c 'none y
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120c")" >/dev/null 2>&1
 dir120="$(section_of "$docB120" 'Current direction' | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 check "120 T13 the Current direction is byte for byte the predecessor's" "$(printf '%s\n' "$dir120" | cmp -s - "$fx120/expected-direction.txt" && echo same || echo differs)" "same"
-prose120="$(LC_ALL=C awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
+prose120="$(LC_ALL=C; export LC_ALL; awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
 echo "# 120 T14 measure: template prose $prose120 of $(doc_whole "$docB120") bytes; line share against the predecessor: $(comm -12 <(sort -u "$tmp/docB120.first") <(sort -u "$docA120") | grep -c .) of $(grep -c . "$tmp/docB120.first") non-blank lines"
 check "120 T14 template prose is within its bound" "$([ "$prose120" -le 7200 ] && [ $((prose120 * 100 / $(doc_whole "$docB120"))) -le 20 ] && echo yes)" "yes"
 

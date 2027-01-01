@@ -6,11 +6,10 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
-const { pathToFileURL } = require('url');
 const { shellQuote } = require('./helpers.js');
 const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 
-const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service', 'himmel-telemetry-ingest.timer', 'himmel-telemetry-ingest.service'];
+const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service'];
 const SIDECARS = ['-wal', '-shm'];
 const U4 = 'needs t3 thread list --include-subagents --all-projects and t3 thread delete';
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -340,16 +339,8 @@ function references(deps, cli) {
   ];
 }
 
-async function readIngest(env) {
-  const reader = await import(pathToFileURL(path.join(REPO, 'scripts', 'telemetry', 'read.mjs')).href);
-  const coverage = reader.readStoreCoverage(env, undefined, { sources: ['t3'] });
-  if (coverage.state !== 'ok') return { live: false, reason: coverage.t3?.reason || coverage.reason || coverage.state, covered: new Set() };
-  const db = reader.openTelemetryReader(env);
-  try {
-    return { live: true, covered: new Set(db.prepare('SELECT thread_id FROM t3_thread_attrs').all().map((r) => r.thread_id)) };
-  } finally {
-    db.close();
-  }
+async function readIngest() {
+  return { live: false, reason: 'the telemetry store is removed', covered: new Set() };
 }
 
 const planSha = ({ sha256: _, ...body }) => sha256(JSON.stringify(body));
@@ -428,6 +419,8 @@ async function apply(argv, deps) {
   const report = { deleted: [], skipped: [], pending: [], halted_reason: null };
   let id = null;
   try {
+    const live = await (deps.ingest || readIngest)(cli.env);
+    if (!live.live) throw new Error(`the telemetry ingest is not live: ${live.reason}`);
     for (const entry of body.threads) {
       if (report.deleted.length + report.pending.length >= APPLY_CAP) break;
       id = entry.threadId;
@@ -460,7 +453,7 @@ async function apply(argv, deps) {
       if (!listed) report.deleted.push(report.pending.pop());
     }
   } catch (e) {
-    report.halted_reason = `at ${id}: ${e.message}`;
+    report.halted_reason = id ? `at ${id}: ${e.message}` : e.message;
   }
   say(JSON.stringify(report));
   return report.halted_reason ? 1 : 0;

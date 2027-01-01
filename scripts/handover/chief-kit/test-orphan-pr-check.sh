@@ -485,45 +485,55 @@ printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$STUB/dispatch.sh"
 cat > "$STUB/orphan.sh" <<'EOF'
 #!/usr/bin/env bash
-echo x >> "$STUB/orphan.calls"
-[ ! -f "$STUB/orphan.unavailable" ] || exit 3
-[ -s "$STUB/orphans.out" ] || exit 0
-cat "$STUB/orphans.out"; exit 1
+rc=0
+if [ -f "$STUB/orphan.unavailable" ]; then rc=3
+elif [ -s "$STUB/orphans.out" ]; then cat "$STUB/orphans.out"; rc=1; fi
+echo x >> "$READS"
+exit "$rc"
 EOF
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=UNDERFILLED:7 gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_ORPHAN="$STUB/orphan.sh"
 export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 CHIEF_WAIT_ORPHAN_SAMPLE_MIN=0
 export CHIEF_WAIT_PAGE_CMD="$STUB/off.sh" CHIEF_WAIT_BUDGET="$STUB/budget-off.sh" WAIT_SWEEP_CMD="$STUB/off.sh" WAIT_FOCUS_CMD="$STUB/off.sh"
-export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
+export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" READS="$WORK/wakes.reads"
 mkdir -p "$WORK/bridge/consoles"; INBOX="$WORK/bridge/consoles/c.md"; : > "$INBOX"
 write_doc "none"
 arm() { timeout "$2" bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null; wrc=$?; }  # gnu-ok: Linux-only kit
+arm_three_reads() {
+    local pid rc
+    export READS="$1.reads"; : > "$READS"
+    timeout -k 60 180 bash "$WAIT" "$INBOX" --workers N1.md --doc "$DOC" > "$1" 2>/dev/null & pid=$!  # gnu-ok: Linux-only kit
+    until [ "$(wc -l < "$READS")" -ge 3 ] || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    went_on=no
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null; rc=$?
+    case "$rc" in 143 | 137) [ "$(wc -l < "$READS")" -ge 3 ] && went_on=yes ;; esac
+}
 
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\n' "$KPL" > "$STUB/orphans.out"
-arm "$WORK/w1.out" 20
+arm "$WORK/w1.out" 180
 check "waiter: the first underfilled wake exits 0" "0" "$wrc"
 check "waiter: the underfilled streak's first sample still wakes underfilled" "WAKE underfilled" "$(head -n1 "$WORK/w1.out" | cut -c1-16)"
-arm "$WORK/w2.out" 20
+arm "$WORK/w2.out" 180
 check "waiter: the orphan wake exits 0" "0" "$wrc"
 check "waiter: the next underfilled sample wakes orphan-pr naming the PR" "WAKE orphan-pr 4325" "$(head -n1 "$WORK/w2.out")"
 check "waiter: the wake carries the UNMAPPED line" "1" "$(grep -c "^UNMAPPED 4325 fix/${KPL}-8288-orphan\$" "$WORK/w2.out")"
-arm "$WORK/w3.out" 4
+arm_three_reads "$WORK/w3.out"
 check "waiter: the same orphan set does not re-wake inside the window" "" "$(cat "$WORK/w3.out")"
-check "waiter: the quiet arm was still running when its timeout fired" "124" "$wrc"
+check "waiter: the quiet arm finished a read and went on to the next" "yes" "$went_on"
 printf 'UNMAPPED 4325 fix/%s-8288-orphan\nUNMAPPED 4400 fix/%s-9000-new\n' "$KPL" "$KPL" > "$STUB/orphans.out"
-arm "$WORK/w4.out" 20
+arm "$WORK/w4.out" 180
 check "waiter: the joining-PR wake exits 0" "0" "$wrc"
 check "waiter: a PR joining the orphan set wakes at once" "WAKE orphan-pr 4325,4400" "$(head -n1 "$WORK/w4.out")"
 : > "$STUB/orphans.out"
 : > "$STUB/orphan.unavailable"
-calls_before="$(wc -l < "$STUB/orphan.calls")"
-arm "$WORK/w4u.out" 4
-check "waiter: an unavailable read stays quiet until the timeout (rc 124)" "124" "$wrc"
+arm_three_reads "$WORK/w4u.out"
+check "waiter: an unavailable read is finished and the waiter goes on to the next" "yes" "$went_on"
 check "waiter: an unavailable read prints no wake" "" "$(cat "$WORK/w4u.out")"
-check "waiter: the unavailable arm ran the check" "yes" "$([ "$(wc -l < "$STUB/orphan.calls")" -gt "$calls_before" ] && echo yes || echo no)"
 check "waiter: an unavailable read keeps the marker" "yes" "$([ -e "$INBOX.wait.orphan" ] && echo yes || echo no)"
 rm -f "$STUB/orphan.unavailable"
-arm "$WORK/w5.out" 4
+arm_three_reads "$WORK/w5.out"
+check "waiter: a clean read is finished and the waiter goes on to the next" "yes" "$went_on"
 check "waiter: a clean read clears the marker" "no" "$([ -e "$INBOX.wait.orphan" ] && echo yes || echo no)"
 
 mkdir -p "$WORK/pwdgh"
@@ -557,6 +567,16 @@ chmod +x "$WORK/fwd/orphan-pr-check.sh"
 fwd_rc=0
 fwd_out="$(bash "$WORK/fwd/chief-kit/orphan-pr-check.sh" --held --doc "/path with space/doc.md" 2>&1)" || fwd_rc=$?
 check "old chief-kit/orphan-pr-check.sh delegates to ../orphan-pr-check.sh with args and exit intact" "42:forwarded:--held|--doc|/path with space/doc.md" "$fwd_rc:$fwd_out"
+
+cat > "$WORK/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$WORK/lang-probe.sh" bash "$OPC" --help 2>&1 </dev/null); lang_rc=$?
+    lang_seen="$lang_seen$(sed -n 's/^lang-seen://p' <<< "$lang_out" | sed -n 1p) $lang_rc $(grep -c '^usage: ' <<< "$lang_out")|"
+done
+check "14303 the script starts with a language" "C 2 1|en_US.UTF-8 2 1|unset 2 1|" "$lang_seen"
 
 [ "$fails" -eq 0 ] || { echo "FAILED: $fails"; exit 1; }
 echo "ALL PASS"

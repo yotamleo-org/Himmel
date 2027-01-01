@@ -47,7 +47,7 @@ check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
 check_c149_history_copy_schedule() { history_check_copy_schedule; }
-check_c154_history_retention() { history_check_retention; }
+check_c156_history_retention() { history_check_retention; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -121,7 +121,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$DO_JSON" = 1 ]; then
-    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH" >&2; exit 2; }
+    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH; install it: $(. "$SELF_DIR/setup/ensure-tools.sh" && _ensure_install_cmd jq)" >&2; exit 2; }
     USE_COLOR=0
     exec 3>&1 1>&2
 fi
@@ -146,7 +146,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 C154 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 C156 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -1034,7 +1034,7 @@ check_c23() {
 
 _systemd_user_unit_state() {
     local bin="$1" unit="$2" out
-    out="$(LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
+    out="$(export LC_ALL=C; "$bin" --user is-enabled "$unit" 2>&1)"
     case "$out" in
         *"Failed to connect to"*"bus"*)
             printf 'unknown'
@@ -1098,6 +1098,32 @@ _c24_extract_script_paths() {
         case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_retired_task() {
+    case "$1" in
+        HIMMEL-GraphMap-Luna|HIMMEL-GraphMap-Himmel|HIMMEL-GraphMapAst-Luna|HIMMEL-GraphMapAst-Himmel|HIMMEL-GraphPublish-Himmel|HIMMEL-GraphSemantic-Luna|HIMMEL-GraphChoices)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+_c24_retired_cron_runner() {
+    local map_dir="${GRAPHMAP_BAT_DIR:-$HOME/.claude/graphmap-cadence}"
+    local choices_dir="${GRAPH_CHOICES_BAT_DIR:-$HOME/.claude/graph-choices-cadence}"
+    case "$1:$2" in
+        "HIMMEL-GraphMap-Luna:$map_dir/graphmap-luna.sh"|\
+        "HIMMEL-GraphMap-Himmel:$map_dir/graphmap-himmel.sh"|\
+        "HIMMEL-GraphMapAst-Luna:$map_dir/graphmap-ast-luna.sh"|\
+        "HIMMEL-GraphMapAst-Himmel:$map_dir/graphmap-ast-himmel.sh"|\
+        "HIMMEL-GraphPublish-Himmel:$map_dir/graphmap-publish-himmel.sh"|\
+        "HIMMEL-GraphSemantic-Luna:$map_dir/graphmap-semantic-luna.sh"|\
+        "HIMMEL-GraphChoices:$choices_dir/graph-choices.sh")
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
 _c24_unclosed_quote() {
     local s="$1" i=0 n=${#1} q="" ch=""
     while [ "$i" -lt "$n" ]; do
@@ -1307,18 +1333,27 @@ _c24_line_paths() {
     _c24_last_gates="$if_gates"
 }
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
+    local cron line task cmd words w p runner retired via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         case "$line" in '#'*) continue ;; *'# HIMMEL-'*) ;; *) continue ;; esac
         task="${line##*# }"
+        task="${task%"${task##*[![:space:]]}"}"
         read -r _ _ _ _ _ cmd <<< "$line"
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        retired=""
         via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
+            w="${w%"${w##*[!;&|]}"}"
+            case "$w" in
+                \"*\"[\;\&\|]*) w="${w#\"}"; w="${w%%\"*}" ;;
+                \'*\'[\;\&\|]*) w="${w#\'}"; w="${w%%\'*}" ;;
+                *[\"\'\\]*) ;;
+                *) w="${w%%[;&|]*}" ;;
+            esac
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
             if [ "$via_shell" -eq 1 ]; then
@@ -1328,7 +1363,7 @@ _c24_dead_cron_paths() {
                     sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                         case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                         continue ;;
-                    /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                     *) break ;;
                 esac
             fi
@@ -1336,14 +1371,14 @@ _c24_dead_cron_paths() {
                 env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
                     case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
                     via_shell=1; continue ;;
-                /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                /*) runner="$_c24_p"; if _c24_retired_cron_runner "$task" "$runner"; then retired="$runner"; runner=""; break; fi; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
                 *) break ;;
             esac
         done
         _c24_block_gates=""
         _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
-            [ -n "$p" ] || continue
+            [ -n "$p" ] && [ "$p" != "$retired" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
         done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
@@ -1384,7 +1419,7 @@ check_c24() {
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
-            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename"
+            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename; the morning report is retired: delete a HIMMEL-MorningReport line with crontab -e, and arm scripts/doctor-cadence.sh, which sends the API credit alert now"
     fi
     local registry; registry="$(observability_registry_path)"
     if [ ! -f "$registry" ]; then
@@ -1395,11 +1430,17 @@ check_c24() {
         emit INFO C24-cadence-registry "jq not on PATH — expected-cadence check skipped"
         return
     fi
-    local expected
-    if ! expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
+    local expected raw_expected task
+    if ! raw_expected="$(jq -r '.expected_tasks[]? // empty' "$registry" 2>/dev/null)"; then
         emit INFO C24-cadence-registry "registry ($registry) could not be parsed — expected-cadence check skipped" "inspect/repair $registry (invalid JSON?)"
         return
     fi
+    expected=""
+    while IFS= read -r task; do
+        [ -n "$task" ] || continue
+        _c24_retired_task "$task" && continue
+        expected="${expected:+$expected$'\n'}$task"
+    done <<< "$raw_expected"
     if [ -z "$expected" ]; then
         emit OK C24-cadence-registry "registry present but no cadence tasks expected"
         return
@@ -1951,52 +1992,6 @@ check_c97_codex_mcp_literal_key() {
     done <<< "$pairs"
     emit WARN C97-codex-mcp-literal-key "codex config at $cfg keeps a plain-text secret in an MCP env table: $list — anything that reads the home directory reads it, and a config backup carries it" \
         "write each value to a 0600 file ~/.config/himmel/mcp-secrets/<server>/<VAR> (e.g. .../$first_srv/$first_var), set the server's command to node with args [$REPO_ROOT/scripts/mcp/secret-launch.mjs, <server>, <the real command>, <its args>], keep only non-secret variables in the env table of $cfg_q, restart Codex, then rotate the key — the doctor does not edit codex config"
-}
-
-check_c99_gemini_local() {
-    local rule="$REPO_ROOT/.agents/rules/graphify.md" cfg="$REPO_ROOT/.gemini/settings.json" stale=0 node_bin rc
-    if [ -f "$rule" ] && grep -Eq "(^|[[:space:]\`])graphify[[:space:]]+(query|explain|path|build|update|scan)([[:space:]\`]|$)" "$rule"; then
-        emit WARN C99-gemini-local "stale .agents/rules/graphify.md recommends bare graphify" \
-            "review the local rule manually"
-        stale=1
-    fi
-    if [ -f "$cfg" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch -- .gemini/settings.json >/dev/null 2>&1; then
-        if ! node_bin="$(resolve_node 2>/dev/null)"; then
-            emit INFO C99-gemini-local "node unavailable -- untracked .gemini/settings.json paths not checked"
-            return 0
-        fi
-        "$node_bin" - "$cfg" <<'JS'
-const { readFileSync, existsSync } = require('node:fs');
-let config;
-try { config = JSON.parse(readFileSync(process.argv[2], 'utf8')); }
-catch { process.exit(2); }
-let broken = false;
-function inspect(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-        if (key === 'command' && typeof item === 'string') {
-            const match = item.trim().match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/);
-            const executable = match?.slice(1).find(Boolean) || '';
-            if (/(^|[/\\])graphify\.exe$/i.test(executable) ||
-                (/^(\/|[A-Za-z]:[/\\])/.test(executable) && !existsSync(executable))) broken = true;
-        }
-        inspect(item);
-    }
-}
-inspect(config);
-process.exit(broken ? 1 : 0);
-JS
-        rc=$?
-        if [ "$rc" = 1 ]; then
-            emit WARN C99-gemini-local "untracked .gemini/settings.json has obsolete graphify.EXE or missing executable paths" \
-                "review the local hook paths manually; use the guarded Antigravity T3 lane"
-            stale=1
-        elif [ "$rc" != 0 ]; then
-            emit INFO C99-gemini-local "cannot parse untracked .gemini/settings.json -- paths not checked"
-            return 0
-        fi
-    fi
-    [ "$stale" = 1 ] || emit OK C99-gemini-local "no stale local Gemini rules or hook paths"
 }
 
 check_c98_wrapped_window() {
@@ -2910,6 +2905,12 @@ _c45_boot_unit() {
     fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh") --install-boot-unit"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$off" ]; then  # t13b-ok: reads the qmd off switch only, starts nothing
         emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
+        return 0
+    fi
+    local old
+    old="$(cd "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" 2>/dev/null && grep -lsx 'RemainAfterExit=yes' qmd-daemon.service qmd-daemon-*.service | tr '\n' ' ')"  # t13b-ok: reads unit files only, starts nothing
+    if [ -n "$old" ]; then
+        emit WARN C45-qmd-boot-unit "older login unit that does not restart qmd when it dies: ${old% }" "${fix/--install-boot-unit/--upgrade-boot-units}"
         return 0
     fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0
@@ -3909,7 +3910,7 @@ check_c41_mcp_argv_key() {
             | ($t | any(.[]; IN("key","apikey","token","secret","password","passwd","credential","credentials")))
               and (($t | last) | IN("file","path","env","name","dir","var","id") | not);
         def generic: test("^[A-Za-z0-9]{32,}$") and test("[0-9]") and test("[A-Za-z]");
-        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
+        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
         def urlcred: test("[?&][A-Za-z_-]*(key|token|secret|password|passwd|credential)[A-Za-z_-]*=[^&]+"; "i");
         def hits: . as $a
             | range(0; length) as $i
@@ -4406,20 +4407,6 @@ check_c59_codex_quota_cache() {
     fi
 }
 
-check_c68_konsole_dbus() {
-    local rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/konsolerc"
-    if ! command -v "${DOCTOR_KONSOLE:-konsole}" >/dev/null 2>&1; then
-        emit INFO C68-konsole-dbus "konsole not installed — bus-idle-waker's sendText wake is not used here"
-        return
-    fi
-    if [ -f "$rc" ] && awk '/^\[/ { in_win = ($0 == "[KonsoleWindow]") } in_win && /^EnableSecuritySensitiveDBusAPI[ \t]*=/ { on = ($0 ~ /=[ \t]*true[ \t]*$/) } END { exit !on }' "$rc" 2>/dev/null; then
-        emit OK C68-konsole-dbus "konsolerc sets EnableSecuritySensitiveDBusAPI=true ($rc)"
-        return
-    fi
-    emit WARN C68-konsole-dbus "$rc lacks EnableSecuritySensitiveDBusAPI=true under [KonsoleWindow] — konsole refuses sendText, so bus-idle-waker cannot wake an idle chief (rc 3)" \
-        "add 'EnableSecuritySensitiveDBusAPI=true' under [KonsoleWindow] in $rc, then restart konsole"
-}
-
 check_c71_verdict_scratch() {
     local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
     local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
@@ -4806,6 +4793,40 @@ check_c78_shfmt() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
+check_c155_programs() {
+    local lib="$SELF_DIR/setup/ensure-tools.sh" missing
+    # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2030
+    missing="$(. "$lib" && PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}" && for t in jq rg fd ffmpeg shellcheck; do _ensure_have "$t" || printf '%s ' "$t"; done)"
+    missing="${missing% }"
+    if [ -n "$missing" ]; then
+        # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2031,SC2086
+        emit WARN C155-programs "not on PATH: $missing — jq: most scripts; rg and fd: fast search; ffmpeg: notes from videos and recordings; shellcheck: script checks" \
+            "$(. "$lib" && _ensure_install_cmd $missing) (see docs/setup/new-machine.md)"
+    else
+        emit OK C155-programs "jq, rg, fd, ffmpeg and shellcheck are on PATH"
+    fi
+    local secrets marker="" target="" how
+    how="in your own project folder: node $(printf '%q' "$SELF_DIR/himmelctl/bin.js") install (writes it to ~/.local/bin, which must be on PATH)"
+    # shellcheck disable=SC2030,SC2031
+    secrets="$(PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}"; command -v himmel-secrets)"
+    if [ -n "$secrets" ] && [ -r "$secrets" ]; then
+        marker="$(env LC_ALL=C sed -n 2p "$secrets" | tr -d '\000')"
+        target="$(env LC_ALL=C sed -n -e "s/'\\\\''/'/g" -e "s/^exec bash '\(.*\)' .*/\1/p" "$secrets" | tr -d '\000' | head -n 1)"
+    fi
+    if [ -z "$secrets" ]; then
+        emit WARN C155-himmel-secrets "the himmel-secrets command is not on PATH — commands in the docs that start with himmel-secrets fail" "$how"
+    elif [ ! -r "$secrets" ]; then
+        emit WARN C155-himmel-secrets "$secrets cannot be read, so it does not start — commands in the docs that start with himmel-secrets fail" "make it readable with chmod u+r, or remove it, then $how"
+    elif [ "$marker" != '# generated by himmelctl' ] || [ -z "$target" ]; then
+        emit WARN C155-himmel-secrets "$secrets is not the launcher Himmel writes: another program of that name, or a damaged launcher — commands in the docs that start with himmel-secrets fail" \
+            "move or rename it, then $how"
+    elif [ ! -f "$target" ]; then
+        emit WARN C155-himmel-secrets "the himmel-secrets command starts $target, which is gone" "$how"
+    else
+        emit OK C155-himmel-secrets "the himmel-secrets command is on PATH"
+    fi
+}
+
 check_c79_plugin_cache_drift() {
     local manifest="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
@@ -4997,7 +5018,13 @@ c130_station_heal() {
     since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
     case "$since" in
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
-        *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+        *)
+            if { since="$(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' || env LC_ALL=C date -r "$since" '+%d %b %H:%M')"; } 2>/dev/null; then
+                since=" since $since"
+            else
+                since=" (pulse timestamp unavailable)"
+            fi
+            ;;
     esac
     rest="$(cat "$1" 2>/dev/null)" || rest=""
     case "$rest" in
@@ -5150,50 +5177,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c86_morning_report() {
-    local root newest="" m now age cron runner rm_
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ] || [ ! -d "$root" ]; then
-        emit INFO C86-morning-report "no handover root resolved -- morning report age not checked"
-        return 0
-    fi
-    # shellcheck disable=SC2012  # names are morning-report-YYYY-MM-DD.md only
-    newest="$(ls "$root"/morning-report-????-??-??.md 2>/dev/null | sort | tail -n 1)"
-    now="$(date +%s)"
-    if [ -n "$newest" ]; then
-        m="$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)" || m=""
-        case "$m" in ''|*[!0-9]*) emit INFO C86-morning-report "cannot read the mtime of $newest"; return 0 ;; esac
-        age=$(( (now - m) / 3600 ))
-        if [ "$age" -gt 36 ]; then
-            emit WARN C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old, over 36 h, so no report is being written" \
-                "bash scripts/handover/morning-report-cadence.sh status  (arm: bash scripts/handover/morning-report-cadence.sh arm)"
-        else
-            emit OK C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old"
-        fi
-        return 0
-    fi
-    cron="$(LC_ALL=C "${MORNINGREPORT_CRONTAB:-crontab}" -l 2>/dev/null | grep -F '# HIMMEL-MorningReport')" || cron=""
-    if [ -z "$cron" ]; then
-        emit INFO C86-morning-report "no morning report under $root and the cadence is not armed" \
-            "bash scripts/handover/morning-report-cadence.sh arm  (himmel-update arms it)"
-        return 0
-    fi
-    runner="${MORNINGREPORT_RUNNER_DIR:-$HOME/.claude/morning-report-cadence}/morning-report-cadence.sh"
-    rm_="$(stat -c %Y "$runner" 2>/dev/null || stat -f %m "$runner" 2>/dev/null)" || rm_=""
-    case "$rm_" in
-        ''|*[!0-9]*)
-            emit WARN C86-morning-report "the morning-report cadence is armed but its runner is missing or unreadable ($runner), so no report can be written" \
-                "bash scripts/handover/morning-report-cadence.sh arm --force"
-            return 0 ;;
-    esac
-    if [ $(( (now - rm_) / 3600 )) -gt 36 ]; then
-        emit WARN C86-morning-report "the morning-report cadence is armed but no report exists under $root" \
-            "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
-    else
-        emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
 }
 
 check_c102_lane_grants() {
@@ -5449,6 +5432,54 @@ check_c107_codex_profiles() {
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
+}
+
+check_c154_t3_entries() {
+    local prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
+    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
+    settings="$t3/userdata/settings.json"
+    [ -e "$settings" ] && [ -f "$prog" ] || return 0
+    if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
+        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: env -u CODEX_HOME bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        return 0
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        n=$((n + 1))
+        emit INFO C154-t3-entries "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
+            "env -u CODEX_HOME bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
+    done <<< "$left"
+    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
+        | [.key, (([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first)
+            // ([.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value // ""] | last | if . == "" then "hidden" else . end) // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+    while IFS=$'\t' read -r entry home mode; do
+        [ -n "$entry" ] || continue
+        state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
+        if [ "$mode" = managed ]; then
+            [ "$state" = unauthenticated ] || continue
+            n=$((n + 1))
+            emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
+            continue
+        fi
+        case "$home" in
+            hidden)
+                [ "$state" = unauthenticated ] || continue
+                n=$((n + 1))
+                emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "its CODEX_HOME is a hidden value in T3 Code; put that path in place of FOLDER, then run: CODEX_HOME='FOLDER' codex login"
+                continue ;;
+            -) home="${CODEX_HOME:-$HOME/.codex}" ;;
+            \~) home="$HOME" ;;
+            \~/*) home="$HOME/${home#??}" ;;
+        esac
+        case "$state" in
+            unauthenticated) [ ! "$home/auth.json" -nt "$t3/caches/$entry.json" ] || continue ;;
+            authenticated) continue ;;
+            *) [ ! -e "$home/auth.json" ] || continue ;;
+        esac
+        n=$((n + 1))
+        emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
+    done <<< "$codex"
+    [ "$n" -gt 0 ] || emit OK C154-t3-entries "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
 }
 
 check_c140_profile_e2e() {
@@ -6467,7 +6498,6 @@ run_check C62 check_c62_oxlint_runner
 run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
-run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth
@@ -6483,7 +6513,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C86 check_c86_morning_report
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin
@@ -6492,7 +6521,6 @@ run_heavy C95 check_c95_barrier_off C95-barrier-off
 run_check C96 check_c96_jira_test_project
 run_check C97 check_c97_codex_mcp_literal_key
 run_check C98 check_c98_wrapped_window
-run_check C99 check_c99_gemini_local
 run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
@@ -6534,7 +6562,9 @@ run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
-run_check C154 check_c154_history_retention
+run_check C154 check_c154_t3_entries
+run_check C155 check_c155_programs
+run_check C156 check_c156_history_retention
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

@@ -113,10 +113,61 @@ appendFileSync(path, "x\n");
 test("f3 flaky", () => expect(readFileSync(path, "utf8").split("\n").length - 1).toBeGreaterThan(1));
 TS
 run fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml"
-{ [ "$rc" -eq 0 ] && grep -q '^\[FLAKE\] fx — passed on single retry' "$tmp/output"; } || { printf 'FAIL: a first-attempt failure that passes on retry must be FLAKE (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+{ [ "$rc" -eq 1 ] && grep -q '^\[FLAKE\] fx — passed on single retry' "$tmp/output"; } || { printf 'FAIL: a first-attempt failure that passes on retry must be FLAKE and red (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 [ "$(runs_of f3)" -eq 2 ] && [ "$(runs_of f1)" -eq 1 ] || { printf 'FAIL: a flake must retry only its own bucket\n'; exit 1; }
-{ [ -s "$tmp/ledger.jsonl" ] && grep -q 'failures="0"' "$tmp/out.xml"; } || { printf 'FAIL: flake must write the ledger row and a clean merged JUnit\n'; exit 1; }
-printf 'PASS: a flaky bucket retries once alone, records FLAKE and leaves a clean merged JUnit\n'
+{ [ -s "$tmp/ledger.jsonl" ] && grep -q '<testsuites .*failures="1"' "$tmp/out.xml"; } || { printf 'FAIL: flake must write the ledger row and a merged JUnit that keeps the first failure\n'; exit 1; }
+printf 'PASS: a flaky bucket retries once alone, records FLAKE and keeps its first failure in the merged JUnit\n'
+rm -rf "$tmp/runs" "$tmp/out.xml" "$tmp/ledger.jsonl"; mkdir -p "$tmp/runs" || exit 1
+rc=0
+(cd "$tmp" && BUN_PAR_FAIL_FILE=f2 bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q '^\[FAIL\] fx — failed both attempts' "$tmp/output" && [ "$(runs_of f3)" -eq 2 ] && grep -q '<testsuites .*failures="3"' "$tmp/out.xml"; } ||
+  { printf 'FAIL: a flake beside a bucket that fails twice must keep its first failure in the merged JUnit (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a flake beside a bucket that fails twice keeps its first failure\n'
+{ grep -q '^\[FLAKE\] fx — these passed on the single retry' "$tmp/output" && [ "$(wc -l < "$tmp/ledger.jsonl")" -eq 1 ] && grep -q 'f3 flaky' "$tmp/ledger.jsonl" && ! grep -q 'f2 two' "$tmp/ledger.jsonl"; } ||
+  { printf 'FAIL: a flake beside a lasting failure must be named and written to the ledger alone\n'; cat "$tmp/output" "$tmp/ledger.jsonl"; exit 1; }
+printf 'PASS: a flake beside a lasting failure is named and written to the ledger\n'
+
+mkdir -p "$tmp/mix" || exit 1
+cat > "$tmp/mix/a.test.ts" <<'TS'
+import { test, expect } from "bun:test";
+test("same name", () => expect(1).toBe(2));
+TS
+cat > "$tmp/mix/b.spec.ts" <<'TS'
+import { test, expect } from "bun:test";
+import { appendFileSync, readFileSync } from "node:fs";
+const path = process.env.BUN_PAR_RUNS + "/b";
+appendFileSync(path, "x\n");
+const second = readFileSync(path, "utf8").split("\n").length > 2;
+test("same name", () => expect(second).toBe(true));
+(second ? test.skip : test)("left out", () => expect(1).toBe(2));
+TS
+rm -rf "$tmp/runs" "$tmp/ledger.jsonl"; mkdir -p "$tmp/runs" || exit 1
+rc=0
+(cd "$tmp" && BUN_TEST_JOBS=1 GITHUB_STEP_SUMMARY="$tmp/summary" bash "$RUNNER" mix mix --dots > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && [ "$(wc -l < "$tmp/ledger.jsonl")" -eq 1 ] && grep -q 'b\.spec\.ts:.*same name' "$tmp/ledger.jsonl" && ! grep -q 'a\.test\.ts\|left out' "$tmp/ledger.jsonl"; } ||
+  { printf 'FAIL: only a test that ran and passed on the retry is a flake, under its own file (rc=%s)\n' "$rc"; cat "$tmp/output" "$tmp/ledger.jsonl"; exit 1; }
+{ grep -q '^### FLAKE: some tests passed on the single retry, others failed twice$' "$tmp/summary" && ! grep -q 'suite passed' "$tmp/summary"; } ||
+  { printf 'FAIL: the summary must not say that a suite with a lasting failure passed\n'; cat "$tmp/summary"; exit 1; }
+printf 'PASS: a skipped test is no flake, a spec file keeps its own name, and the summary names the lasting failure\n'
+mkdir -p "$tmp/turns" || exit 1
+cat > "$tmp/turns/both.test.ts" <<'TS'
+import { test, expect } from "bun:test";
+import { appendFileSync, readFileSync } from "node:fs";
+const path = process.env.BUN_PAR_RUNS + "/both";
+appendFileSync(path, "x\n");
+const turn = readFileSync(path, "utf8").split("\n").length - 1;
+test("only the first try fails", () => expect(turn).toBeGreaterThan(1));
+test("only the second try fails", () => expect(turn).toBe(1));
+TS
+cp "$tmp/fx/f1.test.ts" "$tmp/turns/f1.test.ts" || exit 1
+for jobs in 1 2; do
+  rm -rf "$tmp/runs" "$tmp/out.xml"; mkdir -p "$tmp/runs" || exit 1
+  rc=0
+  (cd "$tmp" && BUN_TEST_JOBS=$jobs bash "$RUNNER" turns turns --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
+  { [ "$rc" -eq 1 ] && [ "$(grep -c '<failure' "$tmp/out.xml")" -eq 2 ] && [ "$(grep -c '^<testsuites ' "$tmp/out.xml")" -eq 1 ] && grep -q '<testsuites .*failures="2"' "$tmp/out.xml"; } ||
+    { printf 'FAIL: the report must hold the failures of both tries (jobs=%s rc=%s)\n' "$jobs" "$rc"; cat "$tmp/output" "$tmp/out.xml"; exit 1; }
+done
+printf 'PASS: a bucket that fails twice reports the failures of both tries\n'
 
 mkdir -p "$tmp/stubbin" || exit 1
 cat > "$tmp/stubbin/bun" <<'STUB'
@@ -176,6 +227,7 @@ stopped() {
     [ "$(grep -c '^\[TIMEOUT\] hang — attempt [12]: .* last test file started: .*hang/b-blocks\.test\.ts$' "$tmp/output")" -eq 2 ] &&
     grep -q "^\[FAIL\] hang — failed both attempts (first rc=$rc, retry rc=$rc)\$" "$tmp/output" &&
     grep -q 'output before the wait' "$tmp/output" &&
+    grep -q '^\[LOOK\] hang attempt 1 after .*no sign of progress, stopping it' "$tmp/output" &&
     grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
   [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
   while IFS= read -r pid; do
@@ -201,6 +253,20 @@ rc=0
 (cd "$tmp" && BUN_TEST_LIMIT_S=5 timeout -k 5 90 bash "$RUNNER" near near > "$tmp/output" 2>&1) || rc=$?
 { [ "$rc" -eq 0 ] && grep -q '^\[PASS\] near$' "$tmp/output" && ! grep -q 'TIMEOUT' "$tmp/output"; } || { printf 'FAIL: a process ending inside the limit must pass (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 printf 'PASS: a process that ends just inside the limit is not stopped\n'
+mkdir -p "$tmp/slow" || exit 1
+printf 'import { test } from "bun:test";\nfor (let i = 0; i < 18; i++) test("row " + i, () => { console.log("row " + i); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); });\n' > "$tmp/slow/s.test.ts"
+slow() {
+  rc=0
+  (cd "$tmp" && BUN_TEST_LIMIT_S=3 BUN_TEST_TOTAL_S="$1" timeout -k 5 90 bash "$RUNNER" slow slow > "$tmp/output" 2>&1) || rc=$?
+}
+slow 60
+{ [ "$rc" -eq 0 ] && grep -q '^\[PASS\] slow$' "$tmp/output" && grep -q '^\[LOOK\] slow attempt 1 after .*still working, not stopped$' "$tmp/output" && ! grep -q 'TIMEOUT' "$tmp/output"; } ||
+  { printf 'FAIL: a process that still writes past the limit must not be stopped (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a process that still writes past the limit is not stopped\n'
+slow 5
+{ [ "$rc" -ne 0 ] && grep -q '^\[LOOK\] slow attempt 1 after .*the run has no time left, stopping it' "$tmp/output" && grep -q '^\[FAIL\] slow' "$tmp/output"; } ||
+  { printf 'FAIL: a process that still writes must end with the total, red (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a process that still writes ends with the total, and red\n'
 
 limits_of() {
   rc=0

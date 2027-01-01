@@ -7,6 +7,8 @@
 set -u
 
 repo="$PWD"
+# shellcheck source=scripts/lib/portable-time.sh
+. "$repo/scripts/lib/portable-time.sh"
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 w="$(mktemp -d "$TMPDIR/ev-log.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -53,8 +55,8 @@ echo "2. a copy 8 days old and one 6 days old, then another run"
 mkdir -p "$log.d" || fail " no-copy-folder"
 printf 'old\n' | gzip -c >"$log.d/run.eightday.gz"
 printf 'young\n' | gzip -c >"$log.d/run.sixdays0.gz"
-touch -d '8 days ago' "$log.d/run.eightday.gz"
-touch -d '6 days ago' "$log.d/run.sixdays0.gz"
+portable_touch_ago 11520 "$log.d/run.eightday.gz" || fail " could-not-age-old-copy"
+portable_touch_ago 8640 "$log.d/run.sixdays0.gz" || fail " could-not-age-young-copy"
 tick "run three" || bad="$bad third-run"
 show
 if [ -e "$log.d/run.eightday.gz" ]; then echo "   8 day copy: still there"; bad="$bad old-copy-kept"; else echo "   8 day copy: removed"; fi
@@ -73,7 +75,9 @@ grep -qx 'run three' "$log" || bad="$bad run-three-lost"
 
 echo "4. uninstall"
 git -C "$w/proj" init -q || fail " no-project"
-(cd "$w/proj" && HIMMEL_UNINSTALL_REAL_HOME=1 bash "$repo/scripts/uninstall.sh" --yes --skip-tasks </dev/null >"$w/un.out" 2>&1)
+rc=0
+(cd "$w/proj" && HIMMEL_UNINSTALL_REAL_HOME=1 bash "$repo/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null >"$w/un.out" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || bad="$bad uninstall-exit-$rc"
 if [ -e "$log" ]; then echo "   log: still there"; bad="$bad log-left"; else echo "   log: removed"; fi
 if [ -e "$log.d" ]; then echo "   copies: $(copies) still there"; bad="$bad copies-left"; else echo "   copies and their folder: removed"; fi
 

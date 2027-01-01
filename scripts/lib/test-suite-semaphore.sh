@@ -6,6 +6,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=portable-time.sh
+. "$REPO_ROOT/scripts/lib/portable-time.sh" || exit 1
 QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 RUNNER="$REPO_ROOT/scripts/ci/run-shell-tests.sh"
 
@@ -1311,7 +1313,7 @@ sq4r() {
 rq_unsignalable_pid() {
     local p err
     for p in $(ps -e -o pid= 2>/dev/null); do
-        err=$(LC_ALL=C kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
+        err=$(export LC_ALL=C; kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
             *"not permitted"*) printf '%s\n' "$p"; return 0 ;;
         esac
     done
@@ -1328,7 +1330,7 @@ sq4u() {
     rq_until rq_ticket_exists W
     sleep 4
     rq_check 'W has not acquired while the ticket is fresh' rq_not rq_acquired W
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.eperm-1-1"
+    portable_touch_ago 2 "$QD/t.0.0000000001.eperm-1-1"
     rq_until rq_acquired W
     rq_check 'the inconclusive ticket still exists' test -e "$QD/t.0.0000000001.eperm-1-1"
     rq_end
@@ -1341,7 +1343,7 @@ sq5() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/t.0.0000000001.stall-1-1"
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.stall-1-1"
+    portable_touch_ago 2 "$QD/t.0.0000000001.stall-1-1"
     r=$(date +%s)
     rq_start W 9
     rq_until rq_acquired W
@@ -1702,13 +1704,13 @@ sq14g() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
-    rq_check 'aged the lock three minutes' touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock three minutes' portable_touch_ago 3 "$QD/.decide.lock"
     rq_start W 5 HIMMEL_SUITE_SLOTS=2
     rq_until rq_ticket_exists W
     sleep 7
     rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
     rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
-    rq_check 'aged the lock eleven minutes' touch -d '11 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock eleven minutes' portable_touch_ago 11 "$QD/.decide.lock"
     rq_until rq_acquired W
     rq_check 'the hung live holder lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
     rq_check 'no decision lock left' rq_no_decide_lock
@@ -1975,14 +1977,6 @@ _suite_sem_uint() {
 
 _suite_sem_ppid() {
     local pid="$1" line
-    if [ -r "/proc/$pid/status" ]; then
-        while IFS= read -r line; do
-            case "$line" in
-                PPid:*) line=${line#PPid:}; printf '%s\n' "${line//[!0-9]/}"; return 0 ;;
-            esac
-        done <"/proc/$pid/status"
-        return 0
-    fi
     line=$(ps -o ppid= -p "$pid" 2>/dev/null) || line=''
     printf '%s\n' "${line//[!0-9]/}"
 }
@@ -2466,6 +2460,98 @@ rs_expiry_row() {
     rq_end
 }
 rq_pass_row "run-shell-tests.sh whose wait budget is spent exits 75 and leaves no queue ticket" rs_expiry_row
+
+# shellcheck source=testlib-late-mkdir.sh
+. "$REPO_ROOT/scripts/lib/testlib-late-mkdir.sh"
+race_row() {
+    local name="$1" folder="$2" body="$3" mode d got pids
+    for mode in once late; do
+        d="$SCRATCH/race-$name-$mode" pids=''
+        mkdir -p "$d/sem/slot-1"
+        cat >"$d/body.sh" <<RACER
+D='$d'
+. "\$1" || exit 9
+trap ': >"\$D/done"' EXIT
+hold() {
+    echo in >>"\$D/in"
+    for _ in \$(seq 300); do
+        [ ! -e "\$D/done" ] && [ "\$(wc -l <"\$D/in")" -lt 2 ] || break
+        sleep 0.1
+    done
+}
+$body
+RACER
+        if ! late_mkdir "$d/bin" "$folder" "$mode"; then fail "race: $name, $mode: fixture"; continue; fi
+        for _ in 1 2; do
+            env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$d/sem" PATH="$d/bin:$PATH" \
+                bash "$d/body.sh" "$REPO_ROOT/scripts/lib/suite-semaphore.sh" >>"$d/log" 2>&1 &
+            pids="$pids $!"
+        done
+        # shellcheck disable=SC2086  # a list of process ids
+        wait $pids
+        got=$(wc -l 2>/dev/null <"$d/in" | tr -d ' ')
+        if [ "$got" = 1 ] && [ "$(find "$d/bin" -name 'looked.*' | wc -l)" -ge 2 ]; then
+            pass "race: $name, $mode: one of two gets in"
+        else
+            fail "race: $name, $mode: ${got:-none} of two got in, want 1: $(tail -n 3 "$d/log")"
+        fi
+        if [ -e "$d/sem/$folder" ]; then fail "race: $name, $mode: $folder is left behind"; else pass "race: $name, $mode: $folder is gone"; fi
+    done
+}
+race_row slot slot-2 '_suite_sem_try "$D/sem/slot-2" race || exit 0
+hold
+grep -qx "pid=$$" "$D/sem/slot-2/owner" || echo "lost its slot" >>"$D/in"
+_suite_sem_drop "$D/sem/slot-2" "$$"'
+race_row "reclaim guard" slot-1.reclaim '_suite_sem_stale() { hold; return 1; }
+_suite_sem_reclaim "$D/sem/slot-1"'
+race_row "release guard" slot-1.reclaim '_suite_sem_read_owner() { hold; return 1; }
+_suite_sem_drop "$D/sem/slot-1" "$$"'
+race_row "decision lock" .decide.lock '_SQ_QUEUE="$D/sem" _SQ_ID=$(proc_tree_process_identity "$$")
+_suite_sem_decide_lock || exit 0
+hold
+_suite_sem_decide_unlock'
+race_row "decision reclaim guard" .decide.lock.reclaim '_SQ_QUEUE="$D/sem" _SQ_ID=$(proc_tree_process_identity "$$")
+mkdir -p "$D/sem/.decide.lock"
+: >"$D/sem/.decide.lock/old"
+_suite_sem_decide_stale() { [ -e "$1/old" ]; }
+mv() { hold; command mv "$@"; }
+_suite_sem_decide_lock && _suite_sem_decide_unlock'
+race_row "long-held log guard" long-held.lock 'SO_PID=1 SO_LABEL=race SO_STARTED=1 SO_DETAIL=""
+grep() { hold; command grep "$@"; }
+_suite_sem_log_long_held "$D" 1 2 3 "$D/sem"'
+
+d="$SCRATCH/race-left-guard"
+mkdir -p "$d/slot-1"
+cat >"$d/body.sh" <<'RACER'
+. "$1" || exit 9
+D=$2 MODE=$3
+find() {
+    local out
+    out=$(command find "$@")
+    if [ "$MODE" = replaced ] && [ "${2:-}" = -maxdepth ]; then
+        rm -rf "$1"
+        mkdir "$1"
+        echo new >"$1/claim"
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+}
+_suite_sem_stale() { echo in >>"$D/in"; [ "$MODE" = stay ] || exit 0; return 1; }
+_suite_sem_reclaim "$2/slot-1"
+RACER
+left_guard() { HIMMEL_SUITE_SEMAPHORE_DIR="$d" bash "$d/body.sh" "$REPO_ROOT/scripts/lib/suite-semaphore.sh" "$d" "$1" >/dev/null 2>&1; }
+left_guard killed
+left_guard stay
+got=$(wc -l <"$d/in" | tr -d ' ')
+if [ -d "$d/slot-1.reclaim" ] && [ "$got" = 1 ]; then pass "left guard: a fresh one keeps others out"; else fail "left guard: a fresh one keeps others out (got in: $got)"; fi
+find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
+left_guard stay
+left_guard stay
+got=$(wc -l <"$d/in" | tr -d ' ')
+if [ ! -e "$d/slot-1.reclaim" ] && [ "$got" = 2 ]; then pass "left guard: an old one is cleared"; else fail "left guard: an old one is cleared (got in: $got)"; fi
+left_guard killed
+find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
+left_guard replaced
+if grep -qx new "$d/slot-1.reclaim/claim"; then pass "left guard: a new one in its place stays"; else fail "left guard: a new one in its place stays"; fi
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"

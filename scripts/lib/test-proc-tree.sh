@@ -60,7 +60,12 @@ unset -f proc_tree_process_identity_matches
 # shellcheck disable=SC1091
 . "$HERE/proc-tree.sh"
 
+started() {
+    local i=0
+    until [[ "$(ps -ww -o command= -p "$livepid")" == "$1"* ]] || [ "$i" -ge 50 ]; do sleep 0.1; i=$((i + 1)); done
+}
 sleep 60 & livepid=$!
+started 'sleep 60'
 
 recorded=$(TZ=Asia/Jerusalem proc_tree_process_identity "$livepid")
 check "T12 identity: ps probe recorded a nonempty identity (not a vacuous pass)" "$([ -n "$recorded" ] && echo 1 || echo 0)" "1"
@@ -70,12 +75,43 @@ kill "$livepid" 2>/dev/null
 
 long_arg=$(printf 'A%.0s' $(seq 1 200))
 bash -c 'while :; do sleep 5; done' "$long_arg" & livepid=$!
+started 'bash -c'
 recorded=$(COLUMNS=20 proc_tree_process_identity "$livepid")
 check "T13 identity: ps probe recorded a nonempty identity (not a vacuous pass)" "$([ -n "$recorded" ] && echo 1 || echo 0)" "1"
 rc=0; COLUMNS=200 proc_tree_liveness_matches "$livepid" "$recorded" || rc=$?
 check "T13 identity: COLUMNS mismatch (recorded 20, judged 200) still matches live pid -> rc 0" "$rc" "0"
 
 kill "$livepid" 2>/dev/null
+
+# shellcheck source=prim.sh
+. "$HERE/prim.sh" || exit 1
+once=$(tmpdir) || exit 1
+# shellcheck disable=SC2317,SC2329  # called by proc_tree_group_members
+ps() {
+    rmdir "$once" 2>/dev/null && return 143
+    echo ' 4243  4242 S'
+}
+check "T14 group_members: a ps that was stopped is asked once more" "$(proc_tree_group_members 4242)" "4243"
+unset -f ps
+rc=0; proc_tree_group_alive 2147483647 || rc=$?
+check "T14 group_alive: a group without a process is gone" "$rc" "1"
+
+said=$(env LC_ALL=xx_NONE bash -s -- "$HERE/proc-tree.sh" 2>&1 <<'SH'
+. "$1"
+id=$(proc_tree_process_identity "$$")
+echo "identity ${id%%:*}"
+ps() { echo "own ps, language $LC_ALL, zone $TZ, columns ${COLUMNS:-none}"; }
+COLUMNS=80
+proc_tree_process_identity "$$"
+readonly TZ=Asia/Tokyo
+proc_tree_process_identity "$$"
+echo "fixed zone: rc $?"
+SH
+)
+check "T15 with a missing language a process is found" "$(grep '^identity' <<< "$said")" "identity posix"
+check "T15 a ps function of the caller is asked" "$(grep '^posix' <<< "$said")" "posix:own ps, language C, zone UTC, columns none"
+check "T15 a caller with a fixed time zone gets no identity" "$(grep '^fixed' <<< "$said")" "fixed zone: rc 1"
+check "T15 the identity never switches the language of bash itself" "$(grep -c 'proc-tree.sh: .*setlocale' <<< "$said")" "0"
 
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"

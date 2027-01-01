@@ -429,8 +429,8 @@ node tools/synthesis-candidates.mjs [vault] [--today YYYY-MM-DD] [--since YYYY-M
 ### Clip funnel (outcomes, read-only)
 
 `tools/clip-funnel.mjs --vault <v> [--as-of YYYY-MM-DD] [--days N]` prints one
-JSON document answering "is the pipeline doing its job". The morning report
-renders it as its `Clip funnel` block. It writes nothing to the vault and prints
+JSON document answering "is the pipeline doing its job". Run it by hand:
+no scheduled job renders it. It writes nothing to the vault and prints
 the same bytes on two runs. The window, the per-stage counts and the
 `stalled` rule are stated in the tool's header comment; the list below gives each
 stage's rules.
@@ -548,7 +548,7 @@ The clip-ingest brief (tracked in the operator's private handover repo) document
 This plugin lives in himmel as **independent triage LOGIC**, not embedded in a fork of any upstream skill. Why:
 
 - **LOGIC stays in himmel.** The `/triage-clips` and `/synthesize-clips` runbooks are pure-markdown agent instructions with no dependency on any specific upstream skill. They run against any vault that has a `Clippings/` folder and (optionally) a `_CLAUDE.md` Folder Map.
-- **Companion plugins.** Triage uses the skills and frontmatter conventions of `obsidian` and `obsidian-second-brain`. Both install from their own sources.
+- **No other plugin and no Obsidian app needed.** Triage reads and writes the Markdown files of the vault where they are.
 
 Trade-off accepted: a few Luna-flavored fallbacks in the command bodies (folder names like `30-Resources/Concepts/`, `20-Areas/`, `50-Journal/Daily/`). All such paths fall back to `<vault>/_CLAUDE.md` Folder Map for non-Luna vaults. Easy to delete the Luna-specific paragraphs if upstreaming a subset to `eugeniughelbur/obsidian-second-brain` later.
 
@@ -560,7 +560,7 @@ This plugin ships as part of himmel's marketplace. With the himmel marketplace r
 /plugin install obsidian-triage
 ```
 
-For optional Obsidian Markdown support, run `/plugin install obsidian@obsidian-skills` from [the upstream marketplace](https://github.com/kepano/obsidian-skills). Without `obsidian-markdown`, `/triage-clips` uses the conservative syntax subset documented in the command.
+`/triage-clips` writes the small set of Obsidian syntax documented in the command. If you already have a skill named `obsidian:obsidian-markdown`, it uses that.
 
 ## Usage
 
@@ -618,7 +618,8 @@ not a vendored fork (no `UPSTREAM_PIN`, no `plugin-upstreams.json` entry).
 
 **Attribution.** `hooks/validate-ai-first.sh` is ported from
 [eugeniughelbur/obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain)
-v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. The marketplace
+v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. Two added lines
+load `hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
 no longer carries that plugin; this one hook is the only piece himmel still uses.
 
 ## Idempotency

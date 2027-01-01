@@ -18,12 +18,21 @@ SRC="${TK_TREE:-$(cd "$SUITE_HERE/../../.." && pwd)}"
 BASE_SHA=b3135fe81b
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$SRC/scripts/lib/himmel-tmp.sh"
+# shellcheck source=../../lib/portable-time.sh
+. "$SRC/scripts/lib/portable-time.sh"
 SCR="$(himmel_tmp_mkdir tk8523)" || { echo "FAIL - himmel_tmp_mkdir"; exit 1; }
 export TMPDIR="$SCR" LC_ALL=C
 REAL_PGREP="$(command -v pgrep)"
 # shellcheck source=tick-test-fixture.sh
 . "$SUITE_HERE/tick-test-fixture.sh"
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
+
+failed_rows=()
+fail() {
+    printf 'FAIL - %s\n' "$1"
+    fails=$((fails + 1))
+    failed_rows+=("${1//$'\n'/ }")
+}
 
 REAL_NODE="$(command -v node)"
 ran_rows=" "
@@ -244,6 +253,9 @@ setTimeout(() => {}, 25000);' &
 fi
 
 tk8_blocks() {
+    cat > "$SCR/tk8-livestate" <<'LIVESTATE'
+    livestate_bytes="$(export LC_ALL=C; awk '$0 == "## Live state" { f = 1; n = length($0) + 1; next } f && /^## / { exit } f { n += length($0) + 1 } END { print n + 0 }' "$console_doc")"
+LIVESTATE
     cat > "$SCR/tk8-blk1" <<'BLK1'
 untracked=<n>[?] is the count of `# orphan session|pr|finished <...>` lines of orphan-scan.sh (a live
 session or open PR the fleet manifest does not list, or a live worker whose PR merged), printed one per
@@ -327,7 +339,7 @@ BLK4
     sed -n '/^    \[ -z "\$dev_summary" \]/,+1p' "$SUT" > "$SCR/tk8-dev-verbose"
     sed -n '/^    compact_field dev /,+1p' "$SUT" > "$SCR/tk8-dev-compact"
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
-        1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
+        3cb678281311169d4f2c81094d51440d93c6255b589a54a2f64b541977d5411c
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
     sed -n '/^hold-released=<released>/,/^$/p' "$SUT" > "$SCR/tk8-hr-help"
     sed -n '/^holdrel_tail=""$/,/^$/p' "$SUT" > "$SCR/tk8-hr-scan"
@@ -709,6 +721,97 @@ POOL
         printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
 POOL
 }
+tk8_unpart() {
+    cat > "$SCR/tk8-part" <<'PART'
+tick_progress=0
+[ "${TICK_PROGRESS:-0}" != 1 ] || tick_progress=1
+unset TICK_PROGRESS
+tick_t0="${EPOCHREALTIME:-}"
+tick_t0="${tick_t0//[!0-9]/}"
+tick_t0="${tick_t0:-${SECONDS}000000}"
+tick_last=0
+tick_part() {
+    [ "$tick_progress" = 1 ] || return 0
+    local now="${EPOCHREALTIME:-}"
+    now="${now//[!0-9]/}"
+    now=$(((${now:-${SECONDS}000000} - tick_t0) / 1000))
+    [ "$now" -ge "$tick_last" ] || now=$tick_last
+    tick_last=$now
+    printf '# tick-part %s %s\n' "$now" "$*"
+}
+tick_bound() {
+==
+tick_bound() {
+%%
+tick_part workers
+legs_summary=""
+==
+legs_summary=""
+%%
+tick_part prs "workers=$legs_summary tails=$tails_summary"
+tick_deadline_off
+pr_refused="$(mktemp "${TICK_TMPDIR:-
+==
+tick_deadline_off
+pr_refused="$(mktemp "${TICK_TMPDIR:-
+%%
+tick_part pool "prs=$prs"
+pool_free=""
+==
+pool_free=""
+%%
+tick_part checks "pool=$pool_summary"
+[ "$tick_progress" != 1 ] || printf '%s\n' "$queue_lines"
+board_fp=""
+==
+board_fp=""
+%%
+tick_part usage
+bank_cache="${TICK_BANK_CACHE_FILE:-
+==
+bank_cache="${TICK_BANK_CACHE_FILE:-
+%%
+tick_part fleet "$([ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ] || printf 'usage=%s' "$bank")"
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
+==
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
+%%
+tick_part rest "usage=$bank fleet=$fleet"
+api_credit_lines=''
+==
+api_credit_lines=''
+%%
+tick_part output
+if [ "$verbose" -eq 1 ]; then
+==
+if [ "$verbose" -eq 1 ]; then
+%%
+    [ "$tick_progress" = 1 ] || printf '%s\n' "$queue_lines"
+fi
+==
+    printf '%s\n' "$queue_lines"
+fi
+%%
+tick_part observe
+if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
+==
+if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
+%%
+tick_part end
+(exit "$tick_rc")
+==
+(exit "$tick_rc")
+%%
+PART
+    python3 -I -c '
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for block in open(sys.argv[2], encoding="utf-8").read().split("%%\n")[:-1]:
+    new, old = (part.rstrip("\n") for part in block.split("==\n"))
+    text = text.replace("\n" + new, "\n" + old, 1)
+sys.stdout.write(text)
+' "$1" "$SCR/tk8-part"
+}
 tk8_unpool() {
     python3 -I -c '
 import sys
@@ -728,8 +831,11 @@ for n in map(str, range(13, 23)):
 for n in map(str, range(14, 19)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+new = open(sys.argv[5], encoding="utf-8").read()
+old = new.replace("export LC_ALL=C; awk", "LC_ALL=C awk", 1)
+text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
+' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -785,6 +891,7 @@ if want_row TK8; then
         same 'TK8 hunk 1 inserts one line after base line 25 (24 plus the shellcheck directive line)' "${first%% +*}" '@@ -25,0'
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
+        same 'TK8 no part marker is left over' "$(grep -c '^+tick_part ' <<<"$d")" 0
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
         same 'TK8-insert every line of an inserted slack hunk names a slack variable or a locator' "$(diff -U0 "$BASE_SUT" "$SUT" | awk '/^@@/ { flush(); next } /^\+\+\+/ { next } /^\+/ { if ($0 ~ /tick_slack|FLEET_LAUNCH_/) slack = 1; else other = 1 } function flush() { if (slack && other) n++; slack = 0; other = 0 } END { flush(); print n + 0 }')" 0
         sed 's/capacity="UNDERFILLED:\$((10#\$fleet_cap - 10#\$fleet_live))"/capacity="UNDERFILLED:$((10#$fleet_cap - 10#$fleet_live + 0))"/' "$SUT" > "$SCR/tk8-mut-removed.sh"
@@ -825,12 +932,20 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
+        sed 's/^tick_part usage$/tick_part spend/' "$SUT" > "$SCR/tk8-mut-part.sh"
+        same 'TK8 another edit on a part marker is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part.sh" | grep -c '^@@')" 3
+        awk '/^tick_part usage$/ { next } { print } /^tick_part checks / { print "tick_part usage" }' "$SUT" > "$SCR/tk8-mut-part-moved.sh"
+        same 'TK8 a part marker moved to another place is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part-moved.sh" | grep -c '^@@')" 3
+        awk '/^tick_part observe$/ { next } /^tick_rc=\$\?$/ { print "tick_part observe" } { print }' "$SUT" > "$SCR/tk8-mut-part-end.sh"
+        same 'TK8 a part marker moved inside the end of the file is left over' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part-end.sh" | grep -c '^+tick_part ')" 1
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
         sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
         same 'TK8 another edit on a scoped worker scan is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-scan.sh" | grep -c '^@@')" 3
         sed "s/grep -q 'is not frozen' </grep -q 'not frozen' </" "$SUT" > "$SCR/tk8-mut-pipe.sh"
         same 'TK8 another edit on a line that no longer reads through a pipe is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pipe.sh" | grep -c '^@@')" 3
+        sed '/^    livestate_bytes=/s/length(\$0) + 1/length($0) + 2/' "$SUT" > "$SCR/tk8-mut-livestate.sh"
+        same 'TK8 another edit on the live-state byte count is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-livestate.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi
@@ -1491,7 +1606,7 @@ if want_row TK14; then
     : > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"; chmod 600 "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
     mkdir -p -m 700 "$TICKET_STATUS_STATE_DIR/workers" "$HIMMEL_JIRA_MIRROR" "$W/home/.himmel/state/holds"
     printf -- '---\nkey: "%s-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nlinks:\n  blocks: []\n---\n\n# %s-1: s\n' "$fx_kp" "$fx_kp" > "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
-    touch -d '-1 hour' "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
+    portable_touch_ago 60 "$HIMMEL_JIRA_MIRROR/$fx_kp-1.md"
     printf '{"lastSync":"%s","total":1,"project":"HIMMEL"}' "$(ago 5)" > "$HIMMEL_JIRA_MIRROR/.cursor.json"; chmod 600 "$HIMMEL_JIRA_MIRROR/.cursor.json"
     fresh_db
     st disable >/dev/null 2>&1
@@ -1578,5 +1693,7 @@ if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-state-db.sh'
     exit 0
 fi
+printf '%s\n' 'Failed rows:'
+printf '  %s\n' "${failed_rows[@]}"
 printf 'FAIL - test-tick-state-db.sh (%s failure(s))\n' "$fails"
 exit 1

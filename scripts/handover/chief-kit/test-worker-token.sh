@@ -13,6 +13,7 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; 
 matches() { printf '%s\n' "$2" | grep -qxE "$3" && pass "$1" || fail "$1 (got '$2', want /$3/)"; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/worker-token-test.XXXXXX")" || exit 1
+WORK="$(CDPATH='' cd -- "$WORK" && pwd -P)" || exit 1
 trap 'chmod -R u+rw "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"
 export HANDOVER_DIR="$WORK/root"
@@ -469,6 +470,12 @@ for mintform in "${forms[@]}"; do
     done
 done
 
+bucket
+ln -s "$B" "$WORK/bucket-link-$n"
+eq "WT20: mint through a linked folder uses the physical bucket" "$(wt mint "$WORK/bucket-link-$n/${D##*/}" Y-N1)" "$(physical 1)"
+mkdoc "$D"
+eq "WT20: and the real path reads that token" "$(wt current "$D")" "$(physical 1)"
+
 bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"
 t1="$(physical 1)"; t2="$(physical 2)"
 eq "WT21: rotation uses the physical bucket" "$(wt rotate "$D" --to "$S")" "$t2"
@@ -597,6 +604,12 @@ cp "$WORK/numeric-versions" "$REC"; before="$(cksum "$REC")"
 eq "WT27c: fixture supplies both decimal spellings" "$(grep -cE '"v":[12]\.0,' "$REC")" 2
 eq "WT27c: numeric fence and mint versions repeat" "$(wt mint "$D" Y-N1)" "$(physical 1)"
 eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
+
+bucket
+said="$(env LC_ALL=xx_NONE bash "$SUT" mint "$D" Y-N1 2>"$WORK/err")"; rc=$?
+case "$rc $said" in "0 Y-N1-"????????) said=yes ;; *) said="no: $rc $said" ;; esac
+eq "with a missing language a mint still gives a token" "$said" yes
+eq "a mint never switches the language of bash itself" "$(grep -c 'worker-token.sh: .*setlocale' "$WORK/err")" 0
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

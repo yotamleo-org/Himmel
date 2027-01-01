@@ -424,10 +424,10 @@ cp "$sb29/scripts/test-capstuck.sh" "$sb29/stuckdir/"
 cp "$sb29/scripts/test-capskip.sh" "$sb29/skipdir/"
 out29a=$(CAP29_DIR="$sb29" SUITE_FLAKE_LEDGER="$sb29/flake-ledger.jsonl" SUITE_TIMEOUT=2 SUITE_TIER_MODE=all bash "$RUNNER" "$sb29/slowdir" 2>&1); rc29a=$?
 runs29a=$(wc -l < "$sb29/slow.runs" 2>/dev/null | tr -d ' ')
-if [ "$rc29a" -eq 0 ] && [ "$runs29a" = 2 ] && grepq "$out29a" '\[FLAKE\] .*test-capslow\.sh'; then
-  pass "29a: a suite that overran its cap and finished on the rerun is a FLAKE, rc 0, run twice"
+if [ "$rc29a" -eq 1 ] && [ "$runs29a" = 2 ] && grepq "$out29a" '\[FLAKE\] .*test-capslow\.sh'; then
+  pass "29a: a suite that overran its cap and finished on the rerun is a FLAKE, rc 1, run twice"
 else
-  fail "29a: rc=$rc29a runs=$runs29a (want rc 0, 2 runs, a [FLAKE] line) output: $out29a"
+  fail "29a: rc=$rc29a runs=$runs29a (want rc 1, 2 runs, a [FLAKE] line) output: $out29a"
 fi
 
 out29b=$(CAP29_DIR="$sb29" SUITE_TIMEOUT=2 SUITE_TIER_MODE=all bash "$RUNNER" "$sb29/stuckdir" 2>&1); rc29b=$?
@@ -614,10 +614,10 @@ else
 fi
 out33=$(HOME="$sb33/home" HIMMEL_SUITE_LEDGER="$sb33/suite-runs.jsonl" SUM33_DIR="$sb33" SUITE_FLAKE_LEDGER="$sb33/flake-ledger.jsonl" SUITE_TIER_MODE=all bash "$RUNNER" "$sb33/flakedir" 2>&1); rc33=$?
 dur33=$(printf '%s\n' "$out33" | sed -n 's/^\[FLAKE\] .*test-flake33\.sh (first run rc=1, passed on retry, \([0-9][0-9]*\)s)$/\1/p')
-if [ "$rc33" -eq 0 ] && [ -n "$dur33" ] && [ "$dur33" -ge 6 ]; then
+if [ "$rc33" -eq 1 ] && [ -n "$dur33" ] && [ "$dur33" -ge 6 ]; then
   pass "33b: a flaked suite reports both attempts' seconds (${dur33}s)"
 else
-  fail "33b: rc=$rc33 dur='$dur33' (want rc 0 and a [FLAKE] line of at least 6s) output: $out33"
+  fail "33b: rc=$rc33 dur='$dur33' (want rc 1 and a [FLAKE] line of at least 6s) output: $out33"
 fi
 rm -rf "$sb33"
 fi
@@ -641,10 +641,10 @@ exit 1
 SHEOF
 chmod +x "$sb34/constdir/test-constskip.sh" "$sb34/newdir/test-newskip.sh"
 out34a=$(C34_DIR="$sb34" SUITE_FLAKE_LEDGER="$sb34/flake-ledger.jsonl" SUITE_TIER_MODE=all bash "$RUNNER" "$sb34/constdir" 2>&1); rc34a=$?
-if [ "$rc34a" -eq 0 ] && grepq "$out34a" '\[FLAKE\] .*test-constskip\.sh' && ! grepq "$out34a" -F '[RETRY-SKIP]'; then
-  pass "34a: a retry whose only SKIP also fired on the first attempt counts as a FLAKE, rc 0"
+if [ "$rc34a" -eq 1 ] && grepq "$out34a" '\[FLAKE\] .*test-constskip\.sh' && ! grepq "$out34a" -F '[RETRY-SKIP]'; then
+  pass "34a: a retry whose only SKIP also fired on the first attempt counts as a FLAKE, rc 1"
 else
-  fail "34a: rc=$rc34a (want rc 0, a [FLAKE] line, no [RETRY-SKIP]) output: $out34a"
+  fail "34a: rc=$rc34a (want rc 1, a [FLAKE] line, no [RETRY-SKIP]) output: $out34a"
 fi
 out34b=$(C34_DIR="$sb34" SUITE_FLAKE_LEDGER="$sb34/flake-ledger.jsonl" SUITE_TIER_MODE=all bash "$RUNNER" "$sb34/newdir" 2>&1); rc34b=$?
 if [ "$rc34b" -eq 1 ] && grepq "$out34b" '\[RETRY-SKIP\] .*test-newskip\.sh'; then

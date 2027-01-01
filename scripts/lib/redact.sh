@@ -1,39 +1,10 @@
 # shellcheck shell=bash
 # redact.sh — redact(): the secret shapes a hook must never write to disk or send off the host.
-# Sourced by scripts/hooks/log-classifier-denial.sh (before a denial is logged),
-# scripts/hooks/afk-denied-to-request.sh (a command that matches any shape files nothing) and
-# scripts/hooks/approval-grant-request.sh (the Bash call's description, before it reaches the sudo argv or the card).
-# scripts/lib/afk-sudo/afk_sudo.py ports the same shapes line by line; test-afk-sudo.sh holds
-# the two to the same output.
-# redact_check: reads stdin, returns 0 when no shape matches, else 10+i for the first
-# shape i that does and prints `shape=<name> precision=<high|low>`. Callers spawn it as
-# `bash -c '. <abs>/scripts/lib/redact.sh && redact_check'`.
-#
-# Not a full gitleaks port (that ruleset is upstream-maintained and huge) —
-# a bounded set of the shapes most likely to appear in a denied command:
-# GitHub/Slack/Telegram tokens, AWS keys, PEM key blocks, bearer auth headers,
-# a key/secret/token/password/pass/pwd assignment of ANY value length (a short
-# DB_PASS=hunter2 is exactly as sensitive as a long one), and the flag forms
-# `--password X`, `--token X`, `mysql -pX`. The flag rules over-match
-# (`ssh -p2222` reads as a -pX password): a false redaction costs nothing here,
-# a leak does.
-#
-# redact_high <text>: the precision=high shapes plus REDACT_HIGH_EXTRA_RE, none of the
-# low-precision assignment or flag rules, which corrupt paths and JSON. Every high shape
-# matches only characters outside a JSON string's quote and backslash and is replaced by
-# plain text, so running it over a whole JSON document keeps it parseable. It skips the
-# multi-line PEM block, which stays with redact().
-#
-# The sed shapes live in four index-aligned arrays (match regex, replacement, name,
-# precision): redact() builds its sed argv from them and redact_check greps the same
-# regexes, so the two cannot drift. The PEM block is the awk pass, the last name.
-#
-# Bash 3.2-compatible.
 _redact_kw='([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])'
 _redact_flag='(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)([[:space:]]+|=)'
 _redact_tail='([^[:space:]"'"'"'\\]|\\(.|$)|"(\\.|[^"\\])*("|\\?$)|'"'"'[^'"'"']*('"'"'|$))*'
 REDACT_SHAPE_RE=(
-    'gh[pousr]_[A-Za-z0-9]{20,}'
+    'ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}'
     'github_pat_[A-Za-z0-9_]{20,}'
     'sk-ant-[A-Za-z0-9_-]{20,}'
     'AKIA[0-9A-Z]{16}'
@@ -138,7 +109,7 @@ redact_check() {
     _in=$(cat && printf x) || return 2
     _in=${_in%x}
     while [ "$_i" -lt "${#REDACT_SHAPE_RE[@]}" ]; do
-        LC_ALL=C grep -E -q -e "${REDACT_SHAPE_RE[$_i]}" 2>/dev/null <<<"$_in"
+        (export LC_ALL=C; grep -E -q -e "${REDACT_SHAPE_RE[$_i]}" 2>/dev/null <<<"$_in")
         _rc=$?
         if [ "$_rc" = 0 ]; then
             printf 'shape=%s precision=%s\n' "${REDACT_SHAPE_NAMES[$_i]}" "${REDACT_SHAPE_PRECISION[$_i]}"
@@ -147,7 +118,7 @@ redact_check() {
         [ "$_rc" = 1 ] || return 2
         _i=$((_i+1))
     done
-    _pem=$(LC_ALL=C awk '/-----BEGIN[A-Z ]*PRIVATE KEY-----/ { print "y"; exit }' <<<"$_in") || return 2
+    _pem=$(env LC_ALL=C awk '/-----BEGIN[A-Z ]*PRIVATE KEY-----/ { print "y"; exit }' <<<"$_in") || return 2
     if [ "$_pem" = y ]; then
         printf 'shape=%s precision=%s\n' "${REDACT_SHAPE_NAMES[$_i]}" "${REDACT_SHAPE_PRECISION[$_i]}"
         return $((10 + _i))

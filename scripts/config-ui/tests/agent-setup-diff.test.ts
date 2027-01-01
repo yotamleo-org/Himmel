@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, beforeEach, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { scanAgentSetup } from "../agent-setup-scan";
+import { usePolicyHome } from "./policy-home";
 // @ts-ignore plain browser ES module, no types
 import { renderAgentSetup } from "../public/agent-setup.js";
 // @ts-ignore plain browser ES module, no types
@@ -16,7 +17,16 @@ const REPO = join(import.meta.dir, "../../..");
 const TOKEN = "t".repeat(64);
 const SECRET = "sk-abcdef0123456789SECRETvalue";
 const dirs: string[] = [];
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+let restoreHome: () => void;
+beforeEach(() => {
+  const home = mkdtempSync(join(tmpdir(), "agent-policy-"));
+  dirs.push(home);
+  restoreHome = usePolicyHome(home);
+});
+afterEach(() => {
+  restoreHome();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 
 function machine() {
@@ -36,7 +46,7 @@ function machine() {
   put(join(home, ".codex", "config.toml"), `model = "m"\n[mcp_servers.alpha]\ncommand = "x"\nenv = { K = "${SECRET}" }\n[mcp_servers.beta]\nurl = "https://y.invalid"\n`);
   put(join(home, ".gemini", "settings.json"), JSON.stringify({ mcpServers: { gem: { command: "x", env: { T: SECRET } } } }));
   put(join(home, ".config", "systemd", "user", "thing.service"), `[Service]\nExecStart=/bin/true --token=${SECRET}\n`);
-  return { dir, home, env: { HOME: home, HIMMEL_REPO: REPO, PATH: process.env.PATH } };
+  return { dir, home, env: { HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_REPO: REPO, PATH: process.env.PATH } };
 }
 const row = (rows: any[], kind: string, item: RegExp | string, harness = "Claude Code") =>
   rows.find((r) => r.harness === harness && r.kind === kind && (typeof item === "string" ? r.item === item : item.test(r.item)));
@@ -241,13 +251,13 @@ test("an unreadable skills path or a malformed settings file never hides the res
   const home = join(dir, "home");
   put(join(home, ".claude", "skills"), "a regular file, not a directory");
   put(join(home, ".codex", "config.toml"), "[mcp_servers.alpha] # comment\ncommand = \"x\"\n");
-  const m = scanAgentSetup({ HOME: home, HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
+  const m = scanAgentSetup({ HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
   expect(m.sources.find((s: any) => s.harness === "Claude Code skills")).toMatchObject({ state: "error" });
   expect(row(m.rows, "mcp", "alpha", "Codex")).toMatchObject({ verdict: "no-list" });
   const home2 = join(dir, "home2");
   put(join(home2, ".claude", "settings.json"), "{ not json");
   put(join(home2, ".claude", "skills", "stray-skill", "SKILL.md"), "x");
-  const m2 = scanAgentSetup({ HOME: home2, HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
+  const m2 = scanAgentSetup({ HOME: home2, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
   expect(m2.sources.find((s: any) => s.harness === "Claude Code")).toMatchObject({ state: "error" });
   expect(row(m2.rows, "skill", "stray-skill")).toMatchObject({ verdict: "unapproved" });
 });

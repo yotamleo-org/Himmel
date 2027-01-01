@@ -68,7 +68,7 @@ fi
 pstart() {
     local s
     if ! s="$(cat "/proc/$1/stat" 2>/dev/null)"; then
-        s="$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+        s="$(env TZ=UTC0 LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)" || return 1
         [ -n "$s" ] || return 1
         printf '%s\n' "$s" | tr -s ' ' '_'
         return

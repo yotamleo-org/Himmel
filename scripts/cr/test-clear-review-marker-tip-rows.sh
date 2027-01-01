@@ -47,11 +47,11 @@ build_repo_template() {
     mkdir -p "$REPO_TEMPLATE/scripts/cr" "$REPO_TEMPLATE/scripts/lib" "$REPO_TEMPLATE/scripts/lint" "$REPO_TEMPLATE/bin" \
         || { rm -rf "$REPO_TEMPLATE"; return 1; }
     local f
-    for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
+    for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
         cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
-    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh prim.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
         cp "$LIB_DIR/$f" "$REPO_TEMPLATE/scripts/lib/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
@@ -63,7 +63,7 @@ build_repo_template() {
 
 make_repo() {
     tmp=$(fixture_mktemp_dir) || return 1
-    cp -r "$REPO_TEMPLATE"/. "$tmp"/ || { rm -rf "$tmp"; return 1; }
+    cp -R "$REPO_TEMPLATE"/. "$tmp"/ || { rm -rf "$tmp"; return 1; }
 }
 
 write_marker() {

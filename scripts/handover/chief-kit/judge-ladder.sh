@@ -1,27 +1,24 @@
 #!/usr/bin/env bash
 # judge-ladder.sh — convene a judge at the cheapest tier that can rule.
-#
-#   next-tier <cheap|mid|top|sonnet|opus|fable>
-#                                   the tier a judge escalates to when it returns above-my-tier
-#   convene <seat> <mid|top|opus|fable>
-#                                   spend one convening from the seat's per-window class budget
-#   convene <seat> <cheap|sonnet> --delta finding
-#                                   a cheap/Sonnet seat: only the re-judge of a push whose
-#                                   delta-class.sh printed finding. An ordinary first or trust
-#                                   judge starts at mid/opus.
-#   resolve <provider> <cheap|mid|top|sonnet|opus|fable>
-#                                   print `<model> <effort>` for that configured T3 provider
-#                                   and calibrated class tier; refuses unranked providers/tiers
-#   breakglass <finding-class>      route a substrate-lying finding class straight to the operator
-#
 # Exit: 0 ok · 2 bad usage, unranked provider/tier or ordinary class · 3 refused: budget exhausted, state lock busy or budget uncountable (refusing is fail-safe).
-# State: one "<epoch> <seat> <class>" line per convening in $JUDGE_LADDER_STATE (default
-# <handover_root>/.judge-ladder). Legacy sonnet/opus/fable aliases share the same per-seat
-# per-window class budget as cheap/mid/top so mixed callers cannot double-spend.
-# Knobs: JUDGE_LADDER_{CHEAP,MID,TOP}_CAP (fallback JUDGE_LADDER_{SONNET,OPUS,FABLE}_CAP) per seat per
-# JUDGE_LADDER_WINDOW seconds; JUDGE_LADDER_NOW pins the clock for tests. bash 3.2-safe.
-#
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+judge-ladder.sh: pick the cheapest judge tier that can rule, under a per-seat budget.
+Usage: judge-ladder.sh next-tier <cheap|mid|top|sonnet|opus|fable>
+       judge-ladder.sh route <first|re-judge> <trust|non-trust|finding|none> [<head>]
+       judge-ladder.sh convene <seat> <mid|top|opus|fable>           spends one convening
+       judge-ladder.sh convene <seat> <cheap|sonnet> --delta finding
+       judge-ladder.sh resolve <provider> <cheap|mid|top|sonnet|opus|fable>
+       judge-ladder.sh breakglass <finding-class>                    route straight to the operator
+Env: JUDGE_LADDER_{CHEAP,MID,TOP}_CAP, JUDGE_LADDER_WINDOW (seconds, default 3600),
+JUDGE_LADDER_STATE (state file).
+Exit: 0 ok; 2 bad usage, unranked provider or tier, or an ordinary finding class;
+3 refused: budget exhausted, state lock busy or budget uncountable.
+EOF
+  exit 2 ;;
+esac
 
 CHEAP_CAP="${JUDGE_LADDER_CHEAP_CAP:-${JUDGE_LADDER_SONNET_CAP:-20}}"
 MID_CAP="${JUDGE_LADDER_MID_CAP:-${JUDGE_LADDER_OPUS_CAP:-10}}"
@@ -130,15 +127,14 @@ print(d["rule"], d["alias"], d["effort"])' 2>/dev/null)" \
     lock="$state.lock"
     tries=0
     # prim-ok: a bounded ~10 s try that refuses with exit 3; with_lock waits without a deadline
-    until mkdir "$lock" 2>/dev/null; do
+    until { mkdir "$lock" && { ( set -C; : > "$lock/owner" ) || { rmdir "$lock"; false; }; }; } 2>/dev/null; do
       tries=$((tries + 1))
       [ "$tries" -lt 100 ] || { echo "judge-ladder: state lock busy; refusing" >&2; exit 3; }
       sleep 0.1
     done
-    trap 'rmdir "$lock" 2>/dev/null' EXIT
+    trap 'rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null' EXIT
     used=0
     if [ -f "$state" ]; then
-      # ENVIRON, not -v: awk -v would interpret backslash escapes in the seat.
       used="$(JL_SEAT="$seat" awk -v now="$NOW" -v win="$WINDOW" -v c="$cls" '
         function norm(x) {
           if (x == "sonnet" || x == "cheap") return "cheap"

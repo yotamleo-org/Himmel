@@ -1783,8 +1783,6 @@ syncBuiltinESMExports();\n`);
   assert.equal(JSON.parse(r.stdout).reason, 'lock-path-in-use');
 });
 
-import './api-affinity.test.mjs';
-
 const keyVerb = (f, verb, account = 'A') => spawnSync(process.execPath, [SUT, verb], { env: { ...f.env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });
 const ledger = (f) => JSON.parse(readFileSync(f.paths.state, 'utf8'));
 

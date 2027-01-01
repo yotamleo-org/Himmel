@@ -1,57 +1,30 @@
 #!/usr/bin/env bash
 # billed-exempt: the API lane launcher, off unless HIMMEL_API_LANE=on; it sources llm-backend.sh for the account list only
 # one-shot API-key launcher.
-# Runs ONE print-mode call billed to the API credit of HIMMEL_API_ACCOUNT, with
-# auth isolation, a roster check, the API bank gate and a reserve/settle ledger entry.
-# Deliberately NOT native-auth-pin: this lane is the API-key exception, so it
-# removes the other credential sources itself instead of pinning native auth.
-#
-# Usage: claude-api.sh -p [prompt] --model M --permission-mode default|plan|acceptEdits|dontAsk|auto \
-#                      --max-budget-usd N [--output-format json] [--effort E]
-#                      [--append-system-prompt-file F]  (no other flags)
-# Env:   HIMMEL_API_LANE=on  HIMMEL_API_ACCOUNT=<letter of LLM_API_ACCOUNTS>|auto  [HIMMEL_API_KEY_ID=<roster id>]
-#        ANTHROPIC_API_KEY, or else <state_dir>/key-<account>.env (mode 600); never printed, logged,
-#        exported or passed on a command line. auto = the earliest-expiring grant with room for the budget,
-#        allowed for HIMMEL_API_KIND=graphify, or a kind the role map maps, in the himmel repo.
-#        [HIMMEL_API_TOOLS=<comma list>]  opt-in tool grant, a subset of Read,Edit,Write,Glob,Grep,Bash; unset/empty = tool-free (default)
-#        [HIMMEL_API_KIND=<label>] run kind for the cache report (eval|judge|bulk|critic|graphify|cull|probe; a caller sets its own, default other)
-#        [HIMMEL_API_CACHE_TTL=5m|1h] prompt-cache lifetime of the call (default 5m)
-#        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the launcher stops a call at this age, and the credit-state sweep releases a reservation older than it plus the five-second kill grace (default 3600)
-#        [HIMMEL_API_BRANCH=<branch> HIMMEL_API_HEAD=<sha> HIMMEL_API_PR=<number>] the work the call belongs to; written to
-#        the launch record so a cost can be joined to a PR by key (absent = empty / null)
-#        [HIMMEL_API_FALLBACK=on] opts this caller into the subscription fallback below; unset or any other value is off (default off).
-#        A judge or eval call also needs the station grant, and a critic call needs a chain ending in sub as well.
-#        [HIMMEL_API_CHAIN=<letters>[,sub]] the user's own chain: the accounts named, tried in that order (a credit-exhausted or
-#        rejected account moves the call to the next one), then the subscription only when the chain ends in sub. It replaces
-#        HIMMEL_API_ACCOUNT for the call, so it names no repo gate; a chain of sub alone needs no API lane, account or key. An
-#        explicit HIMMEL_API_FALLBACK=off wins over sub. Judge, critic and eval chains require the station grant for sub.
-#        Unset = the behaviour above.
-#        [HIMMEL_API_ALERT_CMD=<path>] test seam: the alert sender, run with TG_* in its env (default the Telegram
-#        notification sender, scripts/telegram/session-status.ts)  [HIMMEL_API_ALERT_DIR=<dir>] rate-limit stamps
-#        [HIMMEL_API_ALERT_ENV_ROOT=<dir>] test seam: the directory whose .env the alert reads its chat ids from
-# OFF by default. Failure path (docs/internals/api-lane.md): a refusal (exit 2), a rejected account (exit 6)
-#        or any other non-zero call exit still happens first, then sends ONE Telegram alert (kind, account, class,
-#        exit code, one-line reason, never the key; one per kind and class per hour; never for the decision-525 auto
-#        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back) as the monitor
-#        kind api-lane-alert. A call-failed alert goes to the live T3 chief first, then to an armed
-#        chief's inbox if no T3 route exists. An unconfirmed T3 send goes to the operator. An alert with no operator chat is a stderr line and one
-#        <alert dir>/undelivered.jsonl row, never a stamp. Only with HIMMEL_API_FALLBACK=on does it then re-run the same prompt
-#        once as a subscription `claude -p`: native auth (every API-key variable removed), the same model,
-#        permission mode, tool grant and budget cap, --output-format json. The fallback runs only when the native
-#        usage preflight says PROCEED, BANK-STALE or BANK-UNKNOWN; SKIPPED-BANK or SKIPPED-FLEET skips it and the
-#        alert says so. The api lane itself refuses only on a real block, named in the alert: its own admission
-#        limit or a live ledger lock; no credit reading, reset date or spend-cap estimate refuses unless the roster
-#        sets enforce_budget (an exhaustion mark orders auto routing, and a success clears it). A prompt on stdin is kept in a mode-600 scratch file (removed on every exit) that the API call
-#        reads and the fallback replays byte for byte; it is never printed, logged or put in an argv. A malformed request
-#        never falls back. A call granted
-#        Edit, Write or Bash falls back only from a refusal before any request (exit 2), never from a run that started
-#        (exit 6 included), which may have half-done its edits. The fallback writes its own launch record row (lane sub-fallback).
-# Exit: the call's own code; 2 a refusal before any request; 10 a managed fleet launch refused or not committed,
-#       before any request; 6 the provider answered "Credit balance is too low" or
-#       "Invalid API key" (the account is marked, and a looping caller stops instead of retrying it).
-#       When the fallback ran, its own exit code replaces any of these.
+# Exit: the call's own; 2 refused before any request, 10 fleet launch refused, 6 credit or key rejected.
 set -u
 case "${TMPDIR:-}" in ''|/*) ;; *) unset TMPDIR ;; esac
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+claude-api.sh: one print-mode claude call billed to API credit, not the subscription. OFF by default.
+Usage: claude-api.sh -p [prompt] --model M --permission-mode default|plan|acceptEdits|dontAsk|auto
+         --max-budget-usd N [--output-format json] [--effort E] [--append-system-prompt-file F]
+Env: HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT=<letter>|auto, HIMMEL_API_KEY_ID; the key comes from
+  ANTHROPIC_API_KEY or <state dir>/key-<account>.env (mode 600) and is never printed or logged.
+  HIMMEL_API_TOOLS (subset of Read,Edit,Write,Glob,Grep,Bash; default tool-free), HIMMEL_API_KIND,
+  HIMMEL_API_CACHE_TTL=5m|1h, HIMMEL_API_CALL_TIMEOUT_S (default 3600),
+  HIMMEL_API_BRANCH / HIMMEL_API_HEAD / HIMMEL_API_PR (recorded with the launch),
+  HIMMEL_API_FALLBACK=on (re-run a failed call on the subscription; default off),
+  HIMMEL_API_CHAIN=<letters>[,sub] (accounts tried in order; sub = the subscription).
+  Judge, critic and eval calls reach the subscription only with the station grant.
+A rejected key or failed call can alert the chief or the operator; most refusals alert nobody
+(docs/internals/api-lane.md).
+Exit: the call's own; 2 refusal before any request; 10 fleet launch refused; 6 credit or key
+rejected (stop, do not retry). When the fallback ran, its status replaces these.
+EOF
+  exit 2 ;;
+esac
 
 PROBE=0
 [ "${HIMMEL_API_KIND:-}" != probe ] || [ -z "${HIMMEL_PROBE_RUN:-}" ] || PROBE=1
@@ -136,7 +109,7 @@ api_runtime_exit() {
 }
 trap api_runtime_exit EXIT
 
-# A just-forked subshell still holds our traps, so end it with SIGKILL: https://www.gnu.org/software/bash/manual/bash.html#Signals
+# A just-forked subshell still holds our traps, so end it with SIGKILL.
 drop_timer() {
   [ -z "${1:-}" ] || { kill -KILL "$1" && wait "$1"; } 2>/dev/null
   return 0
@@ -998,7 +971,7 @@ trap on_signal TERM INT HUP
 
 CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
 if [ "$PROBE" = 0 ]; then
-  SESSION_ID="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || node -p 'require("node:crypto").randomUUID()')"
+  SESSION_ID="$(env -u NODE_OPTIONS node -p 'require("node:crypto").randomUUID()')"
   SESSION_ID="$(printf '%s' "$SESSION_ID" | tr 'A-F' 'a-f')"
   [[ "$SESSION_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || SESSION_ID=""
   [ -z "$SESSION_ID" ] || SID_ARGS=(--session-id "$SESSION_ID")

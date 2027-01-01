@@ -51,6 +51,6 @@ A PR changing a runtime file under `scripts/config-ui/`, once `scripts/verify/e2
 6. Only a generated dependency-only PR may lack a ticket key.
 
 ```text
-E2E: browser report-the-morning-report-page-day-selector-five, report-the-five-tiles-share-one-line-at-1280-px
-E2E: browser report-the-shift-page-bar-stays-empty-after-the, report-the-four-settings-show-on-configure-save
+E2E: browser settings-j3-the-page-is-configure-its-rail-entry, settings-j3-at-390-px-no-tile-makes-the-page-scr
+E2E: browser setup-j7-a-commit-rules-change-shows-its-dry-run, setup-j8-a-handover-root-change-shows-its-dry-ru
 ```

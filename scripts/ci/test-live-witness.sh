@@ -20,6 +20,13 @@ mkdir -p "$HOME"
 export SUITE_LIVE_EXEMPT="$sb/exempt-none"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME LIVE_WITNESS_ACCOUNT_HOME
 
+if HIMMEL_LUNA_CONFIG_PATH="$sb/outer.json" HIMMEL_LANE_POLICY_PATH="$sb/outer-lanes.json" HIMMEL_POLICY_FOLLOWS_HOME=0 bash "$LW" run --label policy -- bash -c '
+    [ "${HIMMEL_POLICY_FOLLOWS_HOME:-}" = 1 ] && [ -z "${HIMMEL_LUNA_CONFIG_PATH:-}${HIMMEL_LANE_POLICY_PATH:-}" ] && [ -f "$HOME/.himmel/config.json" ]'; then
+  pass "policy follows the decoy home"
+else
+  fail "the wrapped command inherited the caller's settings"
+fi
+
 echo "== W1: a write under the decoy HOME exits 86 and names the label and the path =="
 out=$(bash "$LW" run --label x -- bash -c 'mkdir -p "$HOME/.claude/p"' 2>&1)
 rc=$?
@@ -156,6 +163,36 @@ printf '*/scripts/foo/test-x.sh %s1 reason\n' "$_TK" > "$sb/exempt-last"
 out=$(env SUITE_LIVE_EXEMPT="$sb/exempt-last" bash "$LW" run --label x -- true 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ]; then pass "W10: a one-suite glob still loads"; else fail "W10: expected 0 for */scripts/foo/test-x.sh, got $rc; out: $out"; fi
+
+echo "== W11: the go program counts nothing in the decoy home, and any other write under .config is still a hit =="
+out=$(bash "$LW" run --label x -- bash -c '[ "$(cat "$HOME/.config/go/telemetry/mode")" = off ]' 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "W11: the counters are off, and the switch itself is no hit"; else fail "W11: expected 0, got $rc; out: $out"; fi
+if command -v go >/dev/null 2>&1; then
+  mkdir -p "$sb/gosrc"
+  printf 'module x\n' > "$sb/gosrc/go.mod"
+  printf 'package main\nfunc main() {}\n' > "$sb/gosrc/main.go"
+  out=$(cd "$sb/gosrc" && env GOCACHE="$sb/gocache" GOTOOLCHAIN=local GOFLAGS= bash "$LW" run --label x -- go build -o "$sb/gobin" . 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -s "$sb/gobin" ]; then pass "W11: a real go build is no hit"; else fail "W11: go build: expected 0, got $rc; out: $out"; fi
+else
+  echo "  NOTE  W11: no go program here, so the real build is not run"
+fi
+for _f in .config/x .config/himmel/x .config/go/env .config/go/telemetry/local/x.count; do
+  out=$(bash "$LW" run --label x -- bash -c 'mkdir -p "$HOME/${1%/*}" && : > "$HOME/$1"' _ "$_f" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 86 ] && grepq "$out" -F "wrote $_f"; then pass "W11: a write to $_f is a hit"; else fail "W11: $_f: expected 86 and its name, got $rc; out: $out"; fi
+done
+w11_hit() {
+  out=$(bash "$LW" run --label x -- bash -c "$3" _ "$sb/w11-$4" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 86 ] && grepq "$out" -F "$2"; then pass "W11: $1 is a hit"; else fail "W11: $1: expected 86 and '$2', got $rc; out: $out"; fi
+}
+w11_hit "a changed switch" 'wrote .config/go/telemetry/mode' 'echo on > "$HOME/.config/go/telemetry/mode"' a
+w11_hit "a removed switch" 'removed .config/go/telemetry/mode' 'rm "$HOME/.config/go/telemetry/mode"' b
+w11_hit "a removed .config" 'removed .config ' 'rm -rf "$HOME/.config"' c
+w11_hit "a .config that is now a link to the same files" 'removed .config ' 'mv "$HOME/.config" "$1" && ln -s "$1" "$HOME/.config"' d
+w11_hit "a seeded file that is now a link to the same file" 'removed .claude.json ' 'mv "$HOME/.claude.json" "$1" && ln -s "$1" "$HOME/.claude.json"' e
 
 echo
 if [ "$failures" -eq 0 ]; then
