@@ -296,13 +296,15 @@ restore_nocasematch=0
 shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
-  said=""
+  said=""; remarked=""
   if [ "$ev" = PermissionRequest ]; then
     captured="$( exec 3>&1
       errors="$( { printf '%s' "$input" | bash "$script" 2>&1 >&3 3>&-; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
       printf '\036%s' "${errors//$'\036'/}" )"
     said="${captured%$'\036'*}"
-    captured="$said${captured##*$'\036'}"
+    remarked="${captured##*$'\036'}"
+    captured="$said$remarked"
+    remarked="${remarked%EXIT:*}"
   else
     captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
   fi
@@ -322,14 +324,16 @@ for script in "${scripts[@]}"; do
   [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
   case "$ev" in
     PreToolUse|PermissionRequest)
-      case "$out" in
-        *'"decision"'*)
-          printf '%s\n' "$out" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
-          if [ "$?" != 1 ] && { printf '%s\n' "$out" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
-             printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
-            is_deny=1
-          fi ;;
-      esac
+      for answer in "$out" "$remarked"; do
+        case "$answer" in
+          *'"decision"'*)
+            printf '%s\n' "$answer" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+            if [ "$?" != 1 ] && { printf '%s\n' "$answer" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+               printf '%s\n' "$answer" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
+              is_deny=1
+            fi ;;
+        esac
+      done
       if [ "$is_deny" = 1 ]; then
         case "$out" in
           *[![:space:]]*) ;;

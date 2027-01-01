@@ -461,10 +461,17 @@ mk_member cpermboth.sh 'echo perm-stdout-xyz; echo perm-stderr-xyz >&2' 'exit 2'
 CHAIN_STDIN="$PERM_EV" run_chain cpermboth.sh --permission-request
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-stdout-xyz && grepq "$text" -F -e perm-stderr-xyz; then ok "permission request: a refusal carries what the check wrote to both outputs"
 else bad "permission request: a refusal carries what the check wrote to both outputs (out=$cout)"; fi
-mk_member cpermglued.sh 'printf "a warning" >&2; printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":\"perm-glued-xyz\"}}}"' 'exit 0'
+mk_member cpermglued.sh 'printf "a warning"; printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":\"perm-glued-xyz\"}}}"' 'exit 0'
 CHAIN_STDIN="$PERM_EV" run_chain cpermglued.sh --permission-request
 if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-glued-xyz; then ok "permission request: a refusal right behind a warning on the same line counts"
 else bad "permission request: a refusal right behind a warning on the same line counts (out=$cout)"; fi
+mk_member cpermoldline.sh 'echo "{\"decision\":\"block\",\"reason\":\"perm-old-xyz\"}" >&2; printf "a status"' 'exit 0'
+mk_member cpermoldlines.sh 'printf "%s\n" "{" "\"decision\":" "\"block\", \"reason\": \"perm-old-xyz\"}" >&2; echo "{}"' 'exit 0'
+for member in cpermoldline.sh cpermoldlines.sh; do
+  CHAIN_STDIN="$PERM_EV" run_chain "$member+c2.sh" --permission-request
+  if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-old-xyz && [ "$clog" = "$member " ]; then ok "permission request, control: the old form of a refusal on the error output of $member still refuses"
+  else bad "permission request, control: the old form of a refusal on the error output of $member still refuses (log='$clog', out=$cout)"; fi
+done
 CHAIN_STDIN="$PERM_EV" run_chain 'cpermallow.sh+c2.sh' --permission-request
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cpermallow.sh c2.sh " ]; then ok "permission request: a check that allows leaves the question to Codex"
 else bad "permission request: a check that allows leaves the question to Codex (log='$clog', out=$cout)"; fi
