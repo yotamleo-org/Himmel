@@ -1,12 +1,12 @@
 # Update
 
-Two steps: update the himmel download, then refresh the copies in each project.
+Two steps: update your himmel clone, then refresh the copies in each project.
 
-This page is for a download made with `git clone`, in `~/himmel`. For every other kind of
-install, and for each part of an update in detail, see
-[the update reference](updating.md).
+This page is for an install from a `git clone` in `~/himmel` that follows himmel's releases, as
+every new `himmelctl install` does. For every other kind of install, and for each part of an
+update in detail, see [the update reference](updating.md).
 
-## 1. Update the download
+## 1. Update the clone
 
 To look first:
 
@@ -14,8 +14,8 @@ To look first:
 bash ~/himmel/scripts/himmel-update.sh --check
 ```
 
-It installs nothing. It asks the place your download came from what is new, and writes a
-log file in `~/.himmel/logs`.
+It installs nothing. It fetches the tags from `origin`, shows what is new, and writes a log file
+in `~/.himmel/logs`.
 
 Then update:
 
@@ -23,19 +23,18 @@ Then update:
 himmelctl update
 ```
 
-If your terminal does not know `himmelctl`, write
-`node ~/himmel/scripts/himmelctl/bin.js` in its place.
+If `himmelctl` is not on your `PATH`, use `node ~/himmel/scripts/himmelctl/bin.js` instead.
 
-The download moves to the newest release your install follows. A new install follows
-pre-releases too; [Release channels](updating.md#release-channels) says how to change that.
-The update also brings the other parts of himmel up to date: its plugins, the Claude Code and
-Codex programs, and shared settings in your home folder. A table at the end says what
-happened to each part.
+The clone moves to the newest release tag your install follows, with a detached `HEAD`. A new
+install follows pre-releases too; [Release channels](updating.md#release-channels) says how to
+change that. The update also covers himmel's plugins, the Claude Code and Codex CLIs, and
+user-level settings in your home directory. A table at the end says what happened to each part.
 
 ## 2. Refresh each project
 
-The checks in your project are copies, and the first step does not change them. Do this in
-each project; `himmelctl projects` lists them. Start with no changes of your own open:
+The checks in your project are copies, and the first step does not change them. When it is
+done, it names each project whose copies are older. Do this in each of them, from a clean
+working tree:
 
 ```bash
 cd ~/your-project
@@ -49,9 +48,11 @@ git status
 git diff
 ```
 
-Commit the changes, and bring the branch to main the way you always do. If you had changed
-one of the copies yourself, your version is replaced; the line that starts with `replaced`
-names the backup.
+Commit the changes and open a pull request as usual. If you had changed one of the copies
+yourself, your version is replaced; the line that starts with `replaced` names the backup.
+
+With many projects, `bash ~/himmel/scripts/himmel-update.sh --projects` updates himmel and
+refreshes every project that has nothing uncommitted. You commit the result in each one.
 
 ## After the update
 
@@ -64,12 +65,12 @@ names the backup.
 
 ## If the update stops
 
-Parts that were already updated stay updated, and the table marks the ones it did not reach
-with `not-attempted`. Fix the cause, then run the update again.
+Parts that were already updated stay updated. When the update ends with its table, the parts it
+did not reach are marked `not-attempted`. Fix the cause, then run the update again.
 
 | What you see | What to do |
 |---|---|
-| `checkout has uncommitted changes — refusing to` | Somebody changed files in the himmel download. Look at them with `git -C ~/himmel status`, then commit them or put them aside. |
-| `histories diverged; resolve manually, then re-run` | Your download holds commits that himmel does not have. Look at both before you choose. |
-| `could not fetch tags from origin` | Your computer did not reach the place the download came from. Check your connection. |
+| `checkout has uncommitted changes — refusing to` | The himmel clone has local changes. Look at them with `git -C ~/himmel status`, then commit or stash them. |
+| `histories diverged; resolve manually, then re-run` | Your clone has commits that the release does not have. Compare the two before you decide which to keep. |
+| `could not fetch tags from origin` | `origin` could not be reached. Check your connection and the remote. |
 | `update: nothing was pulled.` | Claude Code is too old, or its version cannot be read. The same line names the command that helps. |

@@ -301,17 +301,39 @@ clear_retired_harness_entries() {
     return 0
 }
 
+_project_install_only() {
+    local rc=0
+    [ -f "$ROOT/scripts/lib/user-scope-install.sh" ] || return 1
+    bash "$ROOT/scripts/lib/user-scope-install.sh" || rc=$?
+    [ "$rc" -eq 1 ]
+}
+
+_t3_left_alone() {
+    local file="$1" roles="" registry
+    [ -z "${only_item:-}" ] && _project_install_only || return 1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
+        for dir in "$cache/$market"/*/*/; do [ ! -d "$dir" ] || ours=1; done
         for dir in "$cache/$market"/*/; do
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
@@ -339,6 +361,10 @@ update_codex() {
     fi
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
+    fi
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
+        echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
@@ -1030,6 +1056,46 @@ _listed_projects() {
     node "$ROOT/scripts/himmelctl/lib/state.js" list-targets --json | jq -r '.[].path' | tr -d '\r'
 }
 
+report_projects_behind() {
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    [ -f "$adopt" ] || return 0
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
+        if ! out=$(cd "$dir" && bash "$adopt" --profile core --scope project --dry-run 2>&1 </dev/null); then
+            echo "    not checked: $dir (the preview of its copies failed)"
+            continue
+        fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+    done <<EOF
+$(_listed_projects)
+EOF
+    [ "${#behind[@]}" -gt 0 ] || return 0
+    if [ -n "${UPD_PROJECTS:-}" ]; then
+        printf '\n==> your projects\n'
+        for dir in "${behind[@]}"; do
+            if ! out=$(git -C "$dir" status --porcelain 2>&1) || [ -n "$out" ]; then
+                renew+=("$dir")
+                echo "    left alone: $dir has changes that are not committed"
+            elif out=$(cd "$dir" && bash "$adopt" --profile core --scope project 2>&1 </dev/null); then
+                echo "    renewed: $dir (commit it through a branch, as you committed the install)"
+            else
+                renew+=("$dir")
+                echo "    failed: $dir"
+                printf '%s\n' "$out" | tail -5 | sed 's/^/        /'
+            fi
+        done
+    else
+        renew=("${behind[@]}")
+    fi
+    [ "${#renew[@]}" -gt 0 ] || return 0
+    printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
+    for dir in "${renew[@]}"; do
+        printf -v q 'cd %q && bash %q --profile core --scope project' "$dir" "$adopt"
+        echo "    $q"
+    done
+    [ -n "${UPD_PROJECTS:-}" ] || echo "    or all that have nothing uncommitted: bash $(printf '%q' "$ROOT/scripts/himmel-update.sh") --projects"
+}
+
 rewire_statusline() {
     local settings="${CLAUDE_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
     local dir
@@ -1386,6 +1452,11 @@ sync_t3_providers() {
         STATUS_t3_providers="skipped"; DETAIL_t3_providers="jq missing"
         return 0
     fi
+    if _t3_left_alone "$file"; then
+        echo "==> T3 provider instances: skipped (Himmel is installed in projects only, so T3 Code's menu stays as it is. To add Himmel's entries: bash scripts/himmel-update.sh --only t3_providers)"
+        STATUS_t3_providers="skipped"; DETAIL_t3_providers="project install; add them with --only t3_providers"
+        return 0
+    fi
     echo ""
     echo "==> T3 provider instances"
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
@@ -1424,6 +1495,12 @@ sync_harness_links() {
     if ! command -v jq >/dev/null 2>&1; then
         echo "==> Harness skill links: skipped (jq is not on PATH)"
         STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    if _t3_left_alone "${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" \
+        && ! grep -Eq '^UNCHANGED [^:]+: .* -> |^WOULD-REMOVE |WOULD-REMOVE own link|: dangling skills link ' <<< "$(bash "$script" --dry-run 2>&1)"; then
+        echo "==> Harness skill links: skipped (Himmel is installed in projects only, so the other agents' skill folders stay as they are. To link your own skills into them: bash scripts/himmel-update.sh --only harness_links)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="project install; link them with --only harness_links"
         return 0
     fi
     echo ""
@@ -4515,6 +4592,9 @@ Options (any position):
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --projects          full update only: also renew Himmel's copies in each
+                      recorded project that has nothing uncommitted; you commit
+                      the result. Without it the update names those projects
   --refresh-external  retry every external item now (manual-tier marketplaces,
                       unversioned or project-only plugins, stale pins) instead of
                       waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
@@ -4852,6 +4932,7 @@ for upd_a in "$@"; do
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
         --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
+        --projects) UPD_PROJECTS=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -5155,6 +5236,7 @@ upd_print_parts() {
     echo "    - Codex hook approval check (report only)"
     echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
+    echo "    - projects with older copies of Himmel (named only; --projects renews them)"
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
@@ -5444,4 +5526,5 @@ report_running_sessions || true
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+report_projects_behind
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

@@ -863,6 +863,11 @@ describe('liveJira.newestFixVersionEntry', () => {
     expect(await liveJira.newestFixVersionEntry('ACME-8706')).toEqual({ id: 'create', ts: '' });
   });
 
+  it('adapter refuses an entry whose time is not a time', async () => {
+    serve([{ id: '7', created: '2026-12-20T10:00:00.000+0100; ls', items: [{ field: 'Fix Version' }] }]);
+    await expect(liveJira.newestFixVersionEntry('ACME-1')).rejects.toThrow('is not a time');
+  });
+
   it('adapter reads the last page', async () => {
     const filler: Entry[] = Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1), created: 'c', items: [{ field: 'summary' }] }));
     const all = [...filler, ...real(3084)];
