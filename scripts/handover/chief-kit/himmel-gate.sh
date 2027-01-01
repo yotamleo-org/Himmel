@@ -76,7 +76,22 @@ if ! (
     case "$name" in
         pr-check-context | pr-check-env)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
-            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- scripts/cr) || exit 1
+            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- scripts/cr \
+                scripts/handover/cr-scores.sh \
+                scripts/handover/cr-tune.sh \
+                scripts/handover/coderabbit-count.mjs \
+                scripts/handover/standards-cadence.sh \
+                scripts/handover/known-findings.sh \
+                scripts/handover/known-findings.json \
+                scripts/handover/critics.json \
+                scripts/handover/perspectives/evidence-claim.md \
+                scripts/handover/perspectives/outside-security.md \
+                scripts/handover/install-cr-gate.sh \
+                scripts/handover/set-impl-family.sh \
+                scripts/handover/blast-scope.cjs \
+                scripts/handover/critic-pair.cjs \
+                scripts/handover/single-family.sh \
+                scripts/handover/claude-floor.mjs) || exit 1
             deps="$deps scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh"
             ;;
         go)

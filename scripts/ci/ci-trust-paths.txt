@@ -133,6 +133,17 @@
 # scripts/eval/review-panel/cbs.txt expands to, the eval's fixtures, key and rows, and the eval libraries score.py imports.
 ^scripts/cr/(critic-|panel-first-pass\.sh$|perspectives/)
 ^scripts/lib/critics-config\.sh$
+^scripts/handover/known-findings\.sh$
+^scripts/handover/known-findings\.json$
+^scripts/handover/critics\.json$
+^scripts/handover/perspectives/evidence-claim\.md$
+^scripts/handover/perspectives/outside-security\.md$
+^scripts/handover/install-cr-gate\.sh$
+^scripts/handover/set-impl-family\.sh$
+^scripts/handover/blast-scope\.cjs$
+^scripts/handover/critic-pair\.cjs$
+^scripts/handover/single-family\.sh$
+^scripts/handover/claude-floor\.mjs$
 ^scripts/hermes/invoke\.sh$
 ^scripts/eval/review-panel/(cbs\.txt|fixtures/|key/|results\.jsonl|[^/]+\.(sh|py)$)
 ^scripts/eval/lib/([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.py$
