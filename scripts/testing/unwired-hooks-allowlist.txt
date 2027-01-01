@@ -18,7 +18,6 @@ capture-baseline.sh|operator-run fixture capture for end-session-wiki golden not
 hook-integrity.js|module required by the himmel-ops plugin hook runner and block-worker-write-fence.sh
 guardrail-skip-in-himmel.js|module required by guardrail-block.mjs, himmel-update.sh and himmelctl probes
 guardrail-block.mjs|CLI invoked by himmel-doctor.sh, himmel-update.sh and himmelctl, not a registered hook
-simulate-memory-edit.js|called by block-new-comment-edit.sh
 t3-maintainer-lib.sh|sourced by guard-t3-thread-tools.sh, not a registered hook itself
 narrow-allow.mjs|operator-run settings narrowing chokepoint, invoked by hand
 commit-slot.sh|sourced by the git pre-commit hook after install-commit-slots.sh adds the line, not a registered hook

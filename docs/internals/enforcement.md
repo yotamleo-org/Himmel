@@ -4386,6 +4386,17 @@ to ask either.
 
 `scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 
+### `bus send` — a worker's milestone is a Results bullet
+
+`marketplace/plugins/himmel-bus/bin/bus` itself refuses a worker's (`HIMMEL_CONSOLE_LEG=1`)
+message whose first word is `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED` or `CHECKPOINT`:
+the chief's waiter already wakes the chief on the bullet. It reads the body file's own bytes,
+so no quoting shape hides the word, and a refused send appends no record and no ack. The refusal
+names `scripts/handover/chief-kit/append-results.sh`. Exempt are a release manager
+(`HIMMEL_RELEASE_MANAGER=1`, all six markers) and a judge (`HIMMEL_CONSOLE_JUDGE=1`, `LIVE` and
+`WRAPPED`). Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell. The same text sent with
+`SendMessage` is not checked. Suite: `marketplace/plugins/himmel-bus/tests/test-cli.sh`.
+
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
 The hook header states the rule, the fail-open and the bypass `HIMMEL_WEBFETCH_WALLED_OK=1`. Codex has no WebFetch tool, so there is no `.codex/hooks.json` twin.
