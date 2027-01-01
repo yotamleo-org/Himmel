@@ -24,3 +24,4 @@ canon_path_partial() {
     head=$(canon_path_native "$p") || return 1
     printf '%s%s\n' "${head%/}" "$rest"
 }
+: probe
