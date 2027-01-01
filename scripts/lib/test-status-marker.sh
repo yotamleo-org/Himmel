@@ -176,6 +176,15 @@ else
   done
 fi
 
+printf '## Results\n- 10:00 LIVE\n- 10:05 READY x\n' > "$T/d/lang.md"
+said=$(env LC_ALL=xx_NONE bash -s -- "$HERE/status-marker.sh" "$T/d/lang.md" 2>&1 <<'SH'
+. "$1"
+echo "answers: $(status_marker_parse '- 10:00 PARKED-BANK x') $(status_marker_newest "$2") $(status_marker_actionable "$2")"
+SH
+)
+check "with a missing language each function still answers" "answers: PARKED-USAGE READY READY#1" "$(grep '^answers' <<< "$said")"
+check "no function switches the language of bash itself" "0" "$(grep -c 'status-marker.sh: .*setlocale' <<< "$said")"
+
 if command -v python3 >/dev/null 2>&1; then
   out=$(python3 -I "$HERE/test-status_marker.py" 2>&1) || { echo "FAIL: test-status_marker.py" >&2; printf '%s\n' "$out" | tail -40 >&2; FAIL=$((FAIL + 1)); }
 else

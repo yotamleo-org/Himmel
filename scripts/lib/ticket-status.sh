@@ -324,7 +324,9 @@ ts_record_write() {
     printf '%s\n' "$2" | atomic_write "$p" 2>/dev/null
 }
 
-ts_marker_newest() {
+ts_marker_newest() { _status_marker_in_c _ts_marker_newest "$@"; }
+
+_ts_marker_newest() {
     local line newest="" bullets rc dir=.
     local succession_re='^- [0-9]{1,2}:[0-9]{2} SUCCESSION([^A-Za-z0-9-]|$)'
     case "$1" in */*) dir=${1%/*}; [ -n "$dir" ] || dir=/ ;; esac
@@ -339,7 +341,7 @@ ts_marker_newest() {
     bullets=$(grep -a '^-' -- "$1" 2>/dev/null) && rc=0 || rc=$? # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), bullet lines only, only a marker word comes out
     [ "$rc" -le 1 ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
-        if status_marker_parse "$line" >/dev/null; then
+        if _status_marker_match "$line"; then
             newest=${BASH_REMATCH[3]}
             if status_marker_is_parked "$newest"; then newest=PARKED-USAGE; fi
         elif [[ "$line" =~ $succession_re ]]; then
