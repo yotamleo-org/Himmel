@@ -7369,6 +7369,18 @@ in a pinned folder is followed without a pin too, and then has to be on the
 anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
 `started helper`.
 
+**The files of a hook have to stay the same until it has answered.** The
+launcher looks at them once more when the hook has ended. If one is different,
+a call that the hook let through is refused, and the refusal names the file. A
+refusal of the hook itself stays as it is. At the end of a turn the session goes
+on with a notice; at the start of a session the hook's output is left out. An
+update that arrives in this moment does the same; the next try passes. Suite:
+the same file, rows `changed while it ran`.
+
+**A hook names each file it sources behind its own folder.** A bare name or a
+relative path is refused as an unresolved source statement. Suite: the same
+file, rows `load statement`.
+
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that
 already has a v2 record keeps every existing pin as it is. A path that has no

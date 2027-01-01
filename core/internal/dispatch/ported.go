@@ -23,6 +23,7 @@ import (
 	gitstash "himmel/core/internal/guards/block-git-stash"
 	infradestroy "himmel/core/internal/guards/block-infra-destroy"
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
+	rogueschedule "himmel/core/internal/guards/block-rogue-claude-schedule"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
@@ -65,6 +66,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"block-infra-destroy.sh":         plain(infradestroy.Check),
 	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
+	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),

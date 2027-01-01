@@ -56,7 +56,8 @@ run_lint() {
             fi
             if [ "$changed_only" = 1 ]; then bash scripts/lint/check-test-honesty.sh --files ${paths[@]+"${paths[@]}"}; else bash scripts/lint/check-test-honesty.sh; fi ;;
         shell-lint | flag-parity | exit-parity)
-            bash "scripts/lint/$1.sh" --changed "$base..HEAD" --baseline "scripts/lint/$1-baseline.tsv" ;;
+            [ "$1" != shell-lint ] || source=(--with-sources)
+            bash "scripts/lint/$1.sh" --changed "$base..HEAD" --baseline "scripts/lint/$1-baseline.tsv" ${source[@]+"${source[@]}"} ;;
         pip-hashes)
             from_rules scripts/hooks/check-pip-hashes.sh || return
             git diff --name-only --diff-filter=d -z "$base" HEAD -- 'requirements*.txt' '*/requirements*.txt' > "$tmp/requirements" || return
