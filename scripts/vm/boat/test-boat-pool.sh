@@ -3783,7 +3783,7 @@ SH
     check "model key: InstaBox takes the run although Boat comes first" said "provider=instabox"
     check "model key: the machine gets that secret alone" grep -qE '^create .*--no-vault --secrets OPENROUTER_TEST_API_KEY ' "$F/second"
     check "model key: Boat is never called" no_calls
-    for bad in '.items = []' '.items[0].delivery = "env"' '.items[0].hosts = ["openrouter.ai","example.com"]'; do
+    for bad in '.items = []' '.items += .items' '.items[0].delivery = "env"' '.items[0].hosts = ["openrouter.ai","example.com"]'; do
         jq "$bad" <<<"$secret" >"$F/secrets"
         : >"$F/second"
         run --model-key --pool alone -- true
