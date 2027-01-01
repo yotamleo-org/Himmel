@@ -89,6 +89,7 @@ says "at the most it may take" '^\[LOOK\] endless after [67]s .*the run has no t
 check "a command that ignores TERM is stopped" "$(cat "$t/deaf.code")" 124
 check "and is gone" "$(alive "$t/deaf.pid")" no
 check "a command whose child ignores TERM is stopped" "$(cat "$t/orphan.code")" 124
+check "after it had begun to ignore TERM" "$([ -s "$t/orphan.pid" ] && echo yes)" yes
 check "while ps itself was stopped once" "$([ -d "$t/lead.pid.once" ] && echo yes)" yes
 check "and the child is gone" "$(alive "$t/orphan.pid")" no
 if [ "$(alive "$t/orphan.pid")" = yes ]; then kill -KILL "$(cat "$t/orphan.pid")"; fi
