@@ -27,7 +27,7 @@ case "${1:-}" in
         before=$(live_sums "$2") || die "cannot read $sheet at $2"
         now=$(live_sums HEAD) || die "cannot read $sheet"
         if [ "$before" != "$now" ]; then echo "due: a file that a switched-on check reads has changed since $2"; exit 0; fi
-        git diff --quiet "$2" HEAD -- core/go.mod core/go.sum core/cmd core/internal/dispatch core/internal/guards \
+        git diff --quiet "$2" HEAD -- core/go.mod core/go.sum core/cmd core/internal \
             ":(exclude)$sheet" ':(exclude,glob)core/**/*_test.go' ':(exclude,glob)core/**/testdata/**'
         case $? in
             0) echo "not due: nothing the program needs has changed since $2"; exit 1 ;;

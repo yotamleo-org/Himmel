@@ -82,6 +82,12 @@ echo '// faster' >> "$P/core/internal/guards/live/live.go"
 commit code > /dev/null
 ask due "$built"
 check "the code of a check has changed: due" "$rc" "0"
+built=$(git -C "$P" rev-parse HEAD)
+mkdir -p "$P/core/internal/shell"
+echo 'package shell' > "$P/core/internal/shell/ere.go"
+commit shared > /dev/null
+ask due "$built"
+check "code that every check uses has changed: due" "$rc" "0"
 ask due 0123456789012345678901234567890123456789
 check "a commit that is not here: an error, not an answer" "$rc" "2"
 

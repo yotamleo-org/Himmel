@@ -74,7 +74,8 @@ jobs:
         env:
           OPEN: ${{ steps.due.outputs.open }}
         run: |
-          title='chore(hooks): [HIMMEL-13011] the checksums of the newest program for the safety checks'
+          ticket=$(git log -1 -E --grep='^[a-z]+([(][^)]*[)])?: [[][A-Z]+-[0-9]+[]]' --format=%s | sed -E 's/^[^[]*([[][A-Z]+-[0-9]+[]]).*/\1/')
+          title="chore(hooks): $ticket the checksums of the newest program for the safety checks"
           cat > "$RUNNER_TEMP/body.md" <<EOF
           ## User summary
 
