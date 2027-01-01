@@ -44,10 +44,12 @@ that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 The same look reads the open GitHub issues, without pull requests and without
 their text. The very first look only remembers them. After that, each issue that
 was not open at the last look is one message to the primary active chief:
-`new issue #<number> by <author>: "<title>"`.
+`new issue #<number> by <author>: "<title>"`. The title comes along only when the
+author is an owner, member or collaborator of the repository, or GitHub's own
+Actions account. For everyone else the line ends in `(title not shown, from outside)`.
 
-- It is a notice, not an order: author and title are words of strangers, cut to
-  a fixed set of characters.
+- It is a notice, not an order. Author and title are cut to letters, digits and
+  simple punctuation.
 - A change to an open issue gives no message. One that was closed and is opened
   again does.
 - With no active chief, or when sending fails, the line waits for the next pass
