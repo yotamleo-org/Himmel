@@ -75,12 +75,12 @@ WIRE_CODEX_SPECS_JQ='
     + "bash \"$r/.codex/run-hook.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
     + " run-hook.sh --sandbox " + $script;
   def literal: gsub("(?<c>[^A-Za-z0-9 ])"; "\\" + .c);
-  [ $set[] | select(.name != $gate) as $e
+  [ $set[] as $e
     | codexcmd($e.script | sub("^.*/"; "")) as $cmd
     | { name: $e.name,
         pat: ("\\A" + (codexcmd("") | literal) + "(" + ([$e.name, $e.aliases[]] | join("|")) + ")[.]sh\\z"),
         cmd: $cmd,
-        stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: 60 } ] } } ]
+        stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: (if $e.name == $gate then 120 else 60 end) } ] } } ]
 '
 
 WIRE_ANTIGRAVITY_KEY=himmel-project-checks

@@ -8,7 +8,7 @@ REALPATH="$PATH"
 
 KEY=himmel-project-checks
 STARTER=scripts/harnesses/antigravity-checks.sh
-IN_PLACE='^Antigravity: checks are in place\.$'
+IN_PLACE='^Antigravity: checks are in place, except the one before a merge\.$'
 LEFT_ALONE='^Antigravity: this install set up no checks, because .agents/hooks.json is a link or not a valid hook file\.'
 
 ok() { echo "PASS $1"; }

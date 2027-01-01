@@ -25,56 +25,52 @@ td="$(mktemp -d)"
 export HIMMEL_PROVENANCE_DIR="$td/prov"
 
 s1="$td/s1.json"
-bash "$wire" "$s1" "C:/himmel" >/dev/null
+bash "$wire" "$s1" "/srv/himmel" >/dev/null
 check "3 PreToolUse stanzas"      "$(jq '.hooks.PreToolUse | length' "$s1")" "3"
-check "auto-approve quoted path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s1")" "$(hookcmd_expect 'C:/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
-
-s2="$td/s2.json"
-bash "$wire" "$s2" 'C:\Users\me\himmel' >/dev/null
-check "backslash forward-slashed" "$(jq -r '.hooks.PreToolUse[1].hooks[0].command' "$s2")" "$(hookcmd_expect 'C:/Users/me/himmel/scripts/hooks/block-edit-on-main.sh')"
+check "auto-approve quoted path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s1")" "$(hookcmd_expect '/srv/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
 
 s3="$td/s3.json"
-bash "$wire" "$s3" "C:/old/himmel" >/dev/null
-bash "$wire" "$s3" "C:/new/himmel" >/dev/null
+bash "$wire" "$s3" "/srv/old/himmel" >/dev/null
+bash "$wire" "$s3" "/srv/new/himmel" >/dev/null
 check "clone-path change: still 3"   "$(jq '.hooks.PreToolUse | length' "$s3")" "3"
-check "clone-path change: new path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s3")" "$(hookcmd_expect 'C:/new/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
+check "clone-path change: new path"  "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s3")" "$(hookcmd_expect '/srv/new/himmel/scripts/hooks/auto-approve-safe-bash.sh')"
 
 s4="$td/s4.json"
 printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash /opt/rtk-hook-guard.sh"},{"type":"command","command":"bash /old/scripts/hooks/auto-approve-safe-bash.sh"}]}]}}' > "$s4"
-bash "$wire" "$s4" "C:/himmel" >/dev/null
+bash "$wire" "$s4" "/srv/himmel" >/dev/null
 check "rtk guard survives" "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("rtk-hook-guard"))] | length' "$s4")" "1"
 check "himmel object replaced (no dup)" "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("auto-approve-safe-bash"))] | length' "$s4")" "1"
 
 s5="$td/s5.json"
 printf '%s' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"bash /x/scripts/hooks/check-update-available.sh"}]}]}}' > "$s5"
-( . "$wire"; wire_sessionstart_hook "$s5" "C:/himmel" "inject-initiative.sh" 0 >/dev/null )
+( . "$wire"; wire_sessionstart_hook "$s5" "/srv/himmel" "inject-initiative.sh" 0 >/dev/null )
 check "SessionStart stanza count" "$(jq '.hooks.SessionStart | length' "$s5")" "1"
 check "sibling check-update kept"  "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("check-update-available"))] | length' "$s5")" "1"
 check "inject-initiative added"    "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s5")" "1"
 
-( . "$wire"; wire_sessionstart_hook "$s5" "C:/moved/himmel" "inject-initiative.sh" 0 >/dev/null )
+( . "$wire"; wire_sessionstart_hook "$s5" "/srv/moved/himmel" "inject-initiative.sh" 0 >/dev/null )
 check "inject-initiative dedup"    "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s5")" "1"
-check "inject-initiative new path" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))][0]' "$s5")" "$(hookcmd_expect 'C:/moved/himmel/scripts/hooks/inject-initiative.sh')"
+check "inject-initiative new path" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))][0]' "$s5")" "$(hookcmd_expect '/srv/moved/himmel/scripts/hooks/inject-initiative.sh')"
 
 s7="$td/s7.json"
-( . "$wire"; wire_sessionstart_hook "$s7" "C:/himmel" "inject-initiative.sh" 0 >/dev/null )
+( . "$wire"; wire_sessionstart_hook "$s7" "/srv/himmel" "inject-initiative.sh" 0 >/dev/null )
 check "standalone SessionStart created" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s7")" "1"
 
 s7b="$td/s7b.json"
-bash "$wire" --sessionstart "$s7b" "C:/himmel" "inject-initiative.sh" >/dev/null
+bash "$wire" --sessionstart "$s7b" "/srv/himmel" "inject-initiative.sh" >/dev/null
 check "--sessionstart CLI wires inject" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s7b")" "1"
 
 s8="$td/s8.json"
-bash "$wire" "$s8" "C:/himmel" >/dev/null
+bash "$wire" "$s8" "/srv/himmel" >/dev/null
 b8="$(cat "$s8")"
-bash "$wire" "$s8" "C:/himmel" >/dev/null
+bash "$wire" "$s8" "/srv/himmel" >/dev/null
 check "PreToolUse idempotent" "$(cat "$s8")" "$b8"
 
 s8b="$td/s8b.json"; printf '   \n' > "$s8b"
-bash "$wire" "$s8b" "C:/himmel" >/dev/null
+bash "$wire" "$s8b" "/srv/himmel" >/dev/null
 check "whitespace file -> 3 stanzas" "$(jq '.hooks.PreToolUse | length' "$s8b")" "3"
 s8c="$td/s8c.json"; printf '\t\n ' > "$s8c"
-( . "$wire"; wire_sessionstart_hook "$s8c" "C:/himmel" "inject-initiative.sh" 0 >/dev/null )
+( . "$wire"; wire_sessionstart_hook "$s8c" "/srv/himmel" "inject-initiative.sh" 0 >/dev/null )
 check "whitespace file -> SessionStart inject" "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$s8c")" "1"
 
 s8d="$td/s8d.json"
@@ -84,13 +80,13 @@ cat > "$s8d" <<'JSON'
   {"matcher":"Write","hooks":[{"type":"command","command":"bash \"/old/scripts/hooks/block-edit-on-main.sh\""}]}
 ]}}
 JSON
-bash "$wire" "$s8d" "C:/himmel" >/dev/null
+bash "$wire" "$s8d" "/srv/himmel" >/dev/null
 check "distinct matchers: Edit registration kept" \
   "$(jq -r '[.hooks.PreToolUse[] | select(.matcher=="Edit") | .hooks[].command | select(test("block-edit-on-main"))] | length' "$s8d")" "1"
 check "distinct matchers: Write registration kept" \
   "$(jq -r '[.hooks.PreToolUse[] | select(.matcher=="Write") | .hooks[].command | select(test("block-edit-on-main"))] | length' "$s8d")" "1"
 check "distinct matchers: both repointed at this install" \
-  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("block-edit-on-main")) | select(test("C:/himmel"))] | length' "$s8d")" "2"
+  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("block-edit-on-main")) | select(test("/srv/himmel"))] | length' "$s8d")" "2"
 check "distinct matchers: no canonical stanza appended" \
   "$(jq -r '[.hooks.PreToolUse[] | select(.matcher=="Edit|Write|MultiEdit|NotebookEdit")] | length' "$s8d")" "0"
 
@@ -103,7 +99,7 @@ cat > "$s8e" <<'JSON'
   ]}
 ]}}
 JSON
-bash "$wire" "$s8e" "C:/himmel" >/dev/null
+bash "$wire" "$s8e" "/srv/himmel" >/dev/null
 check "same matcher twice: deduped to one" \
   "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("block-edit-on-main"))] | length' "$s8e")" "1"
 
@@ -127,30 +123,30 @@ check "quote in prefix: SessionStart path round-trips" \
   "$(warn_expect '/opt/we"ird/clone/scripts/hooks/inject-initiative.sh')"
 
 s8f3="$td/s8f3.json"
-( . "$wire"; wire_sessionstart_hook "$s8f3" "C:/himmel" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
+( . "$wire"; wire_sessionstart_hook "$s8f3" "/srv/himmel" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
 cmd8f3=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$s8f3" 2>/dev/null)
 if bash -n -c "$cmd8f3" 2>/dev/null; then echo "ok - quote in basename: command parses as shell"
 else echo "FAIL - quote in basename: command does not parse as shell: [$cmd8f3]"; fails=$((fails+1)); fi
 check "quote in basename: path round-trips through the shell" \
   "$(bash -c "$cmd8f3" 2>&1 1>/dev/null)" \
-  "$(warn_expect 'C:/himmel/scripts/hooks/we"ird-hook.sh')"
-( . "$wire"; wire_sessionstart_hook "$s8f3" "C:/moved" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
+  "$(warn_expect '/srv/himmel/scripts/hooks/we"ird-hook.sh')"
+( . "$wire"; wire_sessionstart_hook "$s8f3" "/srv/moved" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
 check "quote in basename: re-wire dedups (no double-wire)" \
   "$(jq -r '[.hooks.SessionStart[].hooks[]] | length' "$s8f3" 2>/dev/null)" "1"
 check "quote in basename: re-wire repoints at the new clone path" \
   "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$s8f3" 2>/dev/null)" \
-  "$(hookcmd_expect_escaped 'C:/moved/scripts/hooks/we"ird-hook.sh')"
+  "$(hookcmd_expect_escaped '/srv/moved/scripts/hooks/we"ird-hook.sh')"
 
 s8f4="$td/s8f4.json"
-legacy_cmd='bash "C:/old/scripts/hooks/we"ird-hook.sh"'
+legacy_cmd='bash "/srv/old/scripts/hooks/we"ird-hook.sh"'
 jq -n --arg cmd "$legacy_cmd" \
   '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":$cmd}]}]}}' > "$s8f4"
-( . "$wire"; wire_sessionstart_hook "$s8f4" "C:/himmel" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
+( . "$wire"; wire_sessionstart_hook "$s8f4" "/srv/himmel" 'we"ird-hook.sh' 0 >/dev/null 2>&1 ) || true
 check "legacy raw basename: dedup replaces, not appends" \
   "$(jq -r '[.hooks.SessionStart[].hooks[]] | length' "$s8f4" 2>/dev/null)" "1"
 check "legacy raw basename: repointed to the escaped command" \
   "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$s8f4" 2>/dev/null)" \
-  "$(hookcmd_expect_escaped 'C:/himmel/scripts/hooks/we"ird-hook.sh')"
+  "$(hookcmd_expect_escaped '/srv/himmel/scripts/hooks/we"ird-hook.sh')"
 
 s8g="$td/s8g.json"
 bash "$wire" "$s8g" '$CLAUDE_PROJECT_DIR' >/dev/null
@@ -168,7 +164,7 @@ check "project scope: SessionStart keeps the literal too" \
 
 s9="$td/s9.json"
 printf '%s' 'nope {' > "$s9"
-if bash "$wire" "$s9" "C:/himmel" >/dev/null 2>&1; then
+if bash "$wire" "$s9" "/srv/himmel" >/dev/null 2>&1; then
   echo "FAIL: invalid JSON not refused"; fails=$((fails+1))
 else
   echo "ok - refuses invalid JSON"

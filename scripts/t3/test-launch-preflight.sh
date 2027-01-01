@@ -35,11 +35,11 @@ cat > "$T/lint.sh" <<'STUB'
 case "${LINT_MODE:-pass}" in
     pass) echo "brief-lint: guard-lib ok root=x" >&2; exit 0 ;;
     mute) exit 0 ;;
-    corebypass) printf '%s\n' "brief-lint: guard-lib bypass=hook-integrity scripts/lib/x.sh" "brief-lint: b.md: core gate: ABC-1 NO-SPEC" >&2; exit 3 ;;
-    coreskip) printf '%s\n' "brief-lint: b.md: core gate: ABC-1 NO-SPEC" "brief-lint: guard-lib skipped=no-writes-path why" >&2; exit 3 ;;
+    lintbypass) printf '%s\n' "brief-lint: guard-lib bypass=hook-integrity scripts/lib/x.sh" "brief-lint: b.md: cannot read resume_cwd" >&2; exit 3 ;;
+    lintskip) printf '%s\n' "brief-lint: b.md: cannot read resume_cwd" "brief-lint: guard-lib skipped=no-writes-path why" >&2; exit 3 ;;
     guard) [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = 1 ] && exit 0
            echo "brief-lint: b.md: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 only if the ticket edits these files: scripts/lib/redact.sh" >&2; exit 3 ;;
-    core) echo "brief-lint: b.md: core gate: ABC-1 NO-SPEC" >&2; exit 3 ;;
+    lint) echo "brief-lint: b.md: cannot read resume_cwd" >&2; exit 3 ;;
 esac
 STUB
 cat > "$T/gh.sh" <<'STUB'
@@ -109,16 +109,16 @@ has "guard-lib named" "PREFLIGHT GUARD-LIB" "$out"
 LINT_MODE=guard run bash "$PF" check "$b" --repo "$T/repo" --profile maintainer-hooks
 check "guard-lib passes on maintainer-hooks" "$rc" 0
 
-LINT_MODE=core run bash "$PF" check "$b" --repo "$T/repo"
-check "no-spec refuses" "$rc" 1
-has "no-spec named" "PREFLIGHT CORE-SPEC" "$out"
-has "no-spec reason carried" "NO-SPEC" "$out"
+LINT_MODE=lint run bash "$PF" check "$b" --repo "$T/repo"
+check "a failed lint refuses" "$rc" 1
+has "a failed lint is named" "PREFLIGHT BRIEF-LINT" "$out"
+has "its reason is carried" "cannot read resume_cwd" "$out"
 
-LINT_MODE=corebypass run bash "$PF" check "$b" --repo "$T/repo" --profile maintainer-hooks
-has "a core refusal behind a guard-lib bypass line names the core reason" "PREFLIGHT CORE-SPEC brief-lint: b.md: core gate" "$out"
-LINT_MODE=coreskip run bash "$PF" check "$b" --repo "$T/repo"
-has "a core refusal still says the guard check was skipped" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-path why" "$out"
-has "and names the core reason" "PREFLIGHT CORE-SPEC brief-lint: b.md: core gate" "$out"
+LINT_MODE=lintbypass run bash "$PF" check "$b" --repo "$T/repo" --profile maintainer-hooks
+has "a refusal behind a guard-lib bypass line names its own reason" "PREFLIGHT BRIEF-LINT brief-lint: b.md: cannot read resume_cwd" "$out"
+LINT_MODE=lintskip run bash "$PF" check "$b" --repo "$T/repo"
+has "a refusal still says the guard check was skipped" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-path why" "$out"
+has "and names its own reason" "PREFLIGHT BRIEF-LINT brief-lint: b.md: cannot read resume_cwd" "$out"
 LINT_MODE=mute run bash "$PF" check "$b" --repo "$T/repo"
 check "a lint that says nothing about guard files does not block" "$rc" 0
 has "a lint that says nothing about guard files is reported as a skip" "PREFLIGHT WARN GUARD-LIB skipped=no-answer" "$out"

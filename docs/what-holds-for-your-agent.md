@@ -17,13 +17,13 @@ Gemini means Gemini in Antigravity, Grok means Grok Build.
 
 | What the check gives you | Claude | Codex | Gemini | Grok |
 |---|---|---|---|---|
-| **Secrets are not read.** An agent cannot open or print the files that usually hold passwords and keys. | yes | yes | no | no |
+| **Secrets are not read.** An agent cannot open or print the files that usually hold passwords and keys. | yes | yes | yes | with full access |
 | **No key in a web search.** An access key of a known form does not land in a web search or in the address of a page that is opened. | if switched on | no | no | no |
 | **No secret in a commit.** A password or key in a file is found before it is saved for good. | yes | yes | yes | yes |
 | **Nothing is destroyed.** An agent cannot delete whole folders, overwrite your history, tear down servers or databases, or start a container with power over your computer. | if switched on | no | no | no |
-| **No edit on main.** An agent does not edit files while your project is on its main version. | yes | yes | no | with full access |
+| **No edit on main.** An agent does not edit files while your project is on its main version. | yes | yes | yes | with full access |
 | **Main is safe.** A push to main is refused, also one that would overwrite its history. | yes | yes | yes | yes |
-| **No merge with open findings.** An agent cannot merge a change while a check is red or its review is not settled. | yes | no | no | no |
+| **No merge with open findings.** An agent cannot merge a change while a check is red or its review is not settled. | yes | yes | no | with full access |
 | **No half-finished merge.** A commit that still holds conflict marks from a merge is refused. | yes | yes | yes | yes |
 | **Commit text in the agreed form.** Your history stays readable, and each change can be found again. | yes | yes | yes | yes |
 | **Private folders stay here.** The add-ons of Himmel do not send a folder that you marked as private to an outside service. | partly | partly | no | no |
