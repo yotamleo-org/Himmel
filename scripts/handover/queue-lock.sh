@@ -1426,6 +1426,10 @@ queue_lock_heartbeat() {
     case "$hb_ttl" in ''|*[!0-9]*) hb_ttl=21600 ;; esac
     hb_prev_age=$(_ql_hb_age "$lockdir")
     _ql_test_pause heartbeat-verified
+    if [ -z "$hb_gen" ] && [ -z "$hb_arbiter" ]; then
+        echo "queue-lock: heartbeat refused -- the lock has no generation or owner arbiter to verify; nothing was written" >&2
+        return 2
+    fi
     _ql_write_owner "$lockdir" "$o_session" "$o_host" "$ho" "$o_started" "$(_ql_now_iso)" "$hb_gen" "$hb_arbiter"
     hb_rc=$?
     if [ "$hb_rc" -eq 3 ]; then
