@@ -189,8 +189,8 @@ question gives no row:
 
 - The state feed runs it with `--wake` every five minutes where T3 is installed. It looks at the T3 project that holds the checkout. The Status page lists the threads it
   found, and the active chief thread is told once about a finding that no other message reaches. Nothing goes to the phone.
-  While `~/.himmel/state/cp/off.wake-threads` exists it still looks and writes the report, and sends nothing. A look that has already
-  begun when the file is made, at most a minute long, still sends.
+  While `~/.himmel/state/cp/off.wake-threads` exists it still looks and writes the report, and sends nothing. Made during
+  a look, it stops every message that has not begun.
 - `bash scripts/t3/lost-runs.sh` only lists. `--wake` sends at most one message per recipient to up to 10 recipients per
   run. It combines approval requests for the same parent and records each request separately. `--help` names every verdict.
 - For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that

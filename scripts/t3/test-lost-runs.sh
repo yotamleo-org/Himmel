@@ -1386,6 +1386,42 @@ def _(w):
     check("the chief hears nothing about it", ["other"], [call.split()[-2] for call in w.calls()])
 
 
+@case("the chief's word: a parent whose snooze ends while another message is sent")
+def _(w):
+    for tid in ("boss", "parent"):
+        w.thread(tid)
+        w.turn(tid)
+    w.cut("other")
+    w.change("parent", snoozedUntil=ago(-60))
+    w.thread("kid", parent="parent")
+    w.turn("kid", status="running")
+    w.question("kid", kind="command")
+    wake_up = f"UPDATE {P}threads SET payload_json = json_set(payload_json, '\\$.snoozedUntil', NULL) WHERE thread_id = 'parent'"
+    (box / "act").write_text(f"sqlite3 '{w.path}' \"{wake_up}\"\n")
+    w.look("--wake", "--chief-thread", "boss")
+    check("the approval was held by the snooze", "approval:parent-snoozed", w.verdicts().get("kid"))
+    check("the chief is not told, the parent can hear it itself", ["other"], [call.split()[-2] for call in w.calls()])
+    (box / "act").unlink()
+    w.look("--wake", "--chief-thread", "boss")
+    check("and the parent does at the next run", "parent", w.calls()[-1].split()[-2])
+
+
+@case("the off file made during a run")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.cut("one", "two")
+    w.lost(awaited=False)
+    off = w.home / "off"
+    (box / "act").write_text(f"touch '{off}'\n")
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("no further message is begun, to nobody", 1, len(w.calls()))
+    off.unlink()
+    (box / "act").unlink()
+    w.look("--wake", "--off-file", str(off), "--chief-thread", "boss")
+    check("without the file the rest goes out", ["boss", "one", "two"], sorted(call.split()[-2] for call in w.calls()))
+
+
 @case("the chief's word keeps the limits of a run")
 def _(w):
     w.cut("boss")

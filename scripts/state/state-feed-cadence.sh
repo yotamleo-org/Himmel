@@ -94,7 +94,7 @@ work_dir() {
 stuck_threads() {
     local nwo db="${T3_SEND_DB:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata/statev2.sqlite}" cp="${CP_STATE_DIR:-${HOME:-}/.himmel/state/cp}" chief args
     args=(--report "$STATE_DIR/waiting-threads.json")
-    [ -e "$cp/off.wake-threads" ] || args+=(--wake)
+    [ -e "$cp/off.wake-threads" ] || args+=(--wake --off-file "$cp/off.wake-threads")
     [ -e "$db" ] || { rm -f "$STATE_DIR/waiting-threads.json"; return 0; }
     nwo="$(git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#.*[:/]([^/:]+/[^/]+)$#\1#')"
     chief="$(jq -r --arg n "$nwo" '[.chiefs[] | select(.state == "active" and .mode == "t3" and .primary == true and ((.nwo // "") | ascii_downcase) == ($n | ascii_downcase))] | max_by(.registered_epoch) | .threadId // empty' \

@@ -641,9 +641,9 @@ def nobody_hears(row):
     return row["verdict"] in UNHEARD or (row["verdict"] == "session-unclear" and row.get("stale", False))
 
 
-def still_stands(t3, row, memory, options, now):
-    thread = t3.thread(row["thread"])
-    return thread is not None and any(r["kind"] == row["kind"] and set(r["names"]) & set(row["names"])
+def still_unheard(t3, row, memory, options, now):
+    thread, tried = t3.thread(row["thread"]), row["verdict"] in ("could-not-wake", "unknown-if-woken")
+    return thread is not None and any(r["kind"] == row["kind"] and set(r["names"]) & set(row["names"]) and (tried or nobody_hears(r))
                                       for r in judge(t3, thread, remember(t3, thread, memory[row["thread"]], now), options, now))
 
 
@@ -661,7 +661,7 @@ def tell_chief(t3, rows, memory, options):
         if cannot_hear(t3, chief, memory.get(chief, {})):
             return None
         now = time.time()
-        due = {key: (row, fresh) for key, (row, fresh) in due.items() if still_stands(t3, row, memory, options, now)}
+        due = {key: (row, fresh) for key, (row, fresh) in due.items() if still_unheard(t3, row, memory, options, now)}
     if not due:
         return None
     picked = [due[key] for key in sorted(due)[:MAX_WAKES]]
@@ -686,6 +686,10 @@ def save(path, data):
         out.flush()
         os.fsync(out.fileno())
     os.replace(draft, path)
+
+
+def switched_off(options):
+    return options.off is not None and os.path.exists(options.off)
 
 
 def look(options, home, t3):
@@ -729,13 +733,15 @@ def look(options, home, t3):
             else:
                 due.setdefault(row["to"], []).append(row)
     for recipient, group in due.items():
+        if switched_off(options):
+            break
         try:
             wake(t3, recipient, group, memory, options, rows)
         except BROKEN as err:
             failure = err
             break
     told = None
-    if options.wake and options.chief and failure is None and options.chief not in due and len(due) < MAX_WAKES:
+    if options.wake and options.chief and failure is None and not switched_off(options) and options.chief not in due and len(due) < MAX_WAKES:
         try:
             told = tell_chief(t3, rows, memory, options)
         except BROKEN as err:
@@ -764,6 +770,7 @@ def main():
     parser.add_argument("--chief-thread", dest="chief", metavar="ID", default=os.environ.get("HIMMEL_CHIEF_THREAD_ID"),
                         help="who is told about a thread of a --bucket manifest that waits for a person")
     parser.add_argument("--limit-minutes", type=minutes, default=130, metavar="N", help="when a run counts as endless (default 130)")
+    parser.add_argument("--off-file", dest="off", metavar="FILE", help="no message is begun while this file exists")
     parser.add_argument("--report", metavar="FILE", help="write the standing threads as JSON for the Status page")
     options = parser.parse_args(sys.argv[2:])
     if options.chief and not THREAD.fullmatch(options.chief):

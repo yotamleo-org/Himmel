@@ -132,7 +132,7 @@ check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
 git init -q "$TMP/origin" && git -C "$TMP/origin" remote add origin https://example.invalid/o/r.git
 : >"$TMP/lost.calls"
 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP/origin" >/dev/null 2>&1
-check "run looks for threads that stand still and names the repo's active primary chief" 'grep -q -- "^--report $TMP/state/waiting-threads.json --wake --chief-thread chief-1$" "$TMP/lost.calls"'
+check "run looks for threads that stand still and names the repo's active primary chief" 'grep -q -- "^--report $TMP/state/waiting-threads.json --wake --off-file $TMP/cp/off.wake-threads --chief-thread chief-1$" "$TMP/lost.calls"'
 check "the look reads the project of the repo it was given" '[ "$(cat "$TMP/lost.project")" = "$TMP/origin" ]'
 : >"$TMP/lost.calls"
 : >"$TMP/cp/off.wake-threads"
