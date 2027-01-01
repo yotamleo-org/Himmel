@@ -290,6 +290,14 @@ linux("14719: agents whose commands run in one of two looks only are not blamed 
   expect(b.told).toEqual([]);
 });
 
+linux("14719: a full lint is named without its arguments", () => {
+  const b = busy(123.4);
+  proc(b.f, 2000, 1, "python3 /h/bin/pre-commit run shellcheck --all-files", 900, "R");
+  b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, "2000\n");
+  b.pass(1, { procs: {} });
+  expect(b.told[0]).toContain("right now mostly pre-commit;");
+});
+
 linux("14719: lints of changed files only are not copies of the full lint", () => {
   const b = busy(5);
   for (let i = 0; i < 4; i++) {
@@ -304,7 +312,7 @@ linux("14719: lints of changed files only are not copies of the full lint", () =
 linux("14719: full lints that run one after another under pre-commit itself are copies", () => {
   const b = busy(5);
   for (let i = 0; i < 3; i++) {
-    proc(b.f, 2000 + 2 * i, 1, "python3 /h/bin/pre-commit run shellcheck --all-files --show-diff-on-failure", 1);
+    proc(b.f, 2000 + 2 * i, 1, `python3 /h/bin/pre-commit run shellcheck ${["--all-files --show-diff-on-failure", "-a", "-av"][i]}`, 1);
     proc(b.f, 2001 + 2 * i, 2000 + 2 * i, "shellcheck a.sh", 1);
   }
   b.f.files.set(`${HOME_SLICE}/${C}/cgroup.procs`, Array.from({ length: 6 }, (_, i) => 2000 + i).join("\n") + "\n");
@@ -313,14 +321,25 @@ linux("14719: full lints that run one after another under pre-commit itself are 
   expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
 });
 
+const shortOfMemory = (b: ReturnType<typeof busy>) => {
+  const p = b.f.files;
+  p.set(`${HOME_SLICE}/${W}/memory.current`, String(6 * KIB ** 3));
+  const rows = lines(b.h.samples);
+  rows[0].psi.memory.full = 20;
+  const at = (min: number) => ({ ...rows[0], ts: new Date(Date.parse(T0) + min * 60_000).toISOString() });
+  writeFileSync(b.h.samples, [at(0), at(1)].map((x) => `${JSON.stringify(x)}\n`).join(""));
+  p.set("/proc/pressure/memory", "some avg10=20 avg60=0 avg300=0 total=0\nfull avg10=20 avg60=0 avg300=0 total=0\n");
+};
+
 linux("14719: a list of threads in a wrong shape does not stop the memory alarm", () => {
   for (const wrong of [{ [W]: {} }, { [W]: [null] }, { [W]: [{ id: "x" }] }, null, 5]) {
-    const b = busy(60);
+    const b = busy(5);
+    shortOfMemory(b);
     writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify(wrong));
-    b.pass();
-    expect(b.told.length).toBe(1);
-    expect(b.told[0]).toContain(`an agent without a known thread (${W})`);
-    expect(lines(b.h.samples).length).toBe(2);
+    b.pass(2);
+    expect(b.sent.map((argv) => argv.join(" "))).toEqual([expect.stringContaining("cgroup ABORT: PSI memory full")]);
+    expect(b.told).toEqual([expect.stringContaining(`The agent that holds most is an agent without a known thread (${W}) with 6.0 GB.`)]);
+    expect(lines(b.h.samples).length).toBe(3);
   }
 });
 
@@ -371,14 +390,8 @@ linux("14719: without a stand-in the sampler itself starts the sender with the o
 
 linux("14719: when memory is short the chief is told which agent holds most", () => {
   const b = busy(5);
-  const p = b.f.files;
-  p.set(`${HOME_SLICE}/${W}/memory.current`, String(6 * KIB ** 3));
-  const rows = lines(b.h.samples);
-  rows[0].psi.memory.full = 20;
-  const at = (min: number) => ({ ...rows[0], ts: new Date(Date.parse(T0) + min * 60_000).toISOString() });
-  writeFileSync(b.h.samples, [at(0), at(1)].map((x) => `${JSON.stringify(x)}\n`).join(""));
-  p.set("/proc/pressure/memory", "some avg10=20 avg60=0 avg300=0 total=0\nfull avg10=20 avg60=0 avg300=0 total=0\n");
-  p.set("/proc/loadavg", "60.00 9.00 9.00 1/900 1\n");
+  shortOfMemory(b);
+  b.f.files.set("/proc/loadavg", "60.00 9.00 9.00 1/900 1\n");
   b.pass(2);
   expect(b.told.length).toBe(1);
   expect(b.told[0]).toContain(" This computer is overloaded: load 60 ");

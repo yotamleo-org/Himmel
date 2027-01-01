@@ -107,7 +107,7 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
   }
   const prog = program(words[0]);
   if (prog === "shellcheck") return { name: prog, kind: "lint" };
-  if (prog === "pre-commit" && words.some((w) => w === "--all-files" || w === "-a")) return { name: "pre-commit --all-files", kind: null };
+  if (prog === "pre-commit" && words.some((w) => w === "--all-files" || /^-v*av*$/.test(w))) return { name: prog, kind: "sweep" };
   if (prog === "git") {
     const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
     return /^[a-z-]+$/.test(verb ?? "") ? { name: `git ${verb}`, kind: verb === "status" ? "scan" : null } : { name: prog, kind: null };
@@ -258,10 +258,10 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   };
 }
 
-const LINTER = /^(pre-commit --all-files|shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
+const LINTER = /^(shellcheck-pr-range\.sh|shell-lint(-batch\.py|\.sh))$/;
 function lintOf(x: Proc, at: Map<number, Proc>): number | null {
   let root: number | null = null;
-  for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (LINTER.test(up.name)) root = up.pid;
+  for (let up = at.get(x.ppid), n = 0; up && n < at.size; up = at.get(up.ppid), n++) if (up.kind === "sweep" || LINTER.test(up.name)) root = up.pid;
   return root;
 }
 
@@ -270,7 +270,7 @@ function running(procs: Procs): Running[] {
   const out = new Map<string, Running>();
   for (const [unit, list] of Object.entries(procs)) {
     const at = new Map(list.map((x) => [x.pid, x]));
-    for (const name of new Set(list.filter((x) => x.kind).map((x) => x.name))) {
+    for (const name of new Set(list.filter((x) => x.kind && x.kind in COPIES).map((x) => x.name))) {
       const own = list.filter((x) => x.name === name);
       const kind = own[0].kind!;
       const n = kind === "lint" ? new Set(own.map((x) => lintOf(x, at)).filter((root) => root !== null)).size : own.filter((x) => !own.some((y) => y.pid === x.ppid)).length;
