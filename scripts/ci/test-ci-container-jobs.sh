@@ -264,18 +264,19 @@ if [ "$n" -eq 5 ]; then ok "K10 ci.yml, proofs-nightly.yml and pr.yml have the f
 rm -rf "$k10_tmp"
 
 shell_start() {
-  CI_YML="$1" job_block "$2" | grep -vE '^ *#| --list ' | grep -E '^ *HOME_CANARY_|bash scripts/ci/(home-canary|run-shell-tests)\.sh' |
+  CI_YML="$1" job_block "$2" | awk -v first="      - $3" '/^      - / { on = index($0, first) == 1 } on' |
+    grep -vE '^ *#| --list ' | grep -E '^ *(HOME_CANARY_|SUITE_RUN_BUDGET)|bash scripts/ci/(home-canary|run-shell-tests)\.sh' |
     sed -E 's/^ *(- run: )?//; s/(\.sh) .*/\1/' | sort
 }
-main_start="$(shell_start "$CI_YML" shell-unit-shard)"
-pr_start="$(shell_start "$WF_DIR/pr.yml" part)"
+main_start="$(shell_start "$CI_YML" shell-unit-shard "run: bash scripts/ci/home-canary.sh --shard ")"
+pr_start="$(shell_start "$WF_DIR/pr.yml" part "name: Run them")"
 if grep -qxF 'bash scripts/ci/home-canary.sh' <<< "$main_start" && [ "$main_start" = "$pr_start" ]; then
   ok "K11 a pull request starts its shell tests in the made-up home, as the full run does"
 else
   bad "K11 the full run starts its shell tests with '$main_start', a pull request with '$pr_start'"
 fi
 k11_old="$(sed 's|bash scripts/ci/home-canary\.sh|bash scripts/ci/run-shell-tests.sh|' "$WF_DIR/pr.yml")"
-if [ "$(shell_start /dev/stdin part <<< "$k11_old")" = "$main_start" ]; then bad "K11 control: a direct start in pr.yml was not seen"; else ok "K11 control: a direct start in pr.yml is seen"; fi
+if [ "$(shell_start /dev/stdin part "name: Run them" <<< "$k11_old")" = "$main_start" ]; then bad "K11 control: a direct start in pr.yml was not seen"; else ok "K11 control: a direct start in pr.yml is seen"; fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
