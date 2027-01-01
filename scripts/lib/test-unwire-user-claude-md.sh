@@ -126,7 +126,7 @@ printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "printf '\\00
 PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul: a NUL byte written meanwhile is noticed: rc 1" "$?" 1
 rm -f "$td/latebin/tail"
 f="$td/late-nul-to-one.md"; printf 'a\000b\n\n%s\n' "$BLOCK" > "$f"; tr '\000' '\001' < "$f" > "$td/nul-to-one.expect"
-printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "cat \"$td/nul-to-one.expect\" > \"$f\"" 'exit $rc' > "$td/latebin/tail"
+printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "cat \"$td/nul-to-one.expect\" > \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
 PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul-to-one: a NUL byte replaced by a 0x01 byte is noticed: rc 1" "$?" 1
 same "late-nul-to-one: the edit stays" "$f" "$td/nul-to-one.expect"
 rm -f "$td/latebin/tail"
