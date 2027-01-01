@@ -19,7 +19,7 @@
          echo "$review_tmpfile"
      fi
      ```
-     Then, with the Write tool, write what you saw printed at step 3.0/2.5 into the path that fence printed — the critic panel's findings block, verbatim from `panel-first-pass.sh`'s (or `docs-audit-panel.sh`'s) stdout, plus the `/pr-review-toolkit:review-pr` markdown when that opt-in lane also ran this session. No heredoc: `guard-pr-check-literal.sh` denies one, and the script reads the file by path.
+     Then, with the Write tool, write what you saw printed at step 3.0/2.5 into the path that fence printed — the critic panel's findings block, verbatim from `panel-first-pass.sh`'s (or `docs-audit-panel.sh`'s) stdout, plus the `/pr-review-toolkit:review-pr` markdown when that opt-in lane also ran this session. No heredoc: the script reads the file by path.
      Then check, substituting the PR number and the temp-file path this printed
      as LITERALS (a runtime value in a dash-flag operand is
      refused by the worktree-isolation guard, and no variable survives the
