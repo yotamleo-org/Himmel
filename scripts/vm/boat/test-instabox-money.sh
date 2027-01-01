@@ -40,11 +40,11 @@ ok "the top-up field is not named" silent autoTopUp
 ok "the billing page decides" grep -q "billing page" "$T/out"
 ok "without an entry the signed-in workspace is asked" grep -qx "usage --json" "$T/asked"
 
-usage '.cost.costUSD = 104.05 | .cost.creditsUSD = 20'
+usage '.cost.costUSD = 104.05 | .cost.creditsUSD = 20 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 2'
 money org_named
 ok "past the plan: nothing is left" says "left of the plan:   \$0.00 of \$100.00, from 2027-01-01, renews on 2027-02-01"
-ok "past the plan: the credit shrinks" says "bought credit left: \$15.95"
-ok "past the plan: how much" says "used past the plan: \$4.05"
+ok "past the plan: starts that are not in the cost yet come off the credit" says "bought credit left: \$18.00"
+ok "past the plan: how much" says "used past the plan: \$6.05"
 ok "a named workspace is asked" grep -qx "usage --org org_named --json" "$T/asked"
 
 echo '{"vm":{"places":[{"kind":"instabox","org":"org_entry","repository":"https://github.com/example/project","policyDir":"/policy","atOnce":2,"startsPerDay":20}]}}' >"$T/home/.himmel/config.json"
