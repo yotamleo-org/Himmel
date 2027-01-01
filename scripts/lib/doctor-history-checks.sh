@@ -22,7 +22,7 @@ _hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *
 
 _hist_day() { case "$1" in ''|*[!0-9]*) printf 'none' ;; *) jq -rn --argjson t "$1" '$t | strftime("%Y-%m-%d")' ;; esac; }
 
-# The managed number, as "<days> <where>", when the managed source Claude Code uses has one; "helper <where>" when a policyHelper program computes the policy. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
+# The managed number, as "<days> <where>", when the managed source Claude Code uses has one; "helper <where>" when the first source with a policy key has a policyHelper program compute the policy, which the server cannot ask for. It uses one source: server, then MDM, then files, unless the first one with a policy key or managedSourcesBehavior sets that to "merge". The launchers' homes get no server settings: Claude Code does not use them with another ANTHROPIC_BASE_URL.
 _hist_managed() {
     local server="$1/remote-settings.json" dir="${HIMMEL_DOCTOR_MANAGED_DIR:-}" mdm="${HIMMEL_DOCTOR_MDM_PLIST:-/Library/Managed Preferences/com.anthropic.claudecode.plist}" f
     case "$1" in "${HOME:-}/.claude-deepseek"|"${HOME:-}/.claude-openrouter") server="" ;; esac
@@ -39,9 +39,10 @@ _hist_managed() {
         map(select(.doc | type == "object") | .doc |= with_entries(select(.value != null)))
         | (map(select(.doc | del(.wslInheritsWindowsSettings) | length > 0)) | .[0].doc.managedSourcesBehavior == "merge") as $merge
         | map(select(.doc | del(.managedSourcesBehavior, .wslInheritsWindowsSettings) | length > 0))
-        | if $merge then map(select(.doc | has("cleanupPeriodDays") or has("policyHelper"))) else . end
-        | .[0] // empty | select(.doc | has("cleanupPeriodDays") or has("policyHelper"))
-        | (if .doc | has("policyHelper") then "helper" else .doc.cleanupPeriodDays | if type == "number" and . >= 1 and . == floor then tostring else "refused" end end) + " " + .at' 2>/dev/null
+        | (.[0] // empty | (.doc | has("policyHelper")) and (.at | endswith("/remote-settings.json") | not)) as $helper
+        | if $merge and ($helper | not) then map(select(.doc | has("cleanupPeriodDays"))) else . end
+        | .[0] // empty | select($helper or (.doc | has("cleanupPeriodDays")))
+        | (if $helper then "helper" else .doc.cleanupPeriodDays | if type == "number" and . >= 1 and . == floor then tostring else "refused" end end) + " " + .at' 2>/dev/null
 }
 
 # The project settings file with the key that counts where the doctor runs: the local one before the shared one.

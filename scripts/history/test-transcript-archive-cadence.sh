@@ -419,7 +419,11 @@ printf '{"model": null}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy with empty keys alone hides nothing" "$(period)" "for 200 days"
 printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$m/managed-settings.json"; retention 180
 has "a computed policy is said to be unknown" "$(period)" "INFO C154-history-retention: a helper program computes the managed settings"
-days_in "$m/managed-settings.json" 200; retention 30
+printf '{"managedSourcesBehavior": "merge", "model": "x"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"; retention 30
+has "a helper of a lower source is not used, so the user's 30 counts" "$(period)" "before 180 days in: $CLAUDE_CONFIG_DIR (30 days)"
+printf '{"policyHelper": {"path": "/opt/policy"}}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
+has "a helper named by the server is not used" "$(period)" "before 180 days in: $CLAUDE_CONFIG_DIR (30 days)"
+days_in "$m/managed-settings.json" 200
 printf '{"managedSourcesBehavior": "first-wins"}\n' > "$CLAUDE_CONFIG_DIR/remote-settings.json"
 has "a server policy of control keys alone hides nothing" "$(period)" "for 200 days"
 days_in "$CLAUDE_CONFIG_DIR/remote-settings.json" 15
