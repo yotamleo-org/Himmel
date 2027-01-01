@@ -237,6 +237,16 @@ for _spec in claude-obsidian@himmel obsidian-second-brain@himmel; do
     fi
 done
 
+echo "== --advisory-only with a terminal: both named, no question, nothing removed =="
+d="$TMP/obsidian-advisory"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
+out="$(run_case "$d" $'y\ny' --advisory-only)"
+if grepq "$out" -F 'keep-data claude-obsidian@himmel' && grepq "$out" -F 'keep-data obsidian-second-brain@himmel' \
+    && ! grepq "$out" 'Remove now?' && ! grepq "$(cat "$d/calls.log")" 'uninstall'; then
+    pass "--advisory-only -> both named, nothing removed"
+else
+    fail "--advisory-only -> $out; calls: $(cat "$d/calls.log")"
+fi
+
 echo "== both installed: each gets its own answer =="
 d="$TMP/both"; make_claude "$d" $'claude-obsidian@himmel\nobsidian-second-brain@himmel'
 run_case "$d" $'n\ny' >/dev/null

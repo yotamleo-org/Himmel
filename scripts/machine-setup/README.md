@@ -99,7 +99,7 @@ two manual commands and removes **nothing**. Never hangs, never removes
 silently, safe to run on every update.
 
 For the two Obsidian plugins the default is **keep** (`[y/N]`). A yes removes
-the plugin and keeps its saved data. The Obsidian app, the vaults, the himmel
+the plugin and keeps its data folder. The Obsidian app, the vaults, the himmel
 marketplace, plugins of the same name from another marketplace and a copy
 installed for one project only are left alone.
 
