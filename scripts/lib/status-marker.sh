@@ -14,10 +14,19 @@
 # character that is not a letter, digit or underscore. fixtures/
 # status-marker-rows.tsv pins this and status_marker.py to the same answers. Bash 3.2-safe.
 
-status_marker_parse() {
-  local LC_ALL=C
+_status_marker_in_c() ( export LC_ALL=C; "$@" )
+
+status_marker_parse() { _status_marker_in_c _status_marker_parse "$@"; }
+status_marker_newest() { _status_marker_in_c _status_marker_newest "$@"; }
+status_marker_actionable() { _status_marker_in_c _status_marker_actionable "$@"; }
+
+_status_marker_match() {
   local re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
-  [[ "${1-}" =~ $re ]] || return 1
+  [[ "${1-}" =~ $re ]]
+}
+
+_status_marker_parse() {
+  _status_marker_match "${1-}" || return 1
   case "${BASH_REMATCH[3]}" in
     PARKED-BANK) printf '%s\n' PARKED-USAGE ;;
     *) printf '%s\n' "${BASH_REMATCH[3]}" ;;
@@ -32,7 +41,7 @@ status_marker_is_parked() {
 }
 
 _status_marker_scope() {
-  local LC_ALL=C doc="${1-}" line head scope=0 seen=0 fence="" ftype rest
+  local doc="${1-}" line head scope=0 seen=0 fence="" ftype rest
   local hre=$'^## Results([ \t]|$)' fre='^ {0,3}(`{3,}|~{3,})(.*)$' blank=$' \t\r'
   local rre=$'^## (Chief|Console) Rulings([ \t]|$)'  # old-term-ok
   [ -f "$doc" ] && [ -r "$doc" ] || return 3
@@ -59,20 +68,20 @@ _status_marker_scope() {
   return 0
 }
 
-status_marker_newest() {
-  local LC_ALL=C scope line marker last=""
+_status_marker_newest() {
+  local scope line marker last=""
   scope=$(_status_marker_scope "${1-}") || return $?
   while IFS= read -r line; do
     case "$line" in
-      '- '*) marker=$(status_marker_parse "$line") && last="$marker" ;;
+      '- '*) marker=$(_status_marker_parse "$line") && last="$marker" ;;
     esac
   done <<< "$scope"
   [ -n "$last" ] || return 1
   printf '%s\n' "$last"
 }
 
-status_marker_actionable() {
-  local LC_ALL=C scope line last="" n=0
+_status_marker_actionable() {
+  local scope line last="" n=0
   local re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_].*)?$'
   scope=$(_status_marker_scope "${1-}") || return $?
   while IFS= read -r line; do

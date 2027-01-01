@@ -11,6 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fixtures/runtime.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+export XDG_CONFIG_HOME="$tmp/config"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 root="$(cd "$HERE/../.." && pwd -P)"
