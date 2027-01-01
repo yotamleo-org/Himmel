@@ -17,7 +17,8 @@
 #     and scripts/cr/anchor-handoff.sh equal main's committed bytes and modes
 #     (scripts/hooks/lib/anchor-bytes.sh), and so do the files the script
 #     runs or sources: all of scripts/cr, scripts/guardrails/lib.sh and
-#     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, and for
+#     scripts/lib/load-dotenv.sh for pr-check-context / pr-check-env, the program
+#     in scripts/handover for cr-scores / known-findings, and for
 #     go: scripts/lib/go-gate.sh, handover-path.sh and timeout-bin.sh, its delivery
 #     library go-deliver.sh with what that sources (close-facts.sh, git-clean.sh,
 #     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh, scripts/lib/session-name.sh) and
@@ -93,6 +94,10 @@ if ! (
                 scripts/handover/single-family.sh \
                 scripts/handover/claude-floor.mjs) || exit 1
             deps="$deps scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh"
+            ;;
+        cr-scores | known-findings)
+            # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
+            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- "scripts/handover/$name.sh") || exit 1
             ;;
         go)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
