@@ -644,7 +644,9 @@ canon() {
 FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
 _hrn_live_dir() {
     local root="$SCRIPT_DIR/../.." line=""
-    case "$SCRIPT_DIR" in */scripts/hooks) root=${SCRIPT_DIR%/scripts/hooks} ;; esac
+    if [ ! -L "$SCRIPT_DIR" ] && [ ! -L "${SCRIPT_DIR%/hooks}" ]; then
+        case "$SCRIPT_DIR" in */scripts/hooks) root=${SCRIPT_DIR%/scripts/hooks} ;; esac
+    fi
     _HRN="$root/scripts/harnesses"
     [ -f "$root/.git" ] || return 0
     IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
@@ -967,7 +969,7 @@ _text_names_t3_data_dir() {
     [ -n "${T3CODE_HOME:-}" ] || return 1
     t3home=${T3CODE_HOME//\\//}
     t3home=$(printf '%s' "${t3home%/}" | tr '[:upper:]' '[:lower:]')
-    case "$1/" in *"$t3home/userdata"[!a-z0-9_.-]*) return 0 ;; esac
+    case "$1/" in *"$t3home/userdata"[!a-z0-9_.+-]* | *"$t3home/userdata+"[!a-z0-9_.-]*) return 0 ;; esac
     t3home=$(canon "$T3CODE_HOME" | tr '[:upper:]' '[:lower:]') || t3home=""
     t3home=${t3home%/}
     [ -n "$t3home" ] || return 1

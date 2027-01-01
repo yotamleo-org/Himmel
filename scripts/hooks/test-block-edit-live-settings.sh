@@ -4369,12 +4369,23 @@ HOOK_KEEP=$HOOK
 HOOK="$SANDBOX/linked-repo/scripts/hooks/$(basename "$HOOK_KEEP")"
 lk_rows 2 "13470-13 linked checkout, harness folder by the link denies" "$SANDBOX/linked-repo/scripts/harnesses/a.json" HOME="$T3H"
 lk_rows 2 "13470-14 linked checkout, harness folder by the real path denies" "$N1TT/repo/scripts/harnesses/a.json" HOME="$T3H"
+mkdir -p "$SANDBOX/lk-hooks/scripts" "$SANDBOX/lk-scripts"
+ln -s "$N1TT/repo/scripts/hooks" "$SANDBOX/lk-hooks/scripts/hooks"
+ln -s "$N1TT/repo/scripts" "$SANDBOX/lk-scripts/scripts"
+HOOK="$SANDBOX/lk-hooks/scripts/hooks/$(basename "$HOOK_KEEP")"
+lk_rows 2 "13470-21 control: linked hooks folder, harness folder of the real checkout denies" "$N1TT/repo/scripts/harnesses/a.json" HOME="$T3H"
+HOOK="$SANDBOX/lk-scripts/scripts/hooks/$(basename "$HOOK_KEEP")"
+lk_rows 2 "13470-22 control: linked scripts folder, harness folder of the real checkout denies" "$N1TT/repo/scripts/harnesses/a.json" HOME="$T3H"
 HOOK=$HOOK_KEEP
 lk_rows 0 "13470-15 control: linked home, a neighbour folder with a similar name allows" "$LKH/.gemini/config-notes/a.json" HOME="$LKH"
 lk_rows 0 "13470-16 control: a normal home, a neighbour folder with a similar name allows" "$T3H/.gemini/config-notes/a.json" HOME="$T3H"
 assert_rc "13470-19 linked T3CODE_HOME, settings in a neighbour of the data folder allow" 0 \
     "$(bash_rc_of "$SANDBOX/wt5" "echo x > $LKA/userdata-backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA")"
-assert_rc "13470-20 linked T3CODE_HOME, a pattern for the T3 settings by the link denies" 2 \
+assert_rc "13470-23 linked T3CODE_HOME, settings in a neighbour with a plus sign in its name allow" 0 \
+    "$(bash_rc_of "$SANDBOX/wt5" "echo x > $LKA/userdata+backup/settings.json" HOME="$T3H" T3CODE_HOME="$LKA")"
+assert_rc "13470-24 linked T3CODE_HOME, the T3 settings joined from two texts deny" 2 \
+    "$(bash_rc_of "$WT2" "python3 -c \"open('$LKA/userdata'+'/settings.json','w').write('x')\"" HOME="$T3H" T3CODE_HOME="$LKA")"
+assert_rc "13470-20 control: linked T3CODE_HOME, a pattern for the T3 settings by the link denies" 2 \
     "$(bash_rc_of "$WT2" "cp x $LKA/userdata/setting?.json" HOME="$T3H" T3CODE_HOME="$LKA")"
 assert_rc "13470-17 a bare settings name after cd into a T3 data folder in the scratch folder denies" 2 \
     "$(bash_rc_of "$WT2" "$(n1_py "$T3H/himmel_tmp/t3h/userdata" "open('settings.json','w').write('x')")" HOME="$T3H" T3CODE_HOME="$T3H/himmel_tmp/t3h")"
