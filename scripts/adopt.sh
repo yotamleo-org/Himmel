@@ -846,6 +846,7 @@ rewrites_settings() {
 }
 wires_settings() {
   local new
+  if [[ $DRY_RUN -eq 1 ]]; then "$@"; return; fi
   new="$(on_settings_copy "$@" 2>/dev/null)" || new=""
   find_others_edits .claude/settings.json
   "$@"
