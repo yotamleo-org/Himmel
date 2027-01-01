@@ -1537,7 +1537,7 @@ load_resume_hold_cwds() (
     done | sort -u | while IFS= read -r doc; do
         rcwd=$(_wfl_resume_cwd "$doc")
         [ -n "$rcwd" ] || continue
-        (cd "$rcwd" 2>/dev/null && pwd) || printf '%s\n' "$rcwd"
+        (cd "$rcwd" 2>/dev/null && pwd -P) || printf '%s\n' "$rcwd"
     done
 )
 RESUME_HOLD_CWDS=""
@@ -1549,7 +1549,7 @@ resume_held() {
         RESUME_HOLD_CWDS=$(load_resume_hold_cwds) || RESUME_HOLD_CWDS=""
     fi
     [ -n "$RESUME_HOLD_CWDS" ] || return 1
-    wt_norm=$(cd "$1" 2>/dev/null && pwd || echo "$1")
+    wt_norm=$(cd "$1" 2>/dev/null && pwd -P || echo "$1")
     grep -qxF -- "$wt_norm" <<<"$RESUME_HOLD_CWDS"
 }
 
@@ -2470,7 +2470,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     echo "clean-garden: kept for T3 threads: $T3_KEPT; worktrees removed: $((PRUNED + PARTIAL))"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"
-    dedupe_tmp="${dedupe_tmp%/}"
+    [ -z "$dedupe_tmp" ] || dedupe_tmp=$(cd "$dedupe_tmp" 2>/dev/null && pwd -P) || dedupe_tmp="${TMPDIR%/}"
     case "$PRIMARY_WORKTREE" in */himmel_tmp/*) dedupe_scratch=1 ;; esac
     if [ -n "$dedupe_tmp" ]; then
         case "$PRIMARY_WORKTREE" in "$dedupe_tmp"/*) dedupe_scratch=1 ;; esac
