@@ -5002,7 +5002,13 @@ c130_station_heal() {
     since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
     case "$since" in
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
-        *) since=" since $(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || env LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+        *)
+            if since="$(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' || env LC_ALL=C date -r "$since" '+%d %b %H:%M')" 2>/dev/null; then
+                since=" since $since"
+            else
+                since=" (pulse timestamp unavailable)"
+            fi
+            ;;
     esac
     rest="$(cat "$1" 2>/dev/null)" || rest=""
     case "$rest" in
