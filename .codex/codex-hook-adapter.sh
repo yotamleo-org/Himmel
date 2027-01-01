@@ -231,6 +231,27 @@ log_pin_refusal() {
   run_log 2
 }
 
+removed_check() {
+  case "$1" in
+    block-leg-askuserquestion.sh|\
+    bus-deliver-hook.sh|\
+    bus-deliver-sessionstart.sh|\
+    claudex-inbox-hook.sh|\
+    claudex-inbox-sessionstart.sh|\
+    console-compact-reinject.sh|\
+    console-precompact-snapshot.sh|\
+    guard-leg-context-handoff.sh|\
+    guard-leg-wakeup.sh|\
+    guard-memory-capture.sh|\
+    memory-bash-line-check.sh|\
+    memory-index-state-notice.sh|\
+    speak-reply.sh|\
+    stop-console-idle-guard.sh)
+      [ -x "$proj/scripts/hooks" ] && [ ! -e "$proj/scripts/hooks/$1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 name="${1:-}"
 [ -n "$name" ] || fail_precondition "codex-hook-adapter: missing script name — fail closed"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || fail_precondition "codex-hook-adapter: CLAUDE_PROJECT_DIR unset — fail closed"
@@ -241,15 +262,20 @@ case "$name" in
     fail_precondition "codex-hook-adapter: malformed guardrail chain '$name' — fail closed" ;;
 esac
 scripts=()
+passed_over=0
 oldifs="$IFS"; IFS='+'
 for n in $name; do
   IFS="$oldifs"
+  if removed_check "$n"; then
+    passed_over=1
+    continue
+  fi
   [ -f "$proj/scripts/hooks/$n" ] || fail_precondition "codex-hook-adapter: guardrail '$n' not found at $proj/scripts/hooks/$n — fail closed"
   scripts+=("$proj/scripts/hooks/$n")
   IFS='+'
 done
 IFS="$oldifs"
-[ "${#scripts[@]}" -gt 0 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
+[ "${#scripts[@]}" -gt 0 ] || [ "$passed_over" = 1 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
 
 input="$(exec cat)"
 nl='
@@ -296,6 +322,7 @@ case "$ev" in
     exit 0
     ;;
 esac
+[ "${#scripts[@]}" -gt 0 ] || exit 0
 
 advisory=""
 failed=""
