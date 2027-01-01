@@ -91,6 +91,9 @@ echo main > "$NAMED"
 ask build
 check "a name instead of a commit: red" "$rc" "1"
 git -C "$P" checkout -q -- "$PIN" "$NAMED"
+base=$(git -C "$P" rev-parse HEAD)
+ask needed
+check "the digests are those of the base: no build is needed" "$rc" "1"
 echo "$base" > "$NAMED"
 commit name >/dev/null
 ask needed
