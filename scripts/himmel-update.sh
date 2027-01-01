@@ -882,7 +882,7 @@ report_drift() {
         DRIFT_PID=""
         json="$(cat "$UPD_FIFO_DIR/drift")" || status_rc=$?
     else
-        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?
+        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?  # swallow-ok: status_rc keeps the failure and is read right below
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
@@ -2634,7 +2634,7 @@ EOF
         printf '    %-14s %-8s %-30s %-30s %s\n' "$id" "$state" "$inst" "$avail" "$note"
     done
     local extra_ids
-    extra_ids=$(cut -d'|' -f1 "$VER_FILE" 2>/dev/null | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|luna_template|node|npm|bun|pm' | awk '!seen[$0]++')
+    extra_ids=$(cut -d'|' -f1 "$VER_FILE" | grep -vxE 'himmel|plugins|jira_cli|qmd_fork|luna_template|node|npm|bun|pm' | awk '!seen[$0]++')
     while IFS= read -r id; do
         [ -n "$id" ] || continue
         row=$(grep "^$id|" "$VER_FILE" | tail -1)

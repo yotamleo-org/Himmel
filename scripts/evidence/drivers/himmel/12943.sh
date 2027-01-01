@@ -92,7 +92,7 @@ unnamed install --dry-run --scope user --with-hermes
 [ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "--with-hermes did not exit 0"; }
 
 echo "5. the removed scripts and a user's own copy"
-left="$(find scripts/hermes -type f ! -name '*.pyc' 2>/dev/null)"
+left="$([ ! -d scripts/hermes ] || find scripts/hermes -type f ! -name '*.pyc')" || fail "scripts/hermes cannot be read"
 [ -z "$left" ] || { printf '%s\n' "$left"; fail "scripts/hermes still has files"; }
 out="$(bash scripts/hooks/test-user-config-hook-runs.sh 2>&1)" || { printf '%s\n' "$out"; fail "the hook line in a user's profile no longer works"; }
 printf '%s\n' "$out" | sed 's/^/   /'
