@@ -238,8 +238,10 @@ aside, compares the two, and only then puts the new version in its place, never
 over a file saved there meanwhile. An edit made meanwhile stops the strip and
 stays; the file moved aside becomes the backup, so a program that still writes
 into it writes into the backup. A file that is a symlink, has a second hard link,
-is read-only or has another owner is written in place instead, and an edit between
-that comparison and the write can be lost. The helper's own refusals and
+is read-only, has another owner or stands in a read-only folder is written in place
+instead, and an edit between that comparison and the write can be lost. A file
+install created is deleted after the comparison, so what a program that still
+holds it open writes after that is lost too. The helper's own refusals and
 `<path>.himmel-uninstall-backup` sidecar are reused; `restore` is not supported
 for a block (there is no pre-state to restore).
 

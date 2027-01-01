@@ -149,7 +149,32 @@ printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) echo 'saved
 PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-new: a file saved anew while the old one is set aside: rc 1" "$?" 1
 check "late-new: the new save stays" "$(cat "$f")" "saved anew"
 same "late-new: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-new.before"
+for how in before-the-move at-the-move link-to-a-folder; do
+  f="$td/late-dir-$how.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-dir.before"; mkdir -p "$td/late-dir-there"
+  case "$how" in before*) at='*himmel-uninstall-backup'; make="mkdir \"$f\"" ;; at*) at="*himmel-new*\" $f\""; make="mkdir \"$f\"" ;; *) at="*himmel-new*\" $f\""; make="ln -s \"$td/late-dir-there\" \"$f\"" ;; esac
+  if [ "$how" = before-the-move ]; then printf '%s\n' '#!/bin/sh' "\"$(command -v mv)\" \"\$@\" || exit 1" "case \"\$*\" in $at) $make ;; esac" > "$td/latebin/mv"
+  else printf '%s\n' '#!/bin/sh' "case \"\$*\" in $at) $make ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; fi
+  PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-dir $how: a folder in the file's place is not reported as done: rc 1" "$?" 1
+  check "late-dir $how: nothing is put into it" "$(find "$f/" | wc -l | tr -d " ")" 1
+  same "late-dir $how: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-dir.before"
+done
+f="$td/late-bk-dir.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-bk-dir.before"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) mkdir \"$f.himmel-uninstall-backup\" ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-bk-dir: a folder in the backup's place: rc 1" "$?" 1
+same "late-bk-dir: the file is back" "$f" "$td/late-bk-dir.before"
+check "late-bk-dir: nothing is put into the folder" "$(find "$f.himmel-uninstall-backup" | wc -l | tr -d " ")" 1
 rm -f "$td/latebin/mv"
+mkdir -p "$td/shut"; f="$td/shut/CLAUDE.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/shut.before"; : > "$f.himmel-uninstall-backup"; chmod 555 "$td/shut"
+if [ -w "$td/shut" ]; then echo "SKIP - shut: a read-only folder is still writable here (root)"
+else
+  run "$f"; check "shut: a file in a read-only folder is stripped in place: rc 0" "$rc" 0
+  check "shut: stripped" "$(cat "$f")" top; same "shut: backup is the file as found" "$f.himmel-uninstall-backup" "$td/shut.before"
+fi
+chmod 755 "$td/shut"
+f="$td/attr.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"
+if python3 -c 'import os,sys; os.setxattr(sys.argv[1], "user.mine", b"1")' "$f" 2>/dev/null; then
+  run "$f"; check "attr: an extended attribute stays on the file" "$(python3 -c 'import os,sys; print(os.listxattr(sys.argv[1]))' "$f")" "['user.mine']"
+else echo "SKIP - attr: no extended attributes here"; fi
 f="$td/open-writer.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; chmod 640 "$f"
 exec 7>> "$f"; run "$f"; echo "typed into the open file" >&7; exec 7>&-
 check "open-writer: rc 0" "$rc" 0

@@ -60,19 +60,30 @@ _ucm_still_as_read() {
   return 1
 }
 
+_ucm_move() {
+  local how="$1" from="$2" to="$3" inside="$3/${2##*/}"
+  [ ! -d "$to" ] || return 1
+  if [ "$how" = -n ] && { [ -e "$to" ] || [ -L "$to" ]; }; then return 1; fi
+  mv "$how" -- "$from" "$to" || true # prim-ok: same folder; whether it worked is read from the result below
+  if [ -d "$to" ]; then
+    [ ! -e "$inside" ] || mv -n -- "$inside" "$from" || true # prim-ok: takes this run's own file out of a folder that appeared meanwhile
+    return 1
+  fi
+  [ ! -e "$from" ]
+}
+
 _ucm_take_aside() {
   trap '' HUP INT TERM
   aside=$(mktemp "$target.himmel-removing.XXXXXX") || return 1
   mv -f -- "$target" "$aside" || { rm -f -- "$aside"; return 1; } # prim-ok: a rename in the same folder onto this run's own empty file, so an edit that comes late moves along
   if _ucm_still_as_read "$aside"; then return 0; fi
-  mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
-  [ ! -e "$aside" ] || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
+  _ucm_move -n "$aside" "$target" || echo "unwire-user-claude-md: $target was written anew meanwhile; the version before it is at $aside" >&2
   return 1
 }
 
 _ucm_can_swap() {
-  local links
-  [ ! -L "$target" ] && [ -w "$target" ] && [ -O "$target" ] || return 1
+  local links dir
+  dir=$(dirname -- "$target") && [ -w "$dir" ] && [ ! -L "$target" ] && [ -w "$target" ] && [ -O "$target" ] || return 1
   links=$(find "$target" -prune -links +1 2>/dev/null) && [ -z "$links" ]
 }
 
@@ -160,20 +171,19 @@ unwire_user_claude_md() (
     fi
   fi
   if _ucm_can_swap; then
-    if ! { staged=$(mktemp "$target.himmel-new.XXXXXX") && cp -p -- "$target" "$staged" && cat "$tmp" > "$staged"; }; then
+    if ! { staged=$(mktemp "$target.himmel-new.XXXXXX") && cp -a -- "$target" "$staged" && cat "$tmp" > "$staged"; }; then
       [ -z "$staged" ] || rm -f -- "$staged"
       echo "unwire-user-claude-md: could not write the new version beside $target -- left untouched" >&2
       return 1
     fi
     _ucm_take_aside || { rm -f -- "$staged"; return 1; }
-    if ! mv -f -- "$aside" "$backup"; then # prim-ok: the file as found becomes the backup, so a write that still reaches it is kept there
-      mv -n -- "$aside" "$target" || true # prim-ok: puts the user's own file back and never over a newer one
+    if ! _ucm_move -f "$aside" "$backup"; then
       rm -f -- "$staged"
-      echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2
+      if _ucm_move -n "$aside" "$target"; then echo "unwire-user-claude-md: could not write the backup $backup -- $target left untouched" >&2
+      else echo "unwire-user-claude-md: could not write the backup $backup, and $target was written anew meanwhile; the version before it is at $aside" >&2; fi
       return 1
     fi
-    mv -n -- "$staged" "$target" || true # prim-ok: same folder, never over a file saved there meanwhile
-    if [ -e "$staged" ]; then
+    if ! _ucm_move -n "$staged" "$target"; then
       rm -f -- "$staged"
       echo "unwire-user-claude-md: $target was written anew meanwhile and stays; the version before it is at $backup" >&2
       return 1
