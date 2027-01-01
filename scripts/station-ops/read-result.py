@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""read-result.py: marks a version on GitHub with what its reviewers said about it, from their own words in T3 Code's record.
+"""read-result.py: writes down what the reviewers said about a version, from their own words in T3 Code's record. It writes nothing to GitHub.
 
 Usage: read-result.py <pr> reader|judge|guard <thread>   the last answer of that thread
        read-result.py <pr> reader|judge|guard accepted   a point that the registered chief accepted in the chief's own thread
-       read-result.py <pr> join <old version>            carry the marks over a pure join with main
+       read-result.py <pr> join <old version>            carry the answers over a pure join with main
 Page: docs/internals/read-and-judged.md
 """
 import json
@@ -16,12 +16,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TRUST = "scripts/ci/ci-trust-paths.txt"
-ALL = "read-and-judged"
+RECORD = Path.home() / ".himmel/state/reviews"
 SAYS = {"reader": "reader", "judge": "judge", "guard": "guard reader"}
 
 
 def refuse(why):
-    sys.exit(f"read-result: {why}, nothing was marked")
+    sys.exit(f"read-result: {why}, nothing was written down")
 
 
 def call(*args, ok=(0,), text=None):
@@ -61,15 +61,18 @@ def size(version):
     return done.stdout.strip() if done.returncode == 0 else "?"
 
 
-def mark(version, name, text):
-    api(f"statuses/{version}", "-f", "state=success", "-f", f"context={name}", "-f", f"description={text[:140]}")
-    print(f"{version[:12]} {name}: {text[:140]}")
+def mark(version, name, who, text):
+    RECORD.mkdir(parents=True, exist_ok=True)
+    with open(RECORD / version, "a", encoding="utf-8") as f:
+        f.write(f"{name}\t{who}\t{text}\n")
+    print(f"{version[:12]} {name}, {who}: {text}")
 
 
 def marks(version):
-    """The newest status of each name at a version."""
-    rows = json.loads(api(f"commits/{version}/status?per_page=100"))["statuses"]
-    return {r["context"]: r["description"] or "" for r in rows if r["state"] == "success"}
+    """The newest line of each reviewer in the record of a version."""
+    path = RECORD / version
+    rows = [r.split("\t", 2) for r in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+    return {name: (who, text) for name, who, text in rows}
 
 
 def changed(version):
@@ -96,9 +99,9 @@ def conclude(version):
         need.append("guard")
     missing = [SAYS[n] for n in need if SAYS[n] not in have]
     if missing:
-        print(f"not yet {ALL}: {' and '.join(missing)} missing" + (f" ({path} is protected)" if "guard reader" in missing else ""))
+        print(f"not yet read and judged: {' and '.join(missing)} missing" + (f" ({path} is protected)" if "guard reader" in missing else ""))
     else:
-        mark(version, ALL, ", ".join(SAYS[n] for n in need) + " at this version")
+        print("read and judged: " + ", ".join(SAYS[n] for n in need))
 
 
 def verdicts(text):
@@ -126,7 +129,7 @@ def answer(pr, version, role, thread):
     if any(plain(model) in b for b in builders):
         refuse(f"{model} wrote a part of this change")
     rounds = list(dict.fromkeys(v for text in said for v, _ in line.findall(text)))
-    mark(version, says, f"{model}: none; lines {size(rounds[0])} at first reading, {size(version)} now; round {len(rounds)}")
+    mark(version, says, model, f"none; lines {size(rounds[0])} at first reading, {size(version)} now; round {len(rounds)}")
 
 
 def accepted(version, role):
@@ -142,7 +145,7 @@ def accepted(version, role):
         refuse(f"the chief's thread has no line '{version} {says} accepted: <file>:<line>'")
     if points[-1].rsplit(":", 1)[0] not in changed(version):
         refuse("the accepted place is in no file of this change")
-    mark(version, says, f"accepted by the chief: {points[-1]}")
+    mark(version, says, "the chief", f"accepted at {points[-1]}")
 
 
 def join(pr, version, old):
@@ -158,16 +161,17 @@ def join(pr, version, old):
     sums = {git("patch-id", "--stable", text=git("diff", f"origin/main...{v}") + "\n").split(" ")[0] for v in (old, version)}
     if len(sums) != 1:
         refuse("the change is not the same after the join")
-    have = {n: t for n, t in marks(old).items() if n in SAYS.values()}
+    have = marks(old)
     if not have:
-        refuse(f"{old} has no marks")
-    for name, text in have.items():
-        mark(version, name, text if text.startswith("joined ") else f"joined from {old[:12]}; {text}")
+        refuse(f"{old} has no answer in the record")
+    for name, (who, text) in have.items():
+        mark(version, name, who, text if text.startswith("joined ") else f"joined from {old[:12]}; {text}")
 
 
 def main(args):
     if len(args) != 3 or not re.fullmatch(r"[1-9][0-9]*", args[0]) or args[1] not in (*SAYS, "join"):
         sys.exit(__doc__)
+    os.umask(0o077)
     pr, what, which = args
     now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid,baseRefName"))
     if now["state"] != "OPEN":
