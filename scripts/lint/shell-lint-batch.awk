@@ -388,13 +388,15 @@ function mkdir_claim(s,   target, hit, before, rest, silent) {
     return !(hit in scratch)
 }
 
-function mkdir_claim_list(s,   start, stop, n) {
+function mkdir_claim_list(s,   start, stop, n, clause) {
     n = length(s)
     start = 1
     for (stop = scan_simple_cmd_end(s, 1, n); stop <= n; stop = scan_simple_cmd_end(s, stop + 1, n)) {
         if (substr(s, stop, 1) != ";") continue
-        if (mkdir_claim(substr(s, start, stop - start)) &&
-            !guarded_claim(substr(s, stop + 1))) return 1
+        clause = substr(s, start, stop - start)
+        if (mkdir_claim(clause) &&
+            !(clause ~ /^[[:space:]]*if[[:space:]]+mkdir[[:space:]][^;&|]*$/ &&
+              guarded_claim(substr(s, stop + 1)))) return 1
         start = stop + 1
     }
     return mkdir_claim(substr(s, start))

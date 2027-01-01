@@ -953,6 +953,7 @@ for _form in \
     'mkdir "$x" && exit 0' \
     'mkdir "$x" && run_job' \
     'mkdir "$x" && { run_job; rmdir "$x"; }' \
+    'mkdir "$x" && run_job; claim_file "$x/owner" || exit 1' \
     'mkdir "$x" || true; mkdir "$y" || exit 1' \
     'mkdir "$x" && claim_file "$x/owner"; mkdir "$y" || exit 1' \
     $'mkdir "$x" 2>/dev/null \\\n    || exit 1' \
