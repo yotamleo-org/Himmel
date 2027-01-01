@@ -109,7 +109,7 @@ places list >/dev/null
 check "a link to a device is not read" yes "$(grep -q 'not a regular file' "$W/err" && echo yes)"
 rm -f "$CFG"
 check "usage" "2:" "$(places)"
-dotgit="[${box/github.com\/o\/r/github.com\/o\/r.git}]"
+dotgit=[${box/github.com\/o\/r/github.com\/o\/r.git}]
 put "{\"vm\":{\"places\":$dotgit}}"
 check "a .git repository is refused" "2:" "$(places list)"
 check "himmelctl refuses .git too" bad "$(js "{\"vm\":{\"places\":$dotgit}}")"
