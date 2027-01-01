@@ -10,7 +10,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const die = (msg, rc = 1) => { process.stderr.write(`claude-floor: ${msg}\n`); process.exit(rc); };
 const keyDir = () => process.env.CR_FLOOR_KEY_DIR || path.join(os.homedir(), ".himmel", "cr-floor-key");
-const git = (args, opts = {}) => spawnSync("git", args, { maxBuffer: 1 << 30, ...opts });
+const git = (args, opts = {}) => spawnSync("git", args, {
+    maxBuffer: 1 << 30,
+    ...opts,
+    env: (() => {
+        const {
+            GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE,
+            GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_PREFIX,
+            GIT_IMPLICIT_WORK_TREE, GIT_GRAFT_FILE, GIT_REPLACE_REF_BASE,
+            GIT_SHALLOW_FILE, GIT_CONFIG, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT,
+            ...rest
+        } = process.env;
+        return rest;
+    })(),
+});
 
 function payload(a) {
     const findings = crypto.createHash("sha256").update(JSON.stringify(a.findings ?? null)).digest("hex");

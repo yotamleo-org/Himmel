@@ -2030,6 +2030,12 @@ check "I6 its three rows are in the ledger" "$(grep -c '"kind":"avail"' "$tmp/fl
 check "I6 the old place refuses an unknown command" "$(node "$OLD_FL" no-such-command 2>&1; echo "rc=$?")" "$(node "$FL" no-such-command 2>&1; echo "rc=2")"
 check "I6 loaded, the old place prints nothing and has the same exports" \
   "$(PROGRAM="$OLD_FL" node --input-type=module -e 'const m = await import(process.env.PROGRAM); console.log(Object.keys(m).join(" "));' 2>&1)" "checkBundle eachBlob inScope snapshotPath"
+snap_tree="$(printf '100644 blob %s\tkept.txt\n' "$(echo kept | git -C "$REPO3" hash-object -w --stdin)" | git -C "$REPO3" mktree)"
+for at in "$OLD_FL" "$FL"; do
+  snap_to="$tmp/snap-$(basename "$(dirname "$at")")"; mkdir "$snap_to"
+  check "I6 a set GIT_DIR does not pick the repository of a snapshot: ${at#"$HERE"/}" \
+    "$(cd "$REPO3" && GIT_DIR="$tmp/nowhere" node "$at" snapshot "$snap_tree" "$snap_to" 2>&1; echo "rc=$? $(cat "$snap_to/kept.txt" 2>&1)")" "rc=0 kept"
+done
 
 refuse() {
   local name="$1" file="$2" want="$3" before
