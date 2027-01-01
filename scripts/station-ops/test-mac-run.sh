@@ -210,8 +210,8 @@ P" "P|cat" "P&&true"; do
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
     check "nor does a search in a test" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; env X=1 grep -c echo $W/inner_tmp/TICKET-2/prove.sh")" "
 1"
-    check "nor does reading a test after a setting" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; n=0;grep -c echo $W/inner_tmp/TICKET-2/prove.sh")" "
-1"
+    check "nor does reading a test after a setting" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; n=0;cat $W/inner_tmp/TICKET-2/prove.sh")" "
+$(cat "$W/inner_tmp/TICKET-2/prove.sh")"
     check "nor does a shell that did not come over ssh" "$(ZDOTDIR="$W/z" SSH_CONNECTION="" zsh -c "bash $W/inner_tmp/TICKET-2/prove.sh")" ""
 fi
 
