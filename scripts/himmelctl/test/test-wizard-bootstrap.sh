@@ -253,7 +253,7 @@ build_aptget_stub "$stubI"
 cI=$(build_path "$stubI" uname dirname bash ln cp -- node t3 git claude codex agy gemini grok)
 fixtureI="$work/shI-fixture"; build_bin_js_fixture "$fixtureI"
 set +e
-out=$(unset T3CODE_HOME; PATH="$cI" HOME="$work/shI-home" HIMMELCTL_REPO_ROOT="$(winpath "$fixtureI")" \
+out=$(unset T3CODE_HOME; PATH="$cI" HOME="$work/shI-home" HIMMELCTL_REPO_ROOT="$fixtureI" \
       "$bash_bin" "$bootstrap_sh" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 1 ] || fail "caseI(sh): without T3 Code, git and an agent it should exit 1 (got rc=$rc): $out"
@@ -262,7 +262,7 @@ said=$(sed -n 's/^bootstrap: //p' <<<"$out" | grep '^Himmel needs') || fail "cas
 [ -f "$fixtureI/scripts/himmelctl/bin-js-calls.log" ] && fail "caseI(sh): must NOT chain to bin.js"
 mkdir -p "$work/shI-home" "$work/shI-project"
 set +e
-ctl=$(unset T3CODE_HOME; cd "$work/shI-project" && PATH="$cI" HOME="$work/shI-home" HIMMELCTL_CACHE_DIR="$work/shI-home/cache" "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
+ctl=$(unset T3CODE_HOME; cd "$work/shI-project" && PATH="$cI" HOME="$work/shI-home" HIMMELCTL_CACHE_DIR="$work/shI-home/cache" HIMMEL_LUNA_CONFIG_PATH="$work/shI-home/luna-config.json" HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$repo_root/scripts/himmelctl/bin.js" install --scope project </dev/null 2>&1)
 set -e
 [ "$(sed -n 's/^himmelctl: //p' <<<"$ctl" | grep '^Himmel needs')" = "$said" ] || fail "caseI(sh): the installer and the bootstrap must say the same sentence (got: $ctl)"
 echo "ok: caseI(sh) T3 Code, git and every agent missing -> one sentence, the installer's own, nothing installed"

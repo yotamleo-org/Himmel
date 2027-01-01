@@ -3321,6 +3321,8 @@ async function cmdInstall(args) {
       return 2;
     }
     args.defaultScope = null;
+  }
+  if (!existing || !which('jq')) {
     const absent = [
       [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
       [which('git'), 'git (https://git-scm.com/downloads)'],

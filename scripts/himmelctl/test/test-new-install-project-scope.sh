@@ -98,13 +98,15 @@ echo "ok: the himmel clone is not a project target on a new computer"
 
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
-bare=$(scrub_path "$PATH" t3 git claude codex agy gemini grok)
-mkdir -p "$work/tools" "$work/git" "$work/t3" "$work/bare-home"
+bare=$work/bare
+mkdir -p "$bare" "$work/tools" "$work/git" "$work/t3" "$work/bare-home"
+for d in /usr/bin /bin /usr/sbin /sbin; do ln -s "$d"/* "$bare/" 2>/dev/null || true; done
+for t in t3 git jq claude codex agy gemini grok; do rm -f "$bare/$t"; done
 for t in node npm jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
 ln -s "$(command -v git)" "$work/git/git"
 for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
 agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
-bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:$work/tools:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
+bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
 
 stops_without() {
   local label="$1" path="$2" want="$3"
@@ -119,6 +121,7 @@ stops_without "T3 Code missing" "$work/git:$work/claude" "T3 Code (https://t3.co
 stops_without "git missing" "$work/t3:$work/claude" "git (https://git-scm.com/downloads)"
 stops_without "every agent missing" "$work/t3:$work/git" "$agent_line"
 stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and git (https://git-scm.com/downloads), and $agent_line"
+TOOLS=$work/git stops_without "T3 Code and jq missing" "$work/claude" "T3 Code (https://t3.codes)"
 
 rc=0; out=$(bare_ctl "$work/git" install --scope project --dry-run) || rc=$?
 [ "$rc" -eq 0 ] || fail "preview with parts missing: want 0, got $rc: $out"
