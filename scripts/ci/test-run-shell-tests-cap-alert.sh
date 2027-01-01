@@ -69,6 +69,16 @@ for jobs in 1 2; do
   fi
 done
 
+mk latefail '[ "$(wc -l < "$CA_DIR/latefail.runs")" -lt 2 ] || sleep 30
+for i in 1 2 3 4 5; do echo "row $i"; sleep 1; done
+echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'
+run latefail SUITE_RUN_BUDGET=7 HOME_CANARY_TIMEOUT=
+if [ "$rc" -eq 1 ] && [ "$(runs latefail)" = 1 ] && grepq "$out" -F '[NO-RETRY]' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA4c: a suite that failed past its cap is not run again when a rerun cannot fit, rc 1"
+else
+  fail "CA4c: rc=$rc runs=$(runs latefail) (want rc 1, 1 run, [NO-RETRY], no CAP-ALERT) out: $out"
+fi
+
 mk guard124 'echo "FAIL: (8349) the same series pool does not wake again (rc 124) (want '"'"'124'"'"' got '"'"'0'"'"')"; exit 1'
 run guard124
 if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then

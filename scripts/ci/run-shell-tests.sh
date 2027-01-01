@@ -3101,7 +3101,7 @@ _suite_attempts() {
     else
       ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
-  suite_pid=$! suite_ident='' watch_ident=''
+  suite_pid=$! suite_ident='' watch_ident='' suite_began=$SECONDS
   ( _suite_watch "$suite" "$suite_pid" "$log" "$rcfile" "$suite_timeout" "$((watch_budget - (SECONDS - run_start)))"
     watch_end=$?
     { [ "$watch_end" -eq 1 ] || [ -s "$rcfile" ]; } && exit 0
@@ -3136,6 +3136,8 @@ _suite_attempts() {
   fi
 
   wait "$suite_pid" 2>/dev/null
+  past_cap=0
+  [ $((SECONDS - suite_began)) -le "$suite_timeout" ] || past_cap=1
 
   capped=0
   if [ -s "$rcfile" ]; then
@@ -3227,7 +3229,7 @@ WITNESSMSGS
       printf '[NO-RETRY] %s was still working when the run'\''s %ss budget was used up; it is not run again\n' "$suite" "$watch_budget"
       break
     fi
-    if [ "$capped" -eq 1 ] && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
+    if { [ "$capped" -eq 1 ] || [ "$past_cap" -eq 1 ]; } && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
       printf '[NO-RETRY] %s exceeded its %ss cap; a rerun cannot finish inside the run'\''s %ss budget (%ss left)\n' \
         "$suite" "$suite_timeout" "$retry_budget" "$(( retry_budget - (SECONDS - run_start) ))"
       break
