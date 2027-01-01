@@ -5336,6 +5336,7 @@ function cmdConfigSetCommit(rest, value, args) {
       return 2;
     }
     if (cr.tracker === 'none') {
+      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
       console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira' or 'local' first");
       return 2;
     }

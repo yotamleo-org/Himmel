@@ -180,6 +180,15 @@ test("what is owed is as old as its ledger, not as the read of it", async () => 
   expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
 });
 
+test("13711: the list of promises is as old as its file, and old after a day", async () => {
+  for (const [hours, stale] of [[48, true], [1, false]] as const) {
+    const { model, src } = boot(), at = new Date(Date.now() - hours * HOUR);
+    utimesSync(join(src!.bucket, "specs/versions/v1.9.1-promise.tsv"), at, at);
+    const { sources } = await model();
+    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", stale, hours]);
+  }
+});
+
 test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {
   const { ask } = boot(), port = new URL((await ask()).url).port;
   const get = (path: string, init: RequestInit = {}, host = `localhost:${port}`) => fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual", ...init, headers: { host, ...init.headers } });

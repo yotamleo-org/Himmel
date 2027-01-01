@@ -17,7 +17,7 @@ r="$d/repo"
 export HOME="$d/home"
 mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/boat" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || broken setup
 cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || broken copy
-cp "$tree/scripts/evidence/instabox-starts.jq" "$r/scripts/evidence/" 2>/dev/null
+cp "$tree/scripts/evidence/instabox-usage.jq" "$r/scripts/evidence/" 2>/dev/null
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 printf '#!/bin/sh\nexit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 sum="$(printf 'a%.0s' $(seq 64))"
@@ -49,7 +49,7 @@ esac
 SH
 chmod +x "$d/bin/gh" "$d/bin/instabox" || broken "cannot mark the fixtures"
 
-free='{org: {id: "demo"}, machines: 0, limits: {maxMachines: 9}, cost: {allowanceUSD: 100, costUSD: 1.2, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+free='{org: {id: "demo"}, machines: 0, limits: {maxMachines: 9}, cost: {allowanceUSD: 100, costUSD: 1.2, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86,
     starts: {enforced: true, extraStarts: "fail", nextStartUSD: 0, extraMonthUSD: 0,
         windows: [{window: "day", used: 9, included: 2500, max: 2500}, {window: "hour", used: 9, included: 700, max: 700}, {window: "minute", used: 1, included: 50, max: 50}]}}}'
 day='.cost.starts |= (.nextStartUSD = null | .windows[0] |= (.used = 2500 | .freesAt = "2027-01-02T00:00:00Z"))'
