@@ -166,6 +166,7 @@ bank_route() {
     [ -n "$kind" ] || return 1
     out="$(node "$ROUTE" verify --no-record --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
     [ "$rc" -eq 0 ] || return 1
+    out="$(printf '%s' "$out" | jq -ces 'select(length == 1) | .[0]' 2>/dev/null)" || return 1
     cand_lane="$(printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and (.route.bank // "") != "spent" and (.route.lane // "") != "" and (.route.model // "") != "") | .route.lane' 2>/dev/null)" || return 1
     cand_model="$(printf '%s' "$out" | jq -er '.route.model // empty' 2>/dev/null)" || return 1
     case "$spent" in

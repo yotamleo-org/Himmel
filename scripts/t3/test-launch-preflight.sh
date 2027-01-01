@@ -317,6 +317,7 @@ switch (process.env.BANK_STUB || 'reroute') {
   case 'refusal': say(1, { ok: false, route: { refusal: 'no row' } });
   case 'codex': say(0, { ok: true, route: { lane: 'codex-t3', model: 'gpt-6.2-sol', bank: 'open' } });
   case 'junk': say(0, 'not json\n');
+  case 'twice': say(0, `${JSON.stringify({ ok: true, route: { lane: 'codex-t3', model: 'gpt-6.2-sol', bank: 'open' } })}\n${JSON.stringify({ ok: true, route: opus })}\n`);
   case 'rc1': say(1, { ok: false, route: opus, differences: [{ field: 'kind' }] });
   case 'okfalse': say(0, { ok: false, route: opus });
   case 'nomodel': say(0, { ok: true, route: { lane: 'opus', bank: 'open' } });
@@ -362,7 +363,7 @@ case "$out" in *"BANK defer"*) echo "FAIL - a reroute is not a defer"; fails=$((
 BANK_STUB=unknown bank_run --instance codex_x --model gpt-6.2-sol --effort high
 has "a route whose bank is unknown is still a reroute target" "PREFLIGHT BANK reroute lane=opus" "$out"
 
-for mode in spent refusal codex junk rc1 okfalse nomodel; do
+for mode in spent refusal codex junk twice rc1 okfalse nomodel; do
     BANK_STUB=$mode bank_run "${CODEX_FLAGS[@]}"
     check "a low bank defers on $mode" "$rc" 1
     has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=100 threshold=100" "$out"
