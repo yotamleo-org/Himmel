@@ -54,7 +54,6 @@ uninstall_it() {
   else bad "$1: rc $rc: $(tail -n 8 "$X/un.out")"; fi
 }
 
-# Runs every placed entry that Codex would run for the tool, by its own command text.
 ask() {
   local tool="$1" command="$2" cwd="$3" payload cmd n=0 rc
   : > "$X/answers"

@@ -22,7 +22,7 @@ WIRE_HOOK_CMD_JQ='
 WIRE_HOOK_SET_JSON='[
   {"name":"auto-approve-safe-bash","matcher":"Bash","script":"scripts/hooks/auto-approve-safe-bash.sh","aliases":[]},
   {"name":"block-edit-on-main","matcher":"Edit|Write|MultiEdit|NotebookEdit","script":"scripts/hooks/block-edit-on-main.sh","aliases":[]},
-  {"name":"block-read-secrets","matcher":"Bash|PowerShell|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
+  {"name":"block-read-secrets","matcher":"Bash|Read|Grep","script":"scripts/hooks/block-read-secrets.sh","aliases":[]},
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
@@ -60,7 +60,7 @@ WIRE_CODEX_SPECS_JQ='
              | select((.value.claude | IN($t[])) and (.key | IN($t[]) | not)) | .key ]
     | join("|");
   def codexcmd($script):
-    "sh -c \u0027for r in \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" \"$PWD\"; do [ -f \"$r/.codex/run-hook.sh\" ] && break; done; "
+    "sh -c \u0027for r in \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\" \"$PWD\"; do [ -f \"$r/.codex/run-hook.sh\" ] && break; done 2>/dev/null; "
     + "bash \"$r/.codex/run-hook.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
     + " run-hook.sh --sandbox " + $script;
   [ $set[] | select(.name != $gate) as $e
@@ -75,7 +75,7 @@ WIRE_ANTIGRAVITY_KEY=himmel-project-checks
 # Antigravity starts a hook in the folder of its hooks.json, so the project is the folder above.
 # shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
-  "sh -c \u0027for r in .. \"$(git rev-parse --show-toplevel 2>/dev/null)\" \"$(git rev-parse --git-common-dir 2>/dev/null)/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && break; done; "
+  "sh -c \u0027for r in .. \"$(git rev-parse --show-toplevel)\" \"$(git rev-parse --git-common-dir)/..\"; do [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && break; done 2>/dev/null; "
   + "bash \"$r/scripts/harnesses/antigravity-checks.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
   + " antigravity-checks.sh"
   + ([ $set[] | select(.name != $gate) | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)

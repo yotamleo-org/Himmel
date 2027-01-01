@@ -40,7 +40,6 @@ _unwire_list_pat() {
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
-_UNWIRE_CODEX_PAT="$(_unwire_list_pat codex 2>/dev/null || true)"
 _UNWIRE_ANTIGRAVITY_KEY=himmel-project-checks
 _UNWIRE_SS_PAT='scripts/hooks/inject-initiative[.]sh'
 _UNWIRE_SE_PAT='scripts/hooks/end-session-wiki[.]sh'
@@ -128,13 +127,13 @@ unwire_sessionend_hook() {
 }
 
 unwire_codex_hooks() {
-  local settings="$1" dry_run="${2:-0}" out
+  local settings="$1" dry_run="${2:-0}" out pat
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
-  [ -n "$_UNWIRE_CODEX_PAT" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
+  pat=$(_unwire_list_pat codex) && [ -n "$pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
   settings_link_refused "$settings" && return 1
   [ -s "$settings" ] || return 0
   # shellcheck disable=SC2016  # a jq program: $pat is a jq binding
-  if ! out=$(jq --arg pat "$_UNWIRE_CODEX_PAT" '
+  if ! out=$(jq --arg pat "$pat" '
     def ours: (.command // "") | test($pat);
     if any(.hooks.PreToolUse[]?.hooks[]?; ours) then
       .hooks.PreToolUse |= map(if any(.hooks[]?; ours) then .hooks |= map(select(ours | not)) | select((.hooks | length) > 0) else . end)
