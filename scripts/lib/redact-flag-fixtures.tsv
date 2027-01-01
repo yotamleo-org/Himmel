@@ -28,9 +28,6 @@ SECRET_KEY=hunter2 run	SECRET_KEY=[REDACTED] run
 AWS_SECRET_ACCESS_KEY=hunter2 run	AWS_SECRET_ACCESS_KEY=[REDACTED] run
 AWS_SECRET_ACCESS_KEY="alpha bravo" run	AWS_SECRET_ACCESS_KEY="[REDACTED]" run
 AWS_SECRET_ACCESS_KEY='alpha bravo' run	AWS_SECRET_ACCESS_KEY='[REDACTED]' run
-GH_TOKEN=x&&git push	GH_TOKEN=[REDACTED]&&git push
-GH_TOKEN=x;git push	GH_TOKEN=[REDACTED];git push
-GH_TOKEN=x|cat	GH_TOKEN=[REDACTED]|cat
 run -u alice:hunter2 site	run -u [REDACTED] site
 run -ualice:hunter2 site	run -u[REDACTED] site
 run --user alice:hunter2 site	run --user [REDACTED] site

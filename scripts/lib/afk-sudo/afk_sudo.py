@@ -1216,7 +1216,7 @@ REDACT = [(re.compile(a), b) for a, b in (
     (_FLAG + r"'[^']*$", r"\1\3'[REDACTED]'"),
     (_KEY + _SEP + r")\"[^\\\"]*\"", r'\1\2"[REDACTED]"'),
     (_KEY + _SEP + r")'[^']*'", r"\1\2'[REDACTED]'"),
-    (_KEY + _SEP + r"[\\\"']?)[^ \t\r\f\v\\\"';&|]+", r"\1\2[REDACTED]"),
+    (_KEY + _SEP + r"[\\\"']?)[^ \t\r\f\v\\\"']+", r"\1\2[REDACTED]"),
     (r"(--[a-z-]*(password|passwd|token|secret|api-?key)[a-z-]*)" + _SP + r"+[^ \t\r\f\v\"'-][^ \t\r\f\v]*", r"\1 [REDACTED]"),
     (r"(^|" + _SP + r")-p[^ \t\r\f\v-][^ \t\r\f\v]*", r"\1-p[REDACTED]"),
     (_USER + _TAIL, r"\1\2[REDACTED]"))]
