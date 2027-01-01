@@ -641,13 +641,16 @@ function assignedJqPaths(lines) {
   return vars;
 }
 
+const OWN_WRAPPER = 'jq() { HOME=/dev/null command jq "$@"; }';
+function ownWrapper(rel) { return rd(rel).split('\n').includes(OWN_WRAPPER); }
+
 function l2Lines(rel) {
   const lines = analyze(rd(rel));
   const vars = assignedJqPaths(lines);
   const out = [];
   if (lines.desync) out.push({ n: lines.length, shape: 'desync', text: 'unterminated quote at end of file' });
   for (const r of lines) {
-    if (r.skip && !r.heredoc) continue;
+    if (r.skip && !r.heredoc || r.raw === OWN_WRAPPER) continue;
     if (!r.comment && /env\.HOME|\$ENV\.|\$ENV\[|\$ENV\||env\["HOME"\]/.test(r.raw)) {
       out.push({ n: r.n, shape: 'env-home', text: r.raw.trim() });
     }
@@ -765,6 +768,7 @@ switch (cmd) {
     const runs = readChildren(argv[0]).filter((c) => c.cls === 'run').map((c) => c.target);
     const hooks = treeFiles(/\.sh$/).filter((r) => !/\/lib\/|\/lib-/.test(r));
     for (const top of new Set([...hooks, ...runs, ...argv.slice(1)])) {
+      if (ownWrapper(top)) continue;
       const loads = loadedBy(top);
       if (loads.some((r) => WRAPPERS.includes(r)) || /^if ! \{ \[ -r "[^"]*hooks\/lib\/hook-jq\.sh" \] && \. /m.test(rd(top))) continue;
       for (const rel of loads) for (const h of l2Lines(rel)) if (h.shape === 'bare') say(top + ': ' + rel + ':' + h.n + ': ' + h.text);

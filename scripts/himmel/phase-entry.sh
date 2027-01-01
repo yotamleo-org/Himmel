@@ -380,7 +380,7 @@ ask() {
         42)
             [ ! -s "$work/out" ] || one_object "$work/out" || return 3
             if ! single && ! grep -q '[^[:space:]]' "$work/err"; then
-                reason=$(HOME=/dev/null jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
+                reason=$(HOME=/dev/null jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2> "$work/unread")
                 [ -n "$reason" ] || return 3
                 printf '%s\n' "$reason" > "$work/err"
             fi

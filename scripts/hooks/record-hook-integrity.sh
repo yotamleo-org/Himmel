@@ -74,10 +74,11 @@ set -uo pipefail
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$CLAUDE_PROJECT_DIR" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
+jq() { HOME=/dev/null command jq "$@"; }
 command -v git >/dev/null 2>&1 || exit 0
 
 payload="$(cat)"
-session_id="$(printf '%s' "$payload" | HOME=/dev/null jq -r '.session_id // empty' 2>/dev/null)"
+session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
 [ -n "$session_id" ] || exit 0
 case "$session_id" in
     *[!A-Za-z0-9_-]*) exit 0 ;;
@@ -94,7 +95,7 @@ printf 'started\n' > "$marker" 2>/dev/null
 # shellcheck disable=SC2317,SC2329  # reached only through the EXIT trap
 mark_done() {
     local state=failed
-    if HOME=/dev/null jq -e '(.pins | type) == "object"' "$dest" >/dev/null 2>&1; then
+    if jq -e '(.pins | type) == "object"' "$dest" >/dev/null 2>&1; then
         state="done"
     fi
     printf '%s\n' "$state" > "$marker" 2>/dev/null
@@ -106,12 +107,12 @@ pins_at() {
   local rev="$1" dir
   for dir in scripts/hooks scripts/guardrails scripts/lib scripts/handover scripts/lanes/lib marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib scripts/harnesses scripts/himmelctl/lib; do
     git -C "$CLAUDE_PROJECT_DIR" ls-tree -r "$rev" -- "$dir" 2>/dev/null
-  done | HOME=/dev/null jq -Rn '[inputs | select(if test("\\tscripts/(harnesses|himmelctl)/") then test("\\tscripts/(harnesses/([^/]+\\.json|registry\\.jq)|himmelctl/lib/(bypass-flags|config-keys)\\.json)$") else (test("\\tscripts/(guardrails/guards\\.json|lib/(policy\\.mjs|policy-home\\.cjs|flags\\.tsv))$") or test("\\.sh$") or test("\\tmarketplace/plugins/himmel-bus/lib/[^/]+\\.mjs$") or test("\\tscripts/hooks/lib/harness-tool-map\\.json$") or test("\\tscripts/(hooks|guardrails|lib|handover|lanes/lib)/.*\\.([cm]?js|py)$") or test("\\tscripts/lib/test-run-guard$") or test("\\tmarketplace/plugins/himmel-ops/hooks/[^/]+\\.mjs$")) end) | split("\t") | select(length >= 2)
+  done | jq -Rn '[inputs | select(if test("\\tscripts/(harnesses|himmelctl)/") then test("\\tscripts/(harnesses/([^/]+\\.json|registry\\.jq)|himmelctl/lib/(bypass-flags|config-keys)\\.json)$") else (test("\\tscripts/(guardrails/guards\\.json|lib/(policy\\.mjs|policy-home\\.cjs|flags\\.tsv))$") or test("\\.sh$") or test("\\tmarketplace/plugins/himmel-bus/lib/[^/]+\\.mjs$") or test("\\tscripts/hooks/lib/harness-tool-map\\.json$") or test("\\tscripts/(hooks|guardrails|lib|handover|lanes/lib)/.*\\.([cm]?js|py)$") or test("\\tscripts/lib/test-run-guard$") or test("\\tmarketplace/plugins/himmel-ops/hooks/[^/]+\\.mjs$")) end) | split("\t") | select(length >= 2)
                   | {key: (.[1:] | join("\t")), value: (.[0] | split(" ") | .[2] // "")}
                   | select(.key != "" and .value != "")] | from_entries'
 }
 pins_fresh="$(pins_at HEAD)"
-HOME=/dev/null jq -e . >/dev/null 2>&1 <<<"$pins_fresh" || pins_fresh='{}'
+jq -e . >/dev/null 2>&1 <<<"$pins_fresh" || pins_fresh='{}'
 
 resolve_default_branch() {
     local dir="$1" ref b has_main=0 has_master=0
@@ -187,11 +188,11 @@ fi
 
 existing_json=""
 if [ -e "$dest" ]; then
-    existing_json="$(HOME=/dev/null jq -e '.' "$dest" 2>/dev/null)" || existing_json=""
+    existing_json="$(jq -e '.' "$dest" 2>/dev/null)" || existing_json=""
 fi
 existing_shape="none"
 if [ -n "$existing_json" ]; then
-    existing_anchor_ref_probe="$(printf '%s' "$existing_json" | HOME=/dev/null jq -r '.anchor_ref // empty' 2>/dev/null)"
+    existing_anchor_ref_probe="$(printf '%s' "$existing_json" | jq -r '.anchor_ref // empty' 2>/dev/null)"
     if [ -n "$existing_anchor_ref_probe" ]; then
         existing_shape="v2"
     else
@@ -207,9 +208,9 @@ pf_file="$(mktemp "$out_dir/.pins.XXXXXX" 2>/dev/null)" || exit 0 # swallow-ok: 
 printf '%s\n' "$pins_fresh" > "$pf_file" 2>/dev/null || exit 0
 
 if [ "$existing_shape" = "v2" ]; then
-    existing_anchor_ref="$(printf '%s' "$existing_json" | HOME=/dev/null jq -r '.anchor_ref')"
-    existing_anchor="$(printf '%s' "$existing_json" | HOME=/dev/null jq -r '.anchor // empty')"
-    existing_git_dir="$(printf '%s' "$existing_json" | HOME=/dev/null jq -r '.git_dir // empty')"
+    existing_anchor_ref="$(printf '%s' "$existing_json" | jq -r '.anchor_ref')"
+    existing_anchor="$(printf '%s' "$existing_json" | jq -r '.anchor // empty')"
+    existing_git_dir="$(printf '%s' "$existing_json" | jq -r '.git_dir // empty')"
 
     chosen_anchor="$existing_anchor"
     if [ -n "$existing_git_dir" ]; then
@@ -222,12 +223,12 @@ if [ "$existing_shape" = "v2" ]; then
     fi
 
     pins_anchor="$(pins_at "$chosen_anchor")"
-    HOME=/dev/null jq -e . >/dev/null 2>&1 <<<"$pins_anchor" || pins_anchor='{}'
+    jq -e . >/dev/null 2>&1 <<<"$pins_anchor" || pins_anchor='{}'
 
     pa_file="$(mktemp "$out_dir/.pins.XXXXXX" 2>/dev/null)" || exit 0 # swallow-ok: a failed mktemp exits before publish
     printf '%s\n' "$pins_anchor" > "$pa_file" 2>/dev/null || exit 0
 
-    record="$(printf '%s' "$existing_json" | HOME=/dev/null jq -c \
+    record="$(printf '%s' "$existing_json" | jq -c \
         --arg sid "$session_id" \
         --arg ts "$recorded_at" \
         --arg anchor "$chosen_anchor" \
@@ -251,7 +252,7 @@ else
             *) start_branch="" ;;
         esac
         git check-ref-format --branch "$start_branch" >/dev/null 2>&1 || start_branch=""
-        record="$(HOME=/dev/null jq -nc \
+        record="$(jq -nc \
             --arg sid "$session_id" \
             --arg ts "$recorded_at" \
             --arg anchor_ref "$anchor_ref" \
@@ -265,7 +266,7 @@ else
                 + (if $sb == "" then {} else {start_branch: $sb} end)
                 + (if $lu then {lock_unverified: true} else {} end)')"
     else
-        record="$(HOME=/dev/null jq -nc \
+        record="$(jq -nc \
             --arg sid "$session_id" \
             --arg ts "$recorded_at" \
             --slurpfile pins "$pf_file" \
@@ -276,13 +277,13 @@ else
     fi
 fi
 
-printf '%s' "$record" | HOME=/dev/null jq -e 'type == "object" and (.pins | type) == "object"' >/dev/null 2>&1 || exit 0
+printf '%s' "$record" | jq -e 'type == "object" and (.pins | type) == "object"' >/dev/null 2>&1 || exit 0
 
 tmp="$(mktemp "$out_dir/.hook-integrity.XXXXXX" 2>/dev/null)" || exit 0
 
 printf '%s\n' "$record" > "$tmp" 2>/dev/null || exit 0
 
-HOME=/dev/null jq -e 'type == "object" and (.pins | type) == "object"' "$tmp" >/dev/null 2>&1 || exit 0
+jq -e 'type == "object" and (.pins | type) == "object"' "$tmp" >/dev/null 2>&1 || exit 0
 
 if [ -e "$dest" ]; then
     chmod 600 "$dest" 2>/dev/null || true
@@ -291,5 +292,5 @@ fi
 mv -f "$tmp" "$dest" 2>/dev/null || exit 0
 chmod 400 "$dest" 2>/dev/null || true
 
-HOME=/dev/null jq -e 'type == "object" and (.pins | type) == "object"' "$dest" >/dev/null 2>&1 || exit 0
+jq -e 'type == "object" and (.pins | type) == "object"' "$dest" >/dev/null 2>&1 || exit 0
 exit 0
