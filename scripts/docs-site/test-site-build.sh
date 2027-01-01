@@ -333,7 +333,7 @@ check "criterion 4: the renderer is pele's lazy entry" grep -q '_astro/lazy\.[^"
 check "criterion 4: the lazy chunk is pele" grep -lq -- '--pele-bg' "$dist"/_astro/lazy.*.js
 check "criterion 4: pele's colours point at Starlight's tokens" grep -q -- '--pele-bg: var(--sl-color-bg)' "$page_js"
 check "criterion 4: pele's font points at Starlight's font" grep -q -- '--pele-font: var(--sl-font)' "$page_js"
-for h in adoption-trail.html adoption-trail-levels.html adoption-trail-questions.html guide/installer-journey.html guide/loops-and-graphs.html guide/dev-graph.html guide/dev-graph/dev-graph.js guide/dev-graph/dev-graph.css guide/dev-graph/tokens.css guide/dev-graph/graph.json guide/how-a-change-ships/how-a-change-ships.js guide/how-a-change-ships/how-a-change-ships.css; do
+for h in adoption-trail.html adoption-trail-levels.html adoption-trail-questions.html guide/installer-journey.html guide/loops-and-graphs.html guide/how-a-change-ships/tokens.css guide/how-a-change-ships/how-a-change-ships.js guide/how-a-change-ships/how-a-change-ships.css; do
   check "criterion 4: $h byte-identical" cmp "$repo/docs/$h" "$dist/$h"
 done
 standalone=$(find "$repo/docs" -name '*.html') || standalone=''
@@ -441,11 +441,10 @@ for r in daily-loop handover/afk-mode glossary internals/stuck-playbook contribu
   check "J1: IA page /$r/ built" test -f "$dist/$r/index.html"
 done
 check "J1: /adoption-trail.html served" test -f "$dist/adoption-trail.html"
-check "J1: /guide/dev-graph.html served" test -f "$dist/guide/dev-graph.html"
-check "J1: /guide/dev-graph.html is the development graph page" grep -qF '<title>Development graph</title>' "$dist/guide/dev-graph.html"
+check "J1: the old address /guide/dev-graph.html leads to How a change ships" grep -qF 'content="0; url=how-a-change-ships.html"' "$dist/guide/dev-graph.html"
 check "J1: the sidebar lists How a change ships" grep -q 'href="/Himmel/guide/how-a-change-ships"' "$(route_of getting-started.md)"
 check "J1: the sidebar's extensionless how-a-change-ships path redirects to the page" grep -q 'guide/how-a-change-ships\.html' "$dist/guide/how-a-change-ships/index.html"
-check "J1: the extensionless dev-graph path redirects to the page" grep -q 'guide/dev-graph\.html' "$dist/guide/dev-graph/index.html"
+check "J1: the old address /guide/dev-graph leads there too" grep -q 'guide/how-a-change-ships\.html' "$dist/guide/dev-graph/index.html"
 for raw in setup/install.md setup/settings-template.json setup/profiles/operator.install-profile.json; do
   check "J1: raw $raw byte-identical" cmp "$repo/docs/$raw" "$dist/$raw"
 done

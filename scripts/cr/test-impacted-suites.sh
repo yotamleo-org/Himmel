@@ -1024,25 +1024,23 @@ err="$( cd "$FX" && printf '' | bash "$IS" --check "$range" 2>&1 >/dev/null )"
 if grepq "$err" -F 'scripts/test-wt-exec-names.sh' && ! grepq "$err" -F 'scripts/test-wt-exec.sh'; then pass "30b --check owes a verdict for the exec-edge suite that names its file on a selector: names line"; else fail "30b exec-edge --check: $err"; fi
 
 mkdir -p "$FX/scripts/docs" "$FX/scripts/hooks/lib" "$FX/scripts/handover/chief-kit"
-for s in scripts/docs/test-dev-graph.sh scripts/hooks/test-escape-class-corpus.sh scripts/docs/test-workflow-page-drift.sh scripts/docs/test-how-a-change-ships.sh; do
+for s in scripts/hooks/test-escape-class-corpus.sh scripts/docs/test-workflow-page-drift.sh scripts/docs/test-how-a-change-ships.sh; do
     cp "$REPO_ROOT/$s" "$FX/$s"
 done
-mkf scripts/handover/chief-kit/grant-round.sh
 mkf scripts/hooks/lib/headless-spawn-join.sh
-mkf docs/plan-charter.md
+mkf scripts/lib/wire-pretooluse-hooks.sh
 mkf scripts/handover/chief-kit/next-dispatchable.sh
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: real widening suites"
-for pair in scripts/handover/chief-kit/grant-round.sh:scripts/docs/test-dev-graph.sh \
-            scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
-            docs/plan-charter.md:scripts/docs/test-workflow-page-drift.sh \
+for pair in scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
+            scripts/lib/wire-pretooluse-hooks.sh:scripts/docs/test-workflow-page-drift.sh \
             scripts/handover/chief-kit/next-dispatchable.sh:scripts/docs/test-how-a-change-ships.sh; do
     named="${pair%%:*}"; suite="${pair#*:}"
     change "$named"
     out="$( cd "$FX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$range" 2>/dev/null | awk '$1 == "LOCAL" { print $2 }' )"
     if grepq "$out" -Fx "$suite"; then pass "30c an edit to ${named##*/} still puts $suite on the --plan list"; else fail "30c $suite not on the --plan list for ${named##*/}: $out"; fi
 done
-git -C "$FX" rm -q scripts/docs/test-dev-graph.sh scripts/hooks/test-escape-class-corpus.sh scripts/docs/test-workflow-page-drift.sh scripts/docs/test-how-a-change-ships.sh
+git -C "$FX" rm -q scripts/hooks/test-escape-class-corpus.sh scripts/docs/test-workflow-page-drift.sh scripts/docs/test-how-a-change-ships.sh
 git -C "$FX" commit -q -m "chore: drop the real widening suites"
 
 mkf scripts/guardrails/test-lint-fail-open.sh 'bash "$d/lint-fail-open.sh"'

@@ -301,6 +301,12 @@ print(next(r["next"] for n in d["nodes"] for c in n["chains"] for r in c["rows"]
   if grep -qF "text not on the page with JS off" <<< "$r"; then ok "6d. CONTROL: a page missing one chain row fails case 4"; else bad "6d. CONTROL: a page missing one chain row fails case 4" "got: ${r:-nothing}"; fi
 fi
 
+CANON="$ROOT/site/src/styles/tokens.css"
+COPY="$ROOT/docs/guide/how-a-change-ships/tokens.css"
+if cmp -s "$CANON" "$COPY"; then ok "7. COLOURS: the page's tokens.css is the site's, byte for byte"; else bad "7. COLOURS: the page's tokens.css is the site's, byte for byte" "copy site/src/styles/tokens.css over docs/guide/how-a-change-ships/tokens.css"; fi
+{ cat "$CANON"; printf ' '; } > "$TMP/tokens.css"
+if cmp -s "$CANON" "$TMP/tokens.css"; then bad "7a. CONTROL: one byte more fails case 7"; else ok "7a. CONTROL: one byte more fails case 7"; fi
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
