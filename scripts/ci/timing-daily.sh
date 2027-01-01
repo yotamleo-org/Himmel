@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/timing-daily.sh -- the body of .github/workflows/timing-daily.yml.
 # Platform guard: bash 3.2+; --ci-hours needs GNU date and gh (the job runs on Linux).
-# Exit: 0 nothing to act on; 1 a daily suite failed, a cap alert was seen, or an alert source (--alerts file, main CI run list or log) could not be read; 2 usage error.
+# Exit: 0 nothing to act on; 1 a daily suite failed, a cap alert was seen, or an alert source (--alerts file, main CI run list or alert files) could not be read; 2 usage error.
 # shellcheck disable=SC2016 # the summary's backticks are literal markdown
 set -uo pipefail
 case "${1:-}" in
@@ -10,7 +10,7 @@ case "${1:-}" in
 timing-daily.sh: run the suites tagged `daily` and report time cap alerts; a red run is the alert.
 Usage: timing-daily.sh [--no-run] [--alerts FILE]... [--ci-hours N]
 --no-run: do not run suites. --alerts: read CAP-ALERT lines from FILE. --ci-hours: read them from
-main's CI runs of the last N hours (needs GNU date and gh).
+the cap-alerts files of main's CI runs of the last N hours (needs GNU date and gh).
 Variables: TIMING_DAILY_RUNNER, TIMING_DAILY_SCAN (default scripts/), GH_TOKEN, GITHUB_STEP_SUMMARY.
 Exit: 0 nothing to act on, 1 a daily suite failed, an alert asks for a larger cap or an alert source was unreadable,
 2 usage.
@@ -61,14 +61,22 @@ for f in ${alert_files[@]+"${alert_files[@]}"}; do
   fi
 done
 if [ -n "$ci_hours" ]; then
+  # shellcheck source=../lib/prim.sh
+  # shellcheck disable=SC1091
+  . "$ROOT/scripts/lib/prim.sh" || exit 1
+  got="$(tmpdir)" || exit 1
+  trap 'rm -rf "$got"' EXIT
   since="$(date -u -d "$ci_hours hours ago" +%Y-%m-%dT%H:%M:%SZ)"
-  not_cancelled_or_skipped_ids='.[] | select(.conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
-  if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion --jq "$not_cancelled_or_skipped_ids")"; then
+  not_cancelled_or_skipped_ids='.[] | select(.event != "pull_request" and .conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
+  if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion,event --jq "$not_cancelled_or_skipped_ids")"; then
     for id in $ci_ids; do
-      if run_log="$(gh run view "$id" --log)"; then
-        add_alerts "$(printf '%s\n' "$run_log" | alert_lines)"
+      mkdir -p "$got/$id"
+      if names="$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[].name')" &&
+        { ! grep -q '^cap-alerts-' <<< "$names" || gh run download "$id" --pattern 'cap-alerts-*' --dir "$got/$id" > /dev/null; } &&
+        found="$(find "$got/$id" -type f -exec cat {} +)"; then
+        add_alerts "$(printf '%s\n' "$found" | alert_lines)"
       else
-        echo "timing-daily: gh run view $id failed; its log was not read" >&2
+        echo "timing-daily: the cap alerts of run $id could not be read" >&2
         src_rc=1
       fi
     done
