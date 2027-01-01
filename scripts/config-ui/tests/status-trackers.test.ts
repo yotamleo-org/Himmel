@@ -232,14 +232,18 @@ test("one title and one time name two changes when their lines differ, and a com
   expect(rows(/the address/)).toEqual([1]);
 });
 
-test("the same words put in at two places of one file are two changes, also in two equal blocks", async () => {
-  const { m, commit } = withTill(), block = (word: string) => ["a", "b", "c", "d", word, "e", "f", "g", "h"].join("\n");
-  commit("docs: the list", 4, [block("teh sum"), block("teh sum")].join("\n"));
-  const read = commit("docs: a typo", 5, [block("the sum"), block("teh sum")].join("\n"));
-  commit("docs: a typo", 5, [block("the sum"), block("the sum")].join("\n"));
-  put(join(m.shop, ".git/cr-critic-scores.jsonl"), JSON.stringify({ kind: "avail", head: read, model: "codex", status: "ok" }) + "\n");
-  const { changes } = await boot(m).start();
-  expect(changes.filter((c) => c.title === "docs: a typo").map((c) => c.readers.length).sort()).toEqual([0, 1]);
+test("the same words put in at two places of one file are two changes, one after the other and on two branches", async () => {
+  const { m, commit } = withTill(), file = (...words: string[]) => words.map((word) => ["a", "b", "c", "d", word, "e", "f", "g", "h"].join("\n")).join("\n");
+  commit("docs: the list", 4, file("teh sum", "teh sum"));
+  const first = commit("docs: a typo", 5, file("the sum", "teh sum"));
+  commit("docs: a typo", 5, file("the sum", "the sum"));
+  m.git("switch", "-qc", "feat/one", `${first}^`);
+  const one = commit("docs: a slip", 6, file("the sum", "teh sum"));
+  m.git("switch", "-qc", "feat/two", `${first}^`);
+  commit("docs: a slip", 6, file("teh sum", "the sum"));
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [first, one].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const { changes } = await boot(m).start(), readers = (title: string) => changes.filter((c) => c.title === title).map((c) => c.readers.length).sort();
+  expect([readers("docs: a typo"), readers("docs: a slip")]).toEqual([[0, 1], [0, 1]]);
 });
 
 test("a record that is no plain file does not hold the page up", async () => {
