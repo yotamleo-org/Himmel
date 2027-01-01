@@ -129,7 +129,7 @@ def main(argv):
     r.add_argument("--from", dest="sender", type=int, required=True)
     r.add_argument("--chat", type=int, required=True)
     r.add_argument("--yes", action="store_true",
-                   help="allow a restore that removes keys; without it such a restore names them and writes nothing")
+                   help="allow a restore that removes keys; without it such a restore names them and leaves the settings untouched (the approval code is still used up)")
     a = p.parse_args(argv)
     if a.verb == "enroll":
         return enroll(a.force)

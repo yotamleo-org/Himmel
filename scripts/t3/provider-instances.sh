@@ -80,8 +80,10 @@ Behavior:
     CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT defaults from
     subagent-caps.sh if not already set.
   - When a disk temp root is available, every instance with a list/absent
-    environment gets TMPDIR=<root>/session.t3-<id> (tracked in
-    <path>.tmproot; a custom TMPDIR is kept) and Claude instances also get
+    environment (except ids with spaces, and maintainer entries without
+    --maintainer-hooks, which keep their original form) gets
+    TMPDIR=<root>/session.t3-<id> (tracked in <path>.tmproot; a custom
+    TMPDIR is kept) and Claude instances also get
     CLAUDE_CODE_TMPDIR set to the system temp directory if not already set.
   - Maintainer-grant profiles refused by the resolver with rc 4 are skipped.
     Built-in "claudeAgent" receives the default Artifact deny when it has no
@@ -89,8 +91,8 @@ Behavior:
     (including "operator") are skipped and get no new entry.
   - Relay copies listed in .t3.relay_instances (~/.himmel/config.json) add
     <id>_relay entries (skipped for denied roles, Antigravity profile
-    instances, and registered Codex roles; built-in "codex" requires
-    T3_PI_BUILTIN_RELAY=1).
+    instances, and registered Codex roles; built-in "codex" with no settings
+    entry requires T3_PI_BUILTIN_RELAY=1).
   - Antigravity profile instances (antigravity_<p>) are checked and added only
     when <path> is <T3 home>/userdata/<file>, and when
     antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
@@ -116,7 +118,7 @@ Environment:
                              plugin-profiles.mjs --list).
   T3_PI_MAX_BACKUPS          Max <path>.bak.* backups to keep (1-9999;
                              default: 5).
-  T3_PI_BUILTIN_RELAY=1      Allow a relay copy for built-in "codex".
+  T3_PI_BUILTIN_RELAY=1      Allow a relay copy for built-in "codex" with no settings entry.
   HIMMEL_TMP_ROOT            Disk temp root for per-instance TMPDIR dirs.
 
 Exit codes:
