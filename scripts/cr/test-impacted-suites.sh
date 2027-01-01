@@ -1193,6 +1193,22 @@ change scripts/lanes/unrelated.sh
 out="$(run_is "$range")"
 if ! grepq "$out" "^${GC}\$"; then pass "an unreferenced scripts/lanes file does not select the closure suite"; else fail "closure row over-selected scripts/lanes: $out"; fi
 
+moved_places="cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh
+  known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md
+  install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh
+  claude-floor.mjs"
+for f in $moved_places perspectives/not-moved.md; do mkf "scripts/handover/$f" 'moved'; done
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: moved review files"
+for f in $moved_places; do
+  change "scripts/handover/$f"
+  out="$(run_is "$range")"
+  if grepq "$out" "^${GC}\$"; then pass "moved review file scripts/handover/$f -> test-cr-guarded-closure.sh"; else fail "moved review file missed: scripts/handover/$f: $out"; fi
+done
+change scripts/handover/perspectives/not-moved.md
+out="$(run_is "$range")"
+if ! grepq "$out" "^${GC}\$"; then pass "a page that did not move does not select the closure suite"; else fail "closure row over-selected scripts/handover/perspectives: $out"; fi
+
 mkf scripts/lib/brand-new.sh 'echo new'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: arm-1 fixture"
@@ -1952,6 +1968,10 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_WS=scripts/models/test-check-wording-sites.sh
+tv_mk "$TI_WS"
+tv_mk scripts/cr/critics.json
+tv_mk scripts/handover/critics.json
 TI_LP=scripts/lanes/test-lane-parity-check.sh
 TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
 mkdir -p "$TV/scripts/lanes"
@@ -1999,6 +2019,11 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in scripts/handover/critics.json scripts/cr/critics.json; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_WS"; then pass "TI6f $f changed selects test-check-wording-sites.sh"; else fail "TI6f $f: $out"; fi
+done
 for f in $TI_LP_IN; do
     tv_change "$f"
     out="$(tv_is "$tv_range")"
