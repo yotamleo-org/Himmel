@@ -415,9 +415,11 @@ function finish_mkdir_claim(following) {
     mkdir_line = 0
 }
 
-function lint_mkdir(raw, line,   code, continues) {
+function lint_mkdir(raw, line,   code, continues, backslash) {
+    backslash = has_trailing_bs(strip_unquoted_comment(raw))
+    if (backslash) raw = substr(raw, 1, length(raw) - 1)
     code = strip_prim_messages(raw)
-    continues = strip_unquoted_comment(raw) ~ /([|][|]|&&)[[:space:]]*$/
+    continues = backslash || strip_unquoted_comment(raw) ~ /([|][|]|&&)[[:space:]]*$/
     if (code !~ /[^[:space:]]/) return
     if (mkdir_chain != "") {
         code = mkdir_chain " " code
