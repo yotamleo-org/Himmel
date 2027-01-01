@@ -111,9 +111,28 @@ while that UI is running and it prints the same link. Without `bun`, or on a
 machine with no browser (an SSH session, or Linux with no display), it asks for
 the secrets in the terminal instead.
 
+## Which agents are checked in your project
+
+The checks look at what an agent is about to do. They refuse a call that reads
+a secrets file or edits your project's own checkout. At the end, the installer
+says what each agent has in this project:
+
+| Agent | What the install sets up | What you still do |
+|---|---|---|
+| Claude Code | The checks are on | Nothing |
+| Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
+| Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
+
+The check for open review comments before a merge is set up for Claude Code only.
+
+For Codex the installer adds its files to the `.codex` folder of your project
+and nothing outside it. If you already have a `.codex/hooks.json`, your entries
+stay. If that file is not valid JSON, the installer leaves it alone and tells
+you. If you install Codex or Node.js later, run the same install again.
+
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/` and `scripts/` into the
+A project-scope install writes `.claude/`, `scripts/` and, for Codex, `.codex/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,

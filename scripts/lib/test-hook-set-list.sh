@@ -37,6 +37,12 @@ miss=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | while IFS= read -r n; do
   printf 'bash x/scripts/hooks/%s.sh' "$n" | grep -qE "$chain" || printf '%s ' "$n"; done)
 check "unwire_chain_pat_matches_all" "$miss" ""
 
+codex=$(bash -c '. "$1"; wire_codex_specs' _ "$wire")
+check "codex_specs_equal_list" "$(jq -c '[.[].name]' <<<"$codex")" "$(jq -c '[.[].basename | rtrimstr(".sh")]' <<<"$trio")"
+codex_pat=$(bash -c '. "$1"; printf "%s" "$_UNWIRE_CODEX_PAT"' _ "$here/unwire-pretooluse-hooks.sh")
+check "unwire_codex_pat_matches_all" "$(jq --arg p "$codex_pat" 'length > 0 and all(.[]; .cmd | test($p))' <<<"$codex")" "true"
+check "unwire_codex_pat_spares_others" "$(jq -n --arg p "$codex_pat" --arg g "$gate" '[("bash .codex/run-hook.sh --sandbox " + ($g, "my-own") + ".sh") | test($p)] | any')" "false"
+
 check "history_full_clone" "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null)" "false"
 known=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | sort -u)
 {
