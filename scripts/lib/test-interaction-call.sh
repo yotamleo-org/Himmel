@@ -201,14 +201,16 @@ mkdir "$A/scripts/handover/chief-kit"
 interaction_target_state a/b/c 7 main; check "IC5 harness bad nwo" "$IC_TARGET" unknown
 own=$(_ic_url_nwo "$(git -C "$SRC" config --get remote.origin.url)") || own=acme/repo
 HIMMEL_INTERACTION_ANCHOR="$SRC" interaction_target_state "$own" 0 ""; check "IC5 this checkout is a harness anchor" "$IC_TARGET" unknown
-for f in handover/pr-merge.sh handover/chief-kit/ready-check.sh cr/dependabot-go.sh hooks/block-unresolved-cr-merge.sh lib/interaction-call.sh; do
+for f in handover/pr-merge.sh handover/chief-kit/ready-check.sh cr/dependabot-go.sh lib/interaction-call.sh; do
   signs=$(grep -oE '[[] (! )?-[a-z] "[^"]*/scripts/handover/[^"]*" []]' "$SRC/scripts/$f" | sed 's|.*/scripts/|scripts/|; s|".*||' | sort -u)
   check "IC5 $f knows the harness by the folder this checkout has" "$signs $([ -d "$SRC/${signs:-none}" ] && echo here)" "scripts/handover/chief-kit here"
 done
-read -r -a signs < <(sed -n '/^holds_chief_kit() {$/,/^}$/s/^ *for f in \(.*\); do$/\1/p' "$SRC/scripts/handover/merge-on-green.sh")
-here=0
-for f in "${signs[@]}"; do [ ! -f "$SRC/scripts/handover/chief-kit/$f" ] || here=$((here + 1)); done
-check "IC5 merge-on-green.sh knows the harness by any of three programs this checkout has" "${#signs[@]} $here" "3 3"
+for p in handover/merge-on-green.sh hooks/block-unresolved-cr-merge.sh; do
+  read -r -a signs < <(sed -n '/^holds_chief_kit() {$/,/^}$/s/^ *for f in \(.*\); do$/\1/p' "$SRC/scripts/$p")
+  here=0
+  for f in "${signs[@]}"; do [ ! -f "$SRC/scripts/handover/chief-kit/$f" ] || here=$((here + 1)); done
+  check "IC5 $p knows the harness by any of three programs this checkout has" "${#signs[@]} $here" "3 3"
+done
 
 echo "== IC6 gate library unavailable =="
 for ph in enforce shadow; do
