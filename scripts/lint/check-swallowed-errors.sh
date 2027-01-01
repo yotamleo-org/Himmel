@@ -22,7 +22,7 @@ Shapes:
                    the result: no "|| return 1" or "|| exit 1", no "rc=$?", no "if x=$(...)"
   true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
   default-zero     "|| echo 0" or "|| echo []", also with printf
-  lost-read        "< <(git ...)" and the like: nobody sees that the command failed
+  lost-read        a loop fed from a command in <(...): nobody sees that the command failed
   two-reads        two $(...) compared with each other: both fail, both are empty, equal
   cut-pipe         a printed list into "grep -qFx" under pipefail: grep leaves early, the
                    pipe counts as failed, a hit looks like a miss
@@ -332,14 +332,14 @@ def first_use(lines, at, name, value, rest):
             seen += 1
             if seen > 8 or re.search(r'(?:^|[;&|({\s])' + name + r'\+?=', line) and not re.search(value, line):
                 return False
-        if not re.search(value, line) or i > at and re.search(r'(?:^|[;&|({\s])' + name + r'\+?="?\$\(', line):
+        if not re.search(value, line) or i > at and re.search(r'^(?!\s*case\b).*(?:^|[;&|({\s])' + name + r'\+?="?\$\(', line):
             continue
         if re.search(r'(?:-z\s+' + value + r'\s*\]\]?\s*&&|-n\s+' + value + r'\s*\]\]?\s*\|\|)\s*' + SAYS_FINE, line):
             return True
         if re.search(value + r'\s+-(?:gt|ge|eq|ne)\s+[01]\b', line):
             return not re.search(r'\|\|.*(?:' + LOUD + ')', line)
         if re.match(r'\s*case\s+' + value + r'\s+in', line):
-            return bool(re.search(r'(?:^|[\s;])\*\)\s*' + LEAVES_FINE, ' '.join(lines[i:i + 7])))
+            return bool(re.search(r'(?:^|[\s;])\*\)\s*' + LEAVES_FINE, ' '.join(lines[i:i + 7]).split('esac')[0]))
         if re.search(r'if\s+\[\[?\s+-n\s+' + value + r'\s*\]\]?\s*;\s*then', line):
             return skipped_in_silence(lines, i, name, value)
         if re.search(r'^\s*(?:el)?if\b.*\[\[?\s+' + value + r'\s+==?\s+"?\$', line):

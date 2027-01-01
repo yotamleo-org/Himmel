@@ -86,7 +86,6 @@ NAMED_LISTS = (
     "scripts/lint/shell-lint-baseline.tsv",
     "scripts/lint/no-tmp-literal-allow.tsv",
     "scripts/lint/ticket-ref-allow.tsv",
-    "scripts/lint/swallowed-errors-baseline.txt",
     "scripts/lint/comment-baseline.tsv",
     "scripts/lint/flag-parity-baseline.tsv",
     ".github/workflows/docs-check.yml",
