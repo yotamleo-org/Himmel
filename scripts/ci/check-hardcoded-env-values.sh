@@ -17,7 +17,8 @@
 # `env-literal-ok: <reason>` (a marker with no reason does not count).
 # A line in a carried folder also passes when the makers' own file has that exact
 # line at the commit pinned in the folder's VENDORED.md; a line of ours does not.
-# Without an answer from GitHub the line stays refused.
+# The pin must lie in the history of the makers' default branch, so a commit of a
+# fork does not count. Without an answer from GitHub the line stays refused.
 # Values belong in ~/.himmel/config.json via scripts/lib/env-value.sh, or in
 # discovery (git origin, gh).
 #
@@ -66,10 +67,22 @@ esac
 tree=0
 [ "$mode" = tree ] && tree=1
 
+copies=""
+trap '[ -z "$copies" ] || rm -rf "$copies"' EXIT
+
+# makers_git <git args>: git without the repo settings a hook exports
+makers_git() {
+    (
+        for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+        GIT_TERMINAL_PROMPT=0 git "$@"
+    )
+}
+
 # carried_line <file> <line text>: is this line in the makers' file at the pinned commit?
 # The makers' repo must already be named on the base, so one change cannot bring its own.
+# --tree has no earlier commit to compare with; the range scan of the pull request did that.
 carried_line() {
-    local file="$1" body="$2" dir="$1" record upstream pin known theirs
+    local file="$1" body="$2" dir="$1" record upstream pin known copy theirs
     while :; do
         case "$dir" in */*) dir="${dir%/*}" ;; *) return 1 ;; esac
         record=$(git show "$tip:$dir/VENDORED.md" 2>/dev/null) && break
@@ -81,7 +94,11 @@ carried_line() {
     known=$(git show "$base:$dir/VENDORED.md" 2>/dev/null) || return 1
     known=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$known")
     [ "$known" = "$upstream" ] || return 1
-    theirs=$(curl -fsS --retry 2 --max-time 20 "https://raw.githubusercontent.com/${upstream#https://github.com/}/$pin/${file#"$dir"/}") || return 1
+    [ -n "$copies" ] || copies=$(mktemp -d "${TMPDIR:-/tmp}/carried.XXXXXX") || return 1
+    copy="$copies/${upstream#https://github.com/}"
+    [ -d "$copy" ] || makers_git clone -q --bare --single-branch --filter=blob:none "$upstream" "$copy" || return 1
+    makers_git -C "$copy" merge-base --is-ancestor "$pin" HEAD || return 1
+    theirs=$(makers_git -C "$copy" show "$pin:${file#"$dir"/}") || return 1
     grep -Fxq -- "$body" <<< "$theirs"
 }
 
