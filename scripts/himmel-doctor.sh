@@ -5078,7 +5078,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; to get a new one, $refresh"
         return 0
     fi
     parts=""
@@ -5086,9 +5086,9 @@ check_c80_status_drift() {
     [ "$trans" -eq 0 ] || parts="$parts${parts:+, }$trans transient"
     rows_word=rows; [ "$real" -ne 1 ] || rows_word=row
     if [ "$real" -gt 0 ] && [ "$(jq -r '.mode' <<< "$s")" = team ]; then
-        emit INFO C80-status-drift "team mode: $real real $rows_word → Tidy up"
+        emit INFO C80-status-drift "team mode: $real real $rows_word"
     elif [ "$real" -gt 0 ]; then
-        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts) → #/board?tab=tidy"
+        emit WARN C80-status-drift "$real real $rows_word, single-user, file $hm (sdrift=$sd${parts:+; }$parts)" "$refresh"
     elif [ -n "$parts" ]; then
         emit INFO C80-status-drift "0 real rows, file $hm ($parts)"
     else
