@@ -1353,7 +1353,7 @@ git -C "$BR_TEMPLATE" commit -q -m base
 
 br_from_template() {
     local dest="$1" branch="$2"
-    cp -r "$BR_TEMPLATE" "$dest"
+    cp -R "$BR_TEMPLATE" "$dest"
     if [ "$branch" != "master" ]; then
         git -C "$dest" branch -q -m master "$branch"
     fi
@@ -2250,9 +2250,10 @@ printf '%s' "$DIFF" | CRITICS_JSON="$tmp/critics-all.json" CRITIC_FIRST_PASS="$C
 check "RL4: an unreadable --context-file is a usage error (exit 2)" "$?" "2"
 
 fm="$tmp/fm"
-mkdir -p "$fm/scripts/cr" "$fm/scripts/lib" "$fm/scripts/guardrails" "$fm/home/.himmel" "$fm/home/.config/himmel" "$fm/bridge/consoles"
+mkdir -p "$fm/scripts/cr" "$fm/scripts/lib" "$fm/scripts/guardrails" "$fm/scripts/handover" "$fm/home/.himmel" "$fm/home/.config/himmel" "$fm/bridge/consoles"
 cp "$HERE"/*.sh "$HERE"/*.js "$HERE"/*.cjs "$HERE"/*.json "$fm/scripts/cr/"
 cp "$HERE"/../lib/*.sh "$HERE"/../lib/*.cjs "$fm/scripts/lib/"
+find "$HERE/../handover" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fm/scripts/handover/" \;
 cp "$HERE/../guardrails/lib.sh" "$fm/scripts/guardrails/lib.sh"
 printf '%064d\n' 1 > "$fm/home/.config/himmel/go-hmac.key"
 cat > "$fm/cfp.sh" <<'EOS'
