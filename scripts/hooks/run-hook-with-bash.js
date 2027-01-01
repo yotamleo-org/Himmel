@@ -1110,7 +1110,7 @@ function jsonBlockReason(output) {
 function relayDeny(output, stdout, stderr, unread) {
   const blockReason = jsonBlockReason(output);
   if (typeof blockReason === 'string' && blockReason.trim()
-    && (!stderr.trim() || (unread && !stderr.includes(blockReason.trim())))) {
+    && (!stderr.trim() || (unread && !stderr.trim().startsWith(blockReason.trim())))) {
     process.stderr.write(`${blockReason}\n`);
   }
   process.stdout.write(stdout);
