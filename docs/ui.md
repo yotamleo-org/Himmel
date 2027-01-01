@@ -307,6 +307,9 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
+In the ticket lists of Breakdown the column **Waiting on** has a word for each open ticket, and "Reason not known" for a held one with no recorded reason.
+Names of steps and roles come from `scripts/lib/ui-names.json`; no page or report types one itself.
+
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
 known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
 could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
