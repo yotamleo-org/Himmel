@@ -49,13 +49,13 @@ fi
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
-# shellcheck source=../lib/flock.sh
-. "$SCRIPT_DIR/../lib/flock.sh" || exit 4
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/observability-registry.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/observability-registry.sh"
+# shellcheck source=../lib/flock.sh
+. "$SCRIPT_DIR/../lib/flock.sh" || exit 4
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
