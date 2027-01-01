@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: cr-scores.sh and cr-tune.sh count rows from a sibling zstd ledger archive alongside the live ledger and count an overlapping row once.
-# mutate: scripts/cr/cr-scores.sh::n.slice(prefix.length).endsWith(".jsonl.zst")
+# mutate: scripts/handover/cr-scores.sh::n.slice(prefix.length).endsWith(".jsonl.zst")
 # not-shown: the live station ledger, symlinked ledger paths, corrupt or empty archives, and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -9,8 +9,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout."
 repo="$(pwd)"
-[ -f "$repo/scripts/cr/cr-scores.sh" ] || fail "no cr-scores.sh at this ref."
-[ -f "$repo/scripts/cr/cr-tune.sh" ] || fail "no cr-tune.sh at this ref."
+[ -f "$repo/scripts/handover/cr-scores.sh" ] || fail "no cr-scores.sh at this ref."
+[ -f "$repo/scripts/handover/cr-tune.sh" ] || fail "no cr-tune.sh at this ref."
 command -v zstd >/dev/null 2>&1 || fail "zstd is missing."
 command -v node >/dev/null 2>&1 || fail "node is missing."
 
@@ -27,7 +27,7 @@ printf '%s\n%s\n' "$shared_row" "$arch_only" | zstd -cq > "$archive" || fail "ca
 printf '%s\n%s\n' "$shared_row" "$live_only" > "$ledger" || fail "cannot write live ledger."
 echo "1. Fixture ledger has 2 rows in a packed archive and 2 rows in the live file, with 1 shared row."
 
-scores_out="$(CR_LEDGER="$ledger" bash "$repo/scripts/cr/cr-scores.sh" --json --since 2026-11-01T00:00:00Z --until 2026-12-31T23:59:59Z 2>"$w/scores.err")"
+scores_out="$(CR_LEDGER="$ledger" bash "$repo/scripts/handover/cr-scores.sh" --json --since 2026-11-01T00:00:00Z --until 2026-12-31T23:59:59Z 2>"$w/scores.err")"
 scores_rc=$?
 [ "$scores_rc" -eq 0 ] || fail "cr-scores.sh exited $scores_rc."
 scores_counts="$(printf '%s' "$scores_out" | node -e '
@@ -38,7 +38,7 @@ console.log(by("arch-critic").concat(by("live-critic")).join(" "));
 read -r s_at s_aa s_ad s_lt s_la s_ld <<< "$scores_counts"
 echo "2. cr-scores.sh exited $scores_rc and reported $s_at findings for arch-critic ($s_aa agreed, $s_ad disproved) and $s_lt for live-critic."
 
-tune_out="$(CR_LEDGER="$ledger" bash "$repo/scripts/cr/cr-tune.sh" --json 2>"$w/tune.err")"
+tune_out="$(CR_LEDGER="$ledger" bash "$repo/scripts/handover/cr-tune.sh" --json 2>"$w/tune.err")"
 tune_rc=$?
 [ "$tune_rc" -eq 0 ] || fail "cr-tune.sh exited $tune_rc."
 tune_counts="$(printf '%s' "$tune_out" | node -e '

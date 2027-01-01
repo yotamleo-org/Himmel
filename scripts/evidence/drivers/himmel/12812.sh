@@ -40,7 +40,7 @@ run() {
         CLAUDE_CODE_SESSION_ID=ev-12812 HIMMEL_CEILINGS_LEDGER="$base/no-ledger.tsv" \
         bash "$repo/$1" "${@:2}"
 }
-writer=scripts/handover/chief-kit/write-verdict.sh
+writer=scripts/handover/write-verdict.sh
 opus="$(run scripts/lib/supported-models.sh list --current --family opus | head -n 1)"
 [ -n "$opus" ] || setup_error "no current opus model"
 

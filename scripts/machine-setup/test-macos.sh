@@ -95,6 +95,7 @@ if grepq "$out2" -i 'Homebrew not found'; then fail "brew-present: Homebrew-miss
 if [ -f "$brewlog" ] && grep -qF 'install uv' "$brewlog"; then pass "brew-present: brew install uv invoked"; else fail "brew-present: brew install uv not invoked"; fi
 if [ -f "$brewlog" ] && grep -qF 'tap oven-sh/bun' "$brewlog"; then pass "brew-present: brew tap oven-sh/bun invoked"; else fail "brew-present: brew tap oven-sh/bun not invoked"; fi
 if [ -f "$brewlog" ] && grep -qF 'install oven-sh/bun/bun' "$brewlog"; then pass "brew-present: brew install oven-sh/bun/bun invoked"; else fail "brew-present: brew install oven-sh/bun/bun not invoked"; fi
+if [ -f "$brewlog" ] && grep -qxF 'install ffmpeg ripgrep fd' "$brewlog"; then pass "brew-present: ffmpeg, ripgrep and fd installed after the toolchain"; else fail "brew-present: ffmpeg, ripgrep and fd not installed"; fi
 if [ -f "$brewlog" ] && grep -qxF 'install git node jq python bash coreutils shfmt shellcheck gitleaks gh' "$brewlog"; then pass "brew-present: brew install of the dev toolchain invoked"; else fail "brew-present: dev toolchain not installed: $(cat "$brewlog" 2>/dev/null)"; fi
 if grepq "$out2" -F "uv $uv_pin"; then pass "brew-present: uv --version assertion ran"; else fail "brew-present: uv --version assertion did not run"; fi
 if grepq "$out2" -F "$bun_pin"; then pass "brew-present: bun --version assertion ran"; else fail "brew-present: bun --version assertion did not run"; fi

@@ -46,7 +46,7 @@ kit="$w/np/scripts/handover/chief-kit"
 for q in q-round q-size q-forged; do
     answer=NO-GO
     [ "$q" != q-size ] || answer=GO
-    bash "$kit/write-verdict.sh" "$q" "$answer" "$head_sha" --pr 501 --branch feat/x --thread-id thread-1 --evidence-file "$evd/ev.md" >/dev/null ||
+    bash "$kit/../write-verdict.sh" "$q" "$answer" "$head_sha" --pr 501 --branch feat/x --thread-id thread-1 --evidence-file "$evd/ev.md" >/dev/null ||
         { echo "setup: cannot write $q"; exit 2; }
 done
 forged="$(grep -rl '^# VERDICT q-forged ' "$w/ho")"

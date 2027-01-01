@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { countReviews } from './coderabbit-count.mjs';
+import { countReviews } from '../handover/coderabbit-count.mjs';
 import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, judgeDisposition, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
@@ -428,9 +428,31 @@ test('the count names unreviewed heads when CodeRabbit wrote no row at all', () 
   writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
   const env = gitCleanEnv();
   delete env.CR_LEDGER;
-  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), '../handover/coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /heads another reviewer saw with no CodeRabbit row: 1/);
+});
+
+test('the old place of the count gives the same exports, runs nothing when loaded, and runs when started', async () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
+  const env = gitCleanEnv();
+  delete env.CR_LEDGER;
+  const here = dirname(fileURLToPath(import.meta.url));
+  const old = join(here, 'coderabbit-count.mjs');
+  const moved = join(here, '../handover/coderabbit-count.mjs');
+  const node = (...args) => {
+    const r = spawnSync(process.execPath, args, { cwd: f.repo, encoding: 'utf8', env });
+    return [r.status, r.stdout, r.stderr];
+  };
+  assert.deepEqual(node('--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(old).href)})`), [0, '', '']);
+  const before = await import(pathToFileURL(old).href);
+  const now = await import(pathToFileURL(moved).href);
+  assert.deepEqual(Object.keys(before), ['countReviews', 'report']);
+  assert.equal(before.countReviews, now.countReviews);
+  assert.match(node(old)[1], /heads another reviewer saw/);
+  assert.deepEqual(node(old), node(moved));
+  assert.equal(node(old, '--bad')[0], 64);
 });
 
 test('a dirty or untracked checkout sends nothing', () => {
@@ -648,7 +670,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   roots.push(evidenceDir);
   const evidence = join(evidenceDir, 'ev.md');
   writeFileSync(evidence, answer === 'GO' ? 'adjudicated\n' : 'class: other\nclass-reason: veto\n\nadjudicated\n');
-  const record = tool('bash', [script('handover/chief-kit/write-verdict.sh'), 'q1', answer, head, '--branch', 'feat', '--evidence-file', evidence, '--model', judge, '--effort', 'high', '--provider', provider, '--thread-id', 'judge-1', '--route-id', route]);
+  const record = tool('bash', [script('handover/write-verdict.sh'), 'q1', answer, head, '--branch', 'feat', '--evidence-file', evidence, '--model', judge, '--effort', 'high', '--provider', provider, '--thread-id', 'judge-1', '--route-id', route]);
   return { ...f, head, restore, record };
 }
 

@@ -187,11 +187,11 @@ check_eq 'resolve: a real "KEY S6 — <scope> — leg N467 (lane), <date>" H1 st
 locs=C
 locale -a 2>/dev/null | grep -qix 'de_DE\.utf-\{0,1\}8' && locs='C de_DE.utf8'
 for loc in $locs; do
-    got="$(LC_ALL=$loc bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-0٣"; printf "%s" "$o"' _ "$HERE/worker-identity.sh")"
+    got="$(LC_ALL=$loc; export LC_ALL; bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-0٣"; printf "%s" "$o"' _ "$HERE/worker-identity.sh")"
     if [ "$got" = 'ACME-1-N1-2026-09-0٣' ]; then ok "undate: a non-ASCII digit is no date suffix under $loc"; else bad "undate under $loc: got [$got]"; fi
 done
 loc="${locs##* }"
-got="$(LC_ALL=$loc bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-07"; printf "%s %s" "$o" "$LC_ALL"' _ "$HERE/worker-identity.sh")"
+got="$(LC_ALL=$loc; export LC_ALL; bash -c '. "$1"; _worker_undate o "ACME-1-N1-2026-09-07"; printf "%s %s" "$o" "$LC_ALL"' _ "$HERE/worker-identity.sh")"
 if [ "$got" = "ACME-1-N1 $loc" ]; then ok 'undate: strips the date and leaves the caller LC_ALL alone'; else bad "undate LC_ALL leak: got [$got]"; fi
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"

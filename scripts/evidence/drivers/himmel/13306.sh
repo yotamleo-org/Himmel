@@ -49,11 +49,11 @@ launch() {
 launch
 jd=$(bash scripts/judge-dir.sh --t3 judge-1) || fail "judge folder"
 echo checked > "$jd/ev.md"
-src=$(bash scripts/handover/chief-kit/write-verdict.sh q1 GO "$head" --branch feat --evidence-file "$jd/ev.md" \
+src=$(bash scripts/handover/write-verdict.sh q1 GO "$head" --branch feat --evidence-file "$jd/ev.md" \
     --model claude-opus-5-5 --effort high --provider claudeAgent_console-judge --thread-id judge-1 --route-id "$route") || fail "the branch GO was not written"
 echo "branch GO signed, launch without pr="
 
-bind_go() { bash scripts/handover/chief-kit/write-verdict.sh q1 GO "$head" --bind --pr 7 2>&1; }
+bind_go() { bash scripts/handover/write-verdict.sh q1 GO "$head" --bind --pr 7 2>&1; }
 merge_check() { bash -c '. scripts/lib/go-gate.sh && go_trust_verdict "$HANDOVER_DIR" q1 "$1" "$2" 7 "" "$2"' _ "$head" "$own" 2>&1; }
 alone() { node scripts/lib/verify-judge-route.mjs "$route" "$head" t3:judge-1 --branch feat --pr 7 "$@" 2>&1; }
 refused() {
