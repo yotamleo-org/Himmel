@@ -1003,10 +1003,17 @@ for n in $NEW; do
 done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
-fresh_disk plugin-profiles-cachebust-a
-for n in jira-nudge-payload.a telegram-session-end-payload.a; do printf 'x\n' > "$DK/$n"; old "$DK/$n"; done
+fresh_disk plugin-profiles-cachebust-aB3xYz
+chmod 700 "$DK/plugin-profiles-cachebust-aB3xYz"
+for n in jira-nudge-payload telegram-session-end-payload gh-read; do
+    printf 'x\n' > "$DK/$n.aB3xYz"; old "$DK/$n.aB3xYz"; printf 'x\n' > "$DK/$n.young1"
+done
 TMP_REAP_REPO="$WR" dreap --apply >/dev/null
-for n in plugin-profiles-cachebust-a jira-nudge-payload.a telegram-session-end-payload.a; do absent "26. disk root: a left-behind $n is reaped" "$DK/$n"; done
+absent "26. disk root: a left-behind copy of the poller is reaped" "$DK/plugin-profiles-cachebust-aB3xYz"
+for n in jira-nudge-payload telegram-session-end-payload gh-read; do
+    absent "26. disk root: a left-behind $n file is reaped" "$DK/$n.aB3xYz"
+    exists "26. disk root: a young $n file is kept" "$DK/$n.young1"
+done
 
 echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
 fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new

@@ -783,7 +783,7 @@ disk_sweep() {
                     disk_entry "$k"
                 done
                 ;;
-            run.*|quiet-run-*.log) disk_entry "$e" ;;
+            run.*|quiet-run-*.log|gh-read.*|jira-nudge-payload.*|telegram-session-end-payload.*) disk_entry "$e" ;;
             impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
             fast-local|tree-logs)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
@@ -806,6 +806,7 @@ disk_sweep() {
                 ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
+             -o -type f \( -name 'gh-read.*' -o -name 'jira-nudge-payload.*' -o -name 'telegram-session-end-payload.*' \) \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
              -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
              -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \

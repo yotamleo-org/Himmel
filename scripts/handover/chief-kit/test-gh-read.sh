@@ -1220,14 +1220,21 @@ for row in "root 2" "emptyroot 1"; do
 done
 cat > "$W/tmpbin/mktemp" <<'STUB'
 #!/usr/bin/env bash
-case "$*" in "$HIMMEL_TMP_ROOT"/*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
+case "$*" in "$HIMMEL_TMP_ROOT"/*)
+    set -- "$*" "$HIMMEL_TMP_ROOT"/gh-read.*
+    if [ "$ROOM" = 0 ] || [ -e "$2" ]; then echo "mktemp: No space left on device" >&2; exit 1; fi
+    set -- "$1" ;;
+esac
 exec "$REALMKTEMP" "$@"
 STUB
 chmod +x "$W/tmpbin/mktemp"
-: > "$GHLOG"
-env -u TMPDIR HOME="$W/home-tmp" HIMMEL_TMP_ROOT="$DISK/root" REALSTUB="$W/bin/gh" TMPSEEN="$W/tmpseen" REALMKTEMP="$(command -v mktemp)" \
-    GH_READ_ENV_ROOT="$W/root" PATH="$W/tmpbin:$PATH" bash "$HELPER" run view 5 >/dev/null 2>&1
-check "Y4 no TMPDIR and a full disk folder: the read still rides the read token" "tok=$READTOK argv=run view 5" "$(cat "$GHLOG")"
+for room in 0 1; do
+    : > "$GHLOG"
+    env -u TMPDIR HOME="$W/home-tmp" HIMMEL_TMP_ROOT="$DISK/root" REALSTUB="$W/bin/gh" TMPSEEN="$W/tmpseen" REALMKTEMP="$(command -v mktemp)" ROOM="$room" \
+        GH_READ_ENV_ROOT="$W/root" PATH="$W/tmpbin:$PATH" bash "$HELPER" run view 5 >/dev/null 2>&1
+    check "Y4 no TMPDIR and a disk folder with room for $room files: the read still rides the read token" "tok=$READTOK argv=run view 5" "$(cat "$GHLOG")"
+    check "Y5 room for $room files: no buffer stays behind" "" "$(ls "$DISK/root" 2>/dev/null)"
+done
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]
