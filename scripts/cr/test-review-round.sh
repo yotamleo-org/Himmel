@@ -1995,7 +1995,7 @@ gb_cases="124|-|timeout
 2|-|usage-error
 5|-|critic-skipped
 1|critic-first-pass.sh: claude critic BROKE (bank preflight)|critic-broke
-1|Error: Gateway inaccessible: hermes|hermes-gateway-down
+1|Error: Gateway inaccessible: hermes|generic-rc-1
 1|Usage limit reached for the past 5 hours|quota-5h
 1|You have hit your usage limit, purchase more credits|quota-long
 1|HTTP 429 Too Many Requests|rate-limit

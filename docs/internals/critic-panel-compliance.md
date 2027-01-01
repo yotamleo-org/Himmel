@@ -56,7 +56,7 @@ codex-exhausted head still holds on the hard codex row.
 ## Effort
 
 `critic-first-pass.sh` reads `effort` (none, minimal, low, medium, high, xhigh,
-max or ultra) for every dispatched row. A hermes-path row (codex or an overlay
+max or ultra) for every dispatched row. A codex-CLI row (codex or an overlay
 row) with a model and no effort is refused (exit 2), never left to the launch
 path. A claude row keeps its own order: its effort, else the floor's, else
 medium. Each completed run records the effort it used on its ledger score row.

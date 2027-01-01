@@ -684,7 +684,7 @@ unchanged; only the launcher's own process count falls.
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
-  hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
+  codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
@@ -2170,13 +2170,26 @@ while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
 edit unfences them. When `CODEX_HOME` is set where the hook runs, the
-`auth.json` in that folder counts as a token path too.
+`auth.json` in that folder counts as a token path too, and so does one that lies
+next to a `config.toml`, an `installation_id`, an `auth.json.lock` or a
+`sessions` folder: that is a Codex home, whatever its name is.
 
-A search over a whole folder that directly holds such a token is refused: the
-Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
-subfolder or of a named file is allowed, and so is one that is held to another
-kind of file that is never a token, such as Markdown, `jsonl` or code
-(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
+A command that reads the files of a folder is refused when such a token lies in
+that folder or further down: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`
+with `--no-index` or `--untracked`, `find` with `-exec`, `-execdir`, `-ok` or
+`-okdir` and a command that reads files, and names that go through a pipe to
+`xargs` with such a command. Further down means the known places: the home
+folder's token paths, `CODEX_HOME`, T3's provider folders, Himmel's Codex
+profiles, and the same names directly below the folder. The hook does not search
+the disk for more.
+
+Allowed is what leaves the token out: a subfolder or a named file; one kind of
+file that is never a token, such as Markdown, `jsonl` or code (`--include='*.md'`,
+`rg -g '*.md'`, `glob` in the Grep tool); for `find` any `-name` that does not
+match the token, and `-maxdepth`; and a search from further up that skips hidden
+folders, which `rg` and `ag` do by themselves and `grep` does with
+`--exclude-dir='.*'`. Names from a command substitution or a read loop, and
+programs that copy or pack a whole folder, are not judged this way.
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded
@@ -2553,8 +2566,7 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
 Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
-`TERMINAL_DESTRUCTIVE` command classes from
-`scripts/hermes/assets/parity_guard.py` — blocking catastrophic/
+command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
 tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
 disk/boot mutation (`format`/`diskpart`/`bcdedit`/`mkfs`), disk wipe
@@ -2731,9 +2743,6 @@ the race-free `git tag wip-<slug> "$(git stash create)"`, restored with
 `git stash apply wip-<slug>`. Both of those are allowed forms, so the escape
 hatch is not needed for them; `push` then `tag stash@{0}` is NOT equivalent,
 because another session can drop the entry between the two commands.
-Deliberately NOT part of the
-`parity_guard.py` floor: that ports catastrophic/shared-machine terminal
-shapes, and this is fleet policy about one checkout's shared ref namespace.
 The brief-level twin is `STASH_BAN_LINE` in the lane worker prompts. Fails
 CLOSED on missing `jq` or malformed JSON. Bypass: `GIT_STASH_OK=1` (launching
 shell, session-sticky). Spec: `scripts/hooks/test-block-git-stash.sh`.
@@ -5485,7 +5494,7 @@ as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:
 `RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
-Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`,
 `brief-lint.sh` and the skill templates.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook

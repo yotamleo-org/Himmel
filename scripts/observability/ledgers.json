@@ -77,23 +77,6 @@
       "_note": "One row per honoured hook-integrity bypass: source maintainer-use, kind hook-bypass, class (the action, hook-edit), reason (pinned-hook, pin-dir or anchor), outcome honoured, via (the maintainer action when the session carries one, else launching-shell). Also written by scripts/hooks/hook-integrity.js and its plugin twin. The fence writes a row only for a command it would have refused. No reader yet: the request log and weekly digest are a later slice. There is no path override."
     },
     {
-      "id": "hermes-egress",
-      "class": "audit",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/hermes-egress.jsonl",
-      "override_env": "HIMMEL_HERMES_EGRESS_LEDGER",
-      "writer": "scripts/hermes/egress-gate.sh",
-      "readers": [],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded (audit trail)",
-      "schema_version": 1,
-      "envelope": [
-        "ts"
-      ],
-      "grandfathered": true
-    },
-    {
       "id": "google-private-egress",
       "class": "audit",
       "bound": "unbounded",

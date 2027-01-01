@@ -185,7 +185,10 @@ func (p proof) guarded(lower string) bool {
 		})
 }
 
-// login says that a search over the folder s may read a login token in it.
+const maxLinks = 50
+
+// login says that a search over the folder s may read a login token in it or
+// further down.
 func (p proof) login(s string) bool {
 	if s == "~" || strings.HasPrefix(s, "~/") {
 		s = p.home + s[1:]
@@ -197,9 +200,68 @@ func (p proof) login(s string) bool {
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
-	lower := strings.ToLower(real)
-	return strings.Contains(lower+"/", "/userdata/providers/") ||
-		slices.ContainsFunc(p.tokens, func(g string) bool { return shell.Glob(filepath.Dir(g), lower) })
+	key := "no login below " + real
+	if p.proven[key] {
+		return false
+	}
+	if p.below(real) {
+		return true
+	}
+	entries, err := os.ReadDir(real)
+	if err != nil {
+		info, err := os.Stat(real)
+		return err != nil || info.IsDir()
+	}
+	links := 0
+	for _, e := range entries {
+		if e.Type()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if links++; links > maxLinks {
+			return true
+		}
+		if to, err := filepath.EvalSymlinks(real + "/" + e.Name()); err == nil && p.below(to) {
+			return true
+		}
+	}
+	p.proven[key] = true
+	return false
+}
+
+// below asks it of one folder by its real name. It takes each auth.json for a
+// token; the script looks at the files next to it.
+func (p proof) below(real string) bool {
+	lower := strings.TrimSuffix(strings.ToLower(real), "/")
+	home, err := filepath.EvalSymlinks(p.home)
+	if err != nil || strings.ContainsAny(real+p.home, `*?[\`) {
+		return true
+	}
+	inside := func(f string) bool { return strings.HasPrefix(strings.ToLower(f)+"/", lower+"/") }
+	if inside(home) || inside(p.home) || strings.Contains(lower+"/", "/userdata/providers/") {
+		return true
+	}
+	look := []string{
+		real + "/auth.json", real + "/*/auth.json", p.home + "/.himmel/codex-profiles/*/auth.json",
+		real + "/userdata/providers", p.home + "/.t3/userdata/providers",
+	}
+	if strings.HasSuffix(lower, "/userdata") {
+		look = append(look, real+"/providers")
+	}
+	for _, g := range p.tokens {
+		if shell.Glob(filepath.Dir(g), lower) || strings.HasPrefix(g, "/") && inside(g) {
+			return true
+		}
+		if tail, ok := strings.CutPrefix(g, "*/"); ok {
+			look = append(look, real+"/"+tail, p.home+"/"+tail)
+		}
+	}
+	return slices.ContainsFunc(look, func(pattern string) bool {
+		found, err := filepath.Glob(pattern)
+		return err != nil || slices.ContainsFunc(found, func(f string) bool {
+			to, err := filepath.EvalSymlinks(f)
+			return err != nil || inside(f) || inside(to)
+		})
+	})
 }
 
 func (p proof) token(path string) bool {

@@ -14,7 +14,7 @@ cat > "$p2892/.claude/settings.json" <<'JSON'
   "hooks": {
     "PreToolUse": [
       {"matcher":"WebFetch|WebSearch","hooks":[{"type":"command","command":"bash \"/opt/foreign/hooks/foreign-guard.sh\"","timeout":90}]},
-      {"matcher":"Edit|Write|MultiEdit|NotebookEdit|PowerShell","hooks":[
+      {"matcher":"Edit|Write|MultiEdit|NotebookEdit|Glob","hooks":[
         {"type":"command","command":"bash \"/old/clone/scripts/hooks/block-edit-on-main.sh\"","timeout":60},
         {"type":"command","command":"bash \"/opt/foreign/hooks/co-located.sh\"","timeout":45}
       ]}
@@ -36,7 +36,7 @@ after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$s2892")
 [ "$before_b" = "$after_b" ] \
   || fail "(b): the co-located foreign hook entry was not preserved byte-for-byte in place — before=$before_b after=$after_b"
 
-[ "$(jq -r '.hooks.PreToolUse[1].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|PowerShell" ] \
+[ "$(jq -r '.hooks.PreToolUse[1].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|Glob" ] \
   || fail "(c): the adopter's matcher was collapsed to the canonical one (got: $(jq -r '.hooks.PreToolUse[1].matcher' "$s2892"))"
 [ "$(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892")" = "60" ] \
   || fail "(c): the adopter's timeout was reset (got: $(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892"))"

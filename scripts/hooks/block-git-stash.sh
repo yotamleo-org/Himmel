@@ -17,10 +17,6 @@
 # rule keys on the verb, and a false deny on a help page is the safe direction
 # (codex-3 r5).
 #
-# NOT a hermes/parity_guard floor rule: `parity_guard.py` ports the
-# catastrophic/shared-machine terminal shapes, and this is fleet policy about
-# ONE checkout's shared ref namespace, not a machine-destroying command.
-#
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 - allow
 #   2 - block; stderr is shown to the model/user
@@ -211,7 +207,7 @@ if [ "$tool" != PowerShell ]; then
             fi
             ;;
         2)
-            echo "block-git-stash: shfmt not on PATH, so this command that names a git stash verb cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with GIT_STASH_OK=1." >&2
+            echo "block-git-stash: shfmt not on PATH, so this command that names a git stash verb cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or bypass with GIT_STASH_OK=1." >&2
             exit 2
             ;;
         5)

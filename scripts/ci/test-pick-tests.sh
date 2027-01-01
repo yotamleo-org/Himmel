@@ -153,7 +153,6 @@ while read -r path wants; do
 done << 'ROWS'
 .gitleaks.toml scripts/ci/test-check-packed-files.sh
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
-.claude/settings.json scripts/hermes/test-parity-measure.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh

@@ -1983,10 +1983,16 @@ claude_critic_row() {
   printf '{ "slug": "claude", "model": "%s", "provider": "claude-subscription", "effort": "%s", "mode": "hard" }' "$model" "$effort"
 }
 
+keep_history() {
+  settings_keep_history "$(claude_config_dir)/settings.json" "$DRY_RUN" \
+    || echo "  WARNING: the session history period was not set; without it Claude Code deletes sessions after 30 days." >&2
+}
+
 do_core() {
   chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
   require_tools
+  keep_history
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
     remember_written
@@ -2101,7 +2107,7 @@ if [[ $ONLY_HOOKS -eq 1 ]]; then
 fi
 case "$PROFILE" in
   core) do_core ;;
-  luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi ;;
+  luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi; keep_history ;;
   all)  do_core; do_luna "$LUNA_TARGET" ;;
 esac
 if [[ "$SCOPE" == project ]]; then

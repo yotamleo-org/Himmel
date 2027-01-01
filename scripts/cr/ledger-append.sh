@@ -1585,8 +1585,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
     }
     dup=false;
   } else if(e.KIND==="usage"){
-    // chars/4 token estimate (hermes does not expose real usage via the one-shot
-    // chokepoint). The /4 lives here so it is computed in ONE place.
+    // chars/4 token estimate, computed in ONE place.
     const pc=Math.max(0, Number(e.PROMPT_CHARS)||0), rc=Math.max(0, Number(e.RESPONSE_CHARS)||0);
     const ept=Math.round(pc/4), ect=Math.round(rc/4);
     rec={kind:"usage",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,model:e.MODEL,prompt_chars:pc,response_chars:rc,est_prompt_tokens:ept,est_completion_tokens:ect,est_total_tokens:ept+ect,estimated:true,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE};

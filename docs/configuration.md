@@ -305,8 +305,7 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 Implementation work is delegated down the Claude tiers (native subagents).
 Codex runs through the Codex CLI or T3 Code threads (the `codex-t3` lane);
 codex-exec is dormant and runs only when opted in. Inside `/pr-check` the codex critic row runs
-through `scripts/codex/dispatch-codex-exec.sh` review mode, confined to a read-only sandbox profile,
-and needs no hermes; only critic rows on other providers use hermes. The
+through `scripts/codex/dispatch-codex-exec.sh` review mode, confined to a read-only sandbox profile. The
 lane *inventory* is data, not prose: `scripts/lanes/lanes.json` resolved
 against machine state by `/lanes` (`scripts/lanes/resolve.mjs`). A "subscription usage budget"
 below is a usage-quota window — the rolling 5-hour Claude window, or the
@@ -319,8 +318,6 @@ flowchart TD
     GUARD --> TIER["Claude tiers — native subagents<br/>(haiku / sonnet / opus / fable,<br/>always available)"]
     ROUTE --> EXT{{"external lanes — available only if<br/>their probe passes (lanes.json)"}}
     EXT -->|"codex on PATH"| CDX["codex-exec<br/>(scripts/codex/dispatch-codex-exec.sh)<br/>dormant, CODEX_EXEC_LANE_OK"]
-    EXT -->|"hermes installed"| HRM["hermes critics — non-codex CR panel rows<br/>inside /pr-check (CR_PROFILE)"]
-    CDX ~~~ HRM
     GUARD ~~~ EXT
     CDX --> CDXBACK["codex-exec result stays in<br/>the caller's worktree"]
     CDXBACK --> BACK
@@ -330,11 +327,11 @@ flowchart TD
 each sanctioned script *does*, not what is currently routed to it. `lanes.json`
 deliberately carries no `defaultImplLane`, so an unqualified impl dispatch
 refuses toward the native Claude-subagent path rather than silently picking a
-lane. The external impl lanes, codex-exec, hermes-oneshot and openrouter-claude, are marked `dormant`;
+lane. The external impl lanes, codex-exec and openrouter-claude, are marked `dormant`;
 opting one in is per-dispatch and per-lane (`CODEX_EXEC_LANE_OK`,
-`HERMES_ONESHOT_LANE_OK`, `OPENROUTER_CLAUDE_LANE_OK`; `/lanes` prints each
+`OPENROUTER_CLAUDE_LANE_OK`; `/lanes` prints each
 dormant lane's opt-in). The GLM lane was removed, registry row included
-with it. Hermes critic rows inside `/pr-check` are unaffected.
+with it.
 `/lanes` is the live inventory; `internals/lane-calibration.md` is the status
 of record.
 
@@ -667,7 +664,7 @@ groups describe **how each key reaches code**, which is the #1 trap:
 | TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `BITBUCKET_*` |
 | PROCESS-ENV | scripts read the **live environment**; a value only in `.env` is invisible unless the key is one of the explicitly bridged exceptions listed in the file's header. The bridged behaviour keys (e.g. `HANDOVER_DIR`, `USER_SLUG`, `CR_PROFILE`, the `HIMMEL_INITIATIVE` family) now belong in `himmel.conf`, which the same loader reads before `.env` | `LUNA_VAULT_PATH`, `AFK_*` |
 | SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in your own shell (`git commit --no-verify` skips them for one commit) | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
-| EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (hermes: `~/.hermes/.env`, or `$HERMES_HOME/.env`; Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy), hermes provider keys |
+| EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy) |
 
 The loader (`scripts/lib/load-dotenv.sh`) resolves the **primary checkout's**
 `.env` even from a worktree, never `source`s the file, and never overrides a
@@ -751,7 +748,7 @@ sites are changed here.
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
-| Handover tools, graphify fence, Hermes egress, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
+| Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER` |
@@ -764,8 +761,6 @@ sites are changed here.
 | Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; the session hooks name no chat, the router picks it. They send only while the monitoring chat is configured (`TELEGRAM_MONITOR_CHAT_ID`); `HIMMEL_SESSION_STATUS=0`, or a `TELEGRAM_GROUP_CHAT_ID` set empty, turns them off |
 | Jira-nudge hook | `HIMMEL_JIRA_NUDGE`, `HIMMEL_INITIATIVE`, `HIMMEL_INITIATIVE_AFK`, `HIMMEL_AFK`, `JIRA_PROJECT_KEY` |
 | Upstream watcher | none: it sends through the bridge router |
-| Alibaba quota probe | `ALIBABA_QUOTA_AK`, `ALIBABA_QUOTA_SK`, `ALIBABA_QUOTA_PROM_URL`, `ALIBABA_QUOTA_GRANTS` |
-| Alibaba monitoring-key setup | `ALIBABA_QUOTA_AK`, `ALIBABA_QUOTA_SK` (in-process lookup, not blanket export) |
 | VM SDK | The selected VM's registry `pass_env`, and `user_env` only without a literal user; station entries load none |
 | Cloud-init / Ubuntu provisioner | `ubuntu_vm_user`, `ubuntu_vm_pass` |
 | VM after-report | `himmel_github_token_vm` |
@@ -941,6 +936,15 @@ is never replaced or committed by the installer. A project that has `codex` on `
 at install time gets no overlay and keeps codex `hard` and `required: true`. To make
 codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
 
+**Rows whose provider has no launcher.** The supported providers are `openai-codex`,
+`claude-api` (alias `api`), `claude-subscription` (alias `subscription`) and `gemini-api`.
+A row's effective provider is its `route_provider` when it has one, else its `provider`.
+For a `critics.local.json` row whose effective provider is none of these,
+`critic-first-pass.sh` skips that critic with exit 5 and the line `no launcher for it`; the
+panel carries on with its remaining critics. Drop the row (`"drop": true`) or give it a
+supported effective provider. `critic-panel.sh --check` reports such a row as `dead` and
+exits 1.
+
 A repo with no code review at all says so explicitly:
 
 ```json
@@ -1052,7 +1056,6 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `route.mjs`, kind `telegram-run` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
-| `TELEGRAM_TRIAGE` (+ `_MODEL`, `_PROVIDER`, `_TIMEOUT_MS`) | on (`deepseek-v4-flash`) | own .env | cheap group-message triage classifier; `TELEGRAM_TRIAGE=off` disables |
 | `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it) | local voice transcription (whisper.cpp — audio never leaves the machine) |
 | `TELEGRAM_ATTACHMENT_RETENTION_MS` | 7 days | own .env | attachment GC age |
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
@@ -1083,7 +1086,7 @@ the statusline segment):
 | `CLAUDE_END_SESSION_WIKI` | unset | `himmel.conf` / `.env` (bridged) | `0` disables the SessionEnd vault capture hook; `opt-in` captures listed projects only; an unknown value captures nothing |
 | `PERPLEXITY_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/research`, `/research-deep`; the readiness check looks for it in that file |
 | `XAI_API_KEY` | blank = feature off | `~/.config/obsidian-second-brain/.env` | backs `/x-read`, `/x-pulse`, `/youtube`; the readiness check looks for it in that file |
-| `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key; the hermes `alibaba-coding-plan` provider reads it after `ALIBABA_CODING_PLAN_API_KEY` ([hermes-runbook.md](hermes-runbook.md#provider-hermes-built-in)) |
+| `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key |
 | `ALIBABA_OPENAI_BASE_URL` / `ALIBABA_ANTHROPIC_BASE_URL` / `ALIBABA_DASHSCOPE_BASE_URL` | blank | live env (export or `settings.json` `env`) | the three Alibaba Model Studio endpoint flavors (OpenAI-compatible, Anthropic-compatible, DashScope-native) used with `DASHSCOPE_API_KEY`; set the one your consumer needs |
 | `GRAFANA_TELEGRAM_BOT_TOKEN` / `GRAFANA_TELEGRAM_CHAT_ID` | unset | repo-root `.env` | the dedicated send-only alert bot and destination chat for the optional Grafana alerting stack. Separate from the Telegram bridge's token; a group chat id is negative |
 | `SKILL_INDEX_DIR`, `SKILL_TELEMETRY_DISABLE`/`_DIR` | `~/.claude/skill-index` / on | env / shell | skill index + telemetry |
@@ -1163,12 +1166,11 @@ install may add a top-level `profileAllowlist` to that overlay: it only narrows
 optional lanes after their real probes run, and `/lanes` reports detected but
 declined lanes as `suppressed-by-profile`. With no allowlist, behaviour is
 unchanged. Probe kinds: `always` (Claude tiers), `env:<KEY>`, `path:<cli>`,
-`installed:hermes`, `crprofile:<token>`, `never` (forced off).
+`crprofile:<token>`, `never` (forced off).
 
 Claude tiers (haiku/sonnet/opus/fable) are always available as native
 subagents. External lanes appear only when configured — see the
-[lanes table in §4.1](#41-env--the-file-based-config) for the enabling keys,
-[hermes-runbook.md](hermes-runbook.md) for the hermes CR-critic and main tiers.
+[lanes table in §4.1](#41-env--the-file-based-config) for the enabling keys.
 The delegation *policy* (which tier gets what work) is prose in
 [CLAUDE.md](../CLAUDE.md); a check (`scripts/lanes/check.mjs`)
 keeps the volatile lane inventory out of that file.
@@ -1263,7 +1265,6 @@ the human-only public merge — those fail closed with no env override.
 | AFK pipeline (11 phases) | [handover/afk-mode.md](handover/afk-mode.md) |
 | Handover system | [internals/handover-system.md](internals/handover-system.md) |
 | Telegram bridge | [telegram-bridge.md](telegram-bridge.md) · [internals/telegram-bridge.md](internals/telegram-bridge.md) |
-| hermes lanes | [hermes-runbook.md](hermes-runbook.md) |
 | graphify + egress fence | [internals/egress-matrix.md](internals/egress-matrix.md) |
 | Machine setup (incl. hook scopes §4b, scheduler backends §4c) | [setup/new-machine.md](setup/new-machine.md) |
 | Adopting himmel in your repo | [setup/install.md](setup/install.md) |

@@ -16,7 +16,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 CFP="${CRITIC_FIRST_PASS:-$SCRIPT_DIR/critic-first-pass.sh}"
-INVOKE="${CRITIC_INVOKE:-$SCRIPT_DIR/../hermes/invoke.sh}"
 CODEX_DISPATCH="${CRITIC_CODEX_DISPATCH:-$SCRIPT_DIR/../codex/dispatch-codex-exec.sh}"
 LEDGER_APPEND="${CRITIC_LEDGER_APPEND:-$SCRIPT_DIR/ledger-append.sh}"
 # shellcheck source=scripts/cr/base-resolver.sh
@@ -992,7 +991,7 @@ if [ "$CHECK_MODE" = "1" ]; then
     const j = JSON.parse(fs.readFileSync(reg, "utf8"));
     const p = (j.panel || []).filter(r => r.slug && r.model);
     if (!p.length) throw new Error("no rows");
-    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "") + "\t" + (r.route_provider || "-")).join("\n"));
+    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "-") + "\t" + (r.route_provider || r.provider || "-")).join("\n"));
   } catch (e) {
     process.exit(7);
   }
@@ -1015,19 +1014,40 @@ if [ "$CHECK_MODE" = "1" ]; then
     while IFS="	" read -r slug model tier row_provider; do
         [ -n "$slug" ] || continue
         [ "$row_provider" = "-" ] && row_provider=""
-        if [ "$tier" = "paid" ] && [ "$CHECK_ALL_TIERS" != "1" ]; then
+        [ "$tier" = "-" ] && tier=""
+        case "$row_provider" in
+            openai-codex|claude-api|api|claude-subscription|subscription|gemini-api) _ck_launchable=1 ;;
+            *) _ck_launchable=0 ;;
+        esac
+        if [ "$tier" = "paid" ] && [ "$CHECK_ALL_TIERS" != "1" ] && [ "$_ck_launchable" = 1 ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
-        if [ "$row_provider" = openai-codex ]; then
-            _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
-            CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
-            rc=$?
-            rm -rf "$_ck_ws"
-        else
-            "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
-            rc=$?
-        fi
+        case "$row_provider" in
+            openai-codex)
+                _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+                CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
+                rc=$?
+                rm -rf "$_ck_ws" ;;
+            claude-api|api|claude-subscription|subscription|gemini-api)
+                _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+                printf 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n' \
+                    | CR_LEDGER="$_ck_ws/ledger.jsonl" CRITIC_MEMBER_BUDGET_SECS=120 bash "$CFP" --model "$model" --slug "$slug" --provider "$row_provider" >/dev/null 2>&1
+                rc=$?
+                rm -rf "$_ck_ws"
+                [ "$rc" -ne 4 ] || rc=0
+                if [ "$rc" -eq 5 ]; then
+                    echo "row $slug: skipped (its launcher declined, exit 5)"
+                    continue
+                fi ;;
+            github-app)
+                echo "row $slug: skipped (GitHub app, nothing to launch)"
+                continue ;;
+            *)
+                echo "row $slug: dead (no launcher for provider '${row_provider:-none}')"
+                check_failed="1"
+                continue ;;
+        esac
         if [ "$rc" -eq 0 ]; then
             echo "row $slug: ok"
         else
@@ -1348,14 +1368,11 @@ rows="$(REG="$REG" TIER_FILTER="$TIER_FILTER" node -e '
     // Field 4 = the fallback CHAIN: the ordered "fallback_models"
     // array, comma-joined; a legacy "fallback_model" string is a 1-element chain
     // for back-compat; "-" when empty. Model names never contain a comma or tab.
-    // Field 5 = ROUTE_PROVIDER: OPT-IN per row. When set, threaded
-    // to hermes as an explicit --provider so a model id newer than the hermes
-    // internal catalog cannot fall to its default provider. Deliberately a
-    // SEPARATE key from the descriptive "provider" metadata: blanket-threading
-    // provider broke alias-routed rows (explicit --provider bypasses the hermes
-    // alias base_url -> 401 on the alibaba lane). Primary dispatch only —
-    // fallback-chain members stay name-routed (hermes aliases, possibly
-    // cross-provider).
+    // Field 5 = ROUTE_PROVIDER: OPT-IN per row. When set, it is the
+    // explicit --provider handed to critic-first-pass.sh for the primary
+    // dispatch, so a model id cannot fall to a default provider. Deliberately
+    // a SEPARATE key from the descriptive "provider" metadata. Fallback-chain
+    // members are not given it.
     // Field 6 = FALLBACK_TRIGGER: OPT-IN per row. "any" widens
     // the process_member retry condition to ANY non-zero rc/timeout instead
     // of requiring a quota-exhaustion signature match — for a same-tier

@@ -35,8 +35,8 @@
 #           SHA; short is resolved via gh) — for a vendored copy pinned by SHA,
 #           not tracked as a git checkout of upstream (claude-hud). mode
 #           `checkout` takes it from a local git checkout at `checkout_path`
-#           (env-expanded cross-platform) — for editable/installed checkouts
-#           (hermes-agent). Drift = the tracked repo advanced past our commit.
+#           (env-expanded cross-platform) — for editable/installed checkouts.
+#           Drift = the tracked repo advanced past our commit.
 #        b. tag_release — compare a local version to the tracked repo's latest
 #           STABLE version tag (highest semver via sort -V, prereleases excluded —
 #           same discipline as the fork override in 1b). mode `base`
@@ -862,8 +862,8 @@ def expand(p):
     # then forward-slash the result so `git -C <path>` is portable.
     # ${VAR:-default}: a Windows-only var like LOCALAPPDATA is
     # unset on Linux/macOS, so a bare ${LOCALAPPDATA} resolves to '' there
-    # instead of the platform's real default (hermes-agent's checkout_path).
-    # The default itself may reference another var ($HOME/.hermes); a bare
+    # instead of the platform's real default.
+    # The default itself may reference another var ($HOME/x); a bare
     # $VAR inside it isn't matched by the outer regex in one pass, so the
     # substitution runs twice — the second pass expands any $VAR the first
     # pass's default text introduced.

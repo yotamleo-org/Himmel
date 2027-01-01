@@ -20,7 +20,7 @@ const SCREENER = join(TOOLS_DIR, "harvest-clip-body-batch.py");
 function defaultScanFn(tmpFile) {
   const screener = process.env.FOLLOW_SCREENER || SCREENER;
   const args = [screener, "--scan-only", tmpFile];
-  const opts = { encoding: "utf-8", timeout: 20000, windowsHide: true };
+  const opts = { encoding: "utf-8", timeout: 20000 };
   let res = spawnSync("python", args, opts);
   if (res.error && res.error.code === "ENOENT") {
     res = spawnSync("python3", args, opts);

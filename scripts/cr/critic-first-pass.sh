@@ -17,7 +17,7 @@
 #      never called), exhausted credit or a bank that is not PROCEED; or a
 #      Claude critic (slug claude or a claude-* model) was asked for with no
 #      --provider and the merged critics registry has no row for it (dropped
-#      or absent). A clean no-op, no stdout, no score row; never a review verdict
+#      or absent), or the provider has no launcher. No stdout or score row, no verdict
 #  10  the claude-api launcher refused deterministically (its own rc 10): not
 #      retried, the launcher's stderr line stays last on stderr; like 1 to callers
 #
@@ -38,7 +38,6 @@ export LC_ALL
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
-INVOKE="$SCRIPT_DIR/../hermes/invoke.sh"
 if [ -r "$SCRIPT_DIR/failure-classify.sh" ]; then
     # shellcheck source=scripts/cr/failure-classify.sh
     # shellcheck disable=SC1091
@@ -68,22 +67,20 @@ CRITIC_PROMPT_CAP_BYTES (default 204800) caps diff + context; over it the
 context is cut, never the diff.
 
 Reads a unified diff on stdin, runs the first-pass review via the row's launch path
-(openai-codex: the confined codex CLI; otherwise claude, gemini or hermes), prints
+(openai-codex: the confined codex CLI; otherwise claude or gemini; an unknown provider exits 5, a clean skip), prints
 findings in the /pr-check heading contract (stable [<slug>-N] IDs). The review
 prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 --print-prompt builds + prints the family-adapted prompt and exits WITHOUT
-invoking hermes (tests/debug).
+invoking a launcher (tests/debug).
 --dispatch-file <json> --attempt <n>: the per-attempt record from critic-pair.cjs dispatch. Model, provider, effort,
 max budget and keep headroom then come from attempts[n-1] and the record only; a --slug, --model or --provider that
 differs, a bad --attempt or an unreadable record exits 2 with dispatch-mismatch. A Gemini launcher refusal naming
 ledger: reserve-floor prints pair-reserve and exits 12.
 --verify-file <json> (needs --dispatch-file): the pair verifier. No diff on stdin; prints the model's verdict lines raw
 and writes no score or finding row. Exit 0 answered, 1 failed, 2 usage, 5 skipped, 12 reserve refusal.
---print-launch prints one JSON line, {"path","provider","profile","profile_passed",
-"effort"}: the launch this --model / --provider / --slug would get. profile is the
-one asked for; profile_passed, present for a hermes launch only, is the one invoke.sh
-would pass (default when the profile is not found under the hermes home). It makes no call and
-reads no stdin; exit 5 for a Claude model with no provider, 2 for a registry
+--print-launch prints one JSON line, {"path","provider","profile","effort"}:
+the launch this --model / --provider / --slug would get (profile is always null). It makes no call and
+reads no stdin; exit 5 for a Claude model with no provider or any unknown provider, 2 for a registry
 row with no usable effort.
 CRITIC_LAUNCH_RECEIPTS=<dir>: every launch attempt leaves <slug>.<pid>.<n>.begin,
 .launch.json and .json there (what was asked, what was put on the command
@@ -277,22 +274,13 @@ _cfp_launch_path() {
         claude-subscription) _cfp_path="claude-cli" ;;
         gemini-api) _cfp_path="gemini-api" ;;
         openai-codex) _cfp_path="codex-cli" ;;
-        *) _cfp_path="hermes" ;;
+        '') _cfp_path="" ;;
+        *)
+            if [ "$print_prompt" -eq 1 ]; then _cfp_path=""; return 0; fi
+            [ "$print_launch" -eq 1 ] || [ -n "$verify_file" ] || cat >/dev/null
+            echo "critic-first-pass.sh: unknown provider '$provider' - no launcher for it; critic SKIPPED (exit 5)" >&2
+            exit 5 ;;
     esac
-}
-
-_cfp_launch_profile() {
-    if [ -n "${CR_CRITIC_PROFILE+x}" ]; then
-        _crit_profile="$CR_CRITIC_PROFILE"
-    elif [ "$family" = "gpt" ]; then
-        _crit_profile="himmel_agent"
-    else
-        _crit_profile=""
-    fi
-    _cfp_profile=""
-    if [ "$_cfp_path" = hermes ]; then
-        case "$_crit_profile" in ''|none|default) _cfp_profile="default" ;; *) _cfp_profile="$_crit_profile" ;; esac
-    fi
 }
 
 _cfp_effort_lookup() {
@@ -370,12 +358,12 @@ _cfp_launch_effort() {
     if [ -n "$dispatch_file" ]; then
         _cfp_effort="$dispatch_effort"
         case "$_cfp_path" in
-            hermes|codex-cli) ;;
+            codex-cli) ;;
             *) case "$_cfp_effort" in low|medium|high|xhigh|max) ;; *) _cfp_effort=medium ;; esac ;;
         esac
         return 0
     fi
-    if [ "$_cfp_path" != hermes ] && [ "$_cfp_path" != codex-cli ]; then
+    if [ "$_cfp_path" != codex-cli ]; then
         _cfp_effort="$(_cfp_claude_effort)"
         return 0
     fi
@@ -416,23 +404,11 @@ fi
 
 if [ "$print_launch" -eq 1 ]; then
     family="$(family_for_model "$model")"
-    _cfp_launch_profile
+    [ -n "$_cfp_path" ] || { echo "critic-first-pass.sh: no provider for '$model' - no launcher to run; refusing (fail-closed, exit 2)" >&2; exit 2; }
     _cfp_launch_effort || exit 2
-    _cfp_profile_passed=""
-    if [ "$_cfp_path" = hermes ]; then
-        _cfp_profile_passed="$_cfp_profile"
-        if [ "$_cfp_profile" != default ]; then
-            _cfp_profile_passed="$(bash "$INVOKE" --profile "$_cfp_profile" --resolve-profile 2>/dev/null)" || _cfp_profile_passed=""  # swallow-ok: an unanswered read is refused just below
-            if [ -z "$_cfp_profile_passed" ]; then
-                echo "critic-first-pass.sh: invoke.sh gave no answer for the profile '$_cfp_profile' - refusing the launch answer" >&2
-                exit 2
-            fi
-        fi
-    fi
-    CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_PROFILE="$_cfp_profile" CFP_PL_PASSED="$_cfp_profile_passed" CFP_PL_EFFORT="$_cfp_effort" node -e '
+    CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_EFFORT="$_cfp_effort" node -e '
       const e = process.env;
-      const out = { path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null, profile: e.CFP_PL_PROFILE || null };
-      if (e.CFP_PL_PASSED) out.profile_passed = e.CFP_PL_PASSED;
+      const out = { path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null, profile: null };
       out.effort = e.CFP_PL_EFFORT || null;
       console.log(JSON.stringify(out));' || exit 2
     exit 0
@@ -789,11 +765,13 @@ fi
 
 _cfp_launch_effort || exit 2
 
+if [ -z "$_cfp_path" ] && [ "$print_prompt" -eq 0 ]; then
+    echo "critic-first-pass.sh: no provider for '$model' - no launcher to run; refusing (fail-closed, exit 2)" >&2
+    exit 2
+fi
+
 pf="$(mktemp "${TMPDIR:-/tmp}/cfp-prompt.XXXXXX")"
 printf '%s' "$role_prompt" > "$pf"
-
-_cfp_launch_profile
-
 
 _cfp_rcpt_dir=""
 _cfp_rcpt_name=""
@@ -815,11 +793,11 @@ _cfp_receipt_put() {
 
 _cfp_receipt_head() {
     CFP_R_SLUG="$slug" CFP_R_ATT="$1" CFP_R_PATH="$_cfp_path" CFP_R_HANDED="$_cfp_handed_provider" \
-    CFP_R_MODEL="$model" CFP_R_PROVIDER="$provider" CFP_R_PROFILE="$_cfp_profile" node -e '
+    CFP_R_MODEL="$model" CFP_R_PROVIDER="$provider" node -e '
       const e = process.env;
       process.stdout.write(JSON.stringify({ v: 1, slug: e.CFP_R_SLUG, attempt: e.CFP_R_ATT, path: e.CFP_R_PATH,
         handed_provider: e.CFP_R_HANDED,
-        asked: { model: e.CFP_R_MODEL, provider: e.CFP_R_PROVIDER || null, profile: e.CFP_R_PROFILE || null } }));' 2>/dev/null
+        asked: { model: e.CFP_R_MODEL, provider: e.CFP_R_PROVIDER || null, profile: null } }));' 2>/dev/null
 }
 
 _cfp_receipt_begin() {
@@ -845,7 +823,7 @@ _cfp_receipt_publish() {
       const pick = (k) => (l && l[k] !== undefined ? l[k] : null);
       process.stdout.write(JSON.stringify({ v: 1, slug: h.slug, attempt: h.attempt, path: h.path,
         spawned: l ? l.spawned : false, tool_version: pick("tool_version"),
-        tool_version_source: h.path === "hermes" ? "checkout" : "binary",
+        tool_version_source: "binary",
         handed_provider: h.handed_provider, asked: h.asked, passed: pick("passed"), reported: pick("reported"),
         usage: pick("usage"), lane_job_id: e.CFP_R_JOB || null, rc: Number(e.CFP_R_RC) }));' 2>/dev/null)" || _rp_rec=""
     [ -n "$_rp_rec" ] || return 0
@@ -1201,26 +1179,8 @@ _cfp_invoke() {
     case "$provider" in claude-api|claude-subscription) _cfp_claude_invoke; return $? ;; esac
     case "$provider" in gemini-api) _cfp_gemini_invoke; return $? ;; esac
     [ "$_cfp_path" != codex-cli ] || { _cfp_codex_invoke; return $?; }
-    _ci_rc=0
-    _cfp_hermes_invoke || _ci_rc=$?
-    [ "$_ci_rc" -eq 5 ] && return 1
-    return "$_ci_rc"
-}
-
-_cfp_hermes_invoke() {
-    if [ -n "$_crit_profile" ] && [ "$_crit_profile" != "none" ]; then
-        if [ -n "$provider" ]; then
-            bash "$INVOKE" ${_cfp_rcpt_name:+--receipt-file "$_cfp_rcpt_dir/$_cfp_rcpt_name.launch.json"} ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --provider "$provider" --profile "$_crit_profile" --prompt-file "$pf"
-        else
-            bash "$INVOKE" ${_cfp_rcpt_name:+--receipt-file "$_cfp_rcpt_dir/$_cfp_rcpt_name.launch.json"} ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --profile "$_crit_profile" --prompt-file "$pf"
-        fi
-    else
-        if [ -n "$provider" ]; then
-            bash "$INVOKE" ${_cfp_rcpt_name:+--receipt-file "$_cfp_rcpt_dir/$_cfp_rcpt_name.launch.json"} ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --provider "$provider" --prompt-file "$pf"
-        else
-            bash "$INVOKE" ${_cfp_rcpt_name:+--receipt-file "$_cfp_rcpt_dir/$_cfp_rcpt_name.launch.json"} ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --prompt-file "$pf"
-        fi
-    fi
+    echo "critic-first-pass.sh: no launcher for provider '${provider:-<none>}'; refusing to run" >&2
+    return 2
 }
 
 _cfp_raw_excerpt() {
@@ -1241,15 +1201,6 @@ _cfp_emit_raw_diag() {
             *) printf 'critic-first-pass.sh: raw signal: %s\n' "$_ced_sig" >&2 ;;
         esac
     fi
-}
-
-_cfp_emit_gateway_remedy() {
-    _cgr_line="$(grep -m 1 '^Error: Gateway inaccessible: [^ ]' <<< "$1")" || return 0
-    _cgr_code="${_cgr_line#Error: Gateway inaccessible: }"
-    _cgr_code="${_cgr_code%%[ (]*}"
-    case "$_cgr_code" in ''|*[!a-z_]*) _cgr_code=unknown ;; esac
-    [ "${#_cgr_code}" -le 30 ] || _cgr_code=unknown
-    printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief\n' "$_cgr_code" >&2
 }
 
 _cfp_record_score() {
@@ -1366,7 +1317,6 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2
     fi
-    [ "$_cfp_path" = codex-cli ] || _cfp_emit_gateway_remedy "$raw"
     exit 1
 fi
 

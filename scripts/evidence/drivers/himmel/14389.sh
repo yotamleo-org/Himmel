@@ -20,7 +20,7 @@ mkdir -p "$co/scripts/lib" "$co/scripts/guardrails" "$co/scripts/lanes" "$co/scr
 cp "$src/himmel-update.sh" "$co/scripts/" || setup "the updater cannot be copied"
 cp "$src/himmelctl/lib/state.js" "$src/himmelctl/lib/helpers.js" "$co/scripts/himmelctl/lib/" || setup "a helper cannot be copied"
 cp "$src/guardrails/lib.sh" "$co/scripts/guardrails/" || setup "a helper cannot be copied"
-for f in cadence-format.sh resolve-hermes-py.sh load-dotenv.sh resolve-bun.sh claude-version.sh update-channel.sh \
+for f in cadence-format.sh load-dotenv.sh resolve-bun.sh claude-version.sh update-channel.sh \
     plugin-cache-drift.sh provenance.sh provenance-identity.sh canon-path.sh; do
     cp "$src/lib/$f" "$co/scripts/lib/" || setup "$f cannot be copied"
 done

@@ -1477,7 +1477,8 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time, no waiting and no second service" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --boat-only --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time, and no waiting" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.* --timeout 4200 --wait-secs 0 ' "$STUB/boat.calls"
+    check "left-out-boat-only: the pool may take a second service" test "$(grep -c -- --boat-only "$STUB/boat.calls")" = 0
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1509,6 +1510,13 @@ case_left_out_no_start() {
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    jq '.vm.places = [{"kind":"boat"},{"kind":"instabox","org":"o","repository":"https://github.com/o/r","policyDir":"/p","atOnce":1,"startsPerDay":1}]' "$CASE/home/.himmel/config.json" >"$CASE/places.json" &&
+        cp "$CASE/home/.himmel/config.json" "$CASE/no-places.json" && cp "$CASE/places.json" "$CASE/home/.himmel/config.json" || exit 1
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
+    check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
     ask boat
@@ -1671,6 +1679,7 @@ case_replay_job() {
     jobs_are ok replay
     ask boat
     check "replay-job: it counts" ran_at boat
+    check "replay-job: it stays off the second service" grep -q -- '^run .*--boat-only ' "$STUB/boat.calls"
     check "replay-job: the replay has a row" says replay pass 0
     check "replay-job: the payload holds exactly the covering model's files" test "$(tar -tf "$STUB/sent/models.tar" | grep -v '/$' | sed 's|^[.]/||' | sort | paste -sd ' ' -)" = "model/C.cfg model/M.cfg model/M.tla"
     check "replay-job: the two downloads are in the payload" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 2
