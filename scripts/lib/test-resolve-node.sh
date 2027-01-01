@@ -169,6 +169,9 @@ for manager in volta asdf mise; do
     make_fake_node "$root/20.5.0/bin"
     out="$(found)"; rc=$?
     if [ "$rc" -eq 0 ] && [ "$out" = "$root/20.5.0/bin/node" ]; then pass "14007 $manager found in a made-up home, newest first"; else fail "14007 $manager found in a made-up home, newest first -> rc=$rc out='$out'"; fi
+    make_fake_node "$root/lts-jod/bin"
+    out="$(found)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "$root/20.5.0/bin/node" ]; then pass "14007 $manager: a folder named after a release line does not hide the newest version"; else fail "14007 $manager: a folder named after a release line does not hide the newest version -> rc=$rc out='$out'"; fi
     make_fake_node "$tmp/probe"
     out="$(PROBE="$tmp/probe" found)"
     make_fake_node "$tmp/nvm/v18.0.0/bin"
