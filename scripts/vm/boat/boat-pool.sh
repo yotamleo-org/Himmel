@@ -1587,6 +1587,7 @@ offer_instabox() {
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || return 1
+    instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
 }
 
