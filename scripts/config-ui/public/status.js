@@ -94,6 +94,13 @@ export const tip = (el, text, always) => {
   return el;
 };
 
+/** "feat(ci): [PROJ-1] the page opens" is "The page opens" */
+export const plainTitle = (title) => {
+  const t = title.replace(/^\w+(?:\([^)]*\))?!?:\s*/, "").replace(/\[?\b[A-Z][A-Z0-9]+-\d+\b\]?[:\s]*/g, "").trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+export const prKeyOf = (repo, number) => `${String(repo ?? "").toLowerCase()}#${number}`;
+
 const DAY = 86_400_000;
 export const dayOf = (iso, now) => {
   const d = new Date(iso);
@@ -118,7 +125,7 @@ export const daysOld = (iso, now) => {
 export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
-export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
+export const isQueuedPr = (p) => Boolean(p.handedIn || p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
 export const isMergedPr = (p) => Boolean(p && (p.pullStep === "Merged" || p.step === "done" || (typeof p.step === "string" && p.step.startsWith("done/")) || p.merged === true));
 export function prBucket(p) {
   if (isMergedPr(p)) return null;

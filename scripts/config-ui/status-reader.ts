@@ -1,7 +1,7 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
@@ -322,6 +322,18 @@ export function readMainCi(
   return { running, red, ...(last ? { last } : {}) };
 }
 
+const handInDir = (env: Env) => join(env.TICK_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "merge-green");
+
+/** What is handed in to be merged, and the only place that knows how: a file per pull request, named by its number, whose first line is the version. null = nothing is handed in on this machine. */
+export function readHandedIn(env: Env): Map<number, string> | null {
+  const dir = handInDir(env);
+  try {
+    return new Map(readdirSync(dir).filter((name) => /^\d+$/.test(name)).map((name) => {
+      try { return [Number(name), readFileSync(join(dir, name), "utf8").split("\n")[0].trim()] as const; } catch { return [Number(name), ""] as const; }
+    }));
+  } catch { return null; }
+}
+
 const STUCK: Record<string, string> = {
   "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
   approval: "waits for an approval", person: "waits for a person",
@@ -345,7 +357,7 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
-  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -550,7 +562,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -566,20 +578,21 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, mirrorDir && join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
-    const { slug, named, copy } = settings(), key = JSON.stringify([asked ?? null, slug, named, copy, stamps()]);
-    if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
+    const { slug, named, copy } = settings(), what = JSON.stringify([asked ?? null, slug, named, copy]), key = what + stamps(), from = o.now();
+    if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+    /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
+    const run = { what, key, at: o.now(), until: Infinity, out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return result;
     }) };
-    run.out.catch(drop);
+    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
     return (shared = run).out;
   };
   return {
