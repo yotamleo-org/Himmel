@@ -132,11 +132,12 @@ EOF
             : >"$shim/calls"
             want=2
             [ "$n" != 0 ] || want=0
-            assert_rc "a failing lowercase step refuses (step $n of 3, output '$says')" "$want" \
-                "$(run_hook "npx ls -la" "PATH=$shim:$PATH" "TR_CALLS=$shim/calls" "TR_FAIL_AT=$n" "TR_SAYS=$says" "TR_REAL=$(command -v tr)")"
+            assert_rc "a failing lowercase step refuses (step $n of 3, output '$says', case ignored)" "$want" \
+                "$(run_hook "npx ls -la" BASHOPTS=nocasematch "PATH=$shim:$PATH" "TR_CALLS=$shim/calls" "TR_FAIL_AT=$n" "TR_SAYS=$says" "TR_REAL=$(command -v tr)")"
         done
     done
     for odd in $'a\003b' FAILED; do assert_rc "a command with an odd name is allowed" 0 "$(run_hook "npx $odd x")"; done
+    assert_rc "an odd name is allowed when case is ignored" 0 "$(run_hook "npx failed x" BASHOPTS=nocasematch)"
     assert_rc "a command named like a bare suffix is allowed" 0 "$(run_hook "npx ./.cmd x")"
     rm -rf "$shim"
 fi
