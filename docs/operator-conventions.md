@@ -140,10 +140,10 @@ All canonically documented: these are the structural gates. Linked, not restated
 
 Standing engineering requirements for anything himmel ships, not per-task:
 
-- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow); Windows is not supported.**
+- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow).**
   Shell scripts must be **bash 3.2-safe** (macOS ships bash 3.2: no `mapfile`, associative arrays, `${var^^}`, GNU-only `sed -i`/`date` flags) and shellcheck-clean; that requirement stays for macOS, with the documented exceptions in [`docs/setup/new-machine.md`](setup/new-machine.md#scripts-requiring-bash-4) (scripts that intentionally require bash 4+ and tell macOS users to `brew install bash`).
-  Handle portable paths/env (`HOME` vs `USERPROFILE`/`LOCALAPPDATA`, forward-slash normalization, never hardcode `/tmp` vs `%TEMP%`). Test on the platforms the diff touches and attest (`Platforms tested: <os>` pre-push gate); when you can only test one, say so. A single-platform script breaks adopters silently on the platforms that matter: Linux and macOS.
-- **Tests must be hermetic and never touch the operator's real data.** For any tool that reads/mutates real user state (vaults, `~/.claude`, registries, backups, dotfiles): redirect `HOME` to a temp dir on EVERY engine invocation and pass explicit temp `--roots` / `--registry` so no default scan reaches real dirs; no real-path literals in tests. Assert positively in two directions: artifacts landed in the temp `HOME`, AND a snapshot check that the real `~/.claude/…` gained nothing (not a no-op "if real dir exists" scan, not a drift-prone hardcoded allowlist). Force failure paths with portable injections (parent-is-a-file to break `mkdir -p`/`cp`), not `chmod` (cosmetic on NTFS).
+  Keep paths portable (resolve the home and temp folders, never hardcode `/tmp`). Test on the platforms the diff touches and attest (`Platforms tested: <os>` pre-push gate); when you can only test one, say so. A single-platform script breaks adopters silently on the platforms that matter: Linux and macOS.
+- **Tests must be hermetic and never touch the operator's real data.** For any tool that reads/mutates real user state (vaults, `~/.claude`, registries, backups, dotfiles): redirect `HOME` to a temp dir on EVERY engine invocation and pass explicit temp `--roots` / `--registry` so no default scan reaches real dirs; no real-path literals in tests. Assert positively in two directions: artifacts landed in the temp `HOME`, AND a snapshot check that the real `~/.claude/…` gained nothing (not a no-op "if real dir exists" scan, not a drift-prone hardcoded allowlist). Force failure paths with portable injections (parent-is-a-file to break `mkdir -p`/`cp`), not `chmod`.
 
 ## Verification method
 
@@ -342,9 +342,7 @@ These shape what goes WHERE: the layer-selection discipline. The doctrine (4 rul
 ## Excluded by design
 
 Not operator working-conventions (left in per-user auto-memory only):
-identity / bare path references (repo + vault paths), project-status notes
+identity / bare path references (repo + vault paths) and project-status notes
 (license & visibility, clipper-pipeline design, tool-adoption framework;
 the last already has a home at
-[`docs/tool-adoption/rubric.md`](tool-adoption/rubric.md)), and the
-qmd bun-install Windows hotfix (already a structural fix in
-`scripts/lib/qmd-bin.sh`).
+[`docs/tool-adoption/rubric.md`](tool-adoption/rubric.md)).
