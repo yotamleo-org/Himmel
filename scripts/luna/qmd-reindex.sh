@@ -406,7 +406,7 @@ record_sizes() {
         part == "old" { if (split($0, f, "\t") == 2) good[f[1]] = f[2]; next }
         /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); documents = ($0 ~ /^Documents/); next }
         documents && $1 == "Total:" && $2 == "0" { empty = 1 }
-        listed && $2 ~ /^\(qmd:/ { name = $1; next }
+        listed && $2 ~ /^\(qmd:/ { name = $1; unread[name] = 1; next }
         listed && name != "" && $1 == "Files:" && $2 ~ /^[0-9]+$/ {
             now = $2 + 0
             was = good[name] + 0
@@ -414,15 +414,21 @@ record_sizes() {
             else was = now
             print "size\t" name "\t" was
             delete good[name]
+            delete unread[name]
             name = ""
             seen = 1
         }
         END {
+            for (name in unread) {
+                half = 1
+                if (name in good) print "size\t" name "\t" good[name]
+                delete good[name]
+            }
             for (name in good) if (accept == 0 && good[name] >= 20) {
                 print "shrunk\t" name "\t" good[name] "\t0"
                 print "size\t" name "\t" good[name]
             }
-            exit !(seen || empty)
+            exit (!(seen || empty) || (accept == 1 && half))
         }' part=old "$base.sizes" part=new - <<<"$status") || return 1
     awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
     awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1

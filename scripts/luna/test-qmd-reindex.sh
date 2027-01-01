@@ -170,9 +170,10 @@ case "${1:-}" in
         if [ -e "$STATE/fail-status" ]; then exit 1; fi
         files=5
         if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
-        case "$files" in none) total=0 ;; odd) total=650 ;; *) total=$files ;; esac
+        case "$files" in none) total=0 ;; odd|part) total=650 ;; *) total=$files ;; esac
         printf 'Documents\n  Total:    %s files indexed\n\n' "$total"
         if [ "$files" = none ] || [ "$files" = odd ]; then exit 0; fi
+        if [ "$files" = part ]; then printf 'Collections\n  notes (qmd://notes/)\n    Files:    ?\n  docs (qmd://docs/)\n    Files:    7 (updated 1h ago)\n'; exit 0; fi
         printf 'Collections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files"
         ;;
     *)
@@ -1346,6 +1347,10 @@ sized none
 assert_contains "a collection that is gone is reported" '"notes" had 650 documents and has 0 now' "$out"
 sized odd --accept-sizes
 assert_rc "documents without a readable collection are never accepted" 6 "$rc"
+sized part --accept-sizes
+assert_rc "one collection with an unreadable count: nothing is accepted" 6 "$rc"
+sized part
+assert_not_contains "an unreadable count is not reported as zero" "documents and has" "$out"
 sized none
 assert_contains "it is still reported by the next run" '"notes" had 650 documents and has 0 now' "$out"
 sized none --accept-sizes
