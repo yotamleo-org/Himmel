@@ -517,7 +517,7 @@ DRY: Reconcile report - 96 units
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Git gates: commit, message, push to main</span></summary>
-<div class="cd"><p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. No tracker? Put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>.</p></div>
+<div class="cd"><p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, and a commit message without a conventional type. Once you chose a ticket system, they also refuse a message without a ticket such as <code>#1</code>.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Destructive-command guard</span></summary>

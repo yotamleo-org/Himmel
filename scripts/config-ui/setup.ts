@@ -12,7 +12,7 @@ import * as store from "../himmelctl/lib/secret-store.js";
 import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
 import { keyringState } from "../lib/resolve-secrets.mjs";
-import { projectModeForge } from "../lib/project-mode.mjs";
+import { projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
@@ -56,7 +56,12 @@ const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DI
 function commitRules(o: SetupOpts) {
   const kv = confOf(o);
   const teamMode = ["on", "1", "true"].includes((kv.HIMMEL_TRACKER_TEAM_MODE ?? "").trim().toLowerCase()) ? "on" : "off";
-  return { tracker: kv.TRACKER ?? null, ticketIdRequired: kv.TICKET_ID_REQUIRED === "1" ? true : kv.TICKET_ID_REQUIRED === "0" || !(kv.TRACKER || kv.JIRA_PROJECT_KEY || kv.TICKET_ID_PATTERN) ? false : null, teamMode };
+  const { TRACKER, JIRA_PROJECT_KEY, TICKET_ID_PATTERN, TICKET_ID_REQUIRED } = kv;
+  let ticketIdRequired: boolean | null = TICKET_ID_REQUIRED === "1" ? true : TICKET_ID_REQUIRED === "0" ? false : null;
+  if (ticketIdRequired === null) {
+    try { if (projectModeIdRequired({ cwd: o.projectRoot, env: { ...o.env, TRACKER, JIRA_PROJECT_KEY, TICKET_ID_PATTERN, TICKET_ID_REQUIRED } }) === "0") ticketIdRequired = false; } catch { }
+  }
+  return { tracker: TRACKER ?? null, ticketIdRequired, teamMode };
 }
 
 function choices(o: SetupOpts) {

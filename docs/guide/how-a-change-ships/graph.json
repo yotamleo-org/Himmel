@@ -244,13 +244,13 @@
             },
             {
               "k": "ticket",
-              "q": "Does it name a ticket in your tracker's form: `#1` by default, or your Jira key such as `ABC-123`?",
+              "q": "Did you choose a tracker? Then: does it name a ticket in that form, `#1` or your Jira key such as `ABC-123`?",
               "by": "the commit message check",
               "outcome": {
                 "kind": "refuse",
                 "text": "Refuse if not"
               },
-              "next": "No tracker? Turn the ticket-ID rule off in Settings.",
+              "next": "No tracker chosen: a commit needs no ticket.",
               "source": {
                 "file": "scripts/hooks/check-commit-msg.sh",
                 "line": 309,

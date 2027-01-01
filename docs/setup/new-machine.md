@@ -257,7 +257,7 @@ already has a `.pre-commit-config.yaml`:
   without any config file.
 
 `himmelctl status` reports `pre-commit-hooks` as red when the installed hooks are
-framework stubs with no config to run. Ticket discipline itself is default-on.
+framework stubs with no config to run.
 
 Two things to know once they are placed:
 

@@ -46,6 +46,8 @@ git -C "$td/r" remote add origin https://github.com/o/r
 printf '\nlocal-git\n' | choose_mode "$td/r" > /dev/null 2>&1
 check "I8: local-git on github origin not written" "$(cfg forge)" ""
 check "fresh Enter: tracker left to detection" "$(cfg tracker)" ""
+out=$(printf '\n\n' | choose_mode "$td/r" 2>&1)
+case "$out" in *"tracker=none"*) check "nothing chosen: does not name tracker none" "$out" "no tracker=none" ;; *"no ticket system is chosen"*) check "nothing chosen: says so" ok ok ;; *) check "nothing chosen: says so" "$out" "no ticket system is chosen" ;; esac
 
 out=$(printf 'none\n\n' | choose_mode "$td/r" 2>&1)
 check "none: tracker written" "$(cfg tracker)" "none"

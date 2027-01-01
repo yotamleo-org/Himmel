@@ -47,6 +47,8 @@ required	-	-	-	0
 required	https://github.com/o/r	-	-	0
 required	-	TRACKER=local	-	1
 required	-	-	himmel.tracker=local	1
+required	-	-	himmel.trackerPrefix=ACME	1
+required	-	-	himmel.tracker=	0
 required	-	-	himmel.tracker=none	0
 required	-	TICKET_ID_PATTERN=X-[0-9]+	-	1
 required	-	TICKET_ID_REQUIRED=1	-	1

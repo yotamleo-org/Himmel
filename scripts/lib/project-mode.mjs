@@ -125,7 +125,7 @@ export function projectModeIdRequired(o) {
     return o.env.TICKET_ID_REQUIRED;
   }
   if (projectModeTracker(o) === 'none') return '0';
-  const chosen = o.env.TRACKER || o.env.JIRA_PROJECT_KEY || o.env.TICKET_ID_PATTERN || git(['config', '--get', 'himmel.tracker'], o);
+  const chosen = o.env.TRACKER || o.env.JIRA_PROJECT_KEY || o.env.TICKET_ID_PATTERN || git(['config', '--get', 'himmel.tracker'], o) || git(['config', '--get', 'himmel.trackerPrefix'], o);
   return chosen ? '1' : '0';
 }
 

@@ -158,7 +158,7 @@ project_mode_id_required() {
     fi
     t=$(project_mode_tracker) || return 2
     if [ "$t" = none ]; then printf '0\n'; return 0; fi
-    if [ -z "${TRACKER:-}${JIRA_PROJECT_KEY:-}${TICKET_ID_PATTERN:-}" ] && ! git config --get himmel.tracker >/dev/null 2>&1; then
+    if [ -z "${TRACKER:-}${JIRA_PROJECT_KEY:-}${TICKET_ID_PATTERN:-}$(git config --get himmel.tracker 2>/dev/null)$(git config --get himmel.trackerPrefix 2>/dev/null)" ]; then
         printf '0\n'
         return 0
     fi
