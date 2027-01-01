@@ -27,7 +27,6 @@
     { "name": "handover-resume", "source": ".claude/commands/handover-resume.md", "share": "generated", "antigravity": false, "why": "listing room" },
     { "name": "lanes", "source": ".claude/commands/lanes.md", "share": "generated", "antigravity": true },
     { "name": "luna-backfill", "source": ".claude/commands/luna-backfill.md", "share": "generated", "antigravity": false, "why": "an operator job" },
-    { "name": "morning-report", "source": ".claude/commands/morning-report.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "pipeline-cadence", "source": ".claude/commands/pipeline-cadence.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "plugin-eval", "source": ".claude/commands/plugin-eval.md", "share": "generated", "antigravity": true },
     { "name": "pr-check", "source": ".agents/skills/pr-check/SKILL.md", "covers": ".claude/commands/pr-check.md", "share": "authored", "antigravity": true },

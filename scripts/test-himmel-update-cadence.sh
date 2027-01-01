@@ -19,7 +19,7 @@ W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_STATE_HOME HIMMEL_UPDATE_CADENCE_STATE_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
-    AUTOUPD_PLATFORM AUTOUPD_PROC_VERSION AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD \
+    AUTOUPD_PLATFORM AUTOUPD_RUNNER_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_SEND_CMD \
     STUB_SYSTEMCTL_FAIL STUB_LAUNCHCTL_FAIL STUB_CRON_READ_FAIL STUB_CRON_WRITE_FAIL STUB_GUARD_RC STUB_UPD_RC STUB_GATE
 
 P="$W/primary"; WT="$W/wt"
@@ -172,7 +172,7 @@ has "an ampersand in the runner path is XML-escaped" "a&amp;b" "$PL"
 AUTOUPD_PLATFORM=launchd cad disarm
 rm -f "$PL"
 
-echo "== cron (WSL, or where systemd is absent)"; export AUTOUPD_PLATFORM=cron
+echo "== cron when systemd is unavailable"; export AUTOUPD_PLATFORM=cron
 printf '0 3 * * * keepme\n' > "$FAKE_CRON"
 cad arm --platform cron
 check "arm exits 0" 0 "$rc"
@@ -239,13 +239,9 @@ check "no sub-command exits 1" 1 "$(bash "$CAD" >/dev/null 2>&1; echo $?)"
 case "$(uname -s)" in
     Darwin) cad status; has "macOS picks launchd" "(launchd)" <(printf '%s\n' "$out") ;;
     Linux)
-        printf 'Linux version 5.15.153.1-microsoft-standard-WSL2\n' > "$W/proc-wsl"
-        printf 'Linux version 6.8.0-generic\n' > "$W/proc-plain"
-        AUTOUPD_PROC_VERSION="$W/proc-wsl" cad status
-        has "WSL picks cron" "(cron)" <(printf '%s\n' "$out")
-        AUTOUPD_PROC_VERSION="$W/proc-plain" cad status
+        cad status
         has "Linux with systemctl picks the systemd user timer" "(systemd)" <(printf '%s\n' "$out")
-        AUTOUPD_PROC_VERSION="$W/proc-plain" AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
+        AUTOUPD_SYSTEMCTL="$W/bin/no-such-systemctl" cad status
         has "Linux without systemctl falls back to cron" "(cron)" <(printf '%s\n' "$out") ;;
 esac
 

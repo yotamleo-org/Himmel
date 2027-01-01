@@ -153,35 +153,35 @@ run
 expect 0 'empty diff passes'
 
 P="$T/policy"
-mkdir -p "$P/scripts/lint" "$P/scripts/handover/chief-kit"
+mkdir -p "$P/scripts/lint" "$P/scripts/handover"
 cp "$GATE" "$HERE/platform-dropped-allow.json" "$P/scripts/lint/"
-cp "$HERE/../handover/chief-kit/platform-dropped.re" "$P/scripts/handover/chief-kit/"
+cp "$HERE/../handover/platform-dropped.re" "$P/scripts/handover/"
 printf '{broken\n' > "$P/scripts/lint/platform-dropped-allow.json"
 OUT=$(bash "$P/scripts/lint/check-platform-dropped.sh" --diff "$T/input.diff" 2>&1); RC=$?
 expect 2 'invalid allowlist fails closed even with an empty diff'
 cp "$HERE/platform-dropped-allow.json" "$P/scripts/lint/"
-: > "$P/scripts/handover/chief-kit/platform-dropped.re"
+: > "$P/scripts/handover/platform-dropped.re"
 OUT=$(bash "$P/scripts/lint/check-platform-dropped.sh" --diff "$T/input.diff" 2>&1); RC=$?
 expect 2 'empty shared pattern fails closed'
-printf '[\n' > "$P/scripts/handover/chief-kit/platform-dropped.re"
+printf '[\n' > "$P/scripts/handover/platform-dropped.re"
 OUT=$(bash "$P/scripts/lint/check-platform-dropped.sh" --diff "$T/input.diff" 2>&1); RC=$?
 expect 2 'invalid shared pattern fails closed'
 
 ci_lint() { OUT=$(cd "$1" && bash "$HERE/../ci/lint-changed.sh" "$T/lints" "$2" "$2" platform-dropped 2>&1); RC=$?; }
 S="$T/ci"
-mkdir -p "$S/scripts/lint" "$S/scripts/handover/chief-kit"
+mkdir -p "$S/scripts/lint" "$S/scripts/handover"
 git -C "$S" init -q
 git -C "$S" config user.name fixture
 git -C "$S" config user.email fixture@example.invalid
 printf 'echo clean\n' > "$S/scripts/a.sh"
-cp "$HERE/../handover/chief-kit/platform-dropped.re" "$S/scripts/handover/chief-kit/"
+cp "$HERE/../handover/platform-dropped.re" "$S/scripts/handover/"
 git -C "$S" add .
 git -C "$S" commit -qm base
 bootstrap_base=$(git -C "$S" rev-parse HEAD)
 mergepr() { git -C "$1" checkout -q "$2" && git -C "$1" merge --no-ff -q -m merge pr; }
 git -C "$S" checkout -q -b pr
 cp "$GATE" "$HERE/platform-dropped-allow.json" "$S/scripts/lint/"
-cp "$HERE/../handover/chief-kit/platform-dropped.re" "$S/scripts/handover/chief-kit/"
+cp "$HERE/../handover/platform-dropped.re" "$S/scripts/handover/"
 git -C "$S" add .
 git -C "$S" commit -qm policy
 mergepr "$S" "$bootstrap_base"
@@ -190,7 +190,7 @@ git -C "$S" checkout -q -B pr "$ci_base"
 printf 'new.exe\n' >> "$S/scripts/a.sh"
 printf 'exit 0\n' > "$S/scripts/lint/check-platform-dropped.sh"
 printf '{}\n' > "$S/scripts/lint/platform-dropped-allow.json"
-printf 'never-match-this\n' > "$S/scripts/handover/chief-kit/platform-dropped.re"
+printf 'never-match-this\n' > "$S/scripts/handover/platform-dropped.re"
 git -C "$S" add .
 git -C "$S" commit -qm tamper
 mergepr "$S" "$ci_base"
@@ -201,12 +201,12 @@ ci_lint "$S" ''
 expect 2 'CI missing base fails closed'
 
 D="$T/stale"
-mkdir -p "$D/scripts/lint" "$D/scripts/handover/chief-kit"
+mkdir -p "$D/scripts/lint" "$D/scripts/handover"
 git -C "$D" init -q
 git -C "$D" config user.name fixture
 git -C "$D" config user.email fixture@example.invalid
 cp "$GATE" "$HERE/platform-dropped-allow.json" "$D/scripts/lint/"
-cp "$HERE/../handover/chief-kit/platform-dropped.re" "$D/scripts/handover/chief-kit/"
+cp "$HERE/../handover/platform-dropped.re" "$D/scripts/handover/"
 printf 'echo clean\n' > "$D/scripts/a.sh"
 git -C "$D" add .
 git -C "$D" commit -qm stale-base

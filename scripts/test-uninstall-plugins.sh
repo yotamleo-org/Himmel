@@ -77,7 +77,8 @@ case "$*" in
         ;;
     'plugin marketplace remove '* )
         [ "$#" -eq 6 ] && [ "$5" = '--scope' ] || exit 2
-        if grep -qxF -- "$4" <<< "${STUB_FAIL_IDS:-}"; then exit 1; fi
+        if grep -qxF -- "$4" <<< "${STUB_FAIL_IDS:-}"; then echo "no write access to the marketplace folder" >&2; exit 1; fi
+        if grep -qxF -- "$4" <<< "${STUB_UNDECLARED_IDS:-}"; then echo "Marketplace '$4' is not declared in $6 settings" >&2; exit 1; fi
         # WHY: a row may carry a scope; only that scope's row is
         # removed. Rows without a scope keep the older remove-by-name behaviour.
         jq --arg name "$4" --arg scope "$6" '[.[] | select(.name != $name or (.scope // $scope) != $scope)]' \
@@ -520,6 +521,24 @@ printf '[{"name":"himmel","scope":"project"}]\n' > "$STUB_MARKETPLACES_JSON"
 STUB_FAIL_IDS='himmel'
 run_case_ledger "$LEDGER10" --marketplaces-only
 assert_rc "L11 failed recorded-scope removal exits 1" 1 "$rc"
+assert_has "L11 and shows why" 'no write access to the marketplace folder' "$out"
+reset_case
+STUB_FAIL_IDS='himmel'
+err=$(bash "$CLI" --template "$TEMPLATE" --ledger-owned "$LEDGER10" --marketplaces-only 2>&1 >/dev/null)
+assert_has "L11 on the error output" 'no write access to the marketplace folder' "$err"
+
+LEDGER12="$TMP/ledger12.tsv"
+printf 'marketplace\thimmel\tuser\nmarketplace\tobsidian-skills\tuser\n' > "$LEDGER12"
+reset_case
+export STUB_UNDECLARED_IDS=himmel
+run_case_ledger "$LEDGER12" --marketplaces-only
+unset STUB_UNDECLARED_IDS
+assert_rc "L12 a marketplace the settings no longer declare does not fail the step" 0 "$rc"
+assert_has "L12 it is skipped with a note" 'note: marketplace himmel — no longer declared in user settings' "$out"
+assert_has "L12 what Claude still lists is named as maybe the user's, with what the command does" 'it may be yours. If nothing of yours uses it, this removes it from every scope: claude plugin marketplace remove himmel' "$out"
+assert_not_has "L12 and is not put down to another scope" 'a registration at a scope the ledger did not record' "$out"
+assert_not_has "L12 the declared one goes without a note" 'note: marketplace obsidian-skills — no longer declared' "$out"
+assert_not_has "L12 and is removed" 'obsidian-skills' "$(cat "$STUB_MARKETPLACES_JSON")"
 
 wait "$removal_pid" || FAILED=$((FAILED + $?))
 echo ""

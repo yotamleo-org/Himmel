@@ -38,8 +38,7 @@ pick_platform() {
     case "$(uname -s 2>/dev/null)" in
         Darwin) echo launchd ;;
         Linux)
-            if grep -qi microsoft "${AUTOUPD_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo cron
-            elif command -v "$SYSTEMCTL_BIN" >/dev/null 2>&1; then echo systemd
+            if command -v "$SYSTEMCTL_BIN" >/dev/null 2>&1; then echo systemd
             else echo cron; fi ;;
         *) return 1 ;;
     esac
