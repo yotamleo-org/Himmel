@@ -44,7 +44,7 @@ _GEE_AWK='{
 }'
 
 guard_expansion_recheck() {
-    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0} pids pid first
+    local hook=$1 input=$2 cmd=$3 target=${4:-} hard stripped dflt count full mask depth=${GUARD_EXPANSION_DEPTH:-0} fd last out
     case "$cmd" in *'$'*) ;; *) return 0 ;; esac
     case "$depth" in
         *[!0-9]*|'') depth=0 ;;
@@ -94,21 +94,21 @@ guard_expansion_recheck() {
             mask=$((mask + 1))
             continue
         fi
-        pids=() first=$mask
-        while [ "${#pids[@]}" -lt 4 ] && [ "$mask" -le "$full" ]; do
-            (export GUARD_EXPANSION_ALONE=1; _gee_mask "$hook" "$input" "$cmd" "$mask" "$depth") >/dev/null 2>&1 &
-            pids[${#pids[@]}]=$!
-            mask=$((mask + 1))
+        fd=3
+        while [ "$fd" -lt 7 ] && [ "$mask" -le "$full" ]; do
+            eval "exec $fd< <(_gee_beside \"\$hook\" \"\$input\" \"\$cmd\" $mask $depth </dev/null)"
+            fd=$((fd + 1)) mask=$((mask + 1))
         done
-        for pid in "${pids[@]}"; do
-            pids=("${pids[@]:1}" "")
-            if ! wait "$pid"; then
-                kill "${pids[@]}" 2>/dev/null
-                _gee_mask "$hook" "$input" "$cmd" "$first" "$depth" || return 2
-                echo "guard-empty-expansion: refused with default words filled in; run the same command again to see the reason." >&2
+        last=$fd fd=3
+        while [ "$fd" -lt "$last" ]; do
+            out=''
+            IFS= read -r -d '' out <&"$fd" || :
+            eval "exec $fd<&-"
+            if [ "$out" != allowed ]; then
+                printf '%s\n' "${out:-guard-empty-expansion: a reading with default words ended without an answer - denied.}" >&2
                 return 2
             fi
-            first=$((first + 1))
+            fd=$((fd + 1))
         done
     done
     return 0
@@ -122,6 +122,11 @@ _gee_mask() {
         return 2
     fi
     _gee_rerun "$1" "$2" "$3" "$dflt" "$5"
+}
+
+_gee_beside() {
+    local err
+    if err=$(export GUARD_EXPANSION_ALONE=1; _gee_mask "$@" 2>&1); then printf allowed; else printf '%s' "$err"; fi
 }
 
 _gee_rerun() {
