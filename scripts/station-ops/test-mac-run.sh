@@ -47,7 +47,7 @@ waits() { grep -q "^waits .* $1 " <<< "$(mr --list)"; }
 folder() { grep -oE "/(inner_tmp|himmel_tmp)(\.noindex)?/[^/]+" <<< "$1/" | head -n 1 | sed "s#.*/##"; }
 gone() { ! kill -0 "$1" 2>/dev/null; }
 # shellcheck disable=SC2016 # expanded by the child
-hold() { python3 -I "$HERE/mac-run.py" ${SINCE:+--since "$SINCE"} "$1" -- bash -c 'echo $$ > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; }
+hold() { python3 -I "$HERE/mac-run.py" ${SINCE:+--since "$SINCE"} "$1" -- bash -c 'echo $$ > "$1"; while [ -e "$1" ] && [ ! -e "$2" ]; do sleep 0.05; done' _ "$W/$2.up" "$W/$2.stop" 2> "$W/$2.err" & LAST=$!; }
 
 hold A a1
 check "the first run starts" "$(until_true test -s "$W/a1.up")" yes
