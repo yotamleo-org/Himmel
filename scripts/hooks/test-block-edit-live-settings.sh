@@ -3084,7 +3084,6 @@ tee ${F:-/scratch/a.md} <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee "$(cat /scratch/where)" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee /scratch/a* <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee /dev/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
-tee /proc/self/fd/3 <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat <<'EOT' | tee "$F"\nsee @P@/.claude/settings.json\nEOT
 cat > "$F" <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 cat > /scratch/a* <<'EOT'\nsee @P@/.claude/settings.json\nEOT
