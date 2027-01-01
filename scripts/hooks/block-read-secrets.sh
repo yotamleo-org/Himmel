@@ -301,7 +301,7 @@ _fp_plain_file() {
     shopt -s nocasematch
     case "$b" in
         *.env*|*id_rsa*|*id_ed25519*|*credentials*|*secrets*|*.pem*|*.key*|*.p12*|*.pfx*) hit=1 ;;
-        *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
+        *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*|*shadow*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
         *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
         *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
@@ -530,6 +530,7 @@ g4_secret_path() {
     case "$p" in
         */.aws/credentials|*/.aws/config|*/.kube/config|*/.docker/config.json) return 0 ;;
         */gh/hosts.yml|/proc/*/environ)                                         return 0 ;;
+        /etc/shadow|/etc/shadow-|/etc/gshadow|/etc/gshadow-)                    return 0 ;;
         */.ssh/*)
             case "$b" in *.pub|known_hosts|known_hosts.old|config|authorized_keys) return 1 ;; esac
             return 0 ;;
@@ -565,7 +566,7 @@ g4_secret_path() {
         case "$_TOLOWER_OUT" in */auth.json) codex_home "${c%/*}" && return 0 ;; esac
         cloud_cred_path "$_TOLOWER_OUT" && return 0
         d="$raw"
-        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/ ]]; then
+        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/|^/etc/g?shadow-?$ ]]; then
             d="$PWD/${d#./}"
         fi
         if [ "$c" != "$d" ]; then
@@ -3534,7 +3535,7 @@ EOF
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
             _rs_gee=$cmd
             if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
-            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
+            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|/etc/g?shadow|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
         fi
 
         if [ "$block" = "1" ]; then
