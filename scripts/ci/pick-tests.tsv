@@ -53,3 +53,4 @@
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
+^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
