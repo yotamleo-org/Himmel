@@ -43,6 +43,10 @@ func TestClassify(t *testing.T) {
 		{"deny rc2", "echo nope >&2; exit 2", Deny, "nope"},
 		{"deny json", `echo '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"why"}}'`, Deny, "why"},
 		{"block json", `echo '{"decision":"block","reason":"stop"}'`, Deny, "stop"},
+		{"deny json, then an error", `echo '{"decision":"block","reason":"stop"}'; echo careful >&2; exit 1`, Deny, "stop"},
+		{"deny json, then a signal", `echo '{"decision":"block","reason":"stop"}'; kill -TERM $$`, Deny, "stop"},
+		{"deny json behind a mark", `printf '\357\273\277{"decision":"block","reason":"stop"}'`, Deny, "stop"},
+		{"allow json, then an error", `echo '{"hookSpecificOutput":{"permissionDecision":"allow"}}'; exit 1`, Error, "rc=1"},
 		{"error rc1", "exit 1", Error, "rc=1"},
 		{"signal", "kill -TERM $$", Crash, "signal terminated"},
 	}
