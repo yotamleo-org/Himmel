@@ -182,9 +182,12 @@ test("14318: a live view opened with the old sign-in while the new password is b
   const code = `import { writeLogin } from ${JSON.stringify(join(import.meta.dir, "../login"))}; writeLogin(process.env.LOGIN_FILE, ${JSON.stringify(USER)}, process.env.NEW_PASSWORD);`;
   const child = Bun.spawn([process.execPath, "-e", code], { env: { ...b.env, LOGIN_FILE: b.loginFile, NEW_PASSWORD: secret() } });
   try {
-    while (!existsSync(`${b.k.store}.held`)) { expect(child.exitCode).toBeNull(); await Bun.sleep(20); }
+    for (const end = Date.now() + 20_000; !existsSync(`${b.k.store}.held`); await Bun.sleep(20)) {
+      expect(child.exitCode).toBeNull();
+      expect(Date.now()).toBeLessThan(end);
+    }
     expect(await liveView(b, { cookie }, async () => { rmSync(hold); expect(await child.exited).toBe(0); })).toEqual({ ended: true, arrived: false });
-  } finally { rmSync(hold, { force: true }); }
+  } finally { rmSync(hold, { force: true }); child.kill(); }
 });
 
 test("14318: setting the very first login keeps an open live view", async () => {
