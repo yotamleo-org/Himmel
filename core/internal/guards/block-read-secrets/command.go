@@ -211,10 +211,19 @@ func (p *proof) words(tokens shell.Tokens, plain string) bool {
 			}
 		}
 	}
+	visits, ok := p.visits(segments)
+	if !ok {
+		return false
+	}
 	for _, piece := range pieces {
 		base := strings.TrimSuffix(piece[strings.LastIndexByte(piece, '/')+1:], ".exe")
-		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) || !p.candidates(piece) {
+		if strings.Contains(unwrap.Shells, " "+base+" ") || slices.Contains(finds, piece) {
 			return false
+		}
+		for _, d := range visits {
+			if !p.from(d).candidates(piece) {
+				return false
+			}
 		}
 	}
 	return true

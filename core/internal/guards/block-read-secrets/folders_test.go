@@ -82,3 +82,33 @@ func TestNoAnswerInsideASecretFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestNoAnswerAfterGoingIntoASecretFolder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	for _, f := range []string{"/.ssh/plain", "/.himmel/plain"} {
+		if err := os.WriteFile(w.home+f, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(w.home+"/.ssh", w.work+"/docs/way"); err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[string]int{
+		"cd docs && cd way && cat plain": 2, "cd docs; cd ./way; head -n 3 plain": 2, "cd ~/.himmel && cat plain": 0,
+	} {
+		if code, _, _ := w.script(t, bash(c)); code != want {
+			t.Errorf("%q: the script says %d, want %d", c, code, want)
+		}
+		if _, err := Check(w.input(bash(c))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("%q: Go answers instead of the script", c)
+		}
+	}
+	for _, c := range []string{"cd docs && cat a.txt", "cd docs && cd .. && cat README.md", "cd && ls"} {
+		if _, err := Check(w.input(bash(c))); err != nil {
+			t.Errorf("%q: Go has no answer: %v", c, err)
+		}
+	}
+}
