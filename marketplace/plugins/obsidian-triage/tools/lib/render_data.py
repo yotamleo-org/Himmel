@@ -68,6 +68,7 @@ def _is_site_dump(line):
     return {"docsConfig", "deployment"} <= set(values[0])
 
 
+_ENDS_PROSE = re.compile(r"\s*(?:#{1,6}(?:\s|$)|([-*_])(?:\s*\1){2,}$)")
 _HARVESTED = re.compile(r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips [^\n]* via [^\n]* \(.*\) -->[ \t]*\n")
 _SOURCE = re.compile(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$")
 _FOOT_LINK = re.compile(r"\s*(?:\[[^\]\n]*\]\(<?((?:[^()\s>]|\([^()\s>]*\))+)>?\)|<?(https?://[^\s>]+)>?)[ \t]*(?:\n|$)")
@@ -107,14 +108,14 @@ def _left_open(text):
     """True when a code block is still open at the end of `text`. A fence opens
     at most three spaces right of the text or list item it stands in, and ends
     with a bare fence of its kind, as long, as deeply quoted and no further in."""
-    fence, in_pre, items, quotes, blank = None, False, [], 0, False
+    fence, in_pre, items, quotes, prose = None, False, [], 0, False
     for line in text.lower().split("\n"):
         line = line.expandtabs(4).rstrip()
         if in_pre:
             in_pre = (_PRE_TAG.findall(line) or ["<pre"])[-1] == "<pre"
             continue
         if not line:
-            blank = True
+            prose = False
             continue
         quote = _QUOTE.match(line)[0]
         line, depth = line[len(quote):], quote.count(">")
@@ -126,30 +127,36 @@ def _left_open(text):
             continue
         if depth != quotes:
             items, quotes = [], depth
-        if blank:
-            items, blank = [i for i in items if i <= indent], False
+        if not prose or _ENDS_PROSE.match(line):
+            items, prose = [i for i in items if i <= indent], False
         while (item := _ITEM.match(line, indent)) and indent - max([i for i in items if i <= indent], default=0) <= 3:
             items, indent = [i for i in items if i <= indent] + [item.end()], item.end()
         base = max([i for i in items if i <= indent], default=0)
         if indent - base > 3:
             continue
         runs = _FENCE_RUN.findall(line)
-        if len(runs) % 2 or line.startswith("~~~", indent):
+        ticks = line.startswith("```", indent) and "`" not in line.strip().lstrip("`")
+        prose = not _ENDS_PROSE.match(line)
+        if len(runs) % 2 or ticks or line.startswith("~~~", indent):
+            prose = False
             fence = (runs[0] if line.startswith(runs[0], indent) else runs[-1], depth, base)
         elif tags := _PRE_TAG.findall(line):
             if tags[0] == "</pre":
                 return True
-            in_pre = tags[-1] == "<pre"
+            in_pre, prose = tags[-1] == "<pre", False
     return bool(fence) or in_pre
 
 
 def _without_state_tail(part):
     """A paragraph of prose without the page state glued to its end."""
-    lines = part.split("\n")
+    text = part.rstrip()
+    lines = text.split("\n")
     end = len(lines)
     while end > 1 and not _INDENTED.match(lines[end - 1]) and _is_state(lines[end - 1]):
         end -= 1
-    return "\n".join(lines[:end]).removesuffix("\r")
+    if end == len(lines):
+        return part
+    return "\n".join(lines[:end]).removesuffix("\r") + part[len(text):]
 
 
 def _is_state(line):

@@ -2440,7 +2440,7 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if kept == fetched:
             continue
         why = span[2]
-        crlf = text == plain.replace("\n", "\r\n")
+        crlf = "\r" not in plain and text == plain.replace("\n", "\r\n")
         if not why and "\r" in text and not crlf:
             why = "mixed line ends"
         if not why and not kept.strip():

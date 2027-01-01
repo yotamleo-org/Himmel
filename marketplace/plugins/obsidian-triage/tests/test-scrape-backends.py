@@ -1326,6 +1326,10 @@ for label, block in (("page state", STATE), ("a state push", PUSH), ("two pushes
           strip_text(ARTICLE + "\n" + prose + "\n" + block + "\n\nLast words.\n") == ARTICLE + "\n" + prose + "\n\nLast words.\n")
     check(f"render data: {label} right behind the last line is cut",
           strip_text(ARTICLE + "\n" + prose + "\n" + block) == ARTICLE + "\n" + prose)
+    check(f"render data: {label} right behind the last line is cut when a line end follows",
+          strip_text(ARTICLE + "\n" + prose + "\n" + block + "\n") == ARTICLE + "\n" + prose + "\n")
+for label, text in (("between paragraphs", "one\r\r\n\r\ntwo\r\n"), ("at the end", "one\n\ntwo\r")):
+    check(f"control: a stray carriage return {label} stays when nothing is cut", strip_text(text) == text)
 for label, block in (("a script example", "Add this line:\n<script src=\"demo.js\"></script>\n"),
                      ("indented state", "Example:\n    " + STATE + "\n"), ("state in front of prose", STATE + "\nis what the page holds.\n")):
     check(f"control: {label} in a paragraph stays", strip_text(ARTICLE + "\n" + block) == ARTICLE + "\n" + block)
@@ -1339,6 +1343,10 @@ for label, block in (("nested in a list, four spaces deep", "1.  Run:\n\n    ```
     check(f"render data: below a closed fence {label} the data is cut", strip_text(block + "\n" + TAIL) == block + "\n")
 DEMO = "<script>demo()</script>\n"
 for label, block in (("a fence line shown as indented text above it", "Type:\n\n    ```js\n\n```\nrun\n\n" + DEMO),
+                     ("the same below a list that a heading ends", "- item\n# Use\n\n    ```js\n\n```\nrun\n\n" + DEMO),
+                     ("the same below a list that ends with its own code block",
+                      "- Run:\n\n  ```sh\n  demo\n  ```\nType:\n\n    ```js\n\n```\nrun\n\n" + DEMO),
+                     ("tildes behind its opening", "```js ~~~\nrun\n\n" + DEMO),
                      ("a line that ends one pre element and starts it", "<pre>\na\n</pre> and <pre>\n\n" + DEMO),
                      ("a list item that goes on without indent", "- item\ngoes on\n\n  ```js\n\n" + DEMO),
                      ("an opening behind words", "text ```js\nx\n```\n\n```\n\n" + DEMO),
@@ -1593,6 +1601,11 @@ for label, text in (("a clean note with Windows line ends", repair_note(ARTICLE)
     root, clip = repair_case(text)
     repair(clip)
     check(f"repair: {label} is not changed", clip.read_bytes() == text.encode("utf-8"))
+stray = CRLF.replace("my own note\r\n", "my own note\r\r\n")
+root, clip = repair_case(stray)
+rc, out = repair(clip)
+check("repair: Windows line ends with a stray carriage return are named as mixed and left alone",
+      "mixed line ends" in out and clip.read_bytes() == stray.encode("utf-8"))
 
 root, clip = repair_case(original)
 real_strip = mod.strip_render_data
