@@ -1676,6 +1676,43 @@ lc_rows() {
     echo "jq -n '\$ENV.HOME'" | mk dollar-env
     lc_l2_hits dollar-env dollar-env env-home
     printf '%s\n' "import { spawnSync } from 'node:child_process';" "spawnSync('jq', ['-n', '1']);" | fx scripts/hooks/mjs-spawn.mjs
+    if want Lc:bare; then
+        FXR=$T/lintfx-bare
+        fx scripts/hooks/a.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../lib/early.sh"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
+bash "$HERE/../tools/mid.sh"
+FX
+        fx scripts/lib/early.sh <<'FX'
+X=$(jq -n 1)
+later() {
+  jq -n 2
+}
+FX
+        fx scripts/tools/mid.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bash "$HERE/deep.sh"
+echo "bash scripts/tools/named.sh"
+FX
+        fx scripts/tools/deep.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../lib/plain.sh"
+plain
+FX
+        fx scripts/lib/plain.sh <<'FX'
+plain() {
+  jq -n 3
+}
+FX
+        fx scripts/tools/named.sh <<'FX'
+jq -n 4
+FX
+        : > "$T/no-children.tsv"
+        out=$(lint_at "$FXR" bare "$T/no-children.tsv" | cut -d: -f1-3)
+        FXR=$T/lintfx
+        if [ "$out" = "$(printf '%s\n' 'scripts/hooks/a.sh: scripts/lib/early.sh:1 runs before the wrapper' 'scripts/tools/deep.sh: scripts/lib/plain.sh:2')" ]; then ok "Lc:bare the scan finds a library that runs jq before the wrapper and a script started two steps away"; else bad Lc:bare "$out"; fi
+    fi
     if want Lc:mjs-spawn; then
         out=$(lint_at "$FXR" l2js scripts/hooks/mjs-spawn.mjs)
         if has_text "$out" ':js:'; then ok "Lc:mjs-spawn L2 matches an .mjs that spawns jq"; else bad Lc:mjs-spawn "no match: $out"; fi
