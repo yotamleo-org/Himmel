@@ -76,6 +76,13 @@ out="$(run)" || true
 contains "23 two keys: both are named" "$out" "[PASS] 23. ticket key: $KP-100 $KP-200"
 
 reset_stubs
+mkdir -p "$tmp/mirror-one"; printf '## Proof\n\nrun the suite\n' > "$tmp/mirror-one/$KP-100.md"
+STUB_PR_TITLE="feat(x): [$KP-100] [$KP-909] one key is mistyped"
+rc=0; out="$(RUN_JIRA_MIRROR="$tmp/mirror-one" run)" || rc=$?
+contains "23 a key the Jira mirror does not hold: fails and names it" "$out" "[FAIL] 23. ticket key: $KP-909 is not in the Jira mirror"
+check "23 a key the Jira mirror does not hold: exit 1" "$rc" "1"
+
+reset_stubs
 STUB_AUTHOR=app/dependabot; STUB_FILES="package.json"; STUB_PR_TITLE='chore(deps): bump left-pad from 1.0.0 to 1.0.1'
 out="$(run)" || true
 contains "23 Dependabot dependency-only PR with no key: skips" "$out" "[PASS] 23. ticket key: skipped (dependency-only PR, no key)"
