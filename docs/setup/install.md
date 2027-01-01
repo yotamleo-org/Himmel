@@ -21,8 +21,8 @@ Developing himmel *itself* is a different path:
 
 ## Paste one prompt
 
-The shortest way: start `claude` in your home folder, paste this, and answer its questions. It does
-the steps of this page for each project you name. To type the commands yourself, start at
+The shortest way: open a chat with your agent in your home folder, in T3 Code or in a terminal, paste
+this, and answer its questions. It does the steps of this page for each project you name. To type the commands yourself, start at
 [Before you start](#before-you-start).
 
 ```text
@@ -30,13 +30,14 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
-- Install only for the projects I name, never with --scope user. Do not edit ~/.claude/settings.json yourself.
-- The installer also puts a few things in my home folder: its own state, its plugin, a command in ~/.local/bin, Bun and the local search. Claude then keeps session history for 180 days. That is expected: tell me, and do not stop for it.
+- Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
+- The installer also puts a few things in my home folder: its own state, its plugin, a command in ~/.local/bin, Bun and the local search. Claude Code, if I have it, then keeps session history for 180 days. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
+- The installer needs Claude Code or Codex on this computer. If neither claude nor codex can be started from the command line, tell me and stop.
 
-1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json and ~/.claude/CLAUDE.md.
+1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
 Take it out: an old uninstaller can stop halfway, so rename ~/himmel to ~/himmel-old, do step 4 now, and run the new uninstaller in each project that has Himmel, the preview first:
     node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
@@ -45,7 +46,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) For each one: should a short note of every Claude session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
 Show me the answers as a table and let me confirm them.
 
@@ -77,11 +78,11 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-Then tell me how to see it work: I start claude in a project and ask it to change a file there. It must refuse and name a worktree.
+Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a file there. It must refuse and name a worktree. With any other agent, Himmel checks my commits in this project, not yet each step of the agent: I ask it to commit something on the main branch, and git must refuse.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
-A project without a vault writes no session notes. Nothing in the prompt sets a vault for the whole
+Session notes come from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
 computer.
 
 ## Before you start
