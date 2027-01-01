@@ -174,12 +174,12 @@ export function applyKey(d: Drawer, key: string, workers: string[]): Drawer | nu
   return to ? openAt(d, to.worker, to.stage) : d;
 }
 
-export function viewHash(token: string, console: string | null, tab: "fleet" | "trends", k: { worker: string; stage: Stage } | null): string {
-  const p = new URLSearchParams({ t: token });
+export function viewHash(console: string | null, tab: "fleet" | "trends", k: { worker: string; stage: Stage } | null): string {
+  const p = new URLSearchParams();
   if (console) p.set("console", console);
   if (tab === "trends") p.set("tab", "trends");
   if (k) p.set("k", `s.${k.worker}.${k.stage}`);
-  return `#${p}`;
+  return p.size ? `#${p}` : "";
 }
 export function parseView(hash: string): { tab: "fleet" | "trends"; k: { worker: string; stage: Stage } | null } {
   const p = new URLSearchParams(hash.replace(/^#/, ""));

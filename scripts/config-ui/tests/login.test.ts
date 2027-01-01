@@ -703,6 +703,7 @@ const recorder = (spy: Spy) => ({
 });
 
 const DATA_STUBS: Record<string, unknown> = {
+  shareKey: () => {},
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
   togglePin: () => ({ pins: [], msg: "" }), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
@@ -921,18 +922,18 @@ test("a token-less tab with no session says to log in, and never names the termi
   const s = boot({ noIdle: true });
   const less = browser(s.base);
   await onPage(less, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await less.quiet();
     expect(p.status()).toContain("log in");
     expect(p.status()).not.toContain("himmelctl ui");
-    expect(p.fire("auxclick", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("auxclick", linkEvent("/agui/"))).toBe(true);
     expect(p.fire("click", linkEvent("/other"))).toBe(false);
     expect(less.spy.went).toEqual([]);
   });
   const withToken = browser(s.base);
   await onPage(withToken, `#t=${TOKEN}&page=config`, async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
-    expect(p.fire("auxclick", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
+    expect(p.fire("auxclick", linkEvent("/agui/"))).toBe(false);
   });
 });
 
@@ -942,7 +943,7 @@ test("the launch token is kept for the tab: a reload with no fragment still foll
   await onPage(b, `#t=${TOKEN}&page=config`, async () => {});
   expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
   await onPage(b, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
     expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
   });
@@ -967,7 +968,7 @@ test("a tab with no token and a valid session asks the server for one on load, k
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
     const [value] = b.spy.tabStorage.values();
     expect(value).toEqual(tabValue);
-    expect(p.fire("click", linkEvent(`/agui/#t=${value}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
     expect(b.spy.urls.join("\n")).not.toContain(value);
   });
 });
@@ -977,9 +978,9 @@ test("a token-less tab whose session began after it loaded gets a token on the F
   const b = browser(s.base);
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
-    expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}$/)]);
+    expect(b.spy.went).toEqual(["/agui/"]);
   });
 });
 
@@ -1027,21 +1028,21 @@ test("Log out drops the tab's kept token: a reload then holds none, and the Flee
     expect([...b.spy.tabStorage.values()]).toEqual([]);
   });
   await onPage(b, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await b.quiet();
     expect(p.status()).toContain("log in");
     expect(b.spy.went).toEqual([]);
   });
 });
 
-test("a Fleet link that names a run keeps it when the tab's token is put in the fragment", async () => {
+test("a Fleet link that names a run keeps it, and the address gets no token", async () => {
   const s = boot({ noIdle: true });
   const b = browser(s.base);
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
-    expect(p.fire("click", linkEvent("/agui/#t=&run=r-1"))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/#run=r-1"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}&run=r-1$/)]);
+    expect(b.spy.went).toEqual(["/agui/#run=r-1"]);
   });
 });
 

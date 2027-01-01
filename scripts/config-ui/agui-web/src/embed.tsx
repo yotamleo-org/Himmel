@@ -17,6 +17,6 @@ export function mount(el: HTMLElement, run: string, token: string): () => void {
   const theme = new MutationObserver(follow);
   theme.observe(page, { attributeFilter: ["data-theme"] });
   const root = createRoot(shadow);
-  root.render(<App source={sourceFromLocation(`#${new URLSearchParams({ run, t: token })}`)} />);
+  root.render(<App source={sourceFromLocation(`#${new URLSearchParams({ run })}`, token)} />);
   return () => { theme.disconnect(); root.unmount(); };
 }

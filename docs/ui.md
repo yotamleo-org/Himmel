@@ -114,7 +114,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Link forms.** `himmelctl config` prints the Configure link, `http://127.0.0.1:47391/#t=<token>&page=config`,
   when the always-on service is installed (47391 is the service's default port; `--port N` changes it),
   and otherwise says how to start the UI; it never opens a browser. An ad-hoc `himmelctl ui` picks a free
-  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every link carries `#t=<token>`; without it the page is refused.
+  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every printed link carries `#t=<token>`; without it a browser that is not signed in is refused.
 - **Run it yourself, from a terminal outside Claude.** It refuses to start
   inside a Claude session, except the read-only start below; an agent cannot open the writable UI
   for you. The server runs in the foreground and exits on Ctrl-C or after 30 minutes idle.
@@ -125,7 +125,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   every other request gets 403, it builds nothing, and it binds `127.0.0.1` on a free port. A start with
   `--port`, `--agui` or `--service`, or without `--read-only`, is still refused there.
 - **The token** rides the URL fragment (`#t=<hex>`), so it is never sent in a
-  request line. Open the printed URL as is; a new launch means a new token.
+  request line. Open the printed URL as is; a new launch means a new token. Every page takes the token
+  out of the address bar at once and keeps it for the tab. The links between the pages hold none, so an address you copy
+  or picture opens nothing for anybody else. A link opened in a new tab gets the token from another open tab of these pages,
+  or from your login.
 - **Always on.** `himmelctl ui --service install` installs `himmel-ui.service`, a systemd
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
@@ -215,8 +218,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (it needs bun and takes about a minute); if that build fails, the
   other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
-- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
-  `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
+- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
+  the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
   token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
   rows for what needs you, and on each running row its goal, six stage dots (dispatch,

@@ -156,7 +156,7 @@ test("the route serves T3 rows under lane t3", async () => {
     expect(bash(await get("?lane=t3")).calls).toBe(6);
     expect(bash(await get("")).calls).toBe(16);
     const { renderToolHealth } = await import("../public/tool-health.js");
-    const html = renderToolHealth({ data: await get("") }, token);
+    const html = renderToolHealth({ data: await get("") });
     expect(html).toContain("T3 Code: 1 threads, 7 calls");
     expect(html).toContain('<option value="t3"');
   } finally { s.stop(true); }
