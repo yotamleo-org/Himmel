@@ -1376,7 +1376,7 @@ plugin_row() {
     grep -v -F "$FRAGMENT" "$ROOT/$p" > "$tree/$p"
     if s_check "$id" "$tree" "$p" "$payload" "$setup" "$args" dynamic; then
         bad "$id" "the copy with its load line removed still passes"
-    elif ! has_text "$S_WHY" "saw HOME=$T/homes/"; then
+    elif ! has_text "$S_WHY" "saw HOME=[^;]*$T/homes/"; then
         bad "$id" "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
     elif [ "$REQUIRE_STRACE" = 1 ] && ! has_text "$S_WHY" "opened the scratch home's .jq"; then
         bad "$id" "strace saw no open of the scratch home's .jq by the stripped copy: $S_WHY"
