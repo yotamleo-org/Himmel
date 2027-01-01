@@ -2428,7 +2428,7 @@ elif [ "$SKIP_HOOKS" -eq 1 ]; then
   echo "  kept (--skip-hooks)."
 elif ! class_removes "$_ix_ghooks"; then
   echo "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
-elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
+elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(env LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
   if _hooks_probe_dir="$(CDPATH='' cd -- "$HOOKS_REPO_ROOT" 2>/dev/null && pwd -P)" && [ -n "$_hooks_probe_dir" ]; then
     _hooks_found_git=0
     _hooks_unresolved_reason=""
@@ -3270,7 +3270,7 @@ done
 qmd_boot_unit_is_ours() {
   local _line _form _var _env="" _one _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  _line=$(LC_ALL=C grep -m1 '^ExecStart=' "$1" 2>/dev/null) || return 1
+  { _line=$(env LC_ALL=C grep -m1 '^ExecStart=' "$1"); } 2>/dev/null || return 1
   [[ "$_line" =~ $_re ]] || return 1
   for _var in QMD_MCP_URL QMD_HTTP_TOKEN_FILE QMD_HTTP_AUTH_FILE QMD_WAIT_TRIES QMD_DAEMON_OFF_FLAG; do  # t13b-ok: names of settings only, starts nothing
     _one=$(LC_ALL=C grep -E "^Environment=\"$_var=([^\"\\]|\\\\.)*\"\$" "$1" 2>/dev/null | head -n 1)
