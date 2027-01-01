@@ -318,8 +318,8 @@ stdin_script() {
         if [ "$ended" = 1 ]; then return 1; fi
         case $a in
             -- | -) ended=1 ;;
+            --rcfile | --init-file | -o | +o | -O | +O) skip=1 ;;
             --*) ;;
-            -o | +o | -O | +O) skip=1 ;;
             -*c*) return 1 ;;
             -*s*) return 0 ;;
             -* | +*) ;;
@@ -385,7 +385,7 @@ if [ -z "$hit" ] && [ "$GU_TOKENIZED" = 1 ]; then
             if [[ ${words[0]##*/} =~ ^(bash|sh|zsh|dash|ksh)$ ]] && stdin_script "${words[@]:1}"; then
                 last=""
                 for k in ${GU_SR[s]:-}; do
-                    case ${ST_RO[k]} in '<' | '0<' | '<>' | '0<>' | '<<' | '<<-' | '0<<' | '0<<-' | '<<<' | '0<<<') last=$k ;; esac
+                    case ${ST_RO[k]} in '<' | '0<' | '<&' | '0<&' | '<>' | '0<>' | '<<' | '<<-' | '0<<' | '0<<-' | '<<<' | '0<<<') last=$k ;; esac
                 done
                 [ -z "$last" ] || case ${ST_RO[last]} in
                     *'<<<') IN_BODIES[${#IN_BODIES[@]}]=${ST_W[last]} IN_BASES[${#IN_BASES[@]}]=$base ;;
