@@ -520,7 +520,7 @@ prov_read_apply() {
     case "$kind" in
         block)
             local block post_sha fc fc_args
-            block=$(bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" --extract "$path" 2>/dev/null) || block=""
+            block=$(bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" --extract "$path") || { _provread_err "$path: himmel's block could not be read as one intact block -- refusing to strip it"; return 1; }
             post_sha=$(printf '%s' "$u" | jq -r '.eff_post.sha // ""')
             if [ -z "$post_sha" ] || [ -z "$block" ] || [ "$(prov_sha_text "$block")" != "$post_sha" ]; then
                 _provread_err "$path: block changed since it was recorded -- refusing to strip it"
@@ -833,12 +833,13 @@ PROV_READ_HANDLED_JQ='def handled($op; $reason): $op == "restored" or $op == "re
     or ($op == "kept" and ($reason | IN("user-modified", "already-absent", "no-systemctl", "unrecorded-plugin") | not));'
 
 _provread_held_units() {
-    local u
+    local u units
+    units=$(prov_read_units) || return 1
     while IFS= read -r u; do
         [ -n "$u" ] || continue
         prov_read_unit_resolved "$u" "" || printf '%s\n' "$u"
     done <<EOF
-$(prov_read_units 2>/dev/null | jq -c --slurpfile recs <(printf '%s' "$1") "$PROV_READ_HANDLED_JQ"'
+$(printf '%s' "$units" | jq -c --slurpfile recs <(printf '%s' "$1") "$PROV_READ_HANDLED_JQ"'
     ([$recs[0][] | select(handled(.st; .reason)) | [.path, .unit]]) as $done
     | select((.path // "") != "" and (.eff_pre.backup? // "") != "")
     | select([.path, (.unit // "")] as $key | $done | index([$key]) == null)')
@@ -856,7 +857,7 @@ _provread_shq() {
 prov_read_reconcile_report() {
     local iid="${_PROV_READ_IID:-${PROV_READ_LAST_IID:-}}"
     [ -n "$iid" ] || return 0
-    local dry="" ledger="ledger $iid, " nunits recs nl=$'\n' odd reason kind path unit backup snap detail why shown dir d held q_path q_mine q_backup
+    local dry="" ledger="ledger $iid, " nunits recs nl=$'\n' odd reason kind path unit backup snap detail why shown dir d held held_units q_path q_mine q_backup
     local needs='(.st == "failed" or (.st == "kept" and (.reason | IN("user-modified","block-malformed","block-unrecorded-modified","identity-unreadable","no-backup"))))'
     local resolved='(.st == "kept" and (.reason | IN("already-base","container-children")))'
     [ "${_PROV_READ_MODE:-}" = "dry" ] && { dry="DRY: "; ledger=""; }
@@ -911,7 +912,10 @@ prov_read_reconcile_report() {
             [ -n "$snap" ] && [ -r "$snap" ] && printf "      himmel's version:            %s\n" "${snap//$nl/\\n}"
         fi
     done < <(printf '%s' "$recs" | jq -j ".[] | select($needs) | ([.path, .backup, .snap] | map(tostring | explode | index(0) != null) | any) as \$odd | (\$odd, .reason, .kind, .path, .unit, .backup, .snap, .detail) | tostring | (explode | map(if . == 0 then 65533 else . end) | implode) + \"\\u0000\"" 2>/dev/null)
-    held=$(_provread_held_units "$recs" | jq -rs '
+    if ! held_units=$(_provread_held_units "$recs"); then
+        printf '  backups held: unknown, because the install record could not be read (nothing is deleted; --purge-state will refuse until it can be read)\n'
+    fi
+    held=$(printf '%s' "$held_units" | jq -rs '
         ([.[].eff_pre.backup] | unique | length) as $backups
         | ([.[].eff_snap // empty | select(. != "")] | unique | length) as $snaps
         | select($backups > 0)

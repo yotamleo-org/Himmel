@@ -85,7 +85,7 @@ _ucm_can_swap() {
   local links dir
   dir=$(dirname -- "$target") && [ -w "$dir" ] && [ ! -L "$target" ] && [ -w "$target" ] && [ -O "$target" ] || return 1
   if [ -e "$backup" ] && [ ! -w "$backup" ]; then return 1; fi
-  links=$(find "$target" -prune -links +1 2>/dev/null) && [ -z "$links" ]
+  links=$(find "$target" -prune -links +1) && [ -z "$links" ]
 }
 
 unwire_user_claude_md() (
