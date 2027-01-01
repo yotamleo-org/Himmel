@@ -15,13 +15,13 @@ import (
 
 var markerName = regexp.MustCompile(`^[0-9a-f]{64}\.`)
 
+// Check leaves relative marker paths for the filesystem to resolve, as Bash does.
 func Check(input guards.Input) (guards.Decision, error) {
 	marks, _ := shell.Lookup(input.Env, "AFK_GRANT_DIR")
 	if marks == "" {
 		marks = "/var/lib/himmel/afk-grants"
 	}
 	if !filepath.IsAbs(marks) {
-		// Keep .. after a symlink for the filesystem to resolve as Bash does.
 		marks = input.Dir + "/" + marks
 	}
 	info, err := os.Stat(marks)
