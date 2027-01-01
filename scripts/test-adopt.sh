@@ -310,7 +310,68 @@ grepq "$committed" -xF .claude/settings.local.json || fail "the install commit l
 if grepq "$committed" late-notes; then fail "the install commit swept in an edit made right before git commit"; fi
 [ "$(git -C "$tl" status --porcelain -- .worktreeinclude)" = " M .worktreeinclude" ] || fail "the late edit is not left as the user's own change"
 [ -z "$(git -C "$tl" diff --cached --name-only)" ] || fail "the install left something staged"
-echo "ok: an edit made right before git commit stays out of the install commit"
+grepq "$out_tl" "changed while the install was being committed.* .worktreeinclude" || fail "the output does not name the late edit: $out_tl"
+echo "ok: an edit made right before git commit stays out of the install commit and is named"
+
+tm="$work/trial-merge"; new_trial "$tm" merge
+git -C "$tm" checkout -q -b side; echo side > "$tm/story.txt"; git -C "$tm" add story.txt; git -C "$tm" commit -q -m "chore: side"
+git -C "$tm" checkout -q main; echo main > "$tm/story.txt"; git -C "$tm" add story.txt; git -C "$tm" commit -q -m "chore: main"
+if git -C "$tm" merge -q side >/dev/null 2>&1; then fail "fixture: the merge has no conflict"; fi
+merge_head=$(git -C "$tm" rev-parse MERGE_HEAD); merge_base=$(git -C "$tm" rev-parse HEAD)
+out_tm=$(HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm" --commit-install 2>&1) || true
+[ "$(git -C "$tm" rev-parse HEAD)" = "$merge_base" ] || fail "the install committed in the middle of the user's merge: $out_tm"
+[ "$(git -C "$tm" rev-parse -q --verify MERGE_HEAD)" = "$merge_head" ] || fail "the install ended the user's merge: $out_tm"
+grepq "$out_tm" "finish it first" || fail "the output does not say that a merge is going on: $out_tm"
+echo "ok: an install in the middle of a merge commits nothing and leaves the merge as it was"
+
+tr="$work/trial-reverted"; new_trial "$tr" reverted
+cat > "$work/late-reverted/git" <<STUB
+#!/usr/bin/env bash
+case "\${GIT_INDEX_FILE:-}:\$*" in
+  *adopt-index.*" add "*)
+    : > "$work/edited-reverted"
+    cp "$tr/.worktreeinclude" "$work/before-revert"; echo reverted-notes.txt >> "$tr/.worktreeinclude"
+    "$real_git" "\$@"; rc=\$?
+    cp "$work/before-revert" "$tr/.worktreeinclude"; exit "\$rc" ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$work/late-reverted/git"
+out_tr=$(PATH="$work/late-reverted:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tr" --commit-install 2>&1) || fail "the install failed (reverted): $out_tr"
+[ -e "$work/edited-reverted" ] || fail "fixture: the edit while the installer staged its files did not happen: $out_tr"
+git -C "$tr" cat-file -e HEAD:scripts/guardrails/lib.sh || fail "the install commit lacks an untouched installed file (reverted): $out_tr"
+if grepq "$(git -C "$tr" show HEAD:.worktreeinclude 2>/dev/null)" reverted-notes; then fail "the install commit swept in an edit that was staged and then taken back"; fi
+echo "ok: an edit that was staged and then taken back stays out of the install commit"
+
+ts="$work/trial-hooks"; new_trial "$ts" hooks
+cat > "$work/late-hooks/jq" <<STUB
+#!/usr/bin/env bash
+if [ ! -e "$work/edited-hooks" ] && grep -q '"PreToolUse"' "$ts/.claude/settings.json" 2>/dev/null; then
+  : > "$work/edited-hooks"
+  "$real_jq" '.env.MINE = "1"' "$ts/.claude/settings.json" > "$work/hooks.json" && cp "$work/hooks.json" "$ts/.claude/settings.json"
+fi
+exec "$real_jq" "\$@"
+STUB
+chmod +x "$work/late-hooks/jq"
+tk="$work/trial-plugin-key"; new_trial "$tk" key
+cat > "$work/late-key/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = plugin ] && [ ! -e "$work/edited-key" ]; then
+  : > "$work/edited-key"
+  "$real_jq" '.enabledPlugins["mine@elsewhere"] = true' "$tk/.claude/settings.json" > "$work/key.json" && cp "$work/key.json" "$tk/.claude/settings.json"
+fi
+exec bash "$work/bin/claude" "\$@"
+STUB
+chmod +x "$work/late-key/claude"
+for late in hooks:"$ts" key:"$tk"; do
+  dir=${late#*:}; late=${late%%:*}
+  out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
+  [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"
+  if git -C "$dir" cat-file -e HEAD:.claude/settings.json 2>/dev/null; then fail "the install commit swept in an edit to the settings ($late)"; fi
+  grepq "$out_ts" "left out of the install commit.* .claude/settings.json" || fail "the output does not name the settings ($late): $out_ts"
+done
+jq -e '.enabledPlugins["mine@elsewhere"]' "$tk/.claude/settings.json" >/dev/null || fail "the user's own plugin is gone from the settings"
+echo "ok: an edit to the settings while the hooks are recorded, or to a plugin key of the user's own, stays out of the install commit"
 
 tn="$work/trial-record"; new_trial "$tn" jq
 cat > "$work/late-jq/jq" <<STUB

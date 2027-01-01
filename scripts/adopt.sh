@@ -759,13 +759,20 @@ find_others_edits() {
 settings_besides_plugins() {
   local f="$TARGET/.claude/settings.json"
   [[ -s "$f" ]] || { echo '{}'; return 0; }
-  jq -S 'del(.enabledPlugins, .extraKnownMarketplaces)' "$f" 2>/dev/null || cat "$f"
+  # shellcheck disable=SC2016
+  jq -S --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
+    reduce ("enabledPlugins", "extraKnownMarketplaces") as $k (.;
+      if (.[$k] | type) == "object" then
+        .[$k] |= with_entries(select(.key as $name | $himmel[0][$k] | has($name) | not))
+        | if .[$k] == {} then del(.[$k]) else . end
+      else . end)' "$f" 2>/dev/null || cat "$f"
 }
 wrote() {
   [[ "$STEP_FILE" == "$1" ]] || return 0
   remember_written "$1"
   STEP_HASHED=1
 }
+settings_written() { wrote .claude/settings.json; }
 end_write() {
   [[ -n "$STEP_FILE" ]] || return 0
   if [[ -n "$STEP_KEEPS" && "$(settings_besides_plugins)" != "$STEP_KEEPS" ]]; then note_others_edit "$STEP_FILE"; fi
@@ -866,18 +873,25 @@ commit_install() {
   local own; own="$(git -C "$TARGET" rev-parse --absolute-git-dir)/adopt-index.$$" || return 1
   commit_in_own_index "$own" "$branch" "${paths[@]}" \
     || echo "  WARNING: could not commit the install - commit it by hand" >&2
-  rm -f "$own" "$own.lock"
+  rm -f "$own" "$own.lock" "$own.copy"
 }
 
 commit_in_own_index() {
   local -x GIT_INDEX_FILE="$1"
-  local branch="$2" f
+  local branch="$2" f i staged late
   shift 2
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    if git -C "$TARGET" rev-parse -q --verify "$f" >/dev/null; then echo "  a merge, cherry-pick or revert is going on in $TARGET; finish it first" >&2; return 1; fi
+  done
   if git -C "$TARGET" rev-parse -q --verify HEAD >/dev/null; then git -C "$TARGET" read-tree HEAD || return 1; fi
   git -C "$TARGET" add -- "$@" || return 1
-  find_others_edits
+  for i in "${!WRITTEN_FILES[@]}"; do
+    f="${WRITTEN_FILES[i]}"
+    staged="$(git -C "$TARGET" rev-parse -q --verify ":$f")" || continue
+    [[ "$staged" == "${WRITTEN_HASHES[i]}" ]] || [[ " $* " != *" $f "* ]] || note_others_edit "$f"
+  done
   for f in "${PORTABLE_FILES[@]}"; do
-    copy_matches "$f" "$TARGET/$f" || note_others_edit "$f"
+    if ! git -C "$TARGET" cat-file --filters ":$f" > "$GIT_INDEX_FILE.copy" || ! copy_matches "$f" "$GIT_INDEX_FILE.copy"; then note_others_edit "$f"; fi
   done
   local -a ours=()
   for f in "$@"; do
@@ -893,6 +907,8 @@ commit_in_own_index() {
   git -C "$TARGET" reset -q -- "${ours[@]}" || return 1
   rm -f "$(install_marker)"
   echo "  committed the install on $branch (chore: add himmel)"
+  late="$(git -C "$TARGET" diff --name-only -- "${ours[@]}" | tr '\n' ' ')"
+  [[ -z "$late" ]] || echo "  changed while the install was being committed, so that change is not in the commit: $late"
 }
 
 install_plugins() {
@@ -1666,6 +1682,7 @@ strip_shared_station_items() {
     echo "  WARNING: could not strip the HUD key / marketplace entry from $shared" >&2
     return 1
   fi
+  settings_written
   [[ $moved -eq 0 ]] || return 1
   echo "  shared settings: station items stripped (replacements are in $local_f)"
 }
