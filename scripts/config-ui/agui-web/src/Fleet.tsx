@@ -151,7 +151,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
       </header>
       <main className="fleet" aria-label="Fleet">
         {error && (fleet
-          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.{heard ? ` The last answer came ${ago(now - heard)}.` : ""}</p>
+          ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.{heard ? ` The last good answer came ${ago(now - heard)}.` : ""}</p>
           : <p className="run-error" role="alert">The fleet view stopped: {error}.</p>)}
         {unavailable && <p className="run-error" role="alert">The process census failed: this list is not the fleet.</p>}
         {fleet?.census === "degraded" && <p className="quiet">Some sessions could not be read; the list may be incomplete.</p>}

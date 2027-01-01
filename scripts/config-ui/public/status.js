@@ -225,7 +225,7 @@ export function sourceLine(model, at, now, failed) {
     e.dataset.state = model.sources[id]?.state ?? "error";
     p.append(e);
   };
-  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
+  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
   for (const [id, name] of Object.entries(SOURCE)) {
     const s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
     if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, true);

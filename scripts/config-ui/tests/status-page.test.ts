@@ -300,7 +300,7 @@ test("13711: a read that gets no answer ends after half a minute, the page says 
       expect(limits).toEqual([30_000]);
       stop.abort(new Error("no answer"));
       await hung;
-      expect(host.textContent).toContain("The server does not answer. This is the last good read. The last answer came less than a minute ago.");
+      expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
       world.fetch = through;
       await status.load();
       expect(host.textContent).not.toContain("The server does not answer.");
