@@ -3580,7 +3580,7 @@ EOF
 
 check_c75_keyring() {
     local hs="$SELF_DIR/lib/himmel-secrets" envfile state names="" key layer
-    local envnames="" dot="" kr=0 other=0 unset_n=0 status_out names_failed=0
+    local envnames="" dot="" kr=0 other=0 unset_n=0 status_out names_failed=0 stale="" held rc
     envfile="${HIMMEL_DOCTOR_ENV_FILE:-$(_doctor_env_file)}"
     if [ ! -x "$hs" ]; then
         emit WARN C75-keyring "$hs is missing or not executable" "restore it: git checkout -- scripts/lib/himmel-secrets"
@@ -3616,7 +3616,14 @@ check_c75_keyring() {
         layer="$(printf '%s\n' "$status_out" | sed -n "s/^$key: //p")"
         case "$layer" in
             keyring|keyring-project) kr=$((kr + 1)) ;;
-            env|credentials) other=$((other + 1)) ;;
+            env|credentials)
+                other=$((other + 1))
+                [ "$layer:$state" = env:unlocked ] || continue
+                held="$(env -u "$key" "$hs" status --no-dotenv "$key")" || continue
+                [ "${held##*$'\n'}" = "$key: keyring" ] || continue
+                rc=0
+                "$hs" same-value "$key" <<< "${!key}" >/dev/null 2>&1 || rc=$?
+                [ "$rc" -ne 1 ] || stale="${stale:+$stale, }$key" ;;
             *) case "$envnames" in
                    *" $key "*) dot="${dot:+$dot, }$key" ;;
                    *) unset_n=$((unset_n + 1)) ;;
@@ -3634,6 +3641,8 @@ check_c75_keyring() {
     else
         emit OK C75-secrets "no secret comes from .env ($kr from the keyring, $other from the environment, $unset_n unset)"
     fi
+    [ -z "$stale" ] || emit WARN C75-secrets "this shell holds another value than the OS keyring, and the shell's value is the one used: $stale" \
+        "open a new terminal and run the health check again; if it still says so, take the line that sets the name out of your shell's start file (~/.bashrc, ~/.zshrc or ~/.profile)"
     local pair secret setting miss="" confdir
     confdir="$(_himmel_config_dir)"
     for pair in JIRA_API_TOKEN:JIRA_BASE_URL TELEGRAM_BOT_TOKEN:TELEGRAM_CHAT_ID; do
@@ -4277,7 +4286,27 @@ check_c58_mcp_sdk_v1() {
     esac
 }
 
+tell_scratch_disk_usage() {
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" mount_bin="${HIMMEL_DOCTOR_TMP_MOUNT:-mount}" mounts dir out pct
+    command -v "$mount_bin" >/dev/null 2>&1 || return 0
+    mounts="$("$mount_bin")" || return 0
+    dir="$(awk -v name="/claude-$(id -u)" '$2 == "on" && substr($3, length($3) - length(name) + 1) == name && !found { print $3; found = 1 }' <<< "$mounts")"
+    [ -n "$dir" ] || return 0
+    if ! out="$("$df_bin" -P "$dir")"; then
+        emit WARN C48-tmp-usage "cannot read how full the disk under Claude's scratch folder $dir is" "run: df -h $dir"
+        return 0
+    fi
+    pct="$(awk 'NR==2 {gsub("%","",$5); print $5}' <<< "$out")"
+    case "$pct" in ''|*[!0-9]*) return 0 ;; esac
+    if [ "$((10#$pct))" -ge 80 ]; then
+        emit WARN C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    else
+        emit OK C48-tmp-usage "the disk under Claude's scratch folder $dir is ${pct}% full (warn at 80%)"
+    fi
+}
+
 check_c48_tmp_usage() {
+    tell_scratch_disk_usage
     local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"

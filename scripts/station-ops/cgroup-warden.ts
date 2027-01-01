@@ -1,13 +1,12 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus, homedir, hostname, totalmem } from "node:os";
+import { homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
 import { t3Owners } from "../config-ui/agui/fleet";
-import { CHROME_UNIT } from "../config-ui/station-pressure";
-import { append } from "./cgroup-sampler";
+import { append, DESKTOP_APP } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
@@ -24,23 +23,22 @@ export type Options = {
   setOomAdj?: (pid: number, value: string) => void;
   journal?: (since: number) => Oom[] | null;
   state?: State;
-  host?: { cpus: number; mem: number };
+  host?: { mem: number };
 };
 
 const INTERVAL_MS = 5_000;
 const M = 1024 ** 2;
 
-export type SliceCaps = { CPUWeight: number; CPUQuota: number; IOWeight: number; MemoryHigh: number; MemoryMax: number };
+export type SliceCaps = { CPUWeight: number; IOWeight: number; MemoryHigh: number; MemoryMax: number };
 const SLICE_SHAPE = {
-  agents: { cores: 0.75, weight: 15, io: 20, high: 0.55, max: 0.7 },
-  batch: { cores: 0.5, weight: 10, io: 15, high: 0.26, max: 0.35 },
+  agents: { weight: 15, io: 20, high: 0.55, max: 0.7 },
+  batch: { weight: 10, io: 15, high: 0.26, max: 0.35 },
 };
 
-export function sliceCaps(kind: "agents" | "batch", host: { cpus: number; mem: number }): SliceCaps {
+export function sliceCaps(kind: "agents" | "batch", host: { mem: number }): SliceCaps {
   const k = SLICE_SHAPE[kind];
-  const cores = Math.max(1, Math.min(host.cpus - 2, Math.floor(host.cpus * k.cores)));
   const mib = (f: number) => Math.floor((host.mem * f) / M) * M;
-  return { CPUWeight: k.weight, CPUQuota: cores * 100, IOWeight: k.io, MemoryHigh: mib(k.high), MemoryMax: mib(k.max) };
+  return { CPUWeight: k.weight, IOWeight: k.io, MemoryHigh: mib(k.high), MemoryMax: mib(k.max) };
 }
 
 const home = (env: Env) => env.HOME || homedir();
@@ -188,16 +186,16 @@ function protect(o: Options, unit: string, dir: string, low: number, undoCap: Sc
 const limit = (file: string): number | null => (read(file) === "max" ? Infinity : bytes(file));
 
 function sliceMatches(dir: string, c: SliceCaps): boolean | null {
-  const cpu = read(join(dir, "cpu.max"))?.split(" ");
+  const quota = read(join(dir, "cpu.max"));
   const io = /^default (\d+)/.exec(read(join(dir, "io.weight")) ?? "")?.[1];
-  const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, limit(join(dir, "memory.high")), limit(join(dir, "memory.max"))];
-  const want = [c.CPUQuota, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
+  const seen = [quota === null ? null : Number(quota.startsWith("max")), bytes(join(dir, "cpu.weight")), io ? Number(io) : null, limit(join(dir, "memory.high")), limit(join(dir, "memory.max"))];
+  const want = [1, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
   if (seen.some((v, i) => v !== null && v !== want[i])) return false;
   return seen.some((v, i) => v === null && i !== 2) ? null : true;
 }
 
 function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
-  const props = [`CPUWeight=${c.CPUWeight}`, `CPUQuota=${c.CPUQuota}%`, `IOWeight=${c.IOWeight}`, `MemoryHigh=${c.MemoryHigh}`, `MemoryMax=${c.MemoryMax}`];
+  const props = [`CPUWeight=${c.CPUWeight}`, "CPUQuota=", `IOWeight=${c.IOWeight}`, `MemoryHigh=${c.MemoryHigh}`, `MemoryMax=${c.MemoryMax}`];
   const key = props.join(" ");
   const cache = ((o.state ??= {}).slices ??= new Map());
   const matches = sliceMatches(dir, c);
@@ -206,12 +204,24 @@ function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
   if (setProps(o, unit, props)) cache.set(unit, key);
 }
 
-function protectChrome(o: Options) {
+function giveWay(o: Options) {
+  const unit = "app-t3code.slice";
+  const dir = join(o.cgroupRoot ?? userRoot(o.env), "app.slice", unit);
+  const cache = ((o.state ??= {}).slices ??= new Map());
+  const weight = read(join(dir, "cpu.weight"));
+  if (read(join(dir, "cpu.idle")) === "1" || weight === "1" || (weight === null && cache.has(unit))) return;
+  touch(o.env, { unit, dir, class: "idle", props: ["CPUWeight=idle"], oom_adj: false });
+  const smallest = ["CPUWeight=1"];
+  const kernelHasIdle = () => !existsSync(join(dir, "cpu.weight")) || existsSync(join(dir, "cpu.idle"));
+  if ((setProps(o, unit, ["CPUWeight=idle"]) && kernelHasIdle()) || setProps(o, unit, smallest)) cache.set(unit, "idle");
+}
+
+function protectDesktop(o: Options) {
   if (!existsSync(join(stateDir(o.env), "cgroup-warden.desktop-on"))) return;
   const app = join(o.cgroupRoot ?? userRoot(o.env), "app.slice");
-  const low = cgroup.loadValues().class_values.desktop.chrome_MemoryLow;
+  const low = cgroup.loadValues().class_values.desktop.app_MemoryLow;
   for (const unit of list(app)) {
-    if (!unit.endsWith(".scope") || !CHROME_UNIT.test(unit)) continue;
+    if (!DESKTOP_APP.test(unit)) continue;
     const dir = join(app, unit);
     if (bytes(join(dir, "memory.low")) === low) continue;
     const props = [`MemoryLow=${low}`];
@@ -268,7 +278,7 @@ export async function tick(o: Options): Promise<void> {
   const last = (state.last ??= new Map());
   for (const [unit, info] of infos) if (info.threadId || info.shared) last.set(unit, info);
   recordOoms(o, state, infos, Date.now());
-  protectChrome(o);
+  protectDesktop(o);
   if (!usable) return;
 
   mkdirSync(wardenDir(o.env), { recursive: true, mode: 0o700 });
@@ -281,7 +291,8 @@ export async function tick(o: Options): Promise<void> {
 
   const observe = existsSync(join(stateDir(o.env), "cgroup-warden.observe"));
   if (!observe) {
-    const host = o.host ?? { cpus: cpus().length, mem: totalmem() };
+    const host = o.host ?? { mem: totalmem() };
+    if (homes.length) giveWay(o);
     for (const h of homes) capSlice(o, h.name, h.dir, sliceCaps("agents", host));
     if (batch) capSlice(o, "himmel-batch.slice", batch, sliceCaps("batch", host));
   }
