@@ -183,7 +183,6 @@ export default defineConfig({
                     { label: 'Running under Codex', slug: 'setup/codex' },
                   ],
                 },
-                { label: 'Cloud sessions', slug: 'setup/cloud-environment' },
                 {
                   label: 'Optional subsystems',
                   items: [

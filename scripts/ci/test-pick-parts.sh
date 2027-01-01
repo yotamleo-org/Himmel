@@ -107,6 +107,17 @@ TEXT
 absent=""
 while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
+run_step=$(awk '/^      - / { on = ($0 == "      - name: Run them") } on' <<< "$part")
+floor=$repo/scripts/lanes/test-keep-floor.sh
+if grep -qxF '          KEEP_FLOOR_GROUP2: names' <<< "$run_step" && grep -qF 'export KEEP_FLOOR_MANIFEST=' <<< "$run_step"; then pass "the step that runs the tests tells keep-floor which suites run beside it"; else fail "the step that runs the tests lets keep-floor run its suites a second time"; fi
+grep -E '^ *(export KEEP_FLOOR_MANIFEST=|\{ echo .mode impacted.;)' <<< "$run_step" > "$fx/manifest.sh"
+left_to_floor() { RUNNER_TEMP=$fx bash -c '. "$1" && . "$2" && kf_matrix_uncovered_group2 "$KEEP_FLOOR_MANIFEST"' _ "$fx/manifest.sh" "$floor" 2> /dev/null | tr '\n' ' '; }
+bash -c '. "$1" && printf "%s\n" "${KF_G2_SUITES[@]}"' _ "$floor" > "$fx/shell"
+got=$(left_to_floor)
+is "keep-floor starts none of its suites when all are picked" ''
+grep -vxF scripts/hooks/test-hook-rewrite-integrity.sh "$fx/shell" > "$fx/fewer"; mv "$fx/fewer" "$fx/shell"
+got=$(left_to_floor)
+is "and starts the one itself that no part runs" 'scripts/hooks/test-hook-rewrite-integrity.sh '
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} bash -e -c "$gate"; }

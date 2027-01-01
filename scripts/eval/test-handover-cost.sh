@@ -138,7 +138,7 @@ for case in mt:meta,shell pe:meta,shell,peer fs:from-s; do
     plant "$dir" $(printf '%s' "${case#*:}" | tr ',' ' ') || { echo "test-handover-cost: fixture modification failed" >&2; exit 1; }
     hcd "$dir"
 done
-check "the three planted rows leave worker= and workers= as the fixture without them" '[ -n "$(fields "$TMP/a.out")" ] && [ "$(fields "$TMP/mt.out")" = "$(fields "$TMP/a.out")" ]'
+check "the two planted rows leave worker= and workers= as the fixture without them" '[ -n "$(fields "$TMP/a.out")" ] && [ "$(fields "$TMP/mt.out")" = "$(fields "$TMP/a.out")" ]'
 
 echo "3j. peer-not-delivery: a cross-session message from a third session naming the predecessor"
 check "the planted peer row leaves worker= and workers= as the fixture without it" '[ "$(fields "$TMP/pe.out")" = "$(fields "$TMP/a.out")" ]'

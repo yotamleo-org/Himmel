@@ -25,7 +25,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 ## Setup
 
 - [setup/new-machine.md](setup/new-machine.md) — fresh-machine setup: required tools + per-platform (Linux / macOS) install.
-- [setup/remote-setup.md](setup/remote-setup.md) — set up the remote pieces from one page, one helper command per part: the main bot now, away launches and the sudo bot later.
+- [setup/remote-setup.md](setup/remote-setup.md) — set up the remote pieces from one page, one part at a time: the main bot, and the optional sudo bot.
 - [setup/install.md](setup/install.md) — install himmel into an existing repo with `himmelctl`: scopes, install profiles, and the adaptation checklist.
 - [setup/migrating.md](setup/migrating.md) — converge an older himmel install (old `adopt.sh`, hand-wired, or a pre-`himmelctl` station) onto the current installer.
 - [setup/updating.md](setup/updating.md) — update the harness (`/himmel-ops:himmel-update`) and upgrade luna vaults (`/luna-upgrade`); also points to the symmetric `scripts/uninstall.sh` teardown.
@@ -34,7 +34,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/profiles/README.md](setup/profiles/README.md) — the install profiles and the shipped `*.install-profile.json` files.
 - [setup/footprint.md](setup/footprint.md) — every file, hook and setting a starter install writes, and what `uninstall` does with it.
 - [setup/vm-mode.md](setup/vm-mode.md) — `vm.mode`: how "VM proof first" is satisfied.
-- [setup/cloud-environment.md](setup/cloud-environment.md) — from nothing to a working `claude --cloud` session.
 - [setup/user-scope-claude-md-template.md](setup/user-scope-claude-md-template.md) — the optional Claude, Codex and Gemini working principles you copy into your own rule file.
 
 ## Daily use & reference

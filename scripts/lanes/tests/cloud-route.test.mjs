@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { classifyTicket, buildBrief, launchLine, parseJiraGet } from '../cloud-route.mjs';
+import { classifyTicket, parseJiraGet } from '../cloud-route.mjs';
 
 process.env.CLOUD_ROUTE_SEARCH_TTL = '0';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -181,12 +181,6 @@ test('header-less bulleted asks count toward the 3-ask limit', () => {
   assert.equal(classifyTicket(tk({ description: 'Edit scripts/a.sh.\n1. one\n2. two\n- note a\n- note b\n- note c\n- note d' }), ctx()).asks, 2);
 });
 
-test('bulleted asks coverage lines carry no stray bullet marker', () => {
-  const b = buildBrief(tk({ files: ['scripts/a.sh'], raw: 'x', description: 'Edit scripts/a.sh.\n- first\n* second' }), { date: '2026-10-13', completes: 'yes' });
-  assert.match(b, /^- first — done$/m);
-  assert.match(b, /^- second — done$/m);
-});
-
 test('status set: To Do, Backlog and Open are routable; anything else is BLOCKED and the reason names the set', () => {
   for (const s of ['To Do', 'Backlog', 'Open']) assert.equal(classifyTicket(tk({ status: s }), ctx()).class, 'CLOUD-OK', s);
   const v = classifyTicket(tk({ status: 'In Progress' }), ctx());
@@ -198,15 +192,6 @@ test('explicit files override text extraction', () => {
   const v = classifyTicket(tk({ description: 'Make it better.', files: ['docs/x.md'] }), ctx());
   assert.equal(v.class, 'CLOUD-OK');
   assert.deepEqual(v.files, ['docs/x.md']);
-});
-
-test('brief uses bounded repo-only search', () => {
-  const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07', completes: 'yes' });
-  assert.match(brief, /bash scripts\/lib\/qmd-bounded\.sh search "<terms>" -c himmel/);
-  assert.match(brief, /bash scripts\/cloud\/setup-env\.sh/);
-  assert.match(brief, /Run `bash scripts\/cloud\/setup-env\.sh` from this worktree before any edit/, 'per-session setup is unconditional: the setup-time clone is throwaway');
-  assert.doesNotMatch(brief, /If you need repo retrieval/);
-  assert.match(brief, /scripts\/lanes\/cloud-capabilities\.json/);
 });
 
 test('parseJiraGet drops the comment section, so comments add no asks or files', () => {
@@ -224,59 +209,6 @@ test('parseJiraGet splits the header and keeps the body verbatim', () => {
   assert.equal(p.key, 'ACME-9001'); assert.equal(p.type, 'Bug'); assert.equal(p.status, 'To Do'); assert.equal(p.title, 'A title');
   assert.equal(p.raw, raw.trimEnd());
   assert.match(p.description, /Body line/);
-});
-
-test('brief does not promise the context7 MCP (not enabled in a cloud session)', () => {
-  const t = { ...parseJiraGet(`${KP}-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1`), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-08', completes: 'yes' });
-  assert.doesNotMatch(b, /Use the context7 MCP for current library docs\./);
-  assert.match(b, /If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs\./);
-});
-
-test('brief carries every template section, in order', () => {
-  const raw = 'ACME-9001\tTask\tTo Do\ttick relayed results only\n\nFix scripts/lanes/example.sh.\nFix versions: v1.0.1';
-  const t = { ...parseJiraGet(raw), files: ['scripts/lanes/example.sh'] };
-  const b = buildBrief(t, { chiefId: 'AD', change: 'Do the thing.', date: '2026-10-04', completes: 'yes' });
-  const order = [
-    'You are working in a cloud clone of the GitHub repo yotamleo/Himmel.',
-    'Atlassian MCP connector (the local jira CLI is absent in the cloud)',
-    'context7 MCP tools are listed',
-    '## Ticket ACME-9001 (verbatim from Jira)',
-    raw,
-    '## The change',
-    'verified against main on 2026-10-04',
-    'Do the thing.',
-    '## How to do it',
-    'Read `CLAUDE.md`',
-    'transition ACME-9001 to `In Progress`',
-    'git worktree add -b feat/himmel-ACME-9001-tick-relayed-results-only .claude/worktrees/himmel-ACME-9001 origin/main',
-    'Edit ONLY these files: scripts/lanes/example.sh',
-    'RED',
-    'never amend',
-    'scripts/cr/impacted-suites.sh origin/main..HEAD --shell',
-    'Platforms tested: linux',
-    'Security reviewed: manual',
-    'cloud-pilot: ACME-9001 (chief AD)',
-    'completes-ticket: yes',
-    '## Ticket coverage',
-    '/autofix-pr',
-    'Do NOT merge',
-    'CLOUD-DONE',
-    'comment on ACME-9001',
-    'CLOUD-BLOCKED',
-    'print the PR URL, the branch, the commit SHA, and a 3-line summary',
-  ];
-  let at = -1;
-  for (const s of order) {
-    const i = b.indexOf(s, at + 1);
-    assert.ok(i > at, `missing or out of order: ${s}`);
-    at = i;
-  }
-});
-
-test('launch line is exactly the konsole shape and quotes odd paths', () => {
-  assert.equal(launchLine('/b/cloud-brief-PROJ-1.md'), 'konsole --separate -e claude --cloud "$(cat /b/cloud-brief-PROJ-1.md)" --permission-mode auto');
-  assert.match(launchLine('/b dir/x.md'), /cat '\/b dir\/x\.md'/);
 });
 
 function stub(dir, name, body) {
@@ -312,104 +244,19 @@ exit 1`);
   return { dir, bucket, jira, gh };
 }
 
-function specFor(dir, entry) {
-  const p = join(dir, 'spec.json');
-  writeFileSync(p, JSON.stringify(entry ? { [tk().key]: entry } : {}));
-  return p;
-}
-
-test('buildBrief refuses a missing or unrecognised completes answer, naming the ticket key', () => {
-  const t = tk({ key: `${KP}-9001`, files: ['scripts/a.sh'], raw: 'x' });
-  assert.throws(() => buildBrief(t, { date: '2026-10-13' }), new RegExp(`${KP}-9001.*completes`, "s"));
-  assert.throws(() => buildBrief(t, { date: '2026-10-13', completes: 'maybe' }), new RegExp(`${KP}-9001.*completes`, "s"));
-});
-
-test('buildBrief builds completes yes and completes no as the brief line', () => {
-  const t = tk({ key: `${KP}-9001`, files: ['scripts/a.sh'], raw: 'x' });
-  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'yes' }), /the line `completes-ticket: yes`/);
-  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'no' }), /the line `completes-ticket: no`/);
-});
-
-test('CLI: a CLOUD-OK ticket whose spec entry has no completes is refused with its key and writes no brief', () => {
-  const { dir, bucket, jira, gh } = setup();
-  const env = { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh };
-  for (const entry of [false, null, { change: 'x' }]) {
-    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', ...(entry === false ? [] : ['--spec', specFor(dir, entry)]), `${KP}-9001`], { encoding: 'utf8', env });
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stderr, new RegExp(`${KP}-9001.*completes`));
-    assert.ok(!existsSync(join(bucket, `cloud-brief-${KP}-9001.md`)));
-  }
-  const dry = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', `${KP}-9001`], { encoding: 'utf8', env });
-  assert.equal(dry.status, 0, dry.stderr);
-});
-
-test('CLI: a later CLOUD-OK ticket with no completes refuses the whole run before any brief or record is written', () => {
-  const { dir, bucket, gh } = setup();
-  const jira = stub(dir, 'jira2', `
-case "$2" in
-  ${KP}-9001) printf '${KP}-9001\\tTask\\tTo Do\\tsmall fix\\n\\nEdit scripts/lanes/example.sh.\\nFix versions: v1.0.1\\n';;
-  ${KP}-9005) printf '${KP}-9005\\tTask\\tTo Do\\tsecond fix\\n\\nEdit scripts/lanes/example2.sh.\\nFix versions: v1.0.1\\n';;
-  *) exit 1;;
-esac`);
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), `${KP}-9001`, `${KP}-9005`], {
-    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
-  });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, new RegExp(`${KP}-9005.*completes`));
-  assert.deepEqual(readdirSync(bucket), []);
-});
-
-test('CLI: a spec completes no writes completes-ticket: no into the brief', () => {
-  const { dir, bucket, jira, gh } = setup();
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'no' }), `${KP}-9001`], {
-    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
-  });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(readFileSync(join(bucket, `cloud-brief-${KP}-9001.md`), 'utf8'), /the line `completes-ticket: no`/);
-});
-
-test('CLI: routes four tickets, writes one brief, one launch line, one JSONL record each', () => {
-  const { dir, bucket, jira, gh } = setup();
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), `${KP}-9001`, `${KP}-9002`, `${KP}-9003`, `${KP}-9004`], {
-    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
-  });
-  assert.equal(r.status, 0, r.stderr);
-  const brief = join(bucket, 'cloud-brief-ACME-9001.md');
-  assert.ok(existsSync(brief));
-  for (const k of ['9002', '9003', '9004']) assert.ok(!existsSync(join(bucket, `cloud-brief-HIMMEL-${k}.md`)), k);
-  const launches = r.stdout.split('\n').filter((l) => l.startsWith('konsole '));
-  assert.deepEqual(launches, [`konsole --separate -e claude --cloud "$(cat ${brief})" --permission-mode auto`]);
-  const recs = readFileSync(join(bucket, 'cloud-route.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(recs.map((x) => [x.ticket, x.class]), [
-    ['ACME-9001', 'CLOUD-OK'], ['ACME-9002', 'LOCAL-NATIVE'], ['ACME-9003', 'HOOK-BYPASS'], ['ACME-9004', 'LOCAL-NATIVE'],
-  ]);
-  assert.equal(recs[0].brief, brief);
-  assert.equal(recs[1].brief, null);
-  for (const x of recs) { assert.ok(x.reason); assert.ok(!Number.isNaN(Date.parse(x.time))); }
-  assert.match(readFileSync(brief, 'utf8'), /cloud-pilot: ACME-9001 \(chief AD\)/);
-});
-
-test('CLI: the old --console is refused; only --chief names the chief', () => {
-  const route = (flag) => {
-    const { dir, bucket, jira, gh } = setup();
-    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', '--spec', specFor(dir, { completes: 'yes' }), `${KP}-9001`], {
-      encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
-    });
-    return { r, brief: join(bucket, 'cloud-brief-ACME-9001.md') };
-  };
-  const fresh = route('--chief');
-  assert.equal(fresh.r.status, 0, fresh.r.stderr);
-  const old = route('--console');
-  assert.equal(old.r.status, 2);
-  assert.match(old.r.stderr, /unknown option: --console/);
-  assert.ok(!existsSync(old.brief));
+test('CLI: the old --console and a call without --classify-only are refused, and nothing is printed', () => {
   const { bucket, jira, gh } = setup();
-  const both = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'ACME-9001', '--console', 'AD'], {
-    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
-  });
-  assert.equal(both.status, 2);
-  assert.match(both.stderr, /unknown option: --console/);
-  assert.ok(!existsSync(join(bucket, 'cloud-brief-ACME-9001.md')));
+  const env = { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' };
+  for (const [args, why] of [
+    [['--classify-only', '--bucket', bucket, '--console', 'AD', 'ACME-9001'], /unknown option: --console/],
+    [['--bucket', bucket, '--chief', 'AD', 'ACME-9001'], /usage: cloud-route\.mjs --classify-only/],
+  ]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, why);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(bucket), []);
+  }
 });
 
 test('CLI: a CLOUD-OK ticket\'s files are an overlap for a second ticket on them, which is still CLOUD-OK', () => {
@@ -455,16 +302,6 @@ test('LOCAL-NATIVE: each state-repo reference alone routes local', () => {
 
 test('CLOUD-OK: repo paths that merely resemble handover state stay cloud', () => {
   for (const t of ['Edit scripts/handover/chief-kit/tick.sh.', 'Edit docs/handover/afk-mode.md.', 'Edit scripts/a.sh and scripts/lanes/specs/foo.sh.']) assert.equal(classifyTicket(tk({ description: t }), ctx()).class, 'CLOUD-OK', t);
-});
-
-test('brief makes every Jira step conditional on the Atlassian tools, with a PR-body fallback', () => {
-  const t = { ...parseJiraGet(`${KP}-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1`), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-09', completes: 'yes' });
-  assert.match(b, /If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround/);
-  assert.match(b, /Jira steps not done/);
-  assert.match(b, /if the Atlassian MCP tools are listed, transition ACME-9001 to `In Progress`;/);
-  assert.match(b, /if the Atlassian MCP tools are listed, comment on ACME-9001 with the PR URL/);
-  assert.match(b, /a `## Jira steps not done` section listing each Jira step you skipped/);
 });
 
 const PR1982 = {
@@ -790,7 +627,7 @@ exit 1`);
   assert.equal(searched(), 0, 'a whole, fresh ref that does not name the key still skips the search');
 });
 
-test('CLI: a ticket whose files a merged PR touched prints VERIFY-LOCAL with the PR number and writes no brief', () => {
+test('CLI: a ticket whose files a merged PR touched prints VERIFY-LOCAL with the PR number', () => {
   const { dir, bucket, jira } = setup();
   const gh = stub(dir, 'gh3', `
 if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; then
@@ -798,12 +635,11 @@ if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; t
 fi
 if [ "$1 $2" = "pr list" ]; then exit 0; fi
 exit 1`);
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'ACME-9001'], {
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'ACME-9001'], {
     encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
   });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ACME-9001\tVERIFY-LOCAL\t.*1982/);
-  assert.ok(!existsSync(join(bucket, 'cloud-brief-ACME-9001.md')));
 });
 
 test('CLI: a merged-PR list over 1 MiB (the real window list is about 1.6 MiB) still classifies, not BLOCKED as gh failed', () => {

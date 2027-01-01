@@ -539,7 +539,6 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
 | `/chief` | `new\|start\|recover\|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]` | Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. |
-| `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
 | `/himmel-report` |  | Report a wrong himmel refusal or review point. |
@@ -1176,6 +1175,10 @@ signalled it. The runner and the scheduler are two scripts.
   concurrency proof — nothing exercised reads racing the writes. It is the
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
+  It also remembers how many documents each collection had. One that had 20 or
+  more and now has less than half is named in the log, in every search of it, at
+  session start and by `/himmel-doctor`. Bring the files back and refresh, or, if
+  the drop is intended, run `bash scripts/luna/qmd-reindex.sh --accept-sizes`.
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
   shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.

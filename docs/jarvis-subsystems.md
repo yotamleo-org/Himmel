@@ -71,9 +71,11 @@ steer the fleet by messaging the chief.
 
 ## Unattended runs: the driver
 
-- **Usage caps.** When a session nears its usage cap,
-  `scripts/hooks/auto-arm-on-cap.sh` stops it once and asks for a handover. In
-  a T3 Code thread it says in one line when T3 Code resumes the thread.
+- **Usage caps.** himmel stops no session at its usage cap. Where the
+  Mac setup script added the cap watchdog, it blocks one
+  call and, outside T3 Code, asks for a handover (`scripts/hooks/auto-arm-on-cap.sh`). T3
+  Code resumes a stopped thread only if you turn on **Resume after usage
+  limits**, which is off by default.
 - **Shifts.** `/afk-shift` works through a ticket list while you are away and
   stops when it hits a blocker only you can resolve:
   [handover/afk-mode.md](handover/afk-mode.md).
