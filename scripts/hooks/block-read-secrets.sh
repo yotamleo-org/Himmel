@@ -277,7 +277,7 @@ _fp_plain_file() {
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
         case "$d/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
-        case "$c/" in *config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -306,9 +306,25 @@ _fp_plain_file() {
     [ "$hit" = 0 ]
 }
 
+RS_EDIT_WORD='(^|[^A-Za-z0-9_])(g?sed|ssed|ed|ex|perl|p?rename|n?vim?)([^A-Za-z0-9_]|$)'
 is_secret_path() {
     [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$1" && return 1
-    is_secret_basename "$@" && return 0
+    local n="$1" by
+    case "$n" in
+        */ | */. | */[\'\"] | */.[\'\"])
+            n="${n//[\'\"]/}"
+            while :; do
+                case "$n" in */?*/ | ?*/) n="${n%/}" ;; */?*/. | ?*/.) n="${n%/.}" ;; *) break ;; esac
+            done
+            case "$n" in
+                /*) [ -z "${_rd_cmd:-}" ] || [ -d "$n" ] || n="$1" ;;
+                [sy]/*/* | [0-9$]*[sy]/*/*)
+                    by="${cmdtok:-}"; by="${by//[\'\"\\]/}"; by="${by##*/}"
+                    if is_reader_cmd "$by"; then :; else by="${_rd_cmd:-}"; fi
+                    if [[ $by =~ $RS_EDIT_WORD ]]; then [ -d "$n" ] || n="$1"; fi ;;
+            esac ;;
+    esac
+    is_secret_basename "$n" && return 0
     g4_secret_path "$1"
 }
 
@@ -390,6 +406,7 @@ g4_secret_path() {
         */.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*)    return 0 ;;
     esac
     floor_key_dir_path "$p" && return 0
+    [ -z "${2:-}" ] || return 1
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
     if [[ $raw == */*[!/]/ && $raw != *$'\n'* ]]; then raw="${raw%/}"; fi
@@ -412,6 +429,14 @@ g4_secret_path() {
         _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
+        d="$raw"
+        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/ ]]; then
+            d="$PWD/${d#./}"
+        fi
+        if [ "$c" != "$d" ]; then
+            is_secret_basename "$c" && return 0
+            g4_secret_path "$c" resolved && return 0
+        fi
     fi
     return 1
 }
@@ -821,13 +846,42 @@ rs_needs_glob() {
 }
 
 RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx adc.json application_default_credentials.json credentials.db access_tokens.db'
+rs_caseless_glob() {
+    local s=$1 t set to re='^\[[!^]?(\[:[a-z]+:\]|[^]])+\]'
+    RS_CASELESS=$1
+    case "$s" in *'[:upper:]'* | *'[:lower:]'*) ;; *) return 0 ;; esac
+    RS_CASELESS=''
+    while [ -n "$s" ]; do
+        t=${s%%\[*}
+        RS_CASELESS+=$t
+        s=${s:${#t}}
+        [ -n "$s" ] || break
+        if [[ $s =~ $re ]]; then
+            set=${BASH_REMATCH[0]}
+            s=${s:${#set}}
+            case "$set" in
+                *'[:upper:]'*'[:lower:]'* | *'[:lower:]'*'[:upper:]'*) to='[:alpha:]' ;;
+                '[!'* | '[^'*) to='[:cntrl:]' ;;
+                *) to='[:alpha:]' ;;
+            esac
+            set=${set//\[:upper:\]/$to}
+            RS_CASELESS+=${set//\[:lower:\]/$to}
+        else
+            RS_CASELESS+='['
+            s=${s:1}
+        fi
+    done
+}
 rs_glob_could_be_secret() {
-    local p=${1##*/} n
+    local p=${1%/} n
+    p=${p##*/}
     case "$p" in *'{'*) return 0 ;; esac
+    case "$1:$p" in */:*[!*?]*) ;; */:*) return 1 ;; esac
+    rs_caseless_glob "$p"
     for n in $RS_SECRET_PROBES key-{a..z}.env key-{A..Z}.env; do
         case "$n" in .*) case "$p" in .*) ;; *) continue ;; esac ;; esac
         # shellcheck disable=SC2053 # $p is the glob pattern on purpose
-        if [[ $n == $p ]]; then return 0; fi
+        if [[ $n == $p || $n == $RS_CASELESS ]]; then return 0; fi
     done
     return 1
 }
@@ -1028,6 +1082,7 @@ rs_ast_prove() {
                 compgen -G "$pat" || [ "$?" -le 1 ] || exit 3
                 exit 0
             ) || { RS_AST_WHY="the glob $pat could not be expanded in $d"; return 1; }
+            if m=$(LC_ALL=C sort -u <<<"$ms"); then ms=$m; fi
             while IFS= read -r m; do
                 [ -n "$m" ] || continue
                 case "$m" in /*) ;; *) m=$d/$m ;; esac
@@ -1331,6 +1386,7 @@ g4_glob_secret() {
     set +f
     # shellcheck disable=SC2086 # the glob is the point
     for m in $v; do
+        case "$m" in /* | '~'*) ;; *) if [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$PWD/$m"; then continue; fi ;; esac
         if is_secret_path "$m"; then set -f; return 0; fi
     done
     set -f

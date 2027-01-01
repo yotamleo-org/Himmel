@@ -9,7 +9,7 @@
 # --snapshot-out <dir> keeps the sweep's snapshot files (prs.json, threads.tsv,
 # rows-<pr>.tsv, prows-<pr>.tsv, jira.tsv) in <dir> once all of them were read, so a
 # status-drift.sh --snapshot pass after it makes no PR call of its own. An unknown or
-# busy sweep keeps none.
+# busy sweep keeps none, and neither does one whose parent folder of <dir> is gone.
 #
 # A ticket whose recorded open PR is not in that repo (a fork PR) is left as it is,
 # never moved back to In Progress or To Do.
@@ -157,7 +157,7 @@ fi
 
 snap="$(tmpdir)" || { echo "status-sweep: mktemp failed (continuing; nothing swept)" >&2; exit 0; }
 SNAP_OK=""
-trap '[ -z "$SNAP_OK" ] || { mkdir -p "$SNAP_OUT" && cp "$snap"/* "$SNAP_OUT"/; } 2>/dev/null; rm -rf "$snap"; release_mkdir_lock' EXIT
+trap '[ -z "$SNAP_OK" ] || { { [ -d "$SNAP_OUT" ] || mkdir "$SNAP_OUT"; } && cp "$snap"/* "$SNAP_OUT"/; } 2>/dev/null; rm -rf "$snap"; release_mkdir_lock' EXIT
 T0=$SECONDS
 
 bounded() {

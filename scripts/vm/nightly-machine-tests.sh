@@ -130,7 +130,7 @@ if [ -n "$need" ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q $need </dev/null || miss "could not install$need"
 fi
 
-scratch=$(python3 -c 'import tempfile; print(tempfile.gettempdir())') || miss "no temp directory"
+scratch=$(python3 -I -c 'import tempfile; print(tempfile.gettempdir())') || miss "no temp directory"
 scrub || miss "the test account of an earlier run is in the way"
 ! id "$user" >/dev/null 2>&1 || miss "the old test account could not be removed"
 for left in "$scratch/himmel-symmetry-vm" "$scratch/himmel-luna-upgrade-vm"; do
@@ -251,14 +251,10 @@ cmd_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB" CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR $WORKER: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR $WORKER: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 our_rows() { printf '%s\n' "$CRON_TAB" | grep -E "# $TASK(-Check)?\$"; }
 other_rows() { printf '%s\n' "$CRON_TAB" | LC_ALL=C grep -vE "# $TASK(-Check)?\$"; }

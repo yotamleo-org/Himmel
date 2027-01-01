@@ -429,8 +429,8 @@ node tools/synthesis-candidates.mjs [vault] [--today YYYY-MM-DD] [--since YYYY-M
 ### Clip funnel (outcomes, read-only)
 
 `tools/clip-funnel.mjs --vault <v> [--as-of YYYY-MM-DD] [--days N]` prints one
-JSON document answering "is the pipeline doing its job". The morning report
-renders it as its `Clip funnel` block. It writes nothing to the vault and prints
+JSON document answering "is the pipeline doing its job". Run it by hand:
+no scheduled job renders it. It writes nothing to the vault and prints
 the same bytes on two runs. The window, the per-stage counts and the
 `stalled` rule are stated in the tool's header comment; the list below gives each
 stage's rules.

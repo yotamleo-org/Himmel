@@ -127,7 +127,7 @@ check_manifest_versions() {
     echo "check-plugin-drift --manifest-only: python3 not available — cannot verify plugin manifest versions." >&2
     return 1
   fi
-  python3 - "$PLUGINS_DIR" <<'PY'
+  python3 -I - "$PLUGINS_DIR" <<'PY'
 import glob, json, os, sys
 
 plugins_dir = sys.argv[1]
@@ -182,7 +182,7 @@ check_harness_plugins() {
     echo "  ? python3 not available — harness plugin pins UNCHECKED."
     return 3
   fi
-  python3 - "${DRIFT_HARNESS_DIR:-$ROOT/scripts/harnesses}" "${DRIFT_HARNESS_INSTALLED:-${HOME:-/nonexistent}/.himmel/harness-plugin-versions.json}" <<'PY'
+  python3 -I - "${DRIFT_HARNESS_DIR:-$ROOT/scripts/harnesses}" "${DRIFT_HARNESS_INSTALLED:-${HOME:-/nonexistent}/.himmel/harness-plugin-versions.json}" <<'PY'
 import glob, json, os, re, sys
 
 desc_dir, installed_path = sys.argv[1], sys.argv[2]
@@ -264,7 +264,7 @@ check_model_wording() {
     echo "  ? python3 not available — model wording UNCHECKED."
     return 3
   fi
-  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+  python3 -I - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
 import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
@@ -400,25 +400,31 @@ if [ "${1:-}" = "--model-wording" ]; then
 fi
 
 manifest_version() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     print(json.load(sys.stdin).get("version",""))
 except Exception:
     print("")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
 }
 
 manifest_rest() {
-  git show "$1" 2>/dev/null | python3 -c 'import json,sys
+  git show "$1" 2>/dev/null | python3 -I -c 'import json,sys
 try:
     d=json.load(sys.stdin)
     d.pop("version",None)
     print(json.dumps(d,sort_keys=True))
 except Exception:
     print("!")' 2>/dev/null
+  [ "${PIPESTATUS[1]}" -eq 0 ]
+}
+
+manifest_unread() {
+  echo "ERR check-plugin-drift --bump-required: python3 failed while it read $1" >&2
 }
 
 version_above() {
-  python3 -c 'import sys
+  python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$1" "$2" 2>/dev/null
@@ -431,7 +437,7 @@ equal_raised() {
   shas="$(git rev-list --first-parent "$mb..$tip" -- "$manifest")" || return 1
   while IFS= read -r sha; do
     [ -n "$sha" ] || continue
-    v="$(manifest_version "$sha:$manifest")"
+    v="$(manifest_version "$sha:$manifest")" || return 3
     [ "$v" = "$old" ] || [ "$v" = "$new" ] || return 1
   done <<<"$shas"
   cuts="$(git rev-list --first-parent "$mb..$tip" -- VERSION)" || return 1
@@ -497,6 +503,10 @@ check_bump_required() {
     echo "check-plugin-drift --bump-required: no plugin files changed"
     return 0
   fi
+  if ! python3 -I -c 'import json' >/dev/null 2>&1; then
+    echo "ERR check-plugin-drift --bump-required: python3 does not start — cannot read the plugin manifests" >&2
+    return 1
+  fi
 
   local names
   names="$(printf '%s\n' "$changed" | sed -n "s#^${rel}/\\([^/]*\\)/.*#\\1#p" | sort -u)"
@@ -515,13 +525,13 @@ check_bump_required() {
       mjson="$(git show ":marketplace/.claude-plugin/marketplace.json" 2>/dev/null)"
       new_spec=":$manifest"
     fi
-    listed="$(printf '%s' "$mjson" | python3 -c 'import json,sys
+    listed="$(printf '%s' "$mjson" | python3 -I -c 'import json,sys
 n=sys.argv[1]
 try:
     ps=json.load(sys.stdin)["plugins"]
     print("1" if any(p.get("name")==n or str(p.get("source","")).rstrip("/").endswith("/"+n) for p in ps) else "0")
 except Exception:
-    print("1")' "$name" 2>/dev/null)"
+    print("1")' "$name" 2>/dev/null)" || { manifest_unread "marketplace.json"; return 1; }
     if [ -z "$remaining" ] && [ "$listed" = "0" ]; then
       echo "check-plugin-drift --bump-required: $name removed — no version needed"
       continue
@@ -543,12 +553,14 @@ except Exception:
           "$rel/$name/"*) [ "$f" = "$manifest" ] || substantive=1 ;;
         esac
       done <<<"$cchanged"
-      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged" \
-         && [ "$(manifest_rest "$cmp_ref:$manifest")" != "$(manifest_rest "$new_spec")" ]; then
-        substantive=1
+      if [ "$substantive" -eq 0 ] && grep -qxF -e "$manifest" <<<"$cchanged"; then
+        local old_rest new_rest
+        old_rest="$(manifest_rest "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+        new_rest="$(manifest_rest "$new_spec")" || { manifest_unread "$manifest"; return 1; }
+        [ "$old_rest" = "$new_rest" ] || substantive=1
       fi
-      old_ver="$(manifest_version "$cmp_ref:$manifest")"
-      new_ver="$(manifest_version "$new_spec")"
+      old_ver="$(manifest_version "$cmp_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+      new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
       if [ "$substantive" -eq 0 ]; then
         if [ "$old_ver" != "$new_ver" ]; then
           echo "ERR check-plugin-drift --bump-required: $name's plugin.json version went ${old_ver:-<none>} -> ${new_ver:-<none>} but no other file of $name changed — a bump needs a change to the plugin; leave the version as it is" >&2
@@ -563,12 +575,13 @@ except Exception:
       if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
         continue
       fi
-      tip_ver="$(manifest_version "$tip_ref:$manifest")"
+      tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
       if [ -z "$new_ver" ] || ! version_above "$tip_ver" "$new_ver"; then
         local equal_rc=1 cut_why=""
         if [ -n "$base_ref" ]; then
           equal_raised "$old_ref" "$base_ref" "$manifest" "$old_ver" "$new_ver" "$tip_ver"; equal_rc=$?
         fi
+        [ "$equal_rc" -ne 3 ] || { manifest_unread "$manifest"; return 1; }
         if [ "$equal_rc" -eq 0 ]; then
           echo "check-plugin-drift --bump-required: $name $new_ver equals the base tip, raised from $old_ver at the merge-base: accepted"
           continue
@@ -586,9 +599,9 @@ except Exception:
     if ! git cat-file -e "$tip_ref:$manifest" 2>/dev/null; then
       continue
     fi
-    tip_ver="$(manifest_version "$tip_ref:$manifest")"
-    new_ver="$(manifest_version "$new_spec")"
-    if [ -z "$new_ver" ] || ! python3 -c 'import sys
+    tip_ver="$(manifest_version "$tip_ref:$manifest")" || { manifest_unread "$manifest"; return 1; }
+    new_ver="$(manifest_version "$new_spec")" || { manifest_unread "$manifest"; return 1; }
+    if [ -z "$new_ver" ] || ! python3 -I -c 'import sys
 def key(v):
     return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
 sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver" 2>/dev/null; then
@@ -615,7 +628,7 @@ if [ "${1:-}" = "--bump-required" ]; then
 fi
 
 highest_version() {
-  python3 -c '
+  python3 -I -c '
 import re, sys
 
 def numprefix(s):
@@ -634,7 +647,7 @@ if lines:
 }
 
 pin_hold_reason() {
-  python3 -c 'import datetime as d,json,os,sys
+  python3 -I -c 'import datetime as d,json,os,sys
 p,e,k,c,l,vm,now=sys.argv[1:8]
 hs=json.load(open(p)).get("holds",[]) if p and os.path.exists(p) else []
 n=lambda v:str(v).lstrip("vV")
@@ -705,8 +718,7 @@ for name, o in ups.items():
                     "release" if release else "", o.get("synced_base", "") if release else "",
                     o.get("tag_prefix", "")]))
 PY
-  pins_out="$(python3 -c "$_pins_py" "$MJSON" "$UPSTREAMS" 2>/dev/null | tr -d '\r')"
-  pins_rc=$?
+  pins_out="$(python3 -I -c "$_pins_py" "$MJSON" "$UPSTREAMS" 2>/dev/null | tr -d '\r')"; pins_rc=$?
   if [ "$pins_rc" -ne 0 ]; then
     echo "  ? marketplace.json / plugin-upstreams.json parse failed (python3 error) — pinned-remote class UNCHECKED."
     incomplete=1
@@ -919,8 +931,7 @@ if not only and os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
                 line('mkt:' + mname, 'commit_head', src['repo'], 'checkout',
                      expand(loc), '', tier)
 PY
-  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"
-  reg_rc=$?
+  reg_out="$(python3 -I -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"; reg_rc=$?
   if [ "$reg_rc" -ne 0 ]; then
     echo "  ? upstreams.json / known_marketplaces.json parse failed (python3 error) — carried-upstreams class UNCHECKED."
     incomplete=1
@@ -1127,7 +1138,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — fork-behind class UNCHECKED."
   incomplete=1
 else
-  python3 - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" "$MJSON" "${DRIFT_NOW-}" <<'PY'
+  python3 -I - "$REGISTRY" "$UPSTREAMS" "${DRIFT_ADAPTERS:-$ROOT/scripts/guardrails/himmel-adapters.json}" "$MJSON" "${DRIFT_NOW-}" <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys
 from urllib.parse import quote
 

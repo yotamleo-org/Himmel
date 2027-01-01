@@ -50,7 +50,7 @@ py_armor_mtime() {
         _m=$(stat -f %m "$1" 2>/dev/null) || _m=""
     fi
     if [ -z "$_m" ]; then
-        if py_armor_capture -c 'import os,sys; print(int(os.path.getmtime(sys.argv[1])))' "$1" 2>/dev/null; then
+        if py_armor_capture -I -c 'import os,sys; print(int(os.path.getmtime(sys.argv[1])))' "$1" 2>/dev/null; then
             _m="$PY_ARMOR_OUT"
         fi
     fi

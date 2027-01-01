@@ -266,7 +266,11 @@ output is captured and re-emitted only on the adapter's OWN stderr, and
 execution proceeds. The adapter always exits 0: the guardrail's own exit code is
 never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
-or a permission request. A guardrail that refuses and prints nothing gets a
+or a permission request. There an answer on stdout that begins like a JSON object
+and is not exactly one whole object is no verdict and refuses the call, which
+Claude Code's launcher lets run; any other text is a message.
+`scripts/hooks/test-codex-run-hook.sh` compares both for the ways a guardrail can
+end, except running out of time. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
 the two excepted ones an exit 2 counts only with a reason.
 
@@ -958,7 +962,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | handover-resume-armed | `.claude/commands/handover-resume-armed.md` | no | no | claude-only (claude-session): recovers a Claude Code session's stop point |
 | lanes | `.claude/commands/lanes.md` | yes | yes |  |
 | luna-backfill | `.claude/commands/luna-backfill.md` | yes | no | an operator job; manual-only |
-| morning-report | `.claude/commands/morning-report.md` | yes | no | an operator job; manual-only |
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |
@@ -1142,7 +1145,7 @@ the shared context assembler lands.
 
 ### CR gate in an adopter's own repo
 An adopter installs the gate on one repo, run from himmel's **primary checkout**, with
-`bash <primary-checkout>/scripts/cr/install-cr-gate.sh --target <path>`, then
+`bash <primary-checkout>/scripts/handover/install-cr-gate.sh --target <path>`, then
 reviews by starting a session whose cwd IS that repo and running a bare
 `/pr-check` there — `/pr-check` takes no argument, ever (operator
 ruling 2026-08-31); cwd alone selects the repo under review. The installed

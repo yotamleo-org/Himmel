@@ -4,7 +4,7 @@ set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-HERE="$(cd "$(dirname "$0")" && pwd)"; CS="$HERE/cr-scores.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; CS="$REPO/scripts/handover/cr-scores.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -582,5 +582,18 @@ print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_sym")" "[('arch-mode
   CR_LEDGER="$ARCH_L" bash "$CS" --json >/dev/null 2>&1; arch_bad_rc=$?
   check "ARCH5 corrupt .jsonl.zst archive fails closed with exit 2" "$arch_bad_rc" "2"
 fi
+
+place() { CR_LEDGER="$L" bash "$@" 2>&1; echo "rc=$?"; }
+check "the old place prints the same scorecard" "$(place "$HERE/cr-scores.sh")" "$(place "$CS")"
+contains "the old place prints a scorecard" "$(place "$HERE/cr-scores.sh")" "alpha"
+check "the old place refuses an unknown option" "$(place "$HERE/cr-scores.sh" --bogus)" $'cr-scores.sh: unknown option --bogus\nrc=2'
+
+git init -q "$tmp/here" && git init -q "$tmp/other" || exit 1
+cp "$L" "$tmp/here/.git/cr-critic-scores.jsonl" && sed 's/alpha/elsewhere/g' "$L" > "$tmp/other/.git/cr-critic-scores.jsonl" || exit 1
+for at in "$HERE/cr-scores.sh" "$CS"; do
+  git_dir_out="$(cd "$tmp/here" && env -u CR_LEDGER GIT_DIR="$tmp/other/.git" bash "$at" 2>&1)"
+  contains "a set GIT_DIR does not pick the ledger: ${at#"$REPO"/} reads the one it stands in" "$git_dir_out" "alpha"
+  not_contains "${at#"$REPO"/} does not read the ledger of GIT_DIR" "$git_dir_out" "elsewhere"
+done
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

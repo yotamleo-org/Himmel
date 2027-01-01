@@ -1321,7 +1321,7 @@ Run from the himmel **primary checkout** — the gate path below is baked in at
 install time and must name the primary checkout, never a worktree:
 
 ```sh
-bash scripts/cr/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
+bash scripts/handover/install-cr-gate.sh --target <path> [--remove] [--status] [--force]
 ```
 
 It writes the target's **real** `pre-push` slot (not `pre-push.legacy`, which
@@ -2428,6 +2428,11 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
 print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).
 Prefer asking the operator to echo specific values via the `!` prefix
 instead of bypassing.
+
+**How a name is judged.** A separator at the end of a name does not count, and
+a link is judged by the file it points to as well as by its own name. One limit
+is accepted: a name that the command puts together itself (two strings joined by
+an expression, a format string) is not worked out.
 
 **A quoted PATTERN is data, not a read target.** For the
 grep-family (`grep`, `egrep`, `fgrep`, `rg`, `ripgrep`, `ag`) and the
@@ -4505,7 +4510,7 @@ waited for, up to 9 minutes; then the review reads `busy`.
 ends, with the head and either the findings by rank and line or the reason it did
 not run. A head with only the start row counts as `interrupted`. No gate reads the
 file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
-under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+under the other reviewers' tables; `node scripts/handover/coderabbit-count.mjs` prints
 it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
@@ -5537,7 +5542,7 @@ derived from the hook's own location: `git worktree list --porcelain` names
 it first, with `git rev-parse --path-format=absolute --git-common-dir` as
 the fallback. It must be `--git-common-dir`, **not** `--git-dir`, which in
 a linked worktree resolves to `.git/worktrees/<name>` (the same subtlety
-`scripts/cr/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
+`scripts/handover/install-cr-gate.sh` solves for repos outside the himmel checkout). The REGISTRY is
 deliberately still read from the invoking checkout — `backends.json` is
 tracked, so a branch's own copy is the routing config under test there.
 
@@ -6766,30 +6771,27 @@ When both filters pass and a matched in-scope file is found, the detector
 emits a tab-separated finding line (`source-file TAB required-doc TAB reason`).
 It **always exits 0** — a broken warn-only hook must never stall a session.
 
-**Three surfaces, all gated by `HIMMEL_DOC_FRESHNESS`:**
+**Two surfaces, both gated by `HIMMEL_DOC_FRESHNESS`:**
 - **`advise` surface** — `/pr-check` prints findings at review time (pre-push).
 - **`session` surface** — `scripts/hooks/inject-doc-freshness.sh` (SessionStart
   hook) injects a `<system-reminder>` block over `origin/main...HEAD` at the
   start of each feature-branch session.
-- **`morning` surface** — `generate-morning-briefing.sh` includes a freshness
-  section in the daily morning report.
 
 **`HIMMEL_DOC_FRESHNESS` grammar** (default OFF; grammar mirrors `HIMMEL_INITIATIVE`):
-- `1` / `all` / `true` / `on` / `yes` — all three surfaces active.
-- Comma-subset e.g. `advise,session` — only those surfaces; `morning` stays off.
+- `1` / `all` / `true` / `on` / `yes` — both surfaces active.
+- Comma-subset e.g. `advise` — only that surface; `session` stays off.
 - `0` / `false` / `off` / `no` / unset — all surfaces off.
 - No `gate` surface — the hard blocking gate is `check-doc-guard.sh`, controlled
   by `.himmel-dev` + `DOC_GUARD_OK`.
 
-Read from the himmel clone's `.env` by the `session` and `morning` surfaces
+Read from the himmel clone's `.env` by the `session` surface
 (via `scripts/lib/load-dotenv.sh`); the `advise` surface also reads `.env` at
 `/pr-check` call time. A value exported in the launching shell or set in
 `~/.claude/settings.json "env" {}` overrides `.env`.
 
 **Bash-only.** There is no PowerShell execution path for
-these three surfaces: `/pr-check` is a Claude slash command running in Bash,
-the SessionStart hook is wired via Bash, and `generate-morning-briefing.sh`
-is a Bash script.
+these two surfaces: `/pr-check` is a Claude slash command running in Bash,
+and the SessionStart hook is wired via Bash.
 
 Smoke tests: `scripts/lib/test-doc-freshness.sh`,
 `scripts/hooks/test-inject-doc-freshness.sh`.

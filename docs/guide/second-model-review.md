@@ -166,7 +166,7 @@ Each signed lineage row records its source and `actor`. If the gate reports
 `no-impl-family`, the chief can stamp the model with `--model` or use
 `--author none` for a human or bot branch. To retire a wrong stamp, the chief
 uses `--void` for its source and model. The commands belong to
-`scripts/cr/set-impl-family.sh` and take `--worktree`.
+`scripts/handover/set-impl-family.sh` and take `--worktree`.
 
 Families follow the model ID. Claude, Opus, Sonnet, Haiku and Fable map to
 Anthropic. GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to

@@ -103,7 +103,7 @@ pin_mismatch() {
 
 NOT_RUN="scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
 scripts/cr/pr-check-prepublish.sh -> scripts/vm/boat/test-boat-run.sh x1
-scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
+scripts/handover/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
 scripts/lib/usage-preflight.sh -> scripts/lanes/codex-usage-probe.ts x2
@@ -347,7 +347,7 @@ EOF
 keeper="$(grep -F 'scripts/qa/qa-model-replay.mjs' "$DIR/pr-check-offbox-keeper.sh")"
 # shellcheck disable=SC2016
 check "$(grep -cF 'node "$anchor/scripts/qa/qa-model-replay.mjs"' <<<"$keeper") $(grep -c . <<<"$keeper")" "1 1" "the keeper runs the model program only from the machine's copy of the anchor"
-for new in scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
+for new in scripts/cr/pr-check-offbox-checkout.sh scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
   for list in core trust; do
     file="$ROOT/scripts/ci/core-paths.txt"
     [ "$list" = core ] || file="$ROOT/scripts/ci/ci-trust-paths.txt"

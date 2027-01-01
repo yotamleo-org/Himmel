@@ -17,7 +17,45 @@ import (
 
 	"himmel/core/internal/guards"
 	"himmel/core/internal/integrity"
+	"himmel/core/internal/shell"
 )
+
+func TestPortedChecksOfAnEntryReadTheCommandOnce(t *testing.T) {
+	var lines []*shell.Line
+	answer := func(in guards.Input, _ string) (guards.Decision, error) {
+		lines = append(lines, in.Line())
+		return guards.Decision{}, nil
+	}
+	p := newPortTrial(t, 5000, answer)
+	ports["second.sh"] = ports["ported.sh"]
+	p.write("scripts/hooks/second.sh", "exit 0\n")
+	p.chain = append(p.chain, "second.sh")
+	p.record()
+	if e, err := p.run(); err != nil || e.Deny {
+		t.Fatalf("%+v, %v", e, err)
+	}
+	if len(lines) != 2 || lines[0].Unsure != "" || lines[0] != lines[1] {
+		t.Errorf("two checks, two readings: %v", lines)
+	}
+}
+
+// The fault log names the check that faulted, not the one that ran after it.
+func TestFaultNamesItsOwnCheck(t *testing.T) {
+	var p *portTrial
+	p = newPortTrial(t, 5000, func(in guards.Input, _ string) (guards.Decision, error) {
+		p.write(portLib, "part=2\n")
+		return guards.Decision{}, guards.ErrNoAnswer
+	})
+	p.write("scripts/hooks/second.sh", "exit 0\n")
+	p.chain = append(p.chain, "second.sh")
+	p.record()
+	if _, err := p.run(); err == nil {
+		t.Fatal("no fault")
+	}
+	if name := Running.Load(); name == nil || *name != "ported.sh" {
+		t.Errorf("the fault is put on %v", *name)
+	}
+}
 
 // portTrial is a made-up project with one ported check that reads in one
 // library. Its bash file refuses with other words than the Go check.
@@ -26,7 +64,9 @@ type portTrial struct {
 	dir, home string
 	limit     int
 	command   string
+	cwd       string
 	chain     []string
+	when      map[string]string
 }
 
 const (
@@ -39,6 +79,7 @@ func sumOf(body []byte) string { return fmt.Sprintf("%x", sha256.Sum256(body)) }
 func newPortTrial(t *testing.T, limit int, answer func(guards.Input, string) (guards.Decision, error)) *portTrial {
 	t.Helper()
 	p := &portTrial{t: t, dir: t.TempDir(), home: t.TempDir(), limit: limit, command: "ls", chain: []string{"ported.sh"}}
+	p.cwd = p.dir
 	p.write(portScript, ". \"${BASH_SOURCE[0]%/*}/lib/part.sh\"\necho from bash >&2\nexit 2\n")
 	p.write(portLib, "part=1\n")
 	p.write(wrapperRel, "exit 0\n")
@@ -49,7 +90,7 @@ func newPortTrial(t *testing.T, limit int, answer func(guards.Input, string) (gu
 		files = append(files, guards.PortedFile{Path: rel, Blob: integrity.GitBlobSHA1(p.read(rel))})
 	}
 	was := ports
-	ports = map[string]port{"ported.sh": {answer, files}}
+	ports = map[string]port{"ported.sh": {answer: answer, files: files}}
 	t.Cleanup(func() { ports = was })
 	return p
 }
@@ -81,7 +122,11 @@ func (p *portTrial) record() {
 	var members []string
 	list := ""
 	for _, name := range p.chain {
-		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d}`, strings.TrimSuffix(name, ".sh"), name, p.limit))
+		when := ""
+		if w := p.when[name]; w != "" {
+			when = `,"when":` + w
+		}
+		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d%s}`, strings.TrimSuffix(name, ".sh"), name, p.limit, when))
 		list += name + "\n"
 	}
 	index := fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":"PreToolUse","members":[%s]}]}`, strings.Join(members, ","))
@@ -107,7 +152,7 @@ func (p *portTrial) record() {
 func (p *portTrial) run() (Entry, error) {
 	return RunEntry(Options{Harness: "claude", Event: "PreToolUse", Project: p.dir, IndexPath: p.index(),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + p.home}},
-		[]byte(`{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"`+p.command+`"}}`))
+		[]byte(`{"session_id":"s1","hook_event_name":"PreToolUse","cwd":"`+p.cwd+`","tool_name":"Bash","tool_input":{"command":"`+p.command+`"}}`))
 }
 
 func (p *portTrial) refusedBy(label, words string) {
@@ -290,7 +335,7 @@ func noAnswer(guards.Input, string) (guards.Decision, error) {
 // compared puts answer in the table for the bash file as it is now.
 func (p *portTrial) compared(answer func(guards.Input, string) (guards.Decision, error)) {
 	p.record()
-	ports["ported.sh"] = port{answer, []guards.PortedFile{{Path: portScript, Blob: integrity.GitBlobSHA1(p.read(portScript))}}}
+	ports["ported.sh"] = port{answer: answer, files: []guards.PortedFile{{Path: portScript, Blob: integrity.GitBlobSHA1(p.read(portScript))}}}
 }
 
 func TestPortedCheckWithoutAnAnswerRunsItsBashFile(t *testing.T) {

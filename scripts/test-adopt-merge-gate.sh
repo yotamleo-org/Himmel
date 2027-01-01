@@ -221,6 +221,26 @@ STUB
   [ "$rc:$out" = '0:hit .claude/settings.json' ] \
     || fail "R8: a core path is not a hit beside an adopter line (rc=$rc): $out"
   echo "ok: an adopter-declared path is a trust-path hit; an undeclared path stays none; core paths still hit"
+  local critics_row='^scripts/handover/critics[.]json$'
+  mkdir -p "$target/scripts/handover" || exit 1
+  sha=$(core_pr scripts/handover/critics.json) || exit 1
+  rc=0; out=$(core_check "$sha") || rc=$?
+  [ "$rc:$out" = '0:hit scripts/handover/critics.json' ] \
+    || fail "a fresh project does not hit the reviewer list at its new place (rc=$rc): $out"
+  cp "$trust" "$work/core-full" && grep -vxF "$critics_row" "$work/core-full" > "$trust" || exit 1
+  HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
+  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: an older trust list' || exit 1
+  sha=$(core_pr scripts/handover/critics.json) || exit 1
+  rc=0; out=$(core_check "$sha") || rc=$?
+  [ "$rc:$out" = "2:list core-missing $critics_row" ] \
+    || fail "an older project let the reviewer list at its new place through (rc=$rc): $out"
+  cp "$work/core-full" "$trust" && HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
+  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: add the named row' || exit 1
+  sha=$(core_pr scripts/handover/critics.json) || exit 1
+  rc=0; out=$(core_check "$sha") || rc=$?
+  [ "$rc:$out" = '0:hit scripts/handover/critics.json' ] \
+    || fail "the added row does not make the new place a hit (rc=$rc): $out"
+  echo "ok: the reviewer list at its new place hits; an older list refuses with the row to add"
   grep -vxF '^[.]claude/settings[.]json$' "$trust" > "$work/core-trimmed" && cp "$work/core-trimmed" "$trust" || exit 1
   HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
   HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: trim the trust list' || exit 1
@@ -252,9 +272,9 @@ STUB
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 125' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 123 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 125 file rows recorded"
+  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 124' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected 122 portable file rows plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all 124 file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"

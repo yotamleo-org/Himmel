@@ -27,6 +27,7 @@ suite="$1"; shift
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
+LOOK="$ROOT/scripts/lib/look-timeout.sh"
 logs=$(tmpdir) || exit 1
 trap 'rm -rf "$logs"' EXIT
 jobs=${BUN_TEST_JOBS:-4}
@@ -137,24 +138,31 @@ else
   done
 fi
 run_bucket() {
-  local i="$1" a="$2" l rc began=$SECONDS lim file said
-  local args=()
-  lim=$((total - SECONDS + started))
+  local i="$1" a="$2" l rc began=$SECONDS lim most file said
+  local args=() look=()
+  most=$((total - SECONDS + started))
+  [ "$most" -ge 1 ] || most=1
+  lim=$most
   [ "$lim" -le "$limit" ] || lim=$limit
-  [ "$lim" -ge 1 ] || lim=1
+  look=(bash "$LOOK" --name "$suite attempt $a" --log "$logs/$i.$a.log" --report "$logs/$i.$a.look" --limit "$lim" --most "$most" --grace 0 --)
   export BUN_TEST_TRACE="$logs/$i.$a.file"
   export BUN_TEST_PART=1/1
   [ ! -s "$logs/part.$i" ] || BUN_TEST_PART=$(<"$logs/part.$i")
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do [ "$a$l" = 2--dots ] || args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- "${look[@]}" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
   else
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- "${look[@]}" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
     rc=$?
   fi
-  if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - began)) -ge "$lim" ]; then
+  if [ "$nb" -eq 1 ]; then
+    tee -a "$logs/$i.$a.log" < "$logs/$i.$a.look"
+  else
+    cat "$logs/$i.$a.look" >> "$logs/$i.$a.log"
+  fi
+  if [ "$rc" -eq 124 ] && [ $((SECONDS - began)) -ge "$lim" ] && grep -q ', stopping it\. Its processes:$' "$logs/$i.$a.look"; then
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"

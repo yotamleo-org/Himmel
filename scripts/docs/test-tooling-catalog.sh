@@ -31,7 +31,7 @@ mkfix() {
     cp "$ROOT/scripts/lanes/plugin-profiles.json" "$d/scripts/lanes/" || return 1
     cp "$ROOT/scripts/plugin-upstreams.json" "$d/scripts/" || return 1
     cp "$ROOT/.claude/settings.json" "$d/.claude/" || return 1
-    files=$(cd "$ROOT" && find marketplace/plugins \( -path '*/.claude-plugin/plugin.json' -o -path '*/skills/*/SKILL.md' -o -path '*/commands/*.md' -o -name hooks.json \) -type f; echo "$SCRIPT_LIST"; echo scripts/handover/chief-kit/platform-dropped.re)
+    files=$(cd "$ROOT" && find marketplace/plugins \( -path '*/.claude-plugin/plugin.json' -o -path '*/skills/*/SKILL.md' -o -path '*/commands/*.md' -o -name hooks.json \) -type f; echo "$SCRIPT_LIST"; echo scripts/handover/platform-dropped.re)
     (cd "$ROOT" && printf '%s\n' "$files" | tar cf - -T -) | (cd "$d" && tar xf -) || return 1
     local p
     while IFS= read -r p; do
@@ -136,14 +136,14 @@ else
 fi
 
 if d=$(fixture nodropped); then
-    rm -f "$d/scripts/handover/chief-kit/platform-dropped.re"
-    expect_fail "no pattern file: a deleted platform-dropped.re fails, naming it" "$d" "missing source scripts/handover/chief-kit/platform-dropped.re"
+    rm -f "$d/scripts/handover/platform-dropped.re"
+    expect_fail "no pattern file: a deleted platform-dropped.re fails, naming it" "$d" "missing source scripts/handover/platform-dropped.re"
 else
     bad "no pattern file: fixture" "could not build the fixture"
 fi
 
 if d=$(fixture emptydropped); then
-    printf '# comment only\n' >"$d/scripts/handover/chief-kit/platform-dropped.re"
+    printf '# comment only\n' >"$d/scripts/handover/platform-dropped.re"
     expect_fail "empty pattern file: a comment-only platform-dropped.re fails, naming it" "$d" "platform-dropped.re holds no pattern"
 else
     bad "empty pattern file: fixture" "could not build the fixture"

@@ -1822,6 +1822,14 @@ ledger_job_outcome() {
   return 0
 }
 
+crontab_rows() (
+  export LC_ALL=C
+  crontab -l
+  _r=$?
+  printf x
+  exit "$_r"
+)
+
 ledger_teardown_bridge_agent() {
   local plist entry="" verdict target status=0 service_not_found=113
   plist=$(m_path "$_ix_bagent")
@@ -2125,7 +2133,7 @@ EOF
   fi
   if command -v crontab >/dev/null 2>&1; then
     _cron_err=$(mktemp)
-    _cron_snap=$(LC_ALL=C crontab -l 2>"$_cron_err"; _r=$?; printf x; exit "$_r")
+    _cron_snap=$(crontab_rows 2>"$_cron_err")
     _cron_rc=$?
     _cron_out=$(printf '%s' "${_cron_snap%x}")
     if [ "$_cron_rc" -eq 0 ]; then
@@ -2165,7 +2173,7 @@ $_cron_hit
 EOF
         else
           _cron_changed=0
-          _cron_now=$(LC_ALL=C crontab -l 2>/dev/null; _r=$?; printf x; exit "$_r") || _cron_changed=1
+          _cron_now=$(crontab_rows 2>/dev/null) || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
             case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
@@ -2195,7 +2203,7 @@ EOF
           fi
         fi
       fi
-    elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
+    elif [ "$_cron_rc" -eq 1 ] && [ -z "$_cron_out" ] && [[ "$(cat "$_cron_err")" =~ ^([^[:space:]]*crontab:\ )?no\ crontab\ for\ [^[:space:]]+$ ]]; then
       :
     else
       _query_failed=1
@@ -2420,7 +2428,7 @@ elif [ "$SKIP_HOOKS" -eq 1 ]; then
   echo "  kept (--skip-hooks)."
 elif ! class_removes "$_ix_ghooks"; then
   echo "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
-elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
+elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(env LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
   if _hooks_probe_dir="$(CDPATH='' cd -- "$HOOKS_REPO_ROOT" 2>/dev/null && pwd -P)" && [ -n "$_hooks_probe_dir" ]; then
     _hooks_found_git=0
     _hooks_unresolved_reason=""
@@ -2919,6 +2927,7 @@ EOF
         fi
         continue
       fi
+      _strip_block="no block was there when it was checked"
       if [ -f "$_p" ]; then
         _ext_rc=0
         _ext_text="$(bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --extract "$_p" 2>/dev/null)" || _ext_rc=$?
@@ -2940,9 +2949,10 @@ EOF
             prov_read_outcome kept "$(jq -nc --arg p "$_p" '{kind:"block",path:$p,unit:$p}')" block-unrecorded-modified
             continue
           fi
+          _strip_block="$_ext_text"
         fi
       fi
-      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" "$_p" "$_dry"; then
+      if ! bash "$SCRIPT_DIR/lib/unwire-user-claude-md.sh" --only-block "$_strip_block" "$_p" "$_dry"; then
         fail_step "[6/8] user rule file: could not strip himmel's block from $_p"
       elif [ "$_dry" -eq 0 ] && [ -f "$_p" ]; then
         _probe_rc=0
@@ -3256,13 +3266,13 @@ remove_command_shim() {
     fail_step "[8/8] command shim $_name: $_f could not be removed"
   fi
 }
-for _shim in himmelctl himmelctl.js himmel; do
+for _shim in himmelctl himmelctl.js himmel himmel-secrets; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
 qmd_boot_unit_is_ours() {
   local _line _form _var _env="" _one _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  _line=$(LC_ALL=C grep -m1 '^ExecStart=' "$1" 2>/dev/null) || return 1
+  { _line=$(env LC_ALL=C grep -m1 '^ExecStart=' "$1"); } 2>/dev/null || return 1
   [[ "$_line" =~ $_re ]] || return 1
   for _var in QMD_MCP_URL QMD_HTTP_TOKEN_FILE QMD_HTTP_AUTH_FILE QMD_WAIT_TRIES QMD_DAEMON_OFF_FLAG; do  # t13b-ok: names of settings only, starts nothing
     _one=$(LC_ALL=C grep -E "^Environment=\"$_var=([^\"\\]|\\\\.)*\"\$" "$1" 2>/dev/null | head -n 1)
@@ -3934,7 +3944,13 @@ remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
-[ "$LEDGER_OK" -eq 1 ] && { prov_read_reconcile_report; echo ""; }
+if [ "$LEDGER_OK" -eq 1 ]; then
+  prov_read_reconcile_report
+else
+  _dry_lbl=""; [ "$DRY_RUN" -eq 1 ] && _dry_lbl="DRY: "
+  echo "${_dry_lbl}Reconcile report - no install record; the 'kept' lines above name what stays"
+fi
+echo ""
 
 if [ "$LEDGER_OK" -eq 1 ]; then
   if [ "$HALTED" -eq 1 ]; then
@@ -3948,7 +3964,7 @@ if [ "$LEDGER_OK" -eq 1 ]; then
       _prov_handled_keys=""
       if [ -n "$_prov_session_iid" ] && [ -n "$_prov_scan_ledger" ] && [ -f "$_prov_scan_ledger" ]; then
         _prov_handled_keys="$(jq -c --arg iid "$_prov_session_iid" \
-          'select(.iid==$iid and (.op=="restored" or .op=="removed" or (.op=="kept" and (.reason != "user-modified" and .reason != "already-absent" and .reason != "no-systemctl" and .reason != "unrecorded-plugin")))) | [(.path // ""), (.unit // "")]' \
+          "$PROV_READ_HANDLED_JQ"'select(.iid==$iid and handled(.op; .reason)) | [(.path // ""), (.unit // "")]' \
           "$_prov_scan_ledger")"
       fi
       _prov_handled_keys="

@@ -259,7 +259,7 @@ update_hermes() {
     local head_before
     head_before=$(git -C "$src" rev-parse HEAD 2>/dev/null || echo "?")
     local fetch_err fetch_rc
-    fetch_err=$(LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
+    fetch_err=$(env LC_ALL=C git -C "$src" fetch -q "$remote" "$merge_ref" 2>&1 >/dev/null) && fetch_rc=0 || fetch_rc=$?
     if [ "$fetch_rc" -ne 0 ]; then
         if grep -qiE 'could not resolve host|failed to connect|connection timed out|connection refused|operation timed out|network is unreachable|temporary failure in name resolution|could not resolve proxy|no route to host|couldn'"'"'t resolve host|network unreachable' <<< "$fetch_err"; then
             echo "    skip: could not reach origin (offline?)."
@@ -1174,18 +1174,12 @@ EOF
         fi
     fi
 
-    local mrc="$ROOT/scripts/handover/morning-report-cadence.sh" mout mrc_rc=0
-    if [ -f "$mrc" ]; then
-        if [ "$mode" = "check" ]; then
-            echo "    would run: bash scripts/handover/morning-report-cadence.sh arm --auto"
-        else
-            mout="$(bash "$mrc" arm --auto 2>&1)" || mrc_rc=$?
-            case "$mrc_rc" in
-                0) echo "    morning-report cadence: ${mout##*$'\n'}" ;;
-                5) echo "    morning-report cadence: skipped, no handover root" ;;
-                *) _drift_add "morning-report cadence could not be armed: $(printf '%s' "$mout" | tail -n 1)" "bash scripts/handover/morning-report-cadence.sh arm" ;;
-            esac
-        fi
+    local cron_tab
+    cron_tab="$("${DOCTORCAD_CRONTAB:-crontab}" -l 2>/dev/null | grep -v '^[[:space:]]*#')" || cron_tab=""
+    if grep -qF '# HIMMEL-MorningReport' <<< "$cron_tab"; then
+        _drift_add "the morning-report job is retired and its crontab line does nothing" "crontab -e, then delete the line that ends in # HIMMEL-MorningReport"
+        grep -qF '# HIMMEL-Doctor' <<< "$cron_tab" \
+            || _drift_add "nothing sends the API credit alert any more: the daily health check does it now and is not scheduled" "bash scripts/doctor-cadence.sh arm"
     fi
 
     if [ -z "$DRIFT_LINES" ]; then
@@ -2899,7 +2893,7 @@ _sync_probe_tools() {
         echo "    skip: registry, drift guard, apply-tool-upgrade.sh or python3 not available."
         return 0
     fi
-    entries=$(python3 - "$registry" <<'PY' 2>/dev/null | tr -d '\r'
+    entries=$(python3 -I - "$registry" <<'PY' 2>/dev/null | tr -d '\r'
 import json, sys
 try:
     reg = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -2992,7 +2986,7 @@ _probe_tool_row() { PROBE_TOOL_ROWS="${PROBE_TOOL_ROWS}$1|$2|${3//|//}"$'\n'; }
 _semver_cmp() {
     [ -n "$1" ] && [ -n "$2" ] || return 2
     command -v python3 >/dev/null 2>&1 || return 2
-    python3 - "$1" "$2" <<'PY' 2>/dev/null || return $?
+    python3 -I - "$1" "$2" <<'PY' 2>/dev/null || return $?
 import re, sys
 def key(v):
     v = v.strip().lstrip('vV')

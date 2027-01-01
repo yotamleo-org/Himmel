@@ -339,6 +339,50 @@ run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" >/dev/null 2>&1; rc74b=$?
 check "RED74b: exits 0" "$rc74b" "0"
 check "RED74b: the user's own bytes are back exactly" "$(cat "$T74B"; printf x)" "$(printf '# mine\nx')"
 
+echo "==== RED74c (3877): a run without an install record prints its one-line report, wet and dry ===="
+new_case red74c
+# shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
+T74C="$HOME/.claude/CLAUDE.md"
+seed_block_unrecorded "$T74C" $'# mine\n'
+out74c=$(run_uninstall_fx --dry-run "${BLK_UNINSTALL_ARGS[@]}" 2>&1)
+check "RED74c: the dry run prints one report" "$(printf '%s\n' "$out74c" | grep -c '^DRY: Reconcile report - no install record')" "1"
+out74c=$(run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" 2>&1)
+check "RED74c: the real run prints one report" "$(printf '%s\n' "$out74c" | grep -c '^Reconcile report - no install record')" "1"
+
+echo "==== RED74d (3877): an edit inside an UNRECORDED block between the check and the strip stays ===="
+new_case red74d
+# shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
+T74D="$HOME/.claude/CLAUDE.md"
+seed_block_unrecorded "$T74D" $'# mine\n'
+mkdir -p "$CASE_DIR/latebin"
+cat > "$CASE_DIR/latebin/sed" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *user-scope-claude-md-template.md) awk -v b="$BLK_BEGIN" '{print} \$0==b{print "typed inside meanwhile"}' "$T74D" > "$T74D.new" && mv "$T74D.new" "$T74D" ;;
+esac
+exec "$(command -v sed)" "\$@"
+STUB
+chmod +x "$CASE_DIR/latebin/sed"
+out74d=$(PATH="$CASE_DIR/latebin:$PATH" run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" 2>&1)
+check "RED74d: the edit is still there" "$(grep -c 'typed inside meanwhile' "$T74D")" "1"
+check "RED74d: the run says why" "$(printf '%s\n' "$out74d" | grep -c 'changed since it was checked')" "1"
+
+echo "==== RED74e (3877): a block saved after the check found none is not removed ===="
+new_case red74e
+# shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
+T74E="$HOME/.claude/CLAUDE.md"
+mkdir -p "$CASE_DIR/latebin" "${T74E%/*}"; printf '# mine\n' > "$T74E"
+cat > "$CASE_DIR/latebin/bash" <<STUB
+#!$(command -v bash)
+"$(command -v bash)" "\$@"; rc=\$?
+case "\$*" in *"--extract $T74E") printf '%s\n' "$BLK_BEGIN" "my own rule" "$BLK_END" >> "$T74E" ;; esac
+exit "\$rc"
+STUB
+chmod +x "$CASE_DIR/latebin/bash"
+out74e=$(PATH="$CASE_DIR/latebin:$PATH" run_uninstall_fx "${BLK_UNINSTALL_ARGS[@]}" 2>&1)
+check "RED74e: the block the user just saved is still there" "$(grep -c 'my own rule' "$T74E")" "1"
+check "RED74e: the run says why" "$(printf '%s\n' "$out74e" | grep -c 'changed since it was checked')" "1"
+
 echo "==== RED75 (S2d, Q5): an UNRECORDED block that differs from the template is kept -- it may hold the user's edits ===="
 new_case red75
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell
@@ -381,10 +425,10 @@ check "RED76: the entry carries the compare command" "$(printf '%s\n' "$out76" |
 check "RED76: the take-back command saves the live file first" \
   "$(printf '%s\n' "$out76" | grep -c -F "cp -p $S3_DEST $S3_DEST.mine")" "1"
 check "RED76: the take-back command refuses to overwrite an existing .mine" \
-  "$(printf '%s\n' "$out76" | grep -c -F "test ! -e $S3_DEST.mine && cp -p $S3_DEST $S3_DEST.mine")" "1"
+  "$(printf '%s\n' "$out76" | grep -c -F "test ! -e $S3_DEST.mine && test ! -L $S3_DEST.mine && cp -p $S3_DEST $S3_DEST.mine")" "1"
 check "RED76: the take-back command is printed" "$(printf '%s\n' "$out76" | grep -c -F "cp $S3_BACKUP $S3_DEST")" "1"
 check "RED76: no printed command deletes the live file" "$(printf '%s\n' "$out76" | grep -c -E "(rm|unlink|shred)( -[a-z]+)* .*$S3_DEST")" "0"
-check "RED76: the held-backups line counts it" "$(printf '%s\n' "$out76" | grep -c -E '^  backups held: 1 ')" "1"
+check "RED76: the held-backups line counts it" "$(printf '%s\n' "$out76" | grep -c -E '^  backups held: 1, and 1 of ')" "1"
 check "RED76: the backup is still on disk" "$([ -f "$S3_BACKUP" ] && echo yes || echo no)" "yes"
 
 echo "==== RED76b (S3): a DRY run labels the report DRY and still lists the kept unit ===="
