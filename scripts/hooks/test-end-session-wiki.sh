@@ -1121,11 +1121,11 @@ printf 'o1\n' > "$SB/proj/old.txt"
 run_hook "$SB" >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"
 FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
-if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "- commit \`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" &&
-    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' &&
+if [ -f "$NOTE" ] && grep -Fxq -- "- \`a.txt\`" <<< "$FILES_SEC" &&
+    grep -Fxq -- "- \`b.txt\`" <<< "$FILES_SEC" &&
+    grep -Fq -- "- commit \`" <<< "$FILES_SEC" &&
+    grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" <<< "$FILES_SEC" &&
+    ! grep -Eq 'unrelated|old\.txt|before the session|side only' <<< "$FILES_SEC" &&
     grep -Fxq 'files_touched: 2' "$NOTE"; then
     pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
 else
