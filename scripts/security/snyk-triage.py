@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Says for each Code finding of a scan report whether the list of judged findings settles it.
+
+Usage: snyk-triage.py <report.json> <list.tsv>
+Prints one line per finding, tab separated: id, rule, file, "settled" or "open", the verdict or why it is open, mark.
+The mark stands for the first and the last line of the finding's path; the list can hold it. Exit 2: cannot read them.
+"""
+import functools
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+def plain(line):
+    return ' '.join(line.split())
+
+
+def main(report, listed):
+    try:
+        data = json.loads(Path(report).read_text(encoding='utf-8'))
+        rows = [line.split('\t') for line in Path(listed).read_text(encoding='utf-8').splitlines()
+                if line.strip() and not line.lstrip().startswith('#')]
+    except (OSError, ValueError) as error:
+        print(f'snyk-triage: {error}', file=sys.stderr)
+        return 2
+    judged = {row[0]: row + [''] * (7 - len(row)) for row in rows if len(row) > 4}
+
+    @functools.lru_cache(maxsize=None)
+    def lines(path):
+        shown = subprocess.run(['git', '-C', str(data.get('repo')), 'show', f"{data.get('head')}:{path}"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return [plain(line) for line in shown.stdout.decode('utf-8', 'replace').split('\n')] if shown.returncode == 0 else []
+
+    def mark(item):
+        path = [item['locations'][0]]
+        if item.get('codeFlows'):
+            path = [step['location'] for step in item['codeFlows'][0]['threadFlows'][0]['locations']]
+        texts = []
+        for place in (path[0]['physicalLocation'], path[-1]['physicalLocation']):
+            text = lines(place['artifactLocation']['uri'])
+            number = place.get('region', {}).get('startLine', 0)
+            if not 0 < number <= len(text):
+                return ''
+            texts.append(text[number - 1])
+        return hashlib.sha256('\n'.join(texts).encode()).hexdigest()[:16]
+
+    def state(row, rule, path, now):
+        if row is None or row[1] not in ('false-positive', 'hardened'):
+            return 'open', ''
+        if (row[2], row[3]) != (rule, path):
+            return 'open', f'its triage row names {row[2]} in {row[3]}'
+        if row[5] and row[5] != now:
+            return 'open', 'the code its triage row was judged by has changed'
+        if row[6]:
+            where, _, text = row[6].partition(': ')
+            if not plain(text) or plain(text) not in lines(where):
+                return 'open', f'the check its triage row leans on is gone from {where}'
+        return 'settled', row[1]
+
+    said = {}
+    for run in (data.get('code') or {}).get('runs') or []:
+        for item in run.get('results') or []:
+            name = (item.get('fingerprints') or {}).get('identity')
+            if not name:
+                continue
+            path = item['locations'][0]['physicalLocation']['artifactLocation']['uri']
+            now = mark(item)
+            answer = (*state(judged.get(name), item['ruleId'], path, now), now)
+            key = (name, item['ruleId'], path)
+            if key not in said or answer[0] == 'open':
+                said[key] = answer
+    for key, answer in said.items():
+        print(*key, *answer, sep='\t')
+    return 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    sys.exit(main(*sys.argv[1:]))
