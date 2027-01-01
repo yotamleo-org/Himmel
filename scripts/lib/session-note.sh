@@ -9,13 +9,14 @@ without_cut_keys() {
         | "(?:[\\s\"\u0027`,>]|\\\\+(?:[nrt]|\\n))*" as $gap
         | "(?:[ \\t\\r\"\u0027`,>]|\\\\+r)*(?:\\n|\\\\+n)[ \\t>\"\u0027`]*" as $newline
         | "(?!\($c)|[ \\t]*[^\\s\"\u0027`,>\\\\…])" as $lineend
-        | "(?=[A-Za-z/]*[0-9+=]|[A-Za-z]*[a-z][A-Z])\($c){20,}(?!\($c)|[._-][A-Za-z0-9])" as $long
+        | "(?=[A-Za-z/]*[0-9+=]|[A-Za-z]*[a-z][A-Z]|[A-Z]{20})\($c){20,}(?!\($c)|[._-][A-Za-z0-9])" as $long
         | "(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash): [^\\n\\\\]*" as $header
         | "^(?![ \\t\"\u0027`,>]+/)(?>(?:\($gap)(?:\($header)|\($long))|\($newline)(?:\($c){20,}|(?!EOF(?!\($c)))\($keylike)\($c){1,19})\($lineend))*)(?:\($gap)-----END[A-Z0-9 _]*-*)?" as $after
         | "(?:[\\s\"\u0027`,>]|[nrt\\n]\\\\+)*" as $gap
         | "[ \\t>\"\u0027`]*(?:\\n|n\\\\+)(?:[ \\t\\r\"\u0027`,>]|r\\\\+)*" as $newline
         | "(?=[ \\t>\"\u0027`]*(?:\\n|n\\\\|$))" as $linestart
-        | "(?=[A-Za-z/]*[0-9+=]|[A-Za-z]*[A-Z][a-z])\($c){20,}?(?=[nrt]\\\\|[^A-Za-z0-9+/=]|$)" as $long
+        | "(?=[A-Za-z]*(?:[0-9+/=]|[A-Z][A-Za-z])|[A-Z](?!\($c)))" as $keylike
+        | "(?=[A-Za-z/]*[0-9+=]|[A-Za-z]*[A-Z][a-z]|[A-Z]{20})\($c){20,}?(?=[nrt]\\\\|[^A-Za-z0-9+/=]|$)" as $long
         | "^(?:\($gap)\($c){1,19}(?=\($gap)\($long)))?(?>(?:\($gap)\($long)|\($newline)(?:\($c){20,}?|\($keylike)\($c){1,19}?)\($linestart))+)" as $before
         | def taken($pattern): [match($pattern).length][0] // 0;
           def part($opened; $closes):

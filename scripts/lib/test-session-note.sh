@@ -211,6 +211,9 @@ hides "a line of small letters is hidden" "$open
 abcdefghijklmnopqrstuvwx
 after" "$gone
 after"
+hides "capitals right behind the first line are hidden" "$open ABCDEFGHIJKLMNOPQRSTUVWX
+after" "$gone
+after"
 hides "a path after the first line stays" "grep -c '$open' /home/me/Documents/vault/notes/file.md
 grep -rn \"$open\" scripts/hooks/testdata/fixture.jsonl" "grep -c '$gone' /home/me/Documents/vault/notes/file.md
 grep -rn \"$gone\" scripts/hooks/testdata/fixture.jsonl"
@@ -220,6 +223,13 @@ EOF
 after" "cat <<EOF
 $gone
 EOF
+after"
+hides "a word on its own line before the last line stays" "one
+Before
+$close
+after" "one
+Before
+$gone
 after"
 hides "a word before a quoted last line stays" "see step2 \`$close\` there" "see step2 \`$gone\` there"
 hides "cut off at the start, in one line with written line breaks" "echo \"$(line 1)\\n$(line 2)\\nSh0rt=\\n$close\" > f" "echo \"$gone\" > f"
