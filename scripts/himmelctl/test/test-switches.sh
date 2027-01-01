@@ -232,7 +232,7 @@ by_account() (
 check "with two homes the row names the account's settings" has "$(by_account json_get guard:rogue-schedule where)" "$ACCOUNT/.himmel/config.json"
 check "a policy value is the account's" [ "$(by_account json_get policy:HIMMEL_FLEET_CAP state)" = 7 ]
 BACK="$(by_account json_get guard:rogue-schedule back)"
-check "the command comes from the same settings as the mode" [ "$BACK" = "from your own terminal: HOME='$ACCOUNT' himmelctl config set policy.guards.rogue-schedule off" ]
+check "the command comes from the same settings as the mode" [ "$BACK" = "from your own terminal: env HOME='$ACCOUNT' himmelctl config set policy.guards.rogue-schedule off" ]
 by_account run_shown "$BACK"
 check "and it switches the check off" [ "$(by_account json_get guard:rogue-schedule state)" = off ]
 
@@ -242,6 +242,13 @@ check "empty guard settings do not stop the listing" [ "$RC" -eq 0 ]
 for id in $SHARERS; do check "the older setting shows as on: $id" is "guard:$id" state on; done
 run_shown "$(json_get guard:agy-native-orchestration back)"
 for id in $SHARERS; do check "and the shown command switches it off: $id" is "guard:$id" state off; done
+mkdir -p "$W/station"
+printf '{}' > "$HOME/.himmel/config.json"
+printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}' > "$W/station/config.json"
+by_station() ( export HIMMEL_CONFIG_DIR="$W/station" HIMMEL_LUNA_CONFIG_PATH="$W/station/config.json"; "$@"; )
+check "the older setting in the station's own folder shows as on" [ "$(by_station json_get guard:worktree-ceiling state)" = on ]
+by_station run_shown "$(by_station json_get guard:worktree-ceiling back)"
+check "and the shown command switches it off there" [ "$(by_station json_get guard:worktree-ceiling state)" = off ]
 printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
 check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on
 check "and its way back names the command that shows why" has "$(json_get guard:worktree-ceiling back)" "could not be read, so this check enforces; see what is wrong: himmelctl config list policy"

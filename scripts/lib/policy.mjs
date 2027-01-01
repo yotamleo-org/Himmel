@@ -209,9 +209,9 @@ export function specSignerPolicy() {
   }
 }
 
-export function explain(kind, key) {
+export function explain(kind, key, legacyEnabled = false) {
   switch (kind) {
-    case 'guard': return guardLayered(key, false);
+    case 'guard': return guardLayered(key, legacyEnabled);
     case 'limit': return limitLayered(key);
     case 'feature': return featureLayered(key);
     default: throw new Error('expected guard, limit or feature');
@@ -296,7 +296,7 @@ function main([action, key, value, json]) {
     case 'raised': console.log(raisedMode(key)); break;
     case 'limit': console.log(policyLimit(key)); break;
     case 'feature': console.log(policyFeature(key, value === undefined ? undefined : value === 'on')); break;
-    case 'explain': console.log(JSON.stringify(explain(key, value))); break;
+    case 'explain': console.log(JSON.stringify(explain(key, value, json === '1'))); break;
     case 'validate': {
       const result = validate(key, value, JSON.parse(json));
       if (!result.ok) {

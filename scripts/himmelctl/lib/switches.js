@@ -158,6 +158,16 @@ function modeIsRead(guard) {
   return Object.keys(guard.group).length > 0 || Object.hasOwn(data.modeReaders, guard.legacyKey);
 }
 
+function olderSetting(key) {
+  const file = path.join(process.env.HIMMEL_CONFIG_DIR || path.join(home(), '.himmel'), 'config.json');
+  try {
+    if ([path.dirname(file), file].some((name) => fs.lstatSync(name).isSymbolicLink())) return false;
+    return JSON.parse(fs.readFileSync(file, 'utf8')).policy.workflowGuards[key] === true;
+  } catch {
+    return false;
+  }
+}
+
 function modeReader(root) {
   const read = new Map();
   const ask = (...words) => {
@@ -165,9 +175,9 @@ function modeReader(root) {
       { cwd: root, encoding: 'utf8', timeout: 30000 });
     return r.status === 0 ? r.stdout.trim() : null;
   };
-  return (id) => {
+  return ({ id, legacyKey }) => {
     if (!read.has(id)) {
-      const mode = JSON.parse(ask('explain', 'guard', id));
+      const mode = JSON.parse(ask('explain', 'guard', id, olderSetting(legacyKey) ? '1' : '0'));
       const raised = mode && mode.layer !== 'error' && mode.value !== 'off' ? ask('raised', id) : 'off';
       read.set(id, mode && raised && { ...mode, raised: raised !== 'off' });
     }
@@ -178,7 +188,11 @@ function modeReader(root) {
 function ownCommand(config) {
   const account = path.dirname(path.dirname(config));
   const real = (dir) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
-  return home() && real(home()) !== real(account) ? `HOME=${quote(account)} himmelctl` : 'himmelctl';
+  const words = [
+    ...(process.env.HIMMEL_LUNA_CONFIG_PATH ? ['-u HIMMEL_LUNA_CONFIG_PATH'] : []),
+    ...(home() && real(home()) !== real(account) ? [`HOME=${quote(account)}`] : []),
+  ];
+  return words.length ? `env ${words.join(' ')} himmelctl` : 'himmelctl';
 }
 
 function guardRow(guard, { root, config, modeOf, registry }) {
@@ -186,7 +200,7 @@ function guardRow(guard, { root, config, modeOf, registry }) {
   const where = `${config} policy.guards`;
   if (onlyEnforces(guard)) return listed(id, 'on', where, 'this check only enforces; there is nothing to switch');
   const sharers = registry.filter((g) => g.id === guard.id || (guard.legacyKey && g.legacyKey === guard.legacyKey))
-    .map((g) => ({ id: g.id, mode: modeOf(g.id) }));
+    .map((g) => ({ id: g.id, mode: modeOf(g) }));
   if (sharers.some((g) => !g.mode)) return listed(id, 'unreadable', where, 'himmelctl config list policy');
   if (sharers.some((g) => g.mode.layer === 'error')) return listed(id, 'on', where, 'the settings could not be read, so this check enforces; see what is wrong: himmelctl config list policy');
   const value = ['enforce', 'warn', 'off'].find((mode) => sharers.some((g) => g.mode.value === mode));
