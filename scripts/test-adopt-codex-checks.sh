@@ -96,7 +96,7 @@ case_checks() {
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
     says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch\.$'
-    says "checks: the closing text names the check only Claude Code has" '^Claude Code alone is also checked for open review comments before it merges\.$'
+    says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you\.$'
     says "checks: the closing text names the agents without checks" '^Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them\.$'
 
     ask Bash 'cat .env' "$P"
@@ -212,8 +212,10 @@ case_linked() {
     printf 'mine\n' > "$X/elsewhere/hook-runs.jsonl"
     rm -rf "$P/.claude/logs"
     ln -s "$X/elsewhere" "$P/.claude/logs"
+    ask Bash 'cat .env' "$P"
+    denied "linked: with a linked log folder a secrets read is still denied"
     uninstall_it "linked: the uninstall completes"
-    if [ "$(cat "$X/elsewhere/hook-runs.jsonl")" = mine ]; then ok "linked: a log folder that leads elsewhere is left alone"; else bad "linked: a file outside the project was removed"; fi
+    if [ "$(cat "$X/elsewhere/hook-runs.jsonl")" = mine ]; then ok "linked: a log folder that leads elsewhere is neither written nor emptied"; else bad "linked: a file outside the project changed"; fi
   fi
   echo DONE
 }

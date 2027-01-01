@@ -35,8 +35,10 @@ _unwire_list_pat() {
     | jq -r --arg which "$1" '
         (if $which != "chain" then map(select(.name != "block-unresolved-cr-merge")) else . end)
         | ([.[] | .name, .aliases[]] | join("|")) as $names
-        | if $which == "codex" then "^sh -c .for r in .*[.]codex/run-hook[.]sh.* --sandbox (" + $names + ")[.]sh$"
-          else "scripts/hooks/(" + $names + ")[.]sh" end'
+        | "scripts/hooks/(" + $names + ")[.]sh"'
+}
+_unwire_codex_pat() {
+  bash -c '. "$1" && wire_codex_specs' _ "$(dirname "${BASH_SOURCE[0]}")/wire-pretooluse-hooks.sh" | jq -r 'map(.pat) | join("|")'
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
@@ -128,7 +130,7 @@ unwire_sessionend_hook() {
 unwire_codex_hooks() {
   local settings="$1" dry_run="${2:-0}" out pat
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
-  pat=$(_unwire_list_pat codex) && [ -n "$pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
+  pat=$(_unwire_codex_pat) && [ -n "$pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
   settings_link_refused "$settings" && return 1
   [ -s "$settings" ] || return 0
   # shellcheck disable=SC2016  # a jq program: $pat is a jq binding

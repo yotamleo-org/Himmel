@@ -172,6 +172,7 @@ log_run() {
     esac
   fi
   file="${RUN_HOOK_CHAIN_RUN_LOG:-$home/.claude/logs/hook-runs.jsonl}"
+  [ -n "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || { [ ! -L "$home/.claude" ] && [ ! -L "$home/.claude/logs" ]; } || return 0
   inv="$(exec od -An -N6 -tx1 /dev/urandom)"
   inv=${inv// /}
   inv=${inv//$'\n'/}
