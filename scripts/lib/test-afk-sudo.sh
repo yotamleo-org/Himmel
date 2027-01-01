@@ -134,6 +134,113 @@ OPENRACE
     assert_contains "a directory swapped in during open is refused without leaking a descriptor" "directory=refused:closed" "$OPENED"
     assert_contains "a regular file replaced during open is read from its validated descriptor, not its new name" "regular-swap=opened:regular:closed" "$OPENED"
 
+    cat > "$tmp/fs-types.py" <<'FSTYPES'
+import ctypes, os, sys, types
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+real_open = os.open
+def path_only(name, flags):
+    if not flags & os.O_PATH:
+        raise AssertionError("read-open")
+    return real_open(name, flags)
+for item in sys.argv[3:]:
+    name, magic = item.split("=")
+    def answer(fd, buf, value=int(magic, 0)):
+        ctypes.cast(buf, ctypes.POINTER(ctypes.c_long))[0] = value
+        return 0
+    with patch.object(ctypes, "CDLL", return_value=types.SimpleNamespace(fstatfs=answer)), patch.object(s.os, "open", path_only):
+        try:
+            s.open_regular(sys.argv[2]).close()
+            print(f"{name}=opened")
+        except OSError:
+            print(f"{name}=refused")
+        except AssertionError:
+            print(f"{name}=read-open")
+FSTYPES
+    local kernel_fs=(proc=0x9fa0 sysfs=0x62656572 tracefs=0x74726163 debugfs=0x64626720 securityfs=0x73636673 cgroup=0x27e0eb
+        cgroup2=0x63677270 bpf=0xcafe4a11 pstore=0x6165676c efivarfs=0xde5e81e4 configfs=0x62656570 selinuxfs=0xf97cff8c
+        smackfs=0x43415d53 aafs=0x5a3c69f0 binfmt_misc=0x42494e4d devpts=0x1cd1 fusectl=0x65735543 mqueue=0x19800202
+        resctrl=0x7655821 xenfs=0xabba1974 openpromfs=0x9fa1 usbfs=0x9fa2 binder=0x6c6f6f70 nsfs=0x6e736673 pidfs=0x50494446
+        anon_inode=0x09041934 bdev=0x62646576 dax=0x64646178 pipefs=0x50495045 sockfs=0x534f434b futexfs=0xbad1dea
+        mtd_inodefs=0x11307854 dmabuf=0x444d4142 devmem=0x454d444d secretmem=0x5345434d guest_memfd=0x474d454d
+        nullfs=0x4e554c4c btrfs_test=0x73727279 "efivarfs-in-a-32-bit-long=$((0xde5e81e4 - (1 << 32)))")
+    local file_fs=(ext4=0xef53 btrfs=0x9123683e xfs=0x58465342 f2fs=0xf2f52010 zfs=0x2fc12fc1 tmpfs=0x01021994 overlayfs=0x794c7630
+        vfat=0x4d44 nfs=0x6969 fuse=0x65735546)
+    OPENED=$(timeout 10 python3 -I "$tmp/fs-types.py" "$LIB" "$tmp/reg.p" "${kernel_fs[@]}" 2>&1)
+    assert_eq "RED $KP-8293: a file on any of the kernel's own filesystems is refused before a read-open" "$(printf '%s\n' "${kernel_fs[@]}" | sed 's/=.*/=refused/')" "$OPENED"
+    OPENED=$(timeout 10 python3 -I "$tmp/fs-types.py" "$LIB" "$tmp/reg.p" "${file_fs[@]}" 2>&1)
+    assert_eq "a file on a filesystem that stores files gets as far as the read-open" "$(printf '%s\n' "${file_fs[@]}" | sed 's/=.*/=read-open/')" "$OPENED"
+
+    cat > "$tmp/file-cap.py" <<'FILECAP'
+import hashlib, os, sys
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+path = sys.argv[2]
+real_open_regular = s.open_regular
+class Seam:
+    def __init__(self, grow, barred):
+        self.f, self.grow, self.barred, self.got = real_open_regular(path), grow, barred, 0
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        self.f.close()
+    def fileno(self):
+        return self.f.fileno()
+    def read(self, n):
+        if self.barred:
+            raise AssertionError("read")
+        if self.grow:
+            self.grow -= 1
+            with open(path, "ab") as out:
+                out.write(b"x" * (1 << 16))
+        chunk = self.f.read(n)
+        self.got += len(chunk)
+        return chunk
+def collect():
+    return s.collect_files([path], os.path.dirname(path), os.getuid())[0]
+def outcome(reader, grow=0, barred=False):
+    with Seam(grow, barred) as seam:
+        s.open_regular = lambda p: seam
+        try:
+            s.hash_open(seam) if reader == "hash" else collect()
+            result = "hashed"
+        except (OSError, s.BadFile):
+            result = "refused"
+        except AssertionError:
+            result = "read"
+        finally:
+            s.open_regular = real_open_regular
+    return result, seam.got
+def write(data):
+    with open(path, "wb") as f:
+        f.write(data)
+for reader in ("hash", "collect"):
+    write(b"")
+    os.truncate(path, getattr(s, "FILE_CAP", 2 * 1024 ** 3) + 1)
+    print(f"sparse-{reader}={outcome(reader, barred=True)[0]}")
+s.FILE_CAP = 1 << 17
+for reader in ("hash", "collect"):
+    write(b"small")
+    result, got = outcome(reader, grow=8)
+    print(f"growing-{reader}={result}:{'bounded' if got <= s.FILE_CAP + 1 else 'unbounded'}")
+for size in (0, 1000, s.READ_CAP, s.READ_CAP + 1, s.FILE_CAP):
+    data = (bytes(range(256)) * (size // 256 + 1))[:size]
+    write(data)
+    with s.open_regular(path) as f:
+        digest = s.hash_open(f)
+    (entry, body), = collect()
+    good = digest == entry["sha256"] == hashlib.sha256(data).hexdigest() and entry["bytes"] == size
+    print(f"size-{size}={'ok' if good and body == (data if size <= s.READ_CAP else None) else 'wrong'}")
+FILECAP
+    OPENED=$(timeout 30 python3 -I "$tmp/file-cap.py" "$LIB" "$tmp/cap.p" 2>&1)
+    assert_contains "RED $KP-8285: the hash refuses a sparse file over the limit without a read" "sparse-hash=refused" "$OPENED"
+    assert_contains "RED $KP-8285: the reader of a request's files refuses a sparse file over the limit without a read" "sparse-collect=refused" "$OPENED"
+    assert_contains "RED $KP-8285: the hash refuses a file that grows past the limit while it is read" "growing-hash=refused:bounded" "$OPENED"
+    assert_contains "RED $KP-8285: the reader of a request's files refuses a file that grows past the limit while it is read" "growing-collect=refused:bounded" "$OPENED"
+    assert_eq "files up to the limit are hashed whole, and kept up to 64 KiB" "size-0=ok size-1000=ok size-65536=ok size-65537=ok size-131072=ok " "$(printf '%s\n' "$OPENED" | grep '^size-' | tr '\n' ' ')"
+    rm -f "$tmp/cap.p"
+
     cat > "$tmp/private-proc.py" <<'PRIVATEPROC'
 import os, select, subprocess, sys, tempfile
 if len(sys.argv) > 1 and sys.argv[1] == "--child":
@@ -824,6 +931,56 @@ assert_eq "Telegram refuses the card (HTTP 400): --card exits 5" 5 "$card_rc"
 card_out=$(CURL_HTTP_ERR=1 card --notify 'one line' --operator 4242); card_rc=$?
 assert_eq "Telegram refuses the line (HTTP 400): --notify exits 5" 5 "$card_rc"
 
+echo "== a grant watcher asks at least once and stops at expiry plus its margin =="
+W="$tmp/watch"; mkdir -p "$W/bin" "$W/clock"
+cat > "$W/bin/sudo" <<'WATCHSUDO'
+#!/bin/sh
+echo "$3 $4" >> "$WATCH_DIR/calls"
+answer=$(sed -n "$(wc -l < "$WATCH_DIR/calls" | tr -d ' ')p" "$WATCH_DIR/answers")
+echo "result=${answer:-pending} id=$4"
+WATCHSUDO
+cat > "$W/bin/post" <<'WATCHPOST'
+#!/bin/sh
+printf '%s\n' "$*" >> "$WATCH_DIR/posts"
+WATCHPOST
+cat > "$W/clock/date" <<'WATCHDATE'
+#!/bin/sh
+now=$(cat "$WATCH_DIR/now")
+echo "$now"
+echo $((now + 100)) > "$WATCH_DIR/now"
+WATCHDATE
+cat > "$W/clock/sleep" <<'WATCHSLEEP'
+#!/bin/sh
+echo slept >> "$WATCH_DIR/sleeps"
+[ ! -f "$WATCH_DIR/long-sleep" ] || echo 2000 > "$WATCH_DIR/now"
+WATCHSLEEP
+chmod +x "$W/bin/sudo" "$W/bin/post" "$W/clock/date" "$W/clock/sleep"
+watch_grant() {
+    : > "$W/calls"; : > "$W/posts"; printf '%s\n' "$2" > "$W/answers"; echo 1000 > "$W/now"
+    PATH="${3:+$3:}$W/bin:$PATH" WATCH_DIR="$W" MERGE_BLOCK_ALERT_CMD="$W/bin/post" BRIDGE_ROOT="$W/bridge" \
+        HIMMEL_CONSOLE_NAME="" AFK_SUDO_POLL_S=0 AFK_SUDO_WATCH_MARGIN_S=130 \
+        timeout 20 bash "$REPO_ROOT/scripts/lib/afk-sudo-request" --watch abcdefgh --expires "$1" --operator 4242 --session S1 >/dev/null 2>&1
+}
+watch_grant 1 pending; watch_rc=$?
+assert_eq "RED $KP-11434: a watcher that starts after its limit still asks for the status once" "status abcdefgh" "$(cat "$W/calls")"
+assert_eq "and it stops there" 0 "$watch_rc"
+assert_eq "and it posts nothing" "" "$(cat "$W/posts")"
+watch_grant 1 pending "$W/clock"
+assert_eq "a watcher that starts after its limit ends without a sleep" "status abcdefgh no" "$(cat "$W/calls") $([ -e "$W/sleeps" ] && echo yes || echo no)"
+watch_grant 1 denied
+assert_contains "RED $KP-11434: a watcher that starts after its limit posts an outcome that is there" "denied, nothing ran" "$(cat "$W/posts")"
+watch_grant 1000 pending "$W/clock"; watch_rc=$?
+assert_eq "the waiter stops at expiry plus its margin" 2 "$(wc -l < "$W/calls" | tr -d ' ')"
+assert_eq "and its end is no error" 0 "$watch_rc"
+assert_eq "and it posts nothing at its limit" "" "$(cat "$W/posts")"
+: > "$W/long-sleep"
+watch_grant 1000 $'pending\ndenied' "$W/clock"
+rm -f "$W/long-sleep"
+assert_eq "a waiter that sleeps past its limit asks no more and posts nothing" "status abcdefgh|" "$(cat "$W/calls")|$(cat "$W/posts")"
+watch_grant "$(($(date +%s) + 3600))" $'pending\nrunning\ndenied'
+assert_eq "a watcher inside its limit asks until the request ends" 3 "$(wc -l < "$W/calls" | tr -d ' ')"
+assert_contains "and posts the outcome" "denied, nothing ran" "$(cat "$W/posts")"
+
 echo "== slice 1a: a spent step stays spent for the next request =="
 for how in deny unknown-id expire; do
     new_root "spent-$how"
@@ -979,6 +1136,20 @@ new_root bindnew; cfg "$ALL" true
 out=$(rr 0 --cwd "$R" -- sh later.sh); id=$(rid "$out")
 printf 'echo hi\n' > "$R/later.sh"
 assert_contains "an argument that named no file at request and names one at exec reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
+cat > "$tmp/cap-request.py" <<'CAPREQ'
+import sys
+sys.path.insert(0, sys.argv[1])
+import afk_sudo as s
+s.FILE_CAP = 4096
+sys.exit(s.main(["run-request", "--session", "S1", "--ticket", "ACME-8067", "--blocked-by", "prompt", "--cwd", sys.argv[2], "--"] + sys.argv[3:]))
+CAPREQ
+cap_request() { AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) AFK_SUDO_RUN=1 python3 -I "$tmp/cap-request.py" "$LIB" "$R" "$R/bin/mytool" "$2" </dev/null 2>&1; }
+new_root capfile; cfg "$ALL" true
+printf '#!/bin/sh\nexit 0\n' > "$R/bin/mytool"; chmod 0755 "$R/bin/mytool"
+printf '%04096d' 0 > "$R/fits.txt"; printf '%04097d' 0 > "$R/over.txt"
+assert_contains "RED $KP-8285: a request with a file one byte over the limit is refused" "result=bad-file" "$(cap_request 0 over.txt)"
+assert_eq "RED $KP-8285: and the operator gets no notice for it" "" "$(tg notice sendMessage text)"
+assert_contains "a request with a file of exactly the limit is filed" "result=pending" "$(cap_request 1 fits.txt)"
 
 echo "== the file the executor hashed is the file it starts =="
 cat > "$tmp/swap-start.py" <<'SWAPSTART'

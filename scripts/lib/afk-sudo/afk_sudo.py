@@ -102,9 +102,20 @@ SHA_RE = re.compile(r"[0-9a-f]{64}")
 FIXED_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 READ_CAP = 64 * 1024
 OUT_CAP = 256 * 1024
+FILE_CAP = 2 * 1024 ** 3
 ID_RE = re.compile(r"[a-z2-7]{8}")
 BLOCKED_BY = re.compile(r"classifier|prompt|operator-step|hook:[A-Za-z0-9._-]{1,60}")
 PSEUDO = ("/proc/", "/sys/", "/dev/")
+KERNEL_FS = {
+    "aafs": 0x5A3C69F0, "anon_inode": 0x09041934, "bdev": 0x62646576, "binder": 0x6C6F6F70, "binfmt_misc": 0x42494E4D,
+    "bpf": 0xCAFE4A11, "btrfs_test": 0x73727279, "cgroup": 0x27E0EB, "cgroup2": 0x63677270, "configfs": 0x62656570,
+    "dax": 0x64646178, "debugfs": 0x64626720, "devmem": 0x454D444D, "devpts": 0x1CD1, "dmabuf": 0x444D4142,
+    "efivarfs": 0xDE5E81E4, "fusectl": 0x65735543, "futexfs": 0xBAD1DEA, "guest_memfd": 0x474D454D,
+    "mqueue": 0x19800202, "mtd_inodefs": 0x11307854, "nsfs": 0x6E736673, "nullfs": 0x4E554C4C, "openpromfs": 0x9FA1,
+    "pidfs": 0x50494446, "pipefs": 0x50495045, "proc": 0x9FA0, "pstore": 0x6165676C, "resctrl": 0x7655821,
+    "secretmem": 0x5345434D, "securityfs": 0x73636673, "selinuxfs": 0xF97CFF8C, "smackfs": 0x43415D53,
+    "sockfs": 0x534F434B, "sysfs": 0x62656572, "tracefs": 0x74726163, "usbfs": 0x9FA2, "xenfs": 0xABBA1974,
+}
 
 
 def now():
@@ -232,7 +243,7 @@ def open_regular(path):
         if libc.fstatfs(fd, ctypes.byref(fs)) != 0:
             err = ctypes.get_errno()
             raise OSError(err, os.strerror(err), path)
-        if fs[0] in (0x9FA0, 0x62656572):
+        if fs[0] & 0xFFFFFFFF in KERNEL_FS.values():
             raise OSError(errno.EINVAL, "pseudo-filesystem", path)
         read_fd = os.open(fd_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         return os.fdopen(read_fd, "rb")
@@ -244,9 +255,22 @@ def open_regular(path):
         os.close(fd)
 
 
+def read_chunks(f):
+    n = os.fstat(f.fileno()).st_size
+    if n <= FILE_CAP:
+        n = 0
+        while chunk := f.read(min(1 << 16, FILE_CAP + 1 - n)):
+            n += len(chunk)
+            if n > FILE_CAP:
+                break
+            yield chunk
+    if n > FILE_CAP:
+        raise OSError(errno.EFBIG, os.strerror(errno.EFBIG))
+
+
 def hash_open(f):
     h = hashlib.sha256()
-    for chunk in iter(lambda: f.read(1 << 16), b""):
+    for chunk in read_chunks(f):
         h.update(chunk)
     return h.hexdigest()
 
@@ -356,11 +380,11 @@ def collect_files(argv, cwd, op_uid):
         try:
             with open_regular(p) as f:
                 st = os.fstat(f.fileno())
-                head = f.read(READ_CAP + 1)
-                h, n = hashlib.sha256(head), len(head)
-                for chunk in iter(lambda: f.read(1 << 16), b""):
+                h, n, head = hashlib.sha256(), 0, b""
+                for chunk in read_chunks(f):
                     h.update(chunk)
                     n += len(chunk)
+                    head += chunk[:READ_CAP + 1 - len(head)]
         except OSError as e:
             raise BadFile(a) from e
         body = head if n <= READ_CAP and (st.st_mode & 0o004 or st.st_uid == op_uid) else None
