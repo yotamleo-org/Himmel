@@ -98,7 +98,7 @@ if ! (
             deps=$(_ab_git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- "scripts/handover/$name.sh") || exit 1
             ;;
         go)
-            deps="scripts/lib/go-gate.shscripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
+            deps="scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
             deps="$deps scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh"
             deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh"
             deps="$deps scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh"

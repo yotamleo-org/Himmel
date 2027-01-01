@@ -307,7 +307,7 @@ if [ -f "$manifest" ]; then
                     pending=0; record_pending "$mdoc" || pending=$?
                     if fresh_wanted "$mlabel"; then wanted=1; fi ;;
             esac
-            if [ "$pending" -eq 0 ] || { [ "$wanted" -eq 1 ] && [ "$pending" -eq 1 ]; }; then
+            if [ "$pending" -eq 0 ] || { [ "$pending" -eq 1 ] && { [ "$wanted" -eq 1 ] || { [ "$mlane" = native ] && held_unknown "$mdoc"; }; }; }; then
                 if [ "$mlane" = claudex ]; then lsession="$(basename "$mdoc" .md)"; hits=1; else resolve_session "$mdoc"; fi
                 if [ "$hits" -ne 1 ]; then not_in_live "$mlabel" "$mdoc"; continue; fi
                 unk=0; if held_unknown "$mdoc"; then unk=1; fi

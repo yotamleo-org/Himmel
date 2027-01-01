@@ -124,7 +124,7 @@ fx33; go33 --doc "$C33" --contract yes --trust-reviewed q33 42 "$SHA"
 check "GD9c: no verdict -> exit 5, no record" "$rc33|$(nrec33)" "5|0"
 
 fx33; go33 --contract yes 42 "$SHA"
-check "GD11: no --doc ->NOT-SENT no-chief-doc" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
+check "GD11: no --doc -> NOT-SENT no-chief-doc" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
 fx33; rm -f "${C33%.md}.fleet.json"; go33 --doc "$C33" --contract yes 42 "$SHA"
 check "GD12: no fleet manifest -> NOT-SENT no-manifest" "$(line33 1)" "NOT-SENT 42 $H833 reason=no-manifest"
 
@@ -154,6 +154,7 @@ contains "GD16: ...and the refusal names the doc" "$err33" "the chief doc $D33/f
 
 LT33="$D33/libtree"; mkdir -p "$LT33/scripts/handover/chief-kit"
 git init -q "$LT33"
+ln -s "$ANCHOR33/marketplace" "$LT33/marketplace"
 for e in "$ANCHOR33"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$LT33/scripts/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$LT33/scripts/handover/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go-deliver.sh ] || ln -s "$e" "$LT33/scripts/handover/chief-kit/${e##*/}"; done

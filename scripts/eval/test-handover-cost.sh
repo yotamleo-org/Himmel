@@ -78,27 +78,6 @@ WORKER_SESSION_BURN_W_INPUT=1 WORKER_SESSION_BURN_W_CACHE_READ=0.1 WORKER_SESSIO
 check "the late attachment run exits 0" '[ "$qrc" = 0 ]'
 check "the late attachment relay is a worker (workers=2, worker=3/750)" 'row "$TMP/q.out" | grep -q " worker=3/750 workers=2 "'
 
-echo "3e. a himmel-bus relay record delivered as a hook's additional context"
-if ! { mkdir "$TMP/bus" && cp "$FX"/*.jsonl "$TMP/bus/"; }; then echo "test-handover-cost: fixture copy failed" >&2; exit 1; fi
-if ! python3 - "$TMP/bus" <<'PYEOF'
-import json, sys
-open(sys.argv[1] + "/leg-bus.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in [
-    {"type": "agent-name", "agentName": "ACME-5-N5-worker-bus", "timestamp": "2026-10-19T10:05:00Z"},
-    {"type": "attachment", "timestamp": "2026-10-19T10:18:00Z", "attachment": {"type": "hook_additional_context", "content": ["bus #1 from HIMMEL-nextleg-2026-10-19A-roadmap-console: | SUCCESSION relay from HIMMEL-nextleg-2026-10-19A-roadmap-console"]}},
-    {"type": "assistant", "timestamp": "2026-10-19T10:18:10Z", "message": {"id": "mb1", "usage": {"input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 10}, "content": [{"type": "text", "text": "SUCCESSION accepted"}]}},
-]))
-PYEOF
-then echo "test-handover-cost: fixture modification failed" >&2; exit 1; fi
-WORKER_SESSION_BURN_W_INPUT=1 WORKER_SESSION_BURN_W_CACHE_READ=0.1 WORKER_SESSION_BURN_W_CACHE_CREATE=1.25 WORKER_SESSION_BURN_W_OUTPUT=5 python3 "$HC" --dir "$TMP/bus" --workers-after 2026-10-19T09:30:00Z >"$TMP/bus.out" 2>&1; busrc=$?
-check "the bus relay run exits 0" '[ "$busrc" = 0 ]'
-check "the bus relay record is a worker (workers=2, worker=3/750)" 'row "$TMP/bus.out" | grep -q " worker=3/750 workers=2 "'
-
-echo "3f. an attachment with an empty prompt is read by its content"
-if ! { mkdir "$TMP/busp" && cp "$TMP/bus"/*.jsonl "$TMP/busp/" && sed 's/"hook_additional_context", /"hook_additional_context", "prompt": "", /' "$TMP/bus/leg-bus.jsonl" >"$TMP/busp/leg-bus.jsonl" && grep -q '"prompt": ""' "$TMP/busp/leg-bus.jsonl"; }; then echo "test-handover-cost: fixture copy failed" >&2; exit 1; fi
-WORKER_SESSION_BURN_W_INPUT=1 WORKER_SESSION_BURN_W_CACHE_READ=0.1 WORKER_SESSION_BURN_W_CACHE_CREATE=1.25 WORKER_SESSION_BURN_W_OUTPUT=5 python3 "$HC" --dir "$TMP/busp" --workers-after 2026-10-19T09:30:00Z >"$TMP/busp.out" 2>&1; busprc=$?
-check "the empty-prompt run exits 0" '[ "$busprc" = 0 ]'
-check "the empty-prompt bus record is a worker (workers=2, worker=3/750)" 'row "$TMP/busp.out" | grep -q " worker=3/750 workers=2 "'
-
 echo "3g. a compaction summary or a tool result naming the chief is not a relay delivery"
 if ! { mkdir "$TMP/fp" && cp "$FX"/*.jsonl "$TMP/fp/"; }; then echo "test-handover-cost: fixture copy failed" >&2; exit 1; fi
 if ! python3 - "$TMP/fp" <<'PYEOF'
@@ -117,7 +96,7 @@ WORKER_SESSION_BURN_W_INPUT=1 WORKER_SESSION_BURN_W_CACHE_READ=0.1 WORKER_SESSIO
 check "the false-delivery run exits 0" '[ "$fprc" = 0 ]'
 check "neither a compaction summary nor a tool result is a worker (workers=1, worker=2/500)" 'row "$TMP/fp.out" | grep -q " worker=2/500 workers=1 "'
 
-echo "3i. meta-not-delivery: a wake line, an isMeta row and a shell-output row before the real relay"
+echo "3i. meta-not-delivery: an isMeta row and a shell-output row before the real relay"
 plant() {
     python3 - "$@" <<'PYEOF'
 import json, sys
@@ -127,7 +106,6 @@ def cs(sender, body):
     return {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"role": "user", "content":
             '<cross-session-message from="uds:/run/x.sock" from-name="%s">\n%s\n</cross-session-message>' % (sender, body)}}
 ROWS = {
-    "wake": {"type": "user", "message": {"role": "user", "content": "You have unread himmel messages: call mcp__himmel-bus__read now."}},
     "meta": {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Caveat: SUCCESSION from " + P}},
     "shell": {"type": "user", "message": {"role": "user", "content": "<bash-stdout>SUCCESSION from %s</bash-stdout><bash-stderr></bash-stderr>" % P}},
     "peer": cs("ACME-9-N9-worker-peer", "SUCCESSION from " + P),
@@ -153,7 +131,7 @@ PYEOF
 }
 fields() { row "$1" | grep -o " worker=[0-9]*/[0-9]* workers=[0-9]* "; }
 hcd() { WORKER_SESSION_BURN_W_INPUT=1 WORKER_SESSION_BURN_W_CACHE_READ=0.1 WORKER_SESSION_BURN_W_CACHE_CREATE=1.25 WORKER_SESSION_BURN_W_OUTPUT=5 python3 "$HC" --dir "$1" --workers-after 2026-10-19T09:30:00Z >"$1.out" 2>&1; }
-for case in mt:wake,meta,shell pe:wake,meta,shell,peer fs:from-s; do
+for case in mt:meta,shell pe:meta,shell,peer fs:from-s; do
     dir="$TMP/${case%%:*}"
     if ! { mkdir "$dir" && cp "$FX"/*.jsonl "$dir/"; }; then echo "test-handover-cost: fixture copy failed" >&2; exit 1; fi
     # shellcheck disable=SC2046

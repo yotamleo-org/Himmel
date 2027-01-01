@@ -562,9 +562,9 @@ contains "A1b ordinary: the GO file is signed" "$(cat "$GOF" 2>/dev/null)" "mac=
 lacks    "A1b ordinary: a plain GO carries no trust-reviewed line" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed="
 check    "A1b ordinary: the message names the worker's live session" "$(msg_to)" "$KP-1-N1-feature-2026-10-31"
 BODY=$(msg_body)
-contains "A1b ordinary: the messageis GO <pr> <head> - merge with: bash" "$BODY" "GO 77 $SHA - merge with: bash "
-contains "A1b ordinary: the messagenames the GO file" "$BODY" "--go $GOF"
-contains "A1b ordinary: the messagequotes the worker's token" "$BODY" "\`CS-N1-tok1\`"
+contains "A1b ordinary: the message is GO <pr> <head> - merge with: bash" "$BODY" "GO 77 $SHA - merge with: bash "
+contains "A1b ordinary: the message names the GO file" "$BODY" "--go $GOF"
+contains "A1b ordinary: the message quotes the worker's token" "$BODY" "\`CS-N1-tok1\`"
 lacks    "A1b ordinary: completes-ticket no leaves the Jira transition off" "$BODY" "--jira-transition"
 check    "A1b ordinary: audit outcome go" "$(q .outcome)" "go"
 check    "A1b ordinary: audit go_file" "$(q .go_file)" "$GOF"
