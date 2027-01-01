@@ -2431,11 +2431,11 @@ assert_eq "$(jq -c 'select(.delta == "no-op")' "$cn_led" | wc -l | tr -d ' ')" 0
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
 cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-6 high claude-t3 anchor || fail "CF.F fixture: anchor"
 cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnq1
-cn_t3v cnf1 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: finding GO"
+cn_t3v cnf1 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-6 high claude-t3 h || fail "CF.F fixture: finding GO"
 cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf1 h)")"; cn_rc=$?
 assert_eq "$cn_rc" 0 "CF.F1 a standard-class T3 finding GO with a valid anchor in PWD is admitted (rc 0: $cn_out)"
 cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_HT" "$cn_J" cnq1
-cn_t3v cnf2 GO "$cn_HT" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: trust-delta GO"
+cn_t3v cnf2 GO "$cn_HT" "$cn_RID" claudeAgent claude-sonnet-5-6 high claude-t3 h || fail "CF.F fixture: trust-delta GO"
 cn_out="$(cn_rr "$cn_HT" "$(cn_vpath cnf2 h)")"; cn_rc=$?
 assert_eq "$cn_rc" 8 "CF.F2 the same with a trust delta refuses (rc 8)"
 assert_has "$cn_out" "below the required deep" "CF.F2 names the route-class reason"
@@ -2447,7 +2447,7 @@ cn_njd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 n)"; printf 'native chec
 CN_SESSION="$cn_nsid" cn_x bash "$cn_real/scripts/handover/write-verdict.sh" cnqn GO "$cn_J" --pr 777 --branch feat/cn-demo --evidence-file "$cn_njd/ev.md" \
     --model claude-opus-5-6 --effort high --route-id "$cn_rjn" --judge anchor >/dev/null || fail "CF.F fixture: native anchor"
 cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnqn
-cn_t3v cnf3 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: native-anchored GO"
+cn_t3v cnf3 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-6 high claude-t3 h || fail "CF.F fixture: native-anchored GO"
 cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf3 h)")"; cn_rc=$?
 assert_eq "$cn_rc" 8 "CF.F3 a same-family native anchor under a cross-family admission refuses (rc 8)"
 assert_has "$cn_out" "anchor not verified cross-family" "CF.F3 names the cross-family anchor reason"
