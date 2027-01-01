@@ -413,7 +413,7 @@ computer already has himmel installed for every project, see
 [An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
 This guide uses project scope; pick one value from each of the other three axes. Nothing here is a package
-deal, and every guard has an off switch (see
+deal, and most guards have an off switch (see
 [configuration.md](../configuration.md) for the full map).
 
 | Axis | Choice | What lands | What it requires | What it costs |
@@ -522,12 +522,12 @@ reach the commit check: `check-worktree-isolation` does not read it, and a commi
 on `main` or `master` is still refused. This is the most
 common adopter confusion; it is worth reading twice.
 
-**4. Which guards you may disable, and which you should not.** Each guard has a switch of
-its own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
+**4. Which guards you may disable, and which you should not.** Most guards have a switch of
+their own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
 To take out one that the installer wrote, remove its entry from both `settings.json` and
 `settings.local.json` in the project's `.claude/`: most guards stand in both. If the project
 also has Codex checks, remove it from `.codex/hooks.json` too. The next install puts it back. A guard
-that comes with a plugin has no entry there: use its switch, or turn the plugin off. A git check listed in your own
+that comes with a plugin has no entry there: use its switch if it has one, or turn the plugin off. A git check listed in your own
 `.pre-commit-config.yaml` goes when you remove its id there.
 - **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
