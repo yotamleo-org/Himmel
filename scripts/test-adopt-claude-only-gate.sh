@@ -189,6 +189,7 @@ grepq "$committed" 'critics.local.json' && fail "N4: the install commit swept in
 echo "ok: N4 the install commit leaves an adopter-owned overlay alone"
 
 adopt_committed seeded-commit || fail "C4: adopting with --commit-install failed"
-git -C "$work/seeded-commit" show --name-only --format= HEAD | grep -q '^scripts/cr/critics.local.json$' \
+committed=$(git -C "$work/seeded-commit" show --name-only --format= HEAD)
+grepq "$committed" '^scripts/cr/critics.local.json$' \
   || fail "C4: the install commit left the seeded overlay out"
 echo "ok: C4 the install commit carries the seeded overlay"

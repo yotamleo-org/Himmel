@@ -54,7 +54,7 @@ printf 'model list v1\n' > "$tmp/pages/models.md"
 sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 
 fresh() {
-  rm -rf "$tmp/root"
+  rm -rf "${tmp:?}/root"
   mkdir -p "$tmp/root/scripts/lanes/lib" "$tmp/root/scripts/handover" "$tmp/root/scripts/models" || exit 1
   local f
   for f in scripts/lanes/lanes.json scripts/handover/critics.json scripts/lanes/routing-table.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do

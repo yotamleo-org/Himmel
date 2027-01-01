@@ -401,7 +401,7 @@ for _row in "auto|gh pr merge 42 --disable-auto --auto" \
     GH_STUB_MODE=clean t "disarm-${_row%%|*}-refuses" 2 Bash "${_row#*|}"
 done
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
-cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" | grep -q "BLOCK: codex (hard) cannot be read at head abc123" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
+grep -q "BLOCK: codex (hard) cannot be read at head abc123" "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
@@ -1811,8 +1811,8 @@ else
     fail=$((fail+1)); echo "FAIL no-fixture-go-gate-defines-the-retired-function: $shim_fns"
 fi
 
-if grep -vE '^[[:space:]]*#' "$SCRIPT_DIR/test-block-unresolved-cr-merge.sh" \
-    | grep -Eq 'git[[:space:]]+(-C[[:space:]]+\S+[[:space:]]+)?show[[:space:]].*:scripts/'; then
+if grep -Eq 'git[[:space:]]+(-C[[:space:]]+\S+[[:space:]]+)?show[[:space:]].*:scripts/' \
+    < <(grep -vE '^[[:space:]]*#' "$SCRIPT_DIR/test-block-unresolved-cr-merge.sh"); then
     fail=$((fail+1)); echo "FAIL lint: this file extracts a historical blob via git show <ref>:<path> — use a committed fixtures/red-control/ snapshot instead"
 else
     pass=$((pass+1)); echo "ok   lint-no-historical-git-show-extraction"

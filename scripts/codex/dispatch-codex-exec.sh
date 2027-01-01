@@ -1084,7 +1084,7 @@ WATCH_PID=""
 if [ -s "$TIMEOUT_FLAG" ]; then
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
-    END_OUTCOME=timeout
+    END_OUTCOME="timeout"
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \

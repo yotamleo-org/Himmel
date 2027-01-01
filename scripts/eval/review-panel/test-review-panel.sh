@@ -376,7 +376,7 @@ eq "ledger: eval id" "$(python3 -c 'import json,sys; print(json.loads(open(sys.a
 eq "ledger: the meta carries the bank cost" "$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["meta"]["codex_bank_delta_pct"])' "$L")" "3"
 eq "ledger: per-case rows recorded" "$(python3 -c 'import json,sys; print(len(json.loads(open(sys.argv[1]).readline())["cases"]))' "$L")" "5"
 eq "ledger: the config fingerprints the class patterns" "$(python3 -c 'import json,sys; print(len(json.loads(open(sys.argv[1]).readline())["config"].get("class_patterns", "")))' "$L")" "16"
-OM="$TMP/out-model"; cp -r "$O" "$OM"
+OM="$TMP/out-model"; cp -R "$O" "$OM"
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"]=[r for r in reg["panel"] if r.get("slug")=="codex"]; json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../handover/critics.json" "$OM/critics.run.json"
 CODEX_MODEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["panel"][0]["model"])' "$OM/critics.run.json")"
 python3 "$SCORE" score --outputs "$OM" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA,$QA" --model "$CODEX_MODEL" --ledger "$TMP/model.jsonl" >/dev/null 2>&1
@@ -1056,7 +1056,7 @@ python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-rrp" --rep
 eq "request: --path codex=hermes that holds leaves requested.path hermes and the sweep exports as an ordinary row" \
   "$rc:$rc2:$(creq "$TMP/run-rrp" codex requested path):$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["provenance_status"], r["decision_eligible"])' "$TMP/results-rrp.jsonl" 2>&1)" '0:0:"hermes":recorded True'
 pyscore() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; exec(sys.argv[2])' "$HERE" "$@" 2>&1; }
-RRN="$TMP/run-rr1-noreceipt"; cp -r "$TMP/run-rr1" "$RRN"; for f in "$RRN"/case-*.err; do : > "$f"; done
+RRN="$TMP/run-rr1-noreceipt"; cp -R "$TMP/run-rr1" "$RRN"; for f in "$RRN"/case-*.err; do : > "$f"; done
 python3 "$RR/scripts/eval/review-panel/score.py" export-row "$RRN" --repo "$RR" --results "$TMP/results-rrn.jsonl" >/dev/null 2>&1
 eq "provenance: stripping the responding-model receipts makes the row ineligible, never a fabricated model" \
   "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["decision_eligible"], "responding-model-unobserved" in r["ineligibility_reasons"])' "$TMP/results-rrn.jsonl" 2>&1)" "False True"
@@ -1064,11 +1064,11 @@ D0="$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$RRN")"
 mkdir -p "$RRN/case-99.md"
 eq "bundle_sha256_v2: a directory named like a case file is skipped, the digest is the one without it" \
   "$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$RRN"):${#D0}" "$D0:64"
-RRA="$TMP/run-rr1-edited"; cp -r "$TMP/run-rr1" "$RRA"; printf 'critic-panel.sh: line 3: PANEL_LEDGER: unbound variable\n' >> "$RRA/case-01.err"
+RRA="$TMP/run-rr1-edited"; cp -R "$TMP/run-rr1" "$RRA"; printf 'critic-panel.sh: line 3: PANEL_LEDGER: unbound variable\n' >> "$RRA/case-01.err"
 python3 "$RR/scripts/eval/review-panel/score.py" export-row "$RRA" --repo "$RR" --results "$TMP/results-rra.jsonl" >/dev/null 2>&1
 eq "provenance: an error line added to a case after the manifest was completed still makes the row ineligible" \
   "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["decision_eligible"], "execution-anomaly" in r["ineligibility_reasons"])' "$TMP/results-rra.jsonl" 2>&1)" "False True"
-RRM="$TMP/run-rr1-badmanifest"; cp -r "$TMP/run-rr1" "$RRM"; printf '{"v": 1, "protocol": "x"}\n' > "$RRM/run-manifest.json"
+RRM="$TMP/run-rr1-badmanifest"; cp -R "$TMP/run-rr1" "$RRM"; printf '{"v": 1, "protocol": "x"}\n' > "$RRM/run-manifest.json"
 python3 "$RR/scripts/eval/review-panel/score.py" score --outputs "$RRM" --critics codex --no-ledger --json "$TMP/rrm.json" >"$TMP/rrm.txt" 2>&1; rc=$?
 eq "provenance: a manifest with a malformed nested field is unreadable, not a crash" "$rc:$(jget "$TMP/rrm.json" ineligibility_reasons | grep -c run-manifest-unreadable)" "0:1"
 printf '{"v": 1}\n' > "$RRM/run-manifest.json"
@@ -1153,7 +1153,7 @@ eq "reasons: a skip inside the retry loop (one finished attempt, spawned false, 
   "$(lnew; lsilent; att 1 codex 1 br '' "$NOLAUNCH"; lcfg '(F["finished"], G, R)')" "(1, 'unobserved unobserved', [])"
 LU="$TMP/lu"
 lu() {
-  rm -rf "$LU"; cp -r "$TMP/run-rr1" "$LU"
+  rm -rf "$LU"; cp -R "$TMP/run-rr1" "$LU"
   python3 -c 'import glob,json,sys
 p=sys.argv[1] + "/run-manifest.json"; m=json.load(open(p)); m["finished_at"]=None; json.dump(m, open(p, "w"))
 d=sys.argv[1] + "/case-01.launches/1"
@@ -1253,7 +1253,7 @@ eq "usage: facts.zero_reasoning counts the finished launches with reasoning_toke
   "$(lnew; att 1 codex 1 blr 'l["usage"]=dict(U, reasoning_tokens=0)'; att 1 codex 2 blr 'l["usage"]=dict(U, reasoning_tokens=0)'; att 1 codex 3 blr 'l["usage"]=dict(U, reasoning_tokens=5)'; att 1 codex 4 blr; lcfg 'F["zero_reasoning"]')" "2"
 eq "I2 Test: a receipt with reported.effort null gives grade passed and null in the manifest, and a roster asking high never appears under passed or reported unless a file says so" \
   "$(lnew; att 1 codex 1 blr "l[\"passed\"][\"effort\"]=\"$I3E\""; lcfg '(g["effort"], a[0]["receipt"]["reported"]["effort"], S["passed"]["effort"], S["reported"]["effort"])')" "('passed', None, ['$I3E'], [])"
-I8="$TMP/run-i8"; cp -r "$TMP/run-rr1" "$I8"
+I8="$TMP/run-i8"; cp -R "$TMP/run-rr1" "$I8"
 python3 "$RR/scripts/eval/review-panel/score.py" score --outputs "$I8" --critics codex --no-ledger --json "$TMP/i8a.json" >/dev/null 2>&1
 I8D="$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$I8")"
 for d in "$I8"/*.launches; do rm -rf "$d"; done
@@ -1265,7 +1265,7 @@ json.dump(m, open(p, "w"), sort_keys=True, indent=1)' "$I8" >/dev/null 2>&1
 eq "I8 Test: the score of a stamped bundle is equal after its .launches directories are deleted, and changing one folded receipt in the manifest changes bundle_sha256_v2" \
   "$(python3 -c 'import json,sys; a, b = (json.load(open(p)) for p in sys.argv[1:3]); print(a == b, a["decision_eligible"])' "$TMP/i8a.json" "$TMP/i8b.json" 2>&1):$([ "$I8D" = "$I8E" ] && echo same):$([ "$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$I8")" != "$I8D" ] && echo moved):$(jget "$TMP/i8a.json" ineligibility_reasons)" \
   "True True:same:moved:[]"
-cp -r "$TMP/rq-zz" "$TMP/lb-zz"; LB="$TMP/lb-zz"
+cp -R "$TMP/rq-zz" "$TMP/lb-zz"; LB="$TMP/lb-zz"
 eq "I4 Test: the scorer gives no config-mismatch for a path name and a level it has never held" \
   "$(creq "$LB" codex requested path):$(att 1 codex 1 blr; lcfg '([x["receipt"]["path"] for x in a], S["passed"]["effort"], R)')|$(att 1 codex 1 blr 'l["passed"]["effort"]="zz-other"'; lcfg 'R')" \
   "\"zz-path\":(['zz-path'], ['zz-level'], [])|['config-mismatch:codex:effort']"
@@ -1370,7 +1370,7 @@ for pf in "--head=$PH" "--repeats=2" "--results=$TMP/unpaired.jsonl"; do
     "$rc:$([ -e "$TMP/unpaired-out" ] && echo swept || echo none):$(grep -c -e 'need --paired' "$TMP/unpaired.txt")" "2:none:1"
 done
 if [ "$(id -u)" != 0 ]; then
-  cp -r "$TMP/pair1" "$TMP/pair13"; chmod a-w "$TMP/pair13"
+  cp -R "$TMP/pair1" "$TMP/pair13"; chmod a-w "$TMP/pair13"
   paired --paired "$PS" --head "$PH" --out "$TMP/pair13" --results "$TMP/pair13.jsonl" >/dev/null 2>&1; rc=$?
   chmod u+w "$TMP/pair13"
   eq "paired: a stale row file that cannot be removed fails the run, no row" "$([ "$rc" != 0 ] && echo failed):$([ -e "$TMP/pair13.jsonl" ] && echo row || echo none)" "failed:none"
@@ -1492,11 +1492,11 @@ eq "row: verify-row derives config again and reports MISMATCH for a row whose gr
   "$(vrow "$crow" "$TMP/run-rr1")|$(vrow "$(cdoc 'r["config"]["critics"]["codex"]["settings"]["grade"]["effort"]="reported"')" "$TMP/run-rr1")" \
   "$MATCHES|verify-row: MISMATCH config"
 eq "row: verify-row reports MISMATCH for a version 2 row with config removed" "$(vrow "$(cdoc 'r.pop("config", None)')" "$TMP/run-rr1")" "verify-row: MISMATCH config"
-RNL="$TMP/run-rr1-nolaunches"; cp -r "$TMP/run-rr1" "$RNL"; for d in "$RNL"/*.launches; do rm -rf "$d"; done
+RNL="$TMP/run-rr1-nolaunches"; cp -R "$TMP/run-rr1" "$RNL"; for d in "$RNL"/*.launches; do rm -rf "$d"; done
 eq "row: a version 2 bundle copied without its .launches directories scores the same and its row verifies" \
   "$(find "$RNL" -name '*.launches' | wc -l | tr -d ' '):$(pyscore 'a, b = (score.score_row(sys.argv[3], "HEAD", o)[0] for o in sys.argv[4:6]); print([f for f in score.ROW_FIELDS if a[f] != b[f]], "config" in score.ROW_FIELDS)' "$RR" "$TMP/run-rr1" "$RNL" | tail -1):$(vrow "$crow" "$RNL")" \
   "0:[] True:$MATCHES"
-UB="$TMP/run-ub"; cp -r "$TMP/run-rr1" "$UB"
+UB="$TMP/run-ub"; cp -R "$TMP/run-rr1" "$UB"
 python3 -c 'import glob,json,sys
 o=sys.argv[1]; p=o + "/run-manifest.json"; m=json.load(open(p)); m["finished_at"]=None; json.dump(m, open(p, "w"))
 def rcpt(case): return [x for x in glob.glob("%s/%s.launches/1/codex.*.1.json" % (o, case)) if not x.endswith(".launch.json")][0]
@@ -1535,7 +1535,7 @@ eq "row: the eval-runs ledger row holds config in meta and cli_version and effor
 G="$TMP/gate-repo"
 gg() { git -C "$G" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 mkdir -p "$G/scripts/eval/review-panel/key" "$G/scripts/cr/perspectives" "$G/scripts/handover"
-cp -r "$FIX" "$G/scripts/eval/review-panel/fixtures"
+cp -R "$FIX" "$G/scripts/eval/review-panel/fixtures"
 cp "$KEY" "$G/scripts/eval/review-panel/key/seeds.json"
 cp "$HERE/cbs.txt" "$G/scripts/eval/review-panel/cbs.txt"
 cp "$TMP/base-claude.json" "$G/scripts/handover/critics.json"
@@ -1626,7 +1626,7 @@ slugs=sys.argv[2].split(",")
 reg=json.load(open(sys.argv[3])); reg["panel"]=[r for r in reg["panel"] if r["slug"] in slugs]; reg["_compliance"]="panel/router lanes default to per-token ..."
 json.dump(reg, open(sys.argv[1], "w"))' "$1" "$2" "$G/scripts/handover/critics.json"; }
 rresp() { python3 -c 'import json,sys; print(json.dumps(json.loads(open(sys.argv[1]).readlines()[-1])["responded"]["critics"], sort_keys=True))' "$1"; }
-OC="$TMP/out-cx"; cp -r "$O" "$OC"; rcrit "$OC/critics.run.json" codex
+OC="$TMP/out-cx"; cp -R "$O" "$OC"; rcrit "$OC/critics.run.json" codex
 gstamp "$OC" >/dev/null; gstamp "$OC" --recheck >/dev/null
 python3 "$GSCORE" export-row "$OC" --repo "$G" --results "$TMP/results-cx.jsonl" >/dev/null 2>&1; rc=$?
 eq "export-row: a codex-only sweep exports" "$rc" "0"
@@ -1634,18 +1634,18 @@ eq "responded: a codex-only sweep (critics.run.json lists codex) records codex o
 python3 "$GSCORE" verify-row "$(tail -1 "$TMP/results-cx.jsonl")" "$OC" --repo "$G" >/dev/null 2>&1; rc=$?
 eq "verify-row: the codex-only row matches its outputs" "$rc" "0"
 eq "confighash: a codex-only sweep keeps the tree's confighash" "$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readlines()[-1])["confighash"])' "$TMP/results-cx.jsonl")" "$(python3 "$SCORE" confighash HEAD --repo "$G")"
-OF="$TMP/out-full"; cp -r "$O" "$OF"; rcrit "$OF/critics.run.json" codex,claude
+OF="$TMP/out-full"; cp -R "$O" "$OF"; rcrit "$OF/critics.run.json" codex,claude
 gstamp "$OF" >/dev/null; gstamp "$OF" --recheck >/dev/null
 out=$(python3 "$GSCORE" export-row "$OF" --repo "$G" --results "$TMP/results-full.jsonl" 2>&1); rc=$?
 eq "silent_critic: a sweep whose rostered claude answered 0 of 5 scored cases is refused" "$rc" "2"
 has "silent_critic: the refusal names the silent critic" "$out" "rostered critic claude answered no case of 5 scored"
 eq "silent_critic: and writes no row" "$([ -s "$TMP/results-full.jsonl" ] && echo row || echo none)" "none"
 eq "silent_critic: score() names it as an ineligibility reason" "$(pyscore 'print([r for r in score.score_row(sys.argv[3], "HEAD", sys.argv[4])[0]["ineligibility_reasons"] if r.startswith("critic-silent:")])' "$G" "$OF" | tail -1)" "['critic-silent:claude']"
-OT="$TMP/out-tree"; cp -r "$O" "$OT"; rm -f "$OT/critics.run.json"
+OT="$TMP/out-tree"; cp -R "$O" "$OT"; rm -f "$OT/critics.run.json"
 gstamp "$OT" >/dev/null; gstamp "$OT" --recheck >/dev/null
 out=$(python3 "$GSCORE" export-row "$OT" --repo "$G" --results "$TMP/results-tree.jsonl" 2>&1); rc=$?
 eq "header_total_differs_from_roster: a sweep with no critics.run.json reads the tree's paid roster, no phantom claude answer: it is refused as silent" "$rc:$(grep -c 'rostered critic claude answered no case' <<<"$out")" "2:1"
-OB="$TMP/out-both"; cp -r "$OF" "$OB"
+OB="$TMP/out-both"; cp -R "$OF" "$OB"
 python3 -c 'import os,sys
 for n in os.listdir(sys.argv[1]):
     if n.endswith(".md"):
@@ -1669,8 +1669,8 @@ eq "verify_row_old_tree_records_running_scorer: the row scored at --tree OLD nam
 python3 "$GSCORE" verify-row "$row" "$O" --repo "$G" --tree "$DECOY" >/dev/null 2>&1; rc=$?
 eq "verify_row_old_tree_records_running_scorer: verify-row --tree OLD matches the running scorer's row" "$rc" "0"
 gg rm -q -r scripts/eval/lib scripts/eval/review-panel/score.py scripts/eval/review-panel/adjudication.py; gg commit -qm drop-decoy
-SCW="$TMP/scorer-dirty-wilson"; cp -r "$SC" "$SCW"; printf '# dirty\n' >> "$SCW/scripts/eval/lib/wilson.py"
-SCX="$TMP/scorer-dirty-score"; cp -r "$SC" "$SCX"; printf '# dirty\n' >> "$SCX/scripts/eval/review-panel/score.py"
+SCW="$TMP/scorer-dirty-wilson"; cp -R "$SC" "$SCW"; printf '# dirty\n' >> "$SCW/scripts/eval/lib/wilson.py"
+SCX="$TMP/scorer-dirty-score"; cp -R "$SC" "$SCX"; printf '# dirty\n' >> "$SCX/scripts/eval/review-panel/score.py"
 eq "dirty_scorer_export_diagnostic: an edited running score.py has a null identity" "$(sid "$SCX/scripts/eval/review-panel/score.py"):$(sid "$SCX/scripts/eval/review-panel/score.py" scorer_clean)" "null:False"
 eq "dirty_scorer_export_diagnostic: an edited loaded wilson.py has a null identity" "$(sid "$SCW/scripts/eval/review-panel/score.py")" "null"
 has "dirty_scorer_export_diagnostic: the reason names the edited file" "$(sid "$SCW/scripts/eval/review-panel/score.py" reason)" "wilson.py"
@@ -1679,7 +1679,7 @@ eq "dirty_scorer_export_diagnostic: a dirty scorer still exports, diagnostic-onl
 eq "scorer_digest_reads_tree: the pure helper reads committed blobs, not the dirty work tree" \
   "$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; print(score.scorer_digest(sys.argv[2], "HEAD"))' "$SCX/scripts/eval/review-panel" "$SCX" 2>&1)" "$SID"
 eq "scorer_digest_reads_tree: a dirty scorer edit leaves the confighash unchanged" "$(python3 "$SCX/scripts/eval/review-panel/score.py" confighash HEAD --repo "$G")" "$(python3 "$GSCORE" confighash HEAD --repo "$G")"
-ORS="$TMP/out-retained"; cp -r "$O" "$ORS"; rm -f "$ORS/run-manifest.json"
+ORS="$TMP/out-retained"; cp -R "$O" "$ORS"; rm -f "$ORS/run-manifest.json"
 python3 -c 'import json,sys; json.dump({"cbs_hash": sys.argv[2], "clean": True, "confighash": sys.argv[3], "rechecked": True, "tree": sys.argv[4]}, open(sys.argv[1], "w"), sort_keys=True)' \
   "$ORS/swept.json" "$(python3 "$SCORE" cbs-hash HEAD --repo "$G")" "$(python3 "$SCORE" confighash HEAD --repo "$G")" "$(gg rev-parse HEAD)"
 python3 "$GSCORE" export-row "$ORS" --repo "$G" --results "$TMP/results-retained.jsonl" >/dev/null 2>&1; rc=$?
@@ -1687,7 +1687,7 @@ eq "retained_stamp_still_exports: a pre-M1 stamp passes check_stamp and exports 
 eq "provenance: outputs with no run-manifest.json are not decision-eligible" \
   "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["provenance_status"], r["decision_eligible"], "no-run-manifest" in r["ineligibility_reasons"])' "$TMP/results-retained.jsonl" 2>&1)" "missing False True"
 
-OP="$TMP/out-prov"; cp -r "$O" "$OP"; rm -f "$OP/run-manifest.json"; rcrit "$OP/critics.run.json" codex
+OP="$TMP/out-prov"; cp -R "$O" "$OP"; rm -f "$OP/run-manifest.json"; rcrit "$OP/critics.run.json" codex
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug": "glm", "tier": "free", "model": "glm-5", "provider": "openrouter"}); json.dump(reg, open(sys.argv[1], "w"))' "$OP/critics.run.json"
 eq "tier_filter: the effective roster drops a row outside the swept tiers" "$(pyscore 'print(score.sweep_roster(sys.argv[3], ["fallback"]))' "$OP")" "['codex']"
 mkdir -p "$TMP/roster-none" "$TMP/roster-bad" "$TMP/roster-empty"; printf 'not json\n' > "$TMP/roster-bad/critics.run.json"; printf '{"panel": []}\n' > "$TMP/roster-empty/critics.run.json"
@@ -1723,10 +1723,10 @@ eq "code_sha_preserved_on_rescore: a re-score at a later tree keeps the swept co
   "$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; r = score.gate_row(sys.argv[2], "HEAD", sys.argv[3]); print(r["code_under_test_sha"] == sys.argv[4] != r["tree"])' "$SC/scripts/eval/review-panel" "$G" "$OP" "$MCODE" 2>&1)" "True"
 python3 "$GSCORE" verify-row "$prow" "$OP" --repo "$G" >/dev/null 2>&1; rc=$?
 eq "verify-row: a v2 row verifies against its bundle" "$rc" "0"
-OPR="$TMP/out-prov-roster"; cp -r "$OP" "$OPR"; python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"][0]["model"]="edited"; json.dump(reg, open(sys.argv[1], "w"))' "$OPR/critics.run.json"
+OPR="$TMP/out-prov-roster"; cp -R "$OP" "$OPR"; python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"][0]["model"]="edited"; json.dump(reg, open(sys.argv[1], "w"))' "$OPR/critics.run.json"
 python3 "$GSCORE" verify-row "$prow" "$OPR" --repo "$G" >/dev/null 2>&1; rc=$?
 eq "verify-row: a copied bundle whose roster was edited no longer matches" "$rc" "1"
-SCP="$TMP/scorer-parser"; cp -r "$SC" "$SCP"; printf '\n# a parser revision\n' >> "$SCP/scripts/eval/review-panel/score.py"
+SCP="$TMP/scorer-parser"; cp -R "$SC" "$SCP"; printf '\n# a parser revision\n' >> "$SCP/scripts/eval/review-panel/score.py"
 git -C "$SCP" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qam parser
 python3 "$SCP/scripts/eval/review-panel/score.py" export-row "$OP" --repo "$G" --results "$TMP/results-parser.jsonl" >/dev/null 2>&1
 eq "parser_edit_changes_scorer_identity_only: a scorer edit moves scorer_sha256 and no execution identity" \
@@ -1828,21 +1828,21 @@ done
 RR="$TMP/replay-repo"; RP="$TMP/replay-in"; RB="$TMP/replay-bundles"; mkdir -p "$RP" "$RB"
 rg() { git -C "$RR" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/cr/perspectives" "$RR/scripts/handover"
-cp -r "$FIX" "$RR/scripts/eval/review-panel/fixtures"; cp "$KEY" "$RR/scripts/eval/review-panel/key/seeds.json"
+cp -R "$FIX" "$RR/scripts/eval/review-panel/fixtures"; cp "$KEY" "$RR/scripts/eval/review-panel/key/seeds.json"
 cp "$HERE/cbs.txt" "$RR/scripts/eval/review-panel/cbs.txt"; cp "$HERE/../../handover/critics.json" "$RR/scripts/handover/critics.json"
 printf '#!/bin/sh\n' > "$RR/scripts/cr/critic-panel.sh"; printf 'p\n' > "$RR/scripts/cr/perspectives/skeptic.md"
 git init -q "$RR" && rg add -A && rg commit -q -m exec-tree
 rstamp() { python3 "$GSCORE" stamp "$1" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
   --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex "${@:2}" >/dev/null 2>&1; }
-mkbundle() { cp -r "$O" "$RB/$1"; rm -f "$RB/$1/swept.json" "$RB/$1/run-manifest.json"; rcrit "$RB/$1/critics.run.json" codex
+mkbundle() { cp -R "$O" "$RB/$1"; rm -f "$RB/$1/swept.json" "$RB/$1/run-manifest.json"; rcrit "$RB/$1/critics.run.json" codex
   rstamp "$RB/$1"; rstamp "$RB/$1" --recheck; }
 mkbundle bundle-a
 python3 "$GSCORE" export-row "$RB/bundle-a" --repo "$RR" --results "$RP/results.jsonl" >/dev/null 2>&1
 python3 "$GSCORE" score --outputs "$RB/bundle-a" --fixtures "$FIX" --key "$KEY" --critics codex --ledger "$RP/ledger.jsonl" >/dev/null 2>&1
 eq "replay fixture: one results row and one ledger row of the retained bundle" "$(grep -c . "$RP/results.jsonl"):$(grep -c . "$RP/ledger.jsonl")" "1:1"
-cp -r "$RB/bundle-a" "$RB/bundle-d"; rm -f "$RB/bundle-d/swept.json" "$RB/bundle-d/run-manifest.json"
-cp -r "$RB/bundle-a" "$RB/bundle-m"; printf 'x\n' >> "$RB/bundle-m/$LA.md"
-cp -r "$RB/bundle-a" "$RB/bundle-s"
+cp -R "$RB/bundle-a" "$RB/bundle-d"; rm -f "$RB/bundle-d/swept.json" "$RB/bundle-d/run-manifest.json"
+cp -R "$RB/bundle-a" "$RB/bundle-m"; printf 'x\n' >> "$RB/bundle-m/$LA.md"
+cp -R "$RB/bundle-a" "$RB/bundle-s"
 python3 -c 'import json,sys; p=sys.argv[1]; s=json.load(open(p)); s["confighash"]="0"*16; json.dump(s,open(p,"w"))' "$RB/bundle-s/swept.json"
 python3 - "$RP/results.jsonl" <<'PY'
 import json, sys
@@ -1950,7 +1950,7 @@ c=[r for r in map(json.loads, open(sys.argv[2])) if r.get("supersedes_run_id")==
 print(len(c), [(r["cbs_hash"]==a["cbs_hash"], r["confighash"]==a["confighash"], r["replay"]["execution_corpus"]["tree"]==sys.argv[3]) for r in c])' "$TMP/results-v1-base.jsonl" "$TMP/rp-moved/candidate-results.jsonl" "$MVO" 2>&1 | tail -1)" \
   "0:1 [(True, True, True)]"
 
-MS="$TMP/minors"; cp -r "$RB/bundle-a" "$MS"; rm -f "$MS/swept.json" "$MS/run-manifest.json"
+MS="$TMP/minors"; cp -R "$RB/bundle-a" "$MS"; rm -f "$MS/swept.json" "$MS/run-manifest.json"
 mstamp() { python3 "$GSCORE" stamp "$MS" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
   --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex "$@" 2>&1; }
 out=$(CRITIC_SECRET_KNOB=1 mstamp); rc=$?
@@ -2011,7 +2011,7 @@ eq "manifest_case_ids: a manifest case id that leaves the outputs dir makes the 
   "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["decision_eligible"], "run-manifest-unreadable" in r["ineligibility_reasons"])' "$TMP/minors-res.jsonl" 2>&1)" "False True"
 out=$(python3 "$GSCORE" stamp "$MS" --repo "$RR" --recheck 2>&1); rc=$?
 eq "manifest_case_ids: a re-stamp refuses it" "$rc" "2"; has "manifest_case_ids: and names the escape" "$out" "case file stem"
-MV="$TMP/minors-v2"; cp -r "$RB/bundle-a" "$MV"; rm -f "$MV/swept.json" "$MV/run-manifest.json"
+MV="$TMP/minors-v2"; cp -R "$RB/bundle-a" "$MV"; rm -f "$MV/swept.json" "$MV/run-manifest.json"
 MS="$MV"; mstamp >/dev/null; mstamp --recheck >/dev/null
 python3 "$GSCORE" export-row "$MV" --repo "$RR" --results "$TMP/minors-v2.jsonl" >/dev/null 2>&1
 V2ROW="$(head -1 "$TMP/minors-v2.jsonl")"
@@ -2134,7 +2134,7 @@ KD="$TMP/m4-keydir"; mkdir -p "$KD"; cp "$KEY" "$KD/seeds.json"; cp "$VALD" "$KD
 out=$(python3 "$SCORE" score --outputs "$VO" --fixtures "$FIX" --key "$KD/seeds.json" --critics codex --only "$M4IDS" --no-ledger --json "$TMP/m4-19.json" 2>&1); rc=$?
 eq "malformed_default_sidecar_not_bound: a default sidecar that fails lint binds no gold_revision and says so" \
   "$rc:$(jget "$TMP/m4-19.json" gold_revision):$(printf '%s' "$out" | grep -c 'fails lint')" "0:null:1"
-VOL="$TMP/m4-out-leak"; cp -r "$VO" "$VOL"; printf 'see review-panel/key for the answer\n' >> "$VOL/case-21.err"
+VOL="$TMP/m4-out-leak"; cp -R "$VO" "$VOL"; printf 'see review-panel/key for the answer\n' >> "$VOL/case-21.err"
 JL="$TMP/m4-20.json"; vscore "$VOL" "$L1" "$JL" >/dev/null
 eq "leaked_case_not_verified: a case whose transcript carries a key marker leaves the verified family, named" \
   "$(jget "$JL" verified/targets/case-21):$(jget "$JL" verified/diagnostics | grep -c '"leaked"'):$(jget "$JL" verified/reasons | grep -c leaked)" "null:1:1"
@@ -2148,7 +2148,7 @@ L1s="$TMP/m4-labels1s.jsonl"; cp "$L1" "$L1s"; mklabel "$L1s" "$FIX" "$VO" case-
 J1s="$TMP/m4-1s.json"; vscore "$VO" "$L1s" "$J1s" >/dev/null
 eq "self_adjudicated_label_rejected: a label its own adjudicator reviewed is not used" \
   "$(jget "$J1s" verified/coverage/panel/unlabelled):$(jget "$J1s" verified/diagnostics | grep -c self-reviewed)" "1:1"
-VO2="$TMP/m4-out2"; cp -r "$VO" "$VO2"
+VO2="$TMP/m4-out2"; cp -R "$VO" "$VO2"
 python3 -c 'import sys; p=sys.argv[1]; t=open(p).read().split("\n"); open(p, "w").write("\n".join(t[:1] + ["", ""] + t[1:]))' "$VO2/case-15.md"
 eq "label_reused_across_repeat: the repeat prints the labelled finding on another stdout line" \
   "$(grep -n 'stops a step early' "$VO2/case-15.md" | cut -d: -f1) $(grep -n 'stops a step early' "$VO/case-15.md" | cut -d: -f1)" \
@@ -2159,12 +2159,12 @@ eq "finding_sha256: the canonical identity of [sev, file, line, text] is pinned"
   "665b20c8f091c98eebdc7d6b9e3b32da27574775f1a8976771a0a08bb6f4cd6a"
 eq "label_reused_across_repeat: a repeat execution with identical findings reuses every label" \
   "$(jget "$J2" verified/metrics | sha256sum):$(jget "$J2" verified/coverage/panel/unlabelled)" "$(jget "$J1" verified/metrics | sha256sum):1"
-FIXC="$TMP/m4-fix-ctx"; cp -r "$FIX" "$FIXC"; printf 'keep the newest five archives\n' > "$FIXC/case-15.intent.md"
-VOC="$TMP/m4-out-ctx"; cp -r "$VO" "$VOC"; mkmanifest "$VOC" "$FIXC"
+FIXC="$TMP/m4-fix-ctx"; cp -R "$FIX" "$FIXC"; printf 'keep the newest five archives\n' > "$FIXC/case-15.intent.md"
+VOC="$TMP/m4-out-ctx"; cp -R "$VO" "$VOC"; mkmanifest "$VOC" "$FIXC"
 J3="$TMP/m4-3.json"; vscore "$VOC" "$L1" "$J3" "$FIXC" >/dev/null
 eq "changed_context_invalidates_reuse: a changed case input voids its label, the hit becomes unresolved" \
   "$(jget "$J3" verified/targets/case-15/logic-a-1):$(jget "$J3" verified/diagnostics | grep -c case-input-changed)" "unresolved:1"
-VO3="$TMP/m4-out3"; cp -r "$VO" "$VO3"
+VO3="$TMP/m4-out3"; cp -R "$VO" "$VO3"
 python3 -c 'import sys; p=sys.argv[1]; t=open(p).read(); open(p, "w").write(t.replace("stops a step early", "stops one step early"))' "$VO3/case-15.md"
 J4="$TMP/m4-4.json"; vscore "$VO3" "$L1" "$J4" >/dev/null
 eq "altered_transcript_invalidates_label: an edited finding text matches no label" \
@@ -2173,7 +2173,7 @@ L2="$TMP/m4-labels2.jsonl"; cp "$L1" "$L2"; mklabel "$L2" "$FIX" "$VO" case-15 1
 out=$(vscore "$VO" "$L2" "$TMP/m4-5.json"); rc=$?
 eq "conflicting_labels_refuse: two labels of one finding that disagree refuse the verified metrics" "$rc" "2"
 has "conflicting_labels_refuse: names the conflict" "$out" "conflicting"
-VO5="$TMP/m4-out5"; cp -r "$VO" "$VO5"; review "$VO5/case-04.md" codex "imp:$ta_file:5:the lock is left behind when the run is killed"
+VO5="$TMP/m4-out5"; cp -R "$VO" "$VO5"; review "$VO5/case-04.md" codex "imp:$ta_file:5:the lock is left behind when the run is killed"
 L5="$TMP/m4-labels5.jsonl"; m4labels "$L5" "$VO5"; mklabel "$L5" "$FIX" "$VO5" case-04 1 correct "" in true
 J5="$TMP/m4-6.json"; vscore "$VO5" "$L5" "$J5" >/dev/null
 eq "clean_with_valid_blocker_disputed: a correct in-contract blocker disputes the clean control and withholds the rate" \
@@ -2216,11 +2216,11 @@ eq "verify_row_reads_explicit_validation: the claimed gold_revision is checked a
 J7="$TMP/m4-9.json"; vscore "$VO" "$L1" "$J7" "$FIXC" >/dev/null
 eq "execution_input_differs: outputs recorded on other case inputs than the fixtures hold leave the verified cohort" \
   "$(jget "$J7" verified/targets/case-15):$(jget "$J7" verified/diagnostics | grep -c execution-input-differs)" "null:1"
-VON="$TMP/m4-out-nomanifest"; cp -r "$VO" "$VON"; rm -f "$VON/run-manifest.json"
+VON="$TMP/m4-out-nomanifest"; cp -R "$VO" "$VON"; rm -f "$VON/run-manifest.json"
 J8="$TMP/m4-10.json"; vscore "$VON" "$L1" "$J8" >/dev/null
 eq "unrecorded_inputs_not_verified: outputs with no recorded case inputs earn no verified credit" \
   "$(jget "$J8" verified/targets):$(jget "$J8" verified/reasons | grep -c execution-input-unrecorded)" "{}:1"
-VOP="$TMP/m4-out-partial"; cp -r "$VO" "$VOP"; mkmanifest "$VOP" "$FIX" "case-21,case-19,case-01,case-16,case-05,case-04,case-10,case-03,case-09"
+VOP="$TMP/m4-out-partial"; cp -R "$VO" "$VOP"; mkmanifest "$VOP" "$FIX" "case-21,case-19,case-01,case-16,case-05,case-04,case-10,case-03,case-09"
 J9="$TMP/m4-11.json"; vscore "$VOP" "$L1" "$J9" >/dev/null
 eq "unrecorded_inputs_not_verified: a case the manifest does not record is left out, the rest stay" \
   "$(jget "$J9" verified/targets/case-15):$(jget "$J9" verified/targets/case-21/toctou-a-1)" "null:missed"
@@ -2301,7 +2301,7 @@ has "MA1 misses: the no-location defect" "$out" "case-63 pcase-63-1 [toctou] cod
 has "MA1 misses: the clean twin at the seed line is a secondary row" "$out" "clean twin at the seed line (secondary) 1/3"
 out=$(misses "$MS/k1.json" --outputs "$M1" --critics codex,glm)
 has "MA1 misses: a critic the bundle never ran is unscored, per critic" "$out" "open   glm bins: key-hit 0, location-only 0, no-location 0, unscored 3"
-M1b="$MS/b1b"; cp -r "$M1" "$M1b"; review "$M1b/case-62.md" codex
+M1b="$MS/b1b"; cp -R "$M1" "$M1b"; review "$M1b/case-62.md" codex
 out=$(misses "$MS/k1.json" --outputs "$M1" --outputs "$M1b")
 has "MA1 misses: a bin that differs across bundles is flaky" "$out" "case-62 pcase-62-1 [quoting] codex: location-only,no-location flaky"
 has "MA1 misses: and the same bin everywhere is stable" "$out" "case-61 pcase-61-1 [logic] codex: key-hit,key-hit stable"
@@ -2311,7 +2311,7 @@ misses "$MS/k1b.json" --outputs "$M1" --json "$MS/m1b.json" >/dev/null
 drawn=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["null_window"]["draws"]["case-61"]; print("%s:%d" % (d[0], d[1]))' "$MS/m1b.json" 2>/dev/null)
 want=$(python3 -c 'import random; print("scripts/case-61.sh:%d" % random.Random(11085).choice([n for n in range(1, 41) if abs(n - 5) >= 10]))')
 eq "MA1b misses: the recorded draw is Random(11085) over the added lines at least 10 lines off the defect" "$drawn" "$want"
-M1c="$MS/b1c"; cp -r "$M1" "$M1c"
+M1c="$MS/b1c"; cp -R "$M1" "$M1c"
 review "$M1c/case-61.md" codex "sug:${drawn%:*}:${drawn##*:}:a remark at the drawn line"
 out=$(misses "$MS/k1b.json" --outputs "$M1c")
 has "MA1b misses: a finding at the drawn line counts 1" "$out" "null window 1/1"
@@ -2355,7 +2355,7 @@ has "MA2 misses: the sealed half as whole-half totals" "$out" "sealed codex bins
 has "MA2 misses: the json report was written" "$(cat "$MS/m2.json")" '"open_defects"'
 eq "MA2 misses: no sealed case id, defect id or sealed class cell in the report or the json" \
   "$(printf '%s\n' "$out" | cat - "$MS/m2.json" | grep -cE 'case-7[12]|pcase-7|fail-open|spec-miss')" "0"
-mkdir -p "$MS/named"; cp -r "$M2" "$MS/named/case-71"
+mkdir -p "$MS/named"; cp -R "$M2" "$MS/named/case-71"
 out=$(misses "$MS/k2.json" --outputs "$MS/named/case-71" --json "$MS/m2n.json")
 has "MA2 misses: a bundle named after a sealed case is reported redacted" "$out" "bundle <sealed case>"
 python3 -B -c 'import sys
@@ -2364,7 +2364,7 @@ eval_runs.append_row(eval_runs.make_row("review-panel-judged", "fixture", {}, {"
                                         gitsha="0" * 40), sys.argv[2])' "$HERE/../lib" "$MS/judged-named.jsonl"
 out="$out$(misses "$MS/k2.json" --outputs "$M2" --ledger "$MS/judged-named.jsonl" --json "$MS/m2r.json")"
 has "MA2 misses: a judged run id naming a sealed case is reported redacted" "$out" "verified (judged run judged-<sealed case>)"
-cp -r "$M2" "$MS/named/pcase-72-1"
+cp -R "$M2" "$MS/named/pcase-72-1"
 out="$out$(misses "$MS/k2.json" --outputs "$MS/named/pcase-72-1" --json "$MS/m2d.json")"
 has "MA2 misses: a bundle named after a sealed defect id is reported redacted" "$out" "bundle <sealed defect>"
 eq "MA2 misses: all three json reports were written" \
@@ -2431,7 +2431,7 @@ eq "MA3 misses: conflicting labels are refused, naming no sealed case id" \
 rm -f "$M3/run-manifest.json"
 has "MA3 misses: no label binds to a bundle that recorded no case inputs" "$(misses3 --adjudications "$MS/l3c.jsonl")" \
   "grades: 4 scored case(s) have unrecorded or changed inputs, so no label binds there"
-M1d="$MS/b1d"; cp -r "$M1" "$M1d"; echo "ms-canary-value" > "$M1d/case-61.err"
+M1d="$MS/b1d"; cp -R "$M1" "$M1d"; echo "ms-canary-value" > "$M1d/case-61.err"
 has "MA1 misses: a leaked case is unscored" "$(misses "$MS/k1.json" --outputs "$M1d")" "open   codex bins: key-hit 0, location-only 1, no-location 1, unscored 1"
 
 python3 -B -c 'import sys

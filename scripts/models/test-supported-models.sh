@@ -275,7 +275,7 @@ mkdir -p "$base/docs" "$base/scripts/ci"
 printf 'Refers to scripts/models/supported-models.json\n' > "$base/docs/note.md"
 printf '^scripts/models/supported-models\\.json$\n' > "$base/scripts/ci/ci-trust-paths.txt"
 
-fresh() { rm -rf "$tmp/root" && cp -R "$base" "$tmp/root"; }
+fresh() { rm -rf "${tmp:?}/root" && cp -R "$base" "$tmp/root"; }
 edit() {
   if ! jq "$2" "$tmp/root/$1" > "$tmp/edit.json" || ! mv "$tmp/edit.json" "$tmp/root/$1"; then
     bad "fixture edit failed: $1"
