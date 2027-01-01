@@ -168,7 +168,10 @@ for manager in volta asdf mise; do
     make_fake_node "$root/lts-jod/bin"
     out="$(found)"
     if [ "$out" = "$root/lts-jod/bin/node" ]; then pass "14007 $manager: a folder named after a release line is taken when there is no other"; else fail "14007 $manager: a folder named after a release line is taken when there is no other -> out='$out'"; fi
-    rm -rf "$root/lts-jod"
+    mkdir -p "$root/23.0.0/bin/node"
+    out="$(found)"
+    if [ "$out" = "$root/lts-jod/bin/node" ]; then pass "14007 $manager: a folder in the place of node does not hide a working one"; else fail "14007 $manager: a folder in the place of node does not hide a working one -> out='$out'"; fi
+    rm -rf "$root/lts-jod" "$root/23.0.0"
     make_fake_node "$root/8.9.0/bin"
     make_fake_node "$root/20.5.0/bin"
     out="$(found)"; rc=$?
