@@ -542,6 +542,149 @@ echo "== IC8 one deadline, nesting and containment =="
 PGF="$TOP/pg"; export INTERACTION_TEST_PGID_FILE="$PGF"
 cl8() { : > "$PGF"; cl call "${1:-2}"; }
 mk_anchor enforce
+probe() {
+  echo "PROBE $1: call took $EL s, $((fails - F0)) checks failed; waits from TERM to KILL: $(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+  F0=$fails; : > "$TOP/trace"
+}
+mutate() {
+  mk_anchor enforce
+  python3 - "$A/scripts/lib/interaction-call.sh" "$1" "$2" <<'PY'
+import sys
+p, old, to = sys.argv[1:]
+t = open(p).read()
+i = t.index("_ic_group_run() {")
+j = t.index("_ic_inline_run() {")
+assert t[i:j].count(old) == 1, old
+open(p, "w").write(t[:i] + t[i:j].replace(old, to) + t[j:])
+PY
+  . "$A/scripts/lib/interaction-call.sh"
+}
+busy() { rm -f "$TOP/load.stop"; for _ in $(seq 1 $(($(nproc) * 8))); do ( while [ ! -e "$TOP/load.stop" ]; do :; done ) & done; }
+HARD='if [ "$n" -ge "$kill_at" ]; then rc=137; break; fi'
+SOFT='kill -TERM -- "-$pid" 2> /dev/null'
+F0=$fails
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, quiet machine"
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+: > "$TOP/probe"
+( sleep 6; while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
+  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
+MON=$!
+cl8 2
+wait "$MON"
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
+contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
+le "IC8b2 within 2 + 15" "$EL" 17
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "case of main, its watcher 6 s late"
+busy
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, 8 busy processes per core"
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+: > "$TOP/probe"
+( while [ "$(grep -c '^group' "$PGF")" -lt 3 ]; do sleep 0.1; done
+  pg=$(awk '$1 == "group" { n++; if (n == 3) print $3 }' "$PGF")
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive1 >> "$TOP/probe"
+  sleep 3; kill -0 -- "-$pg" 2> /dev/null && echo alive4 >> "$TOP/probe" ) &
+MON=$!
+cl8 2
+wait "$MON"
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+contains "IC8b2 group alive 1 s after TERM" "$(cat "$TOP/probe")" alive1
+contains "IC8b2 group alive 4 s after TERM" "$(cat "$TOP/probe")" alive4
+le "IC8b2 within 2 + 15" "$EL" 17
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "case of main, 8 busy processes per core"
+mutate "$HARD" 'rc=137; break'
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case under load, program stops hard at once"
+mutate "$SOFT" 'kill_at=$((n + 20)); '"$SOFT"
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case under load, program waits only 2 s"
+: > "$TOP/load.stop"
+mutate "$SOFT" ':'
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, program sends no TERM"
+mutate "$HARD" ':'
+set_gate enforce '( trap "" TERM; sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, program has no limit for the hard stop"
+mk_anchor enforce
+set_gate enforce '( sleep 30 ) & wait'
+# The program's own signals and waits, in its own order: after TERM it waits on only while the group lives, so no second process has to look in time.
+: > "$TOP/trace"
+sleep() { echo "wait $*" >> "$TOP/trace"; command sleep "$@"; }
+kill() { echo "signal $1" >> "$TOP/trace"; builtin kill "$@"; }
+cl8 5
+unset -f sleep kill
+check "IC8b2 reason" "$IC_REASON" blocked-retry:gate-timeout
+le "IC8b2 group lives through 40 waits of 0.1 s from TERM to KILL" 40 "$(awk '/^signal -TERM$/ { t = 1 } t && $0 == "wait 0.1" { n++ } t && /^signal -KILL$/ { exit } END { print n + 0 }' "$TOP/trace")"
+le "IC8b2 within 5 + 15" "$EL" 20
+check "IC8b2 groups gone" "$(pgone "$PGF" && echo yes)" yes
+probe "new case, the group dies on TERM"
+[ -n "${PROBE_GO_ON:-}" ] || exit 1
 set_gate enforce 'sleep 30'; cl8 2
 check "IC8a reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8a f19" "$(gl 19)" none; check "IC8a f18" "$(gl 18)" -
