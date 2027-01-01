@@ -69,8 +69,8 @@ check "jira list at the cap reads unknown" "$(sed -n 7p "$td/s.tsv" | cut -f9)" 
 
 mkdir "$td/race.tsv.lock"
 printf '%s\n' first > "$td/race.tsv.lock/owner"
+export RACE_SCORE_LOCK="$td/race.tsv.lock"
 (
-    export RACE_SCORE_LOCK="$td/race.tsv.lock" SCORECARD_TSV="$td/race.tsv"
     # shellcheck disable=SC2329
     mkdir() {
         if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ]; then return 0; fi
@@ -79,11 +79,28 @@ printf '%s\n' first > "$td/race.tsv.lock/owner"
     # shellcheck disable=SC2329
     sleep() { :; }
     export -f mkdir sleep
-    bash "$tool" run --date 2026-10-25
+    SCORECARD_TSV="$td/race.tsv" bash "$tool" run --date 2026-10-25
 ) > "$td/race.log" 2>&1
 check "race: a false mkdir success does not start the second writer" "$?" 1
 [ ! -e "$td/race.tsv" ] && ok "race: no scorecard was written" || bad "race: no scorecard was written"
 check "race: the second writer leaves the first claim" "$(cat "$td/race.tsv.lock/owner")" first
+
+(
+    # shellcheck disable=SC2329
+    mkdir() {
+        if [ "$#" -eq 1 ] && [ "$1" = "$RACE_SCORE_LOCK" ] && [ -f "$1/owner" ]; then
+            rm "$1/owner" && rmdir "$1"
+            return
+        fi
+        command mkdir "$@"
+    }
+    # shellcheck disable=SC2329
+    sleep() { :; }
+    export -f mkdir sleep
+    SCORECARD_TSV="$td/race.tsv" bash "$tool" run --date 2026-10-25
+) > "$td/race-release.log" 2>&1
+check "race: the waiter retries if the holder releases after mkdir" "$?" 0
+[ -s "$td/race.tsv" ] && ok "race: the waiter writes its scorecard after release" || bad "race: the waiter writes its scorecard after release"
 
 printf '%s\n' '#!/usr/bin/env bash' 'git rev-parse --git-common-dir >/dev/null 2>&1 || exit 7' 'echo "'"${KP}"'-9 z"' >"$td/jgit.sh"
 mkdir "$td/nogit"
