@@ -82,10 +82,16 @@ def protected(pr):
     return hit
 
 
+def current(pr):
+    return json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid"))
+
+
 def conclude(pr, version):
     have = marks(version)
     need = ["reader", "judge"]
     path = protected(pr)
+    if current(pr)["headRefOid"] != version:
+        sys.exit(f"read-result: #{pr} got a new version meanwhile, not {ALL}")
     if path:
         need.append("guard")
     missing = [SAYS[n] for n in need if SAYS[n] not in have]
@@ -95,20 +101,29 @@ def conclude(pr, version):
         mark(version, ALL, ", ".join(SAYS[n] for n in need) + " at this version")
 
 
+def verdicts(text):
+    """The lines at the very end of an answer that say what it came to. One that is quoted further up does not count."""
+    lines = text.strip().splitlines()
+    first = len(lines)
+    while first and re.fullmatch(r"[0-9a-f]{40} (reader|judge|guard reader): (none|[0-9]+ findings?)", lines[first - 1]):
+        first -= 1
+    return "\n".join(lines[first:])
+
+
 def answer(pr, version, role, thread):
     says = SAYS[role]
     model, said = record(thread)
     if not model or not said:
         refuse("the thread has no model or no answer")
     line = re.compile(rf"^([0-9a-f]{{40}}) {says}: (none|[0-9]+ findings?)$", re.MULTILINE)
-    last = line.findall(said[-1])
+    last = line.findall(verdicts(said[-1]))
     if not last:
-        refuse(f"the last answer has no line '<full version> {says}: none'")
+        refuse(f"the last answer does not end with the line '<full version> {says}: none'")
     if last[-1] != (version, "none"):
         refuse(f"the last answer says '{last[-1][0]} {says}: {last[-1][1]}', GitHub's version is {version}")
     wrote = api(f"pulls/{pr}/commits", "--paginate", "--jq", ".[].commit.message")
     builders = {plain(m) for m in re.findall(r"^Co-Authored-By:\s*([^<\n]+)", wrote, re.MULTILINE | re.IGNORECASE)}
-    if plain(model) in builders:
+    if any(plain(model) in b for b in builders):
         refuse(f"{model} wrote a part of this change")
     rounds = list(dict.fromkeys(v for text in said for v, _ in line.findall(text)))
     mark(version, says, f"{model}: none; lines {size(rounds[0])} at first reading, {size(version)} now; round {len(rounds)}")
@@ -122,9 +137,9 @@ def accepted(version, role):
               if c.get("state") == "active" and c.get("mode") == "t3" and c.get("primary") is True and c.get("nwo", "").lower() == repo]
     if len(chiefs) != 1:
         refuse("there is not exactly one registered chief")
-    points = re.findall(rf"^{version} {says} accepted: (\S.*)$", "\n".join(record(chiefs[0])[1]), re.MULTILINE)
+    points = re.findall(rf"^{version} {says} accepted: ([\w./-]+:[0-9]+)$", "\n".join(record(chiefs[0])[1]), re.MULTILINE)
     if not points:
-        refuse(f"the chief's thread has no line '{version} {says} accepted: <point>'")
+        refuse(f"the chief's thread has no line '{version} {says} accepted: <file>:<line>'")
     mark(version, says, f"accepted by the chief: {points[-1]}")
 
 
@@ -152,7 +167,7 @@ def main(args):
     if len(args) != 3 or not re.fullmatch(r"[1-9][0-9]*", args[0]) or args[1] not in (*SAYS, "join"):
         sys.exit(__doc__)
     pr, what, which = args
-    now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid"))
+    now = current(pr)
     if now["state"] != "OPEN":
         refuse(f"#{pr} is {now['state'].lower()}")
     version = now["headRefOid"]

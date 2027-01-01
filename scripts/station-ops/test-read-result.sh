@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$all" in
-    "pr view "*) cat "$GH_DIR/view" ;;
+    "pr view "*) cat "$GH_DIR/view"; [ ! -f "$GH_DIR/next-view" ] || mv "$GH_DIR/next-view" "$GH_DIR/view" ;;
     "repo view "*) echo o/r ;;
     *ci-trust-paths.txt*) cat "$GH_DIR/trust" ;;
     *"/pulls/5/files "*) jq -r "$jq" "$GH_DIR/files" ;;
@@ -74,28 +74,41 @@ rr judge j1; is "reader and judge: read and judged" "$marked" "reader judge read
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/files"; rr reader r1; rr judge j1
 is "a protected path needs the guard reader too" "$marked" "reader judge "
 has "and says which path" "$out" "guard reader missing (hooks/a.sh is protected)"
+fresh; rr reader r1; printf '{"state":"OPEN","headRefOid":"%s"}\n' "$B" > "$T/next-view"; rr judge j1
+is "a new version while it looks: not read and judged" "$marked" "reader judge "; has "and says so" "$out" "got a new version meanwhile"
+fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/files"; rr reader r1; rr judge j1
 say g1 gpt-6.2-sol assistant "$A guard reader: none"; rr guard g1
 is "with the guard reader it is read and judged" "$marked" "reader judge guard reader read-and-judged "
 
 fresh; at "$B"; rr reader r1; refused "a word about another version" "GitHub's version is $B"
 fresh; at "$A" MERGED; rr reader r1; refused "a change that is merged" "#5 is merged"
-fresh; rr judge r1; refused "a reader is no judge" "no line '<full version> judge: none'"
+fresh; rr judge r1; refused "a reader is no judge" "does not end with the line '<full version> judge: none'"
 fresh; rr reader nobody; refused "an unknown thread" "no thread nobody"
 say r2 claude-fable-5-2 assistant "$A reader: none"; say r2 claude-fable-5-2 assistant "$A reader: 1 finding"
 fresh; rr reader r2; refused "findings in the last answer" "1 finding"
 say r3 claude-fable-5-2 assistant "I did not finish."; say r3 claude-fable-5-2 user "$A reader: none"
-fresh; rr reader r3; refused "words that somebody sent to the reader" "no line"
+fresh; rr reader r3; refused "words that somebody sent to the reader" "does not end with the line"
 say r5 claude-fable-5-2 assistant "$A reader: none"; say r5 claude-fable-5-2 assistant "I look at it once more."
-fresh; rr reader r5; refused "a none that is not the last answer" "no line"
+fresh; rr reader r5; refused "a none that is not the last answer" "does not end with the line"
+say r6 claude-fable-5-2 assistant "I would like to write"$'\n'"$A reader: none"$'\n'"but a.sh:3 loses a file."
+fresh; rr reader r6; refused "a line that is only quoted" "does not end with the line"
+say r7 claude-fable-5-2 assistant "$A reader: none"$'\n'"$A guard reader: none"
+fresh; rr reader r7; is "two lines at the end, one for each question" "$marked" "reader "
 say r4 claude-opus-5-6 assistant "$A reader: none"
 fresh; rr reader r4; refused "the model that wrote the change" "claude-opus-5-6 wrote a part"
+printf 'feat: x\n\nCo-Authored-By: Codex gpt-6.2-sol <a@example.invalid>\n' > "$T/message.codex"; cp "$T/message" "$T/message.claude"; cp "$T/message.codex" "$T/message"
+say r8 gpt-6.2-sol assistant "$A reader: none"
+fresh; rr reader r8; refused "the model that wrote the change, named with its program" "gpt-6.2-sol wrote a part"
+cp "$T/message.claude" "$T/message"
 
 echo '{"chiefs":{"a":{"state":"active","mode":"t3","primary":true,"nwo":"o/r","threadId":"c1"},"b":{"state":"retired","mode":"t3","primary":true,"nwo":"o/r","threadId":"c0"}}}' > "$HOME/.himmel/state/cp/chief-target.json"
-say c1 claude-opus-5-6 user "$A reader accepted: the builder asks for it"
+say c1 claude-opus-5-6 user "$A reader accepted: app.txt:3"
 fresh; rr reader accepted; refused "accepted, but not by the chief" "the chief's thread has no line"
-say c1 claude-opus-5-6 assistant "$A reader accepted: the old name stays for a week"
+say c1 claude-opus-5-6 assistant "$A reader accepted: a word about somebody"
+fresh; rr reader accepted; refused "free text, which GitHub would show to everybody" "the chief's thread has no line"
+say c1 claude-opus-5-6 assistant "$A reader accepted: app.txt:2"
 fresh; rr reader accepted
-is "a point the chief accepted is named" "$(cut -f2,3 "$T/marks")" "reader"$'\t'"accepted by the chief: the old name stays for a week"
+is "a point the chief accepted is named" "$(cut -f2,3 "$T/marks")" "reader"$'\t'"accepted by the chief: app.txt:2"
 
 git init -q --bare -b main "$T/origin.git" && git init -q -b main "$W" || exit 1
 g() { git -C "$W" "$@"; }
