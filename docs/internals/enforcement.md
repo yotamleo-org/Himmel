@@ -816,7 +816,9 @@ own hooks keep their entries.
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
-  makes 0, 1 and 2 of them. Any other end, a plain 0 or 2 included, is an end without an
+  makes 0, 1 and 2 of them. A caller that puts its own process number into
+  `RUN_NODE_ASKED_BY`, as `phase-entry.sh` does, gets 90, 91 or 92 as they are; an inherited
+  value changes nothing. Any other end, a plain 0 or 2 included, is an end without an
   answer. The runner removes the variable before it starts a guard; without it, it ends
   with the codes of its checks. `run-node.sh` passes every stop it can catch on, such as a
   TERM. The `--each` runner then ends its running guard. A SIGKILL on node leaves that guard
@@ -2167,7 +2169,14 @@ to it too); a worktree's own copy stays editable.
 while the registry does not load (`READ_SECRETS_OK=1` in the launching shell is
 the operator route). The codex and gemini token paths and
 T3's `userdata/providers/` token rule also stay in the hook, so no descriptor
-edit unfences them.
+edit unfences them. When `CODEX_HOME` is set where the hook runs, the
+`auth.json` in that folder counts as a token path too.
+
+A search over a whole folder that directly holds such a token is refused: the
+Grep tool, `grep -r`, `rg`, `ag` and `git grep --no-index`. A search of a
+subfolder or of a named file is allowed, and so is one that is held to another
+kind of file that is never a token, such as Markdown, `jsonl` or code
+(`--include='*.md'`, `rg -g '*.md'`, `glob` in the Grep tool).
 
 **`env -S` text.** The Bash arm decodes GNU `env -S` escapes
 (`\c \f \n \r \t \v \# \$ \_ \\ \' \"`, `${NAME}`) and judges the decoded

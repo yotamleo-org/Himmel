@@ -73,7 +73,7 @@ EOF
 cat > "$stubbin/claude" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-echo "[]"
+echo "${FAKE_PLUGINS:-[]}"
 STUB
 chmod +x "$stubbin/curl" "$stubbin/gh" "$stubbin/claude"
 
@@ -142,8 +142,11 @@ grepq "$clone_out" -Fx "derived: $bash_bin $repo_root/scripts/himmel-update.sh" 
 echo "ok: caseB dry-run names the tarball plan (no network) on the layout; a clone still derives himmel-update.sh"
 
 make_release 0.4.0 "$td/rel"
-out=$(run_ctl "$td" update); rc=$?
+out=$(FAKE_PLUGINS='[{"id":"claude-obsidian@himmel","scope":"user"},{"id":"caveman@caveman","scope":"user"}]' run_ctl "$td" update); rc=$?
 [ "$rc" -eq 0 ] || fail "caseC: update exited $rc: $out"
+grepq "$out" -F 'claude plugin uninstall --scope user --keep-data claude-obsidian@himmel' \
+  || fail "caseC: the update did not name the retired plugin: $out"
+grepq "$out" -F 'caveman' && fail "caseC: the tarball update named caveman: $out"
 [ "$(readlink "$td/share/current")" = 0.4.0 ] || fail "caseC: current -> '$(readlink "$td/share/current")', want 0.4.0: $out"
 [ "$(cat "$td/share/0.4.0/RELEASE-MARKER" 2>/dev/null)" = 0.4.0 ] || fail "caseC: share/0.4.0 is not the release's tree"
 [ -f "$td/share/0.3.0/VERSION" ] || fail "caseC: the previous version dir was not kept for rollback"

@@ -226,7 +226,14 @@ func primaryRoot(common string) string {
 
 func listsPath(paths []string, resolved string) bool {
 	for _, p := range paths {
-		if filepath.IsAbs(p) && filepath.Clean(p) == p && (p == resolved || strings.HasPrefix(resolved, strings.TrimSuffix(p, "/")+"/")) {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			continue
+		}
+		recorded, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			continue
+		}
+		if recorded == resolved || strings.HasPrefix(resolved, strings.TrimSuffix(recorded, "/")+"/") {
 			return true
 		}
 	}

@@ -86,7 +86,7 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 func (c *check) inspect(cmd string, set unwrap.Settings) (d guards.Decision) {
 	defer guards.Caught(&d)
 	_, after, heredoc := strings.Cut(cmd, "<<")
-	if c.loc.Unsure(cmd) || heredoc && !c.powerShell && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
+	if c.loc.Unsure(cmd) || !c.powerShell && strings.Contains(cmd, "rtk") || heredoc && !c.powerShell && (strings.Contains(after, "$(") || strings.Contains(after, "`")) {
 		c.handBack = true
 		return guards.Decision{}
 	}
