@@ -26,13 +26,13 @@ awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/qa/feature-map.tsv | missin
 awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
 echo "lists: every named file exists"
 
-hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template|scripts/cloud/' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops)"
+hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template|scripts/cloud/' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops scripts/models)"
 case $? in
-    0) printf '%s\n' "$hits" | sort; fail "a menu or catalog still names the cloud lane" ;;
+    0) printf '%s\n' "$hits" | sort; fail "a menu, catalog or prompt list still names the cloud lane" ;;
     1) ;;
     *) fail "a menu or catalog cannot be read" ;;
 esac
-echo "site menu and catalogs: no cloud lane entry"
+echo "site menu, catalogs and prompt lists: no cloud lane entry"
 
 grep -nE 'scripts/cloud/|cloud-brief|claude --cloud' scripts/lanes/cloud-route.mjs
 case $? in
