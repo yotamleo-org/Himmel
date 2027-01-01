@@ -477,7 +477,13 @@ cat > "$RACE/handover/chief-kit/worker-token.sh" <<'EOS'
 case "$1:${STUB_RC:-}" in current:?* | gen:?*) echo "$STUB_ERR" >&2; exit "$STUB_RC" ;; esac
 case "$1:${STUB_WARN:-}" in current:?*) bash "$RACE_WT" "$@"; r=$?; echo "$STUB_WARN" >&2; exit "$r" ;; esac
 case "$1:${STUB_LOCKOUT:-}" in
-    gen:?*) bash "$RACE_WT" "$@"; r=$?; e="$(readlink "/proc/$$/fd/2")"; rm -f "$e"; mkdir "$e"; exit "$r" ;;
+    gen:?*)
+        bash "$RACE_WT" "$@"; r=$?
+        set -- "$TMPDIR"/prim.*/err
+        [ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+        rm -f -- "$1" && mkdir -- "$1" || exit 1
+        exit "$r"
+        ;;
 esac
 [ "$1" != rotate ] || printf -- '%s\n' "$RACE_BULLET" >> "$2"
 exec bash "$RACE_WT" "$@"
@@ -504,7 +510,9 @@ rbfix native NONCE-UNKNOWN; t1="$(recmint)"
 o="$(STUB_WARN="worker-token: a late warning" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
 check "RB9: a stderr line after the token never replaces the quoted token" "$t1" "$(quoted "$o")"
 rbfix native tok-span; recmint >/dev/null
-o="$(STUB_LOCKOUT=1 HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+# Give this invocation a private scratch directory so the stub finds its stderr capture by name.
+mkdir "$WORK/lockout-tmp" || exit 1
+o="$(TMPDIR="$WORK/lockout-tmp" STUB_LOCKOUT=1 HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
 check "RB9b: a record read whose stderr cannot be captured is unreadable, never a span fallback" "1 0" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=- cannot write ') $(cnt "$o" '^SENDMESSAGE')"
 
 rbfix native tok-span; t1="$(recmint)"
