@@ -34,7 +34,7 @@ test("parseTranscriptTail extracts start, first-load, last text, Q+answers (utf8
 
 test("resolve A-path: breadcrumb cwd → slug → newest transcript", async () => {
   const { dir, file } = ctx();
-  const proj = join(dir, "projects", "C--repo"); await mkdir(proj, { recursive: true });
+  const proj = join(dir, "projects", "-srv-repo"); await mkdir(proj, { recursive: true });
   writeFileSync(join(proj, "s.jsonl"), JSONL, "utf8");
   await record({ file, task:"z", ticket:"ACME-216", handover:"/h/x.md", cwd:"/srv/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const r = await resolve({ file, projectsDir: join(dir, "projects") });
