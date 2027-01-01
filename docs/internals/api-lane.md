@@ -88,11 +88,14 @@ call's first request (one turn, zero tokens, zero cost: nothing ran, so no file 
 A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
-A reading entered by hand (`grant-snapshot.mjs <letter> <remaining-usd>`) is the truth for that
-account: what is left is that figure minus the jobs started at or after the entry. A job still open at
-the entry is not on the bill yet, so its reservation stays held, also after it finishes, until a later
-reading. Jobs that had finished before the entry, and jobs with no start time, are not subtracted. A
-reading already on record holds only the jobs that are still open. A pulled reading (`--pull`) stays
+A reading entered by hand (`grant-snapshot.mjs <letter> <remaining-usd> --read-at <time>`) is the truth for
+that account as of the time the billing page showed it, not the time it was typed in. `--read-at` is required
+and names its zone, like `2027-01-01T06:40+01:00`. What is left is the figure minus the jobs started at or after
+that time. A job that was open at that time is not on the bill yet, so its reservation stays held, also after it
+finishes, until a later reading. Jobs that had finished before that time, and jobs with no start time, are not
+subtracted. A call past its time limit counts as finished, but if it reports a cost later, that cost counts from
+then on. A settled job from before settle times were kept counts as finished once its time limit has passed (a
+day for a batch). A reading already on record is taken as read when it was entered. A pulled reading (`--pull`) stays
 cautious: it never raises the figure and keeps subtracting the local spend since the last entered
 reading that the cost report does not show yet.
 

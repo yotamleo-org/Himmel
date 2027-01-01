@@ -39,6 +39,15 @@ test("status route: an account about to lapse with credit unspent is named in on
   expect(model.credit).toMatch(/^API credit will lapse unused: account B loses about \$[789] on \d{1,2} \w+ \(in 9 days\)\.$/);
 });
 
+test("status route: every account has its row with credit left and expiry, the spent and the unread one too", async () => {
+  const { creditAccounts } = await status({ A: "0", B: "20.00" }, 9, { unread: "C" });
+  expect(creditAccounts).toEqual([
+    { account: "A", state: "ok", remaining_usd: "0.000000", grant_usd: "50.000000", expires_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), days_left: 9, alert: false },
+    { account: "B", state: "ok", remaining_usd: "20.000000", grant_usd: "50.000000", expires_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), days_left: 9, alert: true },
+    { account: "C", state: "no-reading" },
+  ]);
+});
+
 test("status route: an account with no reading is said to be unread, alone or beside one about to lapse", async () => {
   expect((await status({ A: "0" }, 9, { unread: "C" })).credit).toBe("API credit could not be read, so it is not known whether any is about to lapse.");
   expect((await status({ B: "20.00" }, 9, { unread: "C" })).credit).toMatch(/\(in 9 days\)\. Some credit could not be read\.$/);
