@@ -24,7 +24,6 @@ scripts/handover/chief-kit/ready-check.sh	70	undocumented
 scripts/handover/chief-kit/ready-check.sh	71	undocumented
 scripts/handover/chief-kit/row.sh	1	undocumented
 scripts/handover/chief-kit/stuck-scan.sh	1	undocumented
-scripts/handover/chief-kit/write-verdict.sh	96	undocumented
 scripts/handover/chief/chief.sh	13	undocumented
 scripts/handover/chief/chief.sh	8	undocumented
 scripts/handover/chief/chief.sh	9	undocumented

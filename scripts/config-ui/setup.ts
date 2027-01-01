@@ -176,6 +176,8 @@ export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknow
     }
     const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
     const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
+    const needs = /^himmel-doctor: --json (needs .+)$/m.exec(r.stderr);
+    if (needs) return o.redact({ state: "error", error: `the doctor ${needs[1]}` });
     if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
     findings.sort((a, b) => Number(b.sev === "FAIL") - Number(a.sev === "FAIL"));
     return o.redact({ state: "done", ok: count.OK, info: count.INFO, warn: count.WARN, fail: count.FAIL, findings });

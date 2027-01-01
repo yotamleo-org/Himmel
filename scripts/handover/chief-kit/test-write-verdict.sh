@@ -12,7 +12,7 @@ KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HASH='#'
-SCRIPT="$HERE/write-verdict.sh"
+SCRIPT="$(cd "$HERE/../../.." && pwd)/scripts/handover/write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=89abcdef0123456789abcdef0123456789abcdef
@@ -666,7 +666,7 @@ rdlog="$tmp/rd-jira.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$rdlog" > "$tmp/rd-jira"
 chmod +x "$tmp/rd-jira"
 . "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
-np_wv="$tmp/np/scripts/handover/chief-kit/write-verdict.sh"
+np_wv="$tmp/np/scripts/handover/write-verdict.sh"
 rdwv() { SCRIPT="$np_wv" WV_JIRA_CMD="$tmp/rd-jira" wv "$@"; }
 printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-901 tighten the regex\n- other thing, no-ticket: operator accepted\n' > "$evd/rd-ev1.md"
 : > "$rdlog"
@@ -948,10 +948,10 @@ mkdir -p "$kit/scripts/handover/chief-kit" "$kit/scripts/cr"
 cp -R "$REPO/scripts/lib" "$kit/scripts/lib"
 cp "$REPO/scripts/chokepoints.json" "$kit/scripts/chokepoints.json"
 cp "$REPO/scripts/cr/anchor-handoff.sh" "$kit/scripts/cr/"
-cp "$HERE/write-verdict.sh" "$HERE/residual-lines.sh" "$kit/scripts/handover/chief-kit/"
+cp "$HERE/../write-verdict.sh" "$HERE/../residual-lines.sh" "$kit/scripts/handover/"
 git init -q "$kit"
 rc=0; out=$(cd "$cx" && HIMMEL_REPO="$cx" HIMMEL_CEILINGS_LEDGER="$tmp/ceilings28.tsv" env -u HIMMEL_CONSOLE_LEG HANDOVER_DIR="$root" CLAUDE_CODE_SESSION_ID=sess-4689 \
-    bash "$kit/scripts/handover/chief-kit/write-verdict.sh" q28k GO "$H28" --pr 501 --evidence-file "$evd/ev28.md" 2>&1) || rc=$?
+    bash "$kit/scripts/handover/write-verdict.sh" q28k GO "$H28" --pr 501 --evidence-file "$evd/ev28.md" 2>&1) || rc=$?
 check "28: a writer in a tree with no scripts/ledger/ still writes" "$rc" 0
 contains "28: ...recording not read" "$(cat "$out" 2>/dev/null)" "CEILINGS: not read (no scripts/ledger/ceiling-lookup.sh"
 case "$(cat "$f26" 2>/dev/null)" in *CEILINGS:*) check "28: a --delta-noop record runs no lookup" looked none ;; *) check "28: a --delta-noop record runs no lookup" none none ;; esac
@@ -1158,11 +1158,11 @@ contains "32 row 4: ...with the marker's text" "$out" "$mk32"
 check "32 row 4: ...and no verdicts/q32d/ exists" "$(gone32 q32d)" none
 kit32="$tmp/kit32"
 mkdir -p "$kit32/scripts/handover/chief-kit" "$kit32/scripts/cr" || { echo "FAIL: 32 setup" >&2; exit 1; }
-cp "$HERE/write-verdict.sh" "$kit32/scripts/handover/chief-kit/"
+cp "$HERE/../write-verdict.sh" "$kit32/scripts/handover/"
 cp "$REPO/scripts/chokepoints.json" "$kit32/scripts/chokepoints.json"
 printf 'echo reached > %q\nexit 2\n' "$tmp/ah32.reached" > "$kit32/scripts/cr/anchor-handoff.sh"
 rc=0; out=$(env -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_QID=jq1 \
-    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/chief-kit/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
+    HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$kit32/scripts/handover/write-verdict.sh" q32e GO "$SHA_A" 2>&1) || rc=$?
 check "32 row 5: a handoff stub that would exit 2 is never reached under the marker (rc 3)" "$rc" 3
 check "32 row 5: ...the stub did not run" "$([ -e "$tmp/ah32.reached" ] && echo ran || echo not-run)" not-run
 rc=0; out=$(env -i PATH="$PATH" HOME="$HOME" HANDOVER_DIR="$root" USER_SLUG=tuser HIMMEL_VERDICT_MODEL=m HIMMEL_VERDICT_EFFORT=high \

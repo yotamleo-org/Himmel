@@ -277,10 +277,8 @@ status() {
     local tab rc=0 tier entry log
     tab=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1) || rc=$?
     if [ "$rc" -ne 0 ]; then
-        case "$tab" in
-            *"no crontab"*) tab="" ;;
-            *) echo "ERR qmd-luna-tier1: cannot read the crontab: $tab" >&2; return 2 ;;
-        esac
+        crontab_is_empty "$rc" "$tab" || { echo "ERR qmd-luna-tier1: cannot read the crontab: $tab" >&2; return 2; }
+        tab=""
     fi
     for tier in 1 2; do
         log="$STATE_DIR/qmd-luna-tier$tier.log"
@@ -297,13 +295,12 @@ status() {
 }
 
 case "$MODE" in
-    arm|disarm)
+    arm|disarm|status)
         # shellcheck source=../lib/crontab-locked-rmw.sh
         . "$LIB_DIR/crontab-locked-rmw.sh" || exit 2
         # shellcheck source=../lib/cadence-format.sh
         . "$LIB_DIR/cadence-format.sh" || exit 2
         "$MODE" ;;
-    status) status ;;
     print-cron) validate_interval && print_cron ;;
     tier1) tier1 ;;
     tier2) tier2 ;;

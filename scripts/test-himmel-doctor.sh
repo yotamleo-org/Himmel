@@ -93,7 +93,7 @@ mkdir -p "$t/home" "$t/claude"
 echo 4242 > "$t/mcp.pid"
 printf '#!/bin/sh\necho "1024 01:00 qmd mcp"\n' > "$t/ps"
 printf '#!/bin/sh\necho enabled\n' > "$t/systemctl"
-printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+printf '#!/bin/sh\necho "no crontab for tester" >&2\nexit 1\n' > "$t/crontab"
 chmod +x "$t/ps" "$t/systemctl" "$t/crontab"
 c45_refresh() {
     HOME="$t/home" CLAUDE_DIR="$t/claude" HIMMEL_DOCTOR_QMD_SYSTEMCTL="$t/systemctl" \
@@ -124,7 +124,7 @@ out="$(c45_refresh)"
 if grepq "$out" 'INFO C45-qmd-refresh' && ! grepq "$out" -E '^(WARN|OK|FAIL) +C45-qmd-refresh'; then
     pass "C45 reports an unreadable schedule without guessing whether it is armed"
 else fail "C45 failed schedule lookup -> $out"; fi
-printf '#!/bin/sh\nexit 1\n' > "$t/crontab"
+printf '#!/bin/sh\necho "no crontab for tester" >&2\nexit 1\n' > "$t/crontab"
 touch "$t/refresh-stamp"
 out="$(c45_refresh)"
 if grepq "$out" 'OK   C45-qmd-daemon' && ! grepq "$out" 'C45-qmd-refresh'; then
@@ -1905,7 +1905,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 
 mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/pc" "$t/vault" "$t/bin"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\nexit 0\n' > "$t/bin/claude"; chmod +x "$t/bin/claude"
 # shellcheck disable=SC2016  # the stub's own $1 stays literal
-printf '#!/bin/sh\ncase "$1" in -l) cat "%s/state" 2>/dev/null || exit 1 ;; -) cat > "%s/state" ;; esac\n' "$t" "$t" > "$t/armcron"
+printf '#!/bin/sh\ncase "$1" in -l) cat "%s/state" 2>/dev/null || { echo "no crontab for tester" >&2; exit 1; } ;; -) cat > "%s/state" ;; esac\n' "$t" "$t" > "$t/armcron"
 chmod +x "$t/armcron"
 if env OSTYPE=linux-gnu HOME="$t/home" PATH="$t/bin:$PATH" PIPELINE_CRONTAB="$t/armcron" PIPELINE_BAT_DIR="$t/pc" \
     bash "$REPO_ROOT/scripts/luna/pipeline-cadence.sh" arm --vault "$t/vault" > /dev/null 2>&1 && [ -s "$t/state" ]; then

@@ -1081,4 +1081,11 @@ else
     echo "ok - 23 skipped: no GNU timeout on this host"
 fi
 
+K24="$W/kit-only/scripts/handover/chief-kit"; mkdir -p "$K24"
+cp "$SCRIPT" "$K24/worker-event.sh"; ln -s "$HERE/../../lib" "$W/kit-only/scripts/lib"
+printf 'WRAPPED N2078. Residual risk left for later.\n' > "$W/msg24"
+out="$(bash "$K24/worker-event.sh" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg24" 2>&1)"; rc=$?
+check "24 a copy without the residual helper stops: rc" "$rc" 1
+contains "24 and names the file" "$out" "worker-event: cannot load"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
