@@ -207,7 +207,7 @@ NET
 chmod 755 "$tmp/net/curl"
 export ASKED="$tmp/asked" MEANWHILE=''
 fetch() { : > "$ASKED"; said=$(SERVED=$2 PATH="$tmp/net:$PATH" bash -p "$CMD" "$1" 2>&1); rc=$?; }
-left() { find "$HOME/.himmel/phase" -name '.*' ! -name '.tick' -type f | wc -l | tr -d ' '; }
+left() { find "$HOME/.himmel" -mindepth 1 -name '.*' ! -name '.tick' | wc -l | tr -d ' '; }
 
 pin_of "$digest" "$wrapper"
 save_pin; on_main
@@ -262,7 +262,15 @@ OFFMV
 chmod 755 "$tmp/off-mv/mv"
 rm "$HOME/.himmel/phase/off"
 PATH="$tmp/off-mv:$PATH" fetch fetch "$built"
-check "switched off while it is being placed: it is off" "$rc $(place_state)" "1 absent"
+check "switched off while it is being placed: it is off" "$rc $(place_state) $(left)" "1 absent 0"
+cat > "$tmp/off-mv/mv" <<OFFMV
+#!/bin/sh
+case "\$3" in */.himmel/phase/placed) : > "$HOME/.himmel/phase/off"; exit 1 ;; esac
+exec "$(command -v mv)" "\$@"
+OFFMV
+rm "$HOME/.himmel/phase/off"
+PATH="$tmp/off-mv:$PATH" fetch fetch "$built"
+check "switched off and the record cannot be written: it is off" "$rc $(place_state) $(left)" "1 absent 0"
 rm "$HOME/.himmel/phase/off"
 echo keep > "$tmp/target"
 ln -s "$tmp/target" "$HOME/.himmel/phase/off"
@@ -275,6 +283,12 @@ mv "$HOME/.himmel/phase" "$tmp/elsewhere"
 ln -s "$tmp/elsewhere" "$HOME/.himmel/phase"
 fetch fetch "$built"
 check "the program's folder is a link: nothing is fetched" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 0"
+rm "$HOME/.himmel/phase"
+mv "$tmp/elsewhere" "$HOME/.himmel/phase"
+MEANWHILE="mv '$HOME/.himmel/phase' '$tmp/elsewhere' && ln -s '$tmp/elsewhere' '$HOME/.himmel/phase'"
+fetch fetch "$built"
+check "the program's folder becomes a link during the download: nothing is placed" "$rc $(place_state) $(wc -l < "$ASKED" | tr -d ' ')" "1 absent 1"
+MEANWHILE=''
 rm "$HOME/.himmel/phase"
 mv "$tmp/elsewhere" "$HOME/.himmel/phase"
 echo ": > '$ASKED.ran'" >> "$co/scripts/lib/release-check.sh"

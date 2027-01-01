@@ -67,51 +67,63 @@ due_program() {
 dir=$HOME/.himmel/phase
 here=$(dirname "$0")
 
+new='' locked='' work=''
+trap clean_up EXIT
+clean_up() {
+    [ -z "$new" ] || rm -f "$new" "$new.placed" "$new.live"
+    [ "$locked" != fetch ] || ! switched_off || rm -f "$dir/himmel" "$dir/placed" "$dir/live"
+    [ -z "$locked" ] || rmdir "$dir/.lock"
+    [ -z "$work" ] || { rm -f "$work/pin" "$work/himmel"; rmdir "$work"; }
+}
+place() {
+    local pin pinned
+    [ $# -eq 3 ] || { [ -f "$4" ] && [ -r "$4" ]; } || die "no file at $4"
+    [ ! -d "$dir/live" ] || die "$dir/live is a directory; remove it first"
+    case "$3" in ''|*[!0-9a-f]*) usage ;; esac
+    [ "${#3}" -eq 64 ] || usage
+    [ -f "$2" ] || die "no file at $2"
+    pin=$here/../hooks/lib/phase-pin.sh
+    [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
+    pinned=$(pinned_program "$pin")
+    case $? in
+        0) [ "$pinned" = "$3" ] || die "the pin file of this checkout names another digest; nothing changed" ;;
+        3) die "the pin file of this checkout has no program line for this computer; nothing changed" ;;
+        *) die "the pin file of this checkout has another form; nothing changed" ;;
+    esac
+    [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
+    [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
+    [ "$1" = on ] || [ ! -L "$dir" ] || die "$dir is a link, and an update does not follow it; nothing changed"
+    mkdir -p "$dir" || die "cannot create $dir"
+    mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
+    locked=$1
+    new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
+    cp -- "$2" "$new" || die "cannot copy $2"
+    [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
+    chmod 755 "$new" || die "cannot make the file runnable"
+    record_of "$new" "$3" > "$new.placed" || die "cannot write the record"
+    [ $# -eq 3 ] || { cp -- "$4" "$new.live" && chmod 600 "$new.live"; } || die "cannot copy the live list; nothing changed"
+    if [ "$1" = on ]; then rm -f "$dir/off" || die "cannot remove $dir/off"
+    elif switched_off; then die "it was switched off meanwhile; nothing changed"; fi
+    mv -f "$new" "$dir/himmel" || die "cannot place the file"
+    mv -f "$new.placed" "$dir/placed" || die "cannot place the record"
+    if [ $# -eq 4 ]; then
+        mv -f "$new.live" "$dir/live" || die "cannot place the live list"
+    else
+        rm -f "$dir/live" || die "cannot remove the old live list"
+    fi
+    [ "$1" = on ] || ! switched_off || die "it was switched off meanwhile, so it is off"
+    [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
+    echo "phase program: on, $3"
+}
+
 case "${1:-}" in
-    on|place)
+    on)
         [ $# -eq 3 ] || [ $# -eq 4 ] || usage
-        [ $# -eq 3 ] || { [ -f "$4" ] && [ -r "$4" ]; } || die "no file at $4"
-        [ ! -d "$dir/live" ] || die "$dir/live is a directory; remove it first"
-        case "$3" in ''|*[!0-9a-f]*) usage ;; esac
-        [ "${#3}" -eq 64 ] || usage
-        [ -f "$2" ] || die "no file at $2"
-        pin=$(dirname "$0")/../hooks/lib/phase-pin.sh
-        [ -f "$pin" ] || die "no pin file in this checkout; nothing changed"
-        pinned=$(pinned_program "$pin")
-        case $? in
-            0) [ "$pinned" = "$3" ] || die "the pin file of this checkout names another digest; nothing changed" ;;
-            3) die "the pin file of this checkout has no program line for this computer; nothing changed" ;;
-            *) die "the pin file of this checkout has another form; nothing changed" ;;
-        esac
-        [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
-        [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
-        mkdir -p "$dir" || die "cannot create $dir"
-        mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
-        new=''
-        trap '[ -z "$new" ] || rm -f "$new" "$new.placed" "$new.live"; rmdir "$dir/.lock"' EXIT
-        new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
-        cp -- "$2" "$new" || die "cannot copy $2"
-        [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
-        chmod 755 "$new" || die "cannot make the file runnable"
-        record_of "$new" "$3" > "$new.placed" || die "cannot write the record"
-        [ $# -eq 3 ] || { cp -- "$4" "$new.live" && chmod 600 "$new.live"; } || die "cannot copy the live list; nothing changed"
-        if [ "$1" = on ]; then rm -f "$dir/off" || die "cannot remove $dir/off"
-        elif switched_off; then die "it was switched off meanwhile; nothing changed"; fi
-        mv -f "$new" "$dir/himmel" || die "cannot place the file"
-        mv -f "$new.placed" "$dir/placed" || die "cannot place the record"
-        if [ $# -eq 4 ]; then
-            mv -f "$new.live" "$dir/live" || die "cannot place the live list"
-        else
-            rm -f "$dir/live" || die "cannot remove the old live list"
-        fi
-        [ "$1" = on ] || ! switched_off || rm -f "$dir/himmel" "$dir/placed" "$dir/live" || die "cannot remove the program"
-        [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
-        echo "phase program: on, $3" ;;
+        place on "${@:2}" ;;
     due|fetch)
         [ $# -eq 1 ] || { [ "$1" = due ] && [ $# -eq 2 ]; } || usage
         mkdir -p "${dir%/*}" || die "cannot create ${dir%/*}"
         work=$(mktemp -d "${dir%/*}/.program.XXXXXX") || die "cannot make a folder for the download" # prim-ok: the program command runs with no shared lib loaded
-        trap 'rm -f "$work/pin" "$work/himmel"; rmdir "$work"' EXIT
         want=$(due_program "$work/pin" "${2:-}")
         case $? in
             0) ;;
@@ -125,7 +137,7 @@ case "${1:-}" in
             die "cannot read where the releases are; nothing changed"
         curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 100000000 \
             -o "$work/himmel" "$page/download/phase-program/himmel-$want" || die "the download failed; nothing changed"
-        bash -p "$0" place "$work/himmel" "$want" || exit 1 ;;
+        place fetch "$work/himmel" "$want" ;;
     off)
         [ $# -eq 1 ] || usage
         marked=''
