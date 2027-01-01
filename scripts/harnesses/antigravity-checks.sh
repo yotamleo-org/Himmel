@@ -4,6 +4,7 @@
 set -u
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
+jq() { HOME=/dev/null command jq "$@"; }
 repair="Run the himmel install for this project again."
 
 refuse() {

@@ -11,9 +11,9 @@ import { append } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
-type Node = { threadId: string; parent: string | null; role: string; ticket?: string | null };
+type Node = { threadId: string; parent: string | null; role: string; ticket?: string | null; title?: string };
 type Scope = { unit: string; dir: string; home: string; pids: number[] };
-type Info = { cls: Class; threadId?: string; ticket?: string; shared?: boolean };
+type Info = { cls: Class; threadId?: string; ticket?: string; shared?: boolean; threads?: string[] };
 export type Oom = { unit: string; ts: number };
 export type State = { since?: number; seen?: Set<string>; last?: Map<string, Info>; slices?: Map<string, string> };
 export type Options = {
@@ -99,7 +99,7 @@ export function readChiefs(env: Env): Set<string> | null {
 function classify(scope: Scope, nodes: Map<string, Node>, threadOf: Map<number, string[]>, sharedPids: Set<number>, chiefs: Set<string>): Info {
   const threads = [...new Set(scope.pids.flatMap((p) => threadOf.get(p) ?? []))];
   const shared = threads.length > 1 || scope.pids.some((p) => sharedPids.has(p));
-  const of = (cls: Class, id?: string): Info => ({ cls, threadId: id, ticket: (id && nodes.get(id)?.ticket) || undefined });
+  const of = (cls: Class, id?: string): Info => ({ cls, threadId: id, ticket: (id && nodes.get(id)?.ticket) || undefined, threads });
   const chief = threads.find((id) => chiefs.has(id) || ["chief", "sub-chief"].includes(nodes.get(id)?.role ?? ""));
   if (chief) return of("chief", chief);
   if (shared || threads.length !== 1 || scope.unit.startsWith("t3code-acp-")) return { ...of("unknown"), shared };
@@ -255,9 +255,11 @@ export async function tick(o: Options): Promise<void> {
   const { homes, scopes, batch } = scan(o.cgroupRoot ?? userRoot(o.env));
   let known: Record<string, Class> = {};
   try { known = JSON.parse(readFileSync(join(wardenDir(o.env), "classes.json"), "utf8")); } catch { }
+  const titles = new Map<string, string>();
   const infos = new Map<string, Info>(scopes.map((s) => [s.unit, { cls: known[s.unit] ?? "unknown" }]));
   if (usable) {
     const nodes = new Map(nodeList.map((n) => [n.threadId, n]));
+    for (const n of nodeList) titles.set(n.threadId, n.title ?? "");
     const threadOf = new Map<number, string[]>();
     for (const t of threadList) for (const p of t.pids ?? []) threadOf.set(p, [...(threadOf.get(p) ?? []), t.threadId]);
     const sharedPids = new Set(threadList.flatMap((t) => t.sharedPids ?? []));
@@ -271,6 +273,8 @@ export async function tick(o: Options): Promise<void> {
 
   mkdirSync(wardenDir(o.env), { recursive: true, mode: 0o700 });
   writeFileSync(join(wardenDir(o.env), "classes.json"), `${JSON.stringify(Object.fromEntries([...infos].map(([u, i]) => [u, i.cls])), null, 2)}\n`);
+  const owners = Object.fromEntries([...infos].map(([u, i]) => [u, (i.threads ?? []).map((id) => ({ id, title: titles.get(id) ?? "" }))]));
+  writeFileSync(join(wardenDir(o.env), "owners.json"), `${JSON.stringify(owners)}\n`, { mode: 0o600 });
 
   const grants = homeGrants(Object.fromEntries(homes.map((h) => [h.name, scopes.filter((s) => s.home === h.name && infos.get(s.unit)!.cls === "chief").length])));
   for (const h of homes) protect(o, h.name, h.dir, grants[h.name].share, null);

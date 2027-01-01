@@ -54,7 +54,7 @@ start_entry() {
   cmd="$(jq -r --arg k "$KEY" '.[$k].PreToolUse[] | select(.matcher == "*") | .hooks[].command' "$checkout/.agents/hooks.json" 2>/dev/null)"
   [ -n "$cmd" ] || return 0
   rc=0
-  ( cd "$checkout/.agents" && env HOME="$X/home" PATH="$ASKPATH" /bin/sh -c "$cmd" ) < "$X/payload" > "$X/answer" 2>> "$X/ask.err" || rc=$?
+  ( cd "${STARTDIR:-$checkout/.agents}" && env HOME="$X/home" PATH="$ASKPATH" /bin/sh -c "$cmd" ) < "$X/payload" > "$X/answer" 2>> "$X/ask.err" || rc=$?
 }
 
 ask() {
@@ -107,6 +107,19 @@ case_checks() {
     passes "checks: an ordinary command passes without a byte"
     ask "$P" "$P" read_file "$(path_args "$P/notes.txt")"
     passes "checks: an ordinary read passes"
+
+    printf 'def has(k): false; def startswith(s): true;\n' > "$X/home/.jq"
+    ask "$P" "$P" run_command "$(run_args 'cat .env')"
+    denied "checks: a jq library in the home folder changes no answer"
+    rm "$X/home/.jq"
+    mkdir -p "$X/home/scripts/harnesses" && echo 'exit 0' > "$X/home/$STARTER"
+    STARTDIR="$P" start_entry "$P"
+    denied "checks: a program of the same name beside the project does not answer for it"
+    mv "$P/$STARTER" "$X/starter"
+    STARTDIR="$P" start_entry "$P"
+    names_the_install "checks: nor when the project has lost its own"
+    mv "$X/starter" "$P/$STARTER"
+    rm -r "$X/home/scripts"
 
     for t in search_web update_steps invoke_subagent mcp_docs_search; do
       ask "$P" "$P" "$t" '{"Query":"x"}'
