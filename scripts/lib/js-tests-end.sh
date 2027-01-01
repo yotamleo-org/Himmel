@@ -42,6 +42,10 @@ case "${1:-}" in
             asked=0
             if grep -qE -e '--test([^-[:alnum:]]|$)' <<< "$commands"; then
                 asked=1
+                if [[ "$commands" == *NODE_OPTIONS* ]]; then
+                    echo "js-tests-end: the scripts of this package set NODE_OPTIONS, which drops the question for the end of node's tests; give node the option itself" >&2
+                    exit 1
+                fi
                 export NODE_OPTIONS="${NODE_OPTIONS:-} --test-reporter=$reporter --test-reporter-destination=$tmp/events --test-reporter=spec --test-reporter-destination=stdout"
             fi
             npm test
