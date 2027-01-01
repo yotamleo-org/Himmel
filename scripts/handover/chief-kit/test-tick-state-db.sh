@@ -698,27 +698,27 @@ POOL
         if grep -q '^pool-stale=' < <(printf '%s\n' "$out") && ! grep -q '^pool-stale=skip$' < <(printf '%s\n' "$out"); then
 POOL
     cat > "$SCR/tk8-pool19.old" <<'POOL'
-        if grep -q '^pool-stale=' <<< "$out" && ! grep -q '^pool-stale=skip$' <<< "$out"; then
+        if printf '%s\n' "$out" | grep -q '^pool-stale=' && ! printf '%s\n' "$out" | grep -q '^pool-stale=skip$'; then
 POOL
     cat > "$SCR/tk8-pool20.new" <<'POOL'
     if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
 POOL
     cat > "$SCR/tk8-pool20.old" <<'POOL'
-    if grep -q '^vmismatch=[0-9][0-9]*$' <<< "$vm_out" && ! grep -q "$(printf '\tUNKNOWN$')" <<< "$vm_out"; then
+    if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
 POOL
     cat > "$SCR/tk8-pool21.new" <<'POOL'
     elif grep -q 'is not frozen' < <(printf '%s\n' "$lk_out"); then
 POOL
     cat > "$SCR/tk8-pool21.old" <<'POOL'
-    elif grep -q 'is not frozen' <<< "$lk_out"; then
+    elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
 POOL
     cat > "$SCR/tk8-pool22.new" <<'POOL'
         grep -q '^ALERT' < <(printf '%s\n' "$rm_out") && rm_alert=",ALERT"
         grep -q '^PARTIAL' < <(printf '%s\n' "$rm_out") && rm_alert="$rm_alert,partial"
 POOL
     cat > "$SCR/tk8-pool22.old" <<'POOL'
-        grep -q '^ALERT' <<< "$rm_out" && rm_alert=",ALERT"
-        grep -q '^PARTIAL' <<< "$rm_out" && rm_alert="$rm_alert,partial"
+        printf '%s\n' "$rm_out" | grep -q '^ALERT' && rm_alert=",ALERT"
+        printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
 POOL
 }
 tk8_unpart() {
