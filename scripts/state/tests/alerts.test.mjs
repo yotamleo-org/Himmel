@@ -73,7 +73,7 @@ test('AL2 the chief gets one line for a cause, however often it comes, and the r
 });
 
 test('AL3 what needs the operator or can lose data goes to Telegram and not to the inbox', () => {
-  const s = sandbox(), yours = ['vault-stall', 'security-audit', 'snyk-scan', 'vm-maintain-login-box-codex', 'graph-key-A', 'disk-full', 'memory-full', 'backup-failed', 'state-ledger'];
+  const s = sandbox(), yours = ['vault-stall', 'security-audit', 'snyk-scan', 'vm-maintain-login-box-codex', 'disk-full', 'memory-full', 'backup-failed', 'state-ledger'];
   for (const w of yours) s.sink('fail', w, 'it failed', '/x.log', 'the reason');
   assert.deepEqual(s.telegram().map((l) => l.split(':')[0]), yours);
   assert.deepEqual(s.inbox(), []);

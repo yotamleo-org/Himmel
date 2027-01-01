@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
   HERE, LAUNCH, T, DUMMY, SESSION_ARGV0, HIMMEL_REPO, OTHER_REPO, fixture, FB_ON, FB_OK, CALL_FAIL, alerts,
-  alertText, fbCalls, rows, native, STDIN_ONLY, PROMPT, KEY_A, keyFiles, launch, DEAD, keysUsed, USAGE_OUT,
+  alertText, fbCalls, rows, native, STDIN_ONLY, PROMPT, keyFiles, launch, DEAD, keysUsed, USAGE_OUT,
   usageRow, alive, KEY_C, withC, withD, noKeyLeak, putRoles, usedKey, policyLines, commonDirOf,
-  graphAlerts, keyNowhere, routeFixture, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
+  keyNowhere, routeFixture, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
@@ -145,9 +145,9 @@ test('a call that outruns the call timeout is stopped, even one ignoring TERM, a
   } finally { rmSync(hold, { force: true }); }
 });
 
-test('HIMMEL_API_ACCOUNT=C with a graphify kind runs one stubbed call and bills the ledger row to C', () => {
+test('HIMMEL_API_ACCOUNT=C with a bulk kind runs one stubbed call and bills the ledger row to C', () => {
   const f = fixture();
-  const r = launch(withC(f), { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'graphify' });
+  const r = launch(withC(f), { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'bulk' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^key_tail=CCCC$/m);
   const row = JSON.parse(f.record().trim());
@@ -172,24 +172,21 @@ test('auto routes every kind of the himmel repo through the default order', () =
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
     assert.equal(f.called(), true);
   }
-  const f = fixture();
-  const ok = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify' });
-  assert.equal(ok.status, 0, ok.stderr);
 });
 
-test('auto with the graphify kind from another repo is refused before any spawn', () => {
+test('auto with a bulk kind from another repo is refused before any spawn', () => {
   const f = fixture();
   const r = spawnSync('bash', [LAUNCH, '-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'],
-    { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify' }, encoding: 'utf8', cwd: OTHER_REPO });
+    { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk' }, encoding: 'utf8', cwd: OTHER_REPO });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /auto routing is for the himmel repo only/);
   assert.equal(f.called(), false);
 });
 
-test('the graph shim runs the lane from a scratch directory: the repo it judged rides in HIMMEL_API_AUTO_REPO_DIR', () => {
+test('a caller runs the lane from a scratch directory: the repo it works for rides in HIMMEL_API_AUTO_REPO_DIR', () => {
   const commonDir = (cwd) => spawnSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).stdout.trim();
   const args = ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
-  const shim = (f, repoDir) => spawnSync('bash', [LAUNCH, ...args], { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify',
+  const shim = (f, repoDir) => spawnSync('bash', [LAUNCH, ...args], { env: { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk',
     ...(repoDir ? { HIMMEL_API_AUTO_REPO_DIR: repoDir } : {}) }, encoding: 'utf8', cwd: mkdtempSync(join(T, 'scratch-')) });
   let f = fixture();
   const noHandoff = shim(f);
@@ -227,7 +224,7 @@ test('a decision-525 policy refusal sends no alert, writes no stamp, runs no fal
   assert.equal(f.called(), false);
 });
 
-test('an eval-kind refusal (not the policy one) still alerts, and a graph-pass call failure still alerts', () => {
+test('an eval-kind refusal (not the policy one) still alerts, and a bulk call failure still alerts', () => {
   const f = fixture();
   const off = f.run(f.good, { HIMMEL_API_LANE: '', HIMMEL_API_KIND: 'eval' });
   assert.equal(off.status, 2, off.stderr);
@@ -235,9 +232,9 @@ test('an eval-kind refusal (not the policy one) still alerts, and a graph-pass c
   assert.equal(alerts(f).length, 1);
   assert.doesNotMatch(off.stderr, /policy refusal/);
   const g = fixture();
-  const fail = launch(keyFiles(g), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', STUB_OUT: CALL_FAIL, STUB_RC: '1' });
+  const fail = launch(keyFiles(g), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', STUB_OUT: CALL_FAIL, STUB_RC: '1' });
   assert.notEqual(fail.status, 0, fail.stderr);
-  assert.ok(existsSync(join(g.env.HIMMEL_API_ALERT_DIR, 'graphify.call-failed')));
+  assert.ok(existsSync(join(g.env.HIMMEL_API_ALERT_DIR, 'bulk.call-failed')));
   assert.equal(alerts(g).length, 1);
   assert.doesNotMatch(fail.stderr, /policy refusal/);
 });
@@ -247,7 +244,7 @@ test('auto ranks account C like A and B', () => {
   const env = withC(f);
   f.snapshot.accounts.C.expires_at = f.now + 60;
   f.save();
-  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-c-auto-1' });
+  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-c-auto-1' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(JSON.parse(f.record().trim()).account, 'C');
 });
@@ -255,11 +252,11 @@ test('auto ranks account C like A and B', () => {
 test('account C refuses a wrong key id and a key file that is not mode 600', () => {
   const f = fixture();
   const env = withC(f);
-  const wrong = launch(env, { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'graphify', HIMMEL_API_KEY_ID: 'key-a' });
+  const wrong = launch(env, { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'bulk', HIMMEL_API_KEY_ID: 'key-a' });
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /key id does not match account C/);
   const g = fixture();
-  const loose = launch(withC(g, 0o644), { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'graphify' });
+  const loose = launch(withC(g, 0o644), { HIMMEL_API_ACCOUNT: 'C', HIMMEL_API_KIND: 'bulk' });
   assert.equal(loose.status, 2);
   assert.match(loose.stderr, /key file for account C must be mode 600/);
   assert.equal(g.called(), false);
@@ -281,23 +278,23 @@ test('auto ranks account D like A, B and C', () => {
   const env = withD(f);
   f.snapshot.accounts.D.expires_at = f.now + 60;
   f.save();
-  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-d-auto-1' });
+  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-d-auto-1' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(JSON.parse(f.record().trim()).account, 'D');
 });
 
-test('a graph role map naming D walks D on auto', () => {
+test('a role map naming D walks D on auto', () => {
   const f = fixture();
   const env = withD(f);
-  writeFileSync(join(f.dir, 'roles.json'), JSON.stringify({ version: 1, roles: { graphify: ['D'] } }));
-  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-d-walk-1' });
+  writeFileSync(join(f.dir, 'roles.json'), JSON.stringify({ version: 1, roles: { judge: ['D'] } }));
+  const ok = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'judge', HIMMEL_API_JOB_ID: 'job-d-walk-1' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(JSON.parse(f.record().trim()).account, 'D');
 });
 
 test('a refusal that names the key shows only its last 4 characters', () => {
   const f = fixture();
-  const wrong = launch(withD(f), { HIMMEL_API_ACCOUNT: 'D', HIMMEL_API_KIND: 'graphify', HIMMEL_API_KEY_ID: 'key-a' });
+  const wrong = launch(withD(f), { HIMMEL_API_ACCOUNT: 'D', HIMMEL_API_KIND: 'bulk', HIMMEL_API_KEY_ID: 'key-a' });
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /key id does not match account D \(key \.\.\.Dk4w\)/);
   noKeyLeak([wrong.stdout, wrong.stderr]);
@@ -398,16 +395,16 @@ test('with enforce_budget on, a role mapped to B whose fresh reading has no room
   assert.deepEqual(policyLines(f), []);
 });
 
-test('a partial map narrows graphify by its live entry and ignores the broken judge entry; money commands still answer', () => {
+test('a partial map narrows critic by its live entry and ignores the broken judge entry; money commands still answer', () => {
   const f = fixture();
   f.snapshot.accounts.B.expires_at += 7200;
   f.save();
-  putRoles(f, { graphify: ['B'], judge: [] });
-  const g = autoKind(f, 'graphify');
+  putRoles(f, { critic: ['B'], judge: [] });
+  const g = autoKind(f, 'critic');
   assert.equal(g.status, 0, g.stderr);
   assert.equal(usedKey(f), 'BBBB');
   const j = fixture();
-  putRoles(j, { graphify: ['B'], judge: [] });
+  putRoles(j, { critic: ['B'], judge: [] });
   const r = autoKind(j, 'judge');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /judge entry ignored \(empty-role:judge\)/);
@@ -423,7 +420,7 @@ test('judge:[B,E] routes to B and says the entry was kept as [B]', () => {
   assert.match(r.stderr, /judge entry kept as \[B\]/);
 });
 
-test('an invalid map: eval and graphify both refuse on the broken map', () => {
+test('an invalid map: eval and bulk both refuse on the broken map', () => {
   const f = fixture();
   f.snapshot.accounts.B.expires_at += 7200;
   f.save();
@@ -432,9 +429,9 @@ test('an invalid map: eval and graphify both refuse on the broken map', () => {
   assert.equal(e.status, 2, e.stderr);
   assert.match(e.stderr, /^claude-api: refused: eval role map broken \(invalid-role-map:not-json\); fix or remove roles\.json$/m);
   assert.equal(f.called(), false);
-  const g = autoKind(f, 'graphify');
+  const g = autoKind(f, 'bulk');
   assert.equal(g.status, 2, g.stderr);
-  assert.match(g.stderr, /^claude-api: refused: graph role map broken \(invalid-role-map:not-json\); fix or remove roles\.json$/m);
+  assert.match(g.stderr, /^claude-api: refused: bulk role map broken \(invalid-role-map:not-json\); fix or remove roles\.json$/m);
   assert.equal(f.called(), false);
 });
 
@@ -460,18 +457,18 @@ test('a named account never reads the role map', () => {
 test('a kind that is not a role (constructor, probe, other) uses the default order although the map is valid', () => {
   for (const kind of ['constructor', 'probe', 'other']) {
     const f = fixture();
-    putRoles(f, { judge: ['B'], graphify: ['A'] });
+    putRoles(f, { judge: ['B'], critic: ['A'] });
     const r = autoKind(f, kind);
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
     assert.equal(f.called(), true);
   }
 });
 
-test('with no roles.json an auto graphify call still picks over all accounts and eval uses the default order', () => {
+test('with no roles.json an auto judge call still picks over all accounts and eval uses the default order', () => {
   const f = fixture();
   f.snapshot.accounts.A.expires_at += 7200;
   f.save();
-  const g = autoKind(f, 'graphify');
+  const g = autoKind(f, 'judge');
   assert.equal(g.status, 0, g.stderr);
   assert.equal(usedKey(f), 'BBBB');
   assert.doesNotMatch(g.stderr, /role map/);
@@ -479,84 +476,40 @@ test('with no roles.json an auto graphify call still picks over all accounts and
   assert.equal(e.status, 0, e.stderr);
 });
 
-test('K4: a graphify invalid-key answer on A tags A and sends one graph-key-A alert; an accepted call clears the tag and the sentinel', () => {
+test('K4: an invalid-key answer on A tags A; an accepted call of another kind clears the tag', () => {
   const f = fixture();
-  const a = graphAlerts(f);
-  const env = { ...keyFiles(f), ...a.env, HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_KIND: 'graphify' };
-  const r = launch(env, { HIMMEL_API_JOB_ID: 'job-k4-1', STUB_OUT: INVALID, STUB_RC: '1' });
+  const env = { ...keyFiles(f), HIMMEL_API_ACCOUNT: 'A' };
+  const r = launch(env, { HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-k4-1', STUB_OUT: INVALID, STUB_RC: '1' });
   assert.equal(r.status, 6, r.stderr);
   assert.equal(Number.isInteger(keyMark(f)), true);
-  assert.equal(a.messages().length, 1);
-  assert.match(a.messages()[0], /^graph-key-A: account A API key rejected\. Cause: the provider answered invalid api key\. Do: rotate ~\/\.himmel\/state\/api-credit\/key-A\.env, or remove A from the route or the graphify role\./);
-  assert.ok(!a.messages().join('\n').includes(KEY_A));
-  assert.equal(a.sentinels().length, 1);
-  const ok = launch(env, { HIMMEL_API_JOB_ID: 'job-k4-2' });
+  const ok = launch(env, { HIMMEL_API_KIND: 'judge', HIMMEL_API_JOB_ID: 'job-k4-2' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(keyMark(f), undefined);
-  assert.deepEqual(a.sentinels(), []);
 });
 
-test('K4 sub-row: a judge call accepted on A clears the sentinel a graphify rejection raised, so the next rejection sends again', () => {
+test('K4b: a credit-too-low answer marks exhausted only, with no key tag', () => {
   const f = fixture();
-  const a = graphAlerts(f);
-  const env = { ...keyFiles(f), ...a.env, HIMMEL_API_ACCOUNT: 'A' };
-  assert.equal(launch(env, { HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-k4s-1', STUB_OUT: INVALID, STUB_RC: '1' }).status, 6);
-  assert.equal(a.sentinels().length, 1);
-  const judge = launch(env, { HIMMEL_API_KIND: 'judge', HIMMEL_API_JOB_ID: 'job-k4s-2' });
-  assert.equal(judge.status, 0, judge.stderr);
-  assert.deepEqual(a.sentinels(), []);
-  assert.equal(launch(env, { HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-k4s-3', STUB_OUT: INVALID, STUB_RC: '1' }).status, 6);
-  assert.equal(a.messages().length, 2);
-});
-
-test('K4b: a credit-too-low answer marks exhausted only: no key tag, no graph-key alert, and a planted sentinel survives the next accepted call', () => {
-  const f = fixture();
-  const a = graphAlerts(f);
-  const env = { ...keyFiles(f), ...a.env, HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_KIND: 'graphify' };
-  const r = launch(env, { HIMMEL_API_JOB_ID: 'job-k4b-1', STUB_OUT: TOO_LOW, STUB_RC: '1' });
+  const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-k4b-1', STUB_OUT: TOO_LOW, STUB_RC: '1' });
   assert.equal(r.status, 6, r.stderr);
   assert.equal(Number.isInteger(JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A.exhausted_at), true);
   assert.equal(keyMark(f), undefined);
-  assert.deepEqual(a.messages(), []);
-  a.plant();
-  assert.equal(launch(env, { HIMMEL_API_JOB_ID: 'job-k4b-2' }).status, 0);
-  assert.deepEqual(a.sentinels(), ['graph-key-A.planted']);
 });
 
-test('K4c: a judge invalid-key answer tags A and sends no graph-key alert', () => {
+test('K5: a broken role map refuses an auto call before any spawn, with no policy record, no fallback and no alert; C91 stays OK', () => {
   const f = fixture();
-  const a = graphAlerts(f);
-  const r = launch({ ...keyFiles(f), ...a.env }, { HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_KIND: 'judge', HIMMEL_API_JOB_ID: 'job-k4c-1', STUB_OUT: INVALID, STUB_RC: '1' });
-  assert.equal(r.status, 6, r.stderr);
-  assert.equal(Number.isInteger(keyMark(f)), true);
-  assert.deepEqual(a.messages(), []);
-  assert.deepEqual(a.sentinels(), []);
-});
-
-test('K5 and K5b: a broken role map refuses an auto graphify call before any spawn, with no policy record, no fallback and no alert; C91 stays OK', () => {
-  for (const [map, cause] of [['{not json', 'invalid-role-map:not-json'], [JSON.stringify({ version: 1, roles: { graphify: ['E'] } }), 'empty-role:graphify']]) {
-    const f = fixture();
-    const a = graphAlerts(f);
-    putRoles(f, map);
-    const env = { ...keyFiles(f), ...a.env };
-    delete env.HIMMEL_API_FALLBACK;
-    const r = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify' });
-    assert.equal(r.status, 2, `${cause}: ${r.stderr}`);
-    assert.match(r.stderr, new RegExp(`^claude-api: refused: graph role map broken \\(${cause}\\); fix or remove roles\\.json$`, 'm'));
-    assert.equal(f.called(), false);
-    assert.equal(existsSync(`${f.paths.log}.fb`), false);
-    assert.deepEqual(policyLines(f), []);
-    assert.equal(existsSync(f.paths.alertLog), false);
-    assert.deepEqual(a.messages(), []);
-    const doctor = spawnSync('bash', [join(HIMMEL_REPO, 'scripts', 'himmel-doctor.sh'), '--only', 'C91', '--no-color'],
-      { env: { PATH: process.env.PATH, HOME: f.dir, CLAUDE_DIR: join(f.dir, 'claude'), HIMMEL_API_ALERT_DIR: f.env.HIMMEL_API_ALERT_DIR }, encoding: 'utf8' });
-    assert.match(doctor.stdout, /OK\s+C91-api-policy-refusals/, doctor.stdout);
-  }
-  const g = fixture();
-  putRoles(g, { graphify: ['B', 'E'] });
-  const p = autoKind(g, 'graphify');
-  assert.equal(p.status, 0, p.stderr);
-  assert.equal(usedKey(g), 'BBBB');
+  putRoles(f, '{not json');
+  const env = keyFiles(f);
+  delete env.HIMMEL_API_FALLBACK;
+  const r = launch(env, { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'bulk' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /^claude-api: refused: bulk role map broken \(invalid-role-map:not-json\); fix or remove roles\.json$/m);
+  assert.equal(f.called(), false);
+  assert.equal(existsSync(`${f.paths.log}.fb`), false);
+  assert.deepEqual(policyLines(f), []);
+  assert.equal(existsSync(f.paths.alertLog), false);
+  const doctor = spawnSync('bash', [join(HIMMEL_REPO, 'scripts', 'himmel-doctor.sh'), '--only', 'C91', '--no-color'],
+    { env: { PATH: process.env.PATH, HOME: f.dir, CLAUDE_DIR: join(f.dir, 'claude'), HIMMEL_API_ALERT_DIR: f.env.HIMMEL_API_ALERT_DIR }, encoding: 'utf8' });
+  assert.match(doctor.stdout, /OK\s+C91-api-policy-refusals/, doctor.stdout);
 });
 
 test('10425: an unknown balance (no snapshot, BANK-UNKNOWN) is not a block: the call runs on the named account', () => {
