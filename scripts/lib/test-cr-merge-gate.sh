@@ -746,6 +746,7 @@ anc_save() {
 }
 mkdir -p "$anc/scripts/handover"
 cfg "$anc/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
+cfg "$TMP/anchor-wt/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}]}'
 anc_save both
 anc_is base-critics-json-new-place-wins "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main best-effort"
 rm -f "$anc/.git/objects/$(git -C "$anc" rev-parse refs/heads/main:scripts/handover/critics.json | sed 's|^..|&/|')"
@@ -755,12 +756,33 @@ anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-o
   bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || anc_rc=$?
 anc_is base-critics-json-unreadable-on-main-is-an-error "$anc_rc $anc_out" "2 scripts/handover/critics.json on main cannot be read"
 mv "$anc/scripts/cr/critics.json" "$anc/scripts/handover/critics.json"
+cfg "$TMP/anchor-wt/scripts/handover/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 anc_save moved
 anc_is base-critics-json-read-at-new-place "$(anc_base "$TMP/anchor-wt")" "$anc_real/scripts/handover/critics.json@main hard"
+anc_moved=$(git -C "$anc" rev-parse refs/heads/main)
+git -C "$anc" update-ref refs/heads/main "$(git -C "$anc" rev-list --max-parents=0 refs/heads/main)"
+mkdir -p "$TMP/flip"
+cat > "$TMP/flip/git" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#*:}
+git "$@"
+rc=$?
+case " $* " in *" ls-tree "*scripts/handover/critics.json*) git -C "$FLIP_REPO" update-ref refs/heads/main "$FLIP_TO" ;; esac
+exit "$rc"
+EOF
+chmod +x "$TMP/flip/git"
+anc_is base-critics-json-main-moves-between-two-reads "$(PATH="$TMP/flip:$PATH" FLIP_REPO="$anc" FLIP_TO="$anc_moved" anc_base "$TMP/anchor-wt")" "$anc_real/scripts/cr/critics.json@main hard"
+anc_is base-critics-json-main-did-move "$(git -C "$anc" rev-parse refs/heads/main)" "$anc_moved"
 mkdir -p "$TMP/anchor-plain/scripts/cr"
 cfg "$TMP/anchor-plain/scripts/cr/critics.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"best-effort"}]}'
 cp -R "$anc/scripts/lib" "$anc/scripts/handover" "$TMP/anchor-plain/scripts/"
 anc_is base-critics-json-new-place-wins-outside-git "$(anc_base "$TMP/anchor-plain" | sed 's|.*/scripts/lib/../cr/||')" "../handover/critics.json hard"
+printf 'broken\n' > "$anc/.git/refs/heads/main"
+anc_rc=0
+# shellcheck disable=SC2016  # $1 expands in the child shell
+anc_out=$(env -u CRITICS_BASE_JSON -u CRITICS_JSON CRITICS_LOCAL_JSON="$TMP/no-overlay.json" \
+  bash -c '. "$1/scripts/lib/critics-config.sh" && critics_config_resolve' _ "$TMP/anchor-wt" 2>&1) || anc_rc=$?
+anc_is base-critics-json-broken-main-is-an-error "$anc_rc $anc_out" "2 the reviewer list on main cannot be read"
 carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")
