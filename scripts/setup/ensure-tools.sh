@@ -11,11 +11,15 @@ _ensure_pkg_for() {
     gitleaks)   echo gitleaks ;;
     shfmt)      echo shfmt ;;
     timeout)    echo coreutils ;;
+    ffmpeg)     echo ffmpeg ;;
+    rg)         echo ripgrep ;;
+    fd)         case "${2:-}" in apt-get|dnf) echo fd-find ;; *) echo fd ;; esac ;;
     *)          echo "" ;;
   esac
 }
 
 _ensure_have() {
+  if [ "$1" = fd ] && command -v fdfind >/dev/null 2>&1; then return 0; fi
   if [ "$1" != timeout ]; then command -v "$1" >/dev/null 2>&1; return; fi
   local c
   for c in timeout gtimeout; do
@@ -25,16 +29,28 @@ _ensure_have() {
 }
 
 _ensure_install_cmd() {
-  local pkg
-  pkg=$(_ensure_pkg_for "$1")
   case "$(uname -s 2>/dev/null || echo x)" in
-    Darwin) echo "brew install $pkg"; return 0 ;;
+    Darwin) echo "brew install$(_ensure_pkgs_for brew "$@")"; return 0 ;;
   esac
-  if command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y $pkg"
-  elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S $pkg"
-  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install -y $pkg"
-  else echo "sudo apt-get install -y $pkg (Arch: sudo pacman -S $pkg)"
+  if command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y$(_ensure_pkgs_for apt-get "$@")"
+  elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S$(_ensure_pkgs_for pacman "$@")"
+  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install -y$(_ensure_pkgs_for dnf "$@")"
+  else echo "sudo apt-get install -y$(_ensure_pkgs_for apt-get "$@") (Arch: sudo pacman -S$(_ensure_pkgs_for pacman "$@"))"
   fi
+}
+
+_ensure_pkgs_for() {
+  local pm="$1" t
+  shift
+  for t in "$@"; do printf ' %s' "$(_ensure_pkg_for "$t" "$pm")"; done
+}
+
+ensure_name_wanted() {
+  local t missing=()
+  for t in "$@"; do _ensure_have "$t" || missing+=("$t"); done
+  [ "${#missing[@]}" -gt 0 ] || return 0
+  echo "  Not needed to go on, but some jobs want them: ${missing[*]}"
+  echo "    install: $(_ensure_install_cmd "${missing[@]}")"
 }
 
 _ensure_bespoke_for() {
@@ -67,13 +83,11 @@ _ensure_detect_pm() {
 }
 
 _ensure_pm_candidate() {
-  local pm="$1" pkg="$2" cand out status
+  local pm="$1" pkg="$2" cand out
   case "$pm" in
     apt-get)
       command -v apt-cache >/dev/null 2>&1 || return 2
-      out=$(LC_ALL=C apt-cache policy "$pkg" 2>/dev/null)
-      status=$?
-      [ "$status" -eq 0 ] || return 3
+      { out=$(env LC_ALL=C apt-cache policy "$pkg"); } 2>/dev/null || return 3
       cand=$(printf '%s\n' "$out" | awk -F': *' '/^[[:space:]]*Candidate:/{print $2; exit}')
       [ -n "$cand" ] && [ "$cand" != "(none)" ] && return 0
       return 1
@@ -265,7 +279,7 @@ ensure_tools() {
       echo "  ensure-tools: no supported package manager (apt-get/dnf/brew) found -- cannot auto-install '$t'; $hint." >&2
       continue
     fi
-    pkg=$(_ensure_pkg_for "$t")
+    pkg=$(_ensure_pkg_for "$t" "$pm")
     if [ -z "$pkg" ]; then
       bespoke=$(_ensure_bespoke_for "$t")
       if [ -n "$bespoke" ]; then
@@ -346,7 +360,8 @@ Usage:
   bash scripts/setup/ensure-tools.sh -h | --help
 
 Checks each named tool and attempts to install missing ones:
-  - Known packages (git, jq, python3, shellcheck, gitleaks, shfmt, timeout/coreutils):
+  - Known packages (git, jq, python3, shellcheck, gitleaks, shfmt, timeout/coreutils,
+    ffmpeg, rg/ripgrep, fd):
     installed via apt-get, dnf, or brew (requires root or passwordless sudo on Linux).
   - bun, uv, pre-commit: installed via their official installers or uv tool install.
   - node, npm: deliberately left to bespoke installers; prints a manual hint.

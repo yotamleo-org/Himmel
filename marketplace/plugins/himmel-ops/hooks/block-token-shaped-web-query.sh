@@ -1,22 +1,11 @@
 #!/usr/bin/env bash
 # PreToolUse hook (WebSearch, WebFetch): refuse a call whose query or URL holds a GitHub- or Google-token-shaped string.
-# A web query leaves the station, so a token-shaped string typed into one is out of the machine at once, real
-# or invented (a judge once pasted an invented ghr_ string into a search). The built-in regex below is the
-# gitleaks GitHub rules plus two Google shapes and always applies; the regex in the checkout's detect-token-in-output.sh is read as
-# extra coverage only, so a checkout can widen the guard and never narrow it (a suite row pins the built-in
-# regex to the detector). A checkout regex that can match the empty string is ignored: its leftmost match is
-# empty wherever the text does not start with a hit, so it cannot be applied soundly. No checksum or entropy test: an invented token is refused too.
-# Hook I/O: the tool-call JSON on stdin. Exit 0 allows; exit 2 refuses and stderr is shown to Claude.
-# The text is also checked with its %XX escapes decoded (a URL the destination decodes).
-# Fence, so it fails CLOSED on its own parse problems: bad JSON scans the raw input; with no jq the raw input
-# is scanned and a JSON escape of a printable ASCII character (which could hide a token) is refused outright.
-# Bash 3.2-compatible.
 set -uo pipefail
 
 [ "${WEB_TOKEN_QUERY_OK:-0}" = "1" ] && exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-token-shaped-web-query.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-default_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
+default_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
 extra_re=""
 detector="${CLAUDE_PROJECT_DIR:-.}/scripts/hooks/detect-token-in-output.sh"
 if [ -r "$detector" ]; then

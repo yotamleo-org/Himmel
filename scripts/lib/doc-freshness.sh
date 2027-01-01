@@ -1,28 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/doc-freshness.sh — advisory doc/llms.txt freshness detector.
-#
-# ADVISORY ONLY. Always exits 0 — never blocks. The sole blocking gate is
-# scripts/hooks/check-doc-guard.sh. Emits "advise" findings for docs whose
-# mapped source changed in a commit range without the doc itself being updated.
-#
-# Double-filtered for signal: changelog scoping (only files touched by a
-# feat/fix commit in range) + doc-presence suppression (skip when the doc
-# itself changed in range). Project-relative — map + doc targets resolve from
-# the host repo root, so adopters check THEIR docs against THEIR code.
-#
-# SAFE UNDER `set -e`: the consumers (inject-doc-freshness.sh,
-# generate-morning-briefing.sh) source this under `set -euo pipefail`, so every
-# command-substitution whose pipeline can legitimately match nothing is guarded
-# with `|| true`/`|| x=""` — otherwise pipefail would abort the loop mid-way and
-# silently drop later rows (critic #1).
-#
-# Library API:
-#   df_worker_active <advise|session|morning>   rc 0 if that worker is on
-#   df_detect <range> [<map>] [<root>]       prints findings, returns 0
-# CLI:
-#   bash scripts/lib/doc-freshness.sh <range>   prints findings, exits 0
-
-# --- worker gate (HIMMEL_DOC_FRESHNESS; grammar mirrors HIMMEL_INITIATIVE) ------
 _df_norm() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]'; }
 df_worker_active() {
     local want="$1" norm

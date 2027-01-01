@@ -214,7 +214,7 @@ t6_case() {
 t6_case qmd-staleness bash "$SCRIPTS/luna/qmd-staleness.sh" --qmd-bin "$TMP/t6bin/qmd"
 t6_case qmd-reindex bash "$SCRIPTS/luna/qmd-reindex.sh" --qmd-bin "$TMP/t6bin/qmd"
 t6_case audit-memory-capture env PATH="$TMP/t6bin:$PATH" MEMDIR="$TMP" \
-    LUNA_VAULT_PATH="$TMP" MEMORY_CAPTURE_LOG="$TMP/capture.jsonl" \
+    LUNA_VAULT_PATH="$TMP" \
     bash "$SCRIPTS/memory/audit-memory-capture.sh"
 
 mkdir -p "$TMP/t7bin"

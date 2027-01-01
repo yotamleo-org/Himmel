@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the station ops (OPS-1: cron-entry, cron-system, system-update; docker; OPS-2: autologin.sh,
 # reboot-recover.sh with its recover.sh, chief-restart.sh) and the afk-sudo `op-request` verb that runs them.
-# Usage: bash scripts/station-ops/test-station-ops.sh
-# Hermetic: every case builds a sandbox root through the helper's AFK_SUDO_ROOT / AFK_SUDO_NOW seams
-# (honoured only when euid != 0), a fake crontab / apt-get on HIMMEL_OPS_BIN and a fake notice-bot curl.
-# Nothing privileged runs on the host.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -73,6 +69,11 @@ f="$HIMMEL_OPS_ROOT/cron.$user"
 echo "$@" >> "$HIMMEL_OPS_ROOT/crontab.calls"
 case "$3" in
     -l) [ -e "$HIMMEL_OPS_ROOT/cron.warn" ] && echo "crontab: warning from the lister" >&2
+        if [ -e "$HIMMEL_OPS_ROOT/cron.flaky" ]; then
+            [ ! -e "$HIMMEL_OPS_ROOT/cron.again" ] || { cat "$f"; echo "no crontab for $user" >&2; }
+            : > "$HIMMEL_OPS_ROOT/cron.again"; exit 1
+        fi
+        [ ! -e "$HIMMEL_OPS_ROOT/cron.fail" ] || { cat "$HIMMEL_OPS_ROOT/cron.fail" >&2; exit 1; }
         [ -f "$f" ] && cat "$f" || { echo "no crontab for $user" >&2; exit 1; } ;;
     -) cat > "$f" ;;
 esac
@@ -135,6 +136,18 @@ assert_contains "set succeeds with a lister warning" "result=changed" "$out"
 assert_absent "RED: the lister warning is not in the table" "warning from the lister" "$(table)"
 out=$(op cron-entry --action set --tag bad --schedule "0 5 * * *" --command "/home/x/evil")
 assert_contains "the script itself refuses a command outside the opener dirs" "result=bad-param name=command" "$out"
+
+echo "== RED: cron-entry keeps the crontab after a failed read =="
+new_root failread
+echo "0 3 * * * keepme" > "$R/cron.$(id -un)"
+echo "crontab: cannot read /srv/no crontab for x/spool: Permission denied" > "$R/cron.fail"
+out=$(op cron-entry --action set --tag ping --schedule "0 5 * * *" --command "$R$CMD")
+assert_contains "RED: a failed read is an error" "result=failed" "$out"
+assert_eq "RED: the crontab stays as it was" "0 3 * * * keepme" "$(table)"
+: > "$R/cron.flaky"
+out=$(op cron-entry --action set --tag ping --schedule "0 5 * * *" --command "$R$CMD")
+assert_contains "RED: a silent failed read is an error, whatever a second read would say" "result=failed" "$out"
+assert_eq "RED: the crontab stays as it was after a silent failed read" "0 3 * * * keepme" "$(table)"
 
 echo "== RED: cron-entry command is one root-owned executable path, no arguments =="
 new_root cmd

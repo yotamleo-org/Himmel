@@ -93,6 +93,20 @@ done
 probe "$(total_json 1)" "$(risk_page scripts/handover/merge-on-green.sh)"
 expect 0 "scripts/handover/merge-on-green.sh" "post-gate merge driver is HIGH-RISK (merge-on-green.sh)"
 
+for path in cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh \
+    known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md \
+    install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh \
+    claude-floor.mjs; do
+    probe "$(total_json 1)" "$(risk_page "scripts/handover/$path")"
+    expect 0 "scripts/handover/$path" "high-risk path classified: scripts/handover/$path"
+done
+case "$(declare -f cr_paths_are_high_risk)" in
+    *scripts/handover/standards-cadence.sh*) pass "standards-cadence.sh is named at its new place, not only matched by its base name" ;;
+    *) fail "standards-cadence.sh is named at its new place, not only matched by its base name" ;;
+esac
+probe "$(total_json 1)" "$(risk_page scripts/handover/perspectives/not-moved.md)"
+expect 1 "" "a page that did not move stays ordinary"
+
 probe "" "" 1 0
 expect 2 "query-failed" "gh total (pr view) query failure -> rc 2"
 probe "$(total_json 1)" "" 0 1

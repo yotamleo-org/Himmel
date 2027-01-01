@@ -20,8 +20,9 @@ primary() {
 read_tab() {
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || fail "'$CRONTAB_BIN' not on PATH" 2
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    case "$CRON_TAB" in *"no crontab"*) CRON_TAB="" ;; *) fail "cannot read the crontab: $CRON_TAB" 4 ;; esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" || fail "cannot read the crontab: $CRON_TAB" 4
+    CRON_TAB=""
 }
 others() { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; }
 ENTRY=""

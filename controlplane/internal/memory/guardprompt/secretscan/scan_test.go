@@ -19,6 +19,9 @@ func TestBoundaries(t *testing.T) {
 			t.Errorf("missed gh%c after placeholder", kind)
 		}
 	}
+	if r := Check("ghs" + "_" + strings.Repeat("a_b.c-", 20)); r == nil || r.Pattern != "github" {
+		t.Error("missed the long ghs_ token")
+	}
 	for _, name := range []string{"TOKEN", "key", "db_password", "APP_SECRET", "AccessToken"} {
 		if r := Check(name + "=" + strings.Repeat("a", 16)); r == nil || r.Pattern != "assignment" {
 			t.Errorf("missed %s", name)

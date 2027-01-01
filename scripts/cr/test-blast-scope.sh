@@ -50,6 +50,35 @@ check scripts/cr/critic-pair.cjs true true
 check scripts/cr/critics.json true true
 check scripts/lib/test-pair-scope.sh false false
 check scripts/cr/test-critic-pair.sh false false
+check scripts/testing/check-unwired-hooks.sh true false
+check scripts/handover/set-impl-family.sh true true
+check scripts/handover/critics.json true true
+check scripts/handover/critic-pair.cjs true true
+check scripts/handover/perspectives/evidence-claim.md false true
+check scripts/handover/perspectives/outside-security.md false true
+check scripts/handover/install-cr-gate.sh false true
+check scripts/handover/single-family.sh false true
+check scripts/handover/known-findings.sh false true
+check scripts/handover/known-findings.json false true
+check scripts/handover/blast-scope.cjs false true
+check scripts/handover/claude-floor.mjs false true
+check scripts/handover/cr-scores.sh false false
+check scripts/handover/cr-tune.sh false false
+check scripts/handover/coderabbit-count.mjs false false
+check scripts/handover/standards-cadence.sh false false
+check scripts/handover/perspectives/not-moved.md false false
+check scripts/handover/done-check.sh false true
+check scripts/handover/chief-kit/station-sync.sh false true
+check scripts/handover/station-sync.sh false true
+check scripts/handover/chief-kit/owed-events.py false true
+check scripts/handover/chief-kit/append-results.sh false true
+check scripts/eval/conflicts/conflicts.py false true
+check scripts/eval/bug-origin/bug-origin-report.py false true
+check scripts/setup/dedupe-plugin-installs.sh false true
+check scripts/eval/escapes.py false true
+check scripts/eval/cr-ledger/cr_ledger_eval.py false true
+check scripts/eval/judge-accuracy/judge_accuracy.py false true
+check scripts/eval/conflicts/conflicts.py.bak false false
 
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

@@ -86,14 +86,21 @@ leave them low-priority until there's demand.
 
 A scratch repo held one canary string per candidate file. Claude Code, Grok and
 Antigravity were asked to repeat the canaries they already held; for Codex the
-model-visible prompt input was searched instead. The machine-readable form is
-[`policy/load-map.json`](../../policy/load-map.json). Paths are relative to the
-launch directory unless they start with `~`. The user-level files held no canary
+model-visible prompt input was searched instead. The user-level files held no canary
 and rest on the harness naming the file, except Claude's project `MEMORY.md` and the
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
 
-Per harness (files loaded, files not loaded, whether a SessionStart hook can return context, probe id and version): `harnesses` and `rows` in [`policy/load-map.json`](../../policy/load-map.json).
+| Harness | Loaded from the repo | Loaded from the user level |
+|---|---|---|
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`; not `AGENTS.md` beside a `CLAUDE.md` | `~/.claude/CLAUDE.md`, `~/.claude/RTK.md`, the project's `MEMORY.md` |
+| Codex | `AGENTS.md` | `~/.codex/AGENTS.md` |
+| Grok Build | the four Claude files, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md` | `~/.claude/CLAUDE.md`, both `MEMORY.md` files under `~/.grok/memory-v2` |
+| Antigravity | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` | in the T3-shaped home: `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
+
+Text from a SessionStart hook reached the model in Claude Code and in Antigravity (there as an
+`injectSteps` reply, `hookSpecificOutput` was refused). In Grok the hooks ran but their
+`additionalContext` did not reach the model. For Codex it was not tested.
 
 ## T3 harness configuration paths
 
@@ -238,14 +245,19 @@ hand-written `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…` resolves to
 `.codex/hooks.json` routes `command` through `.codex/run-hook.sh --sandbox`,
 which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
-for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
+for exit 2 before a tool call, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
 **A guardrail that gives no verdict refuses the call too:** before a tool call
 or a permission request, any exit code other than 0 and 2 becomes the same deny
 JSON, after the rest of the chain has run. The reason names the guardrail ("no
 verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
 that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
-`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+`guard-worker-context-handoff.sh` only watch or steer and are excepted, alone and
+in a chain.
+**A permission request is refused in a form of its own:** `decision:
+{behavior: "deny", message}` under `hookSpecificOutput`, as Codex's schema has it
+(copies: `scripts/hooks/fixtures/codex-hook-schemas/`). `run-hook.sh` takes
+`--permission-request` for it. No hook list has an entry for permission requests.
 **An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
@@ -254,11 +266,13 @@ output is captured and re-emitted only on the adapter's OWN stderr, and
 execution proceeds. The adapter always exits 0: the guardrail's own exit code is
 never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
-or a permission request. A guardrail that refuses and prints nothing gets a
+or a permission request. There an answer on stdout that begins like a JSON object
+and is not exactly one whole object is no verdict and refuses the call, which
+Claude Code's launcher lets run; any other text is a message.
+`scripts/hooks/test-codex-run-hook.sh` compares both for the ways a guardrail can
+end, except running out of time. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
-the two excepted ones an exit 2 counts only with a reason. No entry of
-`.codex/hooks.json` answers a permission request; Codex expects another JSON
-form there.
+the two excepted ones an exit 2 counts only with a reason.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
@@ -712,7 +726,7 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 (observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
 (review-owed marker flow is Claude-driven), `block-jira-compound-write`,
 `block-tail-pipe-on-gates`,
-`block-chokepoint-env-prefix`, `guard-memory-capture`,
+`block-chokepoint-env-prefix`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
@@ -751,8 +765,7 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   a pwsh→cmd→bash chain for a guaranteed `exit 0`. Now removed, and
   `scripts/codex/test-codex-hook-parity.sh` gates the inventory: every guardrail
   `.codex/hooks.json` wires must also be wired for Claude or sit on a short
-  declared `CODEX_ONLY` allowlist (`block-terminal-write-fence`,
-  `end-session-wiki`), every referenced script must exist, and every lifecycle
+  declared `CODEX_ONLY` allowlist (such as `end-session-wiki`), every referenced script must exist, and every lifecycle
   entry must carry an explicit `timeout` (Codex's default is 600s).
 - **`check-update-available` is NOT Claude-only** and stays wired: since its fix
   it reads local remote-tracking refs and detaches the fetch, replaying in 0.81s.
@@ -949,7 +962,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | handover-resume-armed | `.claude/commands/handover-resume-armed.md` | no | no | claude-only (claude-session): recovers a Claude Code session's stop point |
 | lanes | `.claude/commands/lanes.md` | yes | yes |  |
 | luna-backfill | `.claude/commands/luna-backfill.md` | yes | no | an operator job; manual-only |
-| morning-report | `.claude/commands/morning-report.md` | yes | no | an operator job; manual-only |
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |
@@ -1079,8 +1091,7 @@ prose. "The content isn't lacked, just rough around the edges."
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
 Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
-positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+positive cheap-lane provenance markers; the other is a `role=worker` line with `lane=codex` in the launch logs, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
@@ -1134,7 +1145,7 @@ the shared context assembler lands.
 
 ### CR gate in an adopter's own repo
 An adopter installs the gate on one repo, run from himmel's **primary checkout**, with
-`bash <primary-checkout>/scripts/cr/install-cr-gate.sh --target <path>`, then
+`bash <primary-checkout>/scripts/handover/install-cr-gate.sh --target <path>`, then
 reviews by starting a session whose cwd IS that repo and running a bare
 `/pr-check` there — `/pr-check` takes no argument, ever (operator
 ruling 2026-08-31); cwd alone selects the repo under review. The installed

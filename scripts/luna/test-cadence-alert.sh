@@ -50,6 +50,57 @@ for worker in qmd-reindex graphmap-luna; do
     done
 done
 
+cat >"$TMP/slow-sender.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >>"$TMP/slow.msgs"
+echo "\$PPID \$\$" >"$TMP/slow.pids"
+i=0
+while [ ! -e "$TMP/slow.go" ] && [ "\$i" -lt 200 ]; do sleep 0.1; i=\$((i + 1)); done
+[ ! -e "$TMP/slow.fail" ]
+EOF
+chmod +x "$TMP/slow-sender.sh"
+slow_alert() {
+    CADENCE_ALERT_FILE=/dev/null CADENCE_ALERT_DEDUPE_DIR="$TMP/slow-sent" CADENCE_ALERT_SEND_CMD="$TMP/slow-sender.sh" \
+        CADENCE_ALERT_SEND_FAILED_MARK="$TMP/send-failed" bash "$SINK" fail api-credit "lapses on a day" log cause todo >/dev/null 2>&1
+}
+slow_msgs() { grep -c . "$TMP/slow.msgs"; }
+slow_wait() { local i=0; while [ "$(slow_msgs)" -lt "$1" ] || [ ! -s "$TMP/slow.pids" ]; do [ "$i" -lt 100 ] || return 1; sleep 0.1; i=$((i + 1)); done; }
+slow_start() { rm -rf "$TMP/slow-sent" "$TMP/slow.go" "$TMP/slow.fail" "$TMP/slow.pids"; : >"$TMP/slow.msgs"
+    CADENCE_ALERT_FILE=/dev/null CADENCE_ALERT_DEDUPE_DIR="$TMP/slow-sent" CADENCE_ALERT_SEND_CMD="$TMP/slow-sender.sh" \
+        CADENCE_ALERT_SEND_FAILED_MARK="$TMP/send-failed" bash "$SINK" fail api-credit "lapses on a day" log cause todo >/dev/null 2>&1 & slow_pid=$!
+    slow_wait 1
+}
+
+slow_start
+slow_alert & slow_second=$!
+sleep 1
+assert_has "A2 no run is marked as sent before its delivery" "marked=0" "marked=$(find "$TMP/slow-sent" -name 'api-credit.*' | wc -l | tr -d ' ')"
+: >"$TMP/slow.go"; wait "$slow_pid" "$slow_second"
+assert_has "A2 two runs at the same moment send one alert" "|1|" "|$(slow_msgs)|"
+
+slow_start; : >"$TMP/slow.fail"; : >"$TMP/slow.go"; wait "$slow_pid"
+rm -f "$TMP/slow.fail"; slow_alert; slow_alert
+assert_has "A2 a failed send is tried again, a good one is not" "|2|" "|$(slow_msgs)|"
+
+slow_start; kill -9 "$slow_pid"; wait "$slow_pid" 2>/dev/null
+slow_alert & slow_second=$!
+sleep 1
+assert_has "A2 a run killed while its sender still works: the next run starts no second send" "|1|" "|$(slow_msgs)|"
+: >"$TMP/slow.go"; wait "$slow_second"
+assert_has "A2 and what that sender delivered is not sent again" "|1|" "|$(slow_msgs)|"
+
+slow_start; read -r slow_parent slow_sender <"$TMP/slow.pids"
+kill -9 "$slow_pid" "$slow_parent" "$slow_sender" 2>/dev/null; wait "$slow_pid" 2>/dev/null
+: >"$TMP/slow.go"; slow_alert
+assert_has "A2 a run killed together with its sender does not lose the alert" "|2|" "|$(slow_msgs)|"
+slow_alert
+assert_has "A2 the run after that sends nothing" "|2|" "|$(slow_msgs)|"
+
+slow_start; read -r slow_parent slow_sender <"$TMP/slow.pids"
+kill -TERM "$slow_pid" "$slow_parent"; sleep 0.5; : >"$TMP/slow.go"; wait "$slow_pid" 2>/dev/null
+slow_alert
+assert_has "A2 a run told to stop during its delivery still records it" "|1|" "|$(slow_msgs)|"
+
 cat >"$TMP/bad-sender.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >"$TMP/sent.msg"

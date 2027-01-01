@@ -1624,7 +1624,7 @@ def write_census_row(a, out):
     eval_runs.append_safe(row, who="retrieval-census")
 
 
-SECRETISH = re.compile(r"ghp_|gho_|github_pat_|sk-[A-Za-z0-9]{16,}|xox[abprs]-|AKIA[0-9A-Z]{12,}|-----BEGIN|eyJ[A-Za-z0-9_-]{20,}"
+SECRETISH = re.compile(r"ghs_[A-Za-z0-9_.-]{100,}|ghp_|gho_|github_pat_|sk-[A-Za-z0-9]{16,}|xox[abprs]-|AKIA[0-9A-Z]{12,}|-----BEGIN|eyJ[A-Za-z0-9_-]{20,}"
                        r"|(?i:bearer\s+[A-Za-z0-9._-]{16,})|(?i:(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,})"
                        r"|[A-Fa-f0-9]{40,}|[A-Za-z0-9+]{40,}={0,2}")
 PRIVATE = re.compile(r"luna|salus|\bggs\b|ggs-|patient|nvidia", re.I)

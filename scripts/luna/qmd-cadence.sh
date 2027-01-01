@@ -310,11 +310,11 @@ cron_read() {
     local err_file rc
     err_file=$(mktemp -t qmd-cadence.err.XXXXXX)
     set +e
-    CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err_file")
+    CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err_file")
     rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
-        if [ "$rc" -eq 1 ] && { [ ! -s "$err_file" ] || grep -qi 'no crontab' "$err_file"; }; then
+        if [ -z "$CRON_TAB" ] && crontab_is_empty "$rc" "$(cat "$err_file")"; then
             CRON_TAB=""
         else
             echo "ERR qmd-cadence: crontab -l failed (rc=$rc) — refusing to treat as empty crontab:" >&2

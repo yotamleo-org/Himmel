@@ -6,6 +6,7 @@ printf '%s\n' "$*" >> "$STUB_ARGV"
 printf '%s\n' "${HIMMEL_DOCTOR_STATE_DIR:-}" >> "$STUB_ARGV.state"
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 printf 'doctor stderr %s\n' "${STUB_LEAK:-}" >&2
+if [ -n "${STUB_NO_JQ:-}" ]; then echo 'himmel-doctor: --json needs jq on PATH; install it: brew install jq' >&2; exit 2; fi
 printf '%s\n' '{"sev":"OK","id":"C1","msg":"guardrail hooks wired","remedy":""}'
 if [ -n "${STUB_CRASH:-}" ]; then exit 2; fi
 printf '%s\n' '{"sev":"OK","id":"C2","msg":"node resolves","remedy":""}'

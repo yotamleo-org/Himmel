@@ -6,10 +6,11 @@ any network listener exists (the bus has a stdio MCP server only). Normative sou
 `github.com/a2aproject/A2A` (package `lf.a2a.v1`); the JSON below uses its
 proto3 JSON names.
 
-**Delivered:** `marketplace/plugins/himmel-bus/lib/a2a.mjs`
-(`toA2AMessage`, `agentCard`, `agentCards`) and its test
-`tests/test-a2a.mjs`. **Not delivered, by design:** a listener, any store or
-envelope change, a task lifecycle, streaming, push, an inbound parser.
+**Not in the code today.** A first renderer (`toA2AMessage`, `agentCard`,
+`agentCards`) had no user and was removed. This page keeps
+its decisions and its mapping for the next one. Never built, by design: a
+listener, any store or envelope change, a task lifecycle, streaming, push, an
+inbound parser.
 
 ## Decision record: A2A input never carries authority
 
@@ -21,19 +22,19 @@ and an A2A peer is, at best, an unauthenticated remote.
 
 1. **Inbound A2A text is always `c=0` data.** Whatever an A2A message says,
    including a `metadata.c` of its own, a bridge stamps `c=0`.
-2. **The RETASK nonce and EXPANSION/REDIRECT stay out of band.** The renderer
+2. **The RETASK nonce and EXPANSION/REDIRECT stay out of band.** A renderer
    never adds one as a Message part of its own, a metadata value or an
-   AgentCard field, and it redacts the body in code: `toA2AMessage` runs `b`
+   AgentCard field, and it redacts the body in code: it runs `b`
    through `scripts/handover/chief-kit/redact.mjs` (RETASK tokens, nonces,
    lock tokens, keys), so a token a sender wrote into a body does not leave the
    renderer. A2A cannot widen a worker's scope.
-3. **Outbound, `c` lives only under `metadata`.** The renderer emits no A2A
+3. **Outbound, `c` lives only under `metadata`.** A renderer emits no A2A
    field a consumer could read as authority (no task state, no `taskId`, no
    extension). A `c=1` message is byte-identical to its `c=0` twin outside
-   `metadata` (test row `a c=1 record carries the flag only in metadata`).
+   `metadata`.
 4. **The body is redacted in code, not by convention.** Redaction is not an
    access check: a future server must still authorize each read against the
-   bound identity. The renderer is pure and local; it relies on no caller to
+   bound identity. A renderer is pure and local; it relies on no caller to
    strip tokens first.
 
 ## Mapping

@@ -4,13 +4,14 @@
 //   correct-copies.mjs --store DIR --undo DIR/before-copies-<time>     puts the states, the checkpoint and the length of records.jsonl back; exit 0 done, 1 refused or failed (the reason is on stderr)
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { collectionLock } from '../where-are-we/lib/runtime.mjs';
 import { callRank, isCopied, madeFirst } from './copied-calls.mjs';
 import { chunkLines, recount, uncount } from './phase-call-state.mjs';
 import { posixCksum } from './window-pass.mjs';
+import { takeUsageStoreLock } from './store-lock.mjs';
 
 const EMIT_JQ = readFileSync(new URL('./phase-emit.jq', import.meta.url), 'utf8');
 const STATE_NAME = /^(\d+_\d+)_.*\.json$/;
@@ -40,18 +41,12 @@ function openStore(dir) {
 }
 
 function takeLock(p) {
-  try { mkdirSync(p.lock); } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    throw new Error(`store locked: ${p.lock} (remove it with rm -r if no run is active)`);
-  }
-  const pid = join(p.lock, 'pid');
+  const release = takeUsageStoreLock(p.lock, `store locked: ${p.lock} (remove it with rm -r if no run is active)`);
   process.on('exit', () => {
-    rmSync(p.staging, { recursive: true, force: true });
-    rmSync(pid, { force: true });
-    rmdirSync(p.lock);
+    try { rmSync(p.staging, { recursive: true, force: true }); }
+    finally { release(); }
   });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(130));
-  writeFileSync(pid, `${process.pid}\n`);
   collectionLock(p.file, undefined, { busy: 'store collect lock busy' });
 }
 

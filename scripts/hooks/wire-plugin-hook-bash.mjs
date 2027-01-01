@@ -16,6 +16,7 @@ const EXPECTED_COUNTS = Object.freeze({
   PostToolUse: 2,
   PostToolUseFailure: 2,
 });
+const PEER_BRIDGE_GATE = '[ -d "${HOME:-}/.himmel/peer-bridge" ] || exit 0; ';
 export const EXPECTED_HOOKS = Object.freeze([
   {
     event: 'PreToolUse',
@@ -39,9 +40,9 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'SessionStart', script: 'peer-taint-resume.sh', source: 'plugin' , himmelScope: false },
   { event: 'SessionEnd', script: 'telegram-session-end.sh' , himmelScope: true },
   { event: 'Notification', script: 'telegram-notification.sh' , himmelScope: true },
-  { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUse', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false, gate: PEER_BRIDGE_GATE },
   { event: 'PostToolUse', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
-  { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false },
+  { event: 'PostToolUseFailure', script: 'peer-taint-mark.sh', source: 'plugin' , himmelScope: false, gate: PEER_BRIDGE_GATE },
   { event: 'PostToolUseFailure', script: 'phi-read-mark.sh', source: 'plugin' , himmelScope: false },
 ]);
 const GUARD_DIR = '${CLAUDE_PLUGIN_ROOT}/hooks';
@@ -201,7 +202,7 @@ export function wiredCommand(expected) {
   if (expected.each) {
     return `${LAUNCHER} --chain --entry-timeout-s=${expected.entryTimeoutS} --each ${expected.each.map(eachMemberWords).join(' ')}`;
   }
-  if (!expected.himmelScope) return ungatedWiredCommand(expected);
+  if (!expected.himmelScope) return `${expected.gate ?? ''}${ungatedWiredCommand(expected)}`;
   const skipArg = expected.failClosedWhen ? ` ${expected.failClosedWhen}` : '';
   const gate = `if command -p sh ${SCOPE_LIB} skip${skipArg}; then exit 0; fi; `;
   const scoped = ungatedWiredCommand(expected).replace(`${LAUNCHER} `, `${LAUNCHER} --himmel-scope `);

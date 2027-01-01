@@ -251,14 +251,10 @@ cmd_run() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB" CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR $WORKER: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR $WORKER: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 our_rows() { printf '%s\n' "$CRON_TAB" | grep -E "# $TASK(-Check)?\$"; }
 other_rows() { printf '%s\n' "$CRON_TAB" | LC_ALL=C grep -vE "# $TASK(-Check)?\$"; }

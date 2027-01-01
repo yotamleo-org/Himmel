@@ -13,6 +13,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/flock.sh" || exit 2
 # shellcheck source=../cadence-cron.sh
 . "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
 CRONTAB_BIN="${VAULT_SWEEP_CRONTAB:-crontab}"
 RUNNER_DIR="${VAULT_SWEEP_RUNNER_DIR:-${HOME:-}/.claude/vault-sweep-cadence}"
 RUNNER="$RUNNER_DIR/vault-sweep-cadence.sh"
@@ -37,15 +39,11 @@ github_sync_on() {
 }
 
 cron_read() {
-    local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
-    err="$CRON_TAB"; CRON_TAB=""
-    case "$err" in
-        *"no crontab"*) return 0 ;;
-        *) echo "ERR vault-sweep: cannot read the crontab: $err" >&2; return 1 ;;
-    esac
+    CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)" && return 0
+    crontab_is_empty "$?" "$CRON_TAB" && { CRON_TAB=""; return 0; }
+    echo "ERR vault-sweep: cannot read the crontab: $CRON_TAB" >&2; CRON_TAB=""; return 1
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 

@@ -158,7 +158,7 @@ wv() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT \
         PATH="$CHAIN_GH:$PATH" HIMMEL_VERDICT_MODEL="${4:-claude-opus-5-5}" HIMMEL_VERDICT_EFFORT=high \
         CLAUDE_CODE_SESSION_ID=chain-e2e HIMMEL_CEILINGS_LEDGER="$SC/no-ceilings.tsv" \
-        bash "$CK/write-verdict.sh" "$1" "$2" "$SHA" --pr 77 --evidence-file "$3"
+        bash "$CK/../write-verdict.sh" "$1" "$2" "$SHA" --pr 77 --evidence-file "$3"
 }
 
 echo "-- review round: ledger-append.sh records a critic that answered at the head [${SECONDS}s]"

@@ -6,6 +6,22 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 [stuck-playbook.md](stuck-playbook.md), the worker-side rules in
 `docs/handover/worker-sections/ci-red.md`.
 
+## What the workflows must keep
+
+- The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
+- The concurrency group of `codeowner-review-gate.yml` names the event. Only a `pull_request` run satisfies the required check, and GitHub keeps one pending run per group: a review event in the same group would replace the pending `pull_request` run and leave the check without a result.
+- The job of `codeowner-review-gate.yml` is skipped only for the owner's own pull requests. A skipped job counts as success, so a wider skip would hide a red. It has no checkout step, and it reads its script and `CODEOWNERS` from the base commit, so a pull request edits neither its gate nor its owners.
+- A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
+- `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
+- `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
+- `main-red-fix-dispatch.yml` runs on a push to main (or by hand), never on `pull_request_target`, so no pull request runs its own copy of the file with write rights.
+- `workflow-red.yml` and `main-sweep-red.yml` may write issues. Started by `workflow_run`, they run the default branch's copy and check out the default branch. `main-sweep-red.yml` can also be started by hand, with the code of the branch chosen there, so start it only on main. `workflow-red.yml` reads only the run's API record, never files of the commit that triggered it.
+- The concurrency group of `workflow-red.yml` names one workflow and one branch. GitHub keeps one pending run per group and replaces it, so a wider group would drop the report of another workflow or branch.
+- `codeowner-review-gate.yml`, `lockfile-release-age.yml` and `pages.yml` never cancel a running job: the first two would leave a cancelled required check on the pull request, the last a half-published site.
+- Only `ci.yml` is named `CI`: `main-sweep-red.yml` starts on a workflow of that name, and `rerun-head.sh` refuses a run given to it by number that has another name. In `pages.yml` the `build` job runs the npm code with a read-only token; the `deploy` job holds the write rights and runs no code of the repo.
+- `ci-image.yml` never runs on a pull request and pushes only from main, so neither a fork nor a branch moves a tag. The run number and attempt are in the tag, because a rebuild of the same commit has new base layers and must not move a tag a job pins.
+- `.pre-commit-config.yaml` leaves the vendored folders out of shellcheck: a repair there would be a local edit that the next update from upstream has to merge.
+
 ## CI on main, and why PRs never update-branch
 
 A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that

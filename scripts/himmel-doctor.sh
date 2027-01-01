@@ -120,7 +120,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$DO_JSON" = 1 ]; then
-    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH" >&2; exit 2; }
+    command -v jq >/dev/null 2>&1 || { echo "himmel-doctor: --json needs jq on PATH; install it: $(. "$SELF_DIR/setup/ensure-tools.sh" && _ensure_install_cmd jq)" >&2; exit 2; }
     USE_COLOR=0
     exec 3>&1 1>&2
 fi
@@ -145,7 +145,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -1033,7 +1033,7 @@ check_c23() {
 
 _systemd_user_unit_state() {
     local bin="$1" unit="$2" out
-    out="$(LC_ALL=C "$bin" --user is-enabled "$unit" 2>&1)"
+    out="$(export LC_ALL=C; "$bin" --user is-enabled "$unit" 2>&1)"
     case "$out" in
         *"Failed to connect to"*"bus"*)
             printf 'unknown'
@@ -1383,7 +1383,7 @@ check_c24() {
     local dead; dead="$(_c24_dead_cron_paths | sort -u)"
     if [ -n "$dead" ]; then
         emit FAIL C24-cadence-registry "an installed cron runner calls a path that does not exist: $(printf '%s' "$dead" | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
-            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename"
+            "re-arm that cadence with its script's 'arm --force' (failure review: bash scripts/eval/worker-digest/failure-review-cadence.sh arm --force --time <HH:MM> --vault <vault> [--live]); himmel-update re-arms a failure-review runner whose script moved in the rename; the morning report is retired: delete a HIMMEL-MorningReport line with crontab -e, and arm scripts/doctor-cadence.sh, which sends the API credit alert now"
     fi
     local registry; registry="$(observability_registry_path)"
     if [ ! -f "$registry" ]; then
@@ -2911,6 +2911,12 @@ _c45_boot_unit() {
         emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
         return 0
     fi
+    local old
+    old="$(cd "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" 2>/dev/null && grep -lsx 'RemainAfterExit=yes' qmd-daemon.service qmd-daemon-*.service | tr '\n' ' ')"  # t13b-ok: reads unit files only, starts nothing
+    if [ -n "$old" ]; then
+        emit WARN C45-qmd-boot-unit "older login unit that does not restart qmd when it dies: ${old% }" "${fix/--install-boot-unit/--upgrade-boot-units}"
+        return 0
+    fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0
     [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
@@ -3908,7 +3914,7 @@ check_c41_mcp_argv_key() {
             | ($t | any(.[]; IN("key","apikey","token","secret","password","passwd","credential","credentials")))
               and (($t | last) | IN("file","path","env","name","dir","var","id") | not);
         def generic: test("^[A-Za-z0-9]{32,}$") and test("[0-9]") and test("[A-Za-z]");
-        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
+        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
         def urlcred: test("[?&][A-Za-z_-]*(key|token|secret|password|passwd|credential)[A-Za-z_-]*=[^&]+"; "i");
         def hits: . as $a
             | range(0; length) as $i
@@ -4805,6 +4811,40 @@ check_c78_shfmt() {
         "$hint (see docs/setup/new-machine.md)"
 }
 
+check_c155_programs() {
+    local lib="$SELF_DIR/setup/ensure-tools.sh" missing
+    # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2030
+    missing="$(. "$lib" && PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}" && for t in jq rg fd ffmpeg shellcheck; do _ensure_have "$t" || printf '%s ' "$t"; done)"
+    missing="${missing% }"
+    if [ -n "$missing" ]; then
+        # shellcheck source=setup/ensure-tools.sh disable=SC1091,SC2031,SC2086
+        emit WARN C155-programs "not on PATH: $missing — jq: most scripts; rg and fd: fast search; ffmpeg: notes from videos and recordings; shellcheck: script checks" \
+            "$(. "$lib" && _ensure_install_cmd $missing) (see docs/setup/new-machine.md)"
+    else
+        emit OK C155-programs "jq, rg, fd, ffmpeg and shellcheck are on PATH"
+    fi
+    local secrets marker="" target="" how
+    how="in your own project folder: node $(printf '%q' "$SELF_DIR/himmelctl/bin.js") install (writes it to ~/.local/bin, which must be on PATH)"
+    # shellcheck disable=SC2030,SC2031
+    secrets="$(PATH="${HIMMEL_DOCTOR_PROGRAM_PATH:-$PATH}"; command -v himmel-secrets)"
+    if [ -n "$secrets" ] && [ -r "$secrets" ]; then
+        marker="$(env LC_ALL=C sed -n 2p "$secrets" | tr -d '\000')"
+        target="$(env LC_ALL=C sed -n -e "s/'\\\\''/'/g" -e "s/^exec bash '\(.*\)' .*/\1/p" "$secrets" | tr -d '\000' | head -n 1)"
+    fi
+    if [ -z "$secrets" ]; then
+        emit WARN C155-himmel-secrets "the himmel-secrets command is not on PATH — commands in the docs that start with himmel-secrets fail" "$how"
+    elif [ ! -r "$secrets" ]; then
+        emit WARN C155-himmel-secrets "$secrets cannot be read, so it does not start — commands in the docs that start with himmel-secrets fail" "make it readable with chmod u+r, or remove it, then $how"
+    elif [ "$marker" != '# generated by himmelctl' ] || [ -z "$target" ]; then
+        emit WARN C155-himmel-secrets "$secrets is not the launcher Himmel writes: another program of that name, or a damaged launcher — commands in the docs that start with himmel-secrets fail" \
+            "move or rename it, then $how"
+    elif [ ! -f "$target" ]; then
+        emit WARN C155-himmel-secrets "the himmel-secrets command starts $target, which is gone" "$how"
+    else
+        emit OK C155-himmel-secrets "the himmel-secrets command is on PATH"
+    fi
+}
+
 check_c79_plugin_cache_drift() {
     local manifest="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
@@ -4996,7 +5036,13 @@ c130_station_heal() {
     since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
     case "$since" in
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
-        *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+        *)
+            if { since="$(env LC_ALL=C date -d "@$since" '+%d %b %H:%M' || env LC_ALL=C date -r "$since" '+%d %b %H:%M')"; } 2>/dev/null; then
+                since=" since $since"
+            else
+                since=" (pulse timestamp unavailable)"
+            fi
+            ;;
     esac
     rest="$(cat "$1" 2>/dev/null)" || rest=""
     case "$rest" in
@@ -5149,50 +5195,6 @@ check_c133_user_residue() {
         emit WARN "$id" "himmel entry at user scope: $k" \
             "leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
     done <<<"$rows"
-}
-
-check_c86_morning_report() {
-    local root newest="" m now age cron runner rm_
-    load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
-    if ! root="$(doctor_handover_root)" || [ -z "$root" ] || [ ! -d "$root" ]; then
-        emit INFO C86-morning-report "no handover root resolved -- morning report age not checked"
-        return 0
-    fi
-    # shellcheck disable=SC2012  # names are morning-report-YYYY-MM-DD.md only
-    newest="$(ls "$root"/morning-report-????-??-??.md 2>/dev/null | sort | tail -n 1)"
-    now="$(date +%s)"
-    if [ -n "$newest" ]; then
-        m="$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)" || m=""
-        case "$m" in ''|*[!0-9]*) emit INFO C86-morning-report "cannot read the mtime of $newest"; return 0 ;; esac
-        age=$(( (now - m) / 3600 ))
-        if [ "$age" -gt 36 ]; then
-            emit WARN C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old, over 36 h, so no report is being written" \
-                "bash scripts/handover/morning-report-cadence.sh status  (arm: bash scripts/handover/morning-report-cadence.sh arm)"
-        else
-            emit OK C86-morning-report "the newest morning report ($(basename "$newest")) is ${age} h old"
-        fi
-        return 0
-    fi
-    cron="$(LC_ALL=C "${MORNINGREPORT_CRONTAB:-crontab}" -l 2>/dev/null | grep -F '# HIMMEL-MorningReport')" || cron=""
-    if [ -z "$cron" ]; then
-        emit INFO C86-morning-report "no morning report under $root and the cadence is not armed" \
-            "bash scripts/handover/morning-report-cadence.sh arm  (himmel-update arms it)"
-        return 0
-    fi
-    runner="${MORNINGREPORT_RUNNER_DIR:-$HOME/.claude/morning-report-cadence}/morning-report-cadence.sh"
-    rm_="$(stat -c %Y "$runner" 2>/dev/null || stat -f %m "$runner" 2>/dev/null)" || rm_=""
-    case "$rm_" in
-        ''|*[!0-9]*)
-            emit WARN C86-morning-report "the morning-report cadence is armed but its runner is missing or unreadable ($runner), so no report can be written" \
-                "bash scripts/handover/morning-report-cadence.sh arm --force"
-            return 0 ;;
-    esac
-    if [ $(( (now - rm_) / 3600 )) -gt 36 ]; then
-        emit WARN C86-morning-report "the morning-report cadence is armed but no report exists under $root" \
-            "cat ~/.claude/morning-report-cadence/morning-report-cadence.log"
-    else
-        emit INFO C86-morning-report "the morning-report cadence was armed under 36 h ago; no report yet"
-    fi
 }
 
 check_c102_lane_grants() {
@@ -5448,6 +5450,54 @@ check_c107_codex_profiles() {
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
+}
+
+check_c154_t3_entries() {
+    local prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
+    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
+    settings="$t3/userdata/settings.json"
+    [ -e "$settings" ] && [ -f "$prog" ] || return 0
+    if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
+        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: env -u CODEX_HOME bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        return 0
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        n=$((n + 1))
+        emit INFO C154-t3-entries "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
+            "env -u CODEX_HOME bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
+    done <<< "$left"
+    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
+        | [.key, (([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first)
+            // ([.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value // ""] | last | if . == "" then "hidden" else . end) // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+    while IFS=$'\t' read -r entry home mode; do
+        [ -n "$entry" ] || continue
+        state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
+        if [ "$mode" = managed ]; then
+            [ "$state" = unauthenticated ] || continue
+            n=$((n + 1))
+            emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
+            continue
+        fi
+        case "$home" in
+            hidden)
+                [ "$state" = unauthenticated ] || continue
+                n=$((n + 1))
+                emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "its CODEX_HOME is a hidden value in T3 Code; put that path in place of FOLDER, then run: CODEX_HOME='FOLDER' codex login"
+                continue ;;
+            -) home="${CODEX_HOME:-$HOME/.codex}" ;;
+            \~) home="$HOME" ;;
+            \~/*) home="$HOME/${home#??}" ;;
+        esac
+        case "$state" in
+            unauthenticated) [ ! "$home/auth.json" -nt "$t3/caches/$entry.json" ] || continue ;;
+            authenticated) continue ;;
+            *) [ ! -e "$home/auth.json" ] || continue ;;
+        esac
+        n=$((n + 1))
+        emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
+    done <<< "$codex"
+    [ "$n" -gt 0 ] || emit OK C154-t3-entries "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
 }
 
 check_c140_profile_e2e() {
@@ -6482,7 +6532,6 @@ run_check C81 check_c81_hook_layers
 run_check C82 check_c82_mcp_sources
 run_check C83 check_c83_qmd_embed_backlog
 run_check C84 check_c84_release_queue
-run_check C86 check_c86_morning_report
 run_check C87 check_c87_stub_handover_state
 run_check C89 check_c89_qmd_rerank
 run_check C90 check_c90_effort_pin
@@ -6533,6 +6582,8 @@ run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
+run_check C154 check_c154_t3_entries
+run_check C155 check_c155_programs
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

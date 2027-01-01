@@ -354,6 +354,14 @@ rm -f "$T/ledger.jsonl"; : > "$T/calls"
 expect_rc "F2 a send by title succeeds" 0 bash "$SEND" alpha-chief "$T/wake"
 expect_eq "F2 the title is looked up with one list" "$(lists)" 1
 
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+printf '[{"threadId":"id-other","projectId":"p-here","title":"id-gone","status":"idle","settled":false,"latestRunId":"run-1"}]\n' > "$T/list-titled.json"
+expect_rc "X1 without --exact-id a thread titled with the id is taken" 0 env STUB_LIST="$T/list-titled.json" bash "$SEND" id-gone "$T/wake"
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "X2 --exact-id takes no thread by its title" 4 env STUB_LIST="$T/list-titled.json" bash "$SEND" --exact-id id-gone "$T/wake"
+expect_eq "X2 nothing was sent" "$(count_sends)" 0
+expect_rc "X3 --exact-id sends to the thread with that id" 0 bash "$SEND" --exact-id id-a "$T/wake"
+
 printf '[{"threadId":"id-a","projectId":"p-here","title":"alpha-chief","status":"idle","settled":true,"latestRunId":"run-1"}]\n' > "$T/list-settled.json"
 export STUB_LIST="$T/list-settled.json"
 rm -f "$T/ledger.jsonl"; : > "$T/log"

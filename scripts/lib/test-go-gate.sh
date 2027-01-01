@@ -94,7 +94,7 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
 done
 [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ] || fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"
 
-export HOME="$ROOT/home"
+export HOME="$ROOT/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'STUB'
@@ -491,6 +491,18 @@ got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = '2:list core-missing ^[.]claude/settings[.]json$' ] || fail "9k R2: a list missing a core line was not refused core-missing: $got"
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr README.md)" "$CA")
 [ "$got" = "0:none" ] || fail "9k R5: an undeclared README.md is not none: $got"
+CRITICS_ROW='^scripts/handover/critics[.]json$'
+CORE_ALL=$(grep -Ev '^(#|$)' "$CA/scripts/ci/ci-trust-paths-core.txt")
+aw_main "$ADOPTED" "$(grep -vxF "$CRITICS_ROW" <<< "$CORE_ALL")"
+got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
+[ "$got" = "2:list core-missing $CRITICS_ROW" ] || fail "9k: an older list let the reviewer list at its new place through: $got"
+aw_main "$ADOPTED" "$CORE_ALL"
+CA_URL="url.$CA.insteadOf"
+lg -C "$CA" commit -q --allow-empty -m tip
+lg -C "$CA" config "$CA_URL" https://github.com/yotamleo-org/Himmel.git
+got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr scripts/handover/critics.json)" "$CA")
+[ "$got" = "0:hit scripts/handover/critics.json" ] || fail "9k: a list with every core line does not hit the reviewer list at its new place: $got"
+lg -C "$CA" config --unset "$CA_URL"
 aw_main '' '^deploy/'
 got=$(GH="$ROOT/ghaw" tpc acme/widget 7 "$(aw_pr .claude/settings.json)" "$CA")
 [ "$got" = "0:none" ] || fail "9k: a non-adopted repo's list was judged against the core: $got"
@@ -1649,7 +1661,7 @@ lg init -q -b main "$OWN" || exit 1
 mkdir -p "$OWN/scripts/lib" "$OWN/scripts/handover/chief-kit" "$OWN/scripts/ci"
 cp "$GO_GATE_SRC" "$OWN/scripts/lib/go-gate.sh"
 for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-only.sh flock.sh; do cp "$REAL/scripts/lib/$f" "$OWN/scripts/lib/$f"; done
-cp -r "$REAL/scripts/lib/flock-fallback" "$OWN/scripts/lib/"
+cp -R "$REAL/scripts/lib/flock-fallback" "$OWN/scripts/lib/"
 cp "$REAL/scripts/handover/chief-kit/delta-class.sh" "$OWN/scripts/handover/chief-kit/delta-class.sh"
 printf '^trusted/\n' > "$OWN/scripts/ci/ci-trust-paths.txt"
 printf '^core/\n' > "$OWN/scripts/ci/core-paths.txt"
@@ -1677,7 +1689,7 @@ lg -C "$CHK" checkout -q -b da-chain "$J"
 K=(); prev=$J; for i in 1 2 3 4 5 6 7 8 9; do prev=$(dcommit notes.txt "k$i"); K[i]=$prev; done
 lg -C "$CHK" checkout -q feat/da
 export HIMMEL_REPO="$CHK" CR_LEDGER="$CHK/.git/cr-critic-scores.jsonl"
-bash "$REAL/scripts/cr/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
+bash "$REAL/scripts/handover/set-impl-family.sh" --model gemini-4-neon --source "t3:author-da" --actor launcher --worktree "$CHK" >/dev/null || { echo "FATAL: set-impl-family" >&2; exit 1; }
 
 PRN=201 BR=feat/da
 ask_row() {
@@ -1697,7 +1709,7 @@ t3v() {
     jd="$(bash "$REAL/scripts/judge-dir.sh" --t3 "$tid")" || return 1
     ev="$jd/ev-$tcount.md"
     if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
-    (cd "$CHK" && bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr "$PRN" --branch "$BR" --evidence-file "$ev" \
+    (cd "$CHK" && bash "$REAL/scripts/handover/write-verdict.sh" "$qid" "$ans" "$head" --pr "$PRN" --branch "$BR" --evidence-file "$ev" \
         --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" --judge "$name" "$@" >/dev/null) || return 1
 }
 vpath() { find "$D/handover" -path "*/verdicts/$1/$2.md" | head -n 1; }
@@ -1851,7 +1863,7 @@ newrid; ask_row "$RID" deep first trust "$J"; RJN=$RID
 printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
 bash "$REAL/scripts/handover/launch-record.sh" dal-nat bare native judge "$NSID" opus "$RJN" high --head "$J" --branch "$BR" --pr "$PRN" >/dev/null || dfail "fixture: native launch"
 njd="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" n)"; printf 'native checked %s\n' "$J" > "$njd/ev.md"
-(cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
+(cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
     --model claude-opus-5-6 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
 mkH dah-nat "$HF" daqn; VNAT=$HV
 out=$(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK" cross-family); rc=$?

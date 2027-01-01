@@ -60,6 +60,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
 | `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one, and commands are read without a time limit. |
+| `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit too. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
@@ -72,7 +73,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `bash` | Optional. The bash that ships with macOS runs himmel's scripts. For a newer one, run `brew install bash`. Homebrew puts it in `/opt/homebrew/bin`, so that folder must be on your `PATH`. |
-| Tools from Homebrew | Run `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's installer also installs the Xcode command line tools. |
+| Tools from Homebrew | Run `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun ffmpeg ripgrep fd`. Homebrew's installer also installs the Xcode command line tools. |
 | `claude` | Install it with `curl -fsSL https://claude.ai/install.sh \| bash`. It lands in `~/.local/bin`. See [Put `~/.local/bin` on your `PATH`](#put-localbin-on-your-path-macos). |
 | git identity | A new Mac has none. See [Set a git identity](#set-a-git-identity-macos). |
 | `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
@@ -352,7 +353,7 @@ You should see `brew --version` print a version.
 **Step 2. Install the tools and the `claude` CLI.**
 
 ```bash
-brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun
+brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun ffmpeg ripgrep fd
 uv tool install pre-commit
 curl -fsSL https://claude.ai/install.sh | bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
@@ -792,16 +793,11 @@ Write it bare: `"model": "claude-fable-5-2"`, never `"claude-fable-5-2[1m]"`.
 Fable 5.2 needs Claude Code v2.1.321 or later. On a Pro, Max or Ultra plan, the
 first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
 Write it bare as configuration hygiene: a suffix there is a station-wide default nobody
-chose per worker, and it does not reliably change the context window. Set the mode where
-it is observable, at arming.
+chose per session, and it does not reliably change the context window.
 
-Context mode is an **arming-time** choice instead: `--context 1m|standard` on
-`headed-arm.sh` (its 7th positional), defaulting
-to `standard` for every arm, chief or not; a chief (armed
-through `chief.sh`, which has no `--context` flag of its own) can still
-opt into `1m` via `CHIEF_CONTEXT=1m` in the launching shell. The measured
-behaviour of both levers (which model ids accept the suffix, what a plain launch
-actually reports, and why `--autocompact` is the half that does the work) is in
+For a chief, choose the context mode at its start instead: `chief.sh --context 1m|standard`, or
+`CHIEF_CONTEXT=standard` in the launching shell. A chief defaults to `1m`. The measured
+behaviour (which model ids accept the suffix and what a plain launch actually reports) is in
 [`docs/internals/lane-calibration.md`](../internals/lane-calibration.md#context-mode--an-arming-time-choice-not-a-station-default).
 
 ### Optional personal working principles

@@ -147,7 +147,7 @@ scan_range() {
 
 choose_tests() {
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" &&
-        env -u PICK_TABLE PICK_TREE="$tip" bash "$pick" < "$tmp/changed" > "$tmp/picked" 2> "$tmp/untested" &&
+        env -u PICK_TABLE PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick" < "$tmp/changed" > "$tmp/picked" 2> "$tmp/untested" &&
         git ls-tree -r --full-tree --name-only "$tip" > "$tmp/tree" &&
         git show "$tip:scripts/ci/suite-durations.tsv" > "$tmp/durations" || return 1
     awk -F '\t' -v jobs="$tmp/jobs" -v rest="$tmp/rest" -v long_when_rented=scripts/vm/boat/test-boat-run.sh '

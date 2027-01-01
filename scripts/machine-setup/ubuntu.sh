@@ -50,8 +50,10 @@ step "Update package manager"
 sudo apt update
 sudo apt upgrade -y
 
-step "Install core tools: git, Python, jq, curl, shellcheck, gitleaks, shfmt, coreutils"
+step "Install core tools: git, Python, jq, curl, shellcheck, gitleaks, shfmt, coreutils; then ffmpeg, ripgrep, fd"
 sudo apt install -y git python3 python3-pip jq curl xz-utils shellcheck gitleaks shfmt coreutils
+sudo apt install -y ffmpeg ripgrep fd-find \
+  || echo "  WARN: ffmpeg, ripgrep and fd-find are not all installed; setup goes on. Later: sudo apt-get install -y ffmpeg ripgrep fd-find" >&2
 
 step "Install nvm + Node from .nvmrc"
 export NVM_DIR="$HOME/.nvm"

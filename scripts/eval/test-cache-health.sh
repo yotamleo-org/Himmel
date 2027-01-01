@@ -18,6 +18,11 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 NOW=1760000000
 
+set_fixture_mtime() {
+    python3 -I -c 'import os, sys; t = int(sys.argv[1]); os.utime(sys.argv[2], (t, t))' "$1" "$2" ||
+        fail "cannot set the fixture timestamp for $2"
+}
+
 cat > "$W/gen.py" <<'PY'
 import json, os, sys, datetime
 _dump = json.dumps
@@ -200,11 +205,12 @@ cmp -s "$W/full.json" "$CS/metrics.json" && pass "report after a corrupt cache i
 python3 -I -c 'print("[" * 200000)' > "$CS/cache.json"
 crun; check "deeply nested cache exits 0" 0 $?
 has "deeply nested cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
-grep '"usage"' "$C/l1.jsonl" | tail -n 1 | sed 's/msg_/new_/' > "$W/more"; cat "$W/more" >> "$C/l1.jsonl"; touch -d "@$NOW" "$C/l1.jsonl"
+grep '"usage"' "$C/l1.jsonl" | tail -n 1 | sed 's/msg_/new_/' > "$W/more"; cat "$W/more" >> "$C/l1.jsonl"
+set_fixture_mtime "$NOW" "$C/l1.jsonl"
 crun
 has "only the appended file is re-read" "read 1 of 2 transcripts" "$W/run.out"
 check "the appended turn reaches the report" 7000014 "$(worker_tokens)"
-touch -d "@$((NOW + 1))" "$C/l1.jsonl"
+set_fixture_mtime "$((NOW + 1))" "$C/l1.jsonl"
 crun
 has "a new date alone re-reads the file" "read 1 of 2 transcripts" "$W/run.out"
 sed 's/980000/970000/g' "$C/l1.jsonl" > "$W/swap"; touch -r "$C/l1.jsonl" "$W/swap"; mv "$W/swap" "$C/l1.jsonl"
@@ -225,13 +231,15 @@ for bad in 'row[-4] = "bad\x00title"' 'row[-2][0][0] = 10**400' 'row[-2][0][1] =
     has "malformed entry ($bad) is read again" "read 2 of 2 transcripts" "$W/run.out"
     cmp -s "$W/full.json" "$CS/metrics.json" && pass "malformed entry ($bad) keeps the report" || fail "report differs after '$bad'"
 done
-touch -d "@$((NOW - 40 * 86400))" "$C/c1.jsonl"; rm "$C/l1.jsonl"
+set_fixture_mtime "$((NOW - 40 * 86400))" "$C/c1.jsonl"
+rm "$C/l1.jsonl"
 crun
 check "a deleted file leaves the report" 0 "$(worker_tokens)"
 hasnt "cache drops the deleted file" "l1.jsonl" "$CS/cache.json"
 hasnt "cache drops the file that left the window" "c1.jsonl" "$CS/cache.json"
 P="$W/pre1970"; python3 -I "$W/gen.py" "$P" "$NOW" 980000 20000
-grep '"usage"' "$P/l1.jsonl" | tail -n 1 | sed 's/"timestamp":"[^"]*"/"timestamp":"1969-12-31T23:59:59.000Z"/; s/msg_/old_/' > "$W/old"; cat "$W/old" >> "$P/l1.jsonl"; touch -d "@$NOW" "$P/l1.jsonl"
+grep '"usage"' "$P/l1.jsonl" | tail -n 1 | sed 's/"timestamp":"[^"]*"/"timestamp":"1969-12-31T23:59:59.000Z"/; s/msg_/old_/' > "$W/old"; cat "$W/old" >> "$P/l1.jsonl"
+set_fixture_mtime "$NOW" "$P/l1.jsonl"
 C="$P" CS="$W/pre-state"; crun; crun
 has "a pre-1970 timestamp stays a cache hit" "read 0 of 2 transcripts" "$W/run.out"
 
@@ -272,11 +280,12 @@ run --dry-run
 has "dry run prints the would-send" "DRY notify:" "$W/run.out"
 [ ! -e "$W/sent" ] && [ ! -e "$STATE/metrics.json" ] && pass "dry run sends and writes nothing" || fail "dry run had side effects"
 
-P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
+P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
 cp "$DIR/../cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$DIR/../lib/crontab-locked-rmw.sh" "$DIR/../lib/prim.sh" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
 printf '#!/bin/sh\nexit 0\n' > "$W/sweep.sh"; chmod +x "$W/sweep.sh"
