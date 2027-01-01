@@ -208,7 +208,9 @@ Every commit body ends with a `Co-Authored-By:` line naming the model (see
 
 ## 5. Check and show the change works
 
-Run the proof and the tests of the piece you touched once, on a machine where
+First run the small checks: lint with its complexity limit and the secret scan.
+Repair what is red there before anything else. Then run the proof and the tests
+of the piece you touched once, on a machine where
 tests may run. Then show end to end that the change works — a before-and-after
 recording where it fits, or another matching check with the reason. Without
 this proof the change does not move on to the reader and judge (`AGENTS.md`).
@@ -240,8 +242,8 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 ## 7. Independent reader and judge
 
-Once the checks are green, start two read-only sub-agents of your own, side by side
-(`AGENTS.md`):
+Once the checks are green, start two read-only sub-agents of your own, first the
+reader, then the judge (`AGENTS.md`):
 
 - A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
 - A **judge** checks whether the change does what the ticket asks and whether
@@ -256,7 +258,7 @@ again, push, and let the one who found it take a short look at the fix.
 
 Two kinds of reviewer look at a change:
 
-- **The reader and the judge** look in step 7 (cross-model, side by side, once
+- **The reader and the judge** look in step 7 (cross-model, one after the other, once
   the checks are green; for repositories using the `/pr-check` critic panel,
   `scripts/handover/critics.json` configures its reviewers and `claude_floor`
   fallback).
@@ -423,7 +425,7 @@ git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (four pre-commit hooks run)
 # run proof and end-to-end check # 5. verify before review
 git push -u origin <branch>     # 6. push and open PR (gh pr create)
-# start reader and judge        # 7. on green checks: cross-model reader + judge
+# start reader and judge        # 7. on green checks: cross-model reader, then judge
 # resolve CodeRabbit threads    # 7a. review on the PR (the review gate)
 # wait for CI, then merge       # 8. merge (check-ci.sh; merge gates fire)
 # move the ticket               # 8a. close the ticket
