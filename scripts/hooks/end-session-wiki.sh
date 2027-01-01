@@ -716,7 +716,7 @@ if [ -n "$MARKDOWN" ] && write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
     spawn_crystallizer
     rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
 else
-    log_msg "ERROR: local fs write failed: $ABS_PATH"
+    [ -z "$MARKDOWN" ] || log_msg "ERROR: local fs write failed: $ABS_PATH"
     printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "$ABS_PATH" "$LOG_PATH" >&2
     _esw_release_early "$SESSION_ID"
 fi

@@ -94,6 +94,12 @@ test_unreadable_scan_report() {
     else
         fail "a note was saved although the report of the secret scan cannot be read"
     fi
+    said="$(cat "$(log_path_for "$sb/home" "$sb/proj")")"
+    if grep -Fq 'the report of the secret scan cannot be read' <<< "$said" && ! grep -Fq 'write failed' <<< "$said"; then
+        pass "the log names the secret scan and no failed write"
+    else
+        fail "the log does not name the secret scan, or it names a write that was never tried"
+    fi
     rm -rf "$sb"
 }
 test_unreadable_scan_report
