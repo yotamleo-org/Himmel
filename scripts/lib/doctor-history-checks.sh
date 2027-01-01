@@ -64,7 +64,8 @@ history_check_retention() {
     command -v jq >/dev/null 2>&1 || { emit INFO C156-history-retention "jq missing — the session history period is not read"; return; }
     local main dir days low="" main_low=0 lane_low=0 managed main_managed="" managed_low="" project project_days="" own=0 helper="" fix=""
     main="$(claude_config_dir)"
-    if ! command -v claude >/dev/null 2>&1 && [ ! -e "${HOME:-}/.claude.json" ] && [ ! -e "$main/.claude.json" ]; then
+    if ! command -v claude >/dev/null 2>&1 && [ ! -e "${HOME:-}/.claude.json" ] && [ ! -e "$main/.claude.json" ] \
+        && [ ! -e "${HOME:-}/.claude-deepseek" ] && [ ! -e "${HOME:-}/.claude-openrouter" ]; then
         emit INFO C156-history-retention "Claude Code is not on this computer: its session history period is not checked"
         return
     fi

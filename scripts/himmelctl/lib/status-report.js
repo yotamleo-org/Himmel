@@ -333,4 +333,4 @@ function installedProjectsReport({ manifest, answers, itemIds, projects }) {
 }
 
 module.exports = {
-  installedProjectsReport, statusReport, claudeCodeHere, expandHome, launchGuardVerdict, projectRows };
+  installedProjectsReport, statusReport, expandHome, launchGuardVerdict, projectRows };
