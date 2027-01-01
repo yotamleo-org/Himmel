@@ -6,6 +6,57 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
+echo "== Case 16b: past its cap a suite is looked at before it is stopped =="
+sb16b=$(mktemp -d "${TMPDIR:-$HOME}/rst-case16b.XXXXXX") || { fail "16b: mktemp failed"; sb16b=""; }
+if [ -n "$sb16b" ]; then
+mkdir -p "$sb16b/slow" "$sb16b/hung" "$sb16b/spin" "$sb16b/think" "$sb16b/endless"
+cat > "$sb16b/slow/test-slow-rows.sh" <<'SHEOF'
+#!/usr/bin/env bash
+for i in 1 2 3 4 5 6 7 8 9 10; do echo "row $i"; sleep 1; done
+SHEOF
+cat > "$sb16b/hung/test-hung.sh" <<'SHEOF'
+#!/usr/bin/env bash
+echo "row 1"
+sleep 40
+SHEOF
+cat > "$sb16b/spin/test-spin.sh" <<'SHEOF'
+#!/usr/bin/env bash
+while [ "$SECONDS" -lt 40 ]; do :; done
+SHEOF
+cat > "$sb16b/think/test-think.sh" <<'SHEOF'
+#!/usr/bin/env bash
+sleep 2; echo "row 1"
+while [ "$SECONDS" -lt 11 ]; do :; done
+SHEOF
+cat > "$sb16b/endless/test-endless.sh" <<'SHEOF'
+#!/usr/bin/env bash
+while [ "$SECONDS" -lt 40 ]; do echo row; sleep 1; done
+SHEOF
+run16b() { SUITE_TIMEOUT=$2 SUITE_RUN_BUDGET=$3 HOME_CANARY_TIMEOUT=$4 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb16b/$1" > "$sb16b/$1.out" 2>&1; echo "$?" > "$sb16b/$1.rc"; }
+while read -r name16b cap16b budget16b outer16b; do
+  SUITE_LOCK=0 run16b "$name16b" "$cap16b" "$budget16b" "$outer16b" </dev/null
+done <<'ROWS'
+slow 4 60
+hung 4 7
+spin 4 7
+think 8 60
+endless 4 10 60
+ROWS
+see16b() {
+  if [ "$(cat "$sb16b/$2.rc")" = "$3" ] && grepq "$(cat "$sb16b/$2.out")" -E "$4"; then pass "16b: $1"; else fail "16b: $1 (want rc $3 and $4): $(cat "$sb16b/$2.out")"; fi
+}
+see16b 'a slow suite that goes on writing is not stopped' slow 0 '\[PASS\].*test-slow-rows\.sh'
+see16b 'and a line says so' slow 0 '\[LOOK\] [^ ]*test-slow-rows\.sh after [0-9]+s \(cap 4s\).*still working, not stopped'
+see16b 'a silent suite that does nothing is reported and stopped' hung 1 '\[LOOK\] [^ ]*test-hung\.sh after [0-9]+s \(cap 4s\): log 6 bytes \(0 new\), processor 0s \(0 new\), last line [0-9]+s ago; no sign of progress, stopping it'
+see16b 'its processes are named' hung 1 '^ *[0-9]+ S[^ ]* [0-9:.]+ .*sleep'
+see16b 'and it still counts as timed out' hung 1 'TIMED OUT: 1'
+see16b 'a suite that computes without a line is stopped at its cap' spin 1 'test-spin\.sh after [456]s .*no sign of progress, stopping it'
+see16b 'a suite that computes shortly after a line goes on' think 0 '\[PASS\].*test-think\.sh'
+see16b 'a suite that writes without end is stopped by the run budget' endless 1 'test-endless\.sh after ([789]|1[01])s .*the run has no time left, stopping it'
+see16b 'and is not run again though the outer deadline is later' endless 1 '\[NO-RETRY\] [^ ]*test-endless\.sh was still working'
+rm -rf "$sb16b"
+fi
+
 echo "== Case 16: CAP EXCEEDED vs genuine rc=124 =="
 sb16=$(mktemp -d "${TMPDIR:-/tmp}/rst-case16.XXXXXX") || { fail "16: mktemp failed"; sb16=""; }
 if [ -n "$sb16" ]; then
