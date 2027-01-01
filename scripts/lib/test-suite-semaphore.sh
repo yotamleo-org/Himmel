@@ -2531,7 +2531,7 @@ find() {
     if [ "$MODE" = replaced ] && [ "${2:-}" = -maxdepth ]; then
         rm -rf "$1"
         mkdir "$1"
-        : >"$1/claim"
+        echo new >"$1/claim"
     fi
     [ -z "$out" ] || printf '%s\n' "$out"
 }
@@ -2551,7 +2551,7 @@ if [ ! -e "$d/slot-1.reclaim" ] && [ "$got" = 2 ]; then pass "left guard: an old
 left_guard killed
 find "$d/slot-1.reclaim" -exec touch -t 202001010000 {} +
 left_guard replaced
-if [ -e "$d/slot-1.reclaim/claim" ]; then pass "left guard: a new one in its place stays"; else fail "left guard: a new one in its place stays"; fi
+if grep -qx new "$d/slot-1.reclaim/claim"; then pass "left guard: a new one in its place stays"; else fail "left guard: a new one in its place stays"; fi
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
