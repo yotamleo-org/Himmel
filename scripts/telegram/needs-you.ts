@@ -68,7 +68,7 @@ export function oldAnswers(body: string, rulings: string): Answer[] {
   const { lines, done } = parse(body);
   const closed = (done < 0 ? [] : lines.slice(done + 1)).flatMap((line): Answer[] => {
     const m = /^- (\d{1,2} [A-Z][a-z]+,? \d{1,2}:\d{2}):? (?:\(point \w+\) )*(.+)$/.exec(line);
-    if (!m || /\breplaced by the next number\b/i.test(m[2])) return [];
+    if (!m || /\breplaced by the next number\b| Answer: replaced(?::| by \d)/i.test(m[2])) return [];
     return [{ when: m[1], subject: m[2].split(" Answer: ")[0], text: line.slice(2) }];
   });
   const ruled = rulings.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as { id: number; date: string; line: string; status: string; reserved?: boolean })
@@ -261,8 +261,8 @@ if (import.meta.main) {
     } else if (verb === "check" && args.length === 0) {
       const reply = await Bun.stdin.text(), file = listFile(), body = readFileSync(file, "utf8"), mirrored = await isMirrored();
       const answered = mirrored ? mirroredAsks(reply).map((ask) => ({ ask, found: foundFor(ask, file, body) })).find((a) => a.found.length) : undefined;
-      const why = refusal(reply, parse(body).points.map((p) => p.no), mirrored) ?? (answered ? `"Needs you: ${answered.ask}": ${answeredText(answered.found)}` : null);
-      if (why) console.log(why);
+      const why = [refusal(reply, parse(body).points.map((p) => p.no), mirrored), answered && `"Needs you: ${answered.ask}": ${answeredText(answered.found)}`].filter(Boolean);
+      if (why.length) console.log(why.join("\n\n"));
     } else {
       console.error(USAGE);
       process.exit(2);

@@ -156,7 +156,7 @@ The Status page's "Needs you" view reads one list, the `needs` file that
   `Needs you` line names no point that stands on the list. A `Needs you: <text>` line of the
   live T3 chief passes: `ask-mirror.sh` puts it on the list after the turn. When
   that question was answered before, `check` shows the old answers and
-  `ask-mirror.sh` does not send it.
+  `ask-mirror.sh` does not send it and tells the chief's thread instead.
 
 ## Human, quick commands (Linux, macOS)
 

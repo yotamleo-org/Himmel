@@ -52,6 +52,9 @@ const ANSWERED = `## Questions
 - 1 Jan 19:16 (point 70) Please turn off auto top-up in your Rentbox account (billing page). It could charge your card later. Answer: No action, it is a spending cap
 - 1 Jan 18:16 (point 63) Rentbox can charge 5 cents for a machine start beyond the 900 your plan includes. May extra starts be refused? Answer: yes
 - 1 Jan 17:00 (point 61) Should the check against deleting folders and servers be on by default for a new user? Answer: replaced by the next number: a repair comes first
+- 1 Jan 16:40 (point 59) Should the drawings of the old start page be removed from the website now? Answer: Replaced: one question for all pages comes later
+- 1 Jan 16:30 (point 58) May the two drawings of the workflow page be built with the new text? Answer: replaced by 62 (a shorter page)
+- 1 Jan 16:20 (point 57) May two spreadsheet exports skip the signature check this week? Answer: No exceptions; replaced by the better check
 - 31 Dec 21:10 (point 60) May the clean-up on the Mac remove 944 old work folders of finished threads? Answer: yes
 - 31 Dec 20:34: the bigger plan is active.
 `;
@@ -67,6 +70,10 @@ test("a question answered before is found in other words, with its date", () => 
   expect(again[0]).toEndWith("Answer: No action, it is a spending cap");
   expect(again.length).toBeLessThanOrEqual(3);
   expect(earlier("May the night builds of the phone app be switched on, or wait for the signing certificate?")).toEqual([`2026-12-30 (decision 7) ${JSON.parse(RULINGS.split("\n")[0]).line}`]);
+});
+
+test("an entry that was merely replaced is no answer", () => {
+  expect(oldAnswers(ANSWERED, "").map((a) => /point (\d+)/.exec(a.text)?.[1])).toEqual(["70", "63", "57", "60", undefined]);
 });
 
 test("an ordinary question is not held back by old answers", () => {
@@ -108,6 +115,11 @@ test("the command stops an answered question and adds it with what is new", () =
     expect(stopped.stderr.toString()).toContain("--new-since");
     expect(existsSync(sent)).toBe(false);
     expect(readFileSync(join(dir, "list.md"), "utf8")).toBe(ANSWERED);
+    mkdirSync(join(root, "consoles"));
+    writeFileSync(join(root, "consoles", "live-chief.json"), '{"thread":"00000000-0000-4000-8000-000000000001","name":"made-up","project":"rentbox","checkout":"/made/up/rentbox"}');
+    const both = Bun.spawnSync([process.execPath, join(import.meta.dir, "needs-you.ts"), "check"], { stdin: Buffer.from(`Needs you: ${text}\n\nShall I also go on?`), env: { ...process.env, NEEDS_YOU_DIR: dir, BRIDGE_ROOT: root, T3_SEND_PROJECT: "/made/up/rentbox", T3CODE_THREAD_ID: "00000000-0000-4000-8000-000000000001" } }).stdout.toString();
+    expect(both).toContain("names no point standing");
+    expect(both).toContain("1 Jan 19:16 (point 70)");
     expect(run("add", text, "--new-since", "").exitCode).toBe(2);
     expect(run("add", text, "--new-since", "a charge came today").exitCode).toBe(0);
     expect(readFileSync(sent, "utf8")).toBe(`Needs you 71: ${text} New since your last answer: a charge came today\n`);

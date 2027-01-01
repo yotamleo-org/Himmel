@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: ask-mirror.sh < <Stop hook payload JSON>
 # Test seams: ASK_MIRROR_ROUTE replaces `bun <repo>/scripts/telegram/chief-route.ts`;
-# ASK_MIRROR_OWE replaces owe.sh; ASK_MIRROR_ADD replaces `bun <repo>/scripts/telegram/needs-you.ts add`. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
+# ASK_MIRROR_OWE replaces owe.sh; ASK_MIRROR_ADD replaces `bun <repo>/scripts/telegram/needs-you.ts add`; ASK_MIRROR_TELL replaces chief_alert_t3. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
 set -u
 SECONDS=0
 
@@ -251,19 +251,32 @@ post() {
     fi
 }
 
+tell_chief() {
+    if [ -n "${ASK_MIRROR_TELL:-}" ]; then "$ASK_MIRROR_TELL" "$1" >/dev/null </dev/null; return; fi
+    local t=$((budget - SECONDS))
+    [ "$t" -lt 1 ] && t=1
+    # shellcheck source=../lib/merge-block-alert.sh
+    ( . "$REPO/scripts/lib/merge-block-alert.sh" && MERGE_BLOCK_ALERT_TIMEOUT_SECS="$t" chief_alert_t3 "$1" )
+}
+
 put_on_list() {
     [ -n "$own" ] || return 1
     grep -qxF "list-$okey" "$sent" 2>/dev/null && return 0
-    local text rc t=$((budget - SECONDS))
+    local text why rc t=$((budget - SECONDS))
     [ "$t" -lt 1 ] && t=1
     text="$(printf '%s' "${ask#*Needs you:}" | tr '\n\t' '  ')"
     if [ -n "${ASK_MIRROR_ADD:-}" ]; then
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" >/dev/null </dev/null
+        why="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" 2>&1 >/dev/null </dev/null)"
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null
+        why="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" 2>&1 >/dev/null </dev/null)"
     fi
     rc=$?
-    [ "$rc" != 3 ] || answered=1
+    [ -z "$why" ] || printf '%s\n' "$why" >&2
+    if [ "$rc" = 3 ]; then
+        answered=1
+        tell_chief "Your question was not sent to the operator: Needs you:$text
+$why" || echo "ask-mirror: the chief was not told that key $key was answered before" >&2
+    fi
     [ "$rc" = 0 ] || return 1
     printf 'list-%s\n' "$okey" >> "$sent"
 }
