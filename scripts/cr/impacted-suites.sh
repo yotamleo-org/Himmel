@@ -355,7 +355,7 @@ runner_for() {
             printf 'bun test ./%q --dots\n' "$path" ;;
         marketplace/plugins/claude-hud/tests/*.test.js)
             rel="${path#marketplace/plugins/claude-hud/}"
-            printf 'cd marketplace/plugins/claude-hud && npm run build && node --test %q\n' "$rel" ;;
+            printf 'cd marketplace/plugins/claude-hud && node --import ./tests/clean-env.js --test %q\n' "$rel" ;;
         marketplace/plugins/pstack/skills/statechart/scripts/test/*.test.ts)
             rel="${path#marketplace/plugins/pstack/skills/statechart/scripts/}"
             printf 'cd marketplace/plugins/pstack/skills/statechart/scripts && node --test --disable-warning=ExperimentalWarning %q\n' "$rel" ;;
@@ -1325,7 +1325,7 @@ scripts/himmelctl/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/hooks/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/lanes/* scripts/hooks/run-hook-with-bash.test.mjs
 marketplace/plugins/* scripts/hooks/run-hook-with-bash.test.mjs
-marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/build-output.test.js
+marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/context-cache.test.js
 scripts/hooks/*.sh scripts/hooks/test-check-hook-file-parse.sh
 scripts/hooks/*.sh scripts/hooks/test-crlf-boundary.sh
 scripts/hooks/*.sh scripts/lint/test-shell-lint.sh

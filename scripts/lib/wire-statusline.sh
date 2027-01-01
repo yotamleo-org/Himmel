@@ -88,13 +88,14 @@ _wire_statusline_purge_hud_cache() {
     shopt -u failglob dotglob 2>/dev/null || true
     shopt -s nullglob 2>/dev/null || true
     dropped=0
-    for entry in "$hud_dir"/*; do
+    for entry in "$hud_dir"/* "$hud_dir"/data/*; do
       [ -e "$entry" ] || continue
-      case "${entry##*/}" in
-        config.json|daily-cost.json|.*) continue ;;
+      case "${entry#"$hud_dir"/}" in
+        config.json|daily-cost.json|data/daily-cost.json|.*) continue ;;
+        data) if [ ! -L "$entry" ] && [ -f "$entry/daily-cost.json" ]; then continue; fi ;;
       esac
       rm -rf "$entry" || exit 1
-      [ -z "$list" ] || printf '%s\n' "${entry##*/}" >> "$list"
+      [ -z "$list" ] || printf '%s\n' "${entry#"$hud_dir"/}" >> "$list"
       dropped=1
     done
     [ "$dropped" -eq 1 ] && echo "  dropped stale hud cache state → $hud_dir"
