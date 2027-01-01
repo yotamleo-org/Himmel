@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the safe-command check no longer approves a run of the deleted peer jobs program, even where its old allow rule matched
 # verify: fix
-# not-shown: the Go port of the check; its answer is compared with this script by the Go tests on GitHub
+# not-shown: the Go port of the check; its own Go test shows it answers the same line instead of handing it to this script
 # not-shown: core/internal/guards/ported.sha256 only records which script version the Go port matches
 set -u
 
@@ -11,6 +11,7 @@ repo="$(pwd)"
 w="$(mktemp -d "${TMPDIR:?}/ev-14679.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
+case "$w" in *[!A-Za-z0-9._/+-]*) fail "the scratch path holds characters a command path never had, so the old rule could not match" ;; esac
 export HOME="$w"
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" > /dev/null 2>&1; }
 

@@ -742,6 +742,8 @@ assert "ctl: is HIMMEL_REPO = own worktree"  PASS "$(grepq "$IS_OUT" '"permissio
 rm -rf "$IS_TMP"
 
 PJ_TMP="$(mktemp -d "${TMPDIR:-/tmp}/pj-anchor.XXXXXX")" || { echo "FAIL mktemp for the peer jobs fixture"; exit 1; }
+PJ_TMP="$(cd "$PJ_TMP" && pwd -P)" || { echo "FAIL the peer jobs fixture path cannot be read"; exit 1; }
+case "$PJ_TMP" in *[!A-Za-z0-9._/+-]*) echo "FAIL the peer jobs fixture path holds characters a command path never had: set TMPDIR to a plain path"; exit 1 ;; esac
 PJ_A="$PJ_TMP/anchor"; PJ_BIN="$PJ_TMP/bin"; PJ_CWD="$PJ_TMP/cwd"
 mkdir -p "$PJ_A/scripts/peer-bridge" "$PJ_A/scripts/telegram" "$PJ_BIN" "$PJ_CWD"
 printf 'export {};\n' > "$PJ_A/scripts/peer-bridge/jobs.ts"
