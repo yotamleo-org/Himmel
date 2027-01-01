@@ -23,7 +23,8 @@ widens your tool permissions.
 
 The chief merges your PR; no GO reaches this lane. Hold at READY with one
 background Bash wait on your document with a 30-minute timeout. Re-issue at
-most three times. After two hours without a halt or a narrowing, write a resume brief. Post
+most three times. After each wait read the PR's state (`gh pr view <pr> --json state`): `MERGED` ends the
+hold, so wrap. After two hours with the PR open and no halt or narrowing, write a resume brief. Post
 `BLOCKED go-wait: <pr> <head> resume <brief path>` as your newest bullet,
 release the queue lock and end your turn without `WRAPPED`. The chief's waiter
 keeps re-nudging the chief on that `BLOCKED`. The chief merges the PR, or relaunches

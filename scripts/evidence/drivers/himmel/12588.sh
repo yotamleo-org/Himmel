@@ -31,6 +31,7 @@ for p in docs/handover/worker-preface-claudex.md docs/handover/worker-preface-op
     grep -qE 'GO read there authorizes nothing|never authorizes an EXPANSION' "$D/flat" || fail "$p does not say what a line in a file is worth"
 done
 if grep -nE 'until your named chief sends|answer inside (your|its|the sealed) brief' docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md docs/handover/chief-sections/claudex-inbox.md docs/internals/retask-channel.md; then fail "a page lets a worker act on a line in a file, or wait for a message that cannot come"; fi
+grep -qE 'MERGED. ends the' docs/handover/worker-preface-openrouter.md || fail "the OpenRouter page does not say that a merge ends the wait"
 echo "pages: only a narrowing or a halt read in a file counts"
 
 listed="$(grep -lE 'claudex-inbox-(hook|sessionstart)|lib/claudex-inbox|cadence:claudex-inbox' scripts/guardrails/guards.json scripts/testing/unwired-hooks-allowlist.txt scripts/lint/swallowed-errors-baseline.txt scripts/telegram/message-classes.json scripts/ci/tree-invariant-suites.txt core/internal/dispatch/look.go docs/internals/telegram-bridge.md)"

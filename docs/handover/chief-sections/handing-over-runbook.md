@@ -75,7 +75,7 @@ that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A clau
 bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
 worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
 includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines. A `SENT-INBOX` worker changes
-no chief by it: its document stays its channel, whoever reads it. Send the
+no chief by it and needs no relay: its document stays its channel, whoever reads it, so it counts as done. Send the
 `SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
