@@ -97,7 +97,7 @@ cron_read() {
     local e
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { err "'$CRONTAB_BIN' not on PATH, so the crontab cannot be read"; return 1; }
-    if CRON_TAB="$(env LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
+    if CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
     e="$CRON_TAB"; CRON_TAB=""
     case "$e" in
         *"no crontab"*) return 0 ;;

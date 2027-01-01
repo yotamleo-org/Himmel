@@ -78,8 +78,7 @@ cron_read() {
     local err
     CRON_TAB=""
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
-    # Set the child's locale without changing Bash's locale in the forked shell.
-    if CRON_TAB="$(env LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
+    if CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
     err="$CRON_TAB"; CRON_TAB=""
     case "$err" in
         *"no crontab"*) return 0 ;;
