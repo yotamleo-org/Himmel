@@ -88,18 +88,18 @@ for mask in 002 022; do
     out="$(umask "$mask"; run "$account" '
 lc.update((d) => { d.api_lane = { ...d.api_lane, judge_subscription_fallback_ok: true }; });
 const home = process.env.FAKE_ACCOUNT_HOME, dir = home + "/.himmel", fs = require("fs");
-const loose = () => (fs.statSync(dir).mode & 0o022) !== 0;
+const rights = () => (fs.statSync(dir).mode & 0o777).toString(8);
 import(process.env.LC.replace(/himmelctl.lib.luna-config\.js$/, "api-lane/station-fallback.mjs")).then(({ stationGranted }) => {
-  const seen = [loose(), stationGranted(home, process.getuid())];
+  const seen = [rights(), stationGranted(home, process.getuid())];
   fs.chmodSync(dir, 0o775);
   lc.update((d) => { d.luna.vaultPath = "/after"; });
-  seen.push(loose(), stationGranted(home, process.getuid()));
+  seen.push(rights(), stationGranted(home, process.getuid()));
   console.log("\nseen: " + seen.join(" "));
 });')"
-    if grep -qx 'seen: false true true false' <<< "$out"; then
+    if grep -qx 'seen: 700 true 775 false' <<< "$out"; then
         ok "umask $mask: a new settings folder is the owner's to write, so the grant in it counts; one that exists keeps its rights, and the group's is refused"
     else
-        bad "umask $mask: loose, granted, then loose, granted with a group folder: $out"
+        bad "umask $mask: rights, granted, then rights, granted with a group folder: $out"
     fi
 done
 mkdir -p "$account/.himmel"
