@@ -381,11 +381,18 @@ and neither ever fires.
 **3. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
 refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
-repo you edit in place. Drop a `.single-writer` file at that repo's root
-(`touch .single-writer`) and edits there are allowed. It is local and
-gitignored, so clones of the same repo stay protected; this is a per-checkout
-opt-out, not a repo policy. It lifts the edit-tool hook only and does not
-change the git hooks: a commit on `main` or `master` is still refused, so
+repo you edit in place. A `.single-writer` file at that repo's root allows edits
+there. Git must ignore the file: once it is committed, the guard is off in every
+clone. Run this at the repo's root; the first line makes this checkout ignore it
+if nothing does yet:
+
+```bash
+git check-ignore -q .single-writer || echo .single-writer >> "$(git rev-parse --git-path info/exclude)"
+touch .single-writer
+```
+
+This is a per-checkout opt-out, not a repo policy. It lifts the edit-tool hook
+only and does not change the git hooks: a commit on `main` or `master` is still refused, so
 commit on a branch and fast-forward as in
 [Persist](#persist-commit-it-before-you-branch).
 
