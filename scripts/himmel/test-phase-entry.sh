@@ -871,7 +871,7 @@ check "the wired entry, only run-node.sh missing: a refused call stays refused b
 
 shell_entry=$wired
 while read -r entry kind field harmless denied; do
-    wired=$(jq -r --arg m "$entry" '.hooks.PreToolUse[] | select(.matcher | startswith($m)) | .hooks[0].command' "$whole/.claude/settings.json")
+    wired=$(jq -r --arg m "$entry" --arg k "$kind" '.hooks.PreToolUse[] | select(.matcher | startswith($m)) | select(.matcher as $e | $k | test("^(" + $e + ")$")) | .hooks[0].command' "$whole/.claude/settings.json")
     git -C "$whole" checkout -q HEAD -- scripts
     wired_call "$harmless"
     check "the $entry entry, whole: a harmless $kind call passes" "$rc" "0"
@@ -894,7 +894,7 @@ done <<'ENTRIES'
 PowerShell PowerShell command Get-Date block-destructive-commands
 Read|Grep Read file_path README.md block-read-secrets
 Read|Grep Grep path scripts block-read-secrets
-mcp__ mcp__claude_ai_Gmail__list_labels query made-up mcp-policy
+mcp__ mcp__claude_ai_Gmail__untrash_message message_id made-up mcp-policy
 ENTRIES
 unset kind field
 wired=$shell_entry

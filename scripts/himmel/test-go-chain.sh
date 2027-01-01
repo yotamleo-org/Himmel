@@ -25,12 +25,6 @@ gen() {
     node "$HERE/go-phase.mjs" --index-dir "$out/idx" --hooks-out "$out/hooks.json" --table-out "$out/table.json" "$@"
 }
 
-cat > "$TMP/end.now" <<'END'
-is refused. In your own terminal: if no bash was found, install it outside the project; otherwise restore the entry (this drops your own changes to it): git checkout HEAD -- scripts/himmel/phase-entry.sh
-END
-cat > "$TMP/end.was" <<'END'
-is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh
-END
 if gen "$TMP/chain" --with-chain; then
   if cmp -s "$TMP/chain/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs --with-chain"; fi
   if cmp -s "$TMP/chain/idx/shell-chain.json" "$INDEX" && cmp -s "$TMP/chain/idx/shell-chain.checks" "$CHECKS"; then ok "the stored index and list are what the generator makes"; else bad "the stored index or list is stale"; fi
@@ -38,7 +32,7 @@ if gen "$TMP/chain" --with-chain; then
     if cmp -s "$TMP/chain/idx/$n.json" "$HERE/phase/$n.json" && cmp -s "$TMP/chain/idx/$n.checks" "$HERE/phase/$n.checks"; then ok "$n: the stored index and list are what the generator makes"; else bad "$n: the stored index or list is stale"; fi
   done
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
-  jq --rawfile now "$TMP/end.now" --rawfile was "$TMP/end.was" '(.. | .command? | strings) |= (split($now | rtrimstr("\n")) | join($was | rtrimstr("\n")))' "$TMP/chain/table.json" > "$TMP/was.json"
+  jq '(.. | .command? | strings) |= (sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "") | sub(" \\(this drops your own changes to it\\): git checkout HEAD -- "; ": git checkout -- ") | sub("git checkout HEAD -- "; "git checkout -- "))' "$TMP/chain/table.json" > "$TMP/was.json"
   if ! cmp -s "$TMP/was.json" "$TMP/chain/table.json" && node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/was.json" 2>&1 | grep 'already wired' > /dev/null && gen "$TMP/upgraded" --with-chain --settings "$TMP/was.json" && cmp -s "$TMP/upgraded/table.json" "$TMP/chain/table.json"; then ok "a table with the ending text of before is read, and brought up to date"; else bad "a table with the ending text of before is not read"; fi
   if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
 else
@@ -76,7 +70,7 @@ jq -r "$entry | .command" "$STORED" > "$TMP/cmd"
 run() { CLAUDE_PROJECT_DIR="$TMP/proj" sh -c "$(cat "$TMP/cmd")" </dev/null 2>"$TMP/err"; }
 run
 rc=$?
-if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himmel/phase-entry.sh is missing' "$TMP/err" && grep -qF 'git checkout -- scripts/himmel/phase-entry.sh' "$TMP/err"; then
+if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himmel/phase-entry.sh is missing' "$TMP/err" && grep -qF 'git checkout HEAD -- scripts/himmel/phase-entry.sh' "$TMP/err"; then
   ok "wrapper file missing: refused, with the file and the restoring command in one line"
 else
   bad "wrapper file missing: rc=$rc, $(cat "$TMP/err")"
@@ -95,8 +89,8 @@ done
 printf 'exit 127\n' > "$wrapper"
 run
 rc=$?
-if [ "$rc" = 2 ] && grep -qF 'if no bash was found, install it outside the project; otherwise restore the entry' "$TMP/err"; then
-  ok "no usable bash: refused, and the line says to install Bash"
+if [ "$rc" = 2 ] && grep -qF 'install it outside the project' "$TMP/err" && ! grep -qF 'git checkout' "$TMP/err"; then
+  ok "no usable bash: refused, and the line says to install Bash and names no file"
 else
   bad "no usable bash: rc=$rc, $(cat "$TMP/err")"
 fi
