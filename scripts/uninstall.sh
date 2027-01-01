@@ -2780,6 +2780,16 @@ unwire_local_settings() {
   unwire_settings "$local_f"
 }
 
+only_own_entries_left() {
+  local ours
+  ours=$(prov_read_units --path "$1" | jq -sc --arg group "$2" '
+    [.[] | if .kind == "marketplace" and $group == "extraKnownMarketplaces" then .unit
+           elif .kind == "json-key" and ((.unit // "") | startswith("/" + $group + "/"))
+           then .unit[($group | length) + 2:] | gsub("~1"; "/") | gsub("~0"; "~")
+           else empty end] | unique') || return 1
+  jq -e --arg group "$2" --argjson ours "$ours" '.[$group] | type == "object" and ((keys - $ours) == keys)' "$1" >/dev/null 2>&1
+}
+
 drop_project_marketplaces() {
   local u name path
   while IFS= read -r u; do
@@ -3297,6 +3307,11 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] \
                   ($group == "enabledPlugins" or (has("value") and .value == $v))))
           ' "$_path" >/dev/null; then
           prov_read_outcome kept "$_u" unrecorded-plugin
+          continue
+        fi
+        if [ "$_verdict" = 'keep user-modified' ] && only_own_entries_left "$_path" "${_unit#/}"; then
+          echo "  kept your own entries: $_unit in $_path"
+          prov_read_outcome kept "$_u" user-entries
           continue
         fi
         echo "  NOT touched: $_path $_unit (${_verdict#* })"
