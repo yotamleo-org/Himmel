@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell.
+# PreToolUse hook for Bash.
 #
 # Deterministic destructive-command floor shared by Claude and Codex lanes.
 # Refuses catastrophic, shared-machine and
@@ -45,21 +45,19 @@ tool="${result%%$'\n'*}"
 tool="${tool%$'\r'}"
 cmd="${result#*$'\n'}"
 case "$tool" in
-    Bash|PowerShell|"") ;;
+    Bash|"") ;;
     *) exit 0 ;;
 esac
 
 [ -z "$cmd" ] && exit 0
 
-if [ "$tool" != PowerShell ]; then
-    _ge_b=$'[ \t]'
-    _ge_re="^bash${_ge_b}+([A-Za-z0-9_./~-]*/)?scripts/vm/guest-exec\.sh${_ge_b}+[A-Za-z0-9_-]+(${_ge_b}+--sudo|${_ge_b}+--timeout${_ge_b}+[0-9]+)*${_ge_b}+--(${_ge_b}+'[^']*')+${_ge_b}*\$"
-    if [[ $cmd =~ $_ge_re ]]; then
-        _ge_pre=${BASH_REMATCH[1]}
-        if [ -z "$_ge_pre" ] || [ "$_ge_pre" = "./" ] \
-           || { [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ "$_ge_pre" = "${CLAUDE_PROJECT_DIR%/}/" ]; }; then
-            exit 0
-        fi
+_ge_b=$'[ \t]'
+_ge_re="^bash${_ge_b}+([A-Za-z0-9_./~-]*/)?scripts/vm/guest-exec\.sh${_ge_b}+[A-Za-z0-9_-]+(${_ge_b}+--sudo|${_ge_b}+--timeout${_ge_b}+[0-9]+)*${_ge_b}+--(${_ge_b}+'[^']*')+${_ge_b}*\$"
+if [[ $cmd =~ $_ge_re ]]; then
+    _ge_pre=${BASH_REMATCH[1]}
+    if [ -z "$_ge_pre" ] || [ "$_ge_pre" = "./" ] \
+       || { [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ "$_ge_pre" = "${CLAUDE_PROJECT_DIR%/}/" ]; }; then
+        exit 0
     fi
 fi
 
@@ -72,11 +70,8 @@ if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then
     echo "block-destructive-commands: cannot load $_gu_lib - failing closed" >&2
     exit 2
 fi
-guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-if [ "$tool" != PowerShell ]; then
-    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
-    guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
-fi
+guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 _rm_scratch_only() {
     local c=$1 w p pre part rem end_opts=0 nops=0
@@ -442,15 +437,7 @@ fi
 if contains "${CMDPOS}"'schtasks(\.exe)?[[:space:]]+(/create|/change|/delete|/end|/run|/config)([^[:alnum:]_.-]|$)'; then
     deny "scheduled-task mutation"
 fi
-SCHEDVERBS='(register|unregister|set|start|stop|disable|enable)-scheduledtask([^[:alnum:]_.-]|$)'
-if contains "${CMDPOS}${SCHEDVERBS}" \
-    || contains '(^|[{])[[:space:]]*["'\'']?'"${SCHEDVERBS}"; then
-    deny "scheduled-task mutation"
-fi
-if contains '(^|[|;&(={`])[[:space:]]*new-object[^|;&]*-c[[:alnum:]]*[[:space:]]*[:=]?[[:space:]]*[("'\'']*schedule\.service([^[:alnum:]_.-]|$)'; then
-    deny "scheduled-task mutation (com)"
-fi
-if contains "${CMDPOS}"'(taskkill|stop-process|pskill)(\.exe)?([^[:alnum:]_.-]|$)'; then
+if contains "${CMDPOS}"'(taskkill|pskill)(\.exe)?([^[:alnum:]_.-]|$)'; then
     deny "process termination"
 fi
 if contains '(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9'; then
@@ -1130,7 +1117,6 @@ case "$_rm_long_hit:$cmd_lc" in
         _gp_scan "$_gp_lc" 0
         ;;
 esac
-if [ "$tool" = PowerShell ] && [ "$_rm_long_hit" = 1 ]; then _rm_blind=1; fi
 if [ "$_rm_long_hit" = 1 ] && { [ "$_rm_flag" = 1 ] || [ "$_rm_blind" = 1 ]; }; then
     deny "recursive rm"
 fi
@@ -1181,10 +1167,6 @@ if contains "$_re_dl"'[^|;&]*'"$_re_pre$_re_sink" \
 fi
 if contains '(^|[^[:alnum:]_.-])(source|\.|eval|(ba|z|da|k)?sh|python[0-9.]*|nodejs|node|perl|ruby)(\.exe)?[[:space:]][^;&|]*(<\(|\$\(|`)[[:space:]]*(curl|wget)(\.exe)?([^[:alnum:]_.-]|$)'; then
     deny "remote exec substitution"
-fi
-if contains '(^|[^[:alnum:]_.-])(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)(\.exe)?[^|;&]*\|[[:space:]]*(iex|invoke-expression)([^[:alnum:]_.-]|$)' \
-   || contains '(^|[^[:alnum:]_.-])(iex|invoke-expression)[^;&|]*(iwr|irm|invoke-webrequest|invoke-restmethod)([^[:alnum:]_.-]|$)'; then
-    deny "remote exec iex"
 fi
 _remote_dl_run() {
     local s re run1 run2 x xr rest t i c q='["'"'"']?'

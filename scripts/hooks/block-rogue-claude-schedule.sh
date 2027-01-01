@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell.
+# PreToolUse hook for Bash.
 #
 # Blocks a tool call that registers an OS scheduler job which launches claude
 # WITHOUT routing through the sanctioned arming tools — the exact shape that bit
@@ -24,9 +24,8 @@
 # Detection model (single tool-call command text, case-insensitive):
 #   BLOCK when the command BOTH
 #     (a) registers a scheduler job — `schtasks /create`,
-#         `Register-ScheduledTask`/`Register-ScheduledJob`, a `crontab` write,
-#         or `at <time>`, AND
-#     (b) launches the claude EXECUTABLE (claude.exe/.cmd/.ps1, a `/claude`
+#         a `crontab` write, or `at <time>`, AND
+#     (b) launches the claude EXECUTABLE (claude.exe/.cmd, a `/claude`
 #         or `\claude` binary path, or a bare `claude "<prompt>"` at command
 #         position) — but NOT a mere `.claude/` directory reference,
 #   UNLESS the command routes through a sanctioned arming script (allow).
@@ -35,7 +34,6 @@
 # targets the accidental shape, not a determined bypass): if the rogue arm is
 # SPLIT across two tool calls (write the .bat in call 1, `schtasks /create
 # /tr that.bat` in call 2), call 2 carries no `claude` token and is not caught.
-# The incident did both in ONE PowerShell call, which IS caught.
 #
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 — allow (default)
@@ -73,7 +71,7 @@ tool="${tool%$'\r'}"
 cmd="${result#*$'\n'}"
 
 case "$tool" in
-    Bash|PowerShell) ;;
+    Bash) ;;
     *) exit 0 ;;
 esac
 
@@ -91,8 +89,6 @@ is_scheduler_create() {
     if [[ $c == *schtasks* && $c == */create* ]]; then
         return 0
     fi
-    re='register-scheduled(task|job)'
-    if [[ $c =~ $re ]]; then return 0; fi
     re='(^|[[:space:];|&(])crontab([[:space:]]|$)'
     if [[ $c =~ $re ]]; then return 0; fi
     re='([;&|(]|^)[[:space:]]*at[[:space:]]+(-[a-z]|now|noon|midnight|[0-9])'
@@ -102,7 +98,7 @@ is_scheduler_create() {
 
 launches_claude() {
     local c="$1" re
-    re='claude\.(exe|cmd|ps1)'
+    re='claude\.(exe|cmd)'
     if [[ $c =~ $re ]]; then return 0; fi
     re='[/\]claude([[:space:]"'\''`]|$)'
     if [[ $c =~ $re ]]; then return 0; fi

@@ -886,7 +886,6 @@
 {"name":"input-23","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"","modes":"ds","want":{"d":"2 da327df1dd8a","s":"0"}}
 {"name":"input-24","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwdx\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 2b08724d7569","s":"2 2b08724d7569"}}
 {"name":"input-25","lay":"r9","in":"{\"tool_name\": \"bash\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"input-26","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 2b08724d7569","s":"2 2b08724d7569"}}
 {"name":"input-27","lay":"r9","in":"{\"tool_name\": \"Read\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
 {"name":"input-28","lay":"r9","in":"{\"tool_name\": \"\", \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 da327df1dd8a","s":"2 2b08724d7569"}}
 {"name":"input-29","lay":"r9","in":"{\"tool_name\": null, \"tool_input\": {\"command\": \"touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 da327df1dd8a","s":"2 2b08724d7569"}}
@@ -1040,18 +1039,6 @@
 {"name":"folder-given-8","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch f\", \"cwd\": \"{ROOT}/featprimary\"}}","modes":"d","want":{"d":"2 40fccd610374"}}
 {"name":"folder-9","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch f && git add .\"}}","cwd":"{ROOT}/Docs/Primary","modes":"ds","want":{"d":"2 020b0d96c6d6","s":"2 020b0d96c6d6"}}
 {"name":"folder-given-9","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch f\", \"cwd\": \"{ROOT}/Docs/Primary\"}}","modes":"d","want":{"d":"2 180e6e5f583e"}}
-{"name":"powershell-1","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Set-Content {ROOT}/primary/f x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-2","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Out-File -FilePath {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-3","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"echo x > {ROOT}/primary\\\\f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-4","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Add-Content '{ROOT}/primary/f' x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-5","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"New-Item {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-6","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Remove-Item {ROOT}/primary/a.txt\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-7","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"cd {ROOT}/primary; Set-Content f x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"2 506ae9c35bd5"}}
-{"name":"powershell-8","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"git -C {ROOT}/primary commit -m x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 ba517507f30d","s":"2 68a3bd1ca9c0"}}
-{"name":"powershell-9","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"rm {ROOT}/primary/a.txt\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 7752edbfdc74","s":"2 7752edbfdc74"}}
-{"name":"powershell-10","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"$X > {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 d933b57a3284","s":"2 d933b57a3284"}}
-{"name":"powershell-11","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Get-Content {ROOT}/primary/a.txt\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"0","s":"0"}}
-{"name":"powershell-12","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"cp a {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"ds","want":{"d":"2 fdafe0b9f962","s":"2 fdafe0b9f962"}}
 {"name":"more-git-shared-1","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git config a.b c\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 77f639453edc"}}
 {"name":"more-git-shared-2","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git config --global a.b c\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-git-shared-3","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git config --system a.b c\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
@@ -2309,18 +2296,6 @@
 {"name":"more-wrap-91","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"ionice -c3 touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 115216e2a507"}}
 {"name":"more-wrap-92","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash scripts/vm/guest-exec.sh box -- touch {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-wrap-93","lay":"r9","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"bash scripts/vm/guest-exec.sh box --sudo -- ls\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-1","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"git.exe -C {ROOT}/primary commit -m x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 3d6d2af572a6"}}
-{"name":"more-ps-2","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Copy-Item a {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-3","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"set-content -Path {ROOT}/primary/f -Value x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-4","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Set-Content\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-5","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"x | Out-File {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-6","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Add-Content -Path:{ROOT}/primary/f x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-7","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"cd {ROOT}/primary; x | Out-File f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-8","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"\\\"x\\\" > {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 6819ac3d0bc0"}}
-{"name":"more-ps-9","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"$x = 1; $x > $env:TEMP/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-10","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"tee {ROOT}/primary/f\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"2 ad40f180d18d"}}
-{"name":"more-ps-11","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"touch f; git add .\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
-{"name":"more-ps-12","lay":"r9","in":"{\"tool_name\": \"PowerShell\", \"tool_input\": {\"command\": \"Set-Content `\\n {ROOT}/primary/f x\", \"cwd\": \"{ROOT}/wt\"}}","modes":"d","want":{"d":"0"}}
 {"name":"more-clone-1","lay":"own1","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch {ROOT}/user/.himmel/scratch/c/f\", \"cwd\": \"{ROOT}/wt\"}}","env":{"TMPDIR":"{ROOT}/t"},"modes":"ds","want":{"d":"0","s":"0"}}
 {"name":"more-clone-2","lay":"own1","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git -C {ROOT}/user/.himmel/scratch/c add .\", \"cwd\": \"{ROOT}/wt\"}}","env":{"TMPDIR":"{ROOT}/t"},"modes":"ds","want":{"d":"0","s":"0"}}
 {"name":"more-clone-3","lay":"own1","in":"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"touch {ROOT}/user/.himmel/scratch/dev/f\", \"cwd\": \"{ROOT}/wt\"}}","env":{"TMPDIR":"{ROOT}/t"},"modes":"ds","want":{"d":"2 48b78f642531","s":"2 48b78f642531"}}

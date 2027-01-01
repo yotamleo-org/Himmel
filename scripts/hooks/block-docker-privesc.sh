@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell.
+# PreToolUse hook for Bash.
 #
 # Blocks container invocations that grant root-equivalent host access. Membership
 # in the `docker` group is root-equivalent: a user/agent in it can start a
@@ -93,25 +93,12 @@ jq_rc=0
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || jq_rc=$?
 refuse_unread "$jq_rc"
 case "$tool" in
-    Bash|PowerShell) ;;
+    Bash) ;;
     *) exit 0 ;;
 esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || jq_rc=$?
 refuse_unread "$jq_rc"
 [ -z "$cmd" ] && exit 0
-has_special_blank() {
-    local LC_ALL=C
-    case "$1" in
-        *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
-    esac
-    return 1
-}
-if has_special_blank "$cmd"; then
-    case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
-    # shellcheck source=lib/guard-unwrap.sh
-    if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-docker-privesc: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
-    guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-fi
 
 HOME_RESOLVED="${HOME:-}"
 HOME_RESOLVED="${HOME_RESOLVED//\\//}"
@@ -447,48 +434,46 @@ case "$cmd_nq" in
     *) exit 0 ;;
 esac
 
-if [ "$tool" != PowerShell ]; then
-    lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
-    # shellcheck source=../lib/bash-ast.sh
-    if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
-        echo "block-docker-privesc: cannot load $lib - refusing to evaluate" >&2
-        exit 2
-    fi
-    ast_rc=0
-    pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
-    case "$ast_rc" in
-        0)
-            # swallow-ok: a jq that cannot run refuses below; any other failure falls through to the regex verdict
-            if verdict=$(printf '%s' "$pos" | jq -r "$DP_JQ" 2>/dev/null); then
-                blocked=0
-                while IFS= read -r line; do
-                    [ -n "$line" ] || continue
-                    toks=()
-                    IFS=$'\037' read -r -a toks <<<"$line"
-                    if IMAGE_STOP=1 scan_docker_words "${toks[@]}"; then blocked=1; fi
-                done <<<"$verdict"
-                [ "$blocked" = 1 ] && deny_priv
-            else
-                refuse_unread "$?"
-            fi
-            ;;
-        2)
-            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
-            echo "block-docker-privesc: shfmt not on PATH, so this command that names docker or podman cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with DOCKER_PRIVESC_OK=1." >&2
-            exit 2
-            ;;
-        5)
-            [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
-            echo "block-docker-privesc: the command model timed out, so this command that names docker or podman cannot be read; refusing. Split the command, or bypass with DOCKER_PRIVESC_OK=1." >&2
-            exit 2
-            ;;
-        *)
-            jq_rc=0
-            jq -n 1 >/dev/null 2>&1 || jq_rc=$? # swallow-ok: the rc is read next
-            refuse_unread "$jq_rc"
-            ;;
-    esac
+lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh
+# shellcheck source=../lib/bash-ast.sh
+if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+    echo "block-docker-privesc: cannot load $lib - refusing to evaluate" >&2
+    exit 2
 fi
+ast_rc=0
+pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+case "$ast_rc" in
+    0)
+        # swallow-ok: a jq that cannot run refuses below; any other failure falls through to the regex verdict
+        if verdict=$(printf '%s' "$pos" | jq -r "$DP_JQ" 2>/dev/null); then
+            blocked=0
+            while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                toks=()
+                IFS=$'\037' read -r -a toks <<<"$line"
+                if IMAGE_STOP=1 scan_docker_words "${toks[@]}"; then blocked=1; fi
+            done <<<"$verdict"
+            [ "$blocked" = 1 ] && deny_priv
+        else
+            refuse_unread "$?"
+        fi
+        ;;
+    2)
+        [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+        echo "block-docker-privesc: shfmt not on PATH, so this command that names docker or podman cannot be read; refusing. Install shfmt (a station install goes to a test VM first) or bypass with DOCKER_PRIVESC_OK=1." >&2
+        exit 2
+        ;;
+    5)
+        [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
+        echo "block-docker-privesc: the command model timed out, so this command that names docker or podman cannot be read; refusing. Split the command, or bypass with DOCKER_PRIVESC_OK=1." >&2
+        exit 2
+        ;;
+    *)
+        jq_rc=0
+        jq -n 1 >/dev/null 2>&1 || jq_rc=$? # swallow-ok: the rc is read next
+        refuse_unread "$jq_rc"
+        ;;
+esac
 
 IMAGE_STOP=1
 case "$cmd" in *[!A-Za-z0-9._:/=\;\&\|[:space:]-]*) IMAGE_STOP=0 ;; esac

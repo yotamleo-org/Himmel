@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Edit/Write/MultiEdit/NotebookEdit, plus Bash and
-# PowerShell write-path arms.
+# PreToolUse hook for Edit/Write/MultiEdit/NotebookEdit, plus the
+# Bash write-path arm.
 #
 # Denies writing to a LIVE settings.json/settings.local.json — the operator's
 # actual $HOME/.claude/ user-scope config, or the PRIMARY checkout's
@@ -46,10 +46,9 @@
 # not defending against an attacker who can already plant an arbitrary
 # symlink inside the checkout, which is filesystem write access at least as
 # strong as editing settings.json directly. Consistent with the existing
-# "not a complete write fence" scope (below) — Copy-Item/Move-Item/New-Item
-# under PowerShell aren't covered (see the PowerShell arm below).
+# "not a complete write fence" scope (below).
 #
-# Bash/PowerShell arm:
+# Bash arm:
 # the replaced permission rules also covered Bash redirect targets, so a
 # bare `Edit`/`Write`/etc. arm alone would silently reopen
 # `echo x > <primary>/.claude/settings.json`.
@@ -4017,7 +4016,7 @@ case "$cwd" in
     */.claude/worktrees/*) nested_wt_primary=${cwd%%/.claude/worktrees/*} ;;
 esac
 
-if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
+if [ "$tool_name" = "Bash" ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     cmd_n=$cmd
     SHFMT_NOTE=0 OPEN_TARGET=0
@@ -4414,21 +4413,15 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             fi
         fi
     fi
-    if [ "$tool_name" = "PowerShell" ]; then
-        cmd_n=${cmd_n//$'`\r\n'/}
-        cmd_n=${cmd_n//$'`\n'/}
-        cmd_n=$(printf '%s' "$cmd_n" | tr "\\\\" '/' | tr -d "\"'\`")
-    else
-        cmd_n=${cmd_n//$'\\\r\n'/}
-        cmd_n=${cmd_n//$'\\\n'/}
-        case "$cmd_n" in
-            *'$"'*)
-                dq=$(printf '%s\n' "$cmd_n" | LC_ALL=C sed -n '/\$"/{s/\$"/"/g;p;}')
-                cmd_n=$cmd_n$'\n'$dq
-                ;;
-        esac
-        cmd_n=$(printf '%s' "$cmd_n" | tr -d "\"'\\\\")
-    fi
+    cmd_n=${cmd_n//$'\\\r\n'/}
+    cmd_n=${cmd_n//$'\\\n'/}
+    case "$cmd_n" in
+        *'$"'*)
+            dq=$(printf '%s\n' "$cmd_n" | LC_ALL=C sed -n '/\$"/{s/\$"/"/g;p;}')
+            cmd_n=$cmd_n$'\n'$dq
+            ;;
+    esac
+    cmd_n=$(printf '%s' "$cmd_n" | tr -d "\"'\\\\")
     while :; do
         case "$cmd_n" in
             *//*) cmd_n=${cmd_n//\/\//\/} ;;

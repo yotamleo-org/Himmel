@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell/Read/Grep.
+# PreToolUse hook for Bash/Read/Grep.
 #
 # Blocks tool calls that would read or print the contents of secret files
 # (.env, .envrc, *.pem, *.key, id_rsa, id_ed25519, credentials.json,
@@ -583,7 +583,7 @@ is_reader_cmd() {
         sed|awk|gawk|mawk|nawk)                return 0 ;;
         jq|yq)                                 return 0 ;;
         xxd|od|hexdump|strings|base64|file)    return 0 ;;
-        Get-Content|gc|Select-String|sls|type) return 0 ;;
+        type) return 0 ;;
     esac
     return 1
 }
@@ -3402,22 +3402,9 @@ case "$tool" in
         fi
         ;;
 
-    Bash|PowerShell)
+    Bash)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
-        has_special_blank() {
-            local LC_ALL=C
-            case "$1" in
-                *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
-            esac
-            return 1
-        }
-        if has_special_blank "$cmd"; then
-            case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
-            # shellcheck source=lib/guard-unwrap.sh
-            if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
-            guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
-        fi
         if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
             case "${BASH_SOURCE[0]}" in
                 */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;

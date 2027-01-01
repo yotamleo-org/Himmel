@@ -92,8 +92,6 @@ assert_rc "value flags before --privileged"    2 "$(run_case "$(j_bash 'docker r
 assert_rc "unknown bool before --privileged"   2 "$(run_case "$(j_bash 'docker run --newbool --privileged img')")"
 assert_rc "quoted spaced value then flag"      2 "$(run_case "$(j_bash 'docker run -e "A=x y" --privileged img')")"
 assert_rc "unreadable word then flag"          2 "$(run_case "$(j_bash 'docker run $OPTS --privileged img')")"
-assert_rc "PowerShell splat then flag"         2 "$(run_case "$(printf '{"tool_name":"PowerShell","tool_input":{"command":"docker run @opts --privileged img"}}')")"
-assert_rc "PowerShell flag after image"         0 "$(run_case "$(printf '{"tool_name":"PowerShell","tool_input":{"command":"docker run --rm alpine echo --privileged"}}')")"
 assert_rc "redirect then flag"                 2 "$(run_case "$(j_bash 'docker run >log --privileged img')")"
 
 assert_rc "docker ps"                          0 "$(run_case "$(j_bash 'docker ps')")"
@@ -269,7 +267,6 @@ for prog in jq tr sed cat; do
     printf '#!/bin/sh\nexit 126\n' > "$BROKEN/$prog/$prog"
     chmod +x "$BROKEN/$prog/$prog"
 done
-j_ps() { local j; j=$(j_bash "$1"); printf '%s' "${j/\"Bash\"/\"PowerShell\"}"; }
 broken_rc() {
     printf '%s' "$2" | env PATH="$BROKEN/$1:$PATH" "${3:-DOCKER_PRIVESC_OK=0}" "$BASH" "$HOOK" >/dev/null 2>"$BROKEN/err"
     echo "$?"
@@ -284,8 +281,6 @@ assert_rc "jq cannot run: bypass still works"                0 "$(broken_rc jq "
 assert_rc "healthy jq: input that is no JSON allowed"        0 "$(run_case 'docker not json')"
 assert_rc "tr cannot run: privileged run refused"            2 "$(broken_rc tr "$priv")"
 assert_rc "tr cannot run: harmless command allowed"          0 "$(broken_rc tr "$(j_bash 'ls -l')")"
-assert_rc "sed cannot run: PowerShell privileged run refused" 2 "$(broken_rc sed "$(j_ps 'docker ps; docker run --privileged img sh')")"
-assert_rc "sed cannot run: PowerShell harmless run allowed"  0 "$(broken_rc sed "$(j_ps 'docker ps')")"
 assert_rc "cat cannot run: privileged run refused"           2 "$(broken_rc cat "$priv")"
 assert_rc "cat cannot run: harmless command allowed"         0 "$(broken_rc cat "$(j_bash 'ls -l')")"
 mkdir "$BROKEN/cat-eats" "$BROKEN/jq-once"
