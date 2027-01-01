@@ -18,7 +18,7 @@ pinned_program() {
         'Darwin arm64') system_name=darwin_arm64 ;;
         'Darwin x86_64') system_name=darwin_amd64 ;;
     esac
-    [ -z "$(tail -c 1 "$1")" ] || return 1
+    [ "$(LC_ALL=C tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] && [ -z "$(tail -c 1 "$1")" ] || return 1
     LC_ALL=C awk -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
@@ -32,8 +32,12 @@ pinned_program() {
           next
         }
         !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
-        index($0, "export PHASE_PIN_ENTRY=") != 1 { no() }
-        END { if (bad || !wrapped) exit 1; if (program == "") exit 3; print program }
+        { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
+          value = substr($0, 25, length($0) - 25)
+          if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
+          if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last_entry "") no()
+          last_entry = part[1] }
+        END { if (bad || !wrapped || last_entry == "") exit 1; if (program == "") exit 3; print program }
     ' "$1"
 }
 

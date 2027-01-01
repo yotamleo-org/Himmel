@@ -316,6 +316,12 @@ printf '%s' "$(cat "$PIN")" > "$PIN.cut" && mv "$PIN.cut" "$PIN"
 record_session
 run allow PreToolUse
 pinned_out "no end of line at the end"
+install_fake
+write_pin "$(entry_line shell-chain)"
+printf '\0\n' >> "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "a zero byte in the pin file"
 form_fault "a line per system after the wrapper" "$(system_line "$mine" "$own")" "$(entry_line shell-chain)"
 install_fake
 write_pin "$(entry_line group-0)" "$(entry_line group-b)" "$(entry_line shell-chain)"
