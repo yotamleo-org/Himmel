@@ -40,7 +40,7 @@ const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
-const WAITS = 0.1; // the share of a minute a desktop program must wait for a processor before the chief hears of it
+const DESKTOP_WAIT_SHARE = 0.1;
 const SEND_TRIES = 3;
 const SEND_AGAIN_MS = 20_000;
 const T3_WINDOW = "app-com.t3tools.T3Code.slice";
@@ -365,7 +365,7 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number") return [];
   const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
   const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
-  if (waits.length ? Math.max(...waits) < WAITS * span : load <= threads) return [];
+  if (waits.length ? Math.max(...waits) < DESKTOP_WAIT_SHARE * span : load <= threads) return [];
   const used = Object.entries(cur.groups).flatMap(([unit, g]) => {
     const old = prev.groups[unit];
     const from = old?.cgroup_id === g.cgroup_id ? old?.cpu_usec : 0;

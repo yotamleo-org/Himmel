@@ -840,8 +840,8 @@ function reset(o) {
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
     if (!fs.existsSync(t.dir)) {
-      // a closed desktop program would come back with the promise
-      if (t.cls === 'desktop' && fs.existsSync(path.join(runtimeDropins(t.unit, env), '50-MemoryLow.conf'))) stderr += revertRuntimeCaps(t.unit, env, sc, ['MemoryLow']);
+      const promisedWhenReopened = t.cls === 'desktop' && fs.existsSync(path.join(runtimeDropins(t.unit, env), '50-MemoryLow.conf'));
+      if (promisedWhenReopened) stderr += revertRuntimeCaps(t.unit, env, sc, ['MemoryLow']);
       continue;
     }
     if (t.cls === 'idle') {

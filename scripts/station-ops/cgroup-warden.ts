@@ -211,8 +211,8 @@ function giveWay(o: Options) {
   const weight = read(join(dir, "cpu.weight"));
   if (read(join(dir, "cpu.idle")) === "1" || weight === "1" || (weight === null && cache.has(unit))) return;
   touch(o.env, { unit, dir, class: "idle", props: ["CPUWeight=idle"], oom_adj: false });
-  // systemd before 252 knows no idle class
-  if (setProps(o, unit, ["CPUWeight=idle"]) || setProps(o, unit, ["CPUWeight=1"])) cache.set(unit, "idle");
+  const beforeSystemd252 = ["CPUWeight=1"];
+  if (setProps(o, unit, ["CPUWeight=idle"]) || setProps(o, unit, beforeSystemd252)) cache.set(unit, "idle");
 }
 
 const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
