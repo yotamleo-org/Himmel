@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/guardrails/test-checks-list.sh - checks.json explains every wired check, and names no check that nothing starts
 #
+# Promise: a check that is started but not explained to the user, or explained but not started, is noticed
 # Platform guard: POSIX bash 3.2+, node.
 set -uo pipefail
 
@@ -68,7 +69,6 @@ printf '%s\n' "$out"
 case "$out" in *"a hook that is on for Claude"*) ;; *) fails=$((fails + 1)); echo "FAIL the list could not be judged" ;; esac
 case "$out" in *FAIL*) fails=$((fails + 1)) ;; esac
 
-# red <what is wrong> <js that breaks the list d> <the line that must name it>
 red() {
     node -e "const f=require('fs'),d=JSON.parse(f.readFileSync(process.argv[1],'utf8'));$2;f.writeFileSync(process.argv[2],JSON.stringify(d))" "$HERE/checks.json" "$TMP/bad.json"
     case "$(run "$TMP/bad.json")" in
