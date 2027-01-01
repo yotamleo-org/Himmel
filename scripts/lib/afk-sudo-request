@@ -15,7 +15,7 @@
 # was for (--for: the command head and category), through the bridge outbox as
 # kind afk-grant-approved, afk-grant-denied or afk-grant-expired
 # (merge-block-alert.sh's sender), and appends the same line to the current
-# chief's bridge inbox; it gives up at EPOCH plus a margin. approval-grant-request.sh calls --card and
+# chief's bridge inbox; it asks at least once and gives up at EPOCH plus a margin. approval-grant-request.sh calls --card and
 # --watch; exit 0 sent (or watched to the end), 5 not sent.
 #
 # Asks the root helper (sudo -n, the one NOPASSWD rule install.sh writes) to
@@ -171,10 +171,13 @@ if [ -n "$watch" ]; then
     }
     grant_for=$(printf '%s' "$grant_for" | tr -cd 'A-Za-z0-9._@+ \140\133\135-' | cut -c1-120)
     deadline=$((expires + ${AFK_SUDO_WATCH_MARGIN_S:-130}))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
+    while :; do
         st=$(sudo -n "$HELPER" status "$watch" 2>/dev/null | sed -n 's/^result=\([^ ]*\).*/\1/p') || st=query-failed
         case "${st:-query-failed}" in
-            pending | running | query-failed) sleep "${AFK_SUDO_POLL_S:-3}" ;;
+            pending | running | query-failed)
+                [ "$(date +%s)" -lt "$deadline" ] || break
+                sleep "${AFK_SUDO_POLL_S:-3}"
+                [ "$(date +%s)" -lt "$deadline" ] || break ;;
             expired) say "expired, nothing ran" afk-grant-expired ;;
             granted) say "approved: that session's next identical call runs once" afk-grant-approved ;;
             denied | denied:*) say "denied, nothing ran" afk-grant-denied ;;

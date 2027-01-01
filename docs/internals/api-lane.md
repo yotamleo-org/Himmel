@@ -76,8 +76,15 @@ that account clears the mark. A mark never refuses a named call; auto routing ra
 unmarked accounts first.
 
 `"enforce_budget": true` at the top level of the roster `config.json` opts back into the
-enforcing gate: there the cap (`over-cap`), the headroom check and a stale reading refuse
-as before. It is off by default.
+enforcing gate, for named and auto calls alike. A reservation past the headroom is refused. A reading
+older than 24 hours counts only as far as our own record leaves as much: the smaller of the two is the
+limit, and the expiry summary and the Status page show that same amount. The lapse warning still goes by the
+reading, so a strict limit cannot hide credit about to expire, but never by a reading or a ledger
+that a named call refuses: the summary names the reason instead. Stale reading (an automatic one older than ten
+minutes): calls by name are refused; automatic calls stay within the account cap. A reading that is malformed, or a snapshot file
+that holds no valid snapshot, refuses. An account with no reading at all is limited by its cap and our own
+record. The notes printed before a call then name this local limit as the stop, not the API's credit answer. It is
+off by default.
 
 On a credit-exhausted answer (exit 6) to an auto-routed call, the launcher marks the account
 and re-runs the same call on the next unmarked account the call may use, one pass over the
@@ -87,6 +94,20 @@ and no `Edit`, `Write` or `Bash` grant, unless the error envelope shows the prov
 call's first request (one turn, zero tokens, zero cost: nothing ran, so no file was touched).
 A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
+
+A reading entered by hand (`grant-snapshot.mjs <letter> <remaining-usd> --read-at <time>`) is the truth for
+that account as of the time the billing page showed it, not the time it was typed in. `--read-at` is required
+and names its zone, like `2027-01-01T06:40+01:00`. What is left is the figure minus the jobs started at or after
+that time. A job that was open at that time is not on the bill yet, so its reservation stays held until its
+cost is known, and then the cost counts until a later reading. Jobs that had finished before that time, and jobs with no start time, are not
+subtracted. A call past its time limit counts as finished, but if it reports a cost later, that cost counts from
+then on. A settled call from before settle times were kept counts as finished once its time limit has passed.
+A batch or late-priced call from then has no such limit: it counts until a reading taken after the ledger first
+saw it settled. A reading already on record is taken as read when it was entered. A pulled reading (`--pull`) stays
+cautious: it never raises the figure and keeps subtracting the local spend since the last entered
+reading that the cost report does not show yet. It never makes an entered reading fresh, and a pulled
+one only when the report shows a new figure. That figure covers the whole grant, so it then sets the amount,
+less the local spend it does not show yet. An entered reading needs a new one from the page after 24 hours.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
 when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,

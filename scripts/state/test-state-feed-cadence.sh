@@ -87,6 +87,11 @@ printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-
 export STATE_FEED_LINE_PASS="$STUB/line-pass"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/red.calls"\nexit "${STUB_RED_RC:-0}"\n' "$TMP" >"$STUB/red-main"
 export STATE_FEED_RED_MAIN="$STUB/red-main"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\necho "$T3_SEND_PROJECT" >"%s/lost.project"\nexit "${STUB_LOST_RC:-0}"\n' "$TMP" "$TMP" >"$STUB/lost-runs"
+export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
+mkdir -p "$TMP/cp"
+: >"$T3_SEND_DB"
+printf '{"v":1,"chiefs":{"old":{"state":"retired","mode":"t3","primary":true,"nwo":"o/r","registered_epoch":9,"threadId":"gone"},"side":{"state":"active","mode":"t3","primary":false,"nwo":"o/r","registered_epoch":8,"threadId":"side-1"},"far":{"state":"active","mode":"t3","primary":true,"nwo":"o/other","registered_epoch":7,"threadId":"far-1"},"c":{"state":"active","mode":"t3","primary":true,"nwo":"O/R","registered_epoch":1,"threadId":"chief-1"}}}\n' >"$TMP/cp/chief-target.json"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -124,6 +129,22 @@ check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.s
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
 check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+git init -q "$TMP/origin" && git -C "$TMP/origin" remote add origin https://example.invalid/o/r.git
+: >"$TMP/lost.calls"
+HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP/origin" >/dev/null 2>&1
+check "run looks for threads that stand still and names the repo's active primary chief" 'grep -q -- "^--report $TMP/state/waiting-threads.json --wake --off-file $TMP/cp/off.wake-threads --chief-thread chief-1$" "$TMP/lost.calls"'
+check "the look reads the project of the repo it was given" '[ "$(cat "$TMP/lost.project")" = "$TMP/origin" ]'
+: >"$TMP/lost.calls"
+: >"$TMP/cp/off.wake-threads"
+HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP/origin" >/dev/null 2>&1
+rm -f "$TMP/cp/off.wake-threads"
+check "with off.wake-threads it looks and reports and wakes nobody" '[ "$(cat "$TMP/lost.calls")" = "--report $TMP/state/waiting-threads.json --chief-thread chief-1" ]'
+: >"$TMP/lost.calls"
+STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
+check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
+: >"$TMP/lost.calls"
+T3_SEND_DB="$TMP/no-t3" HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "a machine without T3 does not look" '[ ! -s "$TMP/lost.calls" ]'
 STATE_FEED_WORK_DIR="$TMP/bucket/specs/status/" bash "$CAD" run --repo "$TMP" >"$TMP/slash.out" 2>&1
 check "a trailing slash still sends the bucket to the digest" 'grep -Fxq "digest $TMP/bucket" "$TMP/slash.out"'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1

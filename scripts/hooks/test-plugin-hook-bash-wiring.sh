@@ -158,9 +158,11 @@ while IFS= read -r command; do
     done < <(printf '%s\n' "$command" | grep -oE '"[^"]*\.sh"' | tr -d '"')
 done < "$COMMANDS"
 PAYLOAD='{"session_id":"acme-1526-test","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}'
+mkdir -p "$T/home/.himmel/peer-bridge"
 executed=0
 while IFS= read -r command; do
     printf '%s' "$PAYLOAD" | env \
+        HOME="$T/home" \
         CLAUDE_PLUGIN_ROOT="$T/plugin" \
         CLAUDE_PROJECT_DIR="$T/project" \
         HIMMEL_REPO="$T/project" \
