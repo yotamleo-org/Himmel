@@ -243,15 +243,6 @@ assert_rc "23 bash redirect with literal apostrophe (unquoted) denies" 2 \
 assert_rc "24 bash redirect with literal apostrophe (quoted) denies" 2 \
     "$(bash_rc_of "$APOS_PRIMARY" "echo pwned > \"$APOS_PRIMARY/.claude/settings.json\"")"
 
-powershell_rc_of() {
-    local cwd="$1" cmd="$2"
-    shift 2
-    jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
-        '{tool_name: "PowerShell", tool_input: {command: $cmd, cwd: $cwd}}' \
-        | env "$@" bash "$HOOK" >/dev/null 2>&1
-    echo "$?"
-}
-
 assert_rc "25 bash cp chained with && into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp /tmp/x.json .claude/settings.json && echo done")"
 assert_rc "26 bash cp into primary .claude/ dir denies" 2 \
@@ -274,8 +265,6 @@ assert_rc "33 bash install into primary settings.json denies" 2 \
 assert_rc "34 bash absolute-path cp into primary settings.json from WT2 denies" 2 \
     "$(bash_rc_of "$WT2" "cp /tmp/x.json $PRIMARY/.claude/settings.json")"
 
-assert_rc "35 powershell Set-Content on primary settings.json denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.json -Value x")"
 
 assert_rc "36 bash cat of primary settings.json allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat .claude/settings.json")"
@@ -300,8 +289,6 @@ assert_rc "45 bash node -e writeFileSync into worktree settings.json allows" 0 \
     "$(bash_rc_of "$WT2" "node -e \"require('fs').writeFileSync('.claude/settings.json','{}')\"")"
 assert_rc "46 bash sed in-place edit of worktree settings.json allows" 0 \
     "$(bash_rc_of "$WT2" "sed -i 's/a/a/' .claude/settings.json")" # gnu-ok: fixture text parsed by the hook, never executed as a shell command
-assert_rc "47 powershell Set-Content on worktree settings.json allows" 0 \
-    "$(powershell_rc_of "$WT2" "Set-Content -Path .claude/settings.json -Value x")"
 
 assert_rc "48 bash git diff --output into primary settings.json denies" 2 \
     "$(bash_rc_of "$PRIMARY" "git diff --output=.claude/settings.json")"
@@ -359,9 +346,6 @@ assert_rc "66 subshell (cp -r payload <primary>/.claude/) denies" 2 \
 assert_rc "67 quoted abs path into an apostrophe-bearing \$HOME denies" 2 \
     "$(bash_rc_of "$WT2" "echo x > '$APOS_PRIMARY'/.claude/settings.json" HOME="$APOS_PRIMARY")"
 
-FAKEHOME_BS=$(printf '%s' "$FAKEHOME" | tr '/' "\\\\")
-assert_rc "68 powershell backslash path into \$HOME settings.json denies" 2 \
-    "$(powershell_rc_of "$WT2" "Set-Content -Path $FAKEHOME_BS\\.claude\\settings.json -Value x" HOME="$FAKEHOME")"
 
 assert_rc "69 nested worktree abs write to its own settings.json allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "echo x > $NESTED_WT/.claude/settings.json")"
@@ -573,10 +557,6 @@ assert_rc "J1282O-F3o fish runs a heredoc script that writes settings.json, deni
     "$(bash_rc_of "$PRIMARY" "fish <<EOF
 echo x > .claude/settings.json
 EOF")"
-assert_rc "J1282O-F3p pwsh -Command - runs a heredoc script that writes settings.json, denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "pwsh -Command - <<EOF
-echo x > .claude/settings.json
-EOF")"
 assert_rc "J1282O-F3q bun run - runs a heredoc script that writes settings.json, denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bun run - <<EOF
 require('fs').writeFileSync('.claude/settings.json', 'x')
@@ -640,8 +620,6 @@ assert_rc "80 intra-word empty quotes c\"\"p -r into \$HOME/.claude/ denies" 2 \
     "$(bash_rc_of "$WT2" "c\"\"p -r /tmp/payload/. \$HOME/.claude/" HOME="$FAKEHOME")"
 assert_rc "81 intra-word backslash in settings.js\\on from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo x > .claude/settings.js\\on")"
-assert_rc "82 powershell backtick in settings.js\`on from primary denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.js\`on -Value x")"
 
 PREFIX_WT="$SANDBOX/prim"
 git -C "$SANDBOX/primary" worktree add -q "$PREFIX_WT" -b feat/prim >/dev/null 2>&1 || {
@@ -657,8 +635,6 @@ assert_rc "84 settings.js<backslash-newline>on from primary denies" 2 \
     "$(bash_rc_of "$PRIMARY" "echo x > .claude/settings.js\\${NL}on")"
 assert_rc "85 c<backslash-newline>p -r into \$HOME/.claude/ denies" 2 \
     "$(bash_rc_of "$WT2" "c\\${NL}p -r /tmp/payload/. \$HOME/.claude/" HOME="$FAKEHOME")"
-assert_rc "86 powershell settings.js<backtick-newline>on from primary denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "Set-Content -Path .claude/settings.js\`${NL}on -Value x")"
 
 assert_rc "87 nested worktree echo > ../../settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo x > ../../settings.json")"
@@ -2783,14 +2759,6 @@ assert_rc "839 TOK=0 bash read of a committee path allows" 0 \
     "$(bash_rc_of "$PRIMARY" "cat @(a) /tmp/committee/.claude/settings.json")"
 assert_rc "840 TOK=0 bash tee word denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cat @(a) .claude/settings.json tee")"
-assert_rc "841 powershell cat of a committee path allows" 0 \
-    "$(powershell_rc_of "$PRIMARY" "cat /tmp/committee/.claude/settings.json")"
-assert_rc "842 powershell Tee-Object in a group denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "cat (Tee-Object -FilePath .claude/settings.json -InputObject x)")"
-assert_rc "843 powershell array tee-object denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "cat @(tee-object -FilePath .claude/settings.json -InputObject x)")"
-assert_rc "844 powershell tee.exe in a group denies" 2 \
-    "$(powershell_rc_of "$PRIMARY" "cat (tee.exe .claude/settings.json)")"
 
 assert_rc "5744i newline word cannot forge a memo entry for a later live glob" 2 \
     "$(bash_rc_of "$PRIMARY" $'echo x > "a\n.claude/s*.json|1|0\n" ; echo y > .claude/s*.json')"

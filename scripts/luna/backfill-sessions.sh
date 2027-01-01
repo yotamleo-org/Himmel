@@ -1593,8 +1593,14 @@ EOF
         LAST_ASSISTANT="$last_assistant" \
         TRANSCRIPT_READABLE="$transcript_readable" \
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
+        NOTE_VAULT="$vault_root" \
         render_session_note
-    )"
+    )" || {
+        printf 'backfill: ERROR: the report of the secret scan cannot be read, no note for %s\n' "$session_id" >&2
+        _bump_counter "$harness" new -1
+        TRY_AGAIN=true
+        return 0
+    }
 
     mkdir -p "${vault_root}/${rel_dir}" 2>/dev/null || true
     local written=false
@@ -1738,8 +1744,9 @@ _mechanical_reheal() {
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
         CRYSTALLIZED="false" \
         CRYSTALLIZED_AT="" \
+        NOTE_VAULT="$(dirname "$note")" \
         render_session_note
-    )"
+    )" || return 1
     [ -n "$markdown" ] || return 1
     local tmp="${note}.reheal.$$"
     # prim-ok: the temp is named by PID and takes the umask mode; atomic_write would reset it to 0600
@@ -2048,10 +2055,13 @@ while IFS= read -r -d '' entry; do
         RUN_PARTIAL=true
         break
     fi
+    TRY_AGAIN=false
     _process_one "$_entry_harness" "$_entry_path"
-    _done_entries=$((_done_entries + 1))
     _processed_this_run=$((_processed_this_run + 1))
-    [ "$TIME_BOX_ACTIVE" != "true" ] || printf '%s\n' "$entry" >> "$RESUME_DONE_TMP"
+    if [ "$TRY_AGAIN" = false ]; then
+        _done_entries=$((_done_entries + 1))
+        [ "$TIME_BOX_ACTIVE" != "true" ] || printf '%s\n' "$entry" >> "$RESUME_DONE_TMP"
+    fi
     if [ "$PROGRESS_SECS" -ge 0 ] 2>/dev/null && [ $((SECONDS - _last_progress)) -ge "$PROGRESS_SECS" ]; then
         _last_progress=$SECONDS
         printf 'backfill: progress %d/%d files, new=%d\n' "$_done_entries" "$_total_entries" "$CNT_NEW" >&2

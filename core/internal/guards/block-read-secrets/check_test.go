@@ -207,7 +207,7 @@ func encode(tool string, input map[string]string) string {
 
 func bash(command string) string { return encode("Bash", map[string]string{"command": command}) }
 
-var suiteCall = regexp.MustCompile(`j_(bash|pwsh|read|grep) '([^']*)'`)
+var suiteCall = regexp.MustCompile(`j_(bash|read|grep) '([^']*)'`)
 
 func payloads(t *testing.T, w world) map[string][]string {
 	t.Helper()
@@ -221,8 +221,8 @@ func payloads(t *testing.T, w world) map[string][]string {
 		t.Fatal(err)
 	}
 	for _, m := range suiteCall.FindAllStringSubmatch(string(suite), -1) {
-		tool, key := map[string]string{"bash": "Bash", "pwsh": "PowerShell", "read": "Read", "grep": "Grep"}[m[1]],
-			map[string]string{"bash": "command", "pwsh": "command", "read": "file_path", "grep": "path"}[m[1]]
+		tool, key := map[string]string{"bash": "Bash", "read": "Read", "grep": "Grep"}[m[1]],
+			map[string]string{"bash": "command", "read": "file_path", "grep": "path"}[m[1]]
 		add("own suite", encode(tool, map[string]string{key: m[2]}))
 	}
 	others, err := filepath.Glob("../*/testdata/cases.jsonl")

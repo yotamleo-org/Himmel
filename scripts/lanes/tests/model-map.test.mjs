@@ -320,7 +320,7 @@ test('a missing row on a Claude lane does not stop another lane that serves the 
   const reg = clone(REG);
   const sonnet = laneOf(reg, 'sonnet');
   sonnet.models = sonnet.models.filter((m) => m.id !== REAL.alias.sonnet);
-  const shared = laneOf(reg, 'antigravity-t3').models.find((m) => sonnet.models.some((n) => n.id === m.id));
+  const shared = laneOf(reg, 'antigravity-t3').models.find((m) => m.id.startsWith('claude-sonnet-'));
   const ask = { kind: 'build', files: [], phase: 'first', named_lane: 'antigravity-t3' };
   laneOf(reg, 'antigravity-t3').models = [shared];
   const r = decide(REAL, snapshotOf(reg), ask, reg);
