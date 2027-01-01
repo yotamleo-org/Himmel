@@ -368,15 +368,15 @@ function scratch_vars(s,   name, value, source) {
 }
 
 function mkdir_claim(s,   target, hit, before, rest, silent) {
-    target = "mkdir[[:space:]]+((-m[[:space:]]*[0-7]+|--mode=[0-7]+|-v|--verbose|--)[[:space:]]+)*[\"']?[^-\"'[:space:]]"
+    target = "mkdir[[:space:]]+((-v?m[[:space:]]*[\"']?[0-7]+[\"']?|--mode=[0-7]+|-v|--verbose|--)[[:space:]]+)*[\"']?[^-\"'[:space:]]"
     if (s ~ (target "[^;|]*&&[[:space:]]*claim_file[[:space:]]")) return 0
-    if (s ~ (target "[^;|]*[|][|][[:space:]]*((true|:)([[:space:];)}&]|$)|\\[[[:space:]]+-d[[:space:]])")) return 0
+    if (s ~ (target "([^;|&]|>&|&>)*[|][|][[:space:]]*((true|:)([[:space:];)}&]|$)|\\[[[:space:]]+-d[[:space:]])")) return 0
     if (!match(s, "(^|[^[:alnum:]_-])" target)) return 0
     hit = substr(s, RSTART, RLENGTH)
     before = substr(s, 1, RSTART - 1) (hit ~ /^mkdir/ ? "" : substr(hit, 1, 1))
     rest = substr(s, RSTART + RLENGTH - 1)
     if (before ~ /\[[[:space:]]+-d[[:space:]][^;|&]*\][[:space:]]*[|][|][[:space:]]*$/) return 0
-    if (hit ~ /[[:space:]][A-Za-z0-9_]$/ && before !~ /(^|[;&|({!]|(^|[^[:alnum:]_-])(if|elif|while|until|then|do|else))[[:space:]]*$/) return 0
+    if (hit ~ /[[:space:]][A-Za-z0-9_]$/ && before !~ /(^|[;&|({!]|(^|[^[:alnum:]_-])(if|elif|while|until|then|do|else|command|env))[[:space:]]*$/) return 0
     silent = rest ~ /^[^;|&]*2>[[:space:]]*(\/dev\/null|&1)/
     if (before !~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ &&
         before !~ /![[:space:]]+[{(]?[[:space:]]*$/ &&
@@ -405,8 +405,10 @@ function mkdir_claim_list(s,   start, stop, n, clause) {
 function guarded_claim(s) {
     sub(/^[[:space:]]*then[[:space:]]+/, "", s)
     return s ~ /^[[:space:]]*if[[:space:]]+(![[:space:]]+)?claim_file[[:space:]]/ ||
-        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*([|][|]|&&)[[:space:]]*(exit|return|break|continue)([[:space:];]|$)/ ||
-        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{/
+        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*(exit|return|break|continue)([[:space:];]|$)/ ||
+        s ~ /^[[:space:]]*claim_file[[:space:]][^;]*&&[[:space:]]*(break|continue|(exit|return)([[:space:]]+0)?)[[:space:]]*(;|$)/ ||
+        (s ~ /^[[:space:]]*claim_file[[:space:]][^;]*[|][|][[:space:]]*\{/ &&
+         (s !~ /[;[:space:]]\}/ || s ~ /\{.*[[:space:];](exit|return|break|continue)([[:space:];]|$)/))
 }
 
 function finish_mkdir_claim(following) {
@@ -418,8 +420,10 @@ function finish_mkdir_claim(following) {
 function lint_mkdir(raw, line,   code, continues, backslash) {
     backslash = has_trailing_bs(strip_unquoted_comment(raw))
     if (backslash) raw = substr(raw, 1, length(raw) - 1)
+    continues = strip_unquoted_comment(raw) ~ /([|][|]|&&)[[:space:]]*$/
+    if (continues) raw = strip_unquoted_comment(raw)
+    continues = continues || backslash
     code = strip_prim_messages(raw)
-    continues = backslash || strip_unquoted_comment(raw) ~ /([|][|]|&&)[[:space:]]*$/
     if (code !~ /[^[:space:]]/) return
     if (mkdir_chain != "") {
         code = mkdir_chain " " code
