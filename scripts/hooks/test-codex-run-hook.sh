@@ -377,6 +377,8 @@ mk_member cextra.sh 'printf "%s\n" "{\"systemMessage\":\"one\"}" "and more"'
 mk_member cquotes.sh 'printf "%s\n" "{\"systemMessage\":\"the word permissionDecision and the word deny\"}"'
 mk_member ctext.sh 'echo "a text with { in it"'
 mk_member clist.sh 'echo "[1, 2"'
+mk_member cblank.sh 'printf "\n  \n"'
+mk_member cbrace2.sh 'echo "{a,b} is a word of the shell"'
 for ev in PreToolUse PermissionRequest; do
   for member in ccut.sh ccutspaced.sh cextra.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
@@ -384,7 +386,7 @@ for ev in PreToolUse PermissionRequest; do
       ok "$ev, $member: an answer that breaks off is no answer, and the check is named"
     else bad "$ev, $member: an answer that breaks off is no answer (rc=$crc, log='$clog', out=$cout)"; fi
   done
-  for member in callow.sh cquotes.sh ctext.sh clist.sh; do
+  for member in callow.sh cquotes.sh ctext.sh clist.sh cblank.sh cbrace2.sh; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member+c2.sh"
     if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "$ev, $member: a complete answer and a plain text let the call run"
     else bad "$ev, $member: a complete answer and a plain text let the call run (rc=$crc, log='$clog', out=$cout)"; fi

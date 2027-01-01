@@ -306,13 +306,19 @@ only_watches() {
 judge_answer() {
   local start="${1:0:200}" found
   verdict=pass
+  case "$1" in *'{'*) ;; *) return 0 ;; esac
   if block_denied "$1" || { [ "$ev" = PermissionRequest ] && permission_denied "$1"; }; then
     verdict=deny
     return
   fi
   start="${start#$'\xef\xbb\xbf'}"
   start="${start#"${start%%[![:space:]]*}"}"
-  case "$start" in '{'*) ;; '') case "$1" in *'{'*) ;; *) return ;; esac ;; *) return ;; esac
+  if [ -n "$start" ]; then
+    [ "${start:0:1}" = '{' ] || return 0
+    start="${start:1}"
+    start="${start#"${start%%[![:space:]]*}"}"
+    case "${start:0:1}" in '"'|'}'|'') ;; *) return 0 ;; esac
+  fi
   found="$(printf '%s' "$1" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0]
       | if .decision == "block" or ((.hookSpecificOutput | type) == "object" and .hookSpecificOutput.permissionDecision == "deny")
         then "deny" else "pass" end
