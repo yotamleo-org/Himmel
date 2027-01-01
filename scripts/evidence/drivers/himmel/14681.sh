@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the Claude Cloud kit, its pages, its command, its ticket sorter and the programs that followed its sessions are gone; the dispatcher refuses the sorter's flag and lists a ticket after one live look at its status; the dispatcher offers a ticket that an old cloud session row names, still in the order of the chief's priority line, the owner sampler runs without that file, the fleet page lists the local sessions and no cloud session, asks GitHub nothing and offers no cloud filter, and no live list names a removed or missing file
 # verify: fix
-# mutate: scripts/handover/chief-kit/next-dispatchable.sh::return 'LOCAL'
-# mutate-with:             return 'CLOUD'
+# mutate: scripts/handover/chief-kit/next-dispatchable.sh::live_rows = live_on and os.environ.get('ND_LIVE') == '1'
+# mutate-with: live_rows = False
 # tools: bun
 # not-shown: the fleet page drawn in a browser, the built docs site, whose menu and page list are read as files, and a whole tick over a live fleet
 set -u
