@@ -477,7 +477,7 @@ check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
 cat > "$W/bin/focus-tmo" <<'EOS'
 #!/usr/bin/env bash
-tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+ps -ww -o args= -p "$PPID" | awk '{print $4}' > "$WM_TMO_OUT"
 echo focus=ok
 EOS
 chmod +x "$W/bin/focus-tmo"

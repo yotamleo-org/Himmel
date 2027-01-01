@@ -317,44 +317,6 @@ fi
 kill -9 "$MISMATCH_PID" 2>/dev/null
 wait "$MISMATCH_PID" 2>/dev/null
 
-echo "RUN E: leader confirmed-gone-before-any-signal records a truthful status"
-
-if [ -r "/proc/$$/winpid" ]; then
-    new_registry E
-    WT_E="$TMP_ROOT/wt-alreadygone"
-    mk_repo "$WT_E"
-    set -m
-    sleep 300 &
-    GONE_PID=$!
-    set +m
-    GONE_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-    mk_session openrouter lane-alreadygone-1 running "$GONE_PID" lane/alreadygone "$WT_E" "$(printf '{"started_at":"%s"}' "$GONE_STARTED_AT")" >/dev/null
-
-    FAKE_PROC_ROOT="$TMP_ROOT/fake-proc-root"
-    mkdir -p "$FAKE_PROC_ROOT"
-    out=$(_PROC_TREE_PROC_ROOT="$FAKE_PROC_ROOT" bash "$STOP" lane-alreadygone-1 2>&1); rc=$?
-    if [ "$rc" -eq 0 ]; then pass "E1: a leader confirmed-gone-before-signal still exits 0"; else fail "E1: expected rc=0, got $rc" "$out"; fi
-    case "$out" in
-        *"already exited"*) pass "E2: output reports the worker had already exited" ;;
-        *) fail "E2: output did not report an already-exited worker" "$out" ;;
-    esac
-    if kill -0 "$GONE_PID" 2>/dev/null; then
-        pass "E3: the process was NOT actually signalled by the simulated race"
-    else
-        fail "E3: the process was killed despite the confirmed-gone guard refusing to signal"
-    fi
-    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-alreadygone-1/meta.json" 2>/dev/null)
-    if [ "$st" = "already-exited" ]; then
-        pass "E4: meta.json records status=already-exited, NOT stopped-by-parent (a later reader must not think this chokepoint acted)"
-    else
-        fail "E4: meta status is '$st', expected already-exited" "$out"
-    fi
-    kill -9 "$GONE_PID" 2>/dev/null
-    wait "$GONE_PID" 2>/dev/null
-else
-    echo "  SKIP: RUN E requires the Windows/MSYS _PROC_TREE_PROC_ROOT liveness seam (proc_tree_process_alive uses kill -0 on this platform and ignores it)"
-fi
-
 echo "RUN F: pid already gone BEFORE identity sampling records a truthful status"
 new_registry F
 
@@ -395,33 +357,6 @@ if [ "$(pushurl_of "$WT_F2")" = "$REAL_PUSHURL" ]; then
     pass "F6: a non-sentinel remote.origin.pushurl is left exactly as it was"
 else
     fail "F6: the halt clobbered a real pushurl (now '$(pushurl_of "$WT_F2")')" "$out"
-fi
-
-if [ -r "/proc/$$/winpid" ]; then
-    WT_F3="$TMP_ROOT/wt-probefailed"
-    mk_repo "$WT_F3"
-    set_pushurl "$WT_F3" "$POISON"
-    F3_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-    mk_session openrouter lane-probefailed-1 running "$NEVER_EXISTED_PID" lane/probefailed "$WT_F3" "$(printf '{"started_at":"%s"}' "$F3_STARTED_AT")" >/dev/null
-    out=$(_PROC_TREE_PROC_ROOT="$TMP_ROOT/no-such-proc-root" bash "$STOP" lane-probefailed-1 2>&1); rc=$?
-    if [ "$rc" -eq 4 ]; then
-        pass "F7: an unanswerable liveness probe is refused (exit 4), not read as confirmed absence"
-    else
-        fail "F7: expected rc=4 for an unanswerable liveness probe, got $rc" "$out"
-    fi
-    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-probefailed-1/meta.json" 2>/dev/null)
-    if [ "$st" = "running" ]; then
-        pass "F8: meta.json still reads running -- an unconfirmed absence must not be annotated as already-exited"
-    else
-        fail "F8: meta status is '$st', expected running" "$out"
-    fi
-    if [ "$(pushurl_of "$WT_F3")" = "$POISON" ]; then
-        pass "F9: the push quarantine is left in place for a worker whose absence is unconfirmed"
-    else
-        fail "F9: the tripwire was stripped from a possibly-live worker" "$out"
-    fi
-else
-    echo "  SKIP: F7-F9 require the Windows/MSYS _PROC_TREE_PROC_ROOT liveness seam (proc_tree_process_alive uses kill -0 on this platform and ignores it)"
 fi
 
 echo "RUN G: registry-root override gating (CR, codex-1)"

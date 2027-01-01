@@ -256,21 +256,22 @@ EOF
 }
 
 fetch_pin() {
-    local repo="$1" commit="$2" dir="$3" tmp
+    local repo="$1" commit="$2" dir="$3" tmp new
     mkdir -p "$CACHE_ROOT" || die 2 "cannot create $CACHE_ROOT"
     # prim-ok: sibling of the cache dir so the rename into place stays on one filesystem
     tmp="$(mktemp -d "$CACHE_ROOT/.fetch.XXXXXX")" || die 2 "cannot create a temp dir in $CACHE_ROOT"
-    if ! { git -C "$tmp" init -q && GIT_TERMINAL_PROMPT=0 git -C "$tmp" fetch -q --depth 1 "$repo" "$commit" && git -C "$tmp" checkout -q FETCH_HEAD; } >"$WORK/git.out" 2>&1; then
+    new="$tmp/.git"
+    if ! { mkdir -m 700 "$new" && git -C "$new" init -q && GIT_TERMINAL_PROMPT=0 git -C "$new" fetch -q --depth 1 "$repo" "$commit" && git -C "$new" checkout -q FETCH_HEAD; } >"$WORK/git.out" 2>&1; then
         cat "$WORK/git.out" >&2
         rm -rf "$tmp"
         die 2 "cannot fetch $repo@$commit"
     fi
-    if [ -e "$dir" ]; then
-        rm -rf "$tmp"
-    else
-        # prim-ok: rename of a private temp checkout into a path that does not exist yet
-        mv "$tmp" "$dir" || { rm -rf "$tmp"; die 2 "cannot move the fetched checkout into $dir"; }
+    if [ ! -e "$dir" ]; then
+        # prim-ok: the checkout folder is itself named .git, so where another run was first its own .git makes this rename fail
+        mv "$new" "$dir" 2>"$WORK/mv.err"
     fi
+    rm -rf "$tmp"
+    [ -d "$dir" ] || { cat "$WORK/mv.err" >&2; die 2 "cannot move the fetched checkout into $dir"; }
 }
 
 resolve_pins() {
