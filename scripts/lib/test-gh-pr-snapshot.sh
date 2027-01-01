@@ -12,7 +12,9 @@ printf '%s\n' "$SHA" > "$HEAD_FILE"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
-[ -z "${HANG_FILE:-}" ] || { printf '%s\n' "$$" > "$HANG_FILE.new"; mv "$HANG_FILE.new" "$HANG_FILE"; exec sleep 60; }
+case "${HANG_ON:+$*}" in
+    "${HANG_ON:-}"?*) printf '%s\n' "$$" > "$HANG_FILE.new"; mv "$HANG_FILE.new" "$HANG_FILE"; exec sleep 60 ;;
+esac
 case "$*" in
     *'pullRequest(number:$n)'*) cat "$PAGE_FILE" ;;
     'api graphql'*) cat "$REPLY_FILE"; [ -z "${CHANGE_HEAD:-}" ] || printf '%s\n' "$CHANGE_HEAD" > "$HEAD_FILE" ;;
@@ -170,15 +172,19 @@ check 'no number yet: fails closed' "$rc" 1
 check 'no number yet: stderr says pid ?' "$(grep -c 'still held by pid ?' "$W/err")" 1
 check 'no number yet: no shell redirect error leaks' "$(grep -c 'No such file' "$W/err")" 0
 drop
-: > "$GH_LOG"
-HANG_FILE="$W/hang" bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 > /dev/null 2>&1 &
-killed=$!
-for (( i=0; i<200; i++ )); do [ ! -e "$W/hang" ] || break; sleep .05; done
-check 'killed run: it was stopped while it held the lock' "$([ -s "$W/hang" ] && echo yes)" yes
-kill -KILL "$killed" "$(cat "$W/hang")"; wait "$killed" 2>/dev/null
-rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=2 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 2> "$W/err") || rc=$?
-check "killed run: the next one gets the lock ($(cat "$W/err"))" "$rc" 0
-check 'killed run: the next one returns the snapshot' "$(printf '%s' "$out" | jq -r '.[0].number' 2>/dev/null)" 77
+for call in 'api repos/' 'api graphql'; do
+    : > "$GH_LOG"; rm -f "$W/hang"
+    HANG_ON="$call" HANG_FILE="$W/hang" bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 > /dev/null 2>&1 &
+    killed=$!
+    for (( i=0; i<200; i++ )); do [ ! -e "$W/hang" ] || break; sleep .05; done
+    check "killed run ($call): it was stopped while it held the lock" "$([ -s "$W/hang" ] && echo yes)" yes
+    kill -KILL "$killed"; wait "$killed" 2>/dev/null
+    rc=0; out=$(GH_PR_SNAPSHOT_LOCK_WAIT=2 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77 2> "$W/err") || rc=$?
+    check "killed run ($call): its gh still runs" "$(kill -0 "$(cat "$W/hang")" 2>/dev/null && echo yes)" yes
+    check "killed run ($call): the next one gets the lock ($(cat "$W/err"))" "$rc" 0
+    check "killed run ($call): the next one returns the snapshot" "$(printf '%s' "$out" | jq -r '.[0].number' 2>/dev/null)" 77
+    kill "$(cat "$W/hang")" 2>/dev/null
+done
 for f in "$GH_PR_SNAPSHOT_CACHE_DIR"/*.json; do
     jq '.repository = "github.com/foreign/repo"' "$f" > "$W/foreign"
     mv "$W/foreign" "$f"

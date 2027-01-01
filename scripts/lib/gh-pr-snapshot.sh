@@ -68,7 +68,7 @@ owner=${nwo%%/*}; repo=${nwo#*/}
 # shellcheck disable=SC2016  # GraphQL variables, not shell expansions.
 query='query($o:String!,$r:String!){repository(owner:$o,name:$r){'
 misses=""
-head_now() { "$GH" api "repos/$nwo/pulls/$1" --jq '.head.sha' 2>/dev/null; }
+head_now() { exec 9>&-; "$GH" api "repos/$nwo/pulls/$1" --jq '.head.sha' 2>/dev/null; }
 valid_head() { [ "${#1}" -eq 40 ] && case "$1" in *[!0-9a-f]*) return 1 ;; esac; }
 validation='def valid:
     (.mergeStateStatus | type == "string") and (.body | type == "string") and
@@ -99,7 +99,7 @@ for pr in "$@"; do
 done
 query="$query }}"
 if [ -n "$misses" ]; then
-    "$GH" api graphql -f "query=$query" -f o="$owner" -f r="$repo" > "$work/reply" 2>/dev/null || exit 1
+    "$GH" api graphql -f "query=$query" -f o="$owner" -f r="$repo" > "$work/reply" 2>/dev/null 9>&- || exit 1
     jq -e '(.errors // [] | length) == 0 and (.data.repository | type == "object")' "$work/reply" >/dev/null 2>&1 || exit 1
     for pr in $misses; do
         jq -e ".data.repository.p$pr" "$work/reply" > "$work/$pr.raw" || exit 1
@@ -135,7 +135,7 @@ if [ -n "$misses" ]; then
                 chunk="$connection(first:100,after:\$c){$selection pageInfo{hasNextPage endCursor}}"
                 [ "$field" != statusCheckRollup ] || chunk="statusCheckRollup{$chunk}"
                 q="query(\$o:String!,\$r:String!,\$n:Int!,\$c:String!){repository(owner:\$o,name:\$r){pullRequest(number:\$n){headRefOid $chunk}}}"
-                "$GH" api graphql -f "query=$q" -f o="$owner" -f r="$repo" -F n="$pr" -f c="$cursor" > "$work/page" 2>/dev/null || exit 1
+                "$GH" api graphql -f "query=$q" -f o="$owner" -f r="$repo" -F n="$pr" -f c="$cursor" > "$work/page" 2>/dev/null 9>&- || exit 1
                 jq -e --arg h "$head" '(.errors // [] | length) == 0 and .data.repository.pullRequest.headRefOid == $h' "$work/page" >/dev/null 2>&1 || exit 1
                 jq --slurpfile page "$work/page" "$path as \$old | (\$page[0].data.repository.pullRequest $path) as \$new | if (\$new.nodes | type) != \"array\" then error(\"unreadable page\") else $path = {nodes:(\$old.nodes + \$new.nodes),pageInfo:\$new.pageInfo} end" "$work/$pr.raw" > "$work/next" || exit 1
                 mv "$work/next" "$work/$pr.raw" || exit 1
