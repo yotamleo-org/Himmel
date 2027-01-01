@@ -411,7 +411,7 @@ secret, only role names and account letters:
   account letter (A, B, C and D) when the roster cannot be read (the pick then refuses on the same roster). It passes
   the answer to `api-credit-state.mjs pick --usd N --only <letters>`. A role mapped to B is served by B or refused (`no
   account has room`), never by A. A named account never reads the map; no code pins a letter.
-- **A broken map refuses every auto call.** For an `invalid` map `walk <kind>` prints `refuse <cause>` and exits 3, and
+- **A broken map refuses every auto call that reads it.** A call with an account chain (`HIMMEL_API_CHAIN`) does not read the map. For an `invalid` map `walk <kind>` prints `refuse <cause>` and exits 3, and
   the launcher prints `claude-api: refused: <kind> role map broken (<cause>); fix or remove roles.json` and exits 2
   before any spawn. That refusal is not a policy refusal: it writes no `policy-refusals.jsonl` row (C91 stays quiet),
   sends no alert and never runs the subscription fallback, whatever `HIMMEL_API_FALLBACK` says.

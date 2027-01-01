@@ -32,5 +32,13 @@ case $? in
     *) fail "a file that held a special case cannot be read" ;;
 esac
 echo "launcher, settings page and alarm lists: no special case"
+
+grep -nE '^ *graphify:' scripts/config-ui/public/render.js
+case $? in
+    0) fail "the settings page still describes the program" ;;
+    1) ;;
+    *) fail "the settings page cannot be read" ;;
+esac
+echo "settings page: no description of the program"
 echo "EVIDENCE-CLAIM holds"
 exit 0
