@@ -148,7 +148,7 @@ scripts/cr/test-critic-first-pass.sh	mktemp	1
 scripts/cr/test-critic-panel.sh	mktemp	1
 scripts/cr/test-failure-classify.sh	mktemp	1
 scripts/cr/test-file-deferred-issues.sh	mktemp	1
-scripts/cr/test-impacted-suites.sh	gnu-flag	1	The memory-disk case reads the Linux mount table when findmnt names no such disk. The line runs only when that table is readable, which it checks itself at scripts/cr/test-impacted-suites.sh:4440.
+scripts/cr/test-impacted-suites.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
