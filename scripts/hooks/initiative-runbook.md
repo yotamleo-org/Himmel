@@ -14,11 +14,13 @@ At a point where a piece of work is finished and checked, not after every edit:
 
 - **plan** — reserved, does nothing.
 - **execute** — a plan exists: carry it out step by step.
-- **prcheck** — steps 3 to 5 of `AGENTS.md`: run the proof and the tests of the touched piece,
-  start your reader and your judge, fix what they name.
-- **pr** — push and open the pull request with what `AGENTS.md` lists under "What you hand in".
+- **prcheck** — step 3 of `AGENTS.md`: the small checks, then the proof and the tests of the
+  touched piece. Steps 5 and 6 (the reader, then the judge, fix what they name) come after **pr**,
+  once GitHub's checks are green.
+- **pr** — step 4: push and open the pull request with what `AGENTS.md` lists under "What you hand
+  in".
 - **ticket** — move the Jira ticket to where it stands now.
-- **merge** — `gh pr merge --squash --auto`: GitHub merges when its checks are green. Close the
+- **merge** — step 7, `gh pr merge --squash --auto`: GitHub merges when its checks are green. Close the
   ticket if this change completes it.
 - **public** — retired, nothing to run.
 - **handover** — write the handover.
