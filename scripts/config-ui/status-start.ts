@@ -60,7 +60,7 @@ async function changeNames(repo: string, main: string, landed: Commit[], seen: C
   const merges = new Set(same.values()), label = (c: Commit) => `${bare(c.title)}\0${c.made}`, of = new Map<string, Set<string>>(), lines = new Map<string, string>();
   for (const c of [...landed, ...seen]) of.set(label(c), (of.get(label(c)) ?? new Set<string>()).add(c.hash));
   await Promise.all([...of.values()].filter((g) => g.size > 1).flatMap((g) => [...g]).map(async (hash) => {
-    const text = await git(repo, ["show", "-U0", "--binary", "--no-ext-diff", "--no-textconv", "--format=x", hash]);
+    const text = await git(repo, ["show", "-U0", "--binary", "--no-ext-diff", "--no-textconv", "--format=format:x", hash]);
     lines.set(hash, text ? text.replace(/^(?:index |@@ ).*$/gm, "") : hash);
   }));
   return (c) => same.get(c.hash) ?? (merges.has(c.hash) ? c.hash : `${label(c)}\0${lines.get(c.hash) ?? ""}`);
