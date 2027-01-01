@@ -18,14 +18,23 @@ commands() {
   for list in "$@"; do jq -r '.. | objects | .command // empty' "$ROOT/$list" || return 1; done
 }
 code() { grep -vE '^[[:space:]]*#' "$ROOT/$1"; }
-starts() { grep -qE "(^|[^A-Za-z0-9_.-])$1\.sh([^A-Za-z0-9_.-]|$)" <<<"$2" && [ -n "$(git -C "$ROOT" ls-files -- "*/$1.sh")" ]; }
+starts() {
+  local path root
+  while IFS= read -r path; do
+    for root in "$ROOT" "$ROOT/scripts/hooks" "$ROOT/marketplace/plugins/himmel-ops" "$ROOT/marketplace/plugins/himmel-guard"; do
+      [ ! -f "$root/$path" ] || return 0
+    done
+  done < <(tr ' \t"+\\=,;()' '\n' <<<"$2" | tr "'" '\n' | grep -E "(^|/)$1\.sh$" | sed -E 's|^\$[{]?[A-Z_]+[}]?/||' | sort -u)
+  return 1
+}
 
 # shellcheck disable=SC2086
 if ! {
   by_plugin="$(commands $PLUGINS)" \
   && listed="$(commands .claude/settings.json .codex/hooks.json .agents/hooks.json && code scripts/hooks/antigravity-hook-adapter.sh | grep -vE 'emit_deny|echo ')" \
   && installed="$(grep '"script":' "$ROOT/scripts/lib/wire-pretooluse-hooks.sh")" \
-  && mac="$(code scripts/machine-setup/macos.sh | grep 'ARM_HOOK=')"
+  && gate="$(sed -n 's/^WIRE_MERGE_GATE_NAME=//p' "$ROOT/scripts/lib/wire-pretooluse-hooks.sh" | tr -d "\"'")" && [ -n "$gate" ] \
+  && mac="$(code scripts/machine-setup/macos.sh)"
 }; then
   echo "FAIL a hook list could not be read" >&2
   exit 1
@@ -37,9 +46,11 @@ wrong_rows() {
     for name in $(grep -oE '`[a-z][a-z0-9-]+`' <<<"$cell" | tr -d '`'); do
       case "$cell" in *'*(plugin)*'*) starts "$name" "$by_plugin" || echo "$name:no-plugin-starts-it"; continue ;; esac
       starts "$name" "$listed$by_plugin" && continue
-      if starts "$name" "$installed"; then
+      if [ "$name" = "$gate" ] && [[ $cell == *"your user"* ]]; then
+        echo "$name:only-a-project-gets-it"
+      elif starts "$name" "$installed"; then
         case "$cell" in *"only where the installer added it"*) ;; *) echo "$name:does-not-say-installer" ;; esac
-      elif starts "$name" "$mac"; then
+      elif starts "$name" "$mac" && grep 'bash .*register-auto-arm-hook\.sh' <<<"$mac" >/dev/null; then
         case "$cell" in *"only where the Mac setup script added it"*) ;; *) echo "$name:does-not-say-Mac-setup" ;; esac
       else
         echo "$name:nothing-starts-it"
@@ -61,8 +72,10 @@ control() {
 }
 control "a check that nothing starts is found" '`made-up-check`' 'made-up-check:nothing-starts-it'
 if starts block-read-secrets 'bash scripts/hooks/block-read-secrets.sh.disabled'; then bad "control: a switched-off path is not a start" "it passed"; else ok "control: a switched-off path is not a start"; fi
+if starts block-read-secrets 'bash "$CLAUDE_PROJECT_DIR/missing/block-read-secrets.sh"'; then bad "control: a path to no file is not a start" "it passed"; else ok "control: a path to no file is not a start"; fi
 control "a check in a hook list passes" '`block-read-secrets`' ''
 control "a check that only the installer adds must say so" '`block-edit-on-main`' 'block-edit-on-main:does-not-say-installer'
+control "the merge gate goes to a project only" '`block-unresolved-cr-merge` *(only where the installer added it, to your project or your user)*' 'block-unresolved-cr-merge:only-a-project-gets-it'
 control "a check that only the Mac setup adds must say so" '`auto-arm-on-cap`' 'auto-arm-on-cap:does-not-say-Mac-setup'
 control "a wrong plugin mark is found" '`mcp-policy` *(plugin)*' 'mcp-policy:no-plugin-starts-it'
 

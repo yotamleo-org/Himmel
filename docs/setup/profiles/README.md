@@ -6,8 +6,8 @@ When the installer asks, its first question is the install profile. The command
 in the install guide, `install --scope project`, asks no profile question and takes
 `starter`. An install profile only fills in default answers. A first install on a computer asks only the
 main questions and takes the default for the rest, listing them at the end;
-`install --ask-all` asks every question that applies to your answers; where the
-installer has run before, it does so without the flag. Nothing is final: you can run the
+`install --ask-all`, without `--scope`, asks every question that applies to your answers; where the
+installer has run before, a plain `install` does so too. Nothing is final: you can run the
 installer again, switch scope, or undo the whole install.
 
 The install profile is one of three separate choices. The second is the

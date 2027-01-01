@@ -398,7 +398,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `block-unresolved-cr-merge` *(only where the installer added it, to your project)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
 | `block-agent-native-egress` *(plugin)* | an `mcp__*agent-native*` call (hosted Builder.io MCP) from a salus session, or with a payload naming salus or a PHI root | HARD (fail-closed) | none (salus × builder-io is a hard matrix cell) |
-| `auto-arm-on-cap` *(only where the Mac setup script added it)* | the usage cap is near | watchdog (fail-open; stops the session once and asks for a handover; it schedules nothing) | `AUTO_ARM_DISABLE=1` |
+| `auto-arm-on-cap` *(only where the Mac setup script added it)* | the usage cap is near | watchdog (fail-open; blocks one tool call and asks for a handover; the session can go on, and nothing is scheduled) | `AUTO_ARM_DISABLE=1` |
 | `auto-approve-safe-bash` | safe read-only Bash shapes | not a veto — only ever emits *allow* | comment out its stanza to disable |
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
@@ -1091,8 +1091,8 @@ switch:
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
 2. **Resume after a usage cap** — T3 Code resumes a stopped thread only if you
    turn on **Resume after usage limits**, which is off by default; while it is
-   off, nothing resumes the thread. himmel stops a session that nears its cap
-   only where the Mac setup script added the cap watchdog
+   off, nothing resumes the thread. himmel asks a session that nears its cap
+   to wind down, and does not stop it, only where the Mac setup script added the cap watchdog
    ([account switch](handover/chief-sections/account-switch.md)).
 3. **Telegram `/arm`** — sends a handover to the registered T3 chief thread at
    once. It schedules nothing.

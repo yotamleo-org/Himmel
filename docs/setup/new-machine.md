@@ -1027,7 +1027,7 @@ himmel for every project it also installs the plugins and wires the statusline,
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
 To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
-Updating the himmel checkout is what delivers himmel updates; marketplace `autoUpdate` does not.
+Updating the himmel checkout is what delivers himmel updates; marketplace `autoUpdate` does not, while the marketplace is a folder of that checkout (the normal setup).
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check

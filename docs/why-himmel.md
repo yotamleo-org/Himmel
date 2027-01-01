@@ -164,8 +164,7 @@ render time.
 ## What that buys you
 
 - **Unattended runs that stop cleanly.** A scoped ticket runs end to end
-  (branch, build, self-review, PR), and a shift stops when it hits a blocker only
-  you can resolve.
+  (branch, build, self-review, PR).
 - **Review before merge.** In a himmel checkout, a push writes a review-owed
   marker; the PR gate refuses while it exists; a clean multi-agent review
   clears it. On GitHub, the merge gate refuses a merge Claude starts until CI
