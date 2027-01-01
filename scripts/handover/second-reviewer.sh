@@ -25,7 +25,7 @@ older_settings() (
   load_dotenv --root "$root" CR_PROFILE 2>/dev/null
   load_policy --root "$root" CR_REQUIRE_CROSS_MODEL 2>/dev/null || { echo "second-reviewer: CR_REQUIRE_CROSS_MODEL in ~/.himmel/config.json cannot be read" >&2; exit 2; }
   rc=0
-  list="$(critics_config_resolve "$here")" || rc=$?
+  list="$(critics_config_resolve "$here/../cr")" || rc=$?
   case "$rc" in
     0) case "$list" in *'"review":"no_code_review"'*) echo off; exit 0 ;; esac ;;
     3) ;;
