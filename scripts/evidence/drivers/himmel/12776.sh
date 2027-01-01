@@ -25,7 +25,7 @@ mkdir -p "$logs" "$w/bin" "$w/disk" "$w/records" "$w/.config/himmel" "$w/réview
 openssl rand -hex 32 > "$w/.config/himmel/go-hmac.key"
 chmod 600 "$w/.config/himmel/go-hmac.key"
 kit=scripts/handover/chief-kit
-cp -R scripts/{lib,lanes,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
+cp -R scripts/{lib,lanes,models,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
 cp scripts/handover/set-impl-family.sh "$w/réview/himmel/scripts/handover/"
 cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/réview/himmel/scripts/api-lane/"
 cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"

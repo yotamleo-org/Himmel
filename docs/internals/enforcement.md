@@ -707,11 +707,10 @@ unchanged; only the launcher's own process count falls.
   `--entry-timeout-s=180`. Both are started by `phase-entry.sh`, which may use
   10 s of its own first, so their entries carry `"timeout": 192`: 180, those 10
   and 2 to spare (R5 in `run-hook-with-bash.test.mjs` checks it). The ceiling is high so
-  that a must-run guard gets more time when the host is slow. A declared ceiling moves only the entry
-  deadline, which is the ceiling minus the safety margin below: each member's own
-  window stays capped by `memberTimeoutMs()`, so a must-run member that does not
-  decide inside its own window is still denied, and so is one that has not
-  decided by the declared deadline. A must-run member with less than its 500 ms
+  that a must-run guard gets the time it needs: its window there is four times
+  `memberTimeoutMs()`. One that does not decide inside that window is denied, and
+  so is one that has not decided by the declared deadline, which is the ceiling
+  minus the safety margin below. A must-run member with less than its 500 ms
   minimum window left before that deadline is denied without being spawned. A caller that declares no ceiling keeps the 60 s
   default and its `timeout` of at least 60 (the Antigravity PreToolUse entry,
   under its 60 s host timeout). See the SLO note below.
@@ -755,24 +754,16 @@ unchanged; only the launcher's own process count falls.
   with the launcher reporting what it dropped or denied rather than being
   killed mid-chain with the tail skipped silently.
 
-  On a declared chain, a must-run member's window is stretched 4 times when the
-  chain sees the host is slow:
-  - **pace:** once 2 members have run to completion, the lower median of their
-    times is at least 500 ms (`RUN_HOOK_CHAIN_SLOW_PACE_MS`);
-  - **load:** before that, the 1-minute load average per CPU is at least 2.0
-    (`RUN_HOOK_CHAIN_SLOW_LOAD_RATIO`; 0 means any load counts). A load that
-    cannot be read never counts as slow.
-
-  The stretched window is capped by the declared deadline: process start plus
-  the declared ceiling, minus a margin. By default the margin is the larger of
-  5 s and a twelfth of the ceiling (15 s at 180 s);
-  `RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS` replaces it. A declared chain never
-  plans past that deadline, even before any stretch. The first stretch moves the whole chain onto that deadline,
-  so a later member is never judged against the 55 s deadline the stretch has
-  already passed. Nothing else changes. A guard that refuses, crashes or breaks
-  its protocol is obeyed at any pace. A guard that still does not decide inside
-  the stretched window is denied. A chain that sees no slowness keeps the
-  windows above.
+  On a declared chain, a must-run member's window is four times as long: 60 s
+  instead of 15 s, whatever the load. A guard can be slow on a busy computer and
+  on a command with many files, and a slow guard must still decide. The window is
+  capped by the declared deadline: process start plus the declared ceiling, minus
+  a margin. By default the margin is the larger of 5 s and a twelfth of the
+  ceiling (15 s at 180 s); `RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS` replaces it.
+  The first must-run member moves the whole chain onto that deadline, so a later
+  member is never judged against the 55 s deadline that has already passed.
+  A guard that refuses, crashes or breaks its protocol is obeyed at any time. A
+  guard that does not decide inside the long window is denied, never let through.
 
 ### One chain before a shell command
 
@@ -3733,8 +3724,8 @@ A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
 `floor`); the allow is printed to stderr. It lifts every rule, the `t3-pr-route`
 merge refusal included, so wherever it reaches it also lets a T3 merge through
-that the shell route's GO and trust-path gates would refuse. The Antigravity
-adapter scrubs every `*_OK` variable, so there nothing lifts a refusal. Wired in `EXPECTED_SCRIPT_ORDER`
+that the shell route's GO and trust-path gates would refuse. On Antigravity it
+works the same way, set before T3 Code starts. Wired in `EXPECTED_SCRIPT_ORDER`
 (`wire-hook-bash.mjs`) and the `.claude/settings.json` PreToolUse stanza for
 matcher `mcp__t3-code__.*`. On Codex it runs in the `.codex/hooks.json` `mcp__.*`
 chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`.
@@ -4842,8 +4833,8 @@ that cannot execute.
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
 and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
-A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
-a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
+A weekly budget override validated by `scripts/lib/usage-lift.sh` leaves weekly HARD at 100;
+a standing override raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
 original defaults. Invalid/unreadable lifts warn and retain defaults; absent
 lifts retain the existing policy and refusal message. WARN is unchanged.
@@ -4960,9 +4951,7 @@ the tool still trims and expands it before it writes or reads.
 
 Every deny names its class, the remedy and the bypass. Bypass (single run, operator
 only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
-reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
-strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed.
+reopens the raw-path gap of every file guard behind this one.
 
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 
@@ -7233,7 +7222,9 @@ Codex weekly budget:
 
 `scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
 no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
-defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). The weekly
+bucket counts as empty at 100 percent used, the five-hour bucket at 98
+(`GEMINI_QUOTA_FLOOR`, default 0.02 left). It
 accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
 a missing `status` counts as success. It fails closed: a bucket without a numeric
 `remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with

@@ -406,7 +406,7 @@ command: it recovers an interrupted session. `/handover repos` browses the
 registry.
 
 What an adopted project of your own gets of `/handover` is in
-[getting-started.md](getting-started.md#your-first-loop).
+[install.md](setup/install.md#minimal-config).
 
 Full handover internals:
 [docs/internals/handover-system.md](internals/handover-system.md).
