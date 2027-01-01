@@ -1691,15 +1691,16 @@ _go_pr_hold() (
     [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
-            out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
+            out=$("$JIRA_CMD" get "$key" --json 2>/dev/null) || held "cannot read $key from Jira"
         else
             common=$(git -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
                 || held "cannot read $key from Jira"
-            out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" 2>/dev/null) \
+            out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" --json 2>/dev/null) \
                 || held "cannot read $key from Jira"
         fi
-        case "$out" in "$key"$'\t'*) ;; *) held "Jira's answer for $key is not a ticket line" ;; esac
-        for label in $(printf '%s\n' "$out" | sed -n 's/^Labels: //p' | head -n 1 | tr ',' ' '); do
+        labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k then .fields.labels[] else error("key") end' 2>/dev/null) \
+            || held "Jira's answer for $key is not the ticket's data"
+        for label in $labels; do
             case "$label" in
                 held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;
             esac
