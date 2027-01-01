@@ -90,9 +90,9 @@ printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes
     "$(ref 'a|b' "$lost" '')" \
     "$(ref away 0000000000000000000000000000000000000001 '{"number":5,"state":"CLOSED"}')" > "$tmp/refs.json"
 
-objs_before="$(find "$repo/.git/objects" -type f | wc -l | tr -d ' ')"
+objs_before="$(g count-objects -v)" || exit 1
 out="$(cd "$repo" && bash "$SCRIPT" list 2>&1)"; check "list" "$?" 0
-objs_after="$(find "$repo/.git/objects" -type f | wc -l | tr -d ' ')"
+objs_after="$(g count-objects -v)" || exit 1
 check "list writes no git objects" "$objs_after" "$objs_before"
 has "closed with no word is listed" "$out" "| #11 |"
 lacks "closed with a reason is not listed" "$out" "| #12 |"
