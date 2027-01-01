@@ -9,23 +9,23 @@ Three steps, in this order:
 3. **Repair.** `himmelctl ensure` repairs what it can and names what you must do by hand.
    Then run `himmelctl status` again.
 
-If your terminal does not know `himmelctl`, write `node ~/himmel/scripts/himmelctl/bin.js`
-in its place.
+If `himmelctl` is not on your `PATH`, use `node ~/himmel/scripts/himmelctl/bin.js` instead.
 
 ## himmel refused something
 
-A refusal means that himmel works. Read its first line; most say why, and how to go on.
+A refusal means that a guardrail works as intended. Most say in the first lines why, and how to
+go on.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| `ERROR: Committing directly on 'main' is not allowed.` | Changes are made on a branch, in a folder of their own. | Run `bash scripts/worktree.sh new feat/my-change` in your project and work in the folder it prints. |
+| `ERROR: Committing directly on 'main' is not allowed.` | Each change is made on a branch in its own Git worktree. | Run `bash scripts/worktree.sh new feat/my-change` in your project and work in the worktree it prints. |
 | `ERROR: Direct push to 'main' is not allowed.` | Changes reach main through a pull request. | Push your branch and open a pull request. |
 | `COMMIT REJECTED: no ticket reference matched:` | Every commit message needs a ticket reference by default. The pattern printed right after the message is the one in force. On a starter install it is `#` and a number, such as `#1`; your own pattern, a Jira project key or a tracker prefix changes it. | Add a reference that matches the printed pattern, for example `git commit -m "feat: add hello #1"`. To drop the rule for every project on this machine, run `himmelctl config set commit.tracker none`. |
 | `COMMIT REJECTED: message does not match conventional commit format.` | Commit messages follow the conventional format `type(scope): message`, with a type such as `feat`, `fix`, `docs` or `chore`. | Reword the message, for example `git commit -m "docs: explain the setup #1"`. The refusal lists every type it accepts. |
-| `gitleaks not found on PATH` | Every commit is searched for secrets, and the program that does it is missing. | Install gitleaks; the message says how. Then commit again. |
-| `gitleaks found a secret in the staged changes` | The commit holds something that looks like a key or a password. | The lines above the message name the file and the line. Take the secret out, `git add` the file and commit again. |
-| `block-edit-on-main: refusing to edit` | The agent tried to change a file in the main folder of your project. Switching the branch there does not help. | Make a folder for the change, as in the first row, and let the agent work there. |
-| `block-read-secrets: refusing` | The agent tried to read a file that may hold passwords or keys. | Nothing: this is what the check is for. Tell the agent what it needs to know, without the secret. |
+| `gitleaks not found on PATH` | Every commit is scanned for secrets with gitleaks, which is not installed. | Install gitleaks; the message says how. Then commit again. |
+| `gitleaks found a secret in the staged changes` | The staged changes contain something that looks like a key or a password. | The lines above the message name the file and the line. Remove the secret, stage the file again and commit. |
+| `block-edit-on-main: refusing to edit` | The agent tried to edit a file in the primary checkout of your project. Switching the branch there does not help. | Create a worktree, as in the first row, and let the agent work there. |
+| `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`. | Nothing: this is what the check is for. Give the agent the non-secret facts it needs. |
 
 The two `block-` checks work with Claude Code and Codex. Codex runs them only after you have
 opened `codex` in the project, typed `/hooks` and approved them.
@@ -48,13 +48,13 @@ opened `codex` in the project, typed `/hooks` and approved them.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| `checkout has uncommitted changes — refusing to` | Somebody changed files in the himmel download. | Look at them with `git -C ~/himmel status`, then commit them or put them aside, and update again. |
-| `histories diverged; resolve manually, then re-run` | Your himmel download holds commits that himmel does not have. | Look at both before you choose. |
-| `himmel update is NOT complete` | A part of the update was skipped. | The same line names the part. Put it right, then update again. |
-| `ERROR: non-interactive run without --yes` | The uninstall asks before it starts, and here nobody can answer. | Run it in your own terminal. |
+| `checkout has uncommitted changes — refusing to` | The himmel clone has local changes. | Look at them with `git -C ~/himmel status`, then commit or stash them, and update again. |
+| `histories diverged; resolve manually, then re-run` | Your himmel clone has commits that the release does not have. | Compare the two before you decide which to keep. |
+| `himmel update is NOT complete` | A part of the update was skipped. | The same line names the part. Fix the cause, then update again. |
+| `ERROR: non-interactive run without --yes` | The uninstall asks for confirmation, and there is no terminal to answer in. | Run it in your own terminal. |
 | `himmelctl: projects remove is operator-only` | You, not an agent, decide to take himmel out of a project. | Run it in your own terminal. |
 | `NEEDS YOU` | The uninstall counts here what it left alone, for example because it was changed since the install. | Read the list under it and decide about each line yourself. |
-| `Uninstall INCOMPLETE` | At least one step did not run. | The lines under it name the steps. Put the cause right, then uninstall again. |
+| `Uninstall INCOMPLETE` | At least one step did not run. | The lines under it name the steps. Fix the cause, then uninstall again. |
 
 ## Checking the install
 
