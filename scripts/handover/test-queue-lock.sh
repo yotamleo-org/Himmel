@@ -198,6 +198,52 @@ SH
     rm -rf "$lk.claim"
     bash "$LIB" release "$doc" holder8274force >/dev/null 2>&1
 
+    doc="$HANDOVER_DIR/release-audit-snapshot.md"; : > "$doc"
+    lk="$HANDOVER_DIR/.locks/queue/release-audit-snapshot.lock"
+    bash "$LIB" acquire "$doc" audit-old >/dev/null 2>&1
+    out="$(bash -c '
+        ql_lib=$1 doc=$2
+        . "$ql_lib"
+        eval "$(declare -f _ql_release_claim_take | sed "1s/_ql_release_claim_take/_ql_original_release_claim_take/")"
+        _ql_release_claim_take() {
+            QUEUE_LOCK_TAKEOVER=1 bash "$ql_lib" acquire "$doc" audit-new || return "$?"
+            _ql_original_release_claim_take "$@"
+        }
+        QUEUE_LOCK_FORCE_RELEASE=1 queue_lock_release "$doc"
+    ' _ "$LIB" "$doc" 2>&1)"; a_rc=$?
+    if [ "$a_rc" -eq 0 ] && [ ! -e "$lk" ] \
+        && grep -q 'FORCED RELEASE of session=audit-new .*release-audit-snapshot.lock' "${lk%/*}/takeovers.log"; then
+        pass "force-release audit names the holder acquired before its release claim"
+    else
+        fail "force-release audit after takeover: rc=$a_rc out=$out"
+    fi
+
+    doc="$HANDOVER_DIR/release-mutex-diagnostics.md"; : > "$doc"
+    lk="$HANDOVER_DIR/.locks/queue/release-mutex-diagnostics.lock"
+    bash "$LIB" acquire "$doc" mutex-holder >/dev/null 2>&1
+    for mode in normal force; do
+        out="$(bash -c '
+            . "$1"
+            _ql_with_queue_mutation() { return "$mutation_rc"; }
+            mutex_release() {
+                local mutation_rc=$1
+                if [ "$mode" = force ]; then QUEUE_LOCK_FORCE_RELEASE=1 queue_lock_release "$doc"
+                else queue_lock_release "$doc" mutex-holder; fi
+            }
+            doc=$2 mode=$3
+            mutex_release 4; echo "BUSY=$?"
+            mutex_release 127; echo "UNAVAILABLE=$?"
+        ' _ "$LIB" "$doc" "$mode" 2>&1)"
+        if grepq "$out" '^BUSY=2$' && grepq "$out" '^UNAVAILABLE=1$' \
+            && grepq "$out" 'a queue update is in progress' && grepq "$out" 'could not lock the queue directory' \
+            && [ -f "$lk/owner.json" ] && [ ! -e "$lk.claim" ]; then
+            pass "$mode release distinguishes queue mutex contention and backend failure"
+        else
+            fail "$mode release mutex diagnostics: $out"
+        fi
+    done
+    bash "$LIB" release "$doc" mutex-holder >/dev/null 2>&1
+
     if [ "$(id -u)" -ne 0 ]; then
         doc="$HANDOVER_DIR/release-t8274-brand.md"; : > "$doc"
         lk="$HANDOVER_DIR/.locks/queue/release-t8274-brand.lock"
@@ -1168,6 +1214,8 @@ mkdir -p "$FAKE_QL/handover" "$FAKE_QL/lib"
 cp "$SCRIPT_DIR/queue-lock.sh" "$FAKE_QL/handover/queue-lock.sh"
 cp "$SCRIPT_DIR/../lib/py-armor.sh" "$FAKE_QL/lib/py-armor.sh"
 cp "$SCRIPT_DIR/../lib/prim.sh" "$FAKE_QL/lib/prim.sh"
+cp "$SCRIPT_DIR/../lib/flock.sh" "$FAKE_QL/lib/flock.sh"
+cp -R "$SCRIPT_DIR/../lib/flock-fallback" "$FAKE_QL/lib/"
 if cp "$PRE_1344_LIB" "$FAKE_QL/lib/handover-path.sh" \
     && ! grep -q '^_arm_registry_identity_path()' "$FAKE_QL/lib/handover-path.sh" \
     && ! grep -q '^_hp_arms_record_matches_path()' "$FAKE_QL/lib/handover-path.sh"; then
@@ -3505,6 +3553,134 @@ if [ "$rc" -eq 2 ] && grep -q 'sign of life' "$TMPDIR_ROOT/woke.out" && grep -qF
 else
     fail "T10367 woke: (rc=$rc out=$(cat "$TMPDIR_ROOT/woke.out"))"
 fi
+
+l_lock heartbeat-at-delete "$DEAD_TOKEN" "$DEAD_HOST"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -rf ] && [ "$2" = "$L_LK" ]; then
+            bash "$LIB" heartbeat "$L_DOC" "$DEAD_TOKEN" > "$TMPDIR_ROOT/heartbeat-at-delete.out" 2>&1
+            printf '%s\n' "$?" > "$TMPDIR_ROOT/heartbeat-at-delete.rc"
+        fi
+        command rm "$@"
+    }
+    queue_lock_acquire "$L_DOC" second
+) > "$TMPDIR_ROOT/takeover-at-delete.out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$TMPDIR_ROOT/heartbeat-at-delete.rc")" = 2 ] \
+    && grep -q '"session":"second"' "$L_LK/owner.json"; then
+    pass "a heartbeat cannot refresh a holder between the takeover's final check and delete"
+else
+    fail "heartbeat at takeover delete: takeover=$rc heartbeat=$(cat "$TMPDIR_ROOT/heartbeat-at-delete.rc" 2>/dev/null) out=$(cat "$TMPDIR_ROOT/takeover-at-delete.out")"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+
+l_lock heartbeat-before-delete-lock "$DEAD_TOKEN" "$DEAD_HOST"
+old_record=$(cat "$L_LK/owner.json")
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    eval "$(declare -f _ql_with_queue_mutation | sed '1s/_ql_with_queue_mutation/_ql_original_queue_mutation/')"
+    _ql_with_queue_mutation() {
+        if [ "$1" = _ql_takeover_remove_if_unchanged ] || [ "$2" = _ql_takeover_remove_if_unchanged ]; then
+            bash "$LIB" heartbeat "$L_DOC" "$DEAD_TOKEN" > "$TMPDIR_ROOT/heartbeat-before-delete-lock.out" 2>&1
+            printf '%s\n' "$?" > "$TMPDIR_ROOT/heartbeat-before-delete-lock.rc"
+        fi
+        _ql_original_queue_mutation "$@"
+    }
+    queue_lock_acquire "$L_DOC" second
+) > "$TMPDIR_ROOT/takeover-after-heartbeat.out" 2>&1
+rc=$?
+heartbeat_rc=$(cat "$TMPDIR_ROOT/heartbeat-before-delete-lock.rc" 2>/dev/null)
+if [ "$rc" -eq 2 ] && [ "$heartbeat_rc" = 0 ] \
+    && grep -Fq "\"session\":\"$DEAD_TOKEN\"" "$L_LK/owner.json" \
+    && [ "$(cat "$L_LK/owner.json")" != "$old_record" ]; then
+    pass "takeover rechecks ownership after a heartbeat wins the queue mutex"
+else
+    fail "heartbeat before takeover mutex: takeover=$rc heartbeat=$heartbeat_rc out=$(cat "$TMPDIR_ROOT/takeover-after-heartbeat.out")"
+fi
+bash "$LIB" release "$L_DOC" "$DEAD_TOKEN" >/dev/null 2>&1
+
+l_lock claim-expiry-snapshot "$DEAD_TOKEN" "$DEAD_HOST"
+CLAIM="$L_LK.claim"
+mkdir "$CLAIM"; printf '%s' old-expiry > "$CLAIM/owner"
+_t_touch_at "$(( $(date -u +%s) - 300 ))" "$CLAIM"
+EXPIRY_GATE="$TMPDIR_ROOT/claim-expiry.gate"
+RELEASE_GATE="$TMPDIR_ROOT/claim-expiry-release.gate"
+: > "$EXPIRY_GATE"; : > "$RELEASE_GATE"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -rf ] && [ "$2" = "$CLAIM" ]; then
+            QUEUE_LOCK_TEST_PAUSE_AT=claim-delete QUEUE_LOCK_TEST_PAUSE_FILE="$EXPIRY_GATE" _ql_test_pause claim-delete
+        fi
+        command rm "$@"
+    }
+    queue_lock_acquire "$L_DOC" expiry-winner
+) > "$TMPDIR_ROOT/expiry.out" 2>&1 & expiry_pid=$!
+f_wait_reached "$EXPIRY_GATE" || fail "expired claim delete never reached its pause point"
+(
+    trap - EXIT
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    _ql_takeover_claim_release "$CLAIM" old-expiry || exit 1
+    QUEUE_LOCK_FORCE_RELEASE=1 QUEUE_LOCK_TEST_PAUSE_AT=forced-proved QUEUE_LOCK_TEST_PAUSE_FILE="$RELEASE_GATE" \
+        queue_lock_release "$L_DOC"
+) > "$TMPDIR_ROOT/expiry-release.out" 2>&1 & expiry_release_pid=$!
+replacement_reached=0
+if f_wait_reached "$RELEASE_GATE"; then replacement_reached=1; fi
+rm -f "$EXPIRY_GATE"
+wait "$expiry_pid"; expiry_rc=$?
+rm -f "$RELEASE_GATE"
+wait "$expiry_release_pid"; expiry_release_rc=$?
+if [ "$replacement_reached" = 0 ] && [ "$expiry_rc" = 0 ] && [ "$expiry_release_rc" = 1 ] \
+    && grep -q '"session":"expiry-winner"' "$L_LK/owner.json"; then
+    pass "claim expiry cannot cross a release that replaces the inspected claim"
+else
+    fail "expiry snapshot: replacement=$replacement_reached takeover=$expiry_rc release=$expiry_release_rc"
+fi
+bash "$LIB" release "$L_DOC" expiry-winner >/dev/null 2>&1
+
+l_lock claim-drop-snapshot "$DEAD_TOKEN" "$DEAD_HOST"
+CLAIM="$L_LK.claim"
+mkdir "$CLAIM"; printf '%s' old-drop > "$CLAIM/owner"
+_t_touch_at "$(( $(date -u +%s) - 300 ))" "$CLAIM"
+DROP_GATE="$TMPDIR_ROOT/claim-drop.gate"
+RELEASE_GATE="$TMPDIR_ROOT/claim-drop-release.gate"
+: > "$DROP_GATE"; : > "$RELEASE_GATE"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -f ] && [ "$2" = "$CLAIM/owner" ]; then
+            QUEUE_LOCK_TEST_PAUSE_AT=claim-unlink QUEUE_LOCK_TEST_PAUSE_FILE="$DROP_GATE" _ql_test_pause claim-unlink
+        fi
+        command rm "$@"
+    }
+    _ql_takeover_claim_release "$CLAIM" old-drop
+) > "$TMPDIR_ROOT/drop.out" 2>&1 & drop_pid=$!
+f_wait_reached "$DROP_GATE" || fail "claim drop never reached its pause point"
+bash "$LIB" acquire "$L_DOC" drop-first > "$TMPDIR_ROOT/drop-acquire.out" 2>&1
+drop_acquire_rc=$?
+if [ "$drop_acquire_rc" = 0 ]; then
+    ( QUEUE_LOCK_FORCE_RELEASE=1 QUEUE_LOCK_TEST_PAUSE_AT=forced-proved QUEUE_LOCK_TEST_PAUSE_FILE="$RELEASE_GATE" \
+        bash "$LIB" release "$L_DOC" ) > "$TMPDIR_ROOT/drop-release.out" 2>&1 & drop_release_pid=$!
+    f_wait_reached "$RELEASE_GATE" || fail "replacement release never reached its pause point"
+fi
+rm -f "$DROP_GATE"
+wait "$drop_pid"; drop_rc=$?
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" drop-winner >/dev/null 2>&1; final_rc=$?
+rm -f "$RELEASE_GATE"
+if [ "$drop_acquire_rc" = 0 ]; then wait "$drop_release_pid"; fi
+if [ "$drop_acquire_rc" = 2 ] && [ "$drop_rc" = 0 ] && [ "$final_rc" = 0 ] \
+    && grep -q '"session":"drop-winner"' "$L_LK/owner.json"; then
+    pass "a claimant checking its brand cannot unlink a replacement release claim"
+else
+    fail "drop snapshot: first takeover=$drop_acquire_rc drop=$drop_rc final takeover=$final_rc"
+fi
+bash "$LIB" release "$L_DOC" drop-winner >/dev/null 2>&1
 
 l_lock both-keys 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
 mv "$L_LK" "$F_HO/.locks/queue/both-legacy.lock"

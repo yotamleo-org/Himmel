@@ -15,7 +15,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected '$2' got '$3'
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1: '$2' not in $3"; fi; }
 hasnt() { if grep -qE -- "$2" "$3" 2>/dev/null; then bad "$1: /$2/ found in $3"; else ok "$1"; fi; }
 
-export HOME="$W/home" HIMMEL_FLOW_RUNS_LEDGER="$W/flow-runs.jsonl" CR_LEDGER="$W/ledger.jsonl"
+export HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLOW_RUNS_LEDGER="$W/flow-runs.jsonl" CR_LEDGER="$W/ledger.jsonl"
 mkdir -p "$HOME"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-cfp-claude-test"}}' > "$HOME/.claude.json"
 # shellcheck source=../lib/usage-cache-identity.sh

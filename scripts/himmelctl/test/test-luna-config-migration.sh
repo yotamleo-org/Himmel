@@ -25,6 +25,8 @@ trap '[ -n "${work_raw:-}" ] && [ -d "$work_raw" ] && rm -rf "$work_raw"' EXIT
 # shellcheck source=../../lib/canon-path.sh
 . "$repo/scripts/lib/canon-path.sh"
 work=$(canon_path_native "$work_raw") || { echo "FAIL: canon $work_raw" >&2; exit 1; }
+export HOME="$work" HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
+unset HIMMEL_LUNA_CONFIG_PATH
 
 if command -v sha256sum >/dev/null 2>&1; then
   _sha256() { sha256sum "$1" | cut -d' ' -f1; }
@@ -385,7 +387,8 @@ else
 fi
 
 mkdir -p "$txn/real/.himmel"; f="$txn/real/.himmel/config.json"; printf '{"version":1}\n' > "$f"; b=$(sha "$f")
-out=$(env -i PATH="$PATH" HOME="$txn/real" HIMMEL_CONFIG_AUDIT_DIR="$txn/real/state" HIMMEL_CONFIG_DIR="$txn/real/.himmel" \
+printf 'console.log(JSON.stringify({ model: "sonnet" }));\n' > "$txn/real/route.mjs"
+out=$(env -i PATH="$PATH" HOME="$txn/real" HIMMEL_POLICY_FOLLOWS_HOME=1 LUNA_CONFIG_ROUTE_MJS="$txn/real/route.mjs" HIMMEL_CONFIG_AUDIT_DIR="$txn/real/state" HIMMEL_CONFIG_DIR="$txn/real/.himmel" \
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$txn/real/no.env" CLAUDECODE=1 HIMMEL_LUNA_CONFIG_PATH="$f" "$node_bin" -e '
 const l = require(process.argv[1]);
 try { const d = l.load(); d.telegram = { chats: { general: {} } }; l.save(d); console.log("wrote"); }

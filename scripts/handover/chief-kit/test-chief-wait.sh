@@ -14,6 +14,8 @@ set -u
 KP=ACME
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/canon-path.sh
+. "$HERE/../../lib/canon-path.sh" || exit 1
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
@@ -1213,7 +1215,7 @@ dr_env
 dr_tick 3
 I="$(new_inbox dr5)"
 rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR"
-dr_bslug() { local b; b="$(realpath -m -- "$1")"; b="${b%/consoles/*}"; printf '%s-%s' "${b//[!A-Za-z0-9._-]/_}" "$(printf '%s' "$b" | cksum | cut -d' ' -f1)"; }
+dr_bslug() { local b; b="$(canon_path_partial "$1")"; b="${b%/consoles/*}"; printf '%s-%s' "${b//[!A-Za-z0-9._-]/_}" "$(printf '%s' "$b" | cksum | cut -d' ' -f1)"; }
 mkdir "$TICK_STATE_DIR/drift-wake-$(dr_bslug "$I").$(date -u +%F)"
 start "$I" "$WORK/dr5.out"
 wait_hb "$I" || fail "(dr5) no baseline heartbeat"

@@ -113,6 +113,13 @@ git checkout -q -b pr-clean main~1 && git merge -q --no-ff -m merge clean || exi
 step; rc=$?
 if command -v go > /dev/null; then [ "$rc" = 0 ]; else grep -q '^PASS git-env-scrub' "$t/out"; fi
 say $? "GitHub's step passes a clean pull request"
+git checkout -q -b half-moved 'weaker^' && git mv scripts/handover/chief-kit/platform-dropped.re scripts/handover/ && git commit -qm half || exit 2
+lints 'weaker^' 'weaker^' platform-dropped; say $? "the dropped-platform pattern can move to the shared handover folder unchanged"
+! lints half-moved half-moved platform-dropped && grep -q '^FAIL platform-dropped (exit 2)' "$t/out"; say $? "a pattern left in the scratch folder by an earlier run never stands in for a missing one"
+git checkout -q -b moved &&
+    sed 's|handover/chief-kit/platform-dropped|handover/platform-dropped|' scripts/lint/check-platform-dropped.sh > "$t/check" && cat "$t/check" > scripts/lint/check-platform-dropped.sh && git commit -qam moved || exit 2
+git checkout -q -b after-move && printf 'new.%s\n' exe > scripts/x/list.txt && git add -A && git commit -qm exe || exit 2
+! lints moved moved platform-dropped && red platform-dropped; say $? "the dropped-platform lint reads its pattern from the shared handover folder once main has it there"
 git checkout -q clean
 ! step && grep -q 'not a merge commit' "$t/out"; say $? "GitHub's step refuses a checkout that is not a merge"
 ! lints no-such-commit && grep -q 'missing or unreachable' "$t/out"; say $? "an unreadable base is red"

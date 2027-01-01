@@ -6,6 +6,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=portable-time.sh
+. "$REPO_ROOT/scripts/lib/portable-time.sh" || exit 1
 QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 RUNNER="$REPO_ROOT/scripts/ci/run-shell-tests.sh"
 
@@ -1328,7 +1330,7 @@ sq4u() {
     rq_until rq_ticket_exists W
     sleep 4
     rq_check 'W has not acquired while the ticket is fresh' rq_not rq_acquired W
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.eperm-1-1"
+    portable_touch_ago 2 "$QD/t.0.0000000001.eperm-1-1"
     rq_until rq_acquired W
     rq_check 'the inconclusive ticket still exists' test -e "$QD/t.0.0000000001.eperm-1-1"
     rq_end
@@ -1341,7 +1343,7 @@ sq5() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/t.0.0000000001.stall-1-1"
-    touch -d '2 minutes ago' "$QD/t.0.0000000001.stall-1-1"
+    portable_touch_ago 2 "$QD/t.0.0000000001.stall-1-1"
     r=$(date +%s)
     rq_start W 9
     rq_until rq_acquired W
@@ -1702,13 +1704,13 @@ sq14g() {
     rq_sleeper
     ident=$(rq_ident "$RQ_SLEEPER")
     printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
-    rq_check 'aged the lock three minutes' touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock three minutes' portable_touch_ago 3 "$QD/.decide.lock"
     rq_start W 5 HIMMEL_SUITE_SLOTS=2
     rq_until rq_ticket_exists W
     sleep 7
     rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
     rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
-    rq_check 'aged the lock eleven minutes' touch -d '11 minutes ago' "$QD/.decide.lock"
+    rq_check 'aged the lock eleven minutes' portable_touch_ago 11 "$QD/.decide.lock"
     rq_until rq_acquired W
     rq_check 'the hung live holder lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
     rq_check 'no decision lock left' rq_no_decide_lock
@@ -1975,14 +1977,6 @@ _suite_sem_uint() {
 
 _suite_sem_ppid() {
     local pid="$1" line
-    if [ -r "/proc/$pid/status" ]; then
-        while IFS= read -r line; do
-            case "$line" in
-                PPid:*) line=${line#PPid:}; printf '%s\n' "${line//[!0-9]/}"; return 0 ;;
-            esac
-        done <"/proc/$pid/status"
-        return 0
-    fi
     line=$(ps -o ppid= -p "$pid" 2>/dev/null) || line=''
     printf '%s\n' "${line//[!0-9]/}"
 }

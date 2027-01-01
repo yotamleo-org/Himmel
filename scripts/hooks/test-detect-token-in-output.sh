@@ -29,7 +29,7 @@ masked() { case "$1" in github_pat_*) printf 'github_pat_…%s' "${1:${#1}-4}" ;
 shows_only_mask() {
     local pre
     case "$2" in github_pat_*) pre=11 ;; *) pre=4 ;; esac
-    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1"
+    grep -qF "$(masked "$2")" "$1" && ! grep -qF "${2:${#2}-5}" "$1" && ! grep -qF "${2:0:pre+1}" "$1" && ! grep -qF "${2:${#2}/2:12}" "$1"
 }
 TOK_SHORT="ghp""_$(rep A 35)"
 
@@ -321,39 +321,28 @@ done
 run_hook "$(j_post Bash s14 "A=${fixtures[0]} B=$TOK_GHP")"
 if grep -q 'a GitHub token (' "$TMP/out" && grep -q 'variable B' "$TMP/out"; then pass "fixture beside a real token: only the real one is named"; else fail "mixed fixture+real: $(head -c 200 "$TMP/out")"; fi
 
-fx_pre="ghp""_HIMMELFIXTURE"
 j_write() { jq -cn --arg s "$1" --arg c "$2" \
     '{session_id:$s,tool_name:"Write",tool_input:{file_path:"/home/u/proof.sh",content:$c},tool_response:{}}'; }
-before=$(sent_count)
-fx_sum=$(mk_tok "ghp""_" "HIMMELFIXTURE$(rep Z 17)")
-fx_over="$fx_pre${pat_body:0:30}"
-for fx in "$fx_sum" "$fx_over"; do
-    run_hook "$(j_write s15 "export T=$fx")"
-    if is_placeholder "$TMP/out" "${fx:0:40}" && [ "$(sent_count)" = "$before" ]; then pass "fixture prefix, ${#fx} chars: PLACEHOLDER, not paged"; else fail "fixture prefix, ${#fx} chars (count=$(sent_count), before=$before)"; fi
-done
-if s15=$(find "$TMP/alerts" -name 's15__*') && [ -z "$s15" ]; then pass "the fixture prefix leaves no sentinel"; else fail "fixture prefix sentinel written, or the sentinel dir is unreadable"; fi
-if command -v timeout >/dev/null 2>&1; then
-    mixed="ghp""_HimmelFixture$(rep Z 23)"
-    j_write s18 "export T=$mixed $fx_over" | timeout 20 env BASHOPTS=nocasematch HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
-        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
-    rc=$?
-    if [ "$rc" = 0 ]; then pass "under nocasematch the scan still ends"; else fail "scan under nocasematch (rc=$rc)"; fi
-fi
-no_pre_over="ghp""_${pat_body:0:43}"
-late_pre=$(mk_tok "ghp""_" "xHIMMELFIXTURE$(rep Z 16)")
-other_kind=$(mk_tok "gho""_" "HIMMELFIXTURE$(rep Z 17)")
 n=0
-for real in "$no_pre_over" "$late_pre" "$other_kind" "$fx_over $TOK_GHP" "$fx_sum$TOK_GHP"; do
+for real in "$(mk_tok "ghp""_" "HIMMELFIXTURE${pat_body:0:17}")" "ghp""_HIMMELFIXTURE${pat_body:0:30}" "ghp""_${pat_body:0:43}"; do
     n=$((n + 1)); before=$(sent_count)
-    run_hook "$(j_write "s16-$n" "export T=$real")"
-    case "$real" in *"$TOK_GHP") want=$(masked "$TOK_GHP") ;; *) want='TOKEN-IN-OUTPUT LIVE' ;; esac
-    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$want" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "control $n without a leading fixture prefix still pages LIVE"; else fail "control $n silent (count=$(sent_count), before=$before)"; fi
+    run_hook "$(j_write "s15-$n" "export T=$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "no word in front excuses a token of real shape ($n)"; else fail "a token of real shape is silent ($n, count=$(sent_count), before=$before)"; fi
 done
-for k in 20 21 22; do
-    before=$(sent_count)
-    run_hook "$(j_write "s17-$k" "export T=$fx_pre$(rep Z "$k")$TOK_GHP")"
-    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued into a short fixture ($k) is still named and paged"; else fail "short fixture $k swallowed the real token (count=$(sent_count), before=$before)"; fi
+for k in 20 32 33 34 35 36 76 80; do
+    before=$(sent_count); kind="ghp""_"; [ "$k" -lt 76 ] || kind="github""_pat_"
+    run_hook "$(j_write "s17-$k" "export T=$kind$(rep Z "$k")$TOK_GHP")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued to a made-up one ($k) is still named and paged"; else fail "a made-up token ($k) swallowed the real one (count=$(sent_count), before=$before)"; fi
 done
+
+for k in 33 34 35; do
+    run_hook "$(j_write "s18-$k" "export T=ghp""_${pat_body:0:k}$TOK_GHP")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out"; then pass "a real token glued to a varied short value ($k) is named"; else fail "a varied short value ($k) swallowed the real one"; fi
+done
+for real in "$TOK_GHP" "$TOK_PAT"; do for dummy in "" "ghp""_$(rep Z 36)" "ghp""_$(rep Z 33)"; do
+    run_hook "$(j_write "s18-long-${#real}-${#dummy}" "export T=ghs""_$(rep 'a_b.c-' 20)$dummy$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$real")" "$TMP/out"; then pass "a real token of ${#real} characters behind a long made-up one and ${#dummy} more is named"; else fail "a long made-up token and ${#dummy} more swallowed the real one of ${#real} characters"; fi
+done; done
 
 g_key="AIza""Sy${pat_body:0:33}"
 g_oauth="ya29"".a0${pat_body:0:60}-_.${pat_body:5:20}"
@@ -445,13 +434,57 @@ else fail "one more combination, 3 (rc=$rc, count=$(sent_count), before=$before)
 whole="ya29"".${pat_body:0:8}ya29"".${pat_body:8:5}.${pat_body:13:6}"
 glued_live "one more combination, 4" s48 "$whole" "$(g_masked "$whole")"
 
+app_body="1234567_"
+for ((i = 0; i < 6; i++)); do app_body="$app_body${pat_body:0:30}-${pat_body:30}."; done
+TOK_APP="ghs""_${app_body%.}"
+before=$(sent_count)
+run_hook "$(j_post Bash s49 "APP_VALUE=$TOK_APP. The next sentence")"
+if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" && grep -q 'variable APP_VALUE' "$TMP/out" \
+    && shows_only_mask "$TMP/out" "$TOK_APP" && shows_only_mask "$TMP/sent.log" "$TOK_APP" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a long ghs_ token without a checksum, at the end of a sentence, pages as LIVE with its prefix and last four only"
+else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
+if command -v timeout >/dev/null 2>&1; then
+    long_body=""
+    while [ "${#long_body}" -lt 40000 ]; do long_body="$long_body$app_body"; done
+    before=$(sent_count)
+    j_post Bash s58 "T=ghs""_$long_body" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a long token of 40,000 characters pages in time"; else fail "a long token of 40,000 characters (rc=$rc, count=$(sent_count), before=$before)"; fi
+    before=$(sent_count)
+    j_post Bash s60 "T=$(printf 'ghs_%.0s' $(seq 1 10000))" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ] && grep -q 'PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then pass "10,000 prefixes in a row are judged in time"; else fail "10,000 prefixes in a row (rc=$rc, count=$(sent_count), before=$before)"; fi
+    one_char=$(printf '%040000d' 0 | tr 0 a)
+    for tail in "" bcdefgh1; do
+        before=$(sent_count); more=0; [ -z "$tail" ] || more=1
+        j_post Bash "s59-$more" "T=ghs""_$one_char$tail" | timeout 10 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+            MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+        rc=$?
+        if [ "$rc" = 0 ] && [ -s "$TMP/out" ] && [ "$(sent_count)" = "$((before + more))" ]; then pass "40,000 equal characters with ${#tail} others behind them are judged in time"; else fail "40,000 equal characters with ${#tail} others (rc=$rc, count=$(sent_count), before=$before)"; fi
+    done
+fi
+before=$(sent_count)
+run_hook "$(j_post Bash s50 "APP_VALUE=ghs""_$(rep a 520)")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "control: a long ghs_ body of one repeated character stays a placeholder"
+else fail "repeated long ghs_ body (rc=$rc, count=$(sent_count), before=$before)"; fi
+before=$(sent_count)
+run_hook "$(j_post Bash s52 "APP_VALUE=ghs""_$(rep 'a_b.c-' 20)eeee")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "control: the made-up long token the tests use, seven different characters, sends nothing"
+else fail "made-up long ghs_ token (rc=$rc, count=$(sent_count), before=$before)"; fi
+run_hook "$(j_post Bash s51 "the ghs_ prefix of an app, see ghs_installation_notes.for-every-worker_on-the-fleet.md")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "control: the ghs_ prefix alone and an ordinary name are silent"; else fail "ghs_ prefix in a sentence fired (rc=$rc)"; fi
+
 ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd)
 if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     pass "token-literal scan skipped (not a git checkout)"
 else
     g=0
-    lit=$(git -C "$ROOT" grep -lE '(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]{20,})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' 2>/dev/null) || g=$?
-    if [ "$g" = 1 ]; then pass "no suite under scripts/ holds a token-shaped literal"
+    lit=$(git -C "$ROOT" grep -lE '(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]{20,})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' marketplace templates controlplane 2>/dev/null) || g=$?
+    if [ "$g" = 1 ]; then pass "no test under scripts/ and no file under marketplace/, templates/ or controlplane/ holds a token-shaped literal"
     elif [ "$g" = 0 ]; then fail "token-shaped literal in: $lit"
     else fail "token-literal scan errored (git grep rc=$g)"; fi
 fi

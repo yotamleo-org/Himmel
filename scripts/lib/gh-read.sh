@@ -271,7 +271,7 @@ _ghr_summary() {
         esac
     done
     out="${out# }"
-    out=$(printf '%s' "$out" | tr '\n\t' '  ' | sed -E 's/(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g')
+    out=$(printf '%s' "$out" | tr '\n\t' '  ' | sed -E 's/ghs_[A-Za-z0-9_.-]{100,}|(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g')
     printf '%s' "${out:0:120}"
 }
 
