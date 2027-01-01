@@ -20,13 +20,15 @@ folders inside the git project you work in, when git tracks nothing in them:
   that git neither tracks nor ignores
 - `venv` and `.venv`, when they hold a `pyvenv.cfg`
 
-A lock file such as `package-lock.json` may stand in the same line, tracked or
-not: `rm -f` may remove it anyway, and the next install writes it again.
+A lock file such as `package-lock.json` passes too, alone or beside such a
+folder, tracked or not: `rm -f` may remove it anyway, and the next install writes it again.
 
 Two `find` lines pass too, from the folder you are in:
 `find . -name __pycache__ -type d -exec rm -rf {} +` and
-`find . -name '*.pyc' -delete`. They pass only when git tracks none of these
-files, no other repository lies below, and Python can make every file again.
+`find . -name '*.pyc' -delete`. The two conditions of the first may be
+swapped; it may also say `-prune` after them and end in `\;`. The second may also
+say `-type f`, before or after the name, and `*.pyo`. They pass only when git
+tracks none of these files, no other repository lies below, and Python can make every file again.
 
 The path must be written out. A link, a repository or worktree inside the folder,
 a variable, `..` or a wider glob is refused as before.
