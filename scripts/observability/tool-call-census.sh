@@ -106,7 +106,10 @@ LOCK=""
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$TMP_DIR" 2>/dev/null || true
-    if [ -n "$LOCK" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
+    if [ -n "$LOCK" ]; then
+        rm -f "$LOCK/owner"
+        rmdir "$LOCK" 2>/dev/null || true
+    fi
 }
 trap cleanup EXIT
 
@@ -206,18 +209,23 @@ fi
 
 mkdir -p "$(dirname "$OUT")"
 
-LOCK="$OUT.lock"
+lock_path="$OUT.lock"
 lock_tries=0
 # prim-ok: preserve the 50-attempt directory-lock refusal and external recovery path; with_lock would block on a different record.
-until mkdir "$LOCK" 2>/dev/null; do
+until mkdir "$lock_path" 2>/dev/null && claim_file "$lock_path/owner"; do
+    if [ "$?" -eq 2 ]; then
+        rmdir "$lock_path" 2>/dev/null || true
+        printf 'ERR tool-call-census: cannot claim %s\n' "$lock_path" >&2
+        exit 2
+    fi
     lock_tries=$((lock_tries + 1))
     if [ "$lock_tries" -ge 50 ]; then
-        LOCK=""
-        printf 'ERR tool-call-census: another census run holds %s\n' "$OUT.lock" >&2
+        printf 'ERR tool-call-census: another census run holds %s\n' "$lock_path" >&2
         exit 2
     fi
     sleep 0.2
 done
+LOCK="$lock_path"
 
 MERGED="$TMP_DIR/merged.jsonl"
 if [ -s "$OUT" ]; then
