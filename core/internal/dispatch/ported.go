@@ -25,6 +25,7 @@ import (
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
 	rogueschedule "himmel/core/internal/guards/block-rogue-claude-schedule"
 	tailpipe "himmel/core/internal/guards/block-tail-pipe-on-gates"
+	wholedisk "himmel/core/internal/guards/block-whole-disk-search"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
 	livesettings "himmel/core/internal/guards/blockeditlivesettings"
 	identicalretry "himmel/core/internal/guards/guard-identical-denied-retry"
@@ -67,6 +68,7 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 	"phi-read-mark.sh":               plain(phimark.Check),
 	"block-read-secrets.sh":          plain(readsecrets.Check),
 	"block-rogue-claude-schedule.sh": plain(rogueschedule.Check),
+	"block-whole-disk-search.sh":     plain(wholedisk.Check),
 	"block-tail-pipe-on-gates.sh":    plain(tailpipe.Check),
 	"guard-pr-check-literal.sh":      plain(prliteral.Check),
 	"require-quiet-run.sh":           plain(quietrun.Check),
