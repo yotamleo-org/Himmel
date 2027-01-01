@@ -349,7 +349,7 @@ install_fake
 run allow PreToolUse
 today_not_run "first call of the pinned program"
 check "the note names the digest it stands for" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
-{ head -n 1 "$NOTE" | sed "s/$(sha_of "$BIN")/$ZEROS/; s/ [^ ]*\/[^ ]* / other\/system /"; sed 1d "$NOTE"; } > "$NOTE.other"
+{ head -n 1 "$NOTE" | sed "s/$(sha_of "$BIN")/$ZEROS/; s/ $(uname -sm) / Linux i686 /"; sed 1d "$NOTE"; } > "$NOTE.other"
 cat "$NOTE.other" > "$NOTE"
 run allow PreToolUse
 today_not_run "a note for another system and digest"
