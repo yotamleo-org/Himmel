@@ -237,9 +237,9 @@ prov_read_units() {
         esac
     done
     [ -n "${PROV_READ_FOLD:-}" ] || return 0
+    [ -f "$PROV_READ_FOLD" ] || { _provread_err "the install record read at the start is gone"; return 1; }
     jq -c --arg path "$path" --argjson havepath "$have_path" --arg row "$row" --argjson haverow "$have_row" --argjson kinds "$kinds" \
-        'if type == "object" then . else ("the install record holds an entry that is not an object\n" | halt_error(5)) end
-         | select(($havepath==0) or (.path == $path))
+        'select(($havepath==0) or (.path == $path))
          | select(($haverow==0) or ((.row // "") == $row))
          | select(($kinds|length)==0 or (.kind as $k | ($kinds | index($k)) != null))' \
         "$PROV_READ_FOLD"
