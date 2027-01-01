@@ -66,10 +66,11 @@ The builder waits for the end with `merge-green.sh wait <pr>`: it says "is on ma
 
 All of this at exactly the noted version: the change is open and goes to main, no check is red or running, `tests` (or
 `ci-gate`) and `lint` passed, no review asks for changes, the reader and judge lines are there, and for a protected
-path the guard reader line too.
+path, or 3000 changed files and more (GitHub lists no more), the guard reader line too.
 
 - **Handed back**, with one line in `~/.himmel/state/chief-inbox.tsv`: a missing line, a red check, a new version,
   a hold, a clash, another base, a refusal from GitHub.
-- **Tried again in the next round:** a check still runs, GitHub does not answer, or GitHub says "not mergeable".
+- **Tried again in the next round:** a check still runs, GitHub does not answer, or GitHub says "not mergeable" or
+  "rate limit".
 - **Said once, until a round ends well again:** a round that failed or took over 10 minutes, and a GitHub that did
   not answer fully for 15 minutes.

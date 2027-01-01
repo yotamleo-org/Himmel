@@ -28,6 +28,11 @@ repo_name() {
     [[ $url =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s' "$url"
 }
 
+retry() {
+    local why
+    why="$(grep -m 1 -oE 'not mergeable|rate limit' <<< "$2")" && say "$1 waits for the next round, GitHub says: $why"
+}
+
 queue_on() { [ -e "$Q/github-queue" ]; }
 
 queue_look() {
@@ -42,8 +47,8 @@ queue_put() {
     if since="$(gh api graphql -f i="$id" -f h="$2" -f query="mutation(\$i:ID!,\$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:\$i,expectedHeadOid:\$h}){mergeQueueEntry{enqueuedAt}}}" \
         --jq '.data.enqueuePullRequest.mergeQueueEntry.enqueuedAt' 2>&1)"; then
         printf '%s %s\n' "$2" "$since" > "$Q/queued/$1" && say "$1 is in GitHub's queue"
-    elif grep -q 'not mergeable' <<< "$since"; then
-        say "$1 not mergeable yet, next round"
+    elif retry "$1" "$since"; then
+        :
     else
         back "$1" "$2" "GitHub's queue refused: $(tail -n 1 <<< "$since" | tr '\t' ' ' | cut -c1-200)"
     fi
@@ -63,7 +68,7 @@ queue_leave() {
 queue_failed() {
     local run
     run="$(gh api "repos/$R/actions/runs?event=merge_group&status=failure&per_page=100" \
-        --jq "[.workflow_runs[]|select(.head_branch|contains(\"/pr-$1-\"))][0]|select(.)|\"\(.id) \(.html_url)\"")" && [ -n "$run" ] || return 0
+        --jq "[.workflow_runs[]|select((.head_branch|contains(\"/pr-$1-\")) and .created_at >= \"$2\")][0]|select(.)|\"\(.id) \(.html_url)\"")" && [ -n "$run" ] || return 0
     printf ': %s, see %s' "$(gh api "repos/$R/actions/runs/${run%% *}/jobs?per_page=100" --jq '[.jobs[]|select(.conclusion=="failure").name]|join(", ")' | cut -c1-200)" "${run#* }"
 }
 
@@ -80,8 +85,9 @@ queue_waits() {
     [ "$head" = "$2" ] || return 1
     [[ $when != - && ! $when < $since ]] || return 0
     case "$reason" in
+        merged) ;;
         merge_conflict) back "$1" "$2" "clashes with a change that reached main before it, join main and hand the new version in" ;;
-        failed_checks) back "$1" "$2" "failed together with main in GitHub's queue$(queue_failed "$1")" ;;
+        failed_checks) back "$1" "$2" "failed together with main in GitHub's queue$(queue_failed "$1" "$since")" ;;
         *) back "$1" "$2" "GitHub's queue put it out: $reason" ;;
     esac
 }
@@ -150,6 +156,7 @@ one() {
         list="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$R/contents/$TRUST?ref=main")" \
             && files="$(gh api --paginate "repos/$R/pulls/$pr/files" --jq '.[]|.filename,(.previous_filename//empty)')" \
             && [ -n "$files" ] || { unread=1; say "$pr waits: the protected paths or its files could not be read"; return; }
+        [ "$(grep -c . <<< "$files")" -lt 3000 ] || { back "$pr" "$head" "has more files than GitHub lists, so it needs the line 'guard reader <model>: none'"; return; }
         protected "$list" <<< "$files" || rc=$?
         case "$rc" in
             0) back "$pr" "$head" "changes the protected file $HIT, the line 'guard reader <model>: none' is missing"; return ;;
@@ -162,8 +169,8 @@ one() {
     if queue_on; then queue_put "$pr" "$head"; return; fi
     if out="$(gh pr merge "$pr" --repo "$R" --squash --match-head-commit "$head" 2>&1)"; then
         say "$pr merged by this program"
-    elif grep -q 'not mergeable' <<< "$out"; then
-        say "$pr not mergeable yet, next round"
+    elif retry "$pr" "$out"; then
+        :
     elif grep -q 'part of a stack' <<< "$out" && out="$(gh api -X PUT "repos/$R/pulls/$pr/merge-async" -f merge_method=squash -f sha="$head" 2>&1)"; then
         say "$pr stack merge asked by this program"
     elif grep -q 'already pending' <<< "$out"; then
@@ -234,7 +241,7 @@ add() {
     mkdir -p "$Q/back" || die "cannot write $Q"
     new="$Q/.$pr.new"
     { printf '%s\n' "$head" "reader $3: none" "judge $4: none"; [ -z "${5:-}" ] || printf 'guard reader %s: none\n' "$5"; } > "$new" \
-        && mv "$new" "$Q/$pr" && rm -f "$Q/back/$pr" "$Q/done/$pr" "$Q/queued/$pr" && say "$pr handed in"
+        && mv "$new" "$Q/$pr" && rm -f "$Q/back/$pr" "$Q/done/$pr" && say "$pr handed in"
 }
 
 wait_for() {

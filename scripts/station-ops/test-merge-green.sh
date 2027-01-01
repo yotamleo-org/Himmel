@@ -115,6 +115,7 @@ fresh; echo '[{"name":"tests","bucket":"pass"},{"name":"lint","bucket":"pass"},{
 fresh; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; comes_back "no lint job" "older than the lint job"
 fresh; echo '[{"filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file" "protected file hooks/a.sh"
 fresh; echo '[{"filename":"b.sh","previous_filename":"hooks/a.sh"}]' > "$T/gh/files.7"; comes_back "protected file moved away" "protected file hooks/a.sh"
+fresh; jq -n '[range(3000) | {filename: "f\(.)"}]' > "$T/gh/files.7"; comes_back "as many files as GitHub lists at most" "more files than GitHub lists"
 fresh; echo 'GraphQL: no rights' > "$T/gh/no.7"; round; has "refused by GitHub: told" "$(cat "$INBOX")" "GitHub refused: GraphQL: no rights"
 
 during() { echo "$1" > "$T/gh/during-what"; cat > "$T/gh/during"; }
@@ -134,6 +135,7 @@ fresh; echo '# empty' > "$T/gh/trust"; waits "an empty list of protected paths" 
 cp "$W/scripts/ci/ci-trust-paths.txt" "$T/gh/trust"
 fresh; rm "$Q/holds"; waits "no hold list" 1
 fresh; echo 'X is not mergeable: the base branch policy' > "$T/gh/no.7"; round; stays "not mergeable yet"
+fresh; echo 'GraphQL: API rate limit exceeded' > "$T/gh/no.7"; round; stays "GitHub's rate limit"
 fresh; echo 'this is part of a stack' > "$T/gh/no.7"; round
 has "a stack: asked the other way at the noted version" "$(cat "$T/gh/merged")" "merge-async -f merge_method=squash -f sha=$H"
 
@@ -148,11 +150,15 @@ look true; : > "$T/gh/line"; round; is "in the queue: not put in again" "$(line)
 inline false; round; is "out of the queue without a word yet: not put in again" "$(line)" ""; stays "out of the queue without a word yet"
 inline; view MERGED; round; there "merged by the queue: lies in done" "$Q/done/7"; gone "merged by the queue: the mark is gone" "$Q/queued/7"
 inline false 2027-01-02T10:05:00Z failed_checks
-echo '{"workflow_runs":[{"id":54,"html_url":"u54","head_branch":"gh-readonly-queue/main/pr-70-abc"},{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-abc"}]}' > "$T/gh/runs"
+echo '{"workflow_runs":[{"id":54,"html_url":"u54","head_branch":"gh-readonly-queue/main/pr-70-abc","created_at":"2027-01-02T10:02:00Z"},{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-abc","created_at":"2027-01-02T10:01:00Z"}]}' > "$T/gh/runs"
 echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"tests 3/5","conclusion":"failure"}]}' > "$T/gh/jobs"
 comes_back "put out by red checks" "failed together with main in GitHub's queue: tests 3/5, see u55"
 has "put out by red checks: the builder's wait says why" "$(bash "$S" wait 7)" "7 came back: failed together with main in GitHub's queue: tests 3/5, see u55"
 inline false 2027-01-02T10:05:00Z failed_checks; comes_back "put out, the run cannot be found" "failed together with main in GitHub's queue"
+inline false 2027-01-02T10:05:00Z failed_checks
+echo '{"workflow_runs":[{"id":55,"html_url":"u55","head_branch":"gh-readonly-queue/main/pr-7-old","created_at":"2027-01-01T10:00:00Z"}]}' > "$T/gh/runs"
+round; is "put out, only the run of an earlier time in the queue is there: no wrong names" "$(tail -n 1 "$Q/back/7")" "back: failed together with main in GitHub's queue"
+inline false 2027-01-02T10:05:00Z merged; round; stays "merged by the queue during the round"
 inline false 2027-01-02T10:05:00Z merge_conflict; comes_back "put out by a clash" "join main"
 inline false 2027-01-02T10:05:00Z manual; comes_back "put out by hand" "put it out: manual"
 inline false 2027-01-02T09:00:00Z failed_checks; round; stays "an older word about the queue"
@@ -162,6 +168,7 @@ inline; echo 7 > "$Q/holds"; : > "$T/gh/stuck"; round; stays "a hold that could 
 fresh; : > "$Q/github-queue"; look false; echo '[{"name":"tests","bucket":"pass"}]' > "$T/gh/checks.7"; round; has "no lint job: the queue runs it, no join" "$(line)" "-f i=PR_7"
 fresh; : > "$Q/github-queue"; look false; echo 'GraphQL: no rights' > "$T/gh/line-no"; comes_back "refused by the queue" "queue refused: GraphQL: no rights"
 fresh; : > "$Q/github-queue"; look false; echo 'Pull request is not mergeable' > "$T/gh/line-no"; round; stays "not mergeable yet, with the queue"
+fresh; : > "$Q/github-queue"; look false; echo 'API rate limit exceeded' > "$T/gh/line-no"; round; stays "GitHub's rate limit, with the queue"
 fresh; : > "$Q/github-queue"; rm "$T/gh/look"; waits "the queue does not answer" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
 fresh; view MERGED; round; has "the builder's wait: on main" "$(bash "$S" wait 7)" "7 is on main"
@@ -182,6 +189,8 @@ fresh; mkdir -p "$Q/back"; : > "$Q/back/21"
 change 21 app.txt two; add 21 "$V" m1 m2
 is "add: the note" "$(cat "$Q/21")" "$V"$'\n'"$LINES"
 gone "add: no longer in back" "$Q/back/21"
+mkdir -p "$Q/queued"; echo "$V 2027-01-02T10:00:00Z" > "$Q/queued/21"; add 21 "$V" m1 m2
+there "add, a change that is in GitHub's queue: the mark stays, so a hold can take it out" "$Q/queued/21"
 REV="$HOME/.himmel/state/reviews"; mkdir -p "$REV"
 fresh; add 21 "$V"; refused "no names and no record" "no record of its reviewers" 21
 printf 'reader\tm0\tnone\nreader\tm1\tnone; round 2\n' > "$REV/$V"; add 21 "$V"; refused "no judge in the record" "reader or judge is missing" 21
