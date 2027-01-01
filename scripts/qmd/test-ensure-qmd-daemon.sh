@@ -1520,7 +1520,8 @@ ln -s "$QMD_MOCK_LIVE/qmd-daemon.service" "$unit"
 session_start elsewhere
 case "$calls" in *' start '*) fail "(z24) the live unit was started through another home's link to it ($calls)" ;; esac
 session_start dead
-case "$calls" in *' start '*) fail "(z24) a unit file that is a link was accepted ($calls)" ;; esac
+grep -qxF -- '--user start qmd-daemon.service' <<< "$calls" || fail "(z24) a loaded unit whose file is a link was not used ($calls)"
+[ ! -e "$state/qmd-argv.log" ] || fail "(z24) a session started its own server although systemd holds a linked unit"
 rm "$unit"
 run_unit
 session_start dead
@@ -1647,6 +1648,8 @@ upgrade
 [ "$rc" -eq 1 ] || fail "(z26) a restart that leaves the server outside its unit must be an error: got rc $rc ($out)"
 upgrade QMD_MOCK_MAIN="$dflt_pid" QMD_MOCK_CURL_MODE=dead
 [ "$rc" -eq 1 ] || fail "(z26) a moved server that does not answer must be an error: got rc $rc ($out)"
+upgrade QMD_MOCK_MAIN="$dflt_pid" QMD_MOCK_CURL_MODE=dead
+[ "$rc" -eq 1 ] || fail "(z26) a rerun passed a server that is still the unit's main process and still does not answer: got rc $rc ($out)"
 set_show MainPID qmd-daemon.service 0
 upgrade QMD_MOCK_MAIN="$dflt_pid" QMD_MOCK_EXITS="$dflt_pid"
 [ "$rc" -eq 1 ] || fail "(z26) a server that exits right after the restart must be an error: got rc $rc ($out)"

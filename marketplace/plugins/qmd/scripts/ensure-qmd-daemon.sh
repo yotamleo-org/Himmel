@@ -146,7 +146,7 @@ boot_show() { "$QMD_SYSTEMCTL" --user show -p "$1" --value "$2" 2>/dev/null; }
 
 unit_loaded() {
   local file="${QMD_UNIT_DIR//\/\//\/}/$1"
-  [ -f "$file" ] && [ ! -L "$file" ] && [ "$(boot_show FragmentPath "$1")" = "$file" ]
+  [ -f "$file" ] && [ "$(boot_show FragmentPath "$1")" = "$file" ]
 }
 
 server_port() {
@@ -196,8 +196,19 @@ serves_from_unit() {
   [ "$(boot_show ActiveState "$1")" = active ] && [ -n "$main" ] && [ "$(server_pid "$2")" = "$main" ]
 }
 
+wait_serving() {
+  local tries
+  case "${QMD_WAIT_TRIES:-}" in ''|*[!0-9]*) tries=10 ;; *) tries=$((10#$QMD_WAIT_TRIES)) ;; esac
+  while :; do
+    serves_from_unit "$1" "$2" && return 0
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 1
+  done
+}
+
 hand_over() {
-  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks tries QMD_INDEX_NAME=index
+  local unit="$1" stem="${1%.service}" port="$shared_port" url pid main tasks QMD_INDEX_NAME=index
   if ! unit_loaded "$unit"; then
     echo "ensure-qmd-daemon: systemd does not use $QMD_UNIT_DIR/$unit; no server was moved" >&2  # t13b-ok: message text only, starts nothing
     return 1
@@ -210,22 +221,17 @@ hand_over() {
   pid="$(server_pid "$port")"
   main="$(boot_show MainPID "$unit")"
   case "$main" in ''|0|*[!0-9]*) main="" ;; esac
-  [ -z "$main" ] || [ "${pid:-$main}" != "$main" ] || return 0
+  if [ -n "$main" ] && [ "${pid:-$main}" = "$main" ]; then
+    wait_serving "$unit" "$port" && return 0
+    pid="$main"
+  fi
   tasks="$(boot_show TasksCurrent "$unit")"
   case "$tasks" in ''|0|*[!0-9]*) tasks="" ;; esac
   if [ -z "$pid$tasks" ]; then
     [ "$(boot_show SubState "$unit")" != exited ] || "$QMD_SYSTEMCTL" --user stop "$unit"  # t13b-ok: clears the stale active state of a unit with no process, starts nothing
     return
   fi
-  if "$QMD_SYSTEMCTL" --user restart "$unit"; then  # t13b-ok: moves the one running qmd server of this index into its unit
-    case "${QMD_WAIT_TRIES:-}" in ''|*[!0-9]*) tries=10 ;; *) tries=$((10#$QMD_WAIT_TRIES)) ;; esac
-    while :; do
-      serves_from_unit "$unit" "$port" && return 0
-      tries=$((tries - 1))
-      [ "$tries" -gt 0 ] || break
-      sleep 1
-    done
-  fi
+  "$QMD_SYSTEMCTL" --user restart "$unit" && wait_serving "$unit" "$port" && return 0  # t13b-ok: moves the one running qmd server of this index into its unit
   pid="$(server_pid "$port")"
   echo "ensure-qmd-daemon: $unit does not serve its index after the restart${pid:+, the server is PID $pid}. Look: journalctl --user -u $unit, then run this again" >&2  # t13b-ok: message text only, starts nothing
   return 1
