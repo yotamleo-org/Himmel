@@ -666,7 +666,6 @@ scripts/hooks/test-block-vault-sweep.sh	14
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-cadence-approve-engines.sh	18
 scripts/hooks/test-cadence-deny-background.sh	0
-scripts/hooks/test-cadence-deny-powershell.sh	0
 scripts/hooks/test-check-agents-md-fresh.sh	1
 scripts/hooks/test-check-artifact-leakage.sh	0
 scripts/hooks/test-check-commit-msg-precommit.sh	6

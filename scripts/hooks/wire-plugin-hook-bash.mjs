@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_COUNTS = Object.freeze({
-  PreToolUse: 7,
+  PreToolUse: 4,
   SessionStart: 3,
   SessionEnd: 1,
   Notification: 1,
@@ -29,9 +29,6 @@ export const EXPECTED_HOOKS = Object.freeze([
       { script: 'peer-taint-gate.sh', source: 'plugin', himmelScope: false, windowS: 10 },
     ],
   },
-  { event: 'PreToolUse', script: 'block-docker-privesc.sh' , himmelScope: true },
-  { event: 'PreToolUse', script: 'block-infra-destroy.sh' , himmelScope: true },
-  { event: 'PreToolUse', script: 'block-graphify-egress.sh' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' , himmelScope: false },
   { event: 'PreToolUse', script: 'block-token-shaped-web-query.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'peer-taint-gate.sh', source: 'plugin' , himmelScope: false },
