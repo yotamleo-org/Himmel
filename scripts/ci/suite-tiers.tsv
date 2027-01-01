@@ -182,10 +182,6 @@ scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-check-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-package-skills.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-parity-probe.sh	pr	static-gate
-scripts/cloud/test-setup-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-bump-codex-sessionend-timeout.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-codex-arg-filter.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-codex-hook-parity.sh	pr	static-gate

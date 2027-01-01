@@ -26,7 +26,6 @@ scripts/bitbucket/	jira
 scripts/chief/	handover
 scripts/ci/	ci
 scripts/cleanup/	install
-scripts/cloud/	lanes
 scripts/codex/	lanes
 scripts/colab/	lanes
 scripts/config-ui/	config-ui

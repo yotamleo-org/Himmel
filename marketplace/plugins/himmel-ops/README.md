@@ -166,21 +166,3 @@ Lean-invoke skill: the file-by-file procedure for adding, re-pinning or retiring
 
 For the release-manager session only, armed from [`docs/handover/rm-brief-template.md`](../../../docs/handover/rm-brief-template.md). Thin procedures over `jira release`: claim the chief's requests, rule each with a sector, a ground and a reason, apply the ruling to Jira with a readback and a receipt comment, and report STATUS, BURN-DOWN and READY. No count gates (decision 104). Tests: `cd scripts/jira && node_modules/.bin/vitest run src/release/ src/commands/release.test.ts`.
 
-## cloud-route — classify tickets for the cloud lane (`/cloud-route`)
-
-`/cloud-route HIMMEL-<n> ...` labels each ticket CLOUD-OK / LOCAL-NATIVE /
-HOOK-BYPASS / BLOCKED, writes `cloud-brief-HIMMEL-<n>.md` for each
-CLOUD-OK one from [`docs/handover/cloud-brief-template.md`](../../../docs/handover/cloud-brief-template.md),
-and prints ONE operator launch line per brief. It never launches: `claude --cloud`
-needs a TTY and spends credit. A sibling of `/fanout`, not an extension: that is a
-pure type-to-tier router, this reads live Jira and open-PR files and writes into
-the chief bucket.
-
-The classifier (`scripts/lanes/cloud-route.mjs`, first match wins): BLOCKED for a
-ticket not To Do or a file held by an open PR or the chief's list; HOOK-BYPASS
-for `scripts/hooks/`; LOCAL-NATIVE for a trust path (`scripts/ci/ci-trust-paths.txt`),
-a Jira/qmd/luna/handover-state need, more than 3 asks, or no named file.
-Every verdict carries a one-line reason, and one record per ticket (ticket, class,
-reason, brief path, time) is appended to `cloud-route.jsonl` in the bucket.
-Tests: `node --test scripts/lanes/tests/cloud-route.test.mjs` (fixture tickets,
-stubbed Jira and `gh`).

@@ -34,7 +34,6 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [setup/profiles/README.md](setup/profiles/README.md) — the install profiles and the shipped `*.install-profile.json` files.
 - [setup/footprint.md](setup/footprint.md) — every file, hook and setting a starter install writes, and what `uninstall` does with it.
 - [setup/vm-mode.md](setup/vm-mode.md) — `vm.mode`: how "VM proof first" is satisfied.
-- [setup/cloud-environment.md](setup/cloud-environment.md) — from nothing to a working `claude --cloud` session.
 - [setup/user-scope-claude-md-template.md](setup/user-scope-claude-md-template.md) — the optional Claude, Codex and Gemini working principles you copy into your own rule file.
 
 ## Daily use & reference

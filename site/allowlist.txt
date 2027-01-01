@@ -21,7 +21,6 @@ guide/second-model-review.md
 launchers.md
 setup/codex.md
 hermes-runbook.md
-setup/cloud-environment.md
 telegram-bridge.md
 luna/README.md
 luna/compounding.md

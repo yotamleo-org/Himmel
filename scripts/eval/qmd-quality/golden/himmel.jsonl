@@ -2,7 +2,6 @@
 {"id":"h002","query":"what operating system floors and tools does a new machine need","lex":"support matrix verified floors","collections":["himmel"],"expect":["himmel/docs/setup/new-machine.md"]}
 {"id":"h003","query":"how do I update an existing himmel checkout and pick a release channel","lex":"updating himmel release channels","collections":["himmel"],"expect":["himmel/docs/setup/updating.md"]}
 {"id":"h004","query":"my install still points at the old git remote after the cutover","lex":"pre-cutover remote origin","collections":["himmel"],"expect":["himmel/docs/setup/migrating.md"]}
-{"id":"h005","query":"how do I create the cloud environment for claude --cloud","lex":"cloud environment create default","collections":["himmel"],"expect":["himmel/docs/setup/cloud-environment.md"]}
 {"id":"h006","query":"how do I run the himmel guardrails under the Codex CLI","lex":"codex AGENTS.md hooks config.toml","collections":["himmel"],"expect":["himmel/docs/setup/codex.md"]}
 {"id":"h008","query":"what are the three different things called install profile","lex":"install profile meanings","collections":["himmel"],"expect":["himmel/docs/setup/install.md","himmel/docs/setup/profiles/README.md"]}
 {"id":"h009","query":"what does the operator install profile json contain","lex":"operator.install-profile.json","collections":["himmel"],"expect":["himmel/docs/setup/profiles/README.md"]}
@@ -40,7 +39,6 @@
 {"id":"h044","query":"how does a release manager session work and when does it stop","lex":"release manager STANDBY protocol","collections":["himmel"],"expect":["himmel/docs/handover/rm-preface.md"]}
 {"id":"h045","query":"template for briefing a release manager worker","lex":"release-manager brief template","collections":["himmel"],"expect":["himmel/docs/handover/rm-brief-template.md"]}
 {"id":"h046","query":"how is a relay brief for the ops lane structured","lex":"relay brief template","collections":["himmel"],"expect":["himmel/docs/handover/relay-brief-template.md"]}
-{"id":"h047","query":"what does a cloud session have and what connectors does it lack","lex":"cloud brief template connectors","collections":["himmel"],"expect":["himmel/docs/handover/cloud-brief-template.md"]}
 {"id":"h048","query":"what sections belong in a worker brief","lex":"worker brief template ship contract","collections":["himmel"],"expect":["himmel/docs/handover/worker-brief-template.md"]}
 {"id":"h049","query":"what may a chief consult do and how does it answer","lex":"consult preface","collections":["himmel"],"expect":["himmel/docs/handover/consult-preface.md"]}
 {"id":"h050","query":"how do claudex workers talk to the chief","lex":"claudex inbox wake","collections":["himmel"],"expect":["himmel/docs/handover/worker-preface-claudex.md","himmel/docs/handover/running-a-chief.md"]}

@@ -184,7 +184,6 @@ export default defineConfig({
                     { label: 'Hermes runbook', slug: 'hermes-runbook' },
                   ],
                 },
-                { label: 'Cloud sessions', slug: 'setup/cloud-environment' },
                 {
                   label: 'Optional subsystems',
                   items: [

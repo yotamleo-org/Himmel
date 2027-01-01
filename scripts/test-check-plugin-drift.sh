@@ -1330,7 +1330,6 @@ for lit in 'scripts/machine-setup/installer-pins.sh NVM_TAG gh:nvm-sh/nvm' \
            'scripts/ci/gcp-runner-startup.sh RUNNER_VERSION gh:actions/runner' \
            'scripts/vm/ci-runner/guest-provision.sh RUNNER_VERSION gh:actions/runner' \
            'scripts/ci/gcp-runner-startup.sh BUN_VERSION gh:oven-sh/bun' \
-           'scripts/cloud/setup-env.sh GL_VER gh:gitleaks/gitleaks' \
            'scripts/observability/install-grafana.sh PROM_VER gh:prometheus/prometheus' \
            'scripts/observability/install-grafana.sh GRAF_VER gh:grafana/grafana'; do
   read -r lf lv lk <<< "$lit"

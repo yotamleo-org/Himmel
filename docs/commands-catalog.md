@@ -23,7 +23,7 @@ with the `lean` plugin set, see [setup/install.md](setup/install.md)).
 | Check the harness for known problems | `/himmel-doctor` | Plugin `himmel-ops`, in the `lean` set |
 | Update himmel and its vault | `/himmel-ops:himmel-update`, `/himmel-ops:himmel-update-all` | Plugin `himmel-ops`, in the `lean` set |
 | Turn an idea into a reviewed spec and plan | `/minerva` | Plugin `himmel-ops`, in the `lean` set |
-| Hand N work items to the right model lane | `/fanout`, `/cloud-route` | Plugin `himmel-ops`, in the `lean` set |
+| Hand N work items to the right model lane | `/fanout` | Plugin `himmel-ops`, in the `lean` set |
 | Run unattended multi-ticket shifts | `/afk-shift` | Checkout, and an adopted repo (copied in by the install) |
 | Work with the luna vault and its clip pipeline | `/luna-*`, `/harvest-clips` and the other clip stages | Checkout only; the clip stages come from the `obsidian-triage` plugin, which is not in the base plugin set |
 
@@ -43,7 +43,7 @@ catalog needs a checkout.
 3. **Plugin commands:** the plugins in the base set (`handover`, `himmel-ops`,
    `qmd`, `lean-skills`, per `scripts/lanes/plugin-profiles.json`)
    carry their own commands. `/handover-setup` comes from `handover`;
-   `/chief`, `/cloud-route`, `/fanout`,
+   `/chief`, `/fanout`,
    `/himmel-doctor`, `/himmel-report`, `/himmel-ops:himmel-update`, `/himmel-ops:himmel-update-all`,
    `/memory-compound` and `/minerva` come from `himmel-ops`. Some of them act
    on the himmel download rather than on your project: `/himmel-ops:himmel-update`
@@ -219,7 +219,6 @@ slash alias exists).
 |---|---|
 | /minerva (himmel-ops) | Idea to reviewed spec and plan. |
 | /fanout (himmel-ops) | Fan out N work items to the lane the invariant routing policy calls for (judgement/destructive → Fable; multi-step reasoning → Opus; well-specified implementation → Sonnet by default, never a dormant lane; scoped research → Sonnet; bulk mechanical → Haiku, never spawns further). `scripts/lanes/fanout-plan.mjs` validates every item against the LIVE roster (`scripts/lanes/resolve.mjs --json`) and refuses — no plan emitted — an unknown type, an unavailable or dormant lane, a bulk item requesting further spawn, or a destructive/irreversible item routed below judgement. Shows the plan, confirms before dispatching, enforces the context/why/done-looks-like + revision (`RETASK`) block + attestation-trailer brief shape. |
-| /cloud-route (himmel-ops) | Classify tickets CLOUD-OK / LOCAL-NATIVE / HOOK-BYPASS / BLOCKED from touched files vs the trust list and `scripts/hooks/`, run-time needs, ask count (more than 3 is not cloud) and held files (open PRs plus a chief list); writes `cloud-brief-HIMMEL-<n>.md` from `docs/handover/cloud-brief-template.md` for each CLOUD-OK ticket, prints one `konsole --separate -e claude --cloud` launch line per brief (never launches) and logs every verdict to `cloud-route.jsonl` in the bucket. `scripts/lanes/cloud-route.mjs`. |
 | /himmel-ops:himmel-update (himmel-ops) | Update this himmel checkout — six-item dependency chain (pull, marketplace, jira CLI dist, qmd fork, hermes, luna template) with per-item status + abort-on-first-failure, plus best-effort advisory steps (codex plugin re-sync, statusLine re-wire, plugin gap report, plugin-set reconcile, cadence/guardrail drift checks) and the machine-local catch-up steps (installed-marketplaces re-sync, qmd daemon-restart notice). Those catch-up steps exist because a merged pin bump reaches the REPO but not the MACHINE, and that staleness is invisible to `check-plugin-drift.sh` (for a `mode: base` entry the guard reads `synced_base`, which the drift-bump script moved with the pin, never the installed artifact); `--only <item>` re-runs a single step without the full chain. `himmelctl update` runs the same engine. autoUpdate does NOT deliver the checkout (git pull) or the core hooks/slash-commands — it only re-syncs installed plugins from the on-disk dir. A configured LUNA_VAULT_PATH is already refreshed by step 6 of this chain; use /luna-upgrade only for an explicit Luna-only run, /himmel-ops:himmel-update-all to update himmel and the vault together, and /luna-upgrade-all for several vaults. |
 | /himmel-ops:himmel-update-all (himmel-ops) | Update himmel and the luna vault together. Update BOTH himmel (/himmel-ops:himmel-update) and the luna vault (/luna-upgrade) in one shot; `--check` dry-runs both. |
 | stuck-playbook (himmel-ops) | Load-on-trigger guardrail-recovery escape-hatches — fires on a denial/friction symptom (auto-mode Bash/Jira write denied, hung permission prompt, missing attestation trailer). Surfaces escape-hatches kept out of the always-on root CLAUDE.md. |
