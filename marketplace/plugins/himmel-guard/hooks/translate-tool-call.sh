@@ -52,11 +52,13 @@ wired_by_project() {
     case "$text" in *"$1"*|*'\u'*) ;; *) return 1 ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
     # shellcheck disable=SC2016
-    local dir='"([^"`(\s]*/)?' name=${1//./[.]} any file launch chain entry started path found=1 body='b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- "$p" 2>/dev/null && p=$PWD; case $p in ("") p=/ ;; (//*) p=${p#/} ;; esac; case "$HOME/" in ("$p"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- "$d" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in ("$p"/*) continue ;; esac; [ -f "$d/bash" ] && [ -x "$d/bash" ] && { printf %s "$d/bash"; exit; }; done); [ -n "$b" ] || { echo "himmel: found no bash outside the project, so the checks were not run" >&2; exit 127; }; exec "$b" -p "$0" "$@"'
+    local dir='"([^"`(\s]*/)?' name=${1//./[.]} any file shim rest launch chain entry started path found=1 body='b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- "$p" 2>/dev/null && p=$PWD; case $p in ("") p=/ ;; (//*) p=${p#/} ;; esac; case "$HOME/" in ("$p"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- "$d" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in ("$p"/*) continue ;; esac; [ -f "$d/bash" ] && [ -x "$d/bash" ] && { printf %s "$d/bash"; exit; }; done); [ -n "$b" ] || { echo "himmel: found no bash outside the project, so the checks were not run" >&2; exit 127; }; exec "$b" -p "$0" "$@"'
     any="${dir}[^\"/\\s]*[.]sh\""
     file="($dir$name\"|([A-Za-z0-9_./-]*/)?$name)"
-    launch="(command -p sh ${dir}run-node[.]sh\"|node) ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
-    chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $launch; else $launch; fi)"
+    shim="command -p sh ${dir}run-node[.]sh\""
+    rest=" ${dir}run-hook-with-bash[.]js\"( --chain( --each| --entry-timeout-s=[0-9]+)*( $any)*)? $file( $any)*"
+    launch="($shim|node)$rest"
+    chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $shim$rest; else $launch; fi)"
     entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
     entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; \\*\\) echo \"[^\"]*\" >&2 ;; esac; exit 2"
     started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"

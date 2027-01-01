@@ -310,8 +310,12 @@ mkdir "$tmp/nonode"
 for f in bash sh env jq git cat sed grep awk tr head tail cut sort uniq wc dirname basename mktemp rm mkdir date uname ps sleep; do ln -s "$(command -v "$f")" "$tmp/nonode/$f"; done
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
 want 1 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the launcher without Node on the machine: guard still runs"
+node_form=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$adopted/.claude/settings.json")
+hook_for "if [ -f \"\$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then $node_form; else $node_form; fi"
+want 1 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 plain node in both branches, without Node: guard still runs"
+hook_for "$node_form"
 ln -s "$(command -v node)" "$tmp/nonode/node"
-want 0 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the same with Node: the project's hook runs it"
+want 0 "$(PATH=$tmp/nonode runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 the same with Node: the plugin steps aside"
 rm -f "$adopted/scripts/hooks/"block-*.sh
 hook_for "bash block-destructive-commands.sh"
 ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
