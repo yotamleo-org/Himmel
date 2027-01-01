@@ -30,10 +30,10 @@ assert_eq() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi
 }
 assert_has() {
-    if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1" "missing [$2] in: $3"; fi
+    if grep -qF -- "$2" <<< "$3"; then pass "$1"; else fail "$1" "missing [$2] in: $3"; fi
 }
 assert_lacks() {
-    if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1" "unexpected [$2] in: $3"; else pass "$1"; fi
+    if grep -qF -- "$2" <<< "$3"; then fail "$1" "unexpected [$2] in: $3"; else pass "$1"; fi
 }
 
 STEP_CLOCK="$TMP_ROOT/step-clock.sh"
