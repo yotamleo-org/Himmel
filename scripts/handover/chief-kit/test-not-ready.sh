@@ -247,7 +247,7 @@ r_chain() {
 }
 
 r_dispatch() {
-    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth cloud-only classifier classifier owed stackable unowned live-status)
+    local -a words=(blocker blocker partial-merge resume-brief proof label type platform residual-depth classifier classifier owed stackable unowned live-status writes-outside)
     local -a texts=(
         'blocker '"$KP"'-1 (To Do, live)'
         'blocker '"$KP"'-1 (To Do, live); blocker-unknown '"$KP"'-2'
@@ -258,13 +258,13 @@ r_dispatch() {
         'type Epic'
         'platform (dropped-platform title)'
         'residual-depth 2 (no residual-must line, no admissions-ledger row)'
-        'cloud-only on the priority line'
         'classification BLOCKED: x'
         'classification BLOCKED'
         'owned next step: chief'
         'stackable on L1 (1/3)'
         'unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)'
-        'live status Done')
+        'live status Done'
+        'writes outside the repository: scripts/../../other/a.sh')
     newcase
     local -a ks=() ds=()
     local i
@@ -272,8 +272,8 @@ r_dispatch() {
     ks+=("$KP-200"); ds+=("$(d "$P-200" 'listed RESUME')" 'NEEDS-CHIEF-NOTE '"$KP"'-200: merged PR #5 has no Remaining: line')
     snap "${ds[@]}"; keys "${ks[@]}"; bucket_in "${ks[@]}"; run_case
     for i in "${!texts[@]}"; do expect "HIMMEL-$((101 + i))" "dispatch:${words[$i]}" "${texts[$i]:0:60}"; done
-    expect $KP-112 dispatch:classifier
-    expect $KP-113 dispatch:owed chief
+    expect $KP-111 dispatch:classifier
+    expect $KP-112 dispatch:owed chief
     expect $KP-200 dispatch:needs-chief-note 'NEEDS-CHIEF-NOTE '"$KP"'-200:'
 }
 
@@ -456,7 +456,7 @@ FILES = {'dispatcher': 'scripts/handover/chief-kit/next-dispatchable.sh', 'tick'
          'bucket': 'scripts/jira/src/release/operator-acts.ts'}
 WANT = '''owner-unknown blocker-unknown open-prs-unknown status-unreadable
 classification-none below-top unknown-reason owned-by in-flight listed merged-not-closed done-pending
-needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth cloud-only
+needs-chief-note blocker partial-merge resume-brief proof-missing label type platform residual-depth writes-outside
 classification-blocked live-status owed-step stackable unowned lane-local lane-cloud lane-resume
 lane-series hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line

@@ -1679,10 +1679,8 @@ critic round (decisions 804 to 806).
 
   `<missing>` names what is absent, for example `no spec-review record for <K>`
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
-  reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
-  closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, and
-  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  reader, it prints `no spec reader` and never `BYPASS`.
+- **Nothing refuses it any more.** The work list, the brief, the start of a
   worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
   `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
@@ -1693,9 +1691,7 @@ critic round (decisions 804 to 806).
   has findings, fold the plan first, then run the spec critic on the final
   spec bytes.
 
-Spec: `scripts/jira/src/release/core.test.ts`; the callers' rows are in
-`test-gen-briefs.sh`, `test-brief-lint.sh` and `test-next-dispatchable.sh`, which feed them
-`scripts/jira/src/release/fixtures/bypass-needs-spec.line`.
+Spec: `scripts/jira/src/release/core.test.ts`.
 
 ### `block-jira-compound-write.sh` — jira write-shape bounce
 

@@ -51,7 +51,7 @@
 # head: label ps3-blocker / must-<earliest unreleased version>, or a key on the ordered `priority:` line
 # in --doc's `## Live state` (line order ranks within the tier, labelled-only
 # tickets after the listed ones; groups split by `|`; a token that is not a key,
-# like K1, is skipped; a key marked `(CLOUD)` is dropped from the output); 2 label
+# like K1, is skipped); 2 label
 # operator-directed; 3 a Bug of High or above, or a security / data-integrity /
 # data-loss label; 4 the rest of the earliest unreleased version (so with an empty or
 # stale `priority:` line every unblocked To Do ticket of that version is still in the
@@ -61,8 +61,8 @@
 # filtered like To Do rows (dropped platform, residual depth), up to half the slots left when the tier starts there
 # (rounded up); the tier's other RESUME rows follow its To Do rows of that band, before the next tier; later bands
 # list To Do rows only. Proof rows of tiers 1-4 print after the walk (above);
-# the RESUME rows need a worker source (--owners or --workers-from, plus the cloud-sessions.tsv
-# next to --doc: a session owns until its PR merges or closes or a cloud-takeover row names it) and print none without one. It ends with `# pool=<rows>/<top>`, rows counting no proof row,
+# the RESUME rows need a worker source (--owners or --workers-from)
+# and print none without one. It ends with `# pool=<rows>/<top>`, rows counting no proof row,
 # `,LOW` when the pool printed fewer rows than --top (the free-slot count); open tickets with no fixVersion
 # that are operator-directed, a Bug of High or above, labelled scope-<earliest version> or proposed-<earliest version> (a ticket proposed to any other version or the backlog has its INTAKE queued and is excluded), or held by a worker or
 # open PR make it `,INTAKE:<m>` instead (never a bare LOW) plus a `# intake <m> for <version>: <keys>` line (`# intake <m>: <keys>` with no open version; --dispositions prints it too, for the tick's INTAKE=); an empty
@@ -997,13 +997,13 @@ def rank(i):
 
 # The operator's ordered `priority:` line, from the `## Live state` section of the chief doc.
 def read_priority_line(path):
-    order, cloud = {}, set()
+    order = {}
     if not path:
-        return order, cloud
+        return order
     try:
         lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
     except OSError:
-        return order, cloud
+        return order
     in_state = False
     for line in lines:
         if line.startswith('## '):
@@ -1011,9 +1011,9 @@ def read_priority_line(path):
         m = re.match(r'^\s*(?:[-*]\s+)?(?:\*\*)?priority:(?:\*\*)?\s*(.*)$', line) if in_state else None
         if m:
             # Outside (...) or [...] every bare number that is not part of a dotted number is a key; inside, only HIMMEL-NNNN or a number
-            # from a `+` to the closing paren. `NNN (CLOUD)` marks NNN cloud-only.
+            # from a `+` to the closing paren.
             depth, plus = 0, False
-            for t in re.finditer(r'([(\[])|([)\]])|(\+)|(?<![\w.-])(HIMMEL-)?(\d{3,5})(?![\w-]|\.\d)(\s*\(CLOUD\))?', m.group(1)):
+            for t in re.finditer(r'([(\[])|([)\]])|(\+)|(?<![\w.-])(HIMMEL-)?(\d{3,5})(?![\w-]|\.\d)', m.group(1)):
                 if t.group(1):
                     depth += 1
                 elif t.group(2):
@@ -1023,12 +1023,10 @@ def read_priority_line(path):
                 elif depth == 0 or plus or t.group(4):
                     key = 'HIMMEL-' + t.group(5)
                     order.setdefault(key, len(order))
-                    if t.group(6):
-                        cloud.add(key)
             break
-    return order, cloud
+    return order
 
-prio_order, prio_cloud = read_priority_line(os.environ.get('ND_DOC', ''))
+prio_order = read_priority_line(os.environ.get('ND_DOC', ''))
 TIER1_LABELS = {'ps3-blocker'} | ({'must-' + first_ver} if first_ver else set())  # the must label of the earliest unreleased version only: another version's label never outranks current work
 TIER3_LABELS = {'security', 'data-integrity', 'data-loss'}
 
@@ -1178,7 +1176,6 @@ for name in names:
 done_pending = set()  # keys whose LATEST contract-bearing merge row is contract=yes
 partials = {}  # KEY -> PR numbers of its merged contract=no (partial) merges, oldest first
 status_unreadable = False
-cloud_taken = set()
 hold_row = {}
 merge_fields = {}
 unconfirmed = set()
@@ -1235,8 +1232,6 @@ try:
                 hold_row[why_key] = r
             if r.get('event') == 'merge' and r.get('contract') == 'no':
                 merge_fields[(why_key, str(r.get('pr', '')))] = r
-        if isinstance(r, dict) and r.get('event') == 'cloud-takeover' and r.get('result') == 'done':
-            cloud_taken.add((str(r.get('key', '')).upper(), str(r.get('session', ''))))
         if not (isinstance(r, dict) and r.get('event') == 'merge' and r.get('contract') in ('yes', 'no')):
             continue
         mkey = str(r.get('key', '')).upper()
@@ -1253,7 +1248,6 @@ except FileNotFoundError:
     pass
 except OSError as e:
     status_unreadable = True
-    cloud_taken.clear()
     print('# warn: %s is unreadable (%s): merged contract rows are unknown: a To Do ticket with a merge on main is withheld, but a done-pending or partially merged In Progress ticket may still be listed as RESUME' % (os.path.join(os.path.dirname(workers.rstrip('/')), 'status-events.jsonl'), e.strerror or e))
 
 ref_proves_absence_memo = []
@@ -1679,9 +1673,6 @@ def refusals(i, role, first=False):
             hit('held-by', 'held-by another contributor')
             if first: return out
         if pool_only:
-            if i['key'] in prio_cloud:
-                hit('cloud', 'cloud-only on the priority line')
-                if first: return out
             if platform_dropped(i):
                 hit('platform', 'platform (dropped-platform title)')
                 if first: return out
@@ -1706,9 +1697,6 @@ def refusals(i, role, first=False):
         known = ['%s (%s)' % bs for bs in open_b if bs[1] != UNREADABLE]
         unknown = [b for b, st in open_b if st == UNREADABLE]
         hit('blocker', '; '.join(([('blocker ' + ', '.join(known))] if known else []) + ([('blocker-unknown ' + ', '.join(unknown))] if unknown else [])))
-        if first: return out
-    if i['key'] in prio_cloud:
-        hit('cloud', 'cloud-only on the priority line')
         if first: return out
     if residual_out(i):
         hit('residual', 'residual-depth %d (no residual-must line, no admissions-ledger row)' % residual_depth(i))
@@ -1922,112 +1910,6 @@ if pool_only and not workers_from and not worker_keys:
 now_s = float(os.environ.get('NEXT_DISPATCH_NOW') or time.time())
 gh = os.environ.get('NEXT_DISPATCH_GH_CMD') or os.environ.get('ND_GH_READ') or 'gh'
 gh_repo = 'yotamleo-org/Himmel'  # env-literal-ok: the canonical slug; --search does not follow a repo rename
-cloud_held = []
-CLOUD_NODE = """import fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
-const { evaluate, defaults } = await import(pathToFileURL(process.env.CL_MJS).href);
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const stamp = (c) => { const v = Date.parse(c.createdAt ?? ''); return Number.isNaN(v) ? -Infinity : v; };
-const blocked = (prs, number) => {
-  const marks = ((prs.find((p) => p.number === number) ?? {}).comments ?? []).filter((c) => /^\\s*CLOUD-(DONE|BLOCKED)\\b/.test(c.body ?? ''));
-  return marks.length > 0 && /^\\s*CLOUD-BLOCKED\\b/.test(marks.reduce((a, c) => (stamp(c) >= stamp(a) ? c : a)).body);
-};
-const cfg = { ...defaults(), windowH: Infinity };
-console.log(JSON.stringify(input.keys.map((e) => evaluate({ sessions: e.sessions, prs: e.prs, heads: null, legDocs: [], now: input.now, cfg })
-  .map((r) => [r.session, r.state, r.pr ?? null, r.pr != null && blocked(e.prs, r.pr)]))));
-"""
-CLOUD_STATES = {'merged', 'closed', 'branch', 'pending', 'no-branch', 'done-pending', 'unshepherded', 'shepherded', 'pr-silent', 'working'}
-CLOUD_KEY_RE = re.compile(r'^[A-Z][A-Z0-9]*-[0-9]+$')
-
-def cloud_prs(key, secs):
-    if gh_stale:
-        return None
-    try:
-        out = subprocess.run([gh, 'pr', 'list', '--repo', gh_repo, '--state', 'all', '--search', key, '--limit', '100', '--json',
-                              'number,title,body,state,headRefName,createdAt,mergedAt,closedAt,comments'],
-                             capture_output=True, text=True, timeout=secs, check=True, env=dict(os.environ, GH_READ_TIMEOUT=str(max(1, int(secs) - 1)))).stdout
-        prs = json.loads(out)
-        if not isinstance(prs, list) or len(prs) >= 100:
-            return None
-        for p in prs:
-            datetime.datetime.fromisoformat(p['createdAt'].replace('Z', '+00:00'))
-        return prs
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
-        return None
-
-def cloud_states(reads, sessions_of, secs):
-    keys = [k for k in reads if reads[k] is not None and sessions_of[k]]
-    if not keys or secs <= 0:
-        return {}
-    payload = {'now': now_s * 1000, 'keys': [{'sessions': [{'ticket': k, 'session': sn, 'launched': at} for sn, at in sessions_of[k]], 'prs': reads[k]} for k in keys]}
-    try:
-        got = json.loads(subprocess.run(['node', '--input-type=module', '-e', CLOUD_NODE], input=json.dumps(payload), capture_output=True, text=True, timeout=secs, check=True,
-                                        env=dict(os.environ, CL_MJS=os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'cloud-liveness.mjs'))).stdout)
-        if not isinstance(got, list) or len(got) != len(keys):
-            return {}
-        found = {}
-        for k, rows in zip(keys, got):
-            if not isinstance(rows, list) or len(rows) != len(sessions_of[k]):
-                return {}
-            for (sn, _), row in zip(sessions_of[k], rows):
-                if not (isinstance(row, list) and len(row) == 4 and row[0] == sn and row[1] in CLOUD_STATES and isinstance(row[3], bool)):
-                    return {}
-            found[k] = [(row[1], row[3]) for row in rows]
-        return found
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return {}
-
-cloud_tsv = os.path.join(os.path.dirname(os.environ['ND_DOC']), 'cloud-sessions.tsv') if os.environ.get('ND_DOC') else ''
-def cloud_own():
-    cloud_rows = {}
-    for line in open(cloud_tsv, encoding='utf-8', errors='replace'):
-        cols = line.rstrip('\n').split('\t')
-        k = cols[1].strip().upper() if len(cols) >= 2 else ''
-        if not CLOUD_KEY_RE.match(k):
-            continue
-        try:
-            at = datetime.datetime.fromisoformat(cols[0].strip().replace('Z', '+00:00')).timestamp() * 1000
-        except ValueError:
-            at = None
-        cloud_rows.setdefault(k, []).append((cols[2].strip() if len(cols) > 2 else '', at))
-    cloud_end = time.monotonic() + 60
-    cloud_reads = {}
-    cloud_sessions_of = {}
-    for k, rows in cloud_rows.items():
-        live = [(sn, at) for sn, at in rows if (k, sn) not in cloud_taken]
-        if not live or why_key or k not in issues or done_key(k) or k in worker_keys:
-            continue
-        cloud_sessions_of[k] = [(sn, at) for sn, at in live if at is not None]
-        if not cloud_sessions_of[k]:
-            cloud_reads[k] = None
-        elif len(cloud_reads) >= 10 or cloud_end - time.monotonic() <= 0:
-            cloud_reads[k] = None
-        else:
-            cloud_reads[k] = cloud_prs(k, min(gh_t(20), cloud_end - time.monotonic()))
-    cloud_found = cloud_states(cloud_reads, cloud_sessions_of, min(30, cloud_end - time.monotonic()))
-    for k, rows in cloud_rows.items():
-        sent = 0
-        for sn, at in rows:
-            if (k, sn) in cloud_taken:
-                continue
-            why = 'not read'
-            if k in cloud_reads:
-                why = 'end unknown'
-                if at is not None:
-                    got = cloud_found.get(k)
-                    if got is not None:
-                        state, blocked = got[sent]
-                        sent += 1
-                        if state in ('merged', 'closed'):
-                            continue
-                        why = 'blocked' if blocked else 'no end event'
-            idle = 'unknown' if at is None else '%dd' % max(0, (now_s * 1000 - at) // 86400000)
-            if k not in worker_keys and k in cloud_reads:
-                cloud_held.append((k, printable(sn), idle, why))
-            worker_keys.add(k); owner.setdefault(k, 'cloud session %s (idle %s, %s)' % (printable(sn), idle, why))
-
-if cloud_tsv and os.path.isfile(cloud_tsv):
-    cloud_own()
 hf = os.environ.get('ND_HELD', '')
 if hf and os.path.isfile(hf):
     held += [(l.strip(), 'held list', True) for l in open(hf) if l.strip()]
@@ -2187,7 +2069,7 @@ def remainder_of(pr, key):
 
 def resume_eligible(i):
     # the gates an in-work ticket (or a wrapped To Do one) passes whoever holds its files
-    if pool_only and (tier_of(i) > 4 or i['key'] in prio_cloud):
+    if pool_only and tier_of(i) > 4:
         return False
     if role_of(i) not in ('RESUME', 'IN CI'):
         return False
@@ -2955,6 +2837,10 @@ def stackable_on(i):
 stackable_rows = []
 free = []
 for i in cands:
+    outside = next((f for f in i['files'] if os.path.normpath(f).split('/')[0] == '..'), None)
+    if outside:
+        drop(i, 'writes outside the repository: ' + outside)
+        continue
     if i.get('owed_wait'):
         drop(i, 'owned next step: ' + i['owed_wait']['actor'])
         continue
@@ -3303,8 +3189,6 @@ def drop_summary():
                 print('# scope %s %s%s: %s%s' % (k, issues[k]['src'], ' nowrite' if issues[k].get('nowrite') else '', ','.join(issues[k]['files']) or '-', ' reads=' + ','.join(issues[k]['reads']) if issues[k]['reads'] else ''))
                 if issues[k].get('nowrite'):
                     staging_why(issues[k])
-    if cloud_held:
-        print('# cloud-held %d: %s' % (len(cloud_held), ', '.join('%s (%s, idle %s, %s)' % h for h in sorted(cloud_held, key=lambda h: int(h[0].split('-')[1])))))
     if first_ver is None:
         return
     listed = {i['key'] for i in emitted}
