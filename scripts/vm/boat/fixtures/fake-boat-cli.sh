@@ -34,6 +34,9 @@ guest_output() {
 }
 
 case "$verb" in
+    snapshots)
+        refused
+        cat "$F/snapshots" 2>/dev/null || echo '{"named":[]}' ;;
     limits)
         refused
         cat "$F/limits.json" ;;

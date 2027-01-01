@@ -153,7 +153,8 @@ check "compaction-defects: replay at 100k hands off once" 1 "$(jq '.simulate[0].
 check "compaction-defects: the split row's last usage is the message's (out 900, not 1)" 7841 "$(jq '.compactions[0].cost.post_turn' "$tmp/cd.json")"
 check "compaction-defects: paired rates are per 100 turns" "50.0 0.0 2 2" "$(jq -r '.summary.all | "\(.paired_post_per100.reread) \(.paired_control_per100.reread) \(.paired_post_turns) \(.paired_control_turns)"' "$tmp/cd2.json")"
 mkdir -p "$tmp/rs/p"; cp "$HERE/compaction-handoff/fixtures/projects-resume/p/"*.jsonl "$tmp/rs/p/"
-touch -d '2026-10-20 11:05' "$tmp/rs/p/s-parent.jsonl"; touch -d '2026-10-20 12:06' "$tmp/rs/p/s-resume.jsonl"
+touch -t 202610201105 "$tmp/rs/p/s-parent.jsonl"
+touch -t 202610201206 "$tmp/rs/p/s-resume.jsonl"
 python3 -I "$CD" --projects "$tmp/rs" --since-days 0 --simulate 100000 --json > "$tmp/rs.json" 2>/dev/null
 check "compaction-defects: resumed transcript, one compaction counted once" 1 "$(jq '.compactions | length' "$tmp/rs.json")"
 check "compaction-defects: parent hands off at its boundary, resume does not re-hand-off" "1 0" "$(jq -r '[.simulate[0].workers[].b.events] | join(" ")' "$tmp/rs.json")"

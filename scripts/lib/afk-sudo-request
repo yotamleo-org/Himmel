@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
-# afk-sudo-request — what an AFK session runs for one allowlisted privileged
-# command.
-#
-#   afk-sudo-request --session S --ticket T -- ARGV...
-#   afk-sudo-request --card ID --operator OP --session S [--desc TEXT] [--cmd TEXT]
-#   afk-sudo-request --notify TEXT --operator OP
-#   afk-sudo-request --watch ID --expires EPOCH --operator OP --session S [--for TEXT]
-#
-# --card sends only the bridge card (the id, the asking session and its chief,
-# Approve / Deny) for a grant request root already filed, so a grant ask lands in
-# the operator's bridge chat beside the chief's messages, not only in the
-# notice-bot chat. --notify sends one plain line to that chat. --watch polls a
-# grant request until it ends and posts one outcome line, naming what the grant
-# was for (--for: the command head and category), through the bridge outbox as
-# kind afk-grant-approved, afk-grant-denied or afk-grant-expired
-# (merge-block-alert.sh's sender), and appends the same line to the current
-# chief's bridge inbox; it gives up at EPOCH plus a margin. approval-grant-request.sh calls --card and
-# --watch; exit 0 sent (or watched to the end), 5 not sent.
-#
-# Asks the root helper (sudo -n, the one NOPASSWD rule install.sh writes) to
-# open a request. Root sends the request's facts and a nonce through its own
-# notice bot; this script sends only the id and the Approve / Deny buttons
-# through the bridge bot, then waits for the operator's `approve <id> <nonce>
-# <code>` or `deny <id>`, which the bridge hands to the helper. Nothing runs
-# here: the helper runs the command.
-#
-# Exit: the command's own exit status once it ran; 3 denied (or a failed code
-# check); 4 expired; 5 refused (disabled, off the allowlist, busy, locked,
-# rate-limited, helper not installed); 2 usage.
+# afk-sudo-request — what an AFK session runs for one allowlisted privileged command.
+# Exit: the command's own status once it ran; 3 denied; 4 expired; 5 refused or not sent; 2 usage.
 set -uo pipefail
 
 HELPER=/usr/local/libexec/himmel/afk-sudo
@@ -171,10 +144,13 @@ if [ -n "$watch" ]; then
     }
     grant_for=$(printf '%s' "$grant_for" | tr -cd 'A-Za-z0-9._@+ \140\133\135-' | cut -c1-120)
     deadline=$((expires + ${AFK_SUDO_WATCH_MARGIN_S:-130}))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
+    while :; do
         st=$(sudo -n "$HELPER" status "$watch" 2>/dev/null | sed -n 's/^result=\([^ ]*\).*/\1/p') || st=query-failed
         case "${st:-query-failed}" in
-            pending | running | query-failed) sleep "${AFK_SUDO_POLL_S:-3}" ;;
+            pending | running | query-failed)
+                [ "$(date +%s)" -lt "$deadline" ] || break
+                sleep "${AFK_SUDO_POLL_S:-3}"
+                [ "$(date +%s)" -lt "$deadline" ] || break ;;
             expired) say "expired, nothing ran" afk-grant-expired ;;
             granted) say "approved: that session's next identical call runs once" afk-grant-approved ;;
             denied | denied:*) say "denied, nothing ran" afk-grant-denied ;;
@@ -216,7 +192,6 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
         ran:*)
             n=${st#ran:}
             echo "afk-sudo-request: request $id ran, exit $n"
-            # A signal-killed command reports -N; exit with the shell's 128+N.
             [ "$n" -ge 0 ] || n=$((128 - n))
             exit "$n" ;;
         denied* | burned) echo "afk-sudo-request: request $id denied ($st)" >&2; exit 3 ;;

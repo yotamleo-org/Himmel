@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # update-channel.sh — the release-channel resolver and tag ranking, shared by
 # scripts/himmel-update.sh (what the updater does) and
-# scripts/hooks/check-update-available.sh (what the session-start nudge says),
-# so the two cannot disagree about what "behind" means on a channel station.
-#
-# Sourced, never executed. Defines functions only: no side effects, no `set`.
-# Bash 3.2 compatible.
+# scripts/hooks/check-update-available.sh (what the session-start nudge says).
 # shellcheck shell=bash
 
 _channel_profile_path() {

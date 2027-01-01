@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/lib/status_marker.py. Walks the same rows as
-test-status-marker.sh (fixtures/status-marker-rows.tsv), so the shell, JS and
+test-status-marker.sh (fixtures/status-marker-rows.tsv), so the shell and
 Python parses cannot drift.
 Run: python3 -I scripts/lib/test-status_marker.py
 """

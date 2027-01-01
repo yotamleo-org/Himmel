@@ -84,8 +84,7 @@ line and no per-ticket reason.
   ticket travels from filing to merge. That is the chief, how versions are
   kept, how work is split, and the workers. Core is not "everything
   important". The files are listed in `scripts/ci/core-paths.txt`: the dispatch
-  and launch gates (`gen-briefs`, `next-dispatchable`, `headed-arm-worker`,
-  `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
+  and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
   `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
   release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
   the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
@@ -271,8 +270,8 @@ line and no per-ticket reason.
   ticket carrying the core label stays `CORE` unless the brief's own `Writes:` line
   names only docs paths (a design worker, `BYPASS design`); a ticket-derived path never
   makes one. An absolute path under the handover root counts as a docs-or-state
-  path, never as a core path. A judge brief launched with `--judge` skips the rule
-  (it writes nothing); a judge brief without the flag is gated like any keyed
+  path, never as a core path. A judge brief linted with `--judge` skips the rule
+  (it writes nothing); without the flag it is gated like any keyed
   brief. A line written into
   the brief itself passes nothing, and a Results bullet alone exempts nothing: an
   in-flight key passes only through the `core-snapshot` record, with one
@@ -400,12 +399,7 @@ The rules:
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
    no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-A native worker launched with no model runs `claude-sonnet-5-6`; a named Opus launch needs its Tier line, and a
-release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
-carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
-has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
-
-Four pre-launch checks that each cost a chief a dead worker when skipped:
+Three pre-launch checks that each cost a chief a dead worker when skipped:
 
 <!-- mem:c263127c8979 -->
 - **An old backlog bug may already be fixed.** Before dispatching a worker on a
@@ -414,16 +408,6 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   Many have been fixed in passing. Batch the check in one read-only agent pass
   (still open, fixed, or partial, each with file:line evidence), and verify any
   "fixed" claim yourself before you close the ticket.
-- **The Tier line needs a literal em-dash.** An Opus or Fable worker launches only
-  if its brief carries `> **Tier:** opus — <category>: <reason>`. With an ASCII
-  hyphen in place of the em-dash, `headed-arm-worker.sh` refuses: the launch log
-  holds only its `LAUNCH-REFUSED` line, and nothing is in `pgrep`. `--dry-run` an Opus or Fable launch first and look for
-  `refusing` in its output. Never probe with a real launch under `timeout`
-  instead: the launch reserves a fleet slot under the session name for the
-  deadline plus 60 s, and a killed probe does not release it, so the real
-  launch then refuses with "fleet-size cap reached" in its log (a duplicate
-  reservation underneath) even when the fleet is far under cap. If a name is stranded,
-  relaunch under a fresh session name.
 - **Design-profile workers need a one-time interactive OAuth login.** The `design`
   profile enables `builder-visual@himmel`, whose `.mcp.json` registers the hosted
   `agent-native-dispatch` MCP server (`https://dispatch.agent-native.com/mcp`,
@@ -443,16 +427,9 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   files survive, but only in its own worktree, so re-dispatch into that
   worktree rather than a fresh one.
 
-Pass **`--profile worker-impl`** on a native-lane worker: it narrows
-the worker's plugin set, appends the standing rules from
-[`worker-preface.md`](../worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](../worker-preface-native.md) on this lane) to its system prompt (which is why the v3
-brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
-quiet the warn-only SessionStart hooks. It also now passes
-`--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
-roster: the implementation and docs profiles load `qmd`, and
-the end-to-end profile also loads Playwright (a chief gets `qmd` only). A worker dispatched WITHOUT the flag is
-unchanged in every respect, including its argv, so the worker system prompt rules must then be
-pasted into the brief. Detail:
+The standing rules live in
+[`worker-preface.md`](../worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](../worker-preface-native.md) on the native lane): name
+both in the worker thread's first message. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
 
 **Profile and context defaults.**
@@ -462,30 +439,17 @@ pasted into the brief. Detail:
   path such as `src/main.py`, `Makefile` or `LICENSE` keeps
   `worker-impl`. `worker-eval` is only an explicit `"profile"` key in the workers
   JSON.
-- The launch passes `--autocompact auto`, the provider's own summary point. No
-  profile, flag or switch sets a compaction size, and nothing of ours stops or
-  restarts a worker for its context fill. A profile with `contextMode` `1m` runs
-  at `1m`; no committed profile declares it.
+- No profile, flag or switch sets a compaction size, and nothing of ours stops or
+  restarts a worker for its context fill.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-impl` (`worker-docs` has no T3 entry), `antigravity_worker`
   or plain `codex`; a build or a critic runs on a
-  worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
-  refused: it needs the brief's reasoned Context line as well
-  ([`lane-calibration.md`](../../internals/lane-calibration.md)).
+  worker profile. Neither runs on a UI profile.
 
-`headed-arm-worker.sh` exports `HIMMEL_CONSOLE_LEG=1`, which
-`block-worker-askuserquestion.sh` uses to structurally deny
-`AskUserQuestion` on the worker, rather than relying on the brief's prose NEVER.
-
-`headed-arm-worker.sh` also exports `HIMMEL_CONSOLE_NAME` into the
-worker, resolved from the first of: a `--chief <name>` flag, this launching
-shell's own `HIMMEL_CONSOLE_NAME`, or the chief's own session name if it can
-be read reliably. It is never guessed from the process tree, and exported not at
-all if no source yields a name. A running chief usually needs no flag: its
-own session name resolves automatically. This is what lets a worker's
-merge-block alert (`scripts/lib/merge-block-alert.sh`) route to
-the chief's own inbox instead of DMing the operator.
+`block-worker-askuserquestion.sh` denies `AskUserQuestion` to a session with
+`HIMMEL_CONSOLE_LEG=1` and to a T3 child thread, rather than relying on the
+brief's prose NEVER.
 
 **Idle capacity is the chief's duty.** `tick.sh` appends `fleet=<live>/<cap>`
 (usage-preflight's own census: native + claudex + reserved, `HIMMEL_FLEET_CAP`)
@@ -498,8 +462,8 @@ prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
 list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
 when short; `POOL-EMPTY` lists the tier-5 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
-`chief-kit/gen-briefs.py` writes the briefs and launchers (nothing launches
-itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
+`chief-kit/gen-briefs.py` writes the briefs and the manifest lines (nothing starts
+by itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
 `--no-worktree` refuses a worker whose worktree does not exist and prints the
 `worktree.sh new` line to run.
 Before dispatching a chain of PRs, `python3 scripts/handover/chief-kit/chain-graph.py --prs <n>,<n>,...`
@@ -527,7 +491,7 @@ handover-doc paths; the tick compares that list with the `## Live state` worker
 line (its field name: [`chief-sections/live-state.md`](live-state.md)).
 A relative path drops the bucket prefix out of the lock key and the worker reads
 `free` while it is live. The
-queue-lock owner pid is the launcher **wrapper**, so every owner reads dead
+queue-lock owner pid can read dead
 while its worker is alive, and the release token a worker pasted into its LIVE
 bullet can be wrong; recover the real one from
 `${XDG_RUNTIME_DIR}/himmel-queue-lock/` before calling a lock stale.
@@ -553,7 +517,9 @@ from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
 Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
 only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
-unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. Nonces remain chief-only
+unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. A reader of the family's pause switch
+(`scripts/lib/fleet-control.sh`) starts managed work only on `state=ok` with `mode=active`, and
+the read itself reserves nothing. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
@@ -562,44 +528,3 @@ routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
 <reason>`; a judge verdict is one `chief-kit/verdict-go.sh` call. Chiefs that
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).
-
-**Worker tabs** (on by default): every worker a chief dispatches, judges
-and resumes included, opens as a tab in one Konsole host window per chief instead
-of a separate window each. To turn tabs off for the whole station, add the line
-`worker_tabs=off` to `~/.himmel/himmel.conf.local` (or `~/.himmel/himmel.conf`).
-It wins over an exported `HIMMEL_WORKER_SESSION_TABS=1`. To turn them off for one
-chief's launches, start that chief with `HIMMEL_WORKER_SESSION_TABS=0` in its
-environment; the switch passes to successor chiefs through the environment.
-
-- The first launch opens an empty host window titled `HIMMEL-tabs-<chief name>`.
-  Its first tab runs only a short `sleep`, so the window belongs to no worker.
-  `headed-arm.sh` records the host's pid in its lock directory as
-  `tabs-<chief name>.window`. Every worker, the first one included, opens as a
-  new tab in it over Konsole's D-Bus (`qdbus6` `newSession` on the window), titled
-  with the worker's session name. Its launch log line reads
-  `konsole launched pid=<host> for <name> tab=/Sessions/<n>`.
-- A successor chief adopts its predecessor's (or its chain's) live host window.
-  A recorded pid is adopted only when it is a live konsole titled
-  `HIMMEL-tabs-`, so an older worker's own window is never adopted. The next
-  launch opens a host window instead, and its record replaces the old pid.
-- Two launches with no host take turns through a claim,
-  `tabs-<chief name>.host.lock`, with the same stale rule as a launch's own claim.
-  One opens the host; the other waits for it and tabs into it.
-- The tab's process is the worker itself, so closing a worker
-  (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
-  crashed worker leaves only its own tab dead. The window and the other tabs
-  stay up either way. The window closes by itself once its last worker and its
-  placeholder `sleep` (60 seconds) have both ended.
-- A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
-  which refuses while anything still runs in it. A bare `kill` of a window pid
-  ends every worker tab in it.
-- A worker falls back to a window of its own, never lost and never recorded,
-  when the host window does not come up (`WARN: tab host window ... did not come
-  up`), when another launch holds the host claim past the wait
-  (`WARN: tab host for <chief> busy`), when D-Bus cannot open its tab
-  (`WARN: tab launch`), on
-  macOS, for chief launches, and when `HIMMEL_CONSOLE_NAME` is unset.
-- The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
-  `HIMMEL-` windows matching it.
-- Limits: the tick's dead-window sweep does not close a host window. A host
-  left holding only dead tabs is reaped with `--reap-window`.

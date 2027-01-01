@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/initiative-workers.sh — pure worker resolver.
-#
-# Single source of truth for the harness-autonomy "worker grammar". Maps the
-# relevant env values (passed as NAMED ARGUMENTS, never ambient reads, so the
-# same function is callable from the SessionStart hook AND from minerva's
-# plugin-side transport wrapper) to a normalized, canonical-ordered, deduped
-# active worker set.
-#
-# Profiles:
-#   - interactive (default):  var = HIMMEL_INITIATIVE,     all = 4 legacy workers
-#   - afk (selector truthy):  var = HIMMEL_INITIATIVE_AFK, all = 6 workers
-#
-# `plan` is a reserved vocabulary token (recognized, no behavior yet).
-#
-# Usage: resolve_workers <initiative_val> <afk_val> <afk_selector>
-# Echoes the active workers space-separated in canonical order, or empty string.
-#
-# resolve_workers_env is the one entry that reads the live env: it reads the afk
-# names and calls resolve_workers. HIMMEL_AFK is a widening switch (a set falsy
-# value keeps the interactive profile); HIMMEL_INITIATIVE_AFK is a value.
-
-# Canonical vocabulary order — every emitted set is filtered through this.
 _IL_VOCAB="plan execute prcheck pr ticket merge public handover"
 _IL_INTERACTIVE_ALL="prcheck pr ticket handover"
 _IL_AFK_ALL="execute prcheck pr ticket merge handover"

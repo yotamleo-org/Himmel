@@ -35,9 +35,9 @@ cat > "$WORK/bin/gh" <<'STUB'
 [ -z "${STUB_GH_LOG:-}" ] || printf '%s\n' "$*" >> "$STUB_GH_LOG"
 [ "${STUB_GH_FAIL:-}" = 1 ] && { echo "gh: simulated failure" >&2; exit 1; }
 case "$1 $2" in
-    "pr list") jq -s '.' "$STUB_FIX"/pr-[0-9]*.json ;;
-    "pr view") cat "$STUB_FIX/pr-$3.json" ;;
-    "run list") cat "$STUB_FIX/run-list.json" ;;
+    "pr list") jq -s 'map(.statusCheckRollup |= .[:100])' "$STUB_FIX"/pr-[0-9]*.json ;;  # gh hands out only the oldest 100
+    "pr view") [ "${STUB_VIEW_FAIL:-}" != "$3" ] || exit 1; cat "$STUB_FIX/pr-$3.json" ;;
+    "run list") case " $* " in *" --commit "*) cat "$STUB_FIX/runs-of-commit.json" ;; *) cat "$STUB_FIX/run-list.json" ;; esac ;;
     *) echo "stub gh: unhandled: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -106,6 +106,120 @@ run --notify > /dev/null
 check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 has "notify targets the worker and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
 
+F="$WORK/failing"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+chk() { jq -n --arg n "$1" --arg s "$2" --arg c "$3" --arg at "2026-10-17T00:$4:00Z" \
+    --arg run "${5:-}" '{__typename:"CheckRun",workflowName:"CI",name:$n,status:$s,conclusion:$c,startedAt:$at}
+     + if $run == "" then {} else {detailsUrl:"https://github.com/o/r/actions/runs/\($run)/job/1"} end'; }
+mkpr() {
+    local n="$1" m="$2" ms="$3"; shift 3
+    printf '%s\n' "$@" | jq -s --argjson n "$n" --arg m "$m" --arg ms "$ms" --slurpfile base "$FIX/pr-9001.json" \
+        '. as $r | $base[0] | .number=$n | .headRefName="feat/stall-\($n)" | .mergeable=$m | .mergeStateStatus=$ms
+         | .updatedAt="2026-10-17T01:00:00Z" | .statusCheckRollup=$r' > "$F/pr-$n.json"
+}
+mkpr 9101 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(chk plan COMPLETED SUCCESS 10)"
+mkpr 9102 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 10)" "$(chk gone COMPLETED CANCELLED 10)" "$(chk skip COMPLETED SKIPPED 10)"
+mkpr 9103 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(chk plan IN_PROGRESS '' 50)"
+mkpr 9104 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 40)" "$(chk lint COMPLETED FAILURE 10)"
+mkpr 9105 CONFLICTING DIRTY "$(chk lint COMPLETED FAILURE 10)"
+frun() { STUB_FIX="$F" run "$@"; }
+
+out="$(frun)"
+has "failed check on a mergeable PR is failing" '^STALL 9101 failing - 1 check\(s\) failed: lint ' "$out"
+hasnt "passing, cancelled and skipped checks are not failing" '^STALL 9102' "$out"
+hasnt "a failure with a check still running is not failing" '^STALL 9103' "$out"
+hasnt "failed then passed on rerun is not failing" '^STALL 9104' "$out"
+has "conflict comes before failing" '^STALL 9105 conflict - .* also=failing$' "$out"
+
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+frun --notify > /dev/null
+check "unmapped without --chief sends nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+frun --notify --chief chief-x > /dev/null
+check "--chief sends once per unmapped conflict and failing PR" "2" "$(grep -c '^chief-x ' "$WORK/sent.log")"
+has "--chief names the failing PR" '^chief-x PR 9101 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
+frun --notify --chief chief-x > /dev/null
+check "--chief second run sends nothing" "2" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+
+mkpr 2887 CONFLICTING DIRTY "$(chk lint COMPLETED SUCCESS 10)"
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+frun --notify --chief chief-x > /dev/null
+has "an unmapped conflict goes to the chief first" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
+jq '.headRefName="feat/acme-5969-succession-wake-once-b"' "$F/pr-2887.json" > "$F/t" && mv "$F/t" "$F/pr-2887.json"
+: > "$WORK/sent.log"
+frun --notify --chief chief-x > /dev/null
+has "a mapped PR still goes to its worker" '^ACME-5969-N2362-[^ ]+ PR 2887 ' "$(cat "$WORK/sent.log")"
+hasnt "a mapped PR is not sent to the chief" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
+
+F="$WORK/same-name"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+mkpr 9106 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10 101)" "$(chk lint COMPLETED SUCCESS 40 102)"
+mkpr 9107 MERGEABLE CLEAN "$(chk lint COMPLETED FAILURE 10 103)" "$(chk lint COMPLETED SUCCESS 40 104)"
+mkpr 9109 CONFLICTING DIRTY "$(chk lint COMPLETED SUCCESS 10)"
+mkpr 9110 CONFLICTING DIRTY "$(chk lint COMPLETED FAILURE 10 101)" "$(chk lint COMPLETED SUCCESS 40 102)"
+out="$(frun)"; rc=$?
+check "workflow ids that cannot be read do not end the run" "0" "$rc"
+has "a PR whose workflow ids cannot be read is unknown" '^STALL 9106 unknown - ' "$out"
+has "the PRs after it are still reported" '^STALL 9109 conflict - ' "$out"
+has "its own conflict still comes first" '^STALL 9110 conflict - .* also=unknown$' "$out"
+rm "$F/pr-9109.json" "$F/pr-9110.json"
+printf '[{"databaseId":104,"workflowDatabaseId":11}]\n' > "$F/runs-of-commit.json"
+out="$(frun)"
+has "a failed run the look-up leaves out makes the PR unknown, not failing" '^STALL 9107 unknown - ' "$out"
+printf '[{"databaseId":101,"workflowDatabaseId":11},{"databaseId":102,"workflowDatabaseId":12},{"databaseId":103,"workflowDatabaseId":11},{"databaseId":104,"workflowDatabaseId":11}]\n' > "$F/runs-of-commit.json"
+out="$(frun)"; rc=$?
+check "the run with readable workflow ids exits 0" "0" "$rc"
+has "a failure is not hidden by another workflow of the same name" '^STALL 9106 failing - 1 check\(s\) failed: lint ' "$out"
+hasnt "a later passing run of the same workflow still clears the failure" '^STALL 9107' "$out"
+
+F="$WORK/providers"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+ext() { chk "$1" COMPLETED "$2" "$3" | jq --arg u "$4" '.workflowName="" | .detailsUrl=$u'; }
+mkpr 9111 MERGEABLE UNSTABLE "$(ext scan FAILURE 10 https://one.example/a)" "$(ext scan SUCCESS 40 https://two.example/b)"
+mkpr 9112 MERGEABLE CLEAN "$(ext scan FAILURE 10 https://one.example/a)" "$(ext scan SUCCESS 40 https://one.example/c)"
+out="$(frun)"
+has "a failure is not hidden by another provider's check of the same name" '^STALL 9111 failing - 1 check\(s\) failed: scan ' "$out"
+hasnt "a later passing check of the same provider clears the failure" '^STALL 9112' "$out"
+
+F="$WORK/over-100"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+fill() { jq -n --argjson n "$1" 'range($n) | {__typename:"CheckRun",workflowName:"CI",name:"job \(.)",status:"COMPLETED",conclusion:"SUCCESS",startedAt:"2026-10-17T00:10:00Z"}'; }
+mkpr 9201 MERGEABLE CLEAN "$(chk lint COMPLETED FAILURE 10)" "$(fill 99)" "$(chk lint COMPLETED SUCCESS 40)"
+mkpr 9202 MERGEABLE UNSTABLE "$(fill 100)" "$(chk lint COMPLETED FAILURE 10)"
+mkpr 9203 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(fill 99)" "$(chk plan IN_PROGRESS '' 50)"
+out="$(frun)"; rc=$?
+check "the run with PRs over 100 checks exits 0" "0" "$rc"
+hasnt "a rerun that passed as check 101 clears the failure" '^STALL 9201' "$out"
+has "a failure that is check 101 is found" '^STALL 9202 failing - 1 check\(s\) failed: lint ' "$out"
+hasnt "a check still running as check 101 is seen" '^STALL 9203' "$out"
+out="$(STUB_VIEW_FAIL=9201 frun)"; rc=$?
+has "a cut list that cannot be read whole is unknown" '^STALL 9201 unknown - ' "$out"
+check "and the PRs after it are still reported, exit 0" "0:1" "$rc:$(printf '%s\n' "$out" | grep -c '^STALL 9202 failing ')"
+
+F="$WORK/one-per-head"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+mkpr 9108 MERGEABLE UNSTABLE
+frun --notify --chief chief-x > /dev/null
+has "a PR without checks is told to the chief" '^chief-x PR 9108 is stuck \(no-ci\)' "$(cat "$WORK/sent.log")"
+mkpr 9108 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)"
+frun --notify --chief chief-x > /dev/null; rc=$?
+check "a new class at the same head is not told to the chief again" "0:1" "$rc:$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+jq '.headRefOid="1111111111111111111111111111111111111111"' "$F/pr-9108.json" > "$F/t" && mv "$F/t" "$F/pr-9108.json"
+frun --notify --chief chief-x > /dev/null
+has "the same PR at a new head is told again" '^chief-x PR 9108 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+printf '{' > "$WORK/broken.json"
+printf '{"workers":true}' > "$WORK/no-list.json"
+printf '{"workers":["x"]}' > "$WORK/bad-entry.json"
+printf '{"workers":[{"label":"x"}]}' > "$WORK/no-doc.json"
+printf '{"workers":[{"doc":"x.md","label":{}}]}' > "$WORK/bad-label.json"
+for m in none broken no-list bad-entry no-doc bad-label; do
+    err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x)"
+    check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+    has "and says so ($m)" 'cannot read the manifest' "$err"
+done
+bash "$PS" --chief --notify > /dev/null 2>&1; rc=$?
+check "an option in place of the --chief session is a usage error" "2" "$rc"
+
 mkdir -p "$WORK/noflock"
 for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do
     ln -s "$(command -v "$cmd")" "$WORK/noflock/$cmd"
@@ -141,7 +255,8 @@ has "the unowned 2887 is listed with worker -" '^STALL 2887 conflict - ' "$out"
 printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
 
 : > "$WORK/sent.log"
-out="$(XDG_RUNTIME_DIR=/proc/no-such-dir run --notify)"; rc=$?
+: > "$WORK/no-runtime" || exit 1
+out="$(XDG_RUNTIME_DIR="$WORK/no-runtime/child" run --notify)"; rc=$?
 check "unwritable notify state lists without sending, exit 0" "0:0" "$rc:$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 has "unwritable notify state says so" 'cannot take the notify lock' "$out"
 

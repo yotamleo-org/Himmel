@@ -1,197 +1,16 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2031  # pre-commit lints this with gh-quota.sh and gh-graphql-budget.sh in one run, and charges their subshell assignments (repo) to the uses here; each file alone is clean
 # check-ci.sh — token-free PR merge-gate watcher.
-#
-# Friction this prevents: merge-on-green sessions burn tokens re-running
-# `gh pr checks` in an agent poll loop. This wraps the whole wait in ONE
-# process — all polling happens inside `gh pr checks --watch --fail-fast` —
-# so a session launches it once (background Bash) and reads a single exit
-# code when it finishes. Exit 0 means BOTH gates passed: every check green
-# AND zero unresolved PR review threads (a CR comment left unresolved is a
-# merge blocker, same as a red check).
-#
-# Usage: check-ci.sh [<pr-number|branch|url>] [--grace <sec>] [--settle <sec>] [--threads-only]
-#   selector        optional; defaults to the PR for the current branch
-#   --threads-only  skip the checks watch entirely and run just the
-#                   review-thread gate (used by /pr-check step 4.8 so both
-#                   enforcement points share ONE implementation)
-#   --grace <sec>   how long to wait for checks to REGISTER before giving up
-#                   (default 180). Right after `git push` / `gh pr create`,
-#                   `gh pr checks` errors with "no checks reported" until the
-#                   CI provider picks up the commit — that window is not a
-#                   failure, so we retry through it.
-#   --settle <sec>  after the first green verdict, wait this long and watch
-#                   once more (default 5; 0 disables). Guards a
-#                   race: check runs register at different times, so the first
-#                   watch can go green before a slower workflow has created
-#                   its check run at all. One settle round bounds that window;
-#                   a workflow that registers even later is out of scope.
-#   --max-wait <sec> bound on the WHOLE run's waiting: one deadline
-#                   from script start covers the watch rounds, the
-#                   extension and the settle wait, so total wall time is N plus
-#                   the fixed --grace-bounded probes, never a multiple of N. A
-#                   round that may still be extended takes half of what is left;
-#                   the extension and the post-settle round get the leftover.
-#                   A deadline hit with checks still pending and nothing failed
-#                   is exit 2 with a `DEADLINE-PENDING` verdict line (not an
-#                   error: re-invoke; exit 7 instead under
-#                   CHECK_CI_DISTINCT_DEADLINE=1). A value below
-#                   --settle is a usage error (exit 64): the settle
-#                   wait alone would outlast it. Before N was a per-round cap
-#                   (default 900,
-#                   The measured slowest shell-unit shard runs
-#                   12m16s-12m45s; 0 = unbounded, today's behaviour). CodeRabbit
-#                   leaves its rollup row "pending"/"Review queued" long after
-#                   every other check — and, when armed, its own gate status —
-#                   is decidable, so the watch keeps polling well past a 10-
-#                   minute foreground tool timeout even though the verdict is
-#                   already known. The watch is supervised in the background
-#                   and stopped early the moment the verdict is decidable
-#                   (see watch_decidable), or at this cap, whichever comes
-#                   first; either way the verdict is then derived structurally
-#                   instead of waited out.
-#
-# API cost: every checks read goes through a shared per-PR cache
-# (scripts/lib/gh-ci-cache.sh) — N concurrent waiters on one PR cost ONE fetch
-# per TTL — and the watch is scripts/lib/check-ci-watch.sh (adaptive interval)
-# instead of gh's own --watch. REST check-runs/status reads use cached ETags;
-# core/GraphQL budgets rotate with at most one fallback per snapshot. Both low
-# use the existing reset wait bounded by --max-wait. Knobs (env):
-#   CHECK_CI_CACHE=0            legacy path: gh's own --watch, no cache
-#   CHECK_CI_CACHE_DIR          default $HOME/.himmel/state/ci-cache
-#   CHECK_CI_CACHE_TTL          poll-read TTL, default 120
-#   CHECK_CI_DECIDE_TTL         terminal/decide-read TTL, default 5
-#   CHECK_CI_WATCH_INTERVAL     adaptive-interval floor, default 30
-#   CHECK_CI_WATCH_INTERVAL_MAX adaptive-interval ceiling, default 120
-#   CHECK_CI_API_FLOOR          rotate under this many calls left; both low wait,
-#                               default 300 (0 = no preemptive budget read)
-# Details + adopter notes: docs/configuration.md.
-#
-# The green verdict is bound to the PR head SHA: headRefOid is captured before
-# the first watch and re-read before exit 0 — a concurrent push (another live
-# session, automation) during the run means the certified commit is not the
-# mergeable one, so the script fails closed with exit 2 (re-run).
-#
-# CodeRabbit is best effort. Its commit STATUS (cr_signal_gate)
-# is read and printed, but pending/failure/error/absent/skipped/rate-limited/unrecognized
-# states are advisory ONLY — never a block, never a wait. A green verdict
-# requires every blocking thread resolved (CodeRabbit threads also block by
-# default, independently of status availability) and zero
-# undispositioned outside-diff-range CodeRabbit body findings (see cr_body_gate / _cr_outside_gate, in
-# scripts/lib/coderabbit-body-findings.sh). Runs on BOTH the full path and
-# --threads-only (the latter binds its own head to do so).
-#
-# CodeRabbit's status is read only when AVAILABILITY-GATED armed:
-# it arms only on a repo that declares CodeRabbit (scripts/lib/coderabbit-available.sh).
-# On a repo without it, cr_signal_gate is a silent no-op — an adopter without
-# CodeRabbit must not notice a CodeRabbit gate exists.
-#
 # Exit codes:
-#   0 — all checks green AND all review threads resolved AND no outside-diff-
-#       range body finding left undispositioned (an exact-head ledger
-#       deferred/disproved disposition counts; see exit 3).
-#       CodeRabbit's own status, when armed, is printed as an advisory NOTE on
-#       any state other than success — it never changes this exit code
+#   0 — all checks green AND all review threads resolved
 #   1 — at least one check failed (--fail-fast: returns on the first red)
-#   64 — usage error (sysexits EX_USAGE): an unknown flag, a flag
-#       missing its value, a non-numeric --grace/--settle/--max-wait, or more
-#       than one PR selector. NO gate ran, so it is deliberately not 2 — a caller
-#       reading only `$?` cannot mistake a mistyped command line (e.g.
-#       `--pr 1003`; the PR number is POSITIONAL) for a verdict. --help is not a
-#       usage error: it exits 0.
-#   2 — cannot evaluate: no PR found / no checks registered
-#       within --grace / gh error on the probe or the watch / thread-state
-#       query failed or returned a malformed page / PR head moved during the run
-#       / the review-body-findings reader could not evaluate (infra failure
-#       or an anti-drift canary — both fail closed here, see coderabbit-body-findings.sh;
-#       a drifted body at a PRIOR head passes only on the chief's signed
-#       cr-disposition.sh drift record at this exact head)
-#       (CodeRabbit's own commit status never lands here: unreadable, paged,
-#       absent and every other non-success state are advisory)
-#   3 — checks green but the review state blocks the merge: unresolved review
-#       threads remain, a review requests changes, or CodeRabbit's review body
-#       reports an outside-diff-range finding with no exact-head ledger
-#       disposition — address, resolve, or record the disposition
-#       recipe the message prints (deferred needs a tracked ticket AND a reason,
-#       disproved needs a reason; a disposition never carries to a new head),
-#       then re-run
-#   4 — retired — no longer emitted. 9 — (armed only) every thread is resolved but a resolved CodeRabbit thread has an unanswered follow-up or no non-bot reply in its last five comments: the message names path:line and thread id; answer it with plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason and re-run (an unreadable read is exit 2).
-#   7 — only under CHECK_CI_DISTINCT_DEADLINE=1: the
-#       DEADLINE-PENDING verdict that is otherwise exit 2 — nothing failed, checks
-#       still pending at the --max-wait deadline. Never a red (that stays 1).
-#   5 — GitHub will BLOCK this merge and waiting cannot fix it: a
-#       check the base branch REQUIRES (rulesets via rules/branches, unioned
-#       with classic protection contexts) never reported within --grace, or the
-#       required set itself could not be read ("required-set unreadable" — read
-#       failure fails CLOSED, never as an empty set; a transient one: rate limit/5xx/network, retried within --grace, no DM). A required entry carrying a
-#       producer id (ruleset integration_id / classic app_id) is met
-#       only by a check run from THAT app — a same-named check from another app
-#       reads as never reported — and an unreadable check-runs read ("producers
-#       unreadable") fails closed too; an entry with no id stays a name match. A
-#       pinned check the app publishes as a commit STATUS reads as never
-#       reported too (a status carries no app id to verify); the
-#       refusal names that "status-only producer" cause. A
-#       required check that is FAILED exits 1, as any red does. Each of these prints one MERGE-BLOCKED
-#       line naming the rule and sends ONE operator DM per (repo, PR, head),
-#       except a worker's own pre-GO red
-#       (scripts/lib/merge-block-alert.sh); a delivery failure never changes the
-#       exit code. Sits ABOVE 3 in severity: 3 is "fix the review state and
-#       re-run", 5 is "a rule GitHub enforces blocks this until it changes".
-#   6 — every gate above passed but GitHub's own mergeStateStatus refuses the
-#       merge: BLOCKED, BEHIND, DIRTY or DRAFT at the watched head,
-#       still so after polling through --grace. GitHub's answer IS the verdict —
-#       check-ci does not model GitHub's merge rule from check-run data (three
-#       models of it were each wrong on #1115). The message prints the state and
-#       every non-passing check run on the head, as diagnosis only. CLEAN,
-#       HAS_HOOKS and UNSTABLE (mergeable with a non-passing non-required
-#       status, e.g. an advisory CodeRabbit one) pass; UNKNOWN (not yet
-#       computed), an unreadable read, an unrecognized state, or a state for
-#       another head is exit 2. Full path only: --threads-only never reads it.
-#
-# Env:
-#   CHECK_CI_POLL_INTERVAL — seconds between grace-window probes (default 10;
-#                            tests set 0; non-numeric falls back to default)
-#   CHECK_CI_SETTLE        — default for --settle (flag wins)
-#   CHECK_CI_SLEEP_CMD     — the command every wall-clock wait in this script
-#                            goes through (default `sleep`); hermetic suites set
-#                            it to `:` so a simulated poll costs no real seconds
-#   CHECK_CI_MAX_WAIT      — default for --max-wait (flag wins; default 900, 0 =
-#                            unbounded)
-#   CHECK_CI_DISTINCT_DEADLINE=1 — a DEADLINE-PENDING verdict exits 7 instead of
-#                            2, so a caller that re-runs on it
-#                            (merge-on-green) never re-runs on any other exit 2
-#   CHECK_CI_WATCH_INTERVAL — seconds between `gh pr checks --watch` polls
-#                            (default 30; gh's own default is 10).
-#   CHECK_CI_PROBE_INTERVAL — seconds between watch_decidable probes (default 60;
-#                            the first probe is immediate). Each probe is 4
-#                            GraphQL calls; at 10 s it was ~80% of a watcher's
-#                            ~30 calls/min. Tests export 1.
-#   GH_BUDGET_FLOOR / GH_BUDGET_JITTER_MAX / GH_BUDGET_PREFLIGHT — the shared
-#                            GraphQL-budget preflight, see lib/gh-graphql-budget.sh
-#   CR_PROFILE=none        — this repo has no CodeRabbit: skip the CodeRabbit
-#                            status read entirely. Still honored, but no
-#                            longer something an adopter must discover — see
-#                            the availability gate below.
-#   CR_APP=1|0             — force the CodeRabbit status read on/off, overriding
-#                            the probe (see scripts/lib/coderabbit-available.sh)
-#   CR_BOT_USER_ID         — creator.id to trust as CodeRabbit (see coderabbit-signal.sh
-#                            and coderabbit-body-findings.sh; REST identity)
-#
-# The zombie-check-run override is GONE: it keyed off a CodeRabbit
-# CHECK-RUN, which CodeRabbit never posts (it posts a commit STATUS), so it had
-# never once fired. Reading the status directly makes it moot.
-#
-# Un-maskable verdict: every exit path additionally prints
-# "check-ci: verdict exit=N" to STDOUT via an EXIT trap installed before arg
-# parsing, so usage errors (exit 64) carry it too; only --help,
-# which is not a gate result, stays clean. A caller that pipes the run
-# (`check-ci.sh | tail`) gets the PIPE's exit code, not this script's — the
-# verdict line keeps the real status readable in any captured output.
-#
-# A red (1), refused (5) or deadline (2, or 7) exit also prints "review threads at
-# exit N: <count> unresolved" and names each open thread, read at that moment: a
-# review can post while the watch runs, and those exits never reach the thread
-# gate. Report only, it never changes the exit code.
+#   2 — cannot evaluate: no PR found / no checks registered / a query failed / the PR head moved
+#   3 — checks green but the review state blocks the merge
+#   4 — retired — no longer emitted. 9 — (armed only) a resolved CodeRabbit thread has an unanswered follow-up
+#   5 — GitHub will BLOCK this merge and waiting cannot fix it: a required check never reported or cannot be read
+#   6 — every gate above passed but GitHub's own mergeStateStatus refuses the merge
+#   7 — only under CHECK_CI_DISTINCT_DEADLINE=1 or --no-wait: checks still pending
+#   64 — usage error
 set -uo pipefail
 
 
@@ -208,6 +27,13 @@ usage: check-ci.sh [<pr-number|branch|url>] [--grace <sec>] [--settle <sec>] [--
           that context is not green (BLOCKED with it green, and every other refusing state, is still exit 6). GitHub reports
           one BLOCKED for every cause, so a non-check cause that sits behind the non-green gate (a required review,
           deployment or signature rule) cannot be told apart here; GitHub still enforces it at merge.
+options: --grace <sec>   how long to wait for checks to register (default 180)
+         --settle <sec>  after the first green, wait this long and watch once more (default 5; 0 disables). A check
+                         that registers later than that is not seen.
+         --max-wait <sec> one deadline for the whole run's waiting (default 900; 0 = unbounded)
+         --threads-only  skip the checks watch and run only the review-thread gate (never reads mergeStateStatus)
+a pipe (`check-ci.sh | tail`) returns the pipe's status: read the verdict line this script prints instead.
+the green verdict is bound to the PR head read before the first watch; a moved head is exit 2.
 run mode: foreground workflow/job wait, no PR merge/review gates or settle.
           0 = success (whole run also skipped/neutral), 1 = failed/cancelled.
           2 = cannot evaluate (including a skipped/neutral --job target).
@@ -247,6 +73,12 @@ env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely 
      CHECK_CI_SLEEP_CMD replaces the command every wall-clock wait runs (default sleep; hermetic suites set it to :)
      CHECK_CI_MAX_WAIT sets --max-wait's default (default 900 seconds, 0 = unbounded)
      CHECK_CI_DISTINCT_DEADLINE=1 makes a DEADLINE-PENDING verdict exit 7 instead of 2
+     CHECK_CI_SETTLE sets --settle's default; CHECK_CI_POLL_INTERVAL the seconds between grace-window probes (default 10)
+     CHECK_CI_CACHE=0 uses gh's own --watch with no cache. CHECK_CI_CACHE_DIR (default: the himmel state folder's
+       ci-cache), CHECK_CI_CACHE_TTL (120), CHECK_CI_DECIDE_TTL (5), CHECK_CI_WATCH_INTERVAL_MAX (120),
+       CHECK_CI_API_FLOOR (rotate to the other GitHub budget under this many calls, default 300; 0 = no budget read)
+     GH_BUDGET_FLOOR / GH_BUDGET_JITTER_MAX: the shared GraphQL preflight (scripts/lib/gh-graphql-budget.sh)
+     CR_BOT_USER_ID: the creator id trusted as CodeRabbit
      CHECK_CI_WATCH_INTERVAL / CHECK_CI_PROBE_INTERVAL set the watch poll (default 30 s) and the early-stop probe (default 60 s)
        cadence — the GitHub GraphQL budget is shared by every worker on the box
      GraphQL budget exhausted: check-ci sleeps until X-Ratelimit-Reset (bounded by --max-wait) instead of failing; exit

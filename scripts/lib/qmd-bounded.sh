@@ -1,44 +1,6 @@
 #!/usr/bin/env bash
 # qmd-bounded.sh — run qmd under a deadline that kills its WHOLE process tree
-#
-# Run it:   bash qmd-bounded.sh <qmd verb> [args...]
-#   runs qmd (resolved as qmd-bin.sh's qmd_cmd does) under a deadline of
-#   $QMD_TIMEOUT_SECS, else 300 s — the ad-hoc path block-bare-qmd-query.sh
-#   sends agents to. A query or search question is first asked in both fleet
-#   vocabularies by scripts/qmd/vocab-expand.py (an expanded search runs as a
-#   lex-only query with --no-rerank); QMD_VOCAB_EXPAND=0 turns that off.
-#   Flags: qmd's lex parser reads a bare leading dash as a NOT, so a search
-#   for "claude -p" would return every doc except the ones about -p. The same
-#   step quotes each bare dash word ("-p", "--bg"), which qmd then matches as
-#   the literal term, expanded or not. A leading dash is therefore never a NOT
-#   here; a deliberate one is written -"term", which is passed on as typed.
-#   A query or search that finds the index locked by another qmd process exits
-#   75 with one plain line on stderr instead of the fork's schema SQL excerpt
-#   (a deadline 124 or a signal rc above 128 passes through unchanged);
-#   qmd's stderr is held until it exits so it can be read (stdout stays live).
-# Source it, then: qmd_bounded <secs> <cmd> [args...]
-#   rc      the command's own rc, or 124 when the deadline fired (as timeout(1))
-#   <secs>  whole seconds; 0 runs the command unbounded
-#   QMD_KILL_GRACE_SECS  seconds between the group SIGTERM and the SIGKILL (5)
-#
-# qmd_timeout_secs prints the SOURCED callers' default (qmd_cmd, qmd-reindex,
-# qmd-staleness): $QMD_TIMEOUT_SECS, else 3600 - longer than the executed
-# path's 300 s because those run embeds. An embed cut short by it is
-# resumable; the next run carries on.
-#
-# Why not plain `timeout N qmd …`: the qmd launcher (bin/qmd in the fork) is a
-# node trampoline that spawns `bun src/cli/qmd.ts` and forwards no signals.
-# GNU timeout SIGTERMs its process group, node dies, and timeout returns at
-# once — so its `-k` SIGKILL never fires. bun catches SIGTERM in a JS handler
-# that cannot run while its main thread is blocked in native llama.cpp, so it
-# lives on, reparented to init. Five such `qmd query` orphans ran at ~99 % CPU
-# for ~15 h. Here the command gets its own process group (`set -m`) and a
-# watchdog outside it SIGTERMs, then SIGKILLs, the whole group — whatever the
-# direct child did. The watchdog is also its own group, so it still enforces
-# the deadline if the caller itself is killed. When the direct child ends
-# first, anything it left in the group is reaped the same way before return.
-#
-#
+# Plain `timeout` is not enough: the qmd launcher passes no signal on to its bun child.
 # Platform guard: POSIX bash 3.2+.
 
 qmd_timeout_secs() {

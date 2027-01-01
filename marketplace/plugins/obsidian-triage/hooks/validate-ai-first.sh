@@ -27,54 +27,12 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-# =============================================================================
-# Fires as a Claude Code PostToolUse hook after Write/Edit (terminal) or
-# create_file (VS Code extension). Inspects the written file and warns if it
-# does not follow the AI-first rule defined in references/ai-first-rules.md.
 #
-# This is the write-time enforcement primitive: the vault stays AI-first
-# because every write is checked, not because future agent remembers all
-# seven rules every time.
-#
-# Validation (warnings, non-blocking):
-#   1. Frontmatter delimiters (--- ... ---) are well-formed
-#   2. No tabs inside frontmatter (YAML requires spaces)
-#   3. Required AI-first fields present: date, type, tags, ai-first: true
-#   4. `## For future agent` preamble exists in the body
-#   5. No banned non-ASCII substitution characters (em/en-dashes, curly
-#      quotes, smart apostrophes, Unicode math). Reports codepoint +
-#      suggested ASCII replacement. Explicit ban list; anything not in
-#      the list passes. Dashes, quotes and the ellipsis are skipped on a
-#      line containing CJK text, where they are that language's correct
-#      punctuation and not a substitution at all (#271); Unicode math and
-#      the non-breaking space stay banned in every language.
-#   6. No secret material (API keys, private key blocks, quoted passwords)
-#   7. Every tag is valid Obsidian tag syntax. Obsidian renders a bad tag
-#      struck through with no error anywhere, so an agent never learns it
-#      wrote one (#221). Rules: letters, digits, `_`, `-`, `/` only; no
-#      spaces or dots; at least one character that is not a digit.
-#
-# Scope:
-#   - Only inspects files inside OBSIDIAN_VAULT_PATH (env var)
-#   - Skips raw/, templates/, _export/, .obsidian/, .claude/ (slash-command
-#     copies and settings, not notes - #249), boards/ (kanban exception:
-#     an H2 preamble renders as a phantom column), vault-surface files
-#     (_CLAUDE.md, Home.md, index.md, log.md, catchup.md, per-day Logs/ -
-#     operating surfaces, not knowledge notes), and any path containing
-#     /.git/ - those are system/template paths, not first-class notes
-#   - Skips any file not ending in .md
-#   - AI_FIRST_SKIP_CHECKS (env or the toolkit .env) turns individual checks
-#     off for a vault, comma-separated: AI_FIRST_SKIP_CHECKS=5
-#
-# Exit codes:
-#   0 = pass (silent), or warn via JSON on stdout (write is NOT reverted)
-# =============================================================================
+# Exit: 0 passed, skipped or warned (JSON on stdout, the write stays), 1 no file path in the payload.
 
 case "${BASH_SOURCE[0]}" in */*) hook_dir=${BASH_SOURCE[0]%/*} ;; *) hook_dir=. ;; esac
 if ! { [ -r "$hook_dir/lib/hook-jq.sh" ] && . "$hook_dir/lib/hook-jq.sh"; } 2>/dev/null; then echo "validate-ai-first.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-# Warn via Claude Code hook JSON (systemMessage + additionalContext). stderr
-# is mirrored for logs; exit 0 so the host parses stdout.
 emit_ai_first_warning() {
   local msg="$1"
   printf '%s\n' "$msg" >&2

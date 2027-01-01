@@ -23,6 +23,11 @@ export DRIFT_SUMMARY_KNOWN="$KNOWN"
 DRIFT="$WORK/focus-drift.txt"
 NOW=1792000000
 
+backdate_drift() {
+    node -e 'const t = Number(process.argv[2]); require("node:fs").utimesSync(process.argv[1], t, t)' "$DRIFT" "$((NOW - 600))" ||
+        fail "cannot set the drift fixture time"
+}
+
 sum() { node "$SUM" --json --drift "$DRIFT" --mirror-dir "$MIR" --now "$NOW" 2>&1; }
 jqv() { printf '%s' "$1" | jq -r "$2" 2>&1; }
 
@@ -31,7 +36,7 @@ AWAITING ACME-1 chief since=2026-11-08T11:00:00Z due=2026-11-09T11:00:00Z what=t
 UNOWNED ACME-2 In Progress with no open PR and no live owner | writer=worker-jira-status.sh | fix=dispatch a RESUME worker
 sdrift=1:abcd1234
 EOF
-touch -d "@$((NOW - 600))" "$DRIFT"
+backdate_drift
 out=$(sum)
 eq "1: a wait row is counted as waiting" "$(jqv "$out" '.counts.waiting')" 1
 eq "1: and the UNOWNED row is the one real row" "$(jqv "$out" '.counts.real')" 1
@@ -44,7 +49,7 @@ AWAITING ACME-4 chief since=2026-11-08T11:00:00Z due=2026-11-09T11:00:00Z what=x
 AWAITING ACME-5 chief since=2026-11-08T11:00:00Z due=2026-11-09T11:00:00Z what=x source=d6n | writer=a | fix=b | wait=Bad Who
 sdrift=3:abcd1234
 EOF
-touch -d "@$((NOW - 600))" "$DRIFT"
+backdate_drift
 out=$(sum)
 eq "2: an UNOWNED row carrying the mark, an AWAITING row without it and one with a bad who are all real" "$(jqv "$out" '.counts.real')" 3
 eq "2: and none is waiting" "$(jqv "$out" '.counts.waiting')" 0
@@ -54,7 +59,7 @@ HELD-STALE ACME-6 In Progress with no open PR; its worker's lock (d.md) is STALE
 UNOWNED ACME-7 In Progress with no open PR; its worker's lock is STALE and HELD-STALE says no | writer=a | fix=b
 sdrift=1:abcd1234
 EOF
-touch -d "@$((NOW - 600))" "$DRIFT"
+backdate_drift
 out=$(sum)
 eq "3: a HELD-STALE row is exempt" "$(jqv "$out" '.counts.exempt')" 1
 eq "3: and the UNOWNED row naming HELD-STALE in its text is the one real row" "$(jqv "$out" '.counts.real')" 1
@@ -65,7 +70,7 @@ cat > "$DRIFT" <<'EOF'
 UNOWNED ACME-8 In Progress with no open PR and no live owner; a date never makes it wait: awaiting the chief since=2026-11-08T11:00:00Z due=2099-01-01T00:00:00Z what=x source=d6n | writer=a | fix=b
 sdrift=1:abcd1234
 EOF
-touch -d "@$((NOW - 600))" "$DRIFT"
+backdate_drift
 out=$(sum)
 eq "10786 4: a stuck started ticket whose date is far ahead is one real row" "$(jqv "$out" '.counts.real')" 1
 eq "10786 4: none is waiting" "$(jqv "$out" '.counts.waiting')" 0

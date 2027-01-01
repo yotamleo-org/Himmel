@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/succession-bullet.sh - the one strict parser of a worker's handshake
-# bullet, sourced by succession-tracker.sh and worker-token.sh. The grammar is one
-# whole `- ` line, so a prose line or a mirrored relay quoting it confirms nothing:
-#   - [HH:MM ][LIVE — ]SUCCESSION accepted: [`]<incoming>[`] replaces [`]<outgoing>[`]
-# with backticks as a balanced pair or not at all. bash 3.2-safe.
+# bullet, sourced by succession-tracker.sh and worker-token.sh.
 
 _succession_handshakes() {
     awk '/^## Results/ { s = 1; next } s && /^- ([0-9][0-9]:[0-9][0-9] )?(LIVE — )?SUCCESSION accepted/ { print }' "$1"
