@@ -690,8 +690,9 @@ MARKDOWN="$(
     LAST_ASSISTANT="$LAST_ASSISTANT" \
     TRANSCRIPT_READABLE="$TRANSCRIPT_READABLE" \
     KEPT_COMMANDS="$KEPT_COMMANDS" \
+    NOTE_VAULT="$VAULT_ROOT" \
     render_session_note
-)"
+)" || { MARKDOWN=""; log_msg "ERROR: the report of the secret scan cannot be read"; }
 
 if [ "$CFG_DRY_RUN" = "true" ]; then
     RENDERED_LEN=${#MARKDOWN}
@@ -709,13 +710,13 @@ if [ "$CFG_DRY_RUN" = "true" ]; then
     exit 0
 fi
 
-if write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
+if [ -n "$MARKDOWN" ] && write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
     log_msg "wrote (local fs) ${REL_PATH}"
     WROTE=1
     spawn_crystallizer
     rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
 else
-    log_msg "ERROR: local fs write failed: $ABS_PATH"
+    [ -z "$MARKDOWN" ] || log_msg "ERROR: local fs write failed: $ABS_PATH"
     printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "$ABS_PATH" "$LOG_PATH" >&2
     _esw_release_early "$SESSION_ID"
 fi

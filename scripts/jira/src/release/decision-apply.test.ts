@@ -155,7 +155,7 @@ beforeEach(() => {
   clock = 0;
   saved = process.env.HIMMEL_ADMISSIONS_LEDGER;
   process.env.HIMMEL_ADMISSIONS_LEDGER = join(root, 'admissions-ledger.jsonl');
-  declare(at(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(at(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2' });
   vi.mocked(rmRunModule.rmRun).mockClear();
   mirror();
 });

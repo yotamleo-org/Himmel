@@ -41,7 +41,7 @@ matches=$(printf '%s\n' "$changed" | awk -F/ 'NF && !seen[$NF]++ { print $NF }' 
     { git -c core.quotePath=false grep --full-name --no-color -F -f - ${PICK_TREE:+"$PICK_TREE"} -- \
         ':/*test[-_]*' ':/*.test.*' ':/*.spec.*' || [ "$?" -eq 1 ]; }) || exit 2
 
-NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
+picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
     BEGIN { many = split(ENVIRON["NO_TESTS"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); no_test[f[1]] = 1 } }
     function dir(p) { return (p ~ /\//) ? substr(p, 1, length(p) - length(base(p)) - 1) : "." }
     function base(p) { sub(/.*\//, "", p); return p }
@@ -146,4 +146,23 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= unreached; i++) if (!(missing[i] in named)) print "no test of its own: " missing[i] > "/dev/stderr"
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
-' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")
+' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
+if [ -n "${PICK_SCANS_UP_TO:-}" ]; then
+    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_SCANS_UP_TO" '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
+        END { if (!rows) exit 1 }
+    ') || { echo "pick-tests: cannot read the scans of final-check-scans.txt" >&2; exit 2; }
+    picked=$picked${picked:+${scans:+$'\n'}}$scans
+fi
+[ -n "$picked" ] || exit 0
+printf '%s\n' "$picked"
+floor=scripts/lanes/test-keep-floor.sh
+case $'\n'"$picked" in
+    *$'\n'"$floor"$'\t'*)
+        suites=$(git show "${PICK_TREE:-}:$floor" | sed -n '/^KF_G2_SUITES=($/,/^)$/s/^ *\(.*\.sh\)$/\1/p') && [ -n "$suites" ] ||
+            { echo "pick-tests: cannot read the suites $floor names" >&2; exit 2; }
+        while IFS= read -r suite; do
+            case $'\n'"$picked" in *$'\n'"$suite"$'\t'*) ;; *) printf '%s\tnamed by %s\n' "$suite" "$floor" ;; esac
+        done <<< "$suites" ;;
+esac

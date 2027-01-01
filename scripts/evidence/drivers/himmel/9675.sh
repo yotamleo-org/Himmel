@@ -2,7 +2,7 @@
 # evidence: app.css styles the Board Find search input and select.rm-theme with palette tokens, and visual-tokens.e2e.ts enables data-theme="light" and asserts the light background token.
 # verify: fix
 # mutate: scripts/config-ui/public/app.css::.fields select,.fields input[type=search]{
-# not-shown: live Chromium rendering in light mode, covered by scripts/config-ui/tests/e2e/visual-tokens.e2e.ts and board.e2e.ts (https://playwright.dev)
+# not-shown: live Chromium rendering in light mode, covered by scripts/config-ui/tests/e2e/visual-tokens.e2e.ts (https://playwright.dev)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

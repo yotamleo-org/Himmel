@@ -90,20 +90,21 @@ Find every mention of the model it joins or replaces before editing:
 
 - `lanes.json`: a `models[]` row on each serving lane: `id`, `model_class`, `class_efforts`,
   `chains`, `efforts`, `evidence` (and `quota` where the lane's rows carry one). Order is
-  preference. A model that takes no seat has `model_class: "none"`. Judge seats
+  preference between lines; within one line the router takes the `current` model first. A model that takes no seat has `model_class: "none"`. Judge seats
   (`judge_effort_classes`, `judge_evidence`) need a decision; never copy them over.
-- `routing-table.json`: `alias` re-points the Claude family names. Change rows only on a decision.
+- `routing-table.json`: change rows only on a decision. It holds no model names: `opus`, `sonnet`,
+  `haiku` and `fable` follow `family_defaults`.
 - Then regenerate the table between the `class-table` markers in
   `docs/internals/lane-calibration.md`: `node scripts/lanes/resolve.mjs --class-table`.
 
 ## 4. Launchers and pins
 
-These hard-code ids. Change each one the new model serves:
-
-- `scripts/claude-openrouter` (defaults and allow-list);
-- the Claude worker defaults in `scripts/handover/chief-kit/judge-desk.sh`;
-- per-model effort rules in `scripts/api-lane/openai-api.mjs`, and the probe model in
-  `scripts/api-lane/claude-api.sh`.
+Scripts ask the list for the current model of a family:
+`node scripts/lib/supported-models.cjs resolve --model opus`, with `--provider openrouter` for
+the OpenRouter name. A script that must keep a fixed id stands in
+`scripts/models/fixed-model-names.tsv` with the reason; `scripts/models/test-fixed-model-names.sh`
+fails on any other. Look through that list: it holds the per-model effort rules in
+`scripts/api-lane/openai-api.mjs`, for example.
 
 `scripts/handover/critics.json` pins the review critics. Leave it unless the ticket names it:
 published review metrics were measured on those pins.
@@ -165,7 +166,7 @@ lesson does not belong in a file another family reads.
 
 - Still selectable: `status: "selectable"`; add `lanes` if only some surfaces keep it.
 - Gone everywhere: delete the `supported-models.json` row and its `lanes.json` rows, after
-  `family_defaults`, `alias`, launchers and `critics.json` no longer name it. A line left
+  `family_defaults`, `fixed-model-names.tsv` files and `critics.json` no longer name it. A line left
   with no model goes too.
 - A station's `~/.himmel/state/lane-policy.json` that names a removed model makes every
   route on that station fail. Only the operator edits that file: ask first.
