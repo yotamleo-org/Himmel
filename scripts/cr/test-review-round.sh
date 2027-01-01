@@ -443,14 +443,14 @@ assert_has "$out" "promoted n13@" "7835 R13 promoted"
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/outside-contributors.sh" "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/"
-mkdir -p "$tmp/prbin" "$fx/scripts/cr/perspectives"
+mkdir -p "$tmp/prbin" "$fx/scripts/handover/perspectives"
 cat > "$tmp/prbin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '{"author":{"login":"%s","id":"%s"},"headRefName":"feat/outside-thing","headRefOid":"%s"}\n' "$STUB_LOGIN" "$STUB_ID" "$STUB_OID"
 STUB
 chmod +x "$tmp/prbin/gh"
-printf '# fixture outside-security perspective\n' > "$fx/scripts/cr/perspectives/outside-security.md"
-psha="$(sha256sum < "$fx/scripts/cr/perspectives/outside-security.md" | cut -d' ' -f1)"
+printf '# fixture outside-security perspective\n' > "$fx/scripts/handover/perspectives/outside-security.md"
+psha="$(sha256sum < "$fx/scripts/handover/perspectives/outside-security.md" | cut -d' ' -f1)"
 mkdir -p "$HOME/.himmel"
 appr="$HOME/.himmel/outside-pr-approvals.jsonl"
 printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOME/.himmel/outside-contributors.json"
@@ -2510,6 +2510,7 @@ assert_has "$vb_bare_res" "present rc=0" "R.vb-bare: with the lib copied beside 
 sf_fx="$tmp/sffx"
 mkdir -p "$sf_fx/scripts/cr" "$sf_fx/scripts/lib"
 cp -R "$fx/scripts/." "$sf_fx/scripts/"
+mkdir -p "$sf_fx/scripts/handover" && cp "$HERE/../handover/single-family.sh" "$sf_fx/scripts/handover/"
 cp "$HERE/single-family.sh" "$HERE/floor-provenance.sh" "$HERE/claude-floor.mjs" "$sf_fx/scripts/cr/"
 cp "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$sf_fx/scripts/lib/"
 sf_home="$tmp/sf-home"

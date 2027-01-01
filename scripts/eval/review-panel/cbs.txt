@@ -9,6 +9,8 @@ scripts/cr/critic-panel.sh
 scripts/cr/critic-*.sh
 scripts/cr/critic-*.py
 scripts/cr/perspectives/
+scripts/handover/perspectives/evidence-claim.md
+scripts/handover/perspectives/outside-security.md
 scripts/cr/critics.json
 scripts/lib/critics-config.sh
 scripts/hermes/invoke.sh
@@ -16,3 +18,4 @@ scripts/hermes/invoke.sh
 # unexecuted: scripts/cr/panel-first-pass.sh
 # unexecuted: scripts/cr/critic-pre-existing-tag.py
 # unexecuted: scripts/cr/perspectives/outside-security.md
+# unexecuted: scripts/handover/perspectives/outside-security.md

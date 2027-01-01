@@ -51,7 +51,7 @@ outside_audit_passed() {
   local pr="${1:-}" head="${2:-}" branch="${3:-}" anchor persp psha gcd ledger row report rsha
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ -n "$branch" ] || return 1
   anchor=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) || return 1
-  persp="$anchor/scripts/cr/perspectives/outside-security.md"
+  persp="$anchor/scripts/handover/perspectives/outside-security.md"
   [ -f "$persp" ] && [ -r "$persp" ] || return 1
   psha=$(_oc_sha256 "$persp")
   [[ "$psha" =~ ^[0-9a-f]{64}$ ]] || return 1
