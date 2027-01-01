@@ -42,6 +42,7 @@ func TestPossibleStashVerbGoesToBash(t *testing.T) {
 		"git 'STA'SH list",
 		"git sta\\\nsh list",
 		"rtk git status",
+		"git $subcommand",
 		"git\vstatus",
 		"printf café",
 	} {

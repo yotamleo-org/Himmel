@@ -32,7 +32,7 @@ func Check(input guards.Input) (guards.Decision, error) {
 	}
 
 	line := command.Text
-	if strings.Contains(line, "rtk") || strings.ContainsAny(line, "\v\f") ||
+	if strings.Contains(line, "rtk") || strings.ContainsAny(line, "$`\v\f") ||
 		strings.ContainsFunc(line, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
