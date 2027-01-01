@@ -1758,6 +1758,7 @@ def bump_defer(path: Path) -> int | None:
     the daily G-5 state rotation) and set harvest_needs_attention at the
     threshold. Frontmatter-only, G-3 body identity; None when the write was
     reverted."""
+    import datetime
     text = path.read_text(encoding="utf-8")
     fm, fm_raw, body, ok = parse_frontmatter(text)
     if not ok:

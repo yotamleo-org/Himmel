@@ -248,6 +248,11 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/shellcheck-pinned" -r .github/ci-image/requirements-shellcheck.txt
           echo "$RUNNER_TEMP/shellcheck-pinned/bin" >> "$GITHUB_PATH"
+      - name: pinned ruff for the Python lint
+        if: ${{ !job.container.id }}
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r .github/ci-image/requirements-ruff.txt
+          echo "$RUNNER_TEMP/ruff-pinned/bin" >> "$GITHUB_PATH"
       - name: lints of the changed lines
         run: |
           git rev-parse -q --verify HEAD^2 > /dev/null || { echo "the checkout is not a merge commit, cannot tell the PR's own lines" >&2; exit 2; }
