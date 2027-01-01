@@ -30,6 +30,7 @@ while IFS= read -r lock; do
   echo "$dir: $(grep -c . <<< "$rows") fault(s)"
   [ -z "$rows" ] || faults="$faults$rows"$'\n'
 done <<< "$locks"
+faults="$(sort -t$'\t' -u -k1,1 <<< "$faults")"
 
 open="$(gh issue list --app github-actions --label "$LABEL" --state open --limit 500 --json number,title --jq '.[] | [.number, .title] | @tsv')" ||
   { echo "bun-audit-issues: cannot read the open issues; no issue is changed" >&2; exit 1; }

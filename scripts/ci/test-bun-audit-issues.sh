@@ -42,6 +42,10 @@ yes "a fault opens one issue that names package, folder and advisory" '[ "$rc" =
 echo '{"minimist":[{"url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"critical","vulnerable_versions":"<1.2.6 @someone [x](http://y)"}]}' > "$W/repo/a/report"
 audit
 yes "text in an advisory mentions nobody and links nowhere" '[ "$rc" = 0 ] && [ "$(grep -c "^issue|create" "$W/writes")" = 1 ] && ! grep -Eq "@|\[|\(http" "$W/writes"'
+r='{"url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"critical","vulnerable_versions"'
+echo "{\"minimist\":[$r:\"<1.2.6\"},$r:\"<0.9\"}]}" > "$W/repo/a/report"
+audit
+yes "one fault in two version ranges opens one issue" '[ "$rc" = 0 ] && [ "$(grep -c "^issue|create" "$W/writes")" = 1 ]'
 echo '{"minimist":[{"url":"https://example.com/x","severity":"critical","vulnerable_versions":"<1.2.6"}]}' > "$W/repo/a/report"
 audit
 yes "an advisory at another address is an error and writes nothing" '[ "$rc" = 1 ] && [ ! -s "$W/writes" ]'

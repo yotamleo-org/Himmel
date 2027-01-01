@@ -258,9 +258,10 @@ robot_changes() {
             --jq '.check_runs[] | select(.name != "codeowner-review-gate") | [.status, .conclusion, .name]')" || return 1
         verdict="$(jq -rs 'if length == 0 or any(.[0] != "completed") then "running"
             else map(select(.[1] | IN("success", "neutral", "skipped") | not) | .[2]) | unique
-                | if . == [] then "green" else "red: " + join(", ") end end' <<< "$checks")" || return 1
+                | map(gsub("[^A-Za-z0-9 ._/():,-]"; "") | .[0:60])
+                | if . == [] then "green" else "red: " + (.[:10] | join(", ")) + (if length > 10 then " and \(length - 10) more" else "" end) end end' <<< "$checks")" || return 1
         [ "$verdict" != running ] || return 2
-        printf '#%s %s, %s\n' "$n" "$(clean "$title")" "$(clean "$verdict")"
+        printf '#%s %s, %s\n' "$n" "$(clean "$title")" "$verdict"
     done <<< "$prs"
 }
 

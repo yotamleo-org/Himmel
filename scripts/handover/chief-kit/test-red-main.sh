@@ -392,6 +392,9 @@ pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")"
 red look
 yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")"
+checks 22 a-check-with-a-rather-long-name-{11..22}=failure
+red look
+yes "a long list of red checks says how many are left out" '[ "$(sends)" = 1 ] && says "long-name-20 and 2 more"'
 checks 22 lint=success
 red look
 yes "a red change that turns green gives the whole list again" '[ "$(sends)" = 1 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
