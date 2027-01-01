@@ -1137,6 +1137,17 @@ case "$parts_names" in
     *) fail "tick parts not named in order (got '$parts_names')" ;;
 esac
 contains 'a tick asked for progress still prints its line' "$parts_out" 'TICK '
+back_parts="$(TICK_PROGRESS=1 bash -c 'unset EPOCHREALTIME; EPOCHREALTIME=100.000000
+eval "$(sed -n "/^tick_progress=0/,/^}/p" "$1")"
+for EPOCHREALTIME in 101.000000 100.800000 99.000000 101.500000; do tick_part x; done' _ "$SUT" | tr '\n' ' ')"
+if [ "$back_parts" = '# tick-part 1000 x # tick-part 1000 x # tick-part 1000 x # tick-part 1500 x ' ]; then pass 'the times of the parts never go back with the clock'; else fail "the times of the parts went back: $back_parts"; fi
+old_parts="$(TICK_PROGRESS=1 bash -uc 'unset EPOCHREALTIME; SECONDS=5
+eval "$(sed -n "/^tick_progress=0/,/^}/p" "$1")"
+SECONDS=7; tick_part x' _ "$SUT")"
+case "$old_parts" in
+    '# tick-part 2000 x' | '# tick-part 3000 x') pass 'a shell without a fine clock counts the parts in seconds' ;;
+    *) fail "no time of the part without a fine clock (got '$old_parts')" ;;
+esac
 or_parts="$(TICK_PROGRESS=1 CADENCE_USAGE_LANE=openrouter bash "$SUT" --emit-fp --workers "$KP-111-legN61" | grep '^# tick-part')"
 case "$(printf '%s\n' "$or_parts" | sed -nE 's/^# tick-part [0-9]* (fleet|rest)/\1/p' | tr '\n' '|')" in
     fleet*usage=*'|rest'*) fail "the OpenRouter lane got the subscription's usage before its own ($or_parts)" ;;

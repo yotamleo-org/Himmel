@@ -716,11 +716,15 @@ tick_progress=0
 unset TICK_PROGRESS
 tick_t0="${EPOCHREALTIME:-}"
 tick_t0="${tick_t0//[!0-9]/}"
+tick_t0="${tick_t0:-${SECONDS}000000}"
+tick_last=0
 tick_part() {
-    [ "$tick_progress" = 1 ] && [ -n "$tick_t0" ] || return 0
-    local now="$EPOCHREALTIME"
-    now=$(((${now//[!0-9]/} - tick_t0) / 1000))
-    [ "$now" -ge 0 ] || now=0
+    [ "$tick_progress" = 1 ] || return 0
+    local now="${EPOCHREALTIME:-}"
+    now="${now//[!0-9]/}"
+    now=$(((${now:-${SECONDS}000000} - tick_t0) / 1000))
+    [ "$now" -ge "$tick_last" ] || now=$tick_last
+    tick_last=$now
     printf '# tick-part %s %s\n' "$now" "$*"
 }
 tick_bound() {
