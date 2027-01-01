@@ -46,6 +46,22 @@ export PHASE_PIN_PROGRAM_darwin_arm64=$a
 export PHASE_PIN_PROGRAM_linux_amd64=$b
 export PHASE_PIN_PROGRAM_linux_arm64=$c
 $rest"
+cp "$HERE/../himmel/phase-program.sh" "$P/scripts/himmel/"
+case "$(uname -sm)" in
+    'Linux x86_64') mine=linux_amd64 ;;
+    'Linux aarch64') mine=linux_arm64 ;;
+    *) mine=darwin_arm64 ;;
+esac
+echo built > "$tmp/built"
+if command -v sha256sum > /dev/null 2>&1; then sum=$(sha256sum < "$tmp/built"); else sum=$(shasum -a 256 < "$tmp/built"); fi
+cp "$PIN" "$tmp/pin"
+sed "s/^$mine=.*/$mine=${sum%% *}/" "$tmp/digests" > "$tmp/real"
+ask write "$tmp/real" HEAD
+mkdir -p "$tmp/home"
+HOME="$tmp/home" bash "$P/scripts/himmel/phase-program.sh" on "$tmp/built" "${sum%% *}" > /dev/null 2>&1
+check "the command that places the program takes this pin file" "$(cat "$tmp/home/.himmel/phase/himmel" 2>/dev/null)" "built"
+cp "$tmp/pin" "$PIN"
+rm "$P/scripts/himmel/phase-program.sh"
 check "the commit is named" "$(cat "$P/scripts/himmel/phase-program.commit")" "$first"
 before=$(cat "$PIN")
 ask write "$tmp/digests" HEAD
@@ -53,9 +69,9 @@ check "written twice: the same pin file" "$(cat "$PIN")" "$before"
 echo 'linux_amd64=short' > "$tmp/bad"
 ask write "$tmp/bad" HEAD
 check "a digest of another form: refused" "$rc" "2"
-echo "darwin_arm64=$a" > "$tmp/bad"
+printf 'darwin_arm64=%s\nlinux_amd64=%s\n' "$a" "$b" > "$tmp/bad"
 ask write "$tmp/bad" HEAD
-check "no digest for the general line: refused" "$rc" "2"
+check "a system is missing, as after a build that stopped half-way: refused" "$rc" "2"
 check "a refused list leaves the pin file alone" "$(cat "$PIN")" "$before"
 
 built=$(commit built)
@@ -88,6 +104,11 @@ echo 'package shell' > "$P/core/internal/shell/ere.go"
 commit shared > /dev/null
 ask due "$built"
 check "code that every check uses has changed: due" "$rc" "0"
+built=$(git -C "$P" rev-parse HEAD)
+echo 'go build -trimpath' > "$P/scripts/himmel/build-phase-program.sh"
+commit flags > /dev/null
+ask due "$built"
+check "the way it is built has changed: due" "$rc" "0"
 ask due 0123456789012345678901234567890123456789
 check "a commit that is not here: an error, not an answer" "$rc" "2"
 

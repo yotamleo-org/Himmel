@@ -17,6 +17,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write
       pull-requests: write
@@ -28,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
           filter: blob:none
 
@@ -35,16 +39,17 @@ jobs:
         id: due
         run: |
           built=$(cat scripts/himmel/phase-program.commit)
-          open=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
-          echo "open=$open" >> "$GITHUB_OUTPUT"
+          open=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number // empty')
+          tip=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          printf 'open=%s\ntip=%s\n' "$open" "$tip" >> "$GITHUB_OUTPUT"
           rc=0; bash scripts/ci/propose-phase-program.sh due "$built" || rc=$?
           if [ "$rc" = 0 ] && [ -n "$open" ]; then
-            git fetch -q origin "$BRANCH"
+            git fetch -q origin "$tip"
             proposed=$(git show FETCH_HEAD:scripts/himmel/phase-program.commit)
             git show FETCH_HEAD:scripts/hooks/lib/phase-pin.sh > "$RUNNER_TEMP/pin"
             cp scripts/hooks/lib/phase-pin.sh "$RUNNER_TEMP/pin.main"
             cp "$RUNNER_TEMP/pin" scripts/hooks/lib/phase-pin.sh
-            bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
+            ! git merge-base --is-ancestor "$proposed" HEAD || bash scripts/ci/propose-phase-program.sh due "$proposed" || rc=$?
             cp "$RUNNER_TEMP/pin.main" scripts/hooks/lib/phase-pin.sh
           fi
           case "$rc" in 0) echo due=true >> "$GITHUB_OUTPUT" ;; 1) ;; *) exit "$rc" ;; esac
@@ -59,20 +64,25 @@ jobs:
       - name: Put the files where the update finds them, each under its digest
         if: steps.due.outputs.due == 'true'
         run: |
-          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" --target "$GITHUB_SHA" --latest=false --prerelease \
+          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" --target "$(git rev-parse HEAD)" --latest=false --prerelease \
             --title "Program for the safety checks" \
             --notes "Files the normal update takes by itself. Each name ends in the file's SHA-256; the one in use is named in scripts/hooks/lib/phase-pin.sh."
-          have=$(gh release view "$RELEASE" --json assets --jq '.assets[].name')
+          lies_there() {
+            local have
+            have=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE" --jq '.assets[] | .digest + " " + .name') && grep -qxF "sha256:$1 himmel-$1" <<< "$have"
+          }
           while IFS='=' read -r system digest; do
-            ! grep -qxF "himmel-$digest" <<< "$have" || continue
+            ! lies_there "$digest" || continue
             cp "$RUNNER_TEMP/program/himmel-${system/_/-}" "$RUNNER_TEMP/himmel-$digest"
-            gh release upload "$RELEASE" "$RUNNER_TEMP/himmel-$digest"
+            gh release upload "$RELEASE" "$RUNNER_TEMP/himmel-$digest" --clobber
+            lies_there "$digest" || { echo "::error title=Upload::GitHub holds other bytes than the file for $system."; exit 1; }
           done < "$RUNNER_TEMP/digests"
 
       - name: Propose the digests
         if: steps.due.outputs.due == 'true'
         env:
           OPEN: ${{ steps.due.outputs.open }}
+          TIP: ${{ steps.due.outputs.tip }}
         run: |
           ticket=$(git log -1 -E --grep='^[a-z]+([(][^)]*[)])?: [[][A-Z]+-[0-9]+[]]' --format=%s | sed -E 's/^[^[]*([[][A-Z]+-[0-9]+[]]).*/\1/')
           title="chore(hooks): $ticket the checksums of the newest program for the safety checks"
@@ -87,7 +97,7 @@ jobs:
 
           ## Details
 
-          A robot made this pull request. It names the program built from $GITHUB_SHA on main:
+          A robot made this pull request. It names the program built from $(cat scripts/himmel/phase-program.commit) on main:
 
           $(sed 's/^/- /' "$RUNNER_TEMP/digests")
 
@@ -101,7 +111,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -q -C "$BRANCH"
           git commit -q -m "$title" -- scripts/hooks/lib/phase-pin.sh scripts/himmel/phase-program.commit
-          git push -q --force origin "$BRANCH"
+          git push -q --force-with-lease="$BRANCH:$TIP" origin "$BRANCH"
           if [ -n "$OPEN" ]; then
             gh pr edit "$OPEN" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else

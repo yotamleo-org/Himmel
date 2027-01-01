@@ -27,7 +27,7 @@ case "${1:-}" in
         before=$(live_sums "$2") || die "cannot read $sheet at $2"
         now=$(live_sums HEAD) || die "cannot read $sheet"
         if [ "$before" != "$now" ]; then echo "due: a file that a switched-on check reads has changed since $2"; exit 0; fi
-        git diff --quiet "$2" HEAD -- core/go.mod core/go.sum core/cmd core/internal \
+        git diff --quiet "$2" HEAD -- scripts/himmel/build-phase-program.sh core/go.mod core/go.sum core/cmd core/internal \
             ":(exclude)$sheet" ':(exclude,glob)core/**/*_test.go' ':(exclude,glob)core/**/testdata/**'
         case $? in
             0) echo "not due: nothing the program needs has changed since $2"; exit 1 ;;
@@ -38,8 +38,8 @@ case "${1:-}" in
         [ $# -eq 3 ] || usage
         commit=$(git rev-parse --verify --quiet "$3^{commit}") || die "no commit $3 here"
         ! grep -qvE '^(darwin|linux)_(amd64|arm64)=[0-9a-f]{64}$' "$2" || die "$2 has a line of another form"
+        [ "$(cut -d= -f1 "$2" | LC_ALL=C sort | xargs)" = 'darwin_arm64 linux_amd64 linux_arm64' ] || die "$2 does not name each system once"
         general=$(sed -n 's/^linux_amd64=//p' "$2")
-        [ -n "$general" ] || die "$2 has no digest for linux_amd64"
         {
             echo '# shellcheck shell=bash'
             echo "export PHASE_PIN_PROGRAM=$general"
