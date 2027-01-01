@@ -472,7 +472,7 @@ seed; record; cp "$F" "$T/before.json"; rc=0
 PATH="$H/shim:$PATH" bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
 if [ "$rc" = 1 ] && cmp -s "$F" "$T/before.json"; then ok "13299 the station's list ignores a stand-in thread list"; else bad "13299 the station's list ignores a stand-in thread list (rc=$rc) $(why)"; fi
 
-cp "$HERE/../row.sh" "$(dirname "$PCT")/" || exit 1
+cp "$HERE/../row.sh" "$HERE/../thread-doc.sh" "$(dirname "$PCT")/" || exit 1
 python3 -I - "$H/.t3/userdata/statev2.sqlite" <<'PY' || exit 1
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
@@ -492,6 +492,22 @@ if [ "$rc" = 0 ] && [ "$(primaries)" = new ] && [ "$(cat "$H/.himmel/state/line/
     && grep -q 't3-unregister old$' "$H/bun.calls" && grep -q 't3-unregister thr-old$' "$H/bun.calls"; then
     ok "13299 a pass-on moves the line wake and the Telegram names"
 else bad "13299 a pass-on moves the line wake and the Telegram names (rc=$rc) $(why)"; fi
+RECORDS="$H/.himmel/state/thread-docs"
+if [ "$(cat "$RECORDS/thr-new" 2>/dev/null)" = "$DOC" ]; then ok "13305 a pass-on puts the new chief's document on record"
+else bad "13305 a pass-on puts the new chief's document on record $(why)"; fi
+
+reg_home() { rc=0; PATH="$H/shim:$PATH" HOME="$H" CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh" bash "$PCT" register --chief "$1" --nwo acme/other --mode t3 --thread "$2" "${@:3}" >"$T/out" 2>"$T/err" || rc=$?; }
+threads '[{"threadId":"thr-r1","state":"running"},{"threadId":"thr-r2","state":"running"},{"threadId":"thr-r3","state":"running"}]'
+reg_home r1 thr-r1 --doc "$DOC"
+if [ "$rc" = 0 ] && [ "$(cat "$RECORDS/thr-r1" 2>/dev/null)" = "$DOC" ]; then ok "13305 a register puts the chief's document on record"
+else bad "13305 a register puts the chief's document on record (rc=$rc) $(why)"; fi
+reg_home r2 thr-r2
+if [ "$rc" = 0 ] && [ ! -e "$RECORDS/thr-r2" ] && ! grep -q thread-doc "$T/err"; then ok "13305 control: a register without a document records nothing and says nothing"
+else bad "13305 control: a register without a document records nothing and says nothing (rc=$rc) $(why)"; fi
+reg_home r3 thr-r3 --doc "$T/none.md"
+if [ "$rc" = 0 ] && [ "$(field '.chiefs.r3.state')" = active ] && [ ! -e "$RECORDS/thr-r3" ] && grep -q "is told its old document or none; run: bash .*/thread-doc.sh set --thread thr-r3 --doc " "$T/err"; then
+    ok "13305 a document that cannot be read: registered, with a warning that names the command"
+else bad "13305 a document that cannot be read: registered, with a warning that names the command (rc=$rc) $(why)"; fi
 
 KITLESS="$T/kitless"
 mkdir -p "$KITLESS/scripts/handover" "$T/cp-kitless" "$T/state-kitless" "$T/handovers-kitless" || exit 1
