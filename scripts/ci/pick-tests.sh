@@ -147,6 +147,14 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
 ' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
+if [ -n "${PICK_SCANS_UP_TO:-}" ]; then
+    scans=$(git show "${PICK_TREE:-}:scripts/ci/final-check-scans.txt" | PICKED=$picked awk -F'\t' -v most="$PICK_SCANS_UP_TO" '
+        BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
+        $2 == "long" && $3 ~ /^[0-9]+$/ { rows++; if ($3 + 0 <= most + 0 && !($1 in there)) print $1 "\tscan of the whole tree, " $3 " s" }
+        END { if (!rows) exit 1 }
+    ') || { echo "pick-tests: cannot read the scans of final-check-scans.txt" >&2; exit 2; }
+    picked=$picked${picked:+${scans:+$'\n'}}$scans
+fi
 [ -n "$picked" ] || exit 0
 printf '%s\n' "$picked"
 floor=scripts/lanes/test-keep-floor.sh

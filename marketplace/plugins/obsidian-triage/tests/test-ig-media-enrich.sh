@@ -180,7 +180,7 @@ cat > "$tmp/ig-adapter" <<'STUB'
 #!/usr/bin/env bash
 shift
 url=""; sc=""
-while [ $# -gt 0 ]; do case "$1" in --url) shift; url="$1" ;; --shortcode) shift; sc="$1" ;; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in --url) shift; url="$1" ;; --shortcode=*) sc="${1#*=}" ;; esac; shift; done
 stage="$ADAPTER_STAGE/$sc"; rm -rf "$stage"; mkdir -p "$stage"
 err="$(gallery-dl -D "$stage" "$url" 2>&1 >/dev/null)"; rc=$?
 if [ $rc -ne 0 ]; then
@@ -1636,12 +1636,13 @@ assert "frame-recompress-fail: outcome line 1/2 slides, 0/0 transcripts" ok "$a"
 grep -qF "video-frame" "$tmp/framercfail.out" && a=present || a=absent
 assert "frame-recompress-fail: failed screenshot not counted as video-frame" absent "$a"
 
-echo "Test 45: empty transcript -> no_speech permanent, flag released"
+echo "Test 45: no speech and no picture to be had -> no_speech permanent, flag released"
 emit_gallery_dl vid.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
   *" 0:a:0 "*) echo "mean_volume: -17.4 dB" >&2; exit 0 ;;
+  *" -frames:v "*) exit 1 ;;
 esac
 src=""; prev=""; last=""
 for a in "$@"; do
@@ -1686,6 +1687,21 @@ grep -q '^media_last_error: no_speech$' "$VNS/Clippings/clip.md" && a=ok || a=no
 assert "no-speech: media_last_error no_speech" ok "$a"
 grep -q '^ig_media_pending:' "$VNS/Clippings/clip.md" && a=present || a=absent
 assert "no-speech: ig_media_pending released (same path as removed)" absent "$a"
+
+echo "Test 45b: a reel with audible sound in which nobody speaks gets a picture"
+sed -i.bak '/ -frames:v /d' "$tmp/bin/ffmpeg"
+VNP="$tmp/vault-no-speech-picture"
+make_ig_vault "$VNP" NOSP45B
+run_tool "$VNP" >"$tmp/nospeechpic.out" 2>"$tmp/nospeechpic.err"
+assert "no-speech picture: run exit 0" 0 "$?"
+n="$(grep -cF '![[Clippings/_media/clip/slide-01.jpg' "$VNP/Clippings/clip.md")"
+assert "no-speech picture: the note shows the picture" 1 "$n"
+[ -s "$VNP/Clippings/_media/clip/slide-01.jpg" ] && a=ok || a=no
+assert "no-speech picture: the picture lies in the vault" ok "$a"
+grep -q '^media_enrichment_status: ok$' "$VNP/Clippings/clip.md" && a=ok || a=no
+assert "no-speech picture: enriched ok" ok "$a"
+grep -q '^ig_media_pending:' "$VNP/Clippings/clip.md" && a=present || a=absent
+assert "no-speech picture: no second try" absent "$a"
 
 echo "Test 46: whisper rc!=0 -> still retryable, flag kept"
 emit_gallery_dl vid.mp4
@@ -1808,11 +1824,11 @@ make_ig_vault "$VCN" CANS048
 run_tool "$VCN" >"$tmp/carons.out" 2>"$tmp/carons.err"
 assert "carousel-no-speech run exit 0" 0 "$?"
 n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VCN/Clippings/clip.md")"
-assert "carousel-no-speech: exactly 2 image slide embeds" 2 "$n"
+assert "carousel-no-speech: 2 image slides and the picture of the video" 3 "$n"
 grep -q '^media_enrichment_status: ok$' "$VCN/Clippings/clip.md" && a=ok || a=no
 assert "carousel-no-speech: enriched ok despite the no-speech video" ok "$a"
-grep -qF "2 slides + 0 transcript" "$tmp/carons.out" && a=ok || a=no
-assert "carousel-no-speech: outcome line 2 slides + 0 transcript" ok "$a"
+grep -qF "3 slides (1 video-frame) + 0 transcript" "$tmp/carons.out" && a=ok || a=no
+assert "carousel-no-speech: outcome line names the picture of the video" ok "$a"
 
 echo ""
 echo "ig-media-enrich tests: $pass passed, $fail failed"

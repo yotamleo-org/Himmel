@@ -46,7 +46,7 @@ echo "   5 transcripts: $few starts, 45 transcripts: $many starts, per extra tra
 echo "2. the suite's own 600-doc check"
 kit=scripts/handover/chief-kit
 mkdir -p "$d/t/$kit"
-cp -R scripts/usage scripts/lib scripts/lanes "$d/t/scripts/" || fail "the scripts could not be copied"
+cp -R scripts/usage scripts/lib scripts/lanes scripts/models "$d/t/scripts/" || fail "the scripts could not be copied"
 cp $kit/*.py "$d/t/$kit/" || fail "the doc reader could not be copied"
 cp scripts/handover/proof_staging.py scripts/handover/proof-validate.py scripts/handover/platform-dropped.re "$d/t/scripts/handover/" || fail "the moved helpers could not be copied"
 reader() { awk -v extra="$1" '{ print } /^def writer_keys_of_doc\(doc\):$/ { print "    " extra }' $kit/gen-briefs.py; }
