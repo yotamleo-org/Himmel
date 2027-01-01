@@ -670,10 +670,15 @@ test("a gate opens its box in the chart, and the box is brought into view", () =
   const went: any[] = [];
   gateRow(draw({}, {}, (p) => went.push(p)), "checks").querySelector("button")!.click();
   expect(went).toEqual([{ wn: "checks", ws: "", wa: "" }]);
-  rafQueue = [];
   g.getComputedStyle = () => ({ position: "absolute" });
-  const root = draw({}, { wn: "checks" }), pop = root.byClass("w21-spop")[0];
-  for (const el of root.all()) (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0, width: 400 });
-  for (const fn of rafQueue) fn();
-  expect(pop.scrolled).toBe(true);
+  const scrolled = () => {
+    rafQueue = [];
+    const root = draw({}, { wn: "review" }), pop = root.byClass("w21-spop")[0];
+    for (const el of root.all()) (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0, width: 400 });
+    for (const fn of rafQueue) fn();
+    return Boolean(pop.scrolled);
+  };
+  expect([scrolled(), scrolled()]).toEqual([true, false]);
+  gateRow(draw({}, { wn: "review" }), "judge").querySelector("button")!.click();
+  expect(scrolled()).toBe(true);
 });

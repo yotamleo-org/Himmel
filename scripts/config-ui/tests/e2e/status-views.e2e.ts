@@ -141,6 +141,9 @@ test("Workflow draws today's state chart once and opens a state's tickets or pul
   await expect(page.locator('[data-gate="checks"]')).toContainText("10 of the last 40 pushes");
   await page.getByRole("button", { name: "GitHub checks", exact: true }).click();
   await expect(page.locator('.w21-spop[data-detail="checks"]')).toBeInViewport();
+  await page.getByRole("button", { name: "Code review", exact: true }).click();
+  await page.getByRole("button", { name: "Judge", exact: true }).click();
+  await expect(page.locator('.w21-spop[data-detail="review"]')).toBeInViewport();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-kw .pele-node")).toHaveCount(16);
   await expect(page.locator('.pele-node[data-id="ready"]')).toContainText("4 tickets");

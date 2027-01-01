@@ -542,7 +542,10 @@ function fill(root, model, ui, go) {
   const choose = (id) => go({ wn: ui.wn === id ? "" : id, ws: "", wa: "" });
 
   const kids = [
-    ...gates(model.prChecks, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => go({ wn: id, ws: "", wa: "" })),
+    ...gates(model.prChecks, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => {
+      lastPop = "";
+      go({ wn: id, ws: "", wa: "" });
+    }),
     ...renderBar(ui, go),
     make("div", "w21-wfnote", `${statusNote(model, data.prs)} Click a step or a state to open its tickets, pull requests or runs.`),
   ];
