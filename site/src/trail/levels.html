@@ -13,14 +13,14 @@
     <ol class="steps">
       <li class="step"><div>
         <h3>Install the tools</h3>
-        <p>git, node with npm, jq, python3 and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing. You also need <a href="https://t3.codes">T3 Code</a>: a chief and its workers run as T3 Code threads. The installer does not check for it, and the guards and commit checks work without it.</p>
+        <p>git, node with npm, jq, python3, gitleaks and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing. gitleaks looks for secrets in each commit; without it the commit hook refuses your first commit. You also need <a href="https://t3.codes">T3 Code</a>: a chief and its workers run as T3 Code threads. The installer does not check for it, and the guards and commit checks work without it.</p>
         <div class="tabs">
           <input type="radio" name="os" id="os-linux" checked>
           <input type="radio" name="os" id="os-mac">
           <div class="tablist"><label for="os-linux">Linux</label><label for="os-mac">macOS</label></div>
           <div class="tabpanel tp-linux">
             <div class="io cmd"><span class="lab">Run · Debian or Ubuntu, needs sudo</span><pre><code><span class="p">$ </span>sudo apt-get update
-<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl
+<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash</code></pre></div>
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
@@ -28,7 +28,7 @@
             <div class="io cmd"><span class="lab">Run first · Homebrew, on its own</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code></pre></div>
             <p>It asks for your password and a key press. Wait until it has finished, then run the next block.</p>
             <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-<span class="p">$ </span>brew install node git jq python bash uv
+<span class="p">$ </span>brew install node git jq python bash uv gitleaks
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
 <span class="p">$ </span>uv tool install pre-commit
 <span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
