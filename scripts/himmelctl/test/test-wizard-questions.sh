@@ -481,7 +481,7 @@ grepq "$out" -F '? scope [project|user] (default: user)' \
   || fail "case8: scope question should display user as its default (got: $out)"
 grepq "$out" '"scope": "user"' \
   || fail "case8: accepting the scope default should record user (got: $out)"
-grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user --with-qmd --with-bun$' \
+grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
   || fail "case8: accepted hint should derive the normal user-scope plan (got: $out)"
 echo "ok: case8 --default-scope user -> confirmable scope default=user + normal derived plan"
 

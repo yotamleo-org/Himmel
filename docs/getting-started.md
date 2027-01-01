@@ -4,8 +4,8 @@ Audience: newcomer. You have a Mac or a Linux computer and talk to a coding
 agent. You type sentences. The same steps as commands are folded away for those
 who want them. On a Mac you need Apple Silicon; Intel Macs are not supported.
 
-himmel puts checks around the agent you already use, and a second reading in
-front of your pull request. Five phases take you there: paste, choose, see it
+himmel puts checks around the agent you already use, and a cross-family code review
+in front of your pull request. Five phases take you there: paste, choose, see it
 hold, first change, go on.
 
 You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at
@@ -47,13 +47,14 @@ The agent asks you:
 - **Do you want a short note of each session in a notes folder?** You choose the
   folder for each project, or none. It asks this only if you have Claude Code,
   because only Claude Code writes these notes.
-- **Do you want the local search?** It downloads about 3 GB and keeps a small
-  server running.
+- **Do you want the local search?** It asks this only if you named a notes
+  folder. The search downloads about 3 GB and keeps a small server running. You
+  can add it later with `--with-search`.
 - **Go on?** Before each install it tells you what will change in that project,
   and waits for your yes.
 
 It commits the install on a branch of its own. In a project without a remote it
-then joins that branch to your main branch. In a project with a remote it opens
+then merges that branch into your main branch. In a project with a remote it opens
 a pull request, and you merge it in the browser. After that, say:
 
 ```text
@@ -95,7 +96,7 @@ the last two lines.
 <details>
 <summary>No project to try it on? Make a spare one</summary>
 
-The first two lines tell git who you are. You need them once per computer.
+The first two lines set your git identity. You need them once per computer.
 
 ```bash
 git config --global user.name "Your Name"
@@ -104,9 +105,9 @@ mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
 git commit --allow-empty -m "chore: first commit"
 ```
 
-This is enough up to your first commit in phase 4. The second reading there and a
-pull request need a remote. To try them too, make an empty repository on GitHub
-and connect it now, before the install:
+This is enough up to the code review in phase 4. A pull request needs a remote.
+To try that too, make an empty repository on GitHub and connect it now, before the
+install:
 
 ```bash
 git remote add origin <address-of-your-repository>
@@ -143,17 +144,17 @@ Where the git check ends:
 
 <a id="your-first-loop"></a>
 
-## 4. First change, and a second reading
+## 4. First change, and a cross-family code review
 
-Each change gets a folder and a branch of its own, so your main folder stays as
-it is. In the same thread, say:
+Each change gets a git worktree and a branch of its own, so your main checkout stays
+as it is. In the same thread, say:
 
 ```text
 Start a change on the branch feat/try-himmel with scripts/worktree.sh. Add hello.txt there with one line of text and commit it. The ticket reference is #1.
 ```
 
-You should see a new folder, `.claude/worktrees/feat+try-himmel`, that holds the
-commit. Your main folder has no `hello.txt`.
+You should see a new worktree, `.claude/worktrees/feat+try-himmel`, that holds the
+commit. Your main checkout has no `hello.txt`.
 
 Two rules to know for your own changes:
 
@@ -162,23 +163,35 @@ Two rules to know for your own changes:
 - The commit message starts with a type, such as `feat:`, and a ticket reference such as
   `#1` is in it. You have no tickets? [Switch that rule off](troubleshooting.md#committing).
 
-**Now the second reading.** You ask for it; it does not start by itself. It is
-`/himmel-ops:pr-check`, from himmel's plugin for Claude Code, and the project needs
-a remote named `origin`. Without one, stop here. Say:
+**Now the cross-family code review.** A model of another family than the author's
+reads the diff, so it is not the author grading its own work. You start it; it does
+not run by itself. The install put two skills for it into the project, `reader` and
+`judge`, for Claude, Codex and Grok Build.
+
+Open a new thread in the project folder with an agent of another model family. If
+you have only one family, use a new thread of the same agent: still a code review,
+but not a cross-family one. Say:
 
 ```text
-Review the change in that folder with /himmel-ops:pr-check. It must add hello.txt with one line of text and nothing else.
+Use the skill reader of this project on the branch feat/try-himmel.
 ```
 
-If you have Codex too, add: "The second model is Codex; `codex exec` works on this
-computer."
+The reader looks for bugs in the diff and edits nothing. It answers with one line
+per finding, or `none`. Have the author's thread fix the findings. Then, in another
+new thread, say:
 
-First a reader looks for faults. The agent repairs what it finds, and the reader
-looks again. Then a judge compares the change with what you asked for. The answer
-names both models. If only one model family is there, it says
-`same model family`.
+```text
+Use the skill judge of this project on the last commit of the branch feat/try-himmel. The request was: add hello.txt with one line of text and nothing else. The proof is the commit itself.
+```
 
-When you are content, ask the agent to push the branch and open a pull request.
+The judge checks the commit against the request and the proof, and answers in the
+same form.
+
+A lead agent can run the change and its review for you: see [Lead agent and workers](guide/lead-and-worker.md).
+In Claude Code, `/himmel-ops:pr-check` is a further way. It needs a remote named
+`origin`.
+
+When the findings are fixed, ask the agent to push the branch and open a pull request.
 You merge it.
 
 <details>
