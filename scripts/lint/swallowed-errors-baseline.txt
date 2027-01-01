@@ -65,8 +65,6 @@ scripts/handover/chief-kit/action-zero.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/append-results.sh	true-after-read	1
 scripts/handover/chief-kit/bucket-gitleaks.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/chief-wait.sh	cmdsub-devnull	12
-scripts/handover/chief-kit/close-wrapped-worker.sh	cmdsub-devnull	2
-scripts/handover/chief-kit/close-wrapped-worker.sh	true-after-read	1
 scripts/handover/chief-kit/compacted-check.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/denial-ack-lib.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/go.sh	cmdsub-devnull	5
@@ -101,6 +99,8 @@ scripts/handover/chief-kit/wrap-merged.sh	cmdsub-devnull	5
 scripts/handover/chief-kit/write-verdict.sh	cmdsub-devnull	5
 scripts/handover/chief-kit/write-verdict.sh	true-after-read	1
 scripts/handover/chief/chief.sh	cmdsub-devnull	11
+scripts/handover/close-wrapped-worker.sh	cmdsub-devnull	2
+scripts/handover/close-wrapped-worker.sh	true-after-read	1
 scripts/handover/cut-tag.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	true-after-read	1

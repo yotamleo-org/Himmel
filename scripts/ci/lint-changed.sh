@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet swallowed-errors)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -20,8 +20,9 @@ changed_paths() {
     paths=()
     while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/changed"
 }
+scrub_rows() { git show "$1:scripts/guardrails/git-env-baseline.txt" | awk '!/^#/' | LC_ALL=C sort; }
 run_lint() {
-    local gate=$tmp/rules/$1 p trigger changed_only=0
+    local gate=$tmp/rules/$1 p trigger added changed_only=0
     local -a paths=() source=()
     case "$1" in
         history-comments)
@@ -65,6 +66,24 @@ run_lint() {
             bash "$gate/scripts/hooks/check-pip-hashes.sh" ${paths[@]+"${paths[@]}"} ;;
         test-ratchet)
             from_rules scripts/ci/check-test-ratchet.sh && bash "$gate/scripts/ci/check-test-ratchet.sh" --range "$base" ;;
+        git-env-scrub)
+            from_rules scripts/guardrails/check-git-env-scrub.sh || return
+            if ! scrub_rows "$base" > "$tmp/scrub-base" || ! scrub_rows HEAD > "$tmp/scrub-head" ||
+                ! added=$(LC_ALL=C comm -13 "$tmp/scrub-base" "$tmp/scrub-head"); then
+                echo "cannot read the git-env baseline of the base or of the change"
+                return 2
+            fi
+            if [ -n "$added" ]; then
+                printf 'the baseline only shrinks; scrub the git call instead of adding a row:\n%s\n' "$added"
+                return 1
+            fi
+            if [ "$whole" = 1 ] || grep -qzxE 'scripts/guardrails/(check-git-env-scrub\.sh|git-env-baseline\.txt)|scripts/lib/git-clean\.sh|scripts/lanes/git-clean\.mjs' "$tmp/touched"; then
+                bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --tree
+                return
+            fi
+            git diff --name-only --diff-filter=d -z "$base" HEAD > "$tmp/scrub" || return
+            while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/scrub"
+            bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --files ${paths[@]+"${paths[@]}"} ;;
         swallowed-errors)
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;

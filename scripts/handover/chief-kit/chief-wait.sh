@@ -2975,7 +2975,7 @@ focus_rebuild() {
 
 pred_file="$inbox.wait.predecessor"
 sweep_turn_file="$inbox.wait.sweep-turn"
-close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/close-wrapped-worker.sh}"
+close_cmd="${CHIEF_WAIT_CLOSE:-$HERE/../close-wrapped-worker.sh}"
 pred_hangs=0
 pred_hang_list=""; pred_hang_old=""; pred_tried=""
 pred_hang_max="${CHIEF_WAIT_CLOSE_HANGS:-3}"
@@ -3630,7 +3630,7 @@ silent_go_wake() {
     local out
     [ -n "$legs_from" ] && [ -n "$console_doc" ] || return 1
     heartbeat sampling
-    out="$(bash "${CHIEF_WAIT_SILENT_GO:-$HERE/silent-go-merge.sh}" --doc "$console_doc" --workers-from "$legs_from" --state "$inbox.wait.silentgo" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: a failed run reads as no wake; the helper alerts on its own outcomes
+    out="$(bash "${CHIEF_WAIT_SILENT_GO:-$HERE/../silent-go-merge.sh}" --doc "$console_doc" --workers-from "$legs_from" --state "$inbox.wait.silentgo" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: a failed run reads as no wake; the helper alerts on its own outcomes
     printf 'WAKE silent-go\n%s\n' "$out"
 }
 size_file="$inbox.wait.size"
