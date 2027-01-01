@@ -213,9 +213,9 @@ for mode in once late; do
 case "\${!#}" in
     *"/race-$mode/.write-verdict."*)
         : > "$race/\$RACER"
-        other="$race/GO"
-        [ "\$RACER" != GO ] || other="$raced/judge.md"
-        for _ in \$(seq 20); do [ ! -e "\$other" ] || break; sleep 0.1; done ;;
+        other="$race/GO" tries=40
+        [ "\$RACER" != GO ] || other="$raced/judge.md" tries=20
+        for _ in \$(seq "\$tries"); do [ ! -e "\$other" ] || break; sleep 0.1; done ;;
 esac
 PATH='$PATH'
 exec "\${0##*/}" "\$@"
@@ -225,6 +225,7 @@ STAND_IN
         ( PATH="$race/bin:$PATH" RACER="$answer" wv "race-$mode" "$answer" "$SHA_A" --evidence-file "$ev" > "$race/$answer.out" 2>&1; echo "$?" > "$race/$answer.rc" ) &
     done
     wait
+    check "6c: $mode: both writers reached the lock" "$(find "$race/bin" -name 'looked.*' | awk 'END { print (NR >= 2) }')" 1
     check "6c: $mode: the NO-GO of two verdicts at once is written" "$(cat "$race/NO-GO.rc")" 0
     check "6c: $mode: a GO written at the same time does not replace it" "$(grep -c '^\*\*NO-GO\*\*' "$raced/judge.md")" 1
     check "6c: $mode: no lock is left" "$([ -e "$raced/.write-verdict.lock" ] && echo yes || echo no)" no
