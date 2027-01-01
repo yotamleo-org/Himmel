@@ -3766,7 +3766,7 @@ while IFS= read -r suite <&3; do
   fi
 
   started_nl="${started_nl}${suite}${_shard_nl}"
-  printf '[START] %s\n' "$suite"
+  printf 'START %s\n' "$suite"
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then
     lane_suite[0]="$suite" lane_start[0]=$SECONDS
     _suite_attempts

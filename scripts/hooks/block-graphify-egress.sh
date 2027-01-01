@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook (Bash|PowerShell) - NARROW data-egress fence for `graphify`
+# PreToolUse hook (Bash) - NARROW data-egress fence for `graphify`
 # Fast-exits 0 for every command that is not a
 # graphify invocation; for a graphify command it delegates the corpus x
 # provider x purpose decision to scripts/guardrails/graphify-fence.sh and
@@ -36,7 +36,7 @@ if ! tool=$(printf '%s' "$input" | jq -r 'if type == "object" then .tool_name //
 fi
 
 case "$tool" in
-    Bash|PowerShell) ;;
+    Bash) ;;
     *) exit 0 ;;
 esac
 
@@ -52,8 +52,8 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
     exit 2
 fi
 guard_cmdpos_grammar
-CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd(\.exe)?([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c|(powershell|pwsh)(\.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-c[[:alnum:]]*))[[:space:]]+)*'"$EXEPFX"
-if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
+CMDPOS='(^|[|;&(`]|[)][[:space:]]*[{])[[:space:]]*(('"$ASSIGN"'|'"$EXEPFX"'(sudo([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|setsid([[:space:]]+'"$CMDFLG"')*|stdbuf([[:space:]]+'"$CMDFLG"'('"$CMDVAL"')?)*|env([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?|'"$ASSIGN"'))*|timeout([[:space:]]+('"$CMDFLG"'('"$CMDVAL"')?))*'"$CMDVAL"'|nice([[:space:]]+(-n'"$CMDVAL"'|--a[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|time([[:space:]]+(-[of]'"$CMDVAL"'|--o[a-z-]*'"$CMDVAL"'|--f[a-z-]*'"$CMDVAL"'|'"$CMDFLG"'))*|exec([[:space:]]+(-a'"$CMDVAL"'|'"$CMDFLG"'))*|command([[:space:]]+'"$CMDFLG"')*|nohup([[:space:]]+--)?|builtin|cmd([[:space:]]+/[[:alnum:]]+(:[[:alnum:]]+)?)*[[:space:]]+/c))[[:space:]]+)*'"$EXEPFX"
+if [[ $cmd == *rtk* ]]; then
     # shellcheck source=lib/guard-unwrap.sh
     . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-graphify-egress: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
     guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
@@ -73,21 +73,20 @@ if [ -n "$cmdpos_hit" ] || [ -n "$quietrun_hit" ]; then
     route=yes
 fi
 
-if [ "$tool" != PowerShell ]; then
-    lib="$SCRIPT_DIR/../lib/bash-ast.sh"
-    # shellcheck source=../lib/bash-ast.sh
-    if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
-        echo "block-graphify-egress: cannot load $lib - refusing to evaluate" >&2
-        exit 2
-    fi
-    # swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
+lib="$SCRIPT_DIR/../lib/bash-ast.sh"
+# shellcheck source=../lib/bash-ast.sh
+if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+    echo "block-graphify-egress: cannot load $lib - refusing to evaluate" >&2
+    exit 2
+fi
+# swallow-ok: read -d '' on a literal heredoc always returns 1 at EOF
 IFS= read -r -d '' GA_JQ <<'GA_JQ_EOF' || true
 def lcs: (. // "") | ascii_downcase;
 def base: lcs | sub("^.*[/\\\\]"; "") | sub("\\.exe$"; "");
 def isg: .t == "lit" and (.v | base) == "graphify";
 def interp: ((.prog // "") | base) | test("^(bash|sh|zsh|dash|ksh|rbash|mksh|ash|fish|csh|tcsh|busybox|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|awk|gawk|mawk|nawk|php[0-9.]*|lua[0-9.]*|tclsh[0-9.]*|osascript)$");
 def unread: (.opaque != null) or (interp and (.body == null));
-def shellish: .prog | IN("cmd", "cmd.exe", "powershell", "pwsh", "powershell.exe", "pwsh.exe");
+def shellish: .prog == "cmd";
 def split_words:
   [.[] | if .t == "lit" then (.v | split(" ") | map(select(length > 0) | {t: "lit", v: ., raw: .})) else [.] end] | add // [];
 def words: if shellish then (.argv | split_words) else .argv end;
@@ -103,25 +102,24 @@ then "route"
 elif any(.[]; unread or viaenv) then "legacy"
 else "skip" end
 GA_JQ_EOF
-    ast_rc=0
-    pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
-    case "$ast_rc" in
-        0)
-            if verdict=$(printf '%s' "$pos" | jq -r "$GA_JQ" 2>/dev/null); then
-                [ "$verdict" = route ] && route=yes
-                [ "$verdict" = skip ] && route=no
-            fi
-            ;;
-        2)
-            echo "block-graphify-egress: shfmt not on PATH, so this command that mentions graphify cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or comment the hook." >&2
-            exit 2
-            ;;
-        5)
-            echo "block-graphify-egress: the command model timed out, so this command that mentions graphify cannot be read; refusing. Split the command." >&2
-            exit 2
-            ;;
-    esac
-fi
+ast_rc=0
+pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+case "$ast_rc" in
+    0)
+        if verdict=$(printf '%s' "$pos" | jq -r "$GA_JQ" 2>/dev/null); then
+            [ "$verdict" = route ] && route=yes
+            [ "$verdict" = skip ] && route=no
+        fi
+        ;;
+    2)
+        echo "block-graphify-egress: shfmt not on PATH, so this command that mentions graphify cannot be read; refusing. $BASH_AST_SHFMT_INSTALL Or comment the hook." >&2
+        exit 2
+        ;;
+    5)
+        echo "block-graphify-egress: the command model timed out, so this command that mentions graphify cannot be read; refusing. Split the command." >&2
+        exit 2
+        ;;
+esac
 
 [ "$route" = yes ] || exit 0
 

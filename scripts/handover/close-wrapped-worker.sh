@@ -688,6 +688,7 @@ if [ "$census_rc" -gt 1 ]; then
     echo "close-wrapped-worker: claude_sessions census failed (rc=$census_rc)" >&2
     exit 1
 fi
+sessions=$(printf '%s\n' "$sessions" | tr '\t' '\037')
 
 claim_ids=""
 own_claim_ids=""; sib_claim_ids=""
@@ -720,7 +721,7 @@ pid_is_siblings_window() {
 match_sessions() {
     matched=""; matched_name=""; match_count=0
     name_count=0; own_count=0; own_pid=""; own_name=""; matched_list=""
-    while IFS=$'\t' read -r pid name _model _ac; do
+    while IFS=$'\037' read -r pid name _model _ac; do
         [ -n "$pid" ] || continue
         case "$name" in '#'*) continue ;; esac
         if pid_is_siblings_window "$pid"; then continue; fi
@@ -747,7 +748,7 @@ EOF
 
 resume_session_live() {
     local pid name _model _ac base
-    while IFS=$'\t' read -r pid name _model _ac; do
+    while IFS=$'\037' read -r pid name _model _ac; do
         [ -n "$pid" ] || continue
         case "$name" in '#'*) continue ;; esac
         if pid_is_siblings_window "$pid"; then return 0; fi
@@ -815,6 +816,25 @@ if [ "$match_count" -ne 1 ]; then
     exit 5
 fi
 
+proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}")
+matched_row=$(grep "^$matched"$'\037' <<< "$sessions")
+signal_matched() {
+    local now
+    now=$(claude_sessions) || now=""
+    if ! grep -qxF -- "$matched_row" <<< "$(tr '\t' '\037' <<< "$now")"; then
+        echo "close-wrapped-worker: refusing to signal pid $matched - it is no longer the session that was matched; run the close again" >&2
+        return 1
+    fi
+    if [ "$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}")" != "$proc_start" ]; then
+        echo "close-wrapped-worker: refusing to signal pid $matched - its start time changed since it was matched, so the session ended; run the close again" >&2
+        return 1
+    fi
+    if ! "$KILL" -TERM "$matched"; then
+        echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2
+        return 1
+    fi
+}
+
 TRANSCRIPT=""
 candidates=$(printf '%s\n%s\n%s\n' "${ident#*$'\t'}" "$doc_stem" "$matched_name" | tr ',' '\n' | sed '/^$/d')
 worker_cfg=""
@@ -876,20 +896,12 @@ if [ "$CHECK_MODE" -eq 1 ]; then
 fi
 
 if [ "$CHIEF_MODE" -eq 1 ]; then
-    if ! "$KILL" -TERM "$matched"; then
-        echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2
-        exit 1
-    fi
+    signal_matched || exit 1
     echo "close-wrapped-worker: sent TERM to pid $matched (chief $(worker_label "$DOC"))"
     exit 0
 fi
 
-proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}") || proc_start=""
-
-if ! "$KILL" -TERM "$matched"; then
-    echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2
-    exit 1
-fi
+signal_matched || exit 1
 echo "close-wrapped-worker: sent TERM to pid $matched (worker $(worker_label "$DOC"))"
 
 DOC_WORKTREES=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$DOC" | sort -u)

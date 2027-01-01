@@ -19,7 +19,7 @@ var (
 	pipedShell  = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])(bash|sh|zsh|dash|ksh|rbash|mksh|ash)([^A-Za-z0-9_.-]|$)`)
 	assignment  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
 	bareHeredoc = regexp.MustCompile("<<-?[ \t]*[^ \t'\"\\\\<-]")
-	interpreter = regexp.MustCompile(`^(python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|php[0-9.]*|lua[0-9.]*|luajit|osascript|pwsh|powershell|rscript|julia|tclsh|wish|jshell|groovy|scala|kotlin|swift)$`)
+	interpreter = regexp.MustCompile(`^(python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|deno|bun|php[0-9.]*|lua[0-9.]*|luajit|osascript|rscript|julia|tclsh|wish|jshell|groovy|scala|kotlin|swift)$`)
 	awk         = regexp.MustCompile(`^([gmn]?awk|busybox-awk)$`)
 	unquote     = strings.NewReplacer("'", "", `"`, "", `\`, "")
 )
