@@ -3506,6 +3506,28 @@ else
     fail "T10367 woke: (rc=$rc out=$(cat "$TMPDIR_ROOT/woke.out"))"
 fi
 
+l_lock heartbeat-at-delete "$DEAD_TOKEN" "$DEAD_HOST"
+(
+    # shellcheck source=queue-lock.sh
+    . "$LIB"
+    rm() {
+        if [ "$#" -eq 2 ] && [ "$1" = -rf ] && [ "$2" = "$L_LK" ]; then
+            bash "$LIB" heartbeat "$L_DOC" "$DEAD_TOKEN" > "$TMPDIR_ROOT/heartbeat-at-delete.out" 2>&1
+            printf '%s\n' "$?" > "$TMPDIR_ROOT/heartbeat-at-delete.rc"
+        fi
+        command rm "$@"
+    }
+    queue_lock_acquire "$L_DOC" second
+) > "$TMPDIR_ROOT/takeover-at-delete.out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$TMPDIR_ROOT/heartbeat-at-delete.rc")" = 2 ] \
+    && grep -q '"session":"second"' "$L_LK/owner.json"; then
+    pass "a heartbeat cannot refresh a holder between the takeover's final check and delete"
+else
+    fail "heartbeat at takeover delete: takeover=$rc heartbeat=$(cat "$TMPDIR_ROOT/heartbeat-at-delete.rc" 2>/dev/null) out=$(cat "$TMPDIR_ROOT/takeover-at-delete.out")"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+
 l_lock both-keys 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
 mv "$L_LK" "$F_HO/.locks/queue/both-legacy.lock"
 l_lock both-keys "$DEAD_TOKEN" "$DEAD_HOST"
