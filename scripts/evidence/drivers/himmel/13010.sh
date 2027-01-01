@@ -18,7 +18,7 @@ printf '%s\n' "$out"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13010.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-tar --exclude=./.git -cf - . | tar -xf - -C "$w" || exit 2
+tar --exclude=./.git --exclude="${w##*/}" -cf - . | tar -xf - -C "$w" || exit 2
 out=$(MUTATE_TARGETS_ROOT="$w" bash "$check" 2>&1)
 rc=$?
 printf '%s\n' "$out"
