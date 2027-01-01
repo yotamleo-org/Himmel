@@ -1143,7 +1143,6 @@ scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
 scripts/cr/test-mark-deferred-escape.sh	0
 scripts/cr/test-standards-cadence.sh	0
-scripts/docs/test-dev-graph.sh	10
 scripts/eval/test-handover-cost.sh	2
 scripts/guardrails/test-himmel-adapters.sh	0
 scripts/guardrails/test-settings-dispatch-allow.sh	0

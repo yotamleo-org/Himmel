@@ -139,6 +139,13 @@ with an HTTP address is sent one `initialize` request with no header, login or
 query string from its entry; a
 server started by a program is not started, only its program is looked for.
 
+## Status page: whose tickets
+
+`status-tracker.ts` decides where the tickets of the project come from (`trackerKind`: `TRACKER`, else Jira where a
+project key is set or the commits of the checkout name tickets of a copy on this machine, else a local list with items, else GitHub issues) and turns GitHub issues and local items into the tickets
+that `status-model.ts` reads. `GET /api/status?part=start` (`status-start.ts`) answers the start view: projects, last
+changes with their readers, refused commands and next steps. A null list means "not recorded".
+
 ## Status page: waiting messages
 
 In **Status → Live**, **Waiting messages** lists current desks and leads with
@@ -417,9 +424,8 @@ opens Configure, unless you moved to another page before the answer came. Soaks 
 rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
 default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 (`himmel-theme`) and applied at load by both documents.
-Plain `himmelctl ui` prints ONE URL and lands on the fleet when
-`agui-web/dist` is built and `HANDOVER_DIR` is set, on the console otherwise; `LANDING` in
-`server.ts` is the one-line switch (`"config"` lands on the console). The token
+Plain `himmelctl ui` prints ONE URL. It opens Status once Himmel is set up for a project or
+`HANDOVER_DIR` is set, and Configure until then (`landingOf` in `server.ts`); `--agui` opens the fleet. The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
 and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
 requests carry it in the `X-Himmel-Token` header. The rail's Fleet dot is the
@@ -592,13 +598,6 @@ imports, so its suite runs in CI without an install.
   through the page against the temp-HOME store, and a scan of the markup, fields,
   browser storage, audit log and argv must never find it (a control test plants
   it to prove the scan sees each place). Commit rules preview before they apply.
-- Development graph docs page e2e (`dev-graph-docs.e2e.ts`, journey J-DG1,
-  same suite): it needs no himmelctl. It serves `docs/guide` over `node:http`
-  and walks `dev-graph.html`: node count, the W2 NO-GO step as refused with its
-  condition and source, the `#w=&s=` deep link, autoplay, reduced motion (no
-  autoplay, no `animate` call, no running animation), no horizontal scroll at
-  390 px, dark `--bg`, and the error banner for an unknown id or an unjoined
-  step. A spec must be named `*.e2e.ts` to be picked up.
 - Fleet page e2e (`fleet-console.e2e.ts`, same opt-in suite, needs `agui-web/dist`): the fleet landing loads with no
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the

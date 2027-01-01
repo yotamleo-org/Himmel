@@ -8,7 +8,6 @@
 (^|/)testdata/		K3 frozen fixtures
 \.(jsonl|log)$		K3 frozen logs
 ^docs/evals/		K4 generated from scripts/cr/evals-page-gen.py
-^docs/guide/dev-graph/graph\.json$		K4 generated graph
 ^marketplace/plugins/claude-hud/dist/		K4 built from src/
 /\.obsidian/plugins/[^/]+/main\.js$		K4 vendored obsidian plugin
 ^scripts/qmd/vocab-expand\.py$		K6 deliberate leg/worker synonym map
