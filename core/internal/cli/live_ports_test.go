@@ -3,13 +3,11 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -61,28 +59,26 @@ func (tr *trial) liveIndex(name string, more ...string) string {
 	return path
 }
 
-// Today's runner says the same words when a check wrote too much, so only the
-// time it took shows that it ran out of time.
-var (
-	programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: (?:no answer within [0-9]+ ms \(ETIMEDOUT\)|no time was left for it)\n$`)
-	todayLate   = regexp.MustCompile(`(?m)^run-hook-with-bash: (?:DENY|SKIP) [a-z-]+\.sh \(budget=([0-9]+)ms elapsed=([0-9]+)ms\) — .*did not evaluate this call`)
-)
+var programLate = regexp.MustCompile(`^himmel hook: [a-z-]+\.sh: (?:no answer within [0-9]+ ms \(ETIMEDOUT\)|no time was left for it)\n$`)
 
-func todayRanOut(said string) bool {
-	m := todayLate.FindStringSubmatch(said)
-	if m == nil {
-		return false
-	}
-	budget, _ := strconv.Atoi(m[1])
-	elapsed, _ := strconv.Atoi(m[2])
-	return elapsed >= budget
+// Today's runner says the same words when a check wrote too much. Only its own
+// record of the calls it gave up names the cause.
+func todayRanOut(record string) bool {
+	body, _ := os.ReadFile(record)
+	return strings.Contains(string(body), `"reason":"ETIMEDOUT"`) && !strings.Contains(string(body), `"reason":"ENOBUFS"`)
 }
 
 func TestOnlyRunningOutOfTimeIsNoAnswer(t *testing.T) {
-	deny := "run-hook-with-bash: DENY block-read-secrets.sh (budget=45000ms elapsed=%dms) — must-run guard did not evaluate this call; failing closed.\n"
-	for said, want := range map[string]bool{fmt.Sprintf(deny, 45006): true, fmt.Sprintf(deny, 300): false, "block-read-secrets: refused\n": false} {
-		if todayRanOut(said) != want {
-			t.Errorf("today's runner, %q: ran out of time %v, want %v", said, !want, want)
+	record := filepath.Join(t.TempDir(), "record")
+	if todayRanOut(record) {
+		t.Error("today's runner: no record, and yet out of time")
+	}
+	for cause, want := range map[string]bool{"ENOBUFS": false, "ETIMEDOUT": true} {
+		if err := os.WriteFile(record, []byte(`{"action":"deny","elapsed":45006,"reason":"`+cause+`"}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if todayRanOut(record) != want {
+			t.Errorf("today's runner, %s: ran out of time %v, want %v", cause, !want, want)
 		}
 	}
 	for said, want := range map[string]bool{
@@ -139,12 +135,13 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := tr.today(bothRow{names: liveChecks, input: string(input), env: append([]string{"RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=45000"}, c.Env...), dir: dir}, "")
+		record := filepath.Join(t.TempDir(), "record")
+		want, err := tr.today(bothRow{names: liveChecks, input: string(input), env: append([]string{"RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=45000", "RUN_HOOK_CHAIN_SKIP_LOG=" + record}, c.Env...), dir: dir}, "")
 		if err != nil {
 			t.Errorf("%.200q: %v", c.Command, err)
 			continue
 		}
-		if todayRanOut(want.err) {
+		if todayRanOut(record) {
 			t.Logf("today's runner had no answer in time, so nothing to compare: %.120q", c.Command)
 			continue
 		}
