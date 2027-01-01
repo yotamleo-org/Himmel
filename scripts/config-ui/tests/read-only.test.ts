@@ -105,7 +105,7 @@ test("--read-only: a POST without the token or origin is 403 too, before auth", 
   expect((await fetch(`http://127.0.0.1:${port}/api/review-gate`, { method: "POST", body: "{}" })).status).toBe(403);
 });
 
-test("the routes of the former Board are gone: none of them reads, moves a ticket or starts a check", async () => {
+test("the addresses of the Board do not exist: none of them reads, moves a ticket or starts a check", async () => {
   const port = boot(false), before = tree(dir);
   for (const r of ["/api/sources", "/api/roadmap", "/api/roadmap/history?key=ACME-1", "/api/board", "/roadmap.js"]) expect([r, (await get(port, r)).status]).toEqual([r, 404]);
   for (const r of ["/api/roadmap/write", "/api/board/drift-refresh"]) expect([r, (await post(port, r, {})).status]).toEqual([r, 404]);

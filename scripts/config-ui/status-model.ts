@@ -449,7 +449,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
   const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
-  for (const p of prs) if (p.ticket && p.pullStep !== "Merged") push(prsOf, p.ticket, p);
+  /** Every ticket a pull request belongs to: on GitHub it can close several issues. */
+  const ticketsOf = (p: Pr) => new Set([...(p.ticket ? [p.ticket] : []), ...(f.tracker === "github" && same(p.repo, f.slug) ? (f.github?.get(p.number)?.closes ?? []).map((n) => `#${n}`).filter(known) : [])]);
+  for (const p of prs) if (p.pullStep !== "Merged") for (const t of ticketsOf(p)) push(prsOf, t, p);
   for (const h of db?.holds ?? []) push(holdsOf, h.ticket, h.kind);
   for (const r of f.owed ?? []) if (typeof r.key === "string" && isOwedProof(r as OwedRow)) owedOf.set(r.key, (owedOf.get(r.key) ?? 0) + 1);
 
@@ -592,8 +594,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const n = (s: StepId) => perStep.get(s) ?? 0, dropped = n("done/dropped");
   const reading = f.sources.github.state === "reading", unreadStages = new Set(reading ? ["review", "checks", "go"] : []);
   const shownPrs = tickets.flatMap((t) => t.prs), unread = (p: Pr) => !(same(p.repo, f.slug) && f.github?.has(p.number));
+  const isHere = (p: Pr) => [...ticketsOf(p)].some((t) => shown.has(t));
   const openPullRequests: StatusModel["openPullRequests"] = f.github && f.slug ? prs.filter((p) => !unread(p)).map((p) => ({
-    ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : shown.has(p.ticket) ? "here" : "elsewhere",
+    ...p, repo: f.slug!, scope: !p.ticket ? "unlinked" : isHere(p) ? "here" : "elsewhere",
   })) : null;
   const noDb = !db || f.sources.db.state === "error", missed = (r: Read | undefined) => !r || r.unread;
   const blind: Record<StepId, boolean> = {
@@ -649,8 +652,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
       remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
       owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
-      openPrs: prs.filter((p) => p.ticket && shown.has(p.ticket)).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
-      elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
+      openPrs: prs.filter(isHere).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
+      elsewhere: { prs: prs.filter((p) => p.ticket && !isHere(p)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),

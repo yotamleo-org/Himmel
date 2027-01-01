@@ -1,6 +1,6 @@
 // The first page of somebody who has no record of work yet: their projects, their last changes with who read them, what was stopped, and what can be set up next.
 import { execFile } from "node:child_process";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "./projects";
 import type { Change, SetUp, Start, StatusModel, Stop } from "./status-types";
@@ -11,15 +11,17 @@ const CHANGES = 10, STOPS = 10, PER_PROJECT = 12, TAIL = 2 * 1024 * 1024, MATCHE
 function git(repo: string, args: string[]): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
   return new Promise((done) => {
-    execFile("git", ["-C", repo, ...args], { env, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => done(err ? "" : String(out).trim()));
+    execFile("git", ["-C", repo, "-c", "log.showSignature=false", ...args], { env, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => done(err ? "" : String(out).trim()));
   });
 }
-/** The whole rows in the last part of a file of rows; null = there is no such file. */
+/** The whole rows in the last part of a file of rows; null = there is no such file. Opening never waits, whatever lies there. */
 function lastRows(file: string): Record<string, unknown>[] | null {
   let fd: number;
-  try { fd = openSync(file, "r"); } catch { return null; }
+  try { fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)); } catch { return null; }
   try {
-    const { size } = fstatSync(fd), from = Math.max(0, size - TAIL), buf = Buffer.alloc(size - from);
+    const stat = fstatSync(fd), { size } = stat;
+    if (!stat.isFile()) return null;
+    const from = Math.max(0, size - TAIL), buf = Buffer.alloc(size - from);
     readSync(fd, buf, 0, buf.length, from);
     const lines = buf.toString("utf8").split("\n");
     if (from) lines.shift();
@@ -43,23 +45,43 @@ function readingsOf(rows: Record<string, unknown>[]): Map<string, Map<string, nu
 }
 const bare = (subject: string) => subject.replace(/\s*\(#\d+\)$/, "");
 
+type Commit = { hash: string; at: number; made: number; title: string };
+const COMMIT = "--format=%H%x09%ct%x09%at%x09%s";
+const commitsOf = (log: string): Commit[] => log.split("\n").filter(Boolean).map((l) => { const [hash, at, made, ...title] = l.split("\t"); return { hash, at: Number(at) * 1000, made: Number(made), title: title.join("\t") }; });
+/** One name for all commits of one change. Its title, the time of writing and the lines it changes name a commit, also on another branch. A pull request on main has the name of its branch when both change the same files to the same contents. Two changes that only share a title stay two. */
+async function changeNames(repo: string, main: string, landed: Commit[], seen: Commit[]): Promise<(c: Commit) => string> {
+  const onMain = new Set(landed.map((c) => c.hash)), same = new Map<string, string>();
+  const files = (...range: string[]) => git(repo, ["diff", "--raw", "--no-abbrev", ...range]);
+  await Promise.all(seen.filter((c) => main && !onMain.has(c.hash)).map(async (c) => {
+    const merged = landed.filter((m) => m.title !== bare(m.title) && bare(m.title) === bare(c.title));
+    const own = merged.length ? await files(`${main}...${c.hash}`) : "";
+    for (const m of merged) if (own && own === await files(`${m.hash}^`, m.hash)) same.set(c.hash, m.hash);
+  }));
+  const merges = new Set(same.values()), label = (c: Commit) => `${bare(c.title)}\0${c.made}`, of = new Map<string, Set<string>>(), lines = new Map<string, string>();
+  for (const c of [...landed, ...seen]) of.set(label(c), (of.get(label(c)) ?? new Set<string>()).add(c.hash));
+  await Promise.all([...of.values()].filter((g) => g.size > 1).flatMap((g) => [...g]).map(async (hash) => {
+    const text = await git(repo, ["show", "-U0", "--binary", "--no-ext-diff", "--no-textconv", "--format=format:x", hash]);
+    lines.set(hash, text ? text.replace(/^(?:index |@@ ).*$/gm, "") : hash);
+  }));
+  return (c) => same.get(c.hash) ?? (merges.has(c.hash) ? c.hash : `${label(c)}\0${lines.get(c.hash) ?? ""}`);
+}
+
 async function changesOf(p: Project, env: Env): Promise<Change[]> {
   const [email, common] = await Promise.all([git(p.path, ["config", "user.email"]), git(p.path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])]);
-  if (!common) return [];
+  if (!common || !email) return [];
   let main = "";
   for (const ref of ["origin/main", "origin/master", "main", "master"]) if ((main = await git(p.path, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]))) break;
-  const mine = email ? ["--fixed-strings", `--author=<${email}>`] : [];
-  const log = await git(p.path, ["log", "--branches", "--remotes=origin", "--no-merges", "-n", String(PER_PROJECT), "--format=%H%x09%ct%x09%s", ...mine]);
-  const commits = log.split("\n").filter(Boolean).map((l) => { const [hash, at, ...subject] = l.split("\t"); return { hash, at: Number(at) * 1000, title: subject.join("\t") }; });
+  const log = await git(p.path, ["log", "--branches", "--remotes=origin", "--no-merges", "-n", String(PER_PROJECT), COMMIT, "--fixed-strings", `--author=<${email}>`]);
   const readings = readingsOf(lastRows(env.CR_LEDGER || join(common, "cr-critic-scores.jsonl")) ?? []), heads = [...readings.keys()].slice(-MATCHED);
-  const [landed, titles] = await Promise.all([
-    main ? git(p.path, ["rev-list", "-n", "2000", main]) : "",
-    heads.length ? git(p.path, ["log", "--no-walk", "--ignore-missing", "--format=%H%x09%s", ...heads]) : "",
+  const [landed, read] = await Promise.all([
+    main ? git(p.path, ["log", "-n", "2000", COMMIT, main]) : "",
+    heads.length ? git(p.path, ["log", "--no-walk", "--ignore-missing", COMMIT, ...heads]) : "",
   ]);
-  const onMain = new Set(landed.split("\n")), byTitle = new Map(titles.split("\n").filter(Boolean).map((l) => { const at = l.indexOf("\t"); return [bare(l.slice(at + 1)), l.slice(0, at)]; }));
+  const onMain = new Set(commitsOf(landed).map((c) => c.hash)), commits = commitsOf(log), readHeads = commitsOf(read);
+  const nameOf = await changeNames(p.path, main, commitsOf(landed), [...commits, ...readHeads]), readOf = new Map(readHeads.map((c) => [nameOf(c), c.hash]));
   const shown = new Map<string, Change>();
   for (const c of commits) {
-    const key = bare(c.title), by = readings.get(c.hash) ?? readings.get(byTitle.get(key) ?? ""), old = shown.get(key);
+    const key = nameOf(c), by = readings.get(c.hash) ?? readings.get(readOf.get(key) ?? ""), old = shown.get(key);
     const readers: Reading[] = by ? [...by].map(([model, found]) => ({ model, found })) : [];
     if (!old) shown.set(key, { project: p.name, title: c.title, at: new Date(c.at).toISOString(), main: onMain.has(c.hash), readers });
     else {

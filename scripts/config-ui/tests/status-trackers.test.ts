@@ -10,8 +10,9 @@ import { startServer } from "../server";
 import { startView } from "../public/status-start.js";
 import { sourceLine } from "../public/status.js";
 import { whyWords } from "../status-start";
+import { githubTickets } from "../status-tracker";
 import { issuesOf } from "../tracker-sources";
-import type { Start, StatusModel } from "../status-types";
+import type { Closed, Start, StatusModel } from "../status-types";
 
 const TOKEN = "t".repeat(64);
 const undo: (() => void)[] = [];
@@ -40,7 +41,7 @@ function boot(m: ReturnType<typeof machine>, extra: Record<string, string> = {})
   const s = startServer({ onIdle: () => {}, token: TOKEN, env, projectRoot: m.shop } as Parameters<typeof startServer>[0]);
   undo.push(() => s.stop());
   const get = async <T>(query = "") => { const r = await fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN } }); expect(r.status).toBe(200); return await r.json() as T; };
-  return { model: () => get<StatusModel>(), start: () => get<Start>("?part=start") };
+  return { model: (query = "") => get<StatusModel>(query), closed: () => get<{ tickets: Closed[] }>("?part=closed"), start: () => get<Start>("?part=start") };
 }
 const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
 const jiraFile = (n: number, x: { status: string; cat: string; res?: string; fv?: string[]; blocked?: string[] }) => ["---", `key: "SHOP-${n}"`, 'type: "Task"', `status: "${x.status}"`, `statusCategory: "${x.cat}"`, 'priority: "High"', "labels: []", `fixVersions: ${JSON.stringify(x.fv ?? [])}`,
@@ -48,6 +49,8 @@ const jiraFile = (n: number, x: { status: string; cat: string; res?: string; fv?
 
 test("a Jira project with names of its own shows its open work, its steps, what waits for what and its numbers", async () => {
   const m = machine(), mirror = join(m.home, ".himmel/state/jira-mirror/SHOP");
+  for (const step of ["begin", "go on", "end"]) m.git("commit", "-q", "--allow-empty", "-m", `SHOP-2: ${step}`);
+  put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
   put(join(mirror, "SHOP-1.md"), jiraFile(1, { status: "Selected", cat: "To Do", fv: ["Spring 2027"] }));
   put(join(mirror, "SHOP-2.md"), jiraFile(2, { status: "Doing", cat: "In Progress", fv: ["Spring 2027"] }));
   put(join(mirror, "SHOP-3.md"), jiraFile(3, { status: "Selected", cat: "To Do", fv: ["Spring 2027"], blocked: ["SHOP-2"] }));
@@ -66,29 +69,76 @@ test("a Jira project with names of its own shows its open work, its steps, what 
   expect(JSON.stringify(got)).not.toContain("HIMMEL");
 });
 
+test("the Jira tickets of another project are not shown, and this project's own issues are", async () => {
+  for (const [others, mentions] of [[0, 2], [40, 3]]) {
+    const m = machine();
+    put(join(m.home, ".himmel/state/jira-mirror/ALPHA/ALPHA-1.md"), jiraFile(1, { status: "Selected", cat: "To Do" }).replaceAll("SHOP", "ALPHA"));
+    for (let i = 0; i < others; i++) m.git("commit", "-q", "--allow-empty", "-m", `chore: step ${i}`);
+    for (let i = 0; i < mentions; i++) m.git("commit", "-q", "--allow-empty", "-m", `docs: thanks for ALPHA-1, ${i}`);
+    const { model } = boot(m, { GH_CMD: gh(m) });
+    let got = await model();
+    while (got.sources.github.state === "reading") got = await model();
+    expect([got.tracker, Object.keys(steps(got))]).toEqual(["github", ["#1", "#2", "#4"]]);
+    expect(JSON.stringify(got)).not.toContain("ALPHA");
+  }
+});
+
+test("a closed ticket that was fixed is done, also in a project that has a status for refused work", async () => {
+  const m = machine(), mirror = join(m.home, ".himmel/state/jira-mirror/SHOP");
+  put(join(mirror, "SHOP-1.md"), jiraFile(1, { status: "Closed", cat: "Done", res: "Fixed" }));
+  put(join(mirror, "SHOP-2.md"), jiraFile(2, { status: "Won't Do", cat: "Done" }));
+  put(join(mirror, "SHOP-3.md"), jiraFile(3, { status: "Done", cat: "Done", res: "Done" }));
+  put(join(mirror, "SHOP-4.md"), jiraFile(4, { status: "Closed", cat: "Done", res: "Done" }));
+  const { tickets } = await boot(m, { JIRA_PROJECT_KEY: "SHOP" }).closed();
+  expect(Object.fromEntries(tickets.map((t) => [t.key, t.step]))).toEqual({ "SHOP-1": "done/merged", "SHOP-2": "done/dropped", "SHOP-3": "done/merged", "SHOP-4": "done/dropped" });
+});
+
+test("a list that is chosen and cannot be read is a fault, and files that cannot be read are counted", async () => {
+  const m = machine(), mirror = join(m.home, ".himmel/state/jira-mirror/SHOP"), { model } = boot(m, { JIRA_PROJECT_KEY: "SHOP" });
+  put(join(mirror, "SHOP-1.md"), "half a file");
+  const none = await model();
+  expect([none.sources.jira.state, none.sources.jira.reason]).toEqual(["error", "no ticket of the local Jira copy could be read"]);
+  put(join(mirror, "SHOP-2.md"), jiraFile(2, { status: "Doing", cat: "In Progress" }));
+  put(join(mirror, ".cursor.json"), JSON.stringify({ lastSync: new Date().toISOString() }));
+  const part = await boot(m, { JIRA_PROJECT_KEY: "SHOP" }).model();
+  expect([part.sources.jira.state, part.sources.jira.stale]).toEqual(["ok", false]);
+  const line = sourceLine(part as never, {}, Date.now(), "") as unknown as El;
+  expect(line.all().filter((e) => e.className === "w21-warn").map((e) => e.textContent)).toContain("1 file of the copy could not be read.");
+  const half = join(m.home, "half");
+  put(join(half, "LOCAL-1.md"), "---\nid: LOCAL-1\ntitle: Count the till\nstatus: To Do\ntype: Task\nfix_version: \nepic: \nsector: \n---\n");
+  mkdirSync(join(half, "LOCAL-2.md"));
+  const some = await boot(m, { TRACKER: "local", TRACKER_STORE: half }).model();
+  expect([some.tickets.length, some.sources.jira.state, some.sources.jira.reason]).toEqual([1, "ok", "1 file of the list could not be read"]);
+  put(join(m.home, "list"), "a file where the folder should be");
+  const local = await boot(m, { TRACKER: "local", TRACKER_STORE: join(m.home, "list") }).model();
+  expect([local.tracker, local.sources.jira.state, local.sources.jira.reason]).toEqual(["local", "error", "the ticket list could not be read"]);
+});
+
 const ISSUES = [
   { number: 1, title: "A receipt for each sale", state: "OPEN", labels: [{ name: "enhancement" }, { name: "priority: high" }], milestone: { number: 1, title: "First shop" }, updatedAt: "2026-12-02T10:00:00Z", createdAt: "2026-12-01T10:00:00Z", body: "Blocked by #2" },
   { number: 2, title: "The sum is wrong", state: "OPEN", labels: [{ name: "bug" }], milestone: { number: 1, title: "First shop" }, updatedAt: "2026-12-02T10:00:00Z", createdAt: "2026-12-01T10:00:00Z", body: "" },
   { number: 3, title: "An old one", state: "CLOSED", stateReason: "COMPLETED", labels: [], milestone: { number: 1, title: "First shop" }, updatedAt: "2026-12-02T10:00:00Z", createdAt: "2026-12-01T10:00:00Z", body: "" },
+  { number: 4, title: "The tax is wrong", state: "OPEN", labels: [], milestone: { number: 1, title: "First shop" }, updatedAt: "2026-12-02T10:00:00Z", createdAt: "2026-12-01T10:00:00Z", body: "" },
 ];
-const PULLS = [{ number: 9, headRefName: "fix/sum", title: "fix: the sum", isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: [{ name: "unit", status: "IN_PROGRESS" }], closingIssuesReferences: [{ number: 2 }], state: "OPEN" }];
+const PULLS = [{ number: 9, headRefName: "fix/sum", title: "fix: the sum", isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: [{ name: "unit", status: "IN_PROGRESS" }], closingIssuesReferences: [{ number: 2 }, { number: 4 }], state: "OPEN" }];
 const MERGED = [{ number: 7, title: "fix: an old one", mergedAt: "2026-12-02T10:00:00Z", closingIssuesReferences: [{ number: 3 }] }];
 function gh(m: ReturnType<typeof machine>) {
   const file = join(m.home, "gh"), data = (name: string, rows: unknown) => { put(join(m.home, name), JSON.stringify(rows)); return `cat '${join(m.home, name)}'`; };
-  writeFileSync(file, `#!/bin/sh\ncase "$*" in\n  "issue list"*) ${data("issues.json", ISSUES)} ;;\n  *"--state merged"*) ${data("merged.json", MERGED)} ;;\n  "pr list"*) ${data("pulls.json", PULLS)} ;;\n  *) echo '[]' ;;\nesac\n`);
+  writeFileSync(file, `#!/bin/sh\ncase "$*" in\n  *"--repo example/shop"*) ;;\n  *) echo '[]'; exit ;;\nesac\ncase "$*" in\n  "issue list"*) ${data("issues.json", ISSUES)} ;;\n  *"--state merged"*closingIssuesReferences*) ${data("merged.json", MERGED)} ;;\n  "pr list"*closingIssuesReferences*) ${data("pulls.json", PULLS)} ;;\n  *) echo '[]' ;;\nesac\n`);
   chmodSync(file, 0o755);
   m.git("remote", "add", "origin", "https://github.com/example/shop.git");
   return file;
 }
 
 test("a project on GitHub shows its issues without any setting, each with the pull request that closes it", async () => {
-  const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
+  const m = machine(), { model, closed } = boot(m, { GH_CMD: gh(m) });
   let got = await model();
   while (got.sources.github.state === "reading") got = await model();
   expect([got.tracker, got.version]).toEqual(["github", { name: "First shop", released: false }]);
-  expect(steps(got)).toEqual({ "#1": "todo/waits", "#2": "checks/running" });
-  expect(got.tickets.map((t) => [t.key, t.type, t.priority, t.blockedBy, t.prs.map((p) => p.number)])).toEqual([["#1", "Feature", "High", ["#2"], []], ["#2", "Bug", "", [], [9]]]);
-  expect(got.counts).toMatchObject({ total: 3, done: 1, open: 2, openPrs: 1 });
+  expect(steps(got)).toEqual({ "#1": "todo/waits", "#2": "checks/running", "#4": "checks/running" });
+  expect(got.tickets.map((t) => [t.key, t.type, t.priority, t.blockedBy, t.prs.map((p) => p.number)])).toEqual([["#1", "Feature", "High", ["#2"], []], ["#2", "Bug", "", [], [9]], ["#4", "", "", [], [9]]]);
+  expect((await closed()).tickets.map((t) => [t.key, t.merged])).toEqual([["#3", [7]]]);
+  expect(got.counts).toMatchObject({ total: 4, done: 1, open: 3, openPrs: 1 });
   expect(got.prBase).toBe("https://github.com/example/shop");
 });
 
@@ -97,6 +147,22 @@ test("an answer of GitHub with a malformed issue keeps the sound ones, and a lab
   const list = issuesOf(JSON.stringify([odd, { number: 32, state: "OPEN", labels: "x", milestone: { title: 3 } }, { title: "no number" }, null]));
   expect(list!.map((i) => [i.number, i.title, i.labels!.length, i.milestone, ghStatus(i)])).toEqual([[31, "odd", 2, null, "To Do"], [32, "", 0, null, "To Do"]]);
   expect(issuesOf("not json")).toBeNull();
+});
+
+test("a pull request that closes issues of two versions counts in each of them as its own", async () => {
+  const m = machine(), { model } = boot(m, { GH_CMD: gh(m) });
+  put(join(m.home, "issues.json"), JSON.stringify(ISSUES.map((i) => (i.number === 2 ? { ...i, milestone: { number: 2, title: "Second shop" } } : i))));
+  for (const version of ["First shop", "Second shop"]) {
+    const ask = () => model(`?version=${encodeURIComponent(version)}`);
+    let got = await ask();
+    while (got.sources.github.state === "reading") got = await ask();
+    expect([version, got.counts.openPrs, got.counts.elsewhere.prs, got.openPullRequests!.map((p) => p.scope)]).toEqual([version, 1, 0, ["here"]]);
+  }
+});
+
+test("the words of a label and of a milestone are masked like a title", () => {
+  const { issues, versions } = githubTickets([{ ...ISSUES[1], labels: [{ name: "key word" }], milestone: { number: 1, title: "key plan" } }], (s) => s.replace("key", "***"));
+  expect([issues.get("#2")!.labels, issues.get("#2")!.fv, versions.map((v) => v.n)]).toEqual([["*** word"], ["*** plan"], ["*** plan"]]);
 });
 
 test("a local list is read as it is", async () => {
@@ -122,6 +188,50 @@ test("a new user without a tracker sees projects, changes, who read them and wha
   expect(first.stopped).toBeNull();
   expect(first.next.map((n) => n.id)).toEqual(["tickets"]);
   expect(JSON.stringify(first)).not.toContain(m.home);
+});
+
+function withTill() {
+  const m = machine(), commit = (title: string, day: number, text = title) => { writeFileSync(join(m.shop, "till.txt"), text); m.git("add", "till.txt"); m.git("commit", "-q", "--allow-empty", `--date=2026-12-0${day}T10:00:00Z`, "-m", title); return m.git("rev-parse", "HEAD"); };
+  return { m, commit };
+}
+
+test("two changes with one title stay two, and a reading counts for its own change, also after the merge", async () => {
+  const { m, commit } = withTill();
+  const built = commit("feat: a till", 1);
+  m.git("switch", "-q", "main");
+  const read = commit("fix: a typo", 2);
+  commit("fix: a typo", 3);
+  m.git("rm", "-qf", "till.txt");
+  m.git("commit", "-q", "-m", "chore: without the till");
+  commit("feat: a till (#5)", 4, "feat: a till");
+  m.git("switch", "-qc", "feat/other", "feat/receipt~1");
+  commit("feat: a till", 1, "another till with the same title");
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [built, read].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => [c.main, c.readers.length]);
+  expect(rows(/a typo/).sort()).toEqual([[true, 0], [true, 1]]);
+  expect(rows(/a till/).sort()).toEqual([[false, 0], [true, 1]]);
+});
+
+test("one title and one time name two changes when their lines differ, and a commit that is picked to another branch is one", async () => {
+  const { m, commit } = withTill();
+  const hours = commit("docs: the hours", 5, "nine to five"), moved = commit("docs: the address", 6, "one street");
+  m.git("switch", "-qc", "feat/moved", `${hours}^`);
+  m.git("commit", "-q", "--allow-empty", "-m", "chore: begin");
+  commit("docs: the hours", 5, "ten to six");
+  m.git("switch", "-qc", "feat/picked", hours);
+  m.git("commit", "-q", "--allow-empty", "-m", "chore: begin again");
+  m.git("cherry-pick", moved);
+  put(join(m.shop, ".git/cr-critic-scores.jsonl"), [hours, moved].map((head) => JSON.stringify({ kind: "avail", head, model: "codex", status: "ok" })).join("\n") + "\n");
+  const { changes } = await boot(m).start(), rows = (title: RegExp) => changes.filter((c) => title.test(c.title)).map((c) => c.readers.length);
+  expect(rows(/the hours/).sort()).toEqual([0, 1]);
+  expect(rows(/the address/)).toEqual([1]);
+});
+
+test("a record that is no plain file does not hold the page up", async () => {
+  const m = machine(), logs = join(m.shop, ".claude/logs");
+  mkdirSync(logs, { recursive: true });
+  execFileSync("mkfifo", [join(logs, "hook-runs.jsonl")]);
+  expect((await boot(m).start()).stopped).toBeNull();
 });
 
 test("what was stopped is listed once with its count, and a check that could not run is not in it", async () => {
