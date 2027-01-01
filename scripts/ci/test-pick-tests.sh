@@ -283,7 +283,7 @@ blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$be
     in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
 got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null)
 if grep -qF "$by_move" <<< "$got"; then pass "a moved file starts the tests around the programs that read it"; else fail "a moved $reviewers starts no test of a program that reads it"; fi
-if cut -f1 <<< "$got" | grep -qxF scripts/handover/test-pr-merge.sh; then pass "and the one that turned main red"; else fail "a moved $reviewers does not start scripts/handover/test-pr-merge.sh"; fi
+if grep -q '^scripts/handover/test-pr-merge\.sh	' <<< "$got"; then pass "and the one that turned main red"; else fail "a moved $reviewers does not start scripts/handover/test-pr-merge.sh"; fi
 if [ -z "$(cut -f1 <<< "$got" | sort | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(cut -f1 <<< "$got" | sort | uniq -d)"; fi
 got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null)
 if [ -n "$got" ] && ! grep -qF ", which reads the moved " <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place counts as moved: $got"; fi
