@@ -85,6 +85,8 @@ export function renderQuestion(q: Omit<Question, 'answer'>): string {
   return `${lines.join('\n')}\n`;
 }
 
+export const shellQuote = (s: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
 const YES_NO = new Map([...['ok', 'okay', 'y', 'yep', 'go', 'approved'].map((w) => [w, 'yes'] as const), ...['n', 'nope'].map((w) => [w, 'no'] as const)]);
 
 function optionOf(options: Question['options'], word: string): string {
@@ -103,6 +105,11 @@ export function shortAnswer(text: string, quote: string, key?: string): { ok: tr
   const option = optionOf(p.q.options, quote);
   if (!p.q.options.some((o) => norm(o.answer) === option)) return { ok: false, why: 'it is not a listed option' };
   return { ok: true };
+}
+
+export function saysNo(text: string, quote: string): boolean {
+  const p = parseQuestion(text);
+  return 'ok' in p && p.ok && isShort(quote) && optionOf(p.q.options, quote) === 'no';
 }
 
 export function checkWords(text: string, words: string): { ok: true } | { ok: false; why: string } {

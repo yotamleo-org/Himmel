@@ -175,7 +175,7 @@ rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_STATUS_JSON='{"state":"f
 check "combined-status: rc 4" "$rc" "4"
 contains "combined-status: names it" "$out" "combined commit status"
 
-for status_json in 'not json' '{"state":"success"}' '{"state":"success","total_count":"1"}' '{"state":"pending","total_count":1}'; do
+for status_json in 'not json' '{"state":"success"}' '{"state":"success","total_count":"1"}' '{"state":"pending","total_count":1}' '{"state":"","total_count":1}' '{"state":"odd","total_count":0}' '{"state":"success","total_count":-1}'; do
     reset_calls
     rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_STATUS_JSON="$status_json" run "$CLEAN_VERSION" "$SHA" 2>&1) || rc=$?
     check "combined-status [$status_json]: rc 4" "$rc" "4"

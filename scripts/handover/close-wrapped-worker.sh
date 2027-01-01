@@ -817,7 +817,14 @@ if [ "$match_count" -ne 1 ]; then
 fi
 
 proc_start=$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}")
+matched_row=$(grep "^$matched"$'\037' <<< "$sessions")
 signal_matched() {
+    local now
+    now=$(claude_sessions) || now=""
+    if ! grep -qxF -- "$matched_row" <<< "$(tr '\t' '\037' <<< "$now")"; then
+        echo "close-wrapped-worker: refusing to signal pid $matched - it is no longer the session that was matched; run the close again" >&2
+        return 1
+    fi
     if [ "$(_sp_proc_start "$matched" "${CLAUDE_SESSIONS_PROC:-/proc}")" != "$proc_start" ]; then
         echo "close-wrapped-worker: refusing to signal pid $matched - its start time changed since it was matched, so the session ended; run the close again" >&2
         return 1

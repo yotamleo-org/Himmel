@@ -264,7 +264,7 @@ if ! status_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/status" 2>/dev/null); t
     exit 4
 fi
 if ! combined=$(printf '%s' "$status_json" | jq -er '
-    select((.state | type) == "string" and (.total_count | type) == "number")
+    select((.state | IN("success", "pending", "failure", "error")) and (.total_count | type) == "number" and .total_count >= 0)
     | "\(.total_count > 0) \(.state)"
 '); then
     echo "cut-tag: refusing - could not read the combined commit status at $SHA" >&2

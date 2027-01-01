@@ -1288,4 +1288,13 @@ describe('decisionWords on a Question block file', () => {
     expect(decisionWords(ctx(), '9', 'a1')).toMatchObject({ decision_file: 'specs/decisions/verbatim-decision-9-operator-11-27-EA.txt', words: 1 });
     expect(() => decisionWords(ctx(), '9', 'a2')).toThrow(/release: --words for decision/);
   });
+
+  it('decisionWords takes ok as the answer to a yes or no question', async () => {
+    await setup();
+    const dir = join(root, 'specs', 'decisions');
+    mkdirSync(dir, { recursive: true });
+    const options = [{ answer: 'yes', meaning: 'place it' }, { answer: 'no', meaning: 'leave it' }];
+    writeFileSync(join(dir, 'verbatim-decision-9-operator-11-27-EA.txt'), `${renderQuestion({ subject: 'ACME-1 INTAKE', asked: null, ask: ['place it?'], options })}\nok\n`);
+    expect(decisionWords(ctx(), '9', 'ok')).toMatchObject({ words: 1 });
+  });
 });

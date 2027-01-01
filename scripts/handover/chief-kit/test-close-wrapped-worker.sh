@@ -345,6 +345,14 @@ rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "count fails: rc 1" "$rc" "1"
 contains "count fails: says the census failed" "$out" "census failed (rc=2)"
 check "count fails: kill never called" "$(cat "$CALLS")" ""
+mkcmdline 201 claude -n "$SESSION_NAME" work
+printf '#!/usr/bin/env bash\necho 201\nexit 2\n' > "$W/bin/pgrep"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "count fails after a match: rc 1" "$rc" "1"
+contains "count fails after a match: says the census failed" "$out" "census failed (rc=2)"
+check "count fails after a match: kill never called" "$(cat "$CALLS")" ""
+mkcmdline 201 claude -n SOME-OTHER-SESSION work
 pgrep_x_stub 201
 
 mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"

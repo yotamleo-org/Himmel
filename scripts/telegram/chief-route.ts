@@ -3,7 +3,7 @@ import { selectDecisionNames, pinnedRead, boundedDirectoryNames, reviewedSpecHas
   ledgerDirOf, ledgerEntryNames, ledgerKeyOfFile, parseManifest, memberLedgerState, declaredTickets, FRONT_MATTER, validateCappedLedgerProofShape, LEDGER_READ_VERSION,
   FINDING_LINE, FINDING_SEVERITIES, findingTags, criticRounds, parseResidualLines, decisionName, latestReturnName, memberLedgerName, type Keep,
   type CappedFoldProof, type CappedLedgerProof, type EvidencePin, type EvidenceFilePin, type HistoryPin, type MemberAbsencePin, type ReturnPin } from "../jira/src/release/pinned.ts";
-import { isShort, namesKeyToken, normText, parseQuestion, shortAnswer } from "../jira/src/release/verbatim.ts";
+import { isShort, namesKeyToken, normText, parseQuestion, saysNo, shellQuote, shortAnswer } from "../jira/src/release/verbatim.ts";
 import { estimateLine, planOf, traceLint, type Lint } from "../jira/src/release/sign-lint.ts";
 import { readOperatorRecords, readSignerState, type ReleaseRecord } from "../jira/src/release/engine-core.ts";
 import { specCheck } from "../jira/src/release/spec-sign.ts";
@@ -1588,14 +1588,15 @@ function findingOf(rows: Rows, id: string, o: { restores?: boolean; round?: { ki
 }
 
 const ASK_QUESTION = join(import.meta.dir, "../handover/chief-kit/ask-question.ts");
+const NEW_NUMBER = "<new number from rulings-in-force.sh next-id>";
 function shortAnswerHelp(specs: string, key: string, d: string, quote: string, asked: boolean): string {
   if (!isShort(quote)) return "";
-  const command = (verb: string) => `bun ${ASK_QUESTION} ${verb} --specs ${specs} --decision ${d}`;
-  const answer = `record the answer: ${command("answer")} --words ${JSON.stringify(quote)}`;
+  const command = (verb: string) => `bun ${shellQuote(ASK_QUESTION)} ${verb} --specs ${shellQuote(specs)} --decision ${d}`;
+  const answer = `record the answer: ${command("answer")} --words ${shellQuote(quote)}`;
   return asked ? `; ${answer}` : `; for a short answer, first record the question: ${command("ask")} --shift <SHIFT> --key ${key} --ask "<question>" --yes-no ; then ${answer}`;
 }
 function quoteRefusal(specs: string, raw: string, key: string, d: string, quote: string): string | null {
-  const askAnew = shortAnswerHelp(specs, key, "<new number from rulings-in-force.sh next-id>", quote, false);
+  const askAnew = shortAnswerHelp(specs, key, NEW_NUMBER, quote, false);
   const noHold = `decision ${d} does not hold the quote (20 characters or more, or the answer to a Question block)${askAnew}`;
   const parsed = parseQuestion(raw);
   if ("none" in parsed) return isShort(quote) || !normText(raw).includes(normText(quote)) ? noHold : null;
@@ -1626,7 +1627,7 @@ async function quoteRule(specs: string, key: string, d: string, quote: string, u
   try { selectDecisionNames([], d); } catch (e) { return { error: (e as Error).message }; }
   const directory = join(specs, "decisions");
   const names = selectDecisionNames(await (reader ? reader.names(directory, decisionFilter(d)) : listDir(directory)), d);
-  if (names.length !== 1) return { error: `${names.length} files match specs/decisions/verbatim-decision-${d}-*.txt, expected exactly one${names.length || mode === "restore" ? "" : shortAnswerHelp(specs, key, d, quote, false)}` };
+  if (names.length !== 1) return { error: `${names.length} files match specs/decisions/verbatim-decision-${d}-*.txt, expected exactly one${names.length || mode === "restore" ? "" : shortAnswerHelp(specs, key, NEW_NUMBER, quote, false)}` };
   const path = join(directory, names[0]);
   const pinned = reader ? await reader.read(path) : undefined;
   const bytes = pinned?.bytes ?? await readFile(path);
@@ -1636,6 +1637,7 @@ async function quoteRule(specs: string, key: string, d: string, quote: string, u
   if (used) return { error: `decision ${d} was already used for ${key}` };
   const refusal = quoteRefusal(specs, raw, key, d, quote);
   if (refusal) return { error: refusal };
+  if (!replayed && saysNo(raw, quote)) return { error: `the operator answered no to the question of decision ${d}, and a no permits nothing` };
   const fresh = "take a new number with rulings-in-force.sh next-id and write the decision under it";
   const older = { error: `decision ${d} is not newer than the latest round of ${key}; ${fresh}` };
   const sum = sha256(bytes);

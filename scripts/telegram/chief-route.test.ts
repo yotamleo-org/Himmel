@@ -10327,17 +10327,37 @@ test("short answer: round-reset refuses ok without a recorded question and names
     const r = await resetOk(t.specs, d);
     expect(r.code).not.toBe(0);
     expect(r.err).toContain(`ask-question.ts ask --specs ${specs} --decision ${number} --shift <SHIFT> --key ${CAP_KEY} --ask "<question>" --yes-no`);
-    expect(r.err).toContain(`ask-question.ts answer --specs ${specs} --decision ${number} --words "ok"`);
+    expect(r.err).toContain(`ask-question.ts answer --specs ${specs} --decision ${number} --words ok`);
   };
-  await both(1407, "1407");
+  await both(1407, "<new number from rulings-in-force.sh next-id>");
+  const spaced = join(makeTmpDir("chief-route-spaced-"), "with space"); cpSync(specs, spaced, { recursive: true });
+  expect((await resetOk(spaced, 1407)).err).toContain(`--specs '${realpathSync(spaced)}' --decision`);
   decide(t.specs, 1408, `${CAP_KEY} operator:\n\nok\n`);
   await both(1408, "<new number from rulings-in-force.sh next-id>");
   askedFile(t.specs, 1409, "", { options: YES_NO });
   const open = await resetOk(t.specs, 1409);
   expect(open.code).not.toBe(0);
-  expect(open.err).toContain(`ask-question.ts answer --specs ${specs} --decision 1409 --words "ok"`);
+  expect(open.err).toContain(`ask-question.ts answer --specs ${specs} --decision 1409 --words ok`);
   expect(open.err).not.toContain("ask-question.ts ask ");
   expect(rowsOf(t.specs, "reset")).toEqual([]);
+});
+
+test("short answer: a recorded no permits no reset and no further round", async () => {
+  const t = await roundTree(MAJOR, []);
+  for (const [i, word] of ["no", "n", "nope"].entries()) {
+    askedFile(t.specs, 1410 + i, word, { options: YES_NO });
+    const r = await verb(true, "round-reset", CAP_KEY, "--decision", String(1410 + i), "--quote", word, "--specs", t.specs);
+    expect(r.err).toContain("the operator answered no"); expect(r.code).not.toBe(0);
+  }
+  expect(rowsOf(t.specs, "reset")).toEqual([]);
+  const c = await capTree(); askedFile(c.specs, 1413, "no", { options: YES_NO });
+  await refusedWith(shortClosure(c.specs, 1413, "no"), c.specs, "the operator answered no");
+});
+
+test("short answer: round-critical --closure takes ok after a recorded yes or no question", async () => {
+  const t = await capTree(); askedFile(t.specs, 1414, "ok", { options: YES_NO });
+  expect((await shortClosure(t.specs, 1414, "ok")).err).toBe("");
+  expect(rowsOf(t.specs, "critical")).toMatchObject([{ closure: true, opens: 8, quote: "ok" }]);
 });
 
 test("short answer: round-extension a1", async () => {

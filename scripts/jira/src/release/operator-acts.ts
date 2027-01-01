@@ -4,7 +4,7 @@ import { releaseKeyPath, releaseRoot } from './paths.js';
 import { type Getter } from './version-writes.js';
 import { appendChain, contentSha, loadKey, mintKey, readChain, readSigned, withLock, writeSigned } from './ledger.js';
 import { baselineId, effectOn, terminalOf } from './reducer.js';
-import { checkWords, decisionsDirFor, resolveDecision } from './verbatim.js';
+import { checkWords, decisionsDirFor, resolveDecision, shellQuote } from './verbatim.js';
 import { byTime, type Baseline, type Declaration, type EventRow, type GoProof, type IssueSnap, type OperatorRow, type OutOfVersionRow, type RequestRow } from './types.js';
 import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
@@ -259,8 +259,6 @@ function withinDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 export interface BucketOptions { get: Getter; deadlineMs: number; now: Date; cli?: string }
-
-const shellQuote = (s: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 export async function bucketCheck(env: Record<string, string | undefined>, keys: string[], mirrorRoot: string, o: BucketOptions): Promise<string[]> {
   const { issues } = readMirror(mirrorRoot);
