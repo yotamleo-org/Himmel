@@ -39,7 +39,6 @@ case "$hook" in
         break
       done < "$list"
     fi
-    # The adapter refuses this text as a malformed name, in the form the event needs.
     [ -z "$why" ] || hook="$hook ($why)" ;;
 esac
 exec bash "$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh" "$hook"
