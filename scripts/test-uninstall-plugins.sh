@@ -77,7 +77,8 @@ case "$*" in
         ;;
     'plugin marketplace remove '* )
         [ "$#" -eq 6 ] && [ "$5" = '--scope' ] || exit 2
-        if grep -qxF -- "$4" <<< "${STUB_FAIL_IDS:-}"; then exit 1; fi
+        if grep -qxF -- "$4" <<< "${STUB_FAIL_IDS:-}"; then echo "no write access to the marketplace folder" >&2; exit 1; fi
+        if grep -qxF -- "$4" <<< "${STUB_UNDECLARED_IDS:-}"; then echo "Marketplace '$4' is not declared in $6 settings" >&2; exit 1; fi
         # WHY: a row may carry a scope; only that scope's row is
         # removed. Rows without a scope keep the older remove-by-name behaviour.
         jq --arg name "$4" --arg scope "$6" '[.[] | select(.name != $name or (.scope // $scope) != $scope)]' \
@@ -520,6 +521,18 @@ printf '[{"name":"himmel","scope":"project"}]\n' > "$STUB_MARKETPLACES_JSON"
 STUB_FAIL_IDS='himmel'
 run_case_ledger "$LEDGER10" --marketplaces-only
 assert_rc "L11 failed recorded-scope removal exits 1" 1 "$rc"
+assert_has "L11 and shows why" 'no write access to the marketplace folder' "$out"
+
+LEDGER12="$TMP/ledger12.tsv"
+printf 'marketplace\thimmel\tuser\nmarketplace\tobsidian-skills\tuser\n' > "$LEDGER12"
+reset_case
+export STUB_UNDECLARED_IDS=himmel
+run_case_ledger "$LEDGER12" --marketplaces-only
+unset STUB_UNDECLARED_IDS
+assert_rc "L12 a marketplace the settings no longer declare does not fail the step" 0 "$rc"
+assert_has "L12 it is skipped with a note" 'note: marketplace himmel — no longer declared in user settings' "$out"
+assert_not_has "L12 the declared one goes without a note" 'note: marketplace obsidian-skills — no longer declared' "$out"
+assert_not_has "L12 and is removed" 'obsidian-skills' "$(cat "$STUB_MARKETPLACES_JSON")"
 
 wait "$removal_pid" || FAILED=$((FAILED + $?))
 echo ""

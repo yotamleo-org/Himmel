@@ -605,7 +605,12 @@ EOF_LEDGER_MKT_SCOPES
     while IFS= read -r MKT_SCOPE; do
       [[ -n "$MKT_SCOPE" ]] || continue
       _mrc=0
-      run claude plugin marketplace remove "$M" --scope "$MKT_SCOPE" || _mrc=$?
+      _mout="$(run claude plugin marketplace remove "$M" --scope "$MKT_SCOPE" 2>&1)" || _mrc=$?
+      if [[ -n "$LEDGER_OWNED" && $_mrc -ne 0 ]] && grep -qF "is not declared in $MKT_SCOPE settings" <<< "$_mout"; then
+        echo "  note: marketplace $M — no longer declared in $MKT_SCOPE settings, nothing to remove there; skipped"
+        continue
+      fi
+      [[ -z "$_mout" ]] || printf '%s\n' "$_mout"
       if [[ -n "$LEDGER_OWNED" && $_mrc -ne 0 ]]; then
         echo "    WARN: marketplace $M — removal at recorded scope $MKT_SCOPE failed (rc=$_mrc)" >&2
         FAILURES=$((FAILURES + 1))
