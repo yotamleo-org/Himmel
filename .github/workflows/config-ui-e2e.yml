@@ -54,8 +54,8 @@ jobs:
           APT_T_ALT: 75
         run: |
           ./node_modules/.bin/playwright install chromium
-          deps="$(./node_modules/.bin/playwright install-deps --dry-run chromium | sed -n 's/^.*--no-install-recommends \([^"]*\)".*$/\1/p')"
-          read -ra pkgs <<< "$deps"
+          missing="$(./node_modules/.bin/playwright install-deps --dry-run chromium)" && exit 0
+          mapfile -t pkgs < <(sed -n 's/^  \([^ ]*\)$/\1/p' <<< "$missing")
           bash "$GITHUB_WORKSPACE/.github/scripts/apt-install.sh" "${pkgs[@]}"
       - name: Pinned gitleaks for the browser tests that write rows
         timeout-minutes: 3

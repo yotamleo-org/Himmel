@@ -164,18 +164,28 @@ cat > "$TMP/c11/node_modules/.bin/playwright" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   'install chromium') ;;
-  'install --with-deps chromium') "$APT_GET" install -y --no-install-recommends libnss3 fonts-unifont ;;
-  'install-deps --dry-run chromium') echo 'sudo -- sh -c "apt-get update&& apt-get install -y --no-install-recommends libnss3 fonts-unifont"' ;;
+  'install --with-deps chromium') "$APT_GET" install -y --no-install-recommends fonts-unifont libnss3 ;;
+  'install-deps --dry-run chromium')
+    [ "${STUB_NONE_MISSING:-0}" = 0 ] || { echo 'All system dependencies are installed.'; exit 0; }
+    printf '%s\n' 'Missing system dependencies (2):' '  fonts-unifont' '  libnss3'
+    exit 1 ;;
   *) exit 64 ;;
 esac
 STUB
 chmod +x "$TMP/c11/node_modules/.bin/playwright"
 echo "deb http://primary.example/ubuntu noble main" > "$TMP/c11/ubuntu.sources"; : > "$TMP/c11/log"
-out="$(cd "$TMP/c11" && env GITHUB_WORKSPACE="$ROOT" APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c11/archives" \
-  APT_SOURCES_FILES="$TMP/c11/ubuntu.sources" APT_ALT_MIRROR=alt.example APT_T_PLAIN=1 APT_T_ALT=5 \
-  STUB_LOG="$TMP/c11/log" STUB_SOURCES="$TMP/c11/ubuntu.sources" STUB_HANG=1 STUB_HANG_SECS=4 \
-  bash -e step.sh 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && [ ! -e "$TMP/c11/log.survived" ] && [ "$(grep -c '^install .* libnss3 fonts-unifont$' "$TMP/c11/log")" -eq 2 ] \
+provision() {
+  out="$(cd "$TMP/c11" && env GITHUB_WORKSPACE="$ROOT" APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c11/archives" \
+    APT_SOURCES_FILES="$TMP/c11/ubuntu.sources" APT_ALT_MIRROR=alt.example APT_T_PLAIN=1 APT_T_ALT=5 \
+    STUB_LOG="$TMP/c11/log" STUB_SOURCES="$TMP/c11/ubuntu.sources" STUB_HANG=1 STUB_HANG_SECS=4 "$@" \
+    bash -e step.sh 2>&1)"; rc=$?
+}
+provision STUB_NONE_MISSING=1
+[ -s "$TMP/c11/step.sh" ] && [ "$rc" -eq 0 ] && [ ! -s "$TMP/c11/log" ] \
+  && ok "config-ui e2e: apt is not called when no browser package is missing" || bad "config-ui e2e nothing missing (rc=$rc out=$out)"
+: > "$TMP/c11/log"
+provision
+[ "$rc" -eq 0 ] && [ ! -e "$TMP/c11/log.survived" ] && [ "$(grep -c '^install .* fonts-unifont libnss3$' "$TMP/c11/log")" -eq 2 ] \
   && ok "config-ui e2e: a slow mirror is cut and the browser packages come from the other one" || bad "config-ui e2e provision (rc=$rc out=$out log=$(cat "$TMP/c11/log"))"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
