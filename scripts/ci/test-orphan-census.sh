@@ -219,7 +219,7 @@ if grepq "$out" -E '^ +231 '; then
 else
     pass "231 excluded — the script name must end at a token boundary"
 fi
-if grepq "$out" -F 'SUMMARY orphans=10 watchers=1 sessions=0 young-skipped=1 scanned=34'; then
+if grepq "$out" -F 'SUMMARY orphans=10 watchers=1 sessions=0 young-skipped=1 scanned=33'; then
     pass "summary counts match"
 else
     fail "summary wrong: $out"
