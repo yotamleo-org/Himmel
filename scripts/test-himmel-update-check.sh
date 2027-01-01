@@ -1068,6 +1068,21 @@ assert_eq "config_ui restart fails: keeps the retry marker" "yes" "$([ -f "$HOME
 rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
 
 make_cui_repo scripts/config-ui/server.ts
+mkdir -p "$HOME/.himmel/state"; : > "$HOME/.himmel/state/config-ui-rebuild-pending"
+run_cui apply CUI_NO_BUN=1
+assert_eq "config_ui never set up, bun missing: rc 0" "0" "$cui_rc"
+assert_contains "config_ui never set up, bun missing: row says skipped" "STATUS=skipped DETAIL=not set up here" "$cui_out"
+assert_eq "config_ui never set up, bun missing: an old retry marker goes" "no" "$([ -f "$HOME/.himmel/state/config-ui-rebuild-pending" ] && echo yes || echo no)"
+
+make_cui_repo scripts/config-ui/server.ts
+mkdir -p "$TMP/cui-units"; : > "$TMP/cui-units/himmel-ui.service"
+run_cui apply CUI_NO_BUN=1 HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$TMP/cui-units"
+assert_eq "config_ui service there, bun missing: rc 1" "1" "$cui_rc"
+assert_contains "config_ui service there, bun missing: row says failed" "STATUS=failed" "$cui_out"
+rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
+
+make_cui_repo scripts/config-ui/server.ts
+mkdir "$CUI_REPO/scripts/config-ui/agui-web/dist"
 run_cui apply CUI_NO_BUN=1
 assert_eq "config_ui bun missing: rc 1" "1" "$cui_rc"
 assert_contains "config_ui bun missing: row says failed" "STATUS=failed" "$cui_out"

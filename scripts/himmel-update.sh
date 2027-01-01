@@ -1888,6 +1888,11 @@ update_config_ui() {
     echo "==> config UI rebuild (scripts/config-ui/agui-web/dist)"
     bun=$(resolve_bun 2>/dev/null) || bun=""
     if [ -z "$bun" ]; then
+        if [ ! -d "$web/dist" ] && [ ! -e "${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/$unit" ]; then
+            rm -f "$pending"
+            STATUS_config_ui="skipped"; DETAIL_config_ui="not set up here — to use it, install bun (https://bun.sh) and run: himmelctl ui"
+            return 0
+        fi
         mkdir -p "${pending%/*}" 2>/dev/null && : > "$pending" 2>/dev/null || true
         STATUS_config_ui="failed"; DETAIL_config_ui="bun not on PATH — the config UI was not rebuilt; $unit (if running) still serves the old build; install bun, the next update retries"
         return 1
