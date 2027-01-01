@@ -460,7 +460,6 @@ scripts/hooks/check-template-version.sh	errexit	1
 scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
-scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
@@ -489,11 +488,6 @@ scripts/hooks/test-block-read-secrets.sh	mktemp	2
 scripts/hooks/test-block-rogue-codex-exec.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout-cd.sh	mktemp	1	a test row whose command text holds mktemp -d; nothing runs it
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	3
-scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
-scripts/hooks/test-block-write-into-main-checkout.sh	gnu-flag	26
 scripts/hooks/test-check-cr-before-push-precommit.sh	mktemp	1
 scripts/hooks/test-check-cr-before-push.sh	errexit	1
 scripts/hooks/test-check-hookspath.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
