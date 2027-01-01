@@ -1951,6 +1951,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
 }
 
 FNR == 1 {
+    lang_at_start = 0
     for (v in tracked) delete tracked[v]
     for (v in bash_var) delete bash_var[v]
     has_bash_var = 0
@@ -2067,6 +2068,13 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
+    if (index($0, "|| export LANG=C")) lang_at_start = 1
+    if (!lang_at_start && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
+        code = $0
+        gsub(/\047[^\047]*\047/, "Q", code)
+        gsub(/<\([^()]*\)/, "Q", code)
+        if (code ~ ENVIRON["LANG_FORK"]) finding("lang-fork", FNR, $0)
+    }
     code = strip_prim_messages($0)
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)

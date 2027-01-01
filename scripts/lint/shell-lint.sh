@@ -55,6 +55,15 @@ Checks:
                 realpath -m, /proc/ paths, hard-coded /usr/bin/bash) without a
                 same-line BSD fallback; exempt via `# gnu-ok: <reason>`.
   [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
+  [lang-fork]   `$(LC_ALL=C tool ... 2>&1)`: a language set for one command in a
+                command substitution, where the command has a redirection of its
+                own or is not the last one. Homebrew's bash on a Mac can crash
+                there when no language is set, and the exit code is lost. Use
+                `$(env LC_ALL=C tool ...)` or `$(export LC_ALL=C; tool ...)`,
+                or start the script with
+                `[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C`.
+                It reads one line at a time: a function or builtin called in
+                `$( )`, a `( )` group and `local LC_ALL=` are not seen.
   [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
   [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
   [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
@@ -103,6 +112,8 @@ GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]
 GNU_SHEBANG_BASH_PAT='^#![[:space:]]*(/usr/bin/env[[:space:]]+(-S[[:space:]]+)?)?/usr/bin/bash($|[^[:alnum:]_./-])'
 
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
+
+LANG_FORK='\$\(([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*([<>]|\|\||&&|;)[^()|]*(\)|\|\||$)'
 
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
@@ -276,7 +287,7 @@ if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     exit "$GROWTH_FAIL"
 fi
 
-export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG
+export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG LANG_FORK
 export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
 export PRIM_LOCK
 export COPIED_PROGRAM

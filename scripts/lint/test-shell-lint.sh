@@ -522,6 +522,51 @@ EOF
 OUT14="$(bash "$LINT" "$EFLAG" 2>&1)"
 if grepq "$OUT14" -F '[echo-e]'; then pass "echo-e flags echo -e"; else fail "echo-e should flag echo -e" "$OUT14"; fi
 
+printf '\nCase 14b: lang-fork detection\n'
+LF_BAD="$TMP_ROOT/lf_bad.sh"
+cat > "$LF_BAD" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="$(LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(LC_ALL=C awk '{ print substr($0, 1) }' <<< "$a")
+c=$(unset COLUMNS; TZ=UTC LC_ALL=C ps -p 1 2>/dev/null) || c=''
+d=$(LANG=C git rev-parse HEAD || true)
+e=$(LC_COLLATE=C sort -u "$1" && echo done)
+printf '%s\n' "$a$b$c$d$e"
+EOF
+OUT14B="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_BAD" 2>&1)"; EC14B=$?
+if [ "$EC14B" -eq 1 ] && [ "$(grep -oE '\[lang-fork\] line [0-9]+' <<< "$OUT14B" | tr -dc '0-9\n' | tr '\n' ' ')" = '3 4 5 6 7 ' ]; then
+    pass "lang-fork flags each form that can crash"
+else
+    fail "lang-fork should flag lines 3 to 7 (rc=$EC14B)" "$OUT14B"
+fi
+LF_OK="$TMP_ROOT/lf_ok.sh"
+cat > "$LF_OK" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="$(env LC_ALL=C ls -d -- "$1" 2>&1)" || exit 1
+b=$(export LC_ALL=C; awk '{ print }' <<< "$a")
+c=$(LC_ALL=C awk -F'>' '{ print $1 }' "$1") || exit 1
+LC_ALL=C sort -u "$1" > "$2"
+d=$(sort "$1" | LC_ALL=C uniq)
+e=$(LC_ALL=C comm -12 <(sort "$1") <(sort "$2"))
+f=$(LC_ALL=C tr -d x < "$1" | wc -c)
+# g=$(LC_ALL=C ls 2>&1)
+printf '%s\n' "$a$b$c$d$e$f"
+EOF
+OUT14C="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_OK" 2>&1)"
+LF_START="$TMP_ROOT/lf_start.sh"
+{
+    sed -n 1p "$LF_BAD"
+    cat <<'EOF'
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+EOF
+    sed 1d "$LF_BAD"
+} > "$LF_START"
+OUT14D="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_START" "$LF_BAD" 2>&1)"
+if [ "$(grep -c '\[lang-fork\]' <<< "$OUT14D")" -eq 5 ]; then pass "lang-fork skips only the script that starts with a language"; else fail "lang-fork should flag one of the two files" "$OUT14D"; fi
+if grepq "$OUT14C" -F '[lang-fork]'; then fail "lang-fork should leave the safe forms alone" "$OUT14C"; else pass "lang-fork leaves the safe forms alone"; fi
+
 printf '\nCase 15: gnu-flag detection + BSD-fallback + gnu-ok exemption\n'
 GF_BAD="$TMP_ROOT/gf_bad.sh"
 cat > "$GF_BAD" <<'EOF'
