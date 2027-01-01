@@ -177,8 +177,7 @@ render time.
   `claude-md.himmel-bytes` row of `limits/soft.tsv`, which
   `scripts/ci/check-claude-md-budget.sh` reads.
 - **Linux and macOS.** Linux is checked on every PR and macOS on a scheduled
-  run, with each change attesting the platform it was tested on. Windows is
-  not supported; the README's
+  run, with each change attesting the platform it was tested on. The README's
   [support matrix](../README.md#support-matrix) has the detail.
 
 ---

@@ -116,7 +116,7 @@ template_version: 3
 > plausibly needs; permitted read/write operations and exclusions; the
 > operator's up-front scope grant, or explicitly none needed. A brief grants
 > scope, not tool permissions. If authorization is missing, narrow before
-> dispatch; an auto-mode inbox EXPANSION needs operator confirmation in-window,
+> dispatch; an auto-mode EXPANSION needs operator confirmation in-window,
 > not merely a RETASK token.>
 
 > **Default if no ruling (optional):** `default-if-no-ruling (<N> min):

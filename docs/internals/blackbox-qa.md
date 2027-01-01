@@ -58,7 +58,7 @@ Before a fix starts, run the reported failure on unpatched code.
 node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
 ```
 
-The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. Windows line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
+The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. CRLF line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
 
 | Exit | Verdict | What the worker does |
 |---|---|---|
