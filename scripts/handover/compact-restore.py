@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+"""The restore after a compaction (SessionStart hook, matcher compact).
+
+  python3 -I compact-restore.py --doc <worker doc>      the hook's JSON on stdin
+
+Always exits 0, also on a refusal: the gate reads the `HIMMEL-RESTORE` row on stdout, not the exit code.
+"""
 
 import argparse
 import hashlib

@@ -249,6 +249,7 @@ class TestKeyAndRoot(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
     def test_s0_r6_keyring_only_key(self):
+        """ACME-8370 S0b: a key only in the keyring, no env value, no .env line."""
         self.addCleanup(Path(_KSTUB_STORE).write_text, "")
         Path(_KSTUB_STORE).write_text("")
         Path(_KSTUB_LOG).write_text("")

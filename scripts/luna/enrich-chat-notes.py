@@ -228,6 +228,8 @@ def classify_vault(vault):
 
 
 def primary_root(script_dir):
+    """Primary checkout root. Egress policy is read from here, never from the
+    worktree: a worktree must not approve its own egress by editing its matrix."""
     try:
         out = subprocess.run(
             ["git", "-C", str(script_dir), "rev-parse", "--git-common-dir"],

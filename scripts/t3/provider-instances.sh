@@ -78,10 +78,11 @@ Behavior:
     config.usageLimits=false when unset or null (explicit values are kept).
   - Every claudeAgent instance with a list/absent environment gets the
     CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT defaults from
-    subagent-caps.sh if not already set; when a disk temp root is available,
-    every instance gets TMPDIR=<root>/session.t3-<id> (tracked in
-    <path>.tmproot) and Claude instances also get CLAUDE_CODE_TMPDIR set to
-    the system temp directory.
+    subagent-caps.sh if not already set.
+  - When a disk temp root is available, every instance with a list/absent
+    environment gets TMPDIR=<root>/session.t3-<id> (tracked in
+    <path>.tmproot; a custom TMPDIR is kept) and Claude instances also get
+    CLAUDE_CODE_TMPDIR set to the system temp directory if not already set.
   - Maintainer-grant profiles refused by the resolver with rc 4 are skipped.
     Built-in "claudeAgent" receives the default Artifact deny when it has no
     custom launchArgs; profiles marked null or t3Entry=false in their registry
@@ -90,7 +91,8 @@ Behavior:
     <id>_relay entries (skipped for denied roles, Antigravity profile
     instances, and registered Codex roles; built-in "codex" requires
     T3_PI_BUILTIN_RELAY=1).
-  - Antigravity profile instances (antigravity_<p>) are added when
+  - Antigravity profile instances (antigravity_<p>) are checked and added only
+    when <path> is <T3 home>/userdata/<file>, and when
     antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
     "NOT OK" skips; other failures exit 2); existing Antigravity entries are
     not replaced wholesale, though generated displayName labels, missing
@@ -103,7 +105,8 @@ Behavior:
     displayName label, worker HIMMEL_CONSOLE_LEG and TMPDIR env entries
     still apply. With --apply, stale shared Codex role skills are refreshed
     once first (not when run from a Codex thread's own home; it waits while
-    a session uses the shared Codex home, unless --close-working-sessions),
+    a working session uses the shared Codex home or has no instance ID, or
+    working-session state cannot be read, unless --close-working-sessions),
     and a profile that then checks OK is added or updated. rc 1 "NOT OK" skips the entry; other failures exit 2.
   - Retired profile entries written by this tool are dropped unless open
     threads still reference them (or open thread state is unreadable).
@@ -122,9 +125,9 @@ Exit codes:
       env var conflict, resolver/helper/jq failure, or <path> changed mid-run.
   3   Malformed launchArgs, or an instance environment/launchArgs carries a
       guard-bypass or permission-bypass flag (<path> left untouched).
-  5   --apply: at least one changed profile waits on a working T3 session (or
-      working/open thread state could not be read, leaving changes waiting or
-      retired entries kept).
+  5   --apply: a changed profile waits on a working T3 session, a retired
+      entry is kept because open threads use it, or working/open thread state
+      could not be read (changes wait, retired entries are kept).
   96  Chokepoint seam guard refusal (seam mismatch or unreadable guard lib).
 EOF
 }

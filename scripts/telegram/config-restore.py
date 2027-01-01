@@ -124,11 +124,12 @@ def main(argv):
     e = sub.add_parser("enroll")
     e.add_argument("--force", action="store_true")
     sub.add_parser("list")
-    r = sub.add_parser("restore")
+    r = sub.add_parser("restore", description="Restore a backup. Give the approval code on stdin, never as an argument.")
     r.add_argument("backup")
     r.add_argument("--from", dest="sender", type=int, required=True)
     r.add_argument("--chat", type=int, required=True)
-    r.add_argument("--yes", action="store_true")
+    r.add_argument("--yes", action="store_true",
+                   help="allow a restore that removes keys; without it such a restore names them and writes nothing")
     a = p.parse_args(argv)
     if a.verb == "enroll":
         return enroll(a.force)

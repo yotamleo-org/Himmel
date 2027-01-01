@@ -160,6 +160,7 @@ class TestS5Stamp(unittest.TestCase):
         )
 
     def test_nested_marketplace_path_targeted(self):
+        """S5 must read the NESTED template marketplace.json (not repo-root)."""
         cats = []
 
         def recording_run(cmd, **kw):
@@ -189,6 +190,7 @@ class TestS5Stamp(unittest.TestCase):
 
 class TestAuthBlocker(unittest.TestCase):
     def test_auth_signature_nonzero_fires(self):
+        """A canned auth-failure output with rc!=0 triggers the blocker."""
         self.assertTrue(mod._is_auth_blocker("Error: not logged in", rc=1))
 
     def test_please_run_login_fires(self):
@@ -216,10 +218,12 @@ class TestAuthBlocker(unittest.TestCase):
         self.assertTrue(mod._is_auth_blocker("Rate limit exceeded.", rc=1))
 
     def test_empty_output_nonzero_fires(self):
+        """Empty output on rc!=0 is treated as 'no engine output at all'."""
         self.assertTrue(mod._is_auth_blocker("", rc=1))
         self.assertTrue(mod._is_auth_blocker("   \n", rc=1))
 
     def test_clean_rc0_with_quota_word_does_not_fire(self):
+        """rc==0 with the word 'quota' must NOT fire — false-positive guard."""
         self.assertFalse(
             mod._is_auth_blocker(
                 "Upgrade complete\nquota of files refreshed: 3\n", rc=0
@@ -234,6 +238,7 @@ class TestAuthBlocker(unittest.TestCase):
         )
 
     def test_normal_output_nonzero_no_auth_token_does_not_fire(self):
+        """Non-zero rc without any auth token is not a blocker."""
         self.assertFalse(
             mod._is_auth_blocker("Skill failed: upgrade.sh returned 1", rc=1)
         )
@@ -283,6 +288,7 @@ class TestCrashClassification(unittest.TestCase):
         return cm.exception.code
 
     def test_segfault_rc139_exits_3(self):
+        """rc=139 (SIGSEGV) with crash output → env blocker, exit 3."""
         code = self._run_driver_main_with_fake_vm(
             drive_rc=139,
             drive_out="Segmentation fault (core dumped)\n",
@@ -290,6 +296,7 @@ class TestCrashClassification(unittest.TestCase):
         self.assertEqual(code, 3)
 
     def test_sigkill_rc137_exits_3(self):
+        """rc=137 (SIGKILL) → env blocker, exit 3."""
         code = self._run_driver_main_with_fake_vm(
             drive_rc=137,
             drive_out="Killed\n",
@@ -297,6 +304,7 @@ class TestCrashClassification(unittest.TestCase):
         self.assertEqual(code, 3)
 
     def test_rc128_exits_3(self):
+        """Any rc >= 128 (even without crash keyword) → env blocker, exit 3."""
         code = self._run_driver_main_with_fake_vm(
             drive_rc=128,
             drive_out="some unknown signal\n",
@@ -304,6 +312,7 @@ class TestCrashClassification(unittest.TestCase):
         self.assertEqual(code, 3)
 
     def test_timeout_rc124_exits_3(self):
+        """rc=124 (timeout --signal=KILL) → environment blocker, exit 3."""
         code = self._run_driver_main_with_fake_vm(
             drive_rc=124,
             drive_out="",
@@ -311,6 +320,8 @@ class TestCrashClassification(unittest.TestCase):
         self.assertEqual(code, 3)
 
     def test_rc1_with_crash_keyword_is_not_masked_as_env(self):
+        """A real defect (rc=1) that merely prints a crash keyword must NOT be
+        misclassified as an env crash (exit 3) — crash = rc>=128 ONLY."""
         code = self._run_driver_main_with_fake_vm(
             drive_rc=1,
             drive_out="boom: core dumped while writing\n",

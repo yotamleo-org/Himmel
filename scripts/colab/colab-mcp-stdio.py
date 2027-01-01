@@ -46,6 +46,8 @@ _PROXY_HEADER_RE = re.compile(
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so the ADC bearer header never follows to another origin."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 

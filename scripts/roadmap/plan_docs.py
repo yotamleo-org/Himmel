@@ -166,10 +166,10 @@ def build(plan, docs, watches=(), graph=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan-dir", required=True)
-    ap.add_argument("--docs")
+    ap.add_argument("--docs", help="folder the docs are written to; required unless --emit-fp is given")
     ap.add_argument("--graph")
     ap.add_argument("--watch", action="append", default=[])
-    ap.add_argument("--emit-fp", action="store_true")
+    ap.add_argument("--emit-fp", action="store_true", help="print the change fingerprint and write nothing")
     a = ap.parse_args()
     if a.emit_fp:
         print(fingerprint(a.plan_dir, a.watch))
