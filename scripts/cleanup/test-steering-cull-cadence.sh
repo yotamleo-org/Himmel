@@ -248,11 +248,13 @@ hasnt "disarm removes the entry" "HIMMEL-SteeringCull" "$W/crontab.txt"
 
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [LOW] CLAUDE.md:1 - x\n"}))' > "$W/claude.json"
 : > "$W/alerts.log"; : > "$INBOX"
+mkdir -p "$W/alert-sent"; : > "$W/alert-sent/steering-cull.no-chief"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run7.out" 2>&1
 check "run without --chief exits 0" 0 $?
 has "the running chief gets the message in its thread" "thread-new	steering-cull: proposal $DOC" "$INBOX"
 hasnt "nobody else gets it" "thread-test" "$INBOX"
 hasnt "no alert is raised" "no-chief" "$W/alerts.log"
+if [ -e "$W/alert-sent/steering-cull.no-chief" ]; then fail "the alert of an earlier run is still open"; else pass "the alert of an earlier run is cleared"; fi
 
 printf '{"chiefs":{"old-chief":{"mode":"t3","state":"retired","primary":true,"threadId":"thread-old"}}}\n' > "$CP_STATE_DIR/chief-target.json"
 : > "$W/alerts.log"; : > "$INBOX"
