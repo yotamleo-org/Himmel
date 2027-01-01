@@ -652,7 +652,7 @@ sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/h
 check "read-checks: the generator and the wirer count ten seconds" "$(counted "$HERE/../..")" "10 9500 192"
 check "read-checks: with seven in that one line, the generator and the wirer count seven" "$(counted "$tmp/moved")" "7 6500 189"
 sed 's/ read-checks=2-10 / read-checks=2-10 read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
-check "read-checks: a line that names it twice is refused" "$(counted "$tmp/moved" 2>&1 | grep -c 'names one entry twice')" "1"
+check "read-checks: a line that names it twice is refused" "$(counted "$tmp/moved" 2>&1 | grep -c '^Error: .*names one entry twice')" "1"
 sed 's/ read-checks=2-10 / read-checks=2-7 /' "$HERE/phase-entry.sh" > "$moved/himmel/phase-entry.sh"
 # shellcheck disable=SC2016
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
