@@ -151,7 +151,6 @@
       "Edit(.claude/worktrees/**)",
       "Skill(*)",
       "WebFetch(domain:code.claude.com)",
-      "Bash(tasklist *)",
       "mcp__plugin_qmd_qmd__query",
       "mcp__plugin_qmd_qmd__get",
       "mcp__qmd__query",

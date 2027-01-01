@@ -89,15 +89,6 @@ printf '#!/bin/sh\necho "no crontab for fakeuser" >&2\nexit 1\n' > "$TMP_ROOT/bi
 chmod +x "$TMP_ROOT/bin/crontab"
 export PATH="$TMP_ROOT/bin:$PATH"
 
-FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
-printf '#!/bin/sh\nexit 0\n' > "$FAKE_WSCRIPT"
-chmod +x "$FAKE_WSCRIPT"
-FAKE_WSH_POWERSHELL="$TMP_ROOT/powershell-wsh-fake.sh"
-printf '#!/bin/sh\necho ABSENT\n' > "$FAKE_WSH_POWERSHELL"
-chmod +x "$FAKE_WSH_POWERSHELL"
-export CADENCE_WSCRIPT_BIN="$FAKE_WSCRIPT"
-export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
-
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
 export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
@@ -651,10 +642,10 @@ else
 fi
 frag_body=$(cat "$frag" 2>/dev/null || echo MISSING)
 if command -v jq >/dev/null 2>&1; then
-    if printf '%s' "$frag_body" | jq -e '.hooks.PreToolUse[0].matcher == "Bash"' >/dev/null 2>&1; then
-        pass "fragment is valid JSON wiring a PreToolUse Bash hook"
+    if printf '%s' "$frag_body" | jq -e '[.hooks.PreToolUse[].matcher] == ["Bash"]' >/dev/null 2>&1; then
+        pass "fragment is valid JSON wiring PreToolUse hooks for Bash and nothing else"
     else
-        fail "fragment JSON does not wire a PreToolUse Bash hook" "$frag_body"
+        fail "fragment JSON does not wire PreToolUse hooks for Bash only" "$frag_body"
     fi
     hookcmd=$(printf '%s' "$frag_body" | jq -r '.hooks.PreToolUse[0].hooks[-1].command' 2>/dev/null || echo "")
     hookorder=$(printf '%s' "$frag_body" | jq -r '[.hooks.PreToolUse[0].hooks[].command | gsub("\"";"") | sub("^.*/"; "")] | join(",")' 2>/dev/null || echo "")
