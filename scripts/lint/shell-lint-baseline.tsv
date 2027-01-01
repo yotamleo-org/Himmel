@@ -618,7 +618,7 @@ scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
 scripts/luna/pipeline-cadence.sh	errexit	1
-scripts/luna/pipeline-cadence.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/luna/pipeline-cadence.sh	gnu-flag	2	The cadence prefers the running Bash or Bash on PATH before using the Linux path at scripts/luna/pipeline-cadence.sh:318. The control-character check has a non-PCRE fallback at :456.
 scripts/luna/post-merge-refresh.sh	gnu-flag	3	Linux procfs supplies load and index writer-lock data. Load falls back to sysctl at scripts/luna/post-merge-refresh.sh:157, and the writer probe requires readable lock data at :199.
 scripts/luna/qmd-cadence.sh	errexit	1
 scripts/luna/qmd-cadence.sh	gnu-flag	1
