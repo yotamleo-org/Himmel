@@ -2162,5 +2162,6 @@ module.exports = {
   loadIntegrityRecord,
   verifyProjectHookIntegrity,
   denyIntegrityMismatch,
+  redactSecrets,
 };
 if (require.main === module) main();
