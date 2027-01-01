@@ -707,11 +707,11 @@ scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
-scripts/t3/harness-links.sh	gnu-flag	8	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/t3/prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/t3/relay-bind.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/t3/test-harness-links.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/t3/harness-links.sh	gnu-flag	8	The link helpers use Linux directory descriptors when available at scripts/t3/harness-links.sh:453 and :553. Without procfs, apply requires Python at :57 and dispatches to the Python helpers at :534 and :711.
+scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux in-memory file descriptor. The capability check at scripts/t3/prepare-t3-resume.sh:217 requires Linux, memfd and the procfs descriptor directory.
+scripts/t3/relay-bind.sh	gnu-flag	1	The relay checks Linux process descriptors with a fallback to the host descriptor directory at scripts/t3/relay-bind.sh:103.
+scripts/t3/test-harness-links.sh	gnu-flag	1	The fixture simulates absent procfs to exercise the Python fallback. The simulation is selected by the fixture check at scripts/t3/test-harness-links.sh:800.
+scripts/t3/test-prepare-t3-resume.sh	gnu-flag	1	The fixture forwards the in-memory file descriptor to a child on Linux. The capability check at scripts/t3/test-prepare-t3-resume.sh:112 selects the Linux cases or checks the unsupported-host refusal.
 scripts/t3/test-relay-bind.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/telegram/dispatch-lane.sh	kill-after	1
