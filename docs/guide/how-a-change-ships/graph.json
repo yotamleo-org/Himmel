@@ -685,13 +685,13 @@
           "rows": [
             {
               "k": "reviewer",
-              "q": "Do your own settings ask for a review, and no finished one is recorded for this commit?",
+              "q": "Is a recorded finding still open, or do your own settings ask for a review and none is recorded for this commit?",
               "by": "the reviewer gate",
               "outcome": {
                 "kind": "refuse",
                 "text": "Refuse"
               },
-              "next": "Run /pr-check on the branch, or merge it yourself at your Git host.",
+              "next": "Fix the finding, or run /pr-check on the branch. You can also merge it yourself at your Git host.",
               "source": {
                 "file": "scripts/lib/review-merge-gate.sh",
                 "line": 869,
