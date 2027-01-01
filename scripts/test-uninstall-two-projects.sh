@@ -195,7 +195,7 @@ case_f() {
   commit_all "$inner" || { echo "fixture commit failed" >&2; exit 1; }
   if install_into "$A" && install_into "$inner"; then
     shared="$A/.claude/settings.local.json"
-    jq '.extraKnownMarketplaces.himmel = {"source": {"source": "github", "repo": "me/fork"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
+    jq '.extraKnownMarketplaces.himmel = {"source": {"source": "directory", "path": "/my/fork/marketplace"}}' "$shared" > "$X/s" && mv "$X/s" "$shared"
     files_of "$inner" > "$X/inner.installed"
     mkdir -p "$A/sub"
     git -C "$B" worktree add -q "$X/linked" -b linked || exit 1
@@ -217,7 +217,7 @@ case_f() {
     files_of "$inner" > "$X/inner.after"
     if [ -f "$inner/scripts/check-ci.sh" ]; then ok "f: the project inside has its files"; else bad "f: the project inside lost its files"; fi
     same "f: the project inside is unchanged" "$X/inner.installed" "$X/inner.after"
-    if jq -e '.extraKnownMarketplaces == {"himmel": {"source": {"source": "github", "repo": "me/fork"}}}' "$shared" >/dev/null 2>&1; then ok "f: a source the user put in under the same name stays"
+    if jq -e '.extraKnownMarketplaces == {"himmel": {"source": {"source": "directory", "path": "/my/fork/marketplace"}}}' "$shared" >/dev/null 2>&1; then ok "f: a source the user put in under the same name stays"
     else bad "f: plugin sources: $(cat "$shared" 2>&1)"; fi
     mkdir "$X/away" && mv "$X/home/.himmel/provenance"* "$X/away/"
     ( cd "$inner" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --project --yes </dev/null ) > "$X/un.out" 2>&1
