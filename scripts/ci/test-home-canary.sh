@@ -296,7 +296,7 @@ OUT="$(SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000000 TMPDIR=
 
 OUT="$(TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-late.sh" --only-list picked --shard 1/2 . 2>&1)"; RC=$?
 { [ "$RC" -ne 0 ] && grep -q 'runner timed out' <<< "$OUT" && ! grep -q '^CAP-ALERT home-canary' <<< "$OUT"; } \
-  && ok "CA-2c: a run of picked tests that the outer cap stopped fails even after FAIL: 0" || bad "CA-2c: (rc=$RC): $OUT"
+  && ok "CA-2d: a run of picked tests that the outer cap stopped fails even after FAIL: 0" || bad "CA-2d: (rc=$RC): $OUT"
 
 mkfx cap-unrun 'printf "== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\nERROR: run budget of 2s expired — these suites never ran:\n  scripts/test-z.sh\n"; exit 124'
 run_canary cap-unrun
