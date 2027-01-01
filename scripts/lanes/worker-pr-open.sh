@@ -391,53 +391,32 @@ update_body_check() {
     return 1
 }
 
-core_default="" core_base="" core_rules=""
-core_spec_unmeasured() {
-    echo "ERR worker-pr-open: could not measure the change against origin/$BASE: ${1#FAIL }" >&2
-    core_spec_remedy "$1" >&2
+fetch_base() {
+    # shellcheck source=../lib/portable-timeout.sh
+    # shellcheck disable=SC1091
+    . "$HERE/../lib/portable-timeout.sh"
+    git check-ref-format --branch "$BASE" >/dev/null &&
+        GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" && return 0
+    echo "ERR worker-pr-open: could not measure the change: could not fetch origin/$BASE; check the base and the remote, then run this again" >&2
     return 1
 }
-core_spec_fresh() {
-    local lib="$HERE/../lib/core-spec-gate.sh" answer db commit
-    local -a refspecs
-    # shellcheck disable=SC1090,SC1091
-    if ! { [ -r "$lib" ] && . "$lib" && . "$HERE/../lib/portable-timeout.sh"; }; then
-        echo "ERR worker-pr-open: core spec gate: FAIL unread (cannot load $lib)" >&2
+title_names_ticket() {
+    local at rules=""
+    # shellcheck source=../lib/ticket-status.sh
+    # shellcheck disable=SC1091
+    (. "$HERE/../lib/ticket-status.sh" && ticket_keys_from_title "$title" >/dev/null) && return 0
+    if ! GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch -q --refmap= origin HEAD; then
+        echo "ERR worker-pr-open: no ticket key in the title, and origin's default branch cannot be read to see whether it needs one" >&2
         return 1
     fi
-    answer=$(core_spec_default 30)
-    case "$answer" in
-        "SKIP "*) return 0 ;;
-        "DEFAULT "*) ;;
-        *) core_spec_unmeasured "${answer:-FAIL unread (cannot read the default branch)}"; return 1 ;;
-    esac
-    read -r _ db commit <<< "$answer"
-    refspecs=("+refs/heads/$db:refs/remotes/origin/$db")
-    if [ "$BASE" != "$db" ]; then
-        git check-ref-format --branch "$BASE" >/dev/null || { core_spec_unmeasured "FAIL unread (bad base branch $BASE)"; return 1; }
-        refspecs+=("+refs/heads/$BASE:refs/remotes/origin/$BASE")
-    fi
-    GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "${refspecs[@]}" ||
-        { core_spec_unmeasured "FAIL unread (cannot fetch $db and $BASE from origin)"; return 1; }
-    git merge-base --is-ancestor "$commit" "refs/remotes/origin/$db" ||
-        { core_spec_unmeasured "FAIL unread (the fetched $db does not contain origin's default commit)"; return 1; }
-    if ! core_default=$(git rev-parse --verify "refs/remotes/origin/$db^{commit}") ||
-        ! core_base=$(git rev-parse --verify "refs/remotes/origin/$BASE^{commit}"); then
-        core_spec_unmeasured "FAIL unread (cannot read origin/$BASE)"; return 1
-    fi
-    core_rules=$(core_spec_rules "$core_default")
-    case "$core_rules" in
-        RULES|"SKIP "*) return 0 ;;
-    esac
-    core_spec_unmeasured "${core_rules:-FAIL unread (cannot read the core rules)}"
-}
-core_spec_judge() {
-    local out lines
-    [ "$core_rules" = RULES ] || return 0
-    out=$(core_spec_gate_range "$title" "$core_default" "$core_base") && return 0
-    lines=$(printf '%s\n' "$out" | grep '^FAIL ') || lines="FAIL unread (the core gate gave no result)"
-    printf '%s\n' "$lines" | sed 's/^/ERR worker-pr-open: core spec gate: /' >&2
-    core_spec_remedy "$lines" >&2
+    for at in "refs/remotes/origin/$BASE" FETCH_HEAD; do
+        rules+=$(git ls-tree --full-tree --name-only "$at" -- scripts/ci/core-paths.txt) || {
+            echo "ERR worker-pr-open: no ticket key in the title, and $at cannot be read to see whether it needs one" >&2
+            return 1
+        }
+    done
+    [ -n "$rules" ] || return 0
+    echo "ERR worker-pr-open: no ticket key in the title; put it there as [KEY]" >&2
     return 1
 }
 
@@ -453,13 +432,13 @@ rm -f "$find_open_err"
 existing_pr=${existing_pr%%$'\n'*}
 
 if [ -z "$existing_pr" ]; then
-    core_spec_fresh || exit 1
+    fetch_base || exit 1
+    title_names_ticket || exit 1
     if ! measure_pr_size; then
         echo "ERR worker-pr-open: $PR_SIZE_ERR" >&2
         exit 1
     fi
     set_pr_size_body_line
-    core_spec_judge || exit 1
     common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
     if [ -e "$common_dir/cr-pending/$branch" ]; then
         echo "ERR worker-pr-open: /pr-check is still pending for branch '$branch' (cr-pending marker present) — finish /pr-check until it clears the marker, then open the PR" >&2
