@@ -116,6 +116,7 @@ var edits = []string{
 	`sed p .env # -i`, `sed --debug -i s/a/b/ .env`, `awk -i inplace -v inplace::enable=0 1 .env`, `sed -i s/a/b/ .env`,
 	`sed -i 's/--dry-run//g' .env`, `sed -i 'w /dev/stdout' link`, `sed -i s/a/b/ link`, `sed 's/a/b/' -i link`,
 	`awk -i inplace 'END{print}' link`, `awk -i inplace '{print > "/dev/stderr"}' .env`, `sed -i '$a KEY=1' .env`,
+	`awk -i inplace -E prog.awk .env`, `awk -i inplace -sf prog.awk .env`, `awk -i inplace -i lib 1 link`, `awk -i inplace -F : 1 link`,
 	`sed -i 's/a/b/' README.md`, `awk -i inplace 1 README.md`, `sed -i '$a KEY=1' README.md`,
 }
 
