@@ -761,6 +761,23 @@ chmod +x "$FX/npx-stub/npx" || fail "cannot make the npx stub executable"
 out="$( cd "$FX" && PATH="$FX/npx-stub:$PATH" bash "$IS" --run scripts/jira/x.test.ts 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is missing' && grepq "$out" 'never falls back to npx'; then pass "--run: a missing local vitest binary is rc 2 naming the path"; else fail "--run missing vitest binary: rc=$rc out=$out"; fi
 if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi
+
+js_end_rows() {
+    local label="$1" path="$2" head="$3" body want got
+    while IFS='|' read -r body want; do
+        mkf "$path" "$head"$'\n'"$body"
+        ( cd "$FX" && bash "$IS" --run "$path" >"$FX/js-end.out" 2>&1 ); got=$?
+        if { [ "$want" = green ] && [ "$got" -eq 0 ]; } || { [ "$want" = red ] && [ "$got" -ne 0 ]; }; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
+    done <<'ROWS'
+test("one", () => {}); test("two", () => { process.exit(0); }); test("three", () => {});|red
+process.exit(0); test("one", () => {});|red
+test("one", () => { throw Error("no"); });|red
+test("one", () => {}); test.skip("two", () => {});|green
+ROWS
+}
+js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";'
+js_end_rows bun scripts/vault/tests/js-end.test.ts 'import { test } from "bun:test";'
+rm -rf "$FX/scripts/lessons" "$FX/scripts/vault" "$FX/js-end.out"
 rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
 
 change scripts/machine-setup/uninstall-plugins.sh
