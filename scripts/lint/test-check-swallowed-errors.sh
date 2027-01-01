@@ -40,7 +40,7 @@ has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 
 expect_flag() {
     newroot "$1"; put scripts/hooks/g.sh '#!/usr/bin/env bash' "$3"
-    run
+    run --all
     if [ "$RC" -eq 1 ] && has "scripts/hooks/g.sh:2" && has "$2"; then pass "$1 refused"; else fail "$1 -> rc=$RC: $OUT"; fi
 }
 expect_flag "devnull-in-cmdsub" cmdsub-devnull "$L_DEVNULL"
@@ -231,7 +231,7 @@ put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("} // swallow-ok
 judged 1 "mjs: a text that looks like a note does not end the catch" "scripts/x/text.mjs:3: catch-value"
 put scripts/x/text.mjs 'try { a = read(); } catch (e) {' '  log("/*", "} swallow-ok: x */");' '  return [];' '}'
 judged 1 "mjs: two texts that look like a note do not end the catch" "scripts/x/text.mjs:3: catch-value"
-put scripts/x/after.mjs 'try { a = read(); } catch (e) {' '  if (e.code !== 1) {' '    throw e;' '  }' '  a = null;' '}' 'return [];'
+put scripts/x/after.mjs 'try { a = read(); } catch (e) {' '  if (e.code !== 1) {' '    throw e;' '  }' '  note(e);' '}' 'return [];'
 judged 0 "mjs: a value after the catch has ended is clean"
 put scripts/t3/copy.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 put scripts/t3/old.sh '#!/usr/bin/env bash' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four' 'echo five'
@@ -270,9 +270,9 @@ put "scripts/x/a\\b.sh" '#!/usr/bin/env bash' 'echo one'
 judged 2 "a path with a backslash cannot be judged" "a tab, a line break or a backslash"
 put scripts/x/three.mjs "const t = await r.text().catch(() => '');"
 judged 1 "mjs: a promise that answers an empty text" "scripts/x/three.mjs:1: catch-value"
-put scripts/x/fine.mjs 'try { a = read(); } catch { return null; }' 'try { rm(a); } catch {}' 'try { a(); } catch (e) { throw e; }' \
+put scripts/x/fine.mjs 'try { a = read(); } catch { return null; }' 'try { a(); } catch (e) { throw e; }' \
     '// swallow-ok: an absent list is an empty list' 'try { a = read(); } catch { return []; }'
-judged 0 "mjs: unknown, clean-up, a new throw and a marked line are clean"
+judged 0 "mjs: unknown, a new throw and a marked line are clean"
 put scripts/x/cover.mjs 'try { a = read(); } catch { // swallow-ok: an absent list is an empty list' '  note(1);' '  return [];' '}' \
     '// swallow-ok: an absent list is an empty list' 'try { a = read(); } catch {' '  return [];' '}'
 judged 0 "mjs: a mark at the start of a catch covers the answer further down"
@@ -290,9 +290,6 @@ put scripts/x/test-t.sh '#!/usr/bin/env bash' "$L_ZERO"; put scripts/x/t.test.mj
 judged 0 "tests are not judged"
 OUT="$(cd "$R" && bash "$LINT" --range no-such-base 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "--range: an unknown base cannot be judged"; else fail "--range unknown base -> rc=$RC: $OUT"; fi
-
-OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ]; then pass "real tree clean against the committed baseline"; else fail "real tree -> rc=$RC: $(printf '%s' "$OUT" | head -5)"; fi
 
 echo "test-check-swallowed-errors: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

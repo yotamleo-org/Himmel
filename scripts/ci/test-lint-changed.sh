@@ -70,7 +70,7 @@ key=HIMMEL
     printf '#!/usr/bin/env bash\n# Exit: 0 fine.\nset -e\n'
     printf '# %s-1234 added this\n' "$key"
     printf 'cat /%s/x\n' tmp
-    printf "n=\$(cat y || echo 0)\nexit 7\n"
+    printf "n=\$(cat y || echo 0)\nif [ \"\$n\" -gt 0 ]; then echo more; fi\nexit 7\n"
 } > scripts/x/faults.sh
 printf 'package p\n\nfunc N() {\n\t// narrate\n}\n' > scripts/x/new.go
 printf "const u = 'https://%s.github.io/Repo/';\n" someone > scripts/x/new.mjs
