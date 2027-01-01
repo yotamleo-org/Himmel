@@ -3,6 +3,8 @@
 
 set -uo pipefail
 
+grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
+
 repo_root=$(git rev-parse --show-toplevel)
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
@@ -158,11 +160,11 @@ printf '{"vm":{"mode":"none"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: none — vault-stall must NOT be pre-selected: $got"
 [ "$(cad_field "$got" .pipeline)" = armed ] || fail "c: none — pipeline default must be untouched: $got"
-cad_field "$got" .line | grep -qF 'needs VM proof first — vm.mode=none: arm only with an operator ack after a rollback point; disarm: bash scripts/luna/vault-stall-cadence.sh disarm' || fail "c: none — menu line does not say why: $got"
+grepq "$(cad_field "$got" .line)" -F 'needs VM proof first — vm.mode=none: arm only with an operator ack after a rollback point; disarm: bash scripts/luna/vault-stall-cadence.sh disarm' || fail "c: none — menu line does not say why: $got"
 printf '{"vm":{"mode":"bogus"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: error — vault-stall must NOT be pre-selected: $got"
-cad_field "$got" .line | grep -qF 'vm.mode config error — fix ~/.himmel/config.json' || fail "c: error — menu line does not say to fix the config: $got"
+grepq "$(cad_field "$got" .line)" -F 'vm.mode config error — fix ~/.himmel/config.json' || fail "c: error — menu line does not say to fix the config: $got"
 got=$(DOC='{"vm":{"mode":"none"}}' VMANS='{"mode":"local"}' askcad)
 [ "$(cad_field "$got" .vs)" = armed ] || fail "c: wizard vm=local answer should win over a none config: $got"
 printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
@@ -232,13 +234,13 @@ SEED='{"vm":{"mode":"remote","remote":{"ssh":"u@h"}}}'; runprofile
 [ -f "$work/marker" ] || fail "d: remote — vault-stall should be armed (rc=$rc): $out"
 SEED='{"vm":{"mode":"none"}}'; runprofile
 [ ! -f "$work/marker" ] || fail "d: none — vault-stall must NOT be armed non-interactively: $out"
-if ! printf '%s' "$out" | grep -qF 'vault-stall' || ! printf '%s' "$out" | grep -qF 'vm.mode=none'; then fail "d: none — no clear refusal message: $out"; fi
+if ! grepq "$out" -F 'vault-stall' || ! grepq "$out" -F 'vm.mode=none'; then fail "d: none — no clear refusal message: $out"; fi
 SEED='{"vm":{"mode":"remote","remote":{"ssh":"u@h","port":22}}}'; runprofile
 float_seed=$(sed -E 's/"port": *22([^0-9]|$)/"port": 22.0\1/' "$HIMMEL_LUNA_CONFIG_PATH")
-printf '%s' "$float_seed" | grep -qF '"port": 22.0' || fail "d: could not build the converged float-port seed: $float_seed"
+grepq "$float_seed" -F '"port": 22.0' || fail "d: could not build the converged float-port seed: $float_seed"
 SEED="$float_seed"; runprofile
 [ ! -f "$work/marker" ] || fail "d: error — vault-stall must NOT be armed: $out"
-printf '%s' "$out" | grep -qF 'vm.mode config error' || fail "d: error — no clear refusal message: $out"
+grepq "$out" -F 'vm.mode config error' || fail "d: error — no clear refusal message: $out"
 SEED='{"vm":{"mode":"none"}}'; mkprofile '{"mode":"local"}'; runprofile
 [ -f "$work/marker" ] || fail "d: profile vm=local should arm vault-stall (rc=$rc): $out"
 SEED='{"vm":{"mode":"local"}}'; mkprofile '{"mode":"none"}'; runprofile
@@ -280,7 +282,7 @@ got=$(askcad_doc '{"mode":"remote","remote":{"ssh":"u@h","port":22,"identity":"~
 [ "$got" = '{"n":1,"vs":"armed"}' ] || fail "e: interactive integer port control should arm: $got"
 SEED="$float_seed"; mkprofile '{"mode":"remote","remote":{"ssh":"u@h","port":22}}'; runprofile; SEED=
 [ ! -f "$work/marker" ] || fail "e: --from-profile float port — vault-stall must NOT be armed: $out"
-printf '%s' "$out" | grep -qF 'vm.mode config error' || fail "e: --from-profile float port — no config-error refusal: $out"
+grepq "$out" -F 'vm.mode config error' || fail "e: --from-profile float port — no config-error refusal: $out"
 ok "e — vault-stall is refused when the resolver rejects the config as written (float port)"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) FAILED" >&2; exit 1; }
