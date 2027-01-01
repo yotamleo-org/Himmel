@@ -85,8 +85,8 @@ log_today() {
 }
 
 printf -v restore %q "${CLAUDE_PROJECT_DIR:-.}"
-restore="git -C $restore checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
-repair="Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. For the hook runner: $restore; if Node is missing, install it"
+restore="restore it (this drops your own changes to these two files): git -C $restore checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+repair="Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. If Node is missing, install it. If the hook runner is broken, $restore"
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
@@ -120,7 +120,7 @@ runner_whole() {
 
 today_runs() {
     local code
-    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: $restore"
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; in your own terminal, $restore"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?

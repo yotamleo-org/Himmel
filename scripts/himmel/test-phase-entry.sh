@@ -525,10 +525,10 @@ for program in present absent; do
     check "program $program, today's chain ends with 1 before a command: the command is refused" "$rc" "2"
     check "program $program: nothing it printed is an answer" "$out" ""
     check "program $program: what it printed is on stderr" "$(grep -c '^allow-answer$' "$tmp/err")" "1"
-    check "program $program: one line names the code, the repair and where to do it" "$(grep -c 'ended with code 1, .*in your own terminal. For the hook runner: git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh; .*install it' "$tmp/err")" "1"
+    check "program $program: one line names the code, the repair and where to do it" "$(grep -c 'ended with code 1, .*in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh$' "$tmp/err")" "1"
     check "program $program: the code is recorded" "$(grep -c ' entry=shell-chain event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
     ends PreToolUse 'kill -9 $$'
-    check "program $program, today's command ended by a signal: refused, and the line names it and the repair" "$rc $(grep -c 'signal 9 (KILL).*in your own terminal. For the hook runner: git -C .* checkout HEAD -- ' "$tmp/err")" "2 1"
+    check "program $program, today's command ended by a signal: refused, and the line names it and the repair" "$rc $(grep -c 'signal 9 (KILL).*in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- ' "$tmp/err")" "2 1"
     ends PreToolUse 'echo allow-answer; no-such-program-13011'
     check "program $program, today's command ends with 127: refused, line and record, no answer" "$rc [$out] $(grep -c 'ended with code 127' "$tmp/err") $(grep -c ' status=127$' "$TODAY_LOG" 2>/dev/null)" "2 [] 1 1"
     ends PreToolUse 'cat; exit 2'
@@ -827,7 +827,7 @@ wired_call() {
         (cd "$whole" && PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$whole" /bin/sh -c "$wired") > /dev/null 2>"$tmp/err"
     rc=$?
 }
-repair_said() { grep -c 'in your own terminal. For the hook runner: git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh; if Node is missing, install it' "$tmp/err"; }
+repair_said() { grep -c 'in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh$' "$tmp/err"; }
 wired_call 'echo hi'
 check "the wired entry, whole: a harmless call passes" "$rc" "0"
 rm -f "$whole/scripts/lib/run-node.sh"
@@ -837,7 +837,7 @@ printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.
 wired_call 'echo hi'
 check "the wired entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
 git -C "$whole" add -A
-(cd "$tmp" && sh -c "$(grep -o 'git -C .* checkout HEAD -- [^;]*' "$tmp/err")") > /dev/null 2>&1; rc=$?
+(cd "$tmp" && sh -c "$(grep -o 'git -C .* checkout HEAD -- .*' "$tmp/err")") > /dev/null 2>&1; rc=$?
 check "the named repair, typed as it stands in another folder, brings both files back, staged damage too" "$rc [$(git -C "$whole" status --porcelain -- scripts)]" "0 []"
 wired_call 'echo hi'
 check "the wired entry after the named repair: a harmless call passes again" "$rc" "0"
