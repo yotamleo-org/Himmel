@@ -27,6 +27,13 @@ REAL_PGREP="$(command -v pgrep)"
 . "$SUITE_HERE/tick-test-fixture.sh"
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
 
+failed_rows=()
+fail() {
+    printf 'FAIL - %s\n' "$1"
+    fails=$((fails + 1))
+    failed_rows+=("${1//$'\n'/ }")
+}
+
 REAL_NODE="$(command -v node)"
 ran_rows=" "
 want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
@@ -246,6 +253,9 @@ setTimeout(() => {}, 25000);' &
 fi
 
 tk8_blocks() {
+    cat > "$SCR/tk8-livestate" <<'LIVESTATE'
+    livestate_bytes="$(export LC_ALL=C; awk '$0 == "## Live state" { f = 1; n = length($0) + 1; next } f && /^## / { exit } f { n += length($0) + 1 } END { print n + 0 }' "$console_doc")"
+LIVESTATE
     cat > "$SCR/tk8-blk1" <<'BLK1'
 untracked=<n>[?] is the count of `# orphan session|pr|finished <...>` lines of orphan-scan.sh (a live
 session or open PR the fleet manifest does not list, or a live worker whose PR merged), printed one per
@@ -821,8 +831,11 @@ for n in map(str, range(13, 23)):
 for n in map(str, range(14, 19)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+new = open(sys.argv[5], encoding="utf-8").read()
+old = new.replace("export LC_ALL=C; awk", "LC_ALL=C awk", 1)
+text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
-' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
+' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -931,6 +944,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 another edit on a scoped worker scan is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-scan.sh" | grep -c '^@@')" 3
         sed "s/grep -q 'is not frozen' </grep -q 'not frozen' </" "$SUT" > "$SCR/tk8-mut-pipe.sh"
         same 'TK8 another edit on a line that no longer reads through a pipe is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pipe.sh" | grep -c '^@@')" 3
+        sed '/^    livestate_bytes=/s/length(\$0) + 1/length($0) + 2/' "$SUT" > "$SCR/tk8-mut-livestate.sh"
+        same 'TK8 another edit on the live-state byte count is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-livestate.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi
@@ -1678,5 +1693,7 @@ if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-state-db.sh'
     exit 0
 fi
+printf '%s\n' 'Failed rows:'
+printf '  %s\n' "${failed_rows[@]}"
 printf 'FAIL - test-tick-state-db.sh (%s failure(s))\n' "$fails"
 exit 1

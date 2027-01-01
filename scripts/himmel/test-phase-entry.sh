@@ -867,5 +867,34 @@ check "the wired entry, only run-node.sh missing: the checks run and a harmless 
 wired_call 'git push --force origin main'
 check "the wired entry, only run-node.sh missing: a refused call stays refused by its check" "$rc $(grep -c 'block-destructive-commands: ' "$tmp/err")" "2 1"
 
+whole="$tmp/whole \$draft"
+mkdir -p "$whole/scripts" "$whole/.claude" "$tmp/no-node"
+cp -R "$HERE/../hooks" "$HERE/../lib" "$HERE/../himmel" "$HERE/../guardrails" "$HERE/../harnesses" "$whole/scripts/"
+cp "$HERE/../../.claude/settings.json" "$whole/.claude/"
+git -C "$whole" init -q
+git -C "$whole" add -A
+git -C "$whole" -c user.name=t -c user.email=t@example.invalid commit -qm t
+for tool in bash sh cat jq mkdir rm sed awk stat sleep date grep tr head tail dirname basename uname kill mv cmp env ls cut wc; do ln -s "$(command -v "$tool")" "$tmp/no-node/$tool"; done
+wired=$(jq -r '.hooks.PreToolUse[].hooks[].command // empty | select(contains("PreToolUse shell-chain "))' "$whole/.claude/settings.json")
+wired_call() {
+    printf '{"session_id":"s-9","hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"%s","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$whole" "$1" |
+        (cd "$whole" && PATH="${2:-$PATH}" CLAUDE_PROJECT_DIR="$whole" /bin/sh -c "$wired") > /dev/null 2>"$tmp/err"
+    rc=$?
+}
+repair_said() { grep -c 'in your own terminal. If Node is missing, install it. If the hook runner is broken, restore it (this drops your own changes to these two files): git -C .* checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh$' "$tmp/err"; }
+wired_call 'echo hi'
+check "the wired entry, whole: a harmless call passes" "$rc" "0"
+rm -f "$whole/scripts/lib/run-node.sh"
+wired_call 'echo hi' "$tmp/no-node"
+check "the wired entry, run-node.sh missing and no Node: refused, with the repair" "$rc $(repair_said)" "2 1"
+printf 'throw new Error("broken")\n' > "$whole/scripts/hooks/run-hook-with-bash.js"
+wired_call 'echo hi'
+check "the wired entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
+git -C "$whole" add -A
+(cd "$tmp" && sh -c "$(grep -o 'git -C .* checkout HEAD -- .*' "$tmp/err")") > /dev/null 2>&1; rc=$?
+check "the named repair, typed as it stands in another folder, brings both files back, staged damage too" "$rc [$(git -C "$whole" status --porcelain -- scripts)]" "0 []"
+wired_call 'echo hi'
+check "the wired entry after the named repair: a harmless call passes again" "$rc" "0"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]
