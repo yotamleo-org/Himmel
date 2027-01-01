@@ -337,7 +337,7 @@ function pairState(rows, ctx, scopeLine, reg) {
 }
 
 function declaredSingleFamily(script) {
-  const out = execFileSync("bash", [script || path.join(__dirname, "single-family.sh")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const out = execFileSync("bash", [script || path.join(__dirname, "..", "handover", "single-family.sh")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const m = /^mode=(\w+) family=(\w+)/.exec(out);
   if (!m) throw new Error("single-family.sh emitted no mode line");
   return m[1] === "declared" ? m[2] : null;

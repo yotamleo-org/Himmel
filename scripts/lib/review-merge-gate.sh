@@ -556,7 +556,7 @@ _crg_family() {
 _crg_single_floor() {
     local line mode fam common
     _CRG_SF_FAMILY=""
-    line=$(bash "$_cmg_dir/../cr/single-family.sh" 2>/dev/null) || return 1
+    line=$(bash "$_cmg_dir/../handover/single-family.sh" 2>/dev/null) || return 1
     mode="${line#mode=}"; mode="${mode%% *}"; fam="${line##*family=}"
     [ "$mode" = declared ] || return 1
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1

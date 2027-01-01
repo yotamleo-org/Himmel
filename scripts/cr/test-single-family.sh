@@ -2,7 +2,7 @@
 # Promise: the single review family resolves only from the operator-owned ~/.himmel/config.json, never from the process env, a worktree overlay or a symlinked config.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-SUT="$REPO/scripts/cr/single-family.sh"
+SUT="$REPO/scripts/handover/single-family.sh"
 WORK="$(mktemp -d -t single-family-test.XXXXXX)" || { echo "FAIL - mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 FAILS=0
@@ -22,11 +22,11 @@ printf '%s\n' '{"single_family":"claude","panel":[]}' > "$WORK/overlay.json" || 
 check "S3 caller env CRITICS_JSON / CRITICS_LOCAL_JSON cannot declare" "$(CRITICS_JSON="$WORK/overlay.json" CRITICS_LOCAL_JSON="$WORK/overlay.json" resolve)" "mode=none family=none"
 
 wt="$WORK/wt"
-{ mkdir -p "$wt/scripts/cr" "$wt/scripts/lib" \
+{ mkdir -p "$wt/scripts/cr" "$wt/scripts/handover" "$wt/scripts/lib" \
     && printf '%s\n' '{"single_family":"claude","CR_SINGLE_FAMILY":"claude","policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$wt/scripts/cr/critics.local.json" \
-    && cp "$SUT" "$wt/scripts/cr/single-family.sh" \
+    && cp "$SUT" "$wt/scripts/handover/single-family.sh" \
     && cp "$REPO/scripts/lib/load-dotenv.sh" "$wt/scripts/lib/"; } || { echo "FAIL - S4 worktree setup" >&2; exit 1; }
-check "S4 a worktree critics.local.json overlay cannot declare" "$(bash "$wt/scripts/cr/single-family.sh" 2>/dev/null)" "mode=none family=none"
+check "S4 a worktree critics.local.json overlay cannot declare" "$(bash "$wt/scripts/handover/single-family.sh" 2>/dev/null)" "mode=none family=none"
 
 { printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$WORK/real.json" \
     && rm -f "$HOME/.himmel/config.json" \

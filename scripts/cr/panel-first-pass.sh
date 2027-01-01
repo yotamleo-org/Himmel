@@ -453,8 +453,8 @@ known_findings_preflight() {
 }
 
 sf_line="mode=none family=none"
-if [ -f "$HIMMEL_ROOT/scripts/cr/single-family.sh" ]; then
-    sf_line=$(bash "$HIMMEL_ROOT/scripts/cr/single-family.sh") || sf_line="mode=none family=none"
+if [ -f "$HIMMEL_ROOT/scripts/handover/single-family.sh" ]; then
+    sf_line=$(bash "$HIMMEL_ROOT/scripts/handover/single-family.sh") || sf_line="mode=none family=none"
 fi
 sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
 

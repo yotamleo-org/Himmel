@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # evidence: a single review family declared in the operator config (claude, gemini or codex) resolves to a declared mode that the process environment cannot set, an unset or unrecognised value fails closed, claude-only stays a fallback, and a floor artifact relabelled to another family no longer verifies
 # verify: fix
-# mutate: scripts/cr/single-family.sh::claude|gemini|codex) emit declared "$single" ;;
+# mutate: scripts/handover/single-family.sh::claude|gemini|codex) emit declared "$single" ;;
 # not-shown: a live isolated headless floor review (https://docs.claude.com/en/docs/claude-code/headless) and the full marker clear at a pushed head, which scripts/cr/test-clear-cr-marker.sh covers; this driver reads the resolver and the artifact signer only
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 tree="$PWD"
-[ -f "$tree/scripts/cr/single-family.sh" ] || fail "scripts/cr/single-family.sh is absent: no config-driven single review family"
+[ -f "$tree/scripts/handover/single-family.sh" ] || fail "scripts/handover/single-family.sh is absent: no config-driven single review family"
 [ -f "$tree/scripts/cr/claude-floor.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-12946.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
@@ -21,7 +21,7 @@ mkdir -p "$cfg_dir" || fail "fixture home"
 
 resolve() {
     if [ -n "$1" ]; then printf '%s\n' "$1" > "$cfg_dir/config.json"; else rm -f "$cfg_dir/config.json"; fi
-    bash "$tree/scripts/cr/single-family.sh" 2>/dev/null
+    bash "$tree/scripts/handover/single-family.sh" 2>/dev/null
 }
 bad=""
 expect() {
@@ -47,7 +47,7 @@ echo "2. the process environment cannot declare a family"
 printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"
 fb=claude-only
 got="$(env CR_SINGLE_FAMILY=codex CR_FLOOR_FALLBACK=$fb \
-    bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+    bash "$tree/scripts/handover/single-family.sh" 2>/dev/null)"
 echo "   env family=codex fallback=claude-only, empty config -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [env=>$got]"
 
@@ -55,12 +55,12 @@ echo "2b. a symlinked config and a worktree overlay cannot declare a family"
 printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$w/real-config.json" || fail "real-config write"
 rm -f "$cfg_dir/config.json"
 ln -s "$w/real-config.json" "$cfg_dir/config.json" || fail "config symlink"
-got="$(bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+got="$(bash "$tree/scripts/handover/single-family.sh" 2>/dev/null)"
 echo "   symlinked config -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [symlink=>$got]"
 rm -f "$cfg_dir/config.json"
 printf '%s\n' '{"policy":{}}' > "$cfg_dir/config.json"
-got="$(CRITICS_JSON="$w/real-config.json" CRITICS_LOCAL_JSON="$w/real-config.json" bash "$tree/scripts/cr/single-family.sh" 2>/dev/null)"
+got="$(CRITICS_JSON="$w/real-config.json" CRITICS_LOCAL_JSON="$w/real-config.json" bash "$tree/scripts/handover/single-family.sh" 2>/dev/null)"
 echo "   CRITICS_JSON and CRITICS_LOCAL_JSON naming a declaring file -> $got"
 [ "$got" = "mode=none family=none" ] || bad="$bad [overlay-env=>$got]"
 
