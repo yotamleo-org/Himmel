@@ -29,7 +29,7 @@ row() {
         grep 'C45-qmd-refresh' | cut -c 1-160
 }
 
-nothing="$(row 'exit 1')"
+nothing="$(row 'echo "no crontab for made-up" >&2; exit 1')"
 echo "old index, nothing scheduled: ${nothing:-no row}"
 scheduled="$(row 'echo "0 5 * * * /runner # HIMMEL-Qmd-Reindex"')"
 echo "old index, refresh scheduled: ${scheduled:-no row}"

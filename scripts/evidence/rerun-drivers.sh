@@ -67,6 +67,11 @@ if [ "$have_git" -eq 1 ]; then
         echo "rerun-drivers: cannot clone HEAD" >&2
         exit 2
     fi
+    if git -C "$ROOT" show-ref --verify --quiet refs/remotes/origin/main &&
+        ! git -C "$clone" fetch -q "$ROOT" +refs/remotes/origin/main:refs/remotes/origin/main; then
+        echo "rerun-drivers: cannot copy origin/main" >&2
+        exit 2
+    fi
 else
     cp -R "$ROOT" "$clone" 2>/dev/null || { echo "rerun-drivers: cannot copy the checkout" >&2; exit 2; }
 fi

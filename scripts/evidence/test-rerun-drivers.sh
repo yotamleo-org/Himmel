@@ -121,6 +121,14 @@ printf '#!/usr/bin/env bash\n# evidence: dirty\necho "EVIDENCE-CLAIM fails: dirt
 out=$(bash "$fx/scripts/evidence/rerun-drivers.sh" --report-only 2>&1)
 case "$out" in *"holds=1 "*) ok "an uncommitted driver edit does not change the HEAD verdict" ;; *) bad "dirty driver: $out" ;; esac
 
+git -C "$fx" branch -M work
+git -C "$fx" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$scratch/main"
+# shellcheck disable=SC2016  # the driver body must stay literal
+printf '#!/usr/bin/env bash\n# evidence: synthetic\n[ "$(git rev-parse -q --verify refs/remotes/origin/main)" = %s ] && echo "EVIDENCE-CLAIM holds"\n' "$(git -C "$fx" rev-parse HEAD)" > "$scratch/main/a.sh"
+out=$(bash "$fx/scripts/evidence/rerun-drivers.sh" --dir "$scratch/main" --report-only 2>&1)
+case "$out" in *"holds=1 "*) ok "a driver sees origin/main when the run starts on a branch" ;; *) bad "origin/main on a branch: $out" ;; esac
+
 mkdir -p "$scratch/gc"
 # shellcheck disable=SC2016  # the driver body must stay literal
 printf '#!/usr/bin/env bash\n# evidence: synthetic\ngit config --global rerun.probe 1 || { echo "EVIDENCE-CLAIM fails: git config --global"; exit 1; }\n[ "${GIT_AUTHOR_NAME:-}" = rerun ] || { echo "EVIDENCE-CLAIM fails: GIT_AUTHOR_NAME unset"; exit 1; }\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/gc/a.sh"

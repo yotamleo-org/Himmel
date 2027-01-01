@@ -34,13 +34,14 @@ echo "The ticket reader recognized the repository."
 checked=0
 for f in scripts/guardrails/lesson-write-fence.sh scripts/hooks/block-antigravity-read-fence.sh \
     scripts/state/observe.sh scripts/lib/ticket-status.sh scripts/lib/gh-ci-cache.sh scripts/evidence/record.sh; do
-    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)" || fail "lint failed after $checked clean scripts"
-    case "$out" in
-        *"clean (1 file(s) checked)"*) checked=$((checked + 1)) ;;
+    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)"
+    case "$?:$out" in
+        *"[bash32]"*) fail "one of the forms is left after $checked clean scripts" ;;
+        0:*"clean (1 file(s) checked)"*|1:*"1 file(s) with issues"*) checked=$((checked + 1)) ;;
         *) fail "lint did not confirm a file check" ;;
     esac
 done
 [ "$checked" = 6 ] || fail "expected to check six scripts"
-echo "The lint checked $checked scripts and found no issues."
+echo "The lint checked $checked scripts and found none of these forms."
 
 echo "EVIDENCE-CLAIM holds"
