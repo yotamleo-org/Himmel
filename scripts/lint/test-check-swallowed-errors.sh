@@ -125,6 +125,8 @@ judged() {
 g checkout -q -b t
 put scripts/cleanup/retire-map-jobs.sh '#!/usr/bin/env bash' "flows=\"\$(jq -r '.flows[]?.name // empty' \"\$registry\" 2>/dev/null)\" || return 0"
 judged 1 "the swallowed line of an earlier miss is refused outside the four old folders" "scripts/cleanup/retire-map-jobs.sh:2: cmdsub-devnull"
+put scripts/t3/guard-answer.sh '#!/usr/bin/env bash' 'dec="$(printf '"'%s'"' "$out" | jq -r '"'.hookSpecificOutput.permissionDecision // empty'"' 2>/dev/null || true)"'
+judged 1 "the swallowed line of #5764, in a program, is refused" "scripts/t3/guard-answer.sh:2: true-after-read"
 put scripts/t3/old.sh '#!/usr/bin/env bash' 'echo zero' "$L_ZERO" 'echo one' 'echo two' 'echo three' 'echo four'
 judged 0 "a finding that was there before does not count"
 g mv scripts/t3/old.sh scripts/t3/moved.sh
@@ -153,6 +155,11 @@ put scripts/x/deep.mjs 'try { a = read(); } catch (e) {' '  if (e.code === 1) {'
 judged 1 "mjs: an answer inside a condition of the catch" "deep.mjs:3: catch-value" "deep.mjs:5: catch-value"
 put scripts/x/brace.mjs 'try { a = read(); } catch (e) {' '  console.error("}");' '  return [];' '}'
 judged 1 "mjs: a brace in a text does not end the catch" "brace.mjs:3: catch-value"
+put scripts/x/inner.mjs 'try { a = read(); } catch (e) {' '  const size = () => {' '    return 0;' '  };' '  const none = () => { return []; };' \
+    '  function zero(x) {' '    if (x) return 1;' '    return 0;' '  }' '  note(size(), none(), zero());' '  throw e;' '}'
+judged 0 "mjs: what a function inside the catch answers is not the answer of the catch"
+put scripts/x/outer.mjs 'try { a = read(); } catch (e) {' '  list.forEach((x) => {' '    note(x);' '  });' '  list.map(() => { note(e); }); return [];' '}'
+judged 1 "mjs: an answer after such a function is still seen" "outer.mjs:5: catch-value"
 put scripts/x/words.mjs 'try { a = read(); } catch (e) {' "  return 'unknown';" '}'
 judged 0 "mjs: an answer that says it is unknown is clean"
 put scripts/t3/tab.sh '#!/usr/bin/env bash' $'n=$(wc -l x ||\techo 0)'

@@ -101,9 +101,12 @@ scan() {
         if (js) {
             if (!is_comment) {
                 t = s; gsub(/"([^"\\]|\\.)+"/, "\"s\"", t); gsub(/\047([^\047\\]|\\.)+\047/, "\"s\"", t); gsub(/`([^`\\]|\\.)+`/, "\"s\"", t)
-                sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t); code = t
-                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
+                sub(/[ \t]+\/\/.*$/, "", t); sub(/[ \t]*\/\*.*\*\/$/, "", t)
+                gsub(/(=>|function[^{]*\))[ \t]*\{[^{}]*\}/, "f", t); code = t
+                if (!ok && !prev_ok && (s ~ pv || s ~ pp || (depth > 0 && !inner && code ~ pr))) printf "%s\tcatch-value\t%d\t%s\n", F, NR, s
+                if (depth > 0 && !inner && code ~ /(=>|function[^{]*\))[ \t]*\{$/) inner = depth
                 if (depth > 0) { depth += gsub(/\{/, "", t); depth -= gsub(/\}/, "", t); if (depth < 0) depth = 0 }
+                if (depth <= inner) inner = 0
                 if (code ~ pc) depth = (ok || prev_ok) ? 0 : 1
             }
         } else if (!is_comment && !ok && !prev_ok) {
