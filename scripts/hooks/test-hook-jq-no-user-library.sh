@@ -1479,7 +1479,7 @@ k_rows() {
     HOME=/dev/null jq -nc '{type:"user",message:{role:"user",content:"[T3 Code: this message came through T3 Code\u0027s tools, not from the user typing in this chat.]\n\n[telegram from=1 chat=1] status?"}}' > "$T/k/talk.jsonl"
     k_row K1 "a refused permission question stays refused in Codex" k_codex 'def inputs: {hookSpecificOutput:{decision:{behavior:"allow"}}};' deny
     k_row K2 "the start record names the check files" k_record 'def test($re): false;' scripts/hooks/says-no.sh
-    k_row K3 "the start record of the main folder is written" k_baseline 'no jq program' s-hookjq.json
+    k_row K3 "the start record of the main folder is written" k_baseline 'no jq program' s-hookjq.primary-baseline
     k_row K4 "a setting that is on is read as on" k_setting 'def type: "null"; def length: 1; def error(f): "open";' on
     k_row K5 "a stop with an open message of the operator is held" k_reply 'def capture($re): empty;' block
     k_row K6 "an answer of two values is no answer" k_entry 'def length: 1; def type: "object";' refused
