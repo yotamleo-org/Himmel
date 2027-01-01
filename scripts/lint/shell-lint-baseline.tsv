@@ -154,7 +154,7 @@ scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
 scripts/cr/test-ledger-append.sh	mktemp	1
-scripts/cr/test-pr-check-offbox.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/cr/test-pr-check-offbox.sh	gnu-flag	1	The install-guest fixture checks that its SSH process exited through Linux procfs. The guest cases run only on non-root Linux hosts at scripts/cr/test-pr-check-offbox.sh:2629.
 scripts/cr/test-triviality-gate.sh	errexit	4	the scan stopped at a here-string quoted in a deleted comment; the fourth set -e is an old finding now counted
 scripts/cr/testdata/known-findings/change1.sh	bash32	1
 scripts/cr/testdata/known-findings/change1.sh	mktemp	1
@@ -170,7 +170,7 @@ scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/c.sh	er
 scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
 scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
 scripts/eval/retrieval-eval/pilot/test-run-pilot.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
@@ -779,7 +779,7 @@ scripts/test-tmp-reap.sh	gnu-flag	12	These Linux fixture checks use process iden
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
-scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	The fixture checks that the loopback allowance is declined when another network interface exists. The Linux interface probe selects that case at scripts/testing/test-claude-mock-turn.sh:85.
 scripts/tmp-reap.sh	gnu-flag	6	These checks use procfs for session and judge-holder identity and liveness. Apply requires readable procfs on Linux at scripts/tmp-reap.sh:61, Darwin checks session liveness with kill -0 at :167, and judge holders are unknown without procfs at :475.
 scripts/uninstall.sh	gnu-flag	2	The supervisor check reads Linux process arguments when readable at scripts/uninstall.sh:1933, otherwise it queries ps at :1936. It verifies the process arguments before signaling the PID.
 scripts/uninstall.sh	mktemp	1
@@ -797,7 +797,7 @@ scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
 scripts/verify/test-t2.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
-scripts/vm/boat/boat-pool.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
+scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
