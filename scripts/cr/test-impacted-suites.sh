@@ -763,20 +763,28 @@ if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is mis
 if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi
 
 js_end_rows() {
-    local label="$1" path="$2" head="$3" body want got
+    local label="$1" path="$2" head="$3" inner="$4" body want got ok missing='did not report the end of its run'
+    mkf "${path/js-end/inner}" "$head"$'\n''test("inner", () => {});'
     while IFS='|' read -r body want; do
-        mkf "$path" "$head"$'\n'"$body"
-        ( cd "$FX" && bash "$IS" --run "$path" >"$FX/js-end.out" 2>&1 ); got=$?
-        if { [ "$want" = green ] && [ "$got" -eq 0 ]; } || { [ "$want" = red ] && [ "$got" -ne 0 ]; }; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
+        mkf "$path" "$head"$'\n'"${body/INNER/$inner}"
+        ( cd "$FX" && env -u NODE_OPTIONS HIMMEL_OFFBOX_NODE_REPORTER=/not/installed.mjs bash "$IS" --run "$path" >"$FX/js-end.out" 2>&1 ); got=$?
+        ok=0
+        case "$want" in
+            green) [ "$got" -eq 0 ] && ok=1 ;;
+            early) [ "$got" -ne 0 ] && grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+            red) [ "$got" -ne 0 ] && grep -q 'seen-failure' "$FX/js-end.out" && ! grep -q "$missing" "$FX/js-end.out" && ok=1 ;;
+        esac
+        if [ "$ok" = 1 ]; then pass "13966 --run $label: $want for: $body"; else fail "13966 --run $label: rc=$got, wanted $want for: $body: $(tail -n 5 "$FX/js-end.out")"; fi
     done <<'ROWS'
-test("one", () => {}); test("two", () => { process.exit(0); }); test("three", () => {});|red
-process.exit(0); test("one", () => {});|red
-test("one", () => { throw Error("no"); });|red
+test("one", () => {}); test("two", () => { process.exit(0); }); test("three", () => {});|early
+process.exit(0); test("one", () => {});|early
+import { spawnSync } from "node:child_process"; test("one", () => { delete process.env.NODE_TEST_CONTEXT; process.exit(spawnSync(process.execPath, INNER, { stdio: "inherit" }).status); });|early
+test("one", () => { throw Error("seen-failure"); });|red
 test("one", () => {}); test.skip("two", () => {});|green
 ROWS
 }
-js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";'
-js_end_rows bun scripts/vault/tests/js-end.test.ts 'import { test } from "bun:test";'
+js_end_rows node scripts/lessons/tests/js-end.test.mjs 'import { test } from "node:test";' '["--test", new URL("./inner.test.mjs", import.meta.url).pathname]'
+js_end_rows bun scripts/vault/tests/js-end.test.ts 'import { test } from "bun:test";' '["test", new URL("./inner.test.ts", import.meta.url).pathname]'
 rm -rf "$FX/scripts/lessons" "$FX/scripts/vault" "$FX/js-end.out"
 rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
 

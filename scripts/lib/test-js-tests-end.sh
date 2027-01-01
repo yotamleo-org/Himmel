@@ -19,10 +19,12 @@ for tool in node bun; do
     printf "import { test } from '%s';\ntest('one', () => {});\ntest('two', () => {});\n" "$module" > "$tool-whole.test.mjs"
     printf "import { test } from '%s';\ntest('one', () => {});\ntest('two', () => { process.exit(0); });\ntest('three', () => { throw new Error('never seen'); });\n" "$module" > "$tool-early.test.mjs"
     printf "import { test } from '%s';\ntest('one', () => { throw new Error('seen'); });\n" "$module" > "$tool-red.test.mjs"
+    printf "import { test } from '%s';\nimport { spawnSync } from 'node:child_process';\ntest('outer', () => { delete process.env.NODE_TEST_CONTEXT; process.exit(spawnSync(process.execPath, ['%s', '%s'], { stdio: 'inherit' }).status); });\n" "$module" "${run[1]}" "$p$tool-whole.test.mjs" > "$tool-nested.test.mjs"
     "${run[@]}" "$p$tool-early.test.mjs" > "$t/out" 2>&1; echo "note: $tool alone ends with $? on the early file"
     ends -- "${run[@]}" "$p$tool-whole.test.mjs"; say $? "$tool: a whole file is green"
     grep -q two "$t/out" || [ "$tool" = bun ]; say $? "$tool: the usual report is still printed"
     ! ends -- "${run[@]}" "$p$tool-early.test.mjs" && grep -q 'did not report the end of its run' "$t/out"; say $? "$tool: a file that ends early is red and says so"
+    ! ends -- "${run[@]}" "$p$tool-nested.test.mjs" && grep -q 'did not report the end of its run' "$t/out"; say $? "$tool: a file that ends early after a whole run inside it is red and says so"
     ! ends -- "${run[@]}" "$p$tool-whole.test.mjs" "$p$tool-early.test.mjs"; say $? "$tool: an early file beside a whole one is red"
     ! ends -- "${run[@]}" "$p$tool-red.test.mjs" && grep -q seen "$t/out"; say $? "$tool: a failing test stays red"
 done
