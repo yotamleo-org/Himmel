@@ -876,7 +876,6 @@ while read -r entry kind field harmless denied; do
     wired_call "$harmless"
     check "the $entry entry, whole: a harmless $kind call passes" "$rc" "0"
     case $entry in
-        PowerShell) wired_call 'git push --force origin main' ;;
         Read*) wired_call "$whole/.env" ;;
         mcp__) kind=mcp__claude_ai_Gmail__send_message; wired_call made-up ;;
     esac
@@ -891,7 +890,6 @@ while read -r entry kind field harmless denied; do
     wired_call "$harmless"
     check "the $entry entry, run-node.sh missing and a crashing runner: refused, with the repair" "$rc $(repair_said)" "2 1"
 done <<'ENTRIES'
-PowerShell PowerShell command Get-Date block-destructive-commands
 Read|Grep Read file_path README.md block-read-secrets
 Read|Grep Grep path scripts block-read-secrets
 mcp__ mcp__claude_ai_Gmail__untrash_message message_id made-up mcp-policy

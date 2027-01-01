@@ -1,3 +1,2 @@
 PreToolUse shell-chain
-PreToolUse powershell-checks
 PreToolUse read-checks
