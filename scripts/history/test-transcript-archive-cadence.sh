@@ -362,7 +362,8 @@ rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 echo "== the doctor warns when a Claude home keeps history for less than 180 days"
 export HIMMEL_DOCTOR_MANAGED_DIR="$WORK/managed"
-period() { bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
+mkdir -p "$WORK/claudebin"; printf '#!/bin/sh\nexit 0\n' > "$WORK/claudebin/claude"; chmod +x "$WORK/claudebin/claude"
+period() { PATH="$WORK/claudebin:$PATH" bash "$REPO/scripts/himmel-doctor.sh" --only C156 --no-color --root "$REPO" 2>&1; }
 out="$(period)"
 has "no settings file means 30 days: WARN" "$out" "WARN C156-history-retention"
 has "the WARN has the repair in one line" "$out" "set \"cleanupPeriodDays\": 180 in $CLAUDE_CONFIG_DIR/settings.json"

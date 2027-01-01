@@ -1984,6 +1984,7 @@ claude_critic_row() {
 }
 
 keep_history() {
+  [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]] || return 0
   settings_keep_history "$(claude_config_dir)/settings.json" "$DRY_RUN" \
     || echo "  WARNING: the session history period was not set; without it Claude Code deletes sessions after 30 days." >&2
 }

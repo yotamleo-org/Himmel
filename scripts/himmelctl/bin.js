@@ -3005,7 +3005,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     configLoadFailed: lr.configLoadFailed,
     gitHooks: dryRun ? null : gitGateHooksState(),
     userSlug: (dryRun || !answers.devOverlay) ? null : userSlugState(),
-    workspaceTrust: dryRun ? null : applyWorkspaceTrust(),
+    workspaceTrust: !which('claude') ? undefined : dryRun ? null : applyWorkspaceTrust(),
     sessionEndHook: dryRun ? null : sessionEndHookOnDisk(answers.scope),
     commitOnMain: commitOnMainState(answers, dryRun),
   });

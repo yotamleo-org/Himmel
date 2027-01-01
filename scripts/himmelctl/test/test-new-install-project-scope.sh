@@ -114,6 +114,18 @@ grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: wan
 grep -q 'requires --from-profile' <<<"$out" || fail "claude missing with codex: the run must get past the check, got rc=$rc: $out"
 echo "ok: claude missing with codex goes on"
 
+mkdir -p "$work/onlycodex" "$work/codexproject"
+git -C "$work/codexproject" init -q -b main
+git -C "$work/codexproject" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m first
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+[ "$rc" -eq 0 ] || fail "an install with codex only: want 0, got $rc: $out"
+for f in .claude/settings.json .claude.json; do
+  [ ! -e "$work/onlycodex/$f" ] || fail "an install with codex only made Claude Code's own file ~/$f: $(cat "$work/onlycodex/$f")"
+done
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" status) || rc=$?
+grep -q '^0 red, 0 degraded' <<<"$out" || fail "status with codex only shows faults (rc=$rc): $(grep -E '^(red|degraded) |red,' <<<"$out")"
+echo "ok: an install with codex only leaves Claude Code's files alone and status shows no fault"
+
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"
 severities() {

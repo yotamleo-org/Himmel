@@ -15,6 +15,13 @@ const OPT_IN_ITEM_FLAGS = {
   'jira-cli-dist-build': '--with-jira',
 };
 
+const CLAUDE_CODE_ITEMS = new Set(['claude-plugins-pluginSet', 'himmel-ops-plugin', 'wiring-statusline', 'session-history-period']);
+
+function claudeCodeHere(env) {
+  const home = process.env.HOME || os.homedir();
+  return Boolean(which('claude', env)) || [home, process.env.CLAUDE_CONFIG_DIR].some((d) => d && fs.existsSync(path.join(d, '.claude.json')));
+}
+
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
 }
@@ -264,6 +271,10 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
         && (scopedAnswers.profile === 'starter' || ['jira-cli-dist-build', 'qmd-binary', 'qmd-daemon'].includes(item.id))) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
+    }
+    if (given && CLAUDE_CODE_ITEMS.has(item.id) && severity !== 'green' && !claudeCodeHere(ctx.env)) {
+      severity = 'n/a';
+      detail = `${probe.detail} — only for Claude Code, which is not on this computer`;
     }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';
