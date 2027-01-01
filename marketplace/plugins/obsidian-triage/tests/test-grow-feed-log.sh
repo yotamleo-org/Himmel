@@ -337,12 +337,12 @@ assert "neither whitespace-only attempt wrote a row" 0 "$n"
 node "$SCRIPT" --vault "$VAULT" --mode feed --msg-id "ab|cd" --sender alice --date 2026-09-01 --vessel x >/dev/null 2>&1
 assert "pipe-containing msg-id rejected (exit 1) — key characters are never rewritten" 1 "$?"
 
-echo "Test 18: real-path containment (symlink/junction escape)"
-JUNCVAULT="$tmpdir/juncvault"
-JUNCOUTSIDE="$tmpdir/juncoutside"
-mkdir -p "$JUNCVAULT/.obsidian"
-mkdir -p "$JUNCOUTSIDE/Grow"
-cat > "$JUNCOUTSIDE/Grow/Grow-Feeding-Log.md" <<'EOF'
+echo "Test 18: real-path containment (symlink escape)"
+LINKVAULT="$tmpdir/linkvault"
+LINKOUTSIDE="$tmpdir/linkoutside"
+mkdir -p "$LINKVAULT/.obsidian"
+mkdir -p "$LINKOUTSIDE/Grow"
+cat > "$LINKOUTSIDE/Grow/Grow-Feeding-Log.md" <<'EOF'
 ---
 type: area
 updated: 2026-08-12
@@ -362,13 +362,13 @@ body
 
 ## Notes
 EOF
-ln -s "$JUNCOUTSIDE" "$JUNCVAULT/20-Areas"
-out="$(node "$SCRIPT" --vault "$JUNCVAULT" --mode feed --msg-id 1 --sender alice --date 2026-08-13 --vessel x 2>&1)"
+ln -s "$LINKOUTSIDE" "$LINKVAULT/20-Areas"
+out="$(node "$SCRIPT" --vault "$LINKVAULT" --mode feed --msg-id 1 --sender alice --date 2026-08-13 --vessel x 2>&1)"
 rc=$?
 assert "symlink-escape write refused (exit 2)" 2 "$rc"
-grep -q 'symlink/junction escape' <<<"$out" && a=ok || a=no
+grep -q 'symlink escape' <<<"$out" && a=ok || a=no
 assert "symlink-escape error names the real-path containment check" ok "$a"
-n=$(grep -c '^| 2026-08-13 |' "$JUNCOUTSIDE/Grow/Grow-Feeding-Log.md")
+n=$(grep -c '^| 2026-08-13 |' "$LINKOUTSIDE/Grow/Grow-Feeding-Log.md")
 assert "symlink-escape refusal wrote nothing outside the vault" 0 "$n"
 
 echo "Test 19: lost-write race — retry once, then fail loud"

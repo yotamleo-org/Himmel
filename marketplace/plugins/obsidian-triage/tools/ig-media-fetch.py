@@ -614,8 +614,7 @@ def whisper_transcribe(wav: Path, model: str):
     transcript), "no_speech" (rc=0 but empty/whitespace-only stdout - the
     audio decoded fine but whisper heard no speech; a PERMANENT
     outcome, distinct from a retryable failure), or "error" (uv missing,
-    timeout, or the helper itself failed - always retryable). Resolve uv via
-    shutil.which (same PATHEXT reason as extract_wav)."""
+    timeout, or the helper itself failed - always retryable)."""
     helper = Path(__file__).with_name("transcribe.py")
     uv = shutil.which("uv")
     if not uv:

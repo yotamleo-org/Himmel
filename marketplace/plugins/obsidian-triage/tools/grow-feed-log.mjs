@@ -140,7 +140,7 @@ function resolveVault(arg) {
  *
  * The shape is deliberate. The previous predicate INFERRED containment from
  * the shape of relative(base, full) — "doesn't start with '..', and
- * resolve()s back" — and was bypassed twice: a junctioned directory passed
+ * resolve()s back" — and was bypassed twice: a symlinked directory passed
  * the pure string comparison (CR round 2), and an absolute relative() result
  * neither starts with ".." nor changes under resolve(), so both guards passed
  * (CR round 4). A parent-chain walk proves the membership relation directly
@@ -159,7 +159,7 @@ export function isContainedIn(base, full) {
 /** Refuse (exit 2) unless `full` is PROVEN inside `base` (isContainedIn).
  * Shared by both the lexical containment check (resolve()d path strings,
  * cheap, runs even when `full` doesn't exist yet) and the real-path
- * re-check below (realpathSync output, resolves through symlinks/junctions,
+ * re-check below (realpathSync output, resolves through symlinks,
  * needs both paths to exist). `label` is folded into the error message to
  * distinguish which check failed. */
 function assertContained(base, full, label) {
@@ -422,7 +422,7 @@ async function main() {
   } catch (e) {
     die(2, `path-safety: could not resolve real path: ${e.code || e.message}`);
   }
-  assertContained(realVault, realTarget, "symlink/junction escape");
+  assertContained(realVault, realTarget, "symlink escape");
 
   process.stderr.write(`grow-feed-log: target vault=${vault} file=${target}\n`);
 
