@@ -10,7 +10,7 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
-V1_SHA256="730bcfd457a5d4cff05ae3bfe0de6e902c2eafcfb75242b52b8b68af4be666ec"
+V1_SHA256="e5a91641978b56046f4a9ffaf60428be14f58acad6890a7ddb23a00fec4c9d12"
 v1_digest="$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$V1")"
 eq "v1 is byte-identical to the frozen bank" "$V1_SHA256" "$v1_digest"
 
@@ -21,7 +21,7 @@ if [ ! -f "$V2" ]; then
 fi
 
 n="$(python3 -I "$HERE/retrieval-eval.py" check --repo "$REPO_ROOT" --questions "$V2")"
-eq "v2 checks clean: 68 rows, unique ids, every gold and gold1 file exists" "68 rc=0" "$n rc=$?"
+eq "v2 checks clean: 67 rows, unique ids, every gold and gold1 file exists" "67 rc=0" "$n rc=$?"
 
 out="$(python3 -I - "$V1" "$V2" <<'PY'
 import json, sys

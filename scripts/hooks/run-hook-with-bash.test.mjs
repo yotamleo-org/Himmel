@@ -3602,10 +3602,12 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
   assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
 });
 
+const unwrappedWithoutLimit = (command) => classifyCommand(command).phase.today.replaceAll('--entry-timeout-s=180 ', '');
+
 test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
   for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/], [{ toString: null }, /timeout \{"toString":null\} is not a finite number/]]) {
     const settings = scratchSettings((hook) => {
-      hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+      hook.command = unwrappedWithoutLimit(hook.command);
       if (timeout === undefined) delete hook.timeout;
       else hook.timeout = timeout;
     });
@@ -3620,7 +3622,7 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
 
 test('R5 control: a chain with no declared ceiling and a numeric 60 s timeout is accepted', () => {
   const settings = scratchSettings((hook) => {
-    hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+    hook.command = unwrappedWithoutLimit(hook.command);
     hook.timeout = 60;
   });
   assert.deepEqual(chainCeilingProblems({ settings }), []);
