@@ -198,19 +198,33 @@ program_stat() {
 }
 
 pin_program() {
-    LC_ALL=C awk -v name="$name" '
+    local system_name=''
+    case "$(command -p uname -sm)" in
+        'Linux x86_64') system_name=linux_amd64 ;;
+        'Linux aarch64') system_name=linux_arm64 ;;
+        'Darwin arm64') system_name=darwin_arm64 ;;
+        'Darwin x86_64') system_name=darwin_amd64 ;;
+    esac
+    LC_ALL=C awk -v name="$name" -v system_name="$system_name" '
         function no() { bad = 1; exit 1 }
         function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
         NR == 1 { if ($0 != "# shellcheck shell=bash") no(); next }
         NR == 2 { program = substr($0, 26); if (index($0, "export PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
-        NR == 3 { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); next }
+        !wrapped && index($0, "export PHASE_PIN_PROGRAM_") == 1 {
+          if (split(substr($0, 26), pair, "=") != 2 || pair[1] !~ /^(darwin|linux)_(amd64|arm64)$/ || !hex(pair[2]) || pair[1] "" <= system_last "") no()
+          if (system_last == "") program = ""
+          system_last = pair[1]
+          if (pair[1] == system_name) program = pair[2]
+          next
+        }
+        !wrapped { if (index($0, "export PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 26))) no(); wrapped = 1; next }
         { if (index($0, "export PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
           value = substr($0, 25, length($0) - 25)
           if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
           if (part[1] !~ /^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)?$/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
           last = part[1]
           if (last == name) { found = 1; index_sha = part[2] } }
-        END { if (bad || NR < 3 || !found) exit 1; print program, index_sha }
+        END { if (bad || !wrapped || !found || program == "") exit 1; print program, index_sha }
     ' "$1"
 }
 
@@ -261,11 +275,11 @@ noted() {
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     now=$(program_stat) || return 1
-    [ "${first#* }" = "$now" ]
+    [ "${first#* * }" = "$(command -p uname -sm) $now" ]
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index held kept=''
+    local session dir pin blob now want got note index said held kept=''
     ! noted || return 0
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(jq -r '.session_id // empty' < "$work/in")
@@ -277,23 +291,25 @@ pinned_ok() {
     held=$(record_sum "$dir/$session.json")
     [ -n "$held" ] || return 7
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
+    ! IFS= read -r -d '' kept 2>/dev/null < "$work/pin" || return 7
+    case "$kept" in *$'\n') ;; *) return 7 ;; esac
     want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
+    said="$blob $want $(command -p uname -sm)"
     held=''
     [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
     case "$held" in
-        "$blob "*) [ "$held" = "$blob $now" ] || return 10 ;;
+        "$said "*) [ "$held" = "$said $now" ] || return 10 ;;
         *)
             got=$(sha_of "$bin")
             [ "$got" = "$want" ] || return 10
             [ "$(program_stat)" = "$now" ] || return 10 ;;
     esac
-    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
-    printf '%s\n%s' "$blob $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    printf '%s\n%s' "$said $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {

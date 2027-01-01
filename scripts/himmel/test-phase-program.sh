@@ -42,8 +42,50 @@ check "no pin file: on is refused, and says why" "$(bash -p "$CMD" on "$built" "
 rc=1"
 check "no pin file: nothing placed" "$(place_state)" "absent"
 printf '%s\n' "export PHASE_PIN_WRAPPER=$zeros" > "$PIN"
-check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has another form; nothing changed
 rc=1"
+case "$(uname -sm)" in
+    'Linux x86_64') mine=linux_amd64 other=darwin_arm64 ;;
+    'Linux aarch64') mine=linux_arm64 other=linux_amd64 ;;
+    'Darwin arm64') mine=darwin_arm64 other=linux_amd64 ;;
+    *) mine=darwin_amd64 other=linux_amd64 ;;
+esac
+say_on() { OSTYPE=$1 HOSTTYPE=$2 bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?"; }
+line_of() { printf 'export PHASE_PIN_PROGRAM_%s=%s' "$1" "$2"; }
+pin_of() { printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$1" "${@:2}" > "$PIN"; }
+bare="export PHASE_PIN_WRAPPER=$zeros"
+entry_of() { printf "export PHASE_PIN_ENTRY='%s'" "$1"; }
+chain_entry="$(entry_of "shell-chain $zeros $zeros")"
+wrapper="$bare"$'\n'"$chain_entry"
+another_form="phase program: the pin file of this checkout has another form; nothing changed
+rc=1"
+pin_of "$zeros" "$(line_of "$mine" "$digest")" "$wrapper"
+check "the pin names a digest for this system: on places it" "$(say_on "$OSTYPE" "$HOSTTYPE")" "phase program: on, $digest
+rc=0"
+cmd off
+for faked in 'darwin26 arm64' 'linux-gnu x86_64'; do
+    pin_of "$digest" "$(line_of "$other" "$digest")" "$wrapper"
+    check "only another system has a line, the environment says $faked: on is refused" "$(say_on "${faked% *}" "${faked#* }")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
+rc=1"
+done
+pin_of "$zeros" "$(line_of "$mine" "$digest")" "$(line_of "$mine" "$digest")" "$wrapper"
+check "this system twice: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+pin_of "$zeros" "$wrapper" "$(line_of "$mine" "$digest")"
+check "a system after the wrapper: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+printf '%s\n' '# shellcheck shell=bash' "$(line_of "$mine" "$digest")" "$wrapper" > "$PIN"
+check "no general program line: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+pin_of "$digest" "$wrapper"
+printf '%s' "$(cat "$PIN")" > "$PIN.cut" && mv "$PIN.cut" "$PIN"
+check "no end of line at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+for fault in "" "$(entry_of "shell-chain $zeros")" "$(entry_of "shell-chain $zeros $zeros $zeros")" "$(entry_of "shell-chain $zeros ${zeros%0}g")" \
+    "$(entry_of "shell/chain $zeros $zeros")" "${chain_entry%?}" "$chain_entry"$'\n'"$chain_entry" "$chain_entry"$'\n'"$(entry_of "a-check $zeros $zeros")"; do
+    printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$digest" "$bare" ${fault:+"$fault"} > "$PIN"
+    check "an entry line the starter does not take (${fault:-none}): on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+done
+pin_of "$digest" "$wrapper"
+printf '\0' >> "$PIN"
+check "a zero byte at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+check "a pin file of another form: nothing placed" "$(place_state)" "absent"
 write_pin "$zeros"
 
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
@@ -100,13 +142,16 @@ check "a later wrong file: the placed one stays" "$(sha_of "$BIN")" "$digest"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/second"
 mkdir -p "$tmp/slow-mv"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
-    "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; cat "%s/second-pin" > "%s"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
+    "$(command -v mv)" "$tmp" "$tmp" "$tmp" "$PIN" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
 chmod 755 "$tmp/slow-mv/mv"
-printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+write_pin "$(sha_of "$tmp/second")"
+mv "$PIN" "$tmp/second-pin"
+write_pin "$digest"
 PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
 check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
 check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
+write_pin "$digest"
 
 check "state: the placed file agrees with its record" "$(bash -p "$CMD" state | head -n 1)" "program: $digest"
 printf '\n' >> "$BIN"
@@ -158,7 +203,7 @@ check "no new file can be made: the caller's folder is left alone" "$(find "$tmp
 check "no new file can be made: the lock is gone" "$([ -d "$HOME/.himmel/phase/.lock" ] && echo held || echo free)" "free"
 
 cmd on "$built" "$digest"
-printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+write_pin "$(sha_of "$tmp/second")"
 printf 'PreToolUse one x y z\n' > "$tmp/list"
 cat > "$tmp/no-cp/cp" <<NOCP
 #!/bin/sh
