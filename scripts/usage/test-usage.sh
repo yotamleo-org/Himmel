@@ -1015,7 +1015,7 @@ wait "$lw1" "$lw2" "$lw3"
 lockmsg() { grep -qF "store locked: $WKP/$1/.lock ($2" <<<"$(tail -n 1 "$WK/$1.err")" && echo yes || echo no; }
 check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg dead "owner pid 999999, not running")"
 check "lock: a live owner pid is named as running" "yes" "$(lockmsg live "owner pid $$, running")"
-check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg reader "owner unknown")"
+check "lock: a lock with no pid says the owner is unknown" "yes" "$(lockmsg reader "owner unknown")"
 for contender in read write; do
   store="$WKP/double-mkdir-$contender"
   mkdir -p "$store/.lock"
