@@ -61,18 +61,18 @@ format_epoch_time() {
     local result=""
     case "$style" in
         time)
-            result=$(LC_ALL=C date -j -r "$epoch" +"%l:%M%p" 2>/dev/null)
-            [ -z "$result" ] && result=$(LC_ALL=C date -d "@$epoch" +"%l:%M%P" 2>/dev/null)
+            result=$(export LC_ALL=C; date -j -r "$epoch" +"%l:%M%p" 2>/dev/null)
+            [ -z "$result" ] && result=$(export LC_ALL=C; date -d "@$epoch" +"%l:%M%P" 2>/dev/null)
             result=$(echo "$result" | sed 's/^ //; s/\.//g' | tr '[:upper:]' '[:lower:]')
             ;;
         datetime)
-            result=$(LC_ALL=C date -j -r "$epoch" +"%b %-d, %l:%M%p" 2>/dev/null)
-            [ -z "$result" ] && result=$(LC_ALL=C date -d "@$epoch" +"%b %-d, %l:%M%P" 2>/dev/null)
+            result=$(export LC_ALL=C; date -j -r "$epoch" +"%b %-d, %l:%M%p" 2>/dev/null)
+            [ -z "$result" ] && result=$(export LC_ALL=C; date -d "@$epoch" +"%b %-d, %l:%M%P" 2>/dev/null)
             result=$(echo "$result" | sed 's/  / /g; s/^ //; s/\.//g' | tr '[:upper:]' '[:lower:]')
             ;;
         *)
-            result=$(LC_ALL=C date -j -r "$epoch" +"%b %-d" 2>/dev/null)
-            [ -z "$result" ] && result=$(LC_ALL=C date -d "@$epoch" +"%b %-d" 2>/dev/null)
+            result=$(export LC_ALL=C; date -j -r "$epoch" +"%b %-d" 2>/dev/null)
+            [ -z "$result" ] && result=$(export LC_ALL=C; date -d "@$epoch" +"%b %-d" 2>/dev/null)
             result=$(echo "$result" | tr '[:upper:]' '[:lower:]')
             ;;
     esac
