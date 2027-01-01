@@ -587,7 +587,8 @@ hold
   check "(x) $MODE mkdir: one of two gets the admission lock and keeps it" 1 "$RACE_IN"
   race_two gate .gate "$MODE" '_fleet_gate_take "$D/slots/.gate" || exit 0
 hold'
-  check "(y) $MODE mkdir: never two in the gate" yes "$([ "$RACE_IN" -le 1 ] && echo yes || echo no)"
+  check "(y) $MODE mkdir: never two in the gate, and one when only one mkdir said yes" yes \
+    "$([ "$RACE_IN" = 1 ] || { [ "$MODE" = late ] && [ "$RACE_IN" = 0 ]; } && echo yes || echo no)"
   race_two reserve RACE-1 "$MODE" '_fleet_reserve "$D/slots/RACE-1"; echo "$?" >> "$D/rcs"'
   check "(z) $MODE mkdir: one of two gets the reservation, the other is a duplicate" "0 2" "$(sort "$RACE/rcs" | xargs)"
 done

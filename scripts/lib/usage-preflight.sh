@@ -341,8 +341,8 @@ _fleet_claim_dir() {
   ( set -C; { printf '%s\n' "$2" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
   case "$rc" in
     0) ;;
-    1) [ -e "$1/pid" ] || [ ! -d "$1" ] || rc=2; rmdir "$1" 2>/dev/null ;;
-    *) rm -rf "$1" 2>/dev/null ;;
+    2) rm -rf "$1" 2>/dev/null ;;
+    *) [ -e "$1/pid" ] || [ ! -d "$1" ] || rc=2; rmdir "$1" 2>/dev/null ;;
   esac
   return "$rc"
 }
