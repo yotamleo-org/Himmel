@@ -290,14 +290,14 @@ check "outside the checkout: focus-chains.json is regenerated" "$([ -f "$CH" ] &
 stages_left() { local f n=0; for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 cat >"$tmp/bin/sweep-fail" <<'EOS'
 #!/usr/bin/env bash
-prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir -p "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
+prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
 echo "status-sweep: boom" >&2
 exit 3
 EOS
 cat >"$tmp/bin/sweep-hang" <<'EOS'
 #!/usr/bin/env bash
 trap '' TERM
-prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir -p "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
+prev=""; for a in "$@"; do [ "$prev" = --snapshot-out ] && mkdir "$a" && echo '{}' > "$a/graphql.json"; prev="$a"; done
 sleep 20
 EOS
 cat >"$tmp/bin/sweep-kill" <<'EOS'
@@ -325,6 +325,16 @@ reset
 FR_SWEEP="$tmp/bin/sweep-kill" refresh
 check "a refresh that is killed before its own cleanup ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left then either" "$(stages_left)" 0
+reset
+mkdir "$tmp/doc/.focus-stage.late"; rm -f "$tmp/prs.fifo"; mkfifo "$tmp/prs.fifo"
+{ rm -rf "$tmp/doc/.focus-stage.late"; echo '[]'; } >"$tmp/prs.fifo" &
+late_rc=0
+python3 -I "$HERE/tracker.py" --version v1.1.3 --out "$tmp/doc/.focus-stage.late/page.html" --mirror-dir "$tmp/mir/HIMMEL" \
+    --prs-file "$tmp/prs.fifo" --repo example-org/example-repo >"$tmp/out" 2>"$tmp/err" || late_rc=$?
+wait
+check "a page render that outlives its stage folder fails" "$late_rc" 1
+contains "and names the missing page file" "$(cat "$tmp/err")" ".focus-stage.late/page.html"
+check "and does not bring the folder back" "$(stages_left)" 0
 good_fields() { echo "$(st sha8)|$(st sdrift)|$(st stale)|$(st delivered)|$(st ver)|$(st warn)"; }
 reset
 printf 'status=ok\nstage=\ngen=5890\ndirty=\nsha8=f2a8da7f\nsdrift=unknown\nstale=partial:0:\ndelivered=partial:0:\nver=v1.1.3\nwarn=chains graph, drift gh\ndrain-unchained=\nts=1796173394\n' > "$tmp/doc/focus-state"

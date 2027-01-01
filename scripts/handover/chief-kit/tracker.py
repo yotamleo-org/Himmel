@@ -2173,6 +2173,7 @@ def main():
         MIRROR, OUT = os.path.abspath(a.mirror_dir), os.path.abspath(a.out)
         if not os.path.isdir(MIRROR):
             raise SystemExit('tracker: --mirror-dir %s is not a directory' % MIRROR)
+        os.makedirs(os.path.dirname(OUT), exist_ok=True)
         fp0 = ''
         if a.plan_dir:
             ROOT, LUNA = os.path.abspath(a.plan_dir), os.path.abspath(a.luna_root)
@@ -2197,7 +2198,6 @@ def main():
                                       os.path.getmtime(a.priority_file) if a.priority_file else None,
                                       os.path.abspath(a.owed_dir) if a.owed_dir else None, os.path.abspath(a.chief_doc) if a.chief_doc else None,
                                       read_stale(a.stale_file), read_queue(a.queue_file, a.queue_unavailable, a.version))
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
         open(OUT, 'w', encoding='utf-8').write(html)
         open(OUT + '.vfp', 'w', encoding='utf-8').write(vfp + '\n')
         if fp0:
