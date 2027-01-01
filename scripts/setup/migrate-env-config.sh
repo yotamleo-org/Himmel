@@ -68,8 +68,8 @@ write_door() {
 link_vault() {
     write_door
     tracked="$vault/.himmel/himmel.conf"
-    mkdir -p "$vault/.himmel" 2>/dev/null || die_create "$vault/.himmel"
     (umask 077; mkdir -p "$confdir") 2>/dev/null || die_create "$confdir"
+    mkdir -p "$vault/.himmel" 2>/dev/null || die_create "$vault/.himmel"
     [ -e "$tracked" ] || { : > "$tracked"; } 2>/dev/null || die_create "$tracked"
     if [ -L "$conf" ]; then
         if ! [ "$conf" -ef "$tracked" ]; then

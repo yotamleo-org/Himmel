@@ -52,6 +52,10 @@ if [ "$rc" = 0 ] && [ "$HOME/.himmel/himmel.conf" -ef "$TMP/rights-vault/.himmel
 got="$(rights "$HOME/.himmel") $(rights "$TMP/rights-vault/.himmel")"
 if [ "$got" = "700 775" ]; then pass "so is the one a link to a vault creates, and the vault's keeps the usual rights"; else fail "settings folder and vault folder have rights $got"; fi
 rm -rf "$HOME/.himmel" "$TMP/rights-vault"
+(umask 002; bash "$SCRIPT" --env "$ENVF" --vault "$HOME") >/dev/null 2>&1
+got=$(rights "$HOME/.himmel")
+if [ "$got" = 700 ]; then pass "a vault that is the home folder leaves the settings folder its owner's alone"; else fail "with the home folder as vault the settings folder has rights $got"; fi
+rm -rf "$HOME/.himmel"
 
 out=$(bash "$SCRIPT" --env "$ENVF" --dry-run 2>&1)
 has "dry run names a config key" "would move  HANDOVER_DIR" "$out"
