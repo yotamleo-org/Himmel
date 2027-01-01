@@ -111,6 +111,7 @@ scripts/hooks/block-terminal-write-fence.sh	pending	-	-
 scripts/hooks/block-unbounded-tmp-walk.sh	pending	-	-
 scripts/hooks/block-unexpanded-file-path.sh	pending	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
+scripts/hooks/block-whole-disk-search.sh	pending	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
 scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	pending	-	-

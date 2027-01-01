@@ -139,6 +139,34 @@ agy_lane_role() {
     fi
 }
 
+chief_nearest_ok() {
+    local pid="${BASHPID:-$$}" n=0 count=0 below="" st ppid kind exe comm
+    [ -d /proc/self ] || { printf 0; return 0; } # gnu-ok: the chief proof walks /proc; without it no chief passes
+    while :; do
+        n=$((n + 1))
+        [ "$n" -le 64 ] || { printf 0; return 0; }
+        { st=$(<"/proc/$pid/status"); } 2>/dev/null || { printf 0; return 0; } # gnu-ok: reached only where /proc exists
+        ppid=""
+        case "$st" in
+            *$'\n'PPid:*) ppid="${st#*$'\n'PPid:}"; ppid="${ppid%%$'\n'*}"; ppid="${ppid//[[:space:]]/}" ;;
+        esac
+        case "$ppid" in '' | *[!0-9]*) printf 0; return 0 ;; esac
+        kind=$(_go_agy_kind /proc "$pid")
+        if [ "$below" = claude ] && [ "$kind" != t3code ]; then printf 0; return 0; fi
+        below="$kind"
+        case "$kind" in
+            agy | claude) count=$((count + 1)) ;;
+            other)
+                exe=$(_go_agy_exe /proc "$pid") || exe=""
+                IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null || comm="" # gnu-ok: reached only where /proc exists
+                if [ "${exe##*/}" = codex ] || [ "$comm" = codex ]; then count=$((count + 1)); fi ;;
+        esac
+        if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
+        pid="$ppid"
+    done
+    if [ "$count" = 1 ] && [ "$below" != claude ]; then printf 1; else printf 0; fi
+}
+
 go_head_nogo() {
     local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
