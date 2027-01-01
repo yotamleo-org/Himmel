@@ -2388,6 +2388,13 @@ for thin_n in a%b 01 02 03 04 05 06 08 09 10 11 12; do : > "$TMP11982/many/$thin
 mkdir "$TMP11982/folder/07" || exit 1
 : > "$TMP11982/folder/0 odd"
 : > "$TMP11982/word/07END"
+mkdir "$TMP11982/folder/00'q" || exit 1
+: > "$TMP11982/plain"
+mkdir "$TMP11982/link" || exit 1
+for thin_n in f1 f2 f3 f4 f5 f6 z1 z2 z3; do : > "$TMP11982/link/$thin_n"; done
+: > "$TMP11982/link/>END"
+ln -s "$TMP11982/plain" "$TMP11982/link/fEND" || exit 1
+assert_rc "9580 a link named like a word of awk among many files ends the exemption" 2 "$(cd "$TMP11982/link" && run_case "$(j_bash "awk -i inplace '{print}' .env *")")"
 assert_rc "9580 control: an in-place edit beside many files keeps its exemption" 0 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/many/*")")"
 assert_rc "9580 a folder among many files still ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/folder/*")")"
 assert_rc "9580 a word of awk among many files ends the exemption" 2 "$(run_case "$(j_bash "awk -i inplace '{print}' .env $TMP11982/word/*")")"

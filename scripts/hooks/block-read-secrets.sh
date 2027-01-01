@@ -1052,8 +1052,10 @@ rs_glob_thin() {
             /*) if _fp_plain_file "$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
             *) if _fp_plain_file "$PWD/$n" || ! is_secret_path "$n"; then run=$((run + 1)); else run=0; fi ;;
         esac
-        if [ "$_FP_DIRECTORY" = 1 ] && [ "$kept_folder" = 0 ] && [ -e "$n" ] && [ ! -f "$n" ]; then kept_folder=1 keep=1; fi
-        case "$n" in *END*|*getline*|*/dev/*|*/proc/*|*system*|*@*) [ "$kept_awk_word" = 1 ] || { kept_awk_word=1 keep=1; } ;; esac
+        if [ "$run" -gt 4 ]; then
+            if [ "$_FP_DIRECTORY" = 1 ] && [ "$kept_folder" = 0 ] && [ -e "$n" ] && [ ! -f "$n" ]; then kept_folder=1 keep=1; fi
+            case "$n" in *END*|*getline*|*/dev/*|*/proc/*|*system*|*@*) [ "$kept_awk_word" = 1 ] || { kept_awk_word=1 keep=1; } ;; esac
+        fi
         if [ "$run" -le 4 ] || [ "$keep" = 1 ] || [ "$i" = "$last" ]; then RS_THIN[${#RS_THIN[@]}]=$n; fi
         i=$((i + 1))
     done
