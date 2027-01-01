@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Build and cache folders that git does not track may be removed; every other recursive delete stays refused.
+# The hook only reads each command, nothing here runs one. Both copies of the hook are asked.
+#
+# Usage: bash scripts/hooks/test-block-destructive-build-folders.sh [<hook> ...]
+#
+# Exit codes:
+#   0 - all cases passed
+#   1 - at least one case failed
+set -uo pipefail
+
+repo=$(cd "$(dirname "$0")/../.." && pwd -P)
+[ "$#" -gt 0 ] || set -- "$repo/scripts/hooks/block-destructive-commands.sh" \
+    "$repo/marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/build-folders.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+tmp=$(cd "$tmp" && pwd -P) || exit 1
+while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
+export HOME="$tmp/home"
+unset CLAUDE_PROJECT_DIR DESTRUCTIVE_OK
+mkdir -p "$HOME/himmel_tmp" "$tmp/loose/node_modules" "$tmp/other-project"
+g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid "$@" >/dev/null 2>&1; }
+
+new_project() {
+    g init -q -b main "$1" || return 1
+    echo base > "$1/app.js"
+    g -C "$1" add -A && g -C "$1" commit -qm base
+}
+p="$tmp/my project"
+mkdir -p "$p/notes" "$p/packages/web" "$p/packages/site/Build" "$p/htmlcov"
+echo text > "$p/notes/today.md"
+echo page > "$p/packages/site/Build/index.html"
+echo page > "$p/htmlcov/index.html"
+printf '*.log\n/target/\n' > "$p/.gitignore"
+new_project "$p" || { echo "FAIL no fixture repository"; exit 1; }
+mkdir -p "$p/node_modules/a" "$p/dist" "$p/.next" "$p/target/debug" "$p/__pycache__" "$p/packages/web/node_modules" \
+    "$p/packages/web/coverage" "$p/packages/web/src" "$p/coverage" "$p/packages/essay/coverage" "$p/.cache" "$p/.git/node_modules"
+echo code > "$p/node_modules/a/index.js"
+echo log > "$p/dist/build.log"
+echo bin > "$p/target/debug/app"
+echo mine > "$p/packages/essay/coverage/essay.txt"
+echo new > "$p/packages/web/src/new.js"
+ln -s "$tmp/other-project" "$p/out"
+ln -s "$tmp/other-project" "$p/temp"
+ln -s "$tmp/other-project" "$p/packages/link"
+g init -q -b main "$p/.cache/clone" || { echo "FAIL no nested repository"; exit 1; }
+g init -q --bare "$p/.turbo/store" || { echo "FAIL no bare repository"; exit 1; }
+g -C "$p" worktree add -q --detach "$p/.tox/a/b/c/d" || { echo "FAIL no linked worktree"; exit 1; }
+new_project "$p/packages/inner" || { echo "FAIL no inner repository"; exit 1; }
+mkdir "$p/packages/inner/node_modules"
+
+cases=0 failed=0
+payload() { jq -nc --arg c "$1" --arg d "$2" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c,description:"clean"}}'; }
+ask() {
+    local want=$1 label=$2 body=$3 got=0
+    shift 3
+    printf '%s' "$body" | env ${1+"$@"} bash "$hook" >/dev/null 2>"$tmp/err" || got=$?
+    cases=$((cases + 1))
+    [ "$got" = "$want" ] && return
+    failed=$((failed + 1))
+    printf 'FAIL %s: want rc %s, got %s: %s\n' "${hook#"$repo"/}" "$want" "$got" "$label"
+}
+may() { ask 0 "may: $1" "$(payload "$1" "${2:-$p}")"; }
+no() { ask 2 "refused: $1" "$(payload "$1" "${2:-$p}")"; }
+
+for hook in "$@"; do
+    may 'rm -rf node_modules'
+    may 'rm -rf dist build'
+    may 'rm -rf ./dist/*'
+    may 'rm -rf .next coverage && npm run build'
+    may 'rm -rf target/debug'
+    may 'rm -r __pycache__ .pytest_cache'
+    may 'rm -f debug.log'
+    may 'git checkout -b feature/login'
+    may 'git push origin feature/login'
+    may 'docker compose up -d'
+    may 'docker build -t app .'
+    may 'terraform plan'
+
+    may 'rm -rf node_modules/'
+    may 'rm -rf -- dist'
+    may 'rm --recursive --force target'
+    may 'rm -rf dist && rm -rf node_modules && npm ci'
+    may 'rm -rf packages/web/node_modules'
+    may 'rm -rf node_modules coverage' "$p/packages/web"
+    may 'rm -rf node_modules' "$p/packages/inner"
+
+    for c in 'rm -rf ~' 'rm -rf /' 'rm -rf /*' 'rm -rf .' 'rm -rf ./' 'rm -rf ./*' 'rm -rf *' 'rm -rf ..' 'rm -rf .git' \
+        'rm -rf ../other-project' 'rm -rf out/' 'rm -rf out/*' 'rm -rf notes' 'rm -rf packages/web/src' \
+        'rm -rf node_modules ../other-project' 'rm -rf node_modules notes' "rm -rf \"\$BUILD_DIR\"" "rm -rf \$BUILD_DIR/dist" \
+        'git push --force origin main' 'git reset --hard HEAD~3' 'git clean -fdx' 'find . -delete' 'find dist -delete'; do
+        no "$c"
+    done
+    for c in 'rm -rf temp' 'rm -rf temp/' 'rm -rf temp/*' 'rm -rf temp/build' 'rm -rf packages/link/node_modules' \
+        'rm -rf packages/site/build' 'rm -rf packages/site/Build' 'rm -rf packages/SITE/build/' 'rm -rf htmlcov' 'rm -rf packages/essay/coverage' 'rm -rf packages/essay/coverage/*' \
+        'rm -rf packages/essay/coverage/essay.txt' \
+        'rm -rf .cache' 'rm -rf .cache/clone' 'rm -rf .turbo' 'rm -rf .turbo/store' 'rm -rf .tox' 'rm -rf .tox/a/b/c/d' \
+        'rm -rf packages/inner/node_modules' 'rm -rf .git/node_modules' 'rm -rf .GIT/node_modules' 'rm -rf node_modules/.git'; do
+        no "$c"
+    done
+    for c in 'rm -rf node_modules/..' 'rm -rf dist/../notes' 'rm -rf ../node_modules' 'rm -rf node_modules//' 'rm -rf .//node_modules' \
+        'rm -rf ./././node_modules' 'rm -rf .//*' 'rm -rf //*' 'rm -rf node_modules*' 'rm -rf */node_modules' 'rm -rf node_modules/*/x' \
+        'rm -rf node_modules/.*' 'rm -rf {node_modules,notes}' 'rm -rf ~/node_modules' 'rm -rf "node_modules"' 'rm -rf node_module\s' \
+        "rm -rf \$(echo node_modules)" "rm -rf node_modules \$X" 'rm -rf -- -rf' 'rm -rf --no-preserve-root node_modules' \
+        "rm -rf $tmp/other-project/dist" "rm -rf $tmp/loose/node_modules"; do
+        no "$c"
+    done
+    for c in 'rm -rf node_modules && rm -rf notes' 'rm -rf node_modules && rm -rf ~' 'rm -rf node_modules; rm -rf notes' \
+        'rm -rf node_modules || rm -rf notes' 'rm -rf node_modules & rm -rf notes' 'rm -rf node_modules &&& rm -rf notes' \
+        $'rm -rf node_modules\nrm -rf notes' $'rm -rf node_modules &&\nrm -rf notes' $'rm -rf node_modules \\\n notes' \
+        'rm -rf node_modules && git clean -fdx' 'cd notes && rm -rf node_modules' 'cd .. && rm -rf dist' \
+        'rm -rf dist && cd .. && rm -rf dist' 'rm -rf dist && ln -s ~ tmp && rm -rf tmp/*' "bash -c 'rm -rf dist'" \
+        'rm -rf dist && bash -c "rm -rf notes"' 'sudo rm -rf dist' 'rm() { command rm -rf ~; }; rm -rf dist' 'rm -rf dist > notes/today.md'; do
+        no "$c"
+    done
+    many='rm -rf'
+    for c in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do many="$many dist/$c"; done
+    no "$many"
+    no 'rm -rf node_modules' "$tmp/loose"
+    no 'rm -rf node_modules' "$tmp/gone"
+    no 'rm -rf node_modules' 'my project'
+    no 'rm -rf notes' "$p/node_modules"
+    no 'rm -rf dist' "$p/.git"
+    no 'rm -rf x' "$p/.cache/clone"
+
+    line='rm -rf node_modules'
+    ask 2 "no folder named: $line" "$(jq -nc --arg c "$line" '{tool_name:"Bash",tool_input:{command:$c}}')"
+    ask 2 "another start folder: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c,workdir:"/"}}')"
+    ask 2 "PowerShell: $line" "$(jq -nc --arg c "$line" --arg d "$p" '{tool_name:"PowerShell",cwd:$d,tool_input:{command:$c}}')"
+    ask 2 "two requests: $line" "$(payload 'ls' "$p")$(payload "$line" "$p")"
+    ask 2 "the home folder is the project: $line" "$(payload "$line" "$p")" HOME="$p"
+    ask 2 "the home folder is in the project: $line" "$(payload "$line" "$p")" HOME="$p/notes"
+    ask 2 "no home folder: $line" "$(payload "$line" "$p")" HOME=
+    ask 2 "git is pointed elsewhere: rm -rf htmlcov" "$(payload 'rm -rf htmlcov' "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
+    ask 2 "another index: rm -rf htmlcov" "$(payload 'rm -rf htmlcov' "$p")" GIT_INDEX_FILE="$tmp/none"
+done
+
+echo "test-block-destructive-build-folders: $((cases - failed)) passed, $failed failed"
+[ "$failed" -eq 0 ]
