@@ -219,7 +219,7 @@ line and no per-ticket reason.
     For a key at `operator` the decision must be newer than every record of the
     key, its parent and the station default in force. He gets a Telegram line
     naming his keys and the ones you signed; if it fails, no row is written.
-  - **The alert seams.** The alert runs `scripts/handover/chief-kit/spec-signer-alert.sh`
+  - **The alert seams.** The alert runs `scripts/handover/spec-signer-alert.sh`
     for 30 seconds at most. It is refused, and nothing is written where it
     must succeed, while `MERGE_BLOCK_ALERT_CMD`, `TELEGRAM_ACCESS_PATH` or
     `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
