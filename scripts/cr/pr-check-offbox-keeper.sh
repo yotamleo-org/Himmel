@@ -116,8 +116,10 @@ clean_up() {
         if gone; then
             for _ in 1 2 3 4 5; do
                 mounted && still || return 1
+                first=("${places[@]}")
                 no_file "${places[@]}"
                 case "$?" in 0) return 0 ;; 1) return 1 ;; esac
+                [ "$SECONDS" -lt "$((limit + 60))" ] || return 1
                 sleep 1
             done
             return 1

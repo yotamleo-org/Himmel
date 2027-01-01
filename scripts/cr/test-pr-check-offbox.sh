@@ -317,6 +317,7 @@ case " $* " in *" -uid "*" -quit "*)
     if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
         echo look >>"$HOME/.machine/whole-looks"
         if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
+            [ ! -e "$HOME/.machine/drops-mount" ] || { grep -v " /srv/late " "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; }
             echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
             exit 1
         fi
@@ -2226,28 +2227,48 @@ case_unclean_machine() {
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
 }
+looked_again() {
+    echo "$1" >"$M1/vanishing"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" && : >"$M1/sessions"
+    ask google
+}
+looks_are() { test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = "$1"; }
+ends_marked() {
+    check "vanishing-folder: $1: the run counts" ran_at google
+    check "vanishing-folder: $1: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
+    check "vanishing-folder: $1: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: $1: looks over the whole machine: $2" looks_are "$2"
+}
 case_vanishing_folder() {
     local times
     real_places
     jobs_are ok
+    mv "$CASE/home/.local/bin/ssh" "$CASE/home/.local/bin/ssh.real"
+    program "$CASE/home/.local/bin/ssh" '"$0.real" "$@"
+rc=$?
+echo "$rc" >>'"'$CASE'"'/ends
+exit "$rc"'
     for times in 0 1 4; do
-        echo "$times" >"$M1/vanishing"
-        rm -f "$M1/whole-looks" && : >"$M1/sessions"
-        ask google
+        looked_again "$times"
         check "vanishing-folder: $times looks fail: the run counts" ran_at google
         check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
-        check "vanishing-folder: $times looks fail: one more look is whole" test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = "$((times + 1))"
+        check "vanishing-folder: $times looks fail: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
+        check "vanishing-folder: $times looks fail: one more look is whole" looks_are "$((times + 1))"
     done
-    for times in 1 99; do
-        echo "$times" >"$M1/vanishing"
-        rm -f "$M1/whole-looks" "$M1/left-elsewhere" && : >"$M1/sessions"
-        [ "$times" = 99 ] || : >"$M1/left-elsewhere"
-        ask google
-        check "vanishing-folder: $times looks fail, and it is not clean: the run counts" ran_at google
-        check "vanishing-folder: $times looks fail, and it is not clean: it is marked" test -e "${M1%/*}/.offbox-unclean"
-        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
-    done
-    check "vanishing-folder: a look that never ends well is tried five times" test "$(wc -l <"$M1/whole-looks" | tr -d ' ')" = 5
+    looked_again 99
+    ends_marked "every look fails" 5
+    : >"$M1/left-elsewhere"
+    looked_again 1
+    ends_marked "the second look finds a file" 2
+    rm "$M1/left-elsewhere" && : >"$M1/late-mount" && : >"$M1/drops-mount"
+    looked_again 1
+    ends_marked "a mounted place is gone after the first look" 1
+    rm "$M1/late-mount" "$M1/drops-mount"
+    own_anchor
+    swap "$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" 'limit + 60' 'limit - 99999'
+    publish "$CASE_NAME"
+    looked_again 1
+    ends_marked "no time is left" 1
 }
 case_mounted_places() {
     local label row left
