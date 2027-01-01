@@ -651,6 +651,25 @@ mkdir -p "$M/failure-loop"
 printf '%s\n' '# memory inbox' '- one' '- two' > "$M/failure-loop/memory-inbox.md"
 QL_STUB_STARTED=2026-10-07T03:00:00Z mrun >/dev/null; rc=$?
 same 'failures panel: render succeeds, rc 0' "$rc" "0"
+mkdir -p "$W/node-stub"
+cat > "$W/node-stub/node" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$NODE_STUB_LOG"
+exit 1
+STUB
+chmod +x "$W/node-stub/node"
+echo '{}' > "$W/eval-runs.jsonl.journal.json"
+real_node="$(command -v node)"
+for tick in tick-stub tick-stub-stall; do
+    PATH="$W/node-stub:$W/bin:$PATH" NODE_STUB_LOG="$W/node-$tick.log" QL_STUB_STARTED=2026-10-07T03:00:00Z \
+        BOARD_TICK="$W/bin/$tick" BOARD_TICK_TIMEOUT_MS=1500 STALL_AFTER_POOL=1 TICK_ARGV_LOG="$W/argv-rates.log" \
+        BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+        "$real_node" "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/rates.json" >/dev/null 2>&1
+    same "failures panel: $tick gives a board, rc 0" "$?" 0
+done
+rm -f "$W/eval-runs.jsonl.journal.json"
+contains 'failures panel: the rates come from the archived ledger' "$(cat "$W/node-tick-stub.log" 2>/dev/null)" 'compact-ledgers.mjs'
+lacks 'failures panel: a cut-off tick leaves the archived ledger unread' "$(cat "$W/node-tick-stub-stall.log" 2>/dev/null)" 'compact-ledgers.mjs'
 : > "$FL"
 mrun >/dev/null; rc=$?
 same 'failures panel: no lock start, rc 0' "$rc" "0"

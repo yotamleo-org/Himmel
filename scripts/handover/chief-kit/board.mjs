@@ -13,7 +13,8 @@
 //
 // Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s) with no part finished; no board is written.
 // After a stalled tick with finished parts, every program the board starts ends within 2.5 times that limit (100 s) of the
-// board's start, its GitHub reads within 0.75 times (30 s) in all, so that the state job's 120 s are enough to write it.
+// board's start, its GitHub reads within 0.75 times (30 s) in all, and the failure rates are left out (their ledger can take
+// minutes to unpack), so that the state job's 120 s are enough to write it.
 //
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
@@ -552,7 +553,7 @@ const trend = { cost: null, exploration: null, failures: null };
         if (existsSync(inboxPath)) inbox = readFileSync(inboxPath, 'utf8').split('\n').filter((l) => l.startsWith('- ')).length;
         trend.failures = { since: start, memory_inbox: inbox, classes: [] };
         if (!sorted.length) return;
-        const toolHealth = readToolHealth(process.env, new URLSearchParams({ since: start }));
+        const toolHealth = timedOut ? {} : readToolHealth(process.env, new URLSearchParams({ since: start }));
         const rates = toolHealth.class_rates || {}, counts = toolHealth.class_counts || {};
         const rateOf = (cls, c) => (typeof rates[cls] === 'number' && counts[cls] === c.events ? rates[cls] : null);
         trend.failures.classes = sorted.map(([cls, c]) => ({ class: redact(cls), sessions: c.workers.size, events: c.events, rate: rateOf(cls, c),
