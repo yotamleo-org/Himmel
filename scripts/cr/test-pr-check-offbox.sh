@@ -268,8 +268,11 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+    program "$login/sleep" 'if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
+exec '"$(command -v sleep)"' "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
-    program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
+    program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
+name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
@@ -323,6 +326,16 @@ fi
 case " $* " in *" -uid "*" -quit "*)
     for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
+    if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
+        if [ -e "$HOME/.offbox-unclean" ]; then echo marked; else echo open; fi >>"$HOME/.machine/whole-looks"
+        [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/mount-edit"; }
+        [ ! -e "$HOME/.machine/mark-sticks" ] || { rm "$HOME/.offbox-unclean" && mkdir "$HOME/.offbox-unclean"; }
+        if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
+            [ ! -e "$HOME/.machine/left-half" ] || echo /srv/left
+            echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
+            exit 1
+        fi
+    fi
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
@@ -1526,7 +1539,7 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
-    local no rest empty="admission refused: wallet-empty" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
+    local no rest empty="admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
     printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"
@@ -2339,6 +2352,87 @@ case_unclean_machine() {
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
 }
+looked_again() {
+    echo "$1" >"$M1/vanishing"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" "$CASE/says" && : >"$M1/sessions" && mounts_of >"$M1/table"
+    [ "$#" = 1 ] || ln -s "$2" "${M1%/*}/.offbox-unclean"
+    ask google
+}
+looks_are() { test "$(tr '\n' ' ' <"$M1/whole-looks")" = "$1"; }
+ends_marked() {
+    check "vanishing-folder: $1: the run counts" ran_at google
+    check "vanishing-folder: $1: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
+    check "vanishing-folder: $1: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: $1: the looks over the whole machine" looks_are "$2"
+}
+case_vanishing_folder() {
+    local times looks=""
+    real_places
+    jobs_are ok
+    mv "$CASE/home/.local/bin/ssh" "$CASE/home/.local/bin/ssh.real"
+    program "$CASE/home/.local/bin/ssh" '"$0.real" "$@" 2>'"'$CASE'"'/says.$$
+rc=$?
+cat '"'$CASE'"'/says.$$ >>'"'$CASE'"'/says
+cat '"'$CASE'"'/says.$$ >&2
+echo "$rc" >>'"'$CASE'"'/ends
+exit "$rc"'
+    for times in 0 1 4; do
+        case "$times" in 0) looks="marked " ;; 1) looks="marked marked " ;; 4) looks="marked marked marked marked marked " ;; esac
+        looked_again "$times"
+        check "vanishing-folder: $times looks fail: the run counts" ran_at google
+        check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
+        check "vanishing-folder: $times looks fail: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
+        check "vanishing-folder: $times looks fail: one more look is whole, and the mark stands during each" looks_are "$looks"
+    done
+    looked_again 99
+    ends_marked "every look fails" "$looks"
+    check "vanishing-folder: every look fails: the mark is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, so the machine is marked as not clean$" "$CASE/says"
+    : >"$M1/left-elsewhere"
+    looked_again 1
+    ends_marked "the second look finds a file" "marked marked "
+    rm "$M1/left-elsewhere" && : >"$M1/left-half"
+    looked_again 1
+    ends_marked "the look that fails finds a file" "marked "
+    rm "$M1/left-half" && : >"$M1/late-mount" && echo '/ \/srv\/late /d' >"$M1/mount-edit"
+    looked_again 1
+    ends_marked "a mounted place goes away during a look that fails" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit"
+    looked_again 0
+    ends_marked "a mounted place goes away during a whole look" "marked "
+    echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
+    looked_again 1
+    ends_marked "another disk is at the place after the first look" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit" && printf '$a\\\nnone /srv/late ext4 rw 0 0\n' >"$M1/sleep-edit"
+    looked_again 1
+    ends_marked "a mounted place goes away during a look and is back before the next" "marked "
+    rm "$M1/sleep-edit"
+    rm "$M1/late-mount" && printf '$a\\\nnone /srv/new ext4 rw 0 0\n' | tee "$CASE/adds" >"$M1/mount-edit"
+    looked_again 0
+    check "vanishing-folder: a new mounted place during a look: the machine is clean" clean_machine "$M1"
+    check "vanishing-folder: a new mounted place during a look is looked at" looks_are "marked marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo '/ \/srv\/new /d' >"$M1/sleep-edit"
+    looked_again 0
+    ends_marked "a new mounted place is gone before the next look" "marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo /srv/new >"$M1/left-on"
+    looked_again 0
+    ends_marked "a new mounted place has a file" "marked marked "
+    rm "$M1/left-on" && : >"$M1/mark-sticks"
+    looked_again 0
+    ends_marked "the mark cannot be taken away" "marked "
+    check "vanishing-folder: the mark cannot be taken away: it is said" grep -qx "offbox-guest: cannot take the mark away, so the machine stays marked as not clean" "$CASE/says"
+    rm "$M1/mark-sticks"
+    looked_again 1 "$CASE/nowhere/mark"
+    check "vanishing-folder: the mark cannot be written: no second look" looks_are "open "
+    check "vanishing-folder: the mark cannot be written: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: the mark cannot be written: it is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, and the machine cannot be marked as not clean$" "$CASE/says"
+    : >"$M1/early-mark"
+    looked_again 1
+    check "vanishing-folder: a mark made during the run: the run counts" ran_at google
+    check "vanishing-folder: a mark made during the run: the machine is still looked at" looks_are "marked marked "
+    check "vanishing-folder: a mark made during the run: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
+    check "vanishing-folder: a mark made during the run stays after a clean look" test -e "${M1%/*}/.offbox-unclean"
+    rm "$M1/early-mark"
+}
 case_mounted_places() {
     local label row left
     real_places
@@ -3133,7 +3227,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine vanishing-folder mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

@@ -10,6 +10,7 @@ setup/footprint.md
 setup/profiles/README.md
 setup/new-machine.md
 setup/remote-setup.md
+setup/update.md
 setup/updating.md
 setup/migrating.md
 daily-loop.md
