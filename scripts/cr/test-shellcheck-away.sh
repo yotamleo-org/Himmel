@@ -23,7 +23,7 @@ cat > "$t/bin/ssh" <<'FAKE'
 #!/usr/bin/env bash
 while [ "$#" -gt 0 ]; do case "$1" in -o) shift 2 ;; -O) exit 0 ;; *) break ;; esac; done
 [ "$1" != dead ] || { echo 'ssh: no route to dead' >&2; exit 255; }
-HOME=$FAR exec sh -c "$2"
+cd "$FAR" && HOME=$FAR exec sh -c "$2"
 FAKE
 program() {
     mkdir -p "$1/bin" && cat > "$1/bin/shellcheck" <<FAKE && chmod +x "$1/bin/shellcheck"
@@ -41,7 +41,7 @@ cat > "$t/bin/instabox" <<FAKE
 #!/usr/bin/env bash
 if [ "\$1" = delete-after ]; then echo "\$*" > "$t/renewed"; exit 0; fi
 [ "\$1 \$3 \$4 \$6" = 'exec --stdin --timeout --' ] && [ "\$2" != gone ] || { echo 'no such machine' >&2; exit 1; }
-HOME=$t/box exec sh -c "\$7"
+cd "$t/box" && HOME=$t/box exec sh -c "\$7"
 FAKE
 printf '#!/usr/bin/env bash\nshift 3\nexec "$@"\n' > "$t/bin/timeout"
 chmod +x "$t/bin/ssh" "$t/bin/instabox" "$t/bin/timeout" && program "$t/box/.cache/himmel/shellcheck-$version" "${version%.*}" && program "$FAR/.cache/himmel/shellcheck-$version" "${version%.*}" || exit 2
@@ -65,7 +65,7 @@ machine "$other"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
 hold() { python3 -I -c 'import fcntl, sys, time; f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(20)' "$FAR/.cache/himmel/shellcheck-slot.$1" & }
-if [ ! -r /proc/meminfo ] || [ "$(awk '/^MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)" -ge 5 ]; then
+if ! command -v free > /dev/null || [ "$(free -g | awk 'NR == 2 { print $7 }')" -ge 5 ]; then
     hold 0
     sleep 1; SECONDS=0
     "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"

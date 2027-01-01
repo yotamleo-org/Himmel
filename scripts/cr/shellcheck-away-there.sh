@@ -15,14 +15,10 @@ case "$verb" in
         cd "$at/tree" && bin=$(cat ../away/bin) || exit 2
         while IFS= read -r -d '' one; do set -- "$@" "$one"; done
         exec python3 -I -c '
-import fcntl, os, sys, time
+import fcntl, os, shutil, subprocess, sys, time
 places, slot, *run = sys.argv[1:]
 def room():
-    try:
-        with open("/proc/meminfo") as f:
-            return any(l.startswith("MemAvailable:") and int(l.split()[1]) >= 4 << 20 for l in f)
-    except FileNotFoundError:
-        return True
+    return not shutil.which("free") or int(subprocess.check_output(["free", "-g"]).split()[12]) >= 4
 end = time.monotonic() + 570
 while time.monotonic() < end:
     for n in range(int(places)):
