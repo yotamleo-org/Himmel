@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
 # Required: conventional commit  type[(scope)]: message
-# A ticket reference is required once a tracker is chosen (TRACKER, git config
-# himmel.tracker, JIRA_PROJECT_KEY or TICKET_ID_PATTERN); TICKET_ID_REQUIRED=1|0
-# decides it outright. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
-# (PROJECT-N), else himmel's own `#N` enumeration — the no-Jira ticket system
-# the handover skill's new-epic/new-task allocates, not a relaxed fallback.
-# scripts/lib/project-mode.sh resolves all of it.
 # Skips: merge commits and revert commits. fixup/squash skip only the shape check.
 
 # Resolve the message file, and FAIL CLOSED when there is not one.

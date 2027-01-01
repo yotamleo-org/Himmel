@@ -88,12 +88,16 @@ gate_noticket() {
     && bash scripts/hooks/check-commit-msg.sh "$work/msg-noticket.txt" >/dev/null 2>&1)
 }
 set +e
+gate_noticket; rc_default=$?
+git -C "$proj" config himmel.tracker local
 gate_noticket; rc_no_env=$?
 printf 'TICKET_ID_REQUIRED=0\n' > "$proj/.env"
 gate_noticket; rc_env=$?
 rm -f "$proj/.env"
+git -C "$proj" config --unset himmel.tracker
 set -e
-[ "$rc_no_env" -ne 0 ] || fail "control: a ticket-less message passed with no opt-out"
+[ "$rc_default" -eq 0 ] || fail "with no ticket system chosen a ticket-less message was refused"
+[ "$rc_no_env" -ne 0 ] || fail "control: a ticket-less message passed with the local list chosen"
 [ "$rc_env" -eq 0 ] || fail "TICKET_ID_REQUIRED=0 in the adopter project's .env did not reach the commit gate (rc=$rc_env)"
 echo "ok: adopted commit gate reads TICKET_ID_REQUIRED=0 from the project .env"
 

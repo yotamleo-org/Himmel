@@ -74,7 +74,7 @@ expect_rc "malformed conventional commit still rejects" 1 "not conventional"
 expect_rc "garbage rejected under explicit opt-out" 1 "not conventional" TICKET_ID_REQUIRED=0
 expect_rc "garbage rejected under Jira posture" 1 "not conventional" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME
-optout_out=$(run_gate "chore: no ticket id here" 2>&1)
+optout_out=$(run_gate "chore: no ticket id here" TRACKER=local 2>&1)
 case "$optout_out" in
   *"Opt out entirely with TICKET_ID_REQUIRED=0 in ~/.himmel/himmel.conf"*)
     printf '  PASS  %s\n' "ticket opt-out hint names ~/.himmel/himmel.conf" ;;
@@ -357,8 +357,8 @@ expect_mode_rc "TRACKER=none + TICKET_ID_REQUIRED=0 still passes" 0 "" \
   "$R" "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=0
 expect_mode_rc "TRACKER=none + required + an explicit TICKET_ID_PATTERN still gates on it" 1 \
   "no ticket reference matched: A-[0-9]+" "$R" "chore: no ticket id here" TRACKER=none TICKET_ID_REQUIRED=1 "TICKET_ID_PATTERN=A-[0-9]+"
-expect_mode_rc "tracker local accepts the LOCAL-N prefix" 0 "" "$R" "chore: LOCAL-7 wire the thing"
-expect_mode_rc "tracker local rejects a prefix glued to a word (NOTLOCAL-7)" 1 "" "$R" "chore: NOTLOCAL-7 wire the thing"
+expect_mode_rc "tracker local accepts the LOCAL-N prefix" 0 "" "$R" "chore: LOCAL-7 wire the thing" TRACKER=local
+expect_mode_rc "tracker local rejects a prefix glued to a word (NOTLOCAL-7)" 1 "" "$R" "chore: NOTLOCAL-7 wire the thing" TRACKER=local
 expect_mode_rc "a multi-line TICKET_ID_PATTERN is refused, never cut to its first line" 1 "multi-line" \
   "$R" "chore: A-1 wire the thing" "TICKET_ID_PATTERN=A-[0-9]+"$'\n'"B-[0-9]+"
 expect_mode_rc "a multi-line TICKET_ID_REQUIRED fails closed, never drops the pattern" 1 "TICKET_ID_REQUIRED" \
