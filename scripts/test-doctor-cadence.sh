@@ -152,7 +152,10 @@ for left in job sink stuck; do
     [ "$left" = job ] || { kill -9 "$old_pid"; wait "$old_pid" 2>/dev/null; }
     if [ "$left" = stuck ]; then
         PATH="$W/no-sleep:$PATH" credit_cad "$W/credit-send.sh"
-        check "an old sender that hangs does not hold the alerts back" "$(credit_alert 5; credit_alert 9)" "$(sort -u "$CREDIT_SENT")"
+        for day in 5 9; do
+            n="$(grep -cxF -- "$(credit_alert "$day")" "$CREDIT_SENT")"
+            [ "$n" -ge 1 ] && [ "$n" -le 2 ] && pass "an old sender that hangs: the alert for day $day arrives at least once and at most twice ($n)" || fail "an old sender that hangs: the alert for day $day arrives at least once and at most twice (got $n)"
+        done
         : > "$CREDIT_SENT.go"
         i=0; while [[ "$(ps -ww -U "$(id -u)" -o args=)" == *"$P/scripts/handover/../luna/cadence-alert.sh fail"* ]] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
         continue
