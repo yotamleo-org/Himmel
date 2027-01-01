@@ -99,10 +99,24 @@ rs_create_allowlist() (
     node -e 'require("fs").linkSync(process.argv[1], process.argv[2])' "$tmp" "$1"
 )
 
+RS_NOT_INSTALLED="himmel is not installed on this machine yet"
+
+rs_not_installed() {
+    case "$(node "$RS_ROOT/scripts/himmelctl/bin.js" scope get 2>&1 >/dev/null)" in
+        *"no himmelctl install profile found"*) return 0 ;;
+    esac
+    return 1
+}
+
+rs_install_fix() {
+    rs_fix "$RS_NOT_INSTALLED. Run: node $(printf '%q' "$RS_ROOT/scripts/himmelctl/bin.js") install --scope user, then run the same command again"
+}
+
 cmd_bot() {
     rs_preflight curl jq node bun
+    if rs_not_installed; then rs_install_fix; fi
     local access="$HOME/.claude/channels/telegram/access.json"
-    local access_id tok="" pasted=0 stored_tok stored_id="" prev_tok="" conflict crc err out rc detail lbl doc state
+    local access_id tok="" pasted=0 already=0 stored_tok stored_id="" prev_tok="" conflict crc err out rc detail lbl doc state
 
     access_id=$(rs_access_id "$access") \
         || rs_fix "$(rs_tilde "$access") must hold exactly one Telegram id, like {\"allowFrom\":[\"123456789\"]}, and it does not: it was left unchanged. Fix it or move it away, then run the same command again"
@@ -117,6 +131,7 @@ cmd_bot() {
         pasted=1
     else
         [ -n "$stored_tok" ] || rs_fix "no bot token is stored yet: run the same command again and paste the token from @BotFather"
+        already=1
         tok=$stored_tok
     fi
     RS_TOKEN=$tok
@@ -138,37 +153,44 @@ cmd_bot() {
         fi
 
         if [ "$RS_TOKEN" = "$stored_tok" ]; then
-            rs_step "the token is already stored" skip
+            already=1
         else
             prev_tok=$stored_tok
             err=$(printf '%s\n' "$RS_TOKEN" | rs_store_token 2>&1) \
                 || rs_fix "the token could not be saved (${err#store refused: }): fix that, then run the same command again"
-            out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items distinct-tokens --json 2> /dev/null)
-            rc=$?
-            state=$(printf '%s' "$out" | jq -r '[.items[]? | select(.id == "distinct-tokens")] | first | .severity // ""' 2> /dev/null)
-            if [ "$rc" -ne 0 ] || [ -z "$state" ]; then
-                rs_fix "the new token is saved, but it could not be checked against your other bots because himmelctl status gave no answer: run the same command again, and if it repeats tell your chief"
-            fi
-            case "$state" in
-                degraded | red)
-                    detail=$(rs_clean "$(printf '%s' "$out" | jq -r '[.items[] | select(.id == "distinct-tokens")] | first | .detail // ""' 2> /dev/null)")
-                    if [ -n "$prev_tok" ]; then
-                        if printf '%s\n' "$prev_tok" | rs_store_token > /dev/null 2>&1; then
-                            rs_fix "the new token collides with another bot (${detail:0:160}), so the previous token was restored: make a new bot with @BotFather (send /newbot), then run the same command again"
-                        fi
-                        rs_fix "the new token collides with another bot (${detail:0:160}) and the previous token could NOT be put back, so the new token is still saved: put your previous token back into $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
-                    fi
-                    if rs_store_remove > /dev/null 2>&1; then
-                        rs_fix "the new token collides with another bot (${detail:0:160}), so it was removed again: make a new bot with @BotFather (send /newbot), then run the same command again"
-                    fi
-                    rs_fix "the new token collides with another bot (${detail:0:160}) and could NOT be removed again: delete the TELEGRAM_BOT_TOKEN line in $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
-                    ;;
-            esac
-            rs_step "the token is saved"
         fi
-        prev_tok=""
-        stored_tok=""
     fi
+
+    out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items distinct-tokens --json 2> /dev/null)
+    rc=$?
+    state=$(printf '%s' "$out" | jq -r '[.items[]? | select(.id == "distinct-tokens")] | first | .severity // ""' 2> /dev/null)
+    if [ "$rc" -ne 0 ] || [ -z "$state" ]; then
+        if rs_not_installed; then rs_install_fix; fi
+        rs_fix "the token is saved, but it could not be checked against your other bots because himmelctl status gave no answer: run the same command again, and if it repeats tell your chief"
+    fi
+    case "$state" in
+        degraded | red)
+            detail=$(rs_clean "$(printf '%s' "$out" | jq -r '[.items[] | select(.id == "distinct-tokens")] | first | .detail // ""' 2> /dev/null)")
+            if [ "$already" = 1 ]; then
+                rs_fix "the stored token collides with another bot (${detail:0:160}): make a new bot with @BotFather (send /newbot), then run: bash scripts/remote-setup/remote-setup.sh bot --replace"
+            fi
+            if [ -n "$prev_tok" ]; then
+                if printf '%s\n' "$prev_tok" | rs_store_token > /dev/null 2>&1; then
+                    rs_fix "the new token collides with another bot (${detail:0:160}), so the previous token was restored: make a new bot with @BotFather (send /newbot), then run the same command again"
+                fi
+                rs_fix "the new token collides with another bot (${detail:0:160}) and the previous token could NOT be put back, so the new token is still saved: put your previous token back into $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
+            fi
+            if rs_store_remove > /dev/null 2>&1; then
+                rs_fix "the new token collides with another bot (${detail:0:160}), so it was removed again: make a new bot with @BotFather (send /newbot), then run the same command again"
+            fi
+            rs_fix "the new token collides with another bot (${detail:0:160}) and could NOT be removed again: delete the TELEGRAM_BOT_TOKEN line in $(rs_tilde "$HOME")/.claude/channels/telegram/.env by hand, then run the same command again"
+            ;;
+    esac
+    if [ "$pasted" = 1 ]; then
+        if [ "$already" = 1 ]; then rs_step "the token is already stored" skip; else rs_step "the token is saved"; fi
+    fi
+    prev_tok=""
+    stored_tok=""
 
     if [ "$pasted" = 1 ] || [ -z "$access_id" ]; then
         rs_pair
@@ -190,6 +212,7 @@ cmd_bot() {
     out=$(node "$RS_ROOT/scripts/himmelctl/bin.js" bridge enable 2> /dev/null)
     rc=$?
     if [ "$rc" -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok == true' 2> /dev/null)" != true ]; then
+        if rs_not_installed; then rs_install_fix; fi
         detail=$(rs_clean "$(printf '%s' "$out" | jq -r '.detail // "no detail"' 2> /dev/null)")
         rs_fix "the bridge could not be turned on (${detail:0:200}): fix that, then run the same command again"
     fi
@@ -197,6 +220,7 @@ cmd_bot() {
 
     doc=$("$BASH" "$RS_SELF_DIR/remote-setup.sh" status --json 2> /dev/null)
     if [ "$(printf '%s' "$doc" | jq -r '.parts[0].state // "error"' 2> /dev/null)" != ok ]; then
+        if rs_not_installed; then rs_install_fix; fi
         detail=$(rs_clean "$(printf '%s' "$doc" | jq -r '.parts[0].detail // "no detail"' 2> /dev/null)")
         rs_fix "the bridge is not healthy yet (${detail:0:200}): wait a minute, then run the same command again"
     fi
@@ -346,7 +370,9 @@ EOF
     csv=$(printf '%s' "$ids" | tr -s ' ' ',' | sed 's/^,//')
     raw=$(node "$RS_ROOT/scripts/himmelctl/bin.js" status --items "$csv" --json 2>/dev/null)
     qrc=$?
-    if [ "$qrc" -ne 0 ]; then
+    if [ "$qrc" -ne 0 ] && rs_not_installed; then
+        qerr=$RS_NOT_INSTALLED
+    elif [ "$qrc" -ne 0 ]; then
         qerr="himmelctl status failed (exit $qrc)"
     elif ! printf '%s' "$raw" | jq -e '.items | type == "array"' >/dev/null 2>&1; then
         qerr="himmelctl status gave no readable answer"
@@ -435,7 +461,10 @@ EOF
     p_cmd=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].command // empty")
     p_err=$(printf '%s' "$doc" | jq -r ".parts[$first_idx].error // empty")
     case "$p_state" in
-        error) rs_fix "part $p_num ($p_name) could not be read: $p_err. Run the same command again" ;;
+        error)
+            if [ "$p_err" = "$RS_NOT_INSTALLED" ]; then rs_install_fix; fi
+            rs_fix "part $p_num ($p_name) could not be read: $p_err. Run the same command again"
+            ;;
         "not set") rs_fix "part $p_num ($p_name) is not set up. Run: $p_cmd" ;;
         *)
             if [ -z "$p_cmd" ]; then

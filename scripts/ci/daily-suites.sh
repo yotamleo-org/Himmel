@@ -105,8 +105,8 @@ run_locked() {
         FILENAME == ARGV[1] { order[++total] = $0; next }
         FILENAME == ARGV[2] { old[$1] = $0; next }
         rc != 0 && rc != 1 { next }
-        /^\[(PASS|FLAKE)\] / { split($0, w, " "); mark(w[2], "pass") }
-        /^\[(FAIL|TIMEOUT)\] / { split($0, w, " "); mark(w[2], "red") }
+        /^\[PASS\] / { split($0, w, " "); mark(w[2], "pass") }
+        /^\[(FAIL|FLAKE|TIMEOUT)\] / { split($0, w, " "); mark(w[2], "red") }
         index($0, "ALREADY GREEN at " sha ",") == 1 && match($0, /not started again: [^,]+/) { mark(substr($0, RSTART + 19, RLENGTH - 19), "pass") }
         END {
             for (i = 1; i <= total; i++) {

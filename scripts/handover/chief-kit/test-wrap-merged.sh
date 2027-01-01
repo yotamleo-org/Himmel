@@ -235,7 +235,7 @@ SP="$W/sp ace"
 mkdir -p "$SP/scripts/handover" "$SP/scripts/lib"
 cp -R "$HERE" "$SP/scripts/handover/chief-kit"
 cp -R "$HERE/../../lib/." "$SP/scripts/lib/"
-printf '#!/usr/bin/env bash\necho "close $*" >> "$WM_CALLS"\n' > "$SP/scripts/handover/chief-kit/close-wrapped-worker.sh"
+printf '#!/usr/bin/env bash\necho "close $*" >> "$WM_CALLS"\n' > "$SP/scripts/handover/close-wrapped-worker.sh"
 printf 'import { appendFileSync } from "node:fs"\nappendFileSync(process.env.WM_CALLS, "board " + process.argv.slice(2).join(" ") + "\\n")\n' > "$SP/scripts/handover/chief-kit/board.mjs"
 rc=0; out="$(env -u WM_CLOSE -u WM_BOARD -u WM_JIRA bash "$SP/scripts/handover/chief-kit/wrap-merged.sh" --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER" 2>&1)" || rc=$?
 calls="$(cat "$WM_CALLS")"
@@ -477,7 +477,7 @@ check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
 cat > "$W/bin/focus-tmo" <<'EOS'
 #!/usr/bin/env bash
-tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+ps -ww -o args= -p "$PPID" | awk '{print $4}' > "$WM_TMO_OUT"
 echo focus=ok
 EOS
 chmod +x "$W/bin/focus-tmo"

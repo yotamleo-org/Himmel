@@ -171,7 +171,7 @@ function v1Groups(table, text) {
   }));
 }
 
-const DROPPED = new RegExp(readFileSync(join(ROOT, 'scripts/handover/chief-kit/platform-dropped.re'), 'utf8')
+const DROPPED = new RegExp(readFileSync(join(ROOT, 'scripts/handover/platform-dropped.re'), 'utf8')
   .split('\n').find((l) => l && !l.startsWith('#')).replace('(?-i:', '(?:'), 'i');
 
 function supported(groups) {
