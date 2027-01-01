@@ -154,7 +154,7 @@ const KIND = { build: "building", design: "designing", review: "reviewing", othe
 const INSIDE = {
   todo: "A ticket gets a design, the design is approved, then it is ready to start. A ready ticket can still wait on another, or have parts already merged.",
   agent: "Handed to an agent, who builds it and tests its own work before anyone reviews it. Stuck and paused are side states.",
-  built: "The proof runs first, in a sandbox or on a test machine. Then other agents review and the agent fixes. When tests, proof and review all pass on the same change, a pull request opens.",
+  built: "The proof runs first, in a sandbox or on a test machine. When tests and proof pass on the same change, a pull request opens. Review comes after that.",
   review: "A reviewer reads the pull request, the agent answers the comments, and that repeats until it is approved.",
   checks: "CI runs on every new change. A failure goes back to the agent, and CI runs again on the fix.",
   go: "CI passed and the agent says it is ready. A chief starts the final checklist and signs the go.",

@@ -26,7 +26,7 @@
 
    | Suites | Local command |
    |---|---|
-   | `marketplace/plugins/claude-hud/tests/` | in `marketplace/plugins/claude-hud`: `<install>`, `npm run build`, then `node --test tests/<file>` |
+   | `marketplace/plugins/claude-hud/tests/` | in `marketplace/plugins/claude-hud`: `<install>`, then `npm test -- tests/<file>` |
    | `marketplace/plugins/pstack/skills/statechart/scripts/test/` | in `marketplace/plugins/pstack/skills/statechart/scripts`: `<install>`, then `node --disable-warning=ExperimentalWarning --test test/<file>` |
    | `scripts/api-lane/*.test.mjs` | `node --test <path>` |
    | `scripts/handover/chief-kit/critic-policy.test.ts` | `bun test <path>` |
