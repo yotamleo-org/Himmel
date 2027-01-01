@@ -33,35 +33,36 @@ because the agents look in different places. Nothing goes into your home folder
 and nothing into the menu of T3 Code. A skill of your own with one of these
 names stays, and the install says so. Uninstalling Himmel takes them out again.
 
-## Who reviews a change
+## Cross-family code review
 
-Before an agent merges a change, a second agent reads its difference once and
-looks for faults. If something has to be repaired, it looks at the repair too.
-This is on from the start. You choose per project:
+Before an agent merges a change, a model of another family reviews the diff
+once: Claude's work goes to GPT, Grok or Gemini, and theirs to Claude. Models
+of one family tend to miss the same faults. Findings are fixed, and the same
+reviewer looks at the fix. The review is on by default and uses quota of the
+reviewing agent. You configure it per project with `git config --local`:
 
 | Setting | Value | What happens |
 |---|---|---|
-| `himmel.secondReviewer` | not set, or `himmel` | Himmel chooses: another model family if you have one, otherwise the same, and the agent says so |
-| | `other-family` | only another family; if none can read, the agent tells you at once what is missing |
-| | a model name | this model first, then Himmel's choice |
-| | `off` | no second agent |
-| `himmel.reviewers` | not set | for a large or risky change a judge also checks that it does what was asked |
-| | `1` or `2` | never a judge, or always one |
-| `himmel.coderabbit` | `true` | CodeRabbit's open findings must be answered; if it does not come, the merge goes on |
+| `himmel.codeReview` | `cross-family` (default) | another family if one is installed and has quota, otherwise the same family, and the report says so |
+| | `cross-family-only` | no fallback: if no other family can review, the agent says so at once and does not merge |
+| | a model name | this model first, then the default order |
+| | `off` | no code review |
+| `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
+| | `always`, `never` | for every change, or for none |
+| `himmel.coderabbit` | `true` | open CodeRabbit findings block the merge; a missing CodeRabbit review does not |
 | `himmel.coderabbitRequired` | `true` | with the line above: the merge waits for CodeRabbit |
 
-Set one with `git config --local`, for example:
-
 ```bash
-git config --local himmel.secondReviewer other-family
+git config --local himmel.codeReview cross-family-only
 ```
 
-Large or risky means: it changes or deletes stored data, touches sign-in,
-rights, money or secrets, changes how the project is tested or released, or
-reaches into more than one part of the project.
+Large or risky: it changes or deletes stored data, touches sign-in, rights,
+money or secrets, changes how the project is tested or released, or reaches
+into more than one part of the project.
 
-An update of Himmel can change which models it chooses. Your own choice stays,
-also one you made with an older setting.
+An update of Himmel can change the default order of models. Your own settings
+stay. `CR_REQUIRE_CROSS_MODEL` on this computer still counts and means
+`cross-family-only`.
 
 ## Good to know
 

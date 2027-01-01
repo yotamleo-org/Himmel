@@ -1,4 +1,4 @@
-# Which model reads a finished change, in this order. First column: the family that wrote it. An update of Himmel renews this file; a model of your own goes into the setting himmel.secondReviewer.
+# Which model reads a finished change, in this order. First column: the family that wrote it. An update of Himmel renews this file; a model of your own goes into the setting himmel.codeReview.
 claude	gpt-6.2-sol grok-4.7 gemini-4-neon claude-sonnet-5-6
 gpt	claude-sonnet-5-6 grok-4.7 gemini-4-neon gpt-6.2-sol
 gemini	claude-sonnet-5-6 gpt-6.2-sol grok-4.7 gemini-4-neon
