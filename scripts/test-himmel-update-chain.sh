@@ -181,7 +181,7 @@ assert_contains "clean run: a graphify switch the install record does not know s
 himmel_wrote "$CHECKOUT_DIR/.claude/settings.local.json"
 assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-assert_contains "clean run: the apply step total matches the steps run" "\\[25/25\\] harness profiles (" "$out"
+assert_contains "clean run: the apply step total matches the steps run" "\\[26/26\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
@@ -195,7 +195,7 @@ out_r=$(HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "a clean-up that fails does not fail the update" "0" "$rc"
 assert_not_contains "the switch himmel wrote is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
-assert_contains "and the steps after it still run" "\\[25/25\\] harness profiles (" "$out_r"
+assert_contains "and the steps after it still run" "\\[26/26\\] harness profiles (" "$out_r"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
 assert_not_contains "clean run: no hermes step or row" "hermes" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
@@ -283,7 +283,7 @@ out=$(HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" \
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "abort: rc non-zero" "1" "$rc"
-assert_contains "abort: the step count still reaches its total" "\\[25/25\\] harness profiles (" "$out"
+assert_contains "abort: the step count still reaches its total" "\\[26/26\\] harness profiles (" "$out"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"

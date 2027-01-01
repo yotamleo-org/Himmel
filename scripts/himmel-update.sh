@@ -5160,7 +5160,7 @@ upd_print_parts() {
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
-    UPD_STEPS=24
+    UPD_STEPS=25
     check_pull_rc=0
     upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
@@ -5304,7 +5304,7 @@ report_running_sessions() {
 
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)" || SESSION_TABLE=""
-UPD_STEPS=25
+UPD_STEPS=26
 
 upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
