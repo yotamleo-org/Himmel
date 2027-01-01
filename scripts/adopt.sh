@@ -1394,25 +1394,25 @@ build_jira_cli() {
     echo "  jira CLI dist already built — skipping"
     return 0
   fi
-  local pm=""
+  local pm="" get=install
   if command -v npm >/dev/null 2>&1; then
-    pm=npm
+    pm=npm get=ci
   elif command -v bun >/dev/null 2>&1; then
     pm=bun
   fi
   if [[ -z "$pm" ]]; then
     echo "  jira CLI: skipping build (no npm or bun — install one to build dist/)." >&2
-    echo "  Manual: (cd scripts/jira && npm install && npm run build)" >&2
+    echo "  Manual: (cd scripts/jira && npm ci && npm run build)" >&2
     return 0
   fi
   echo "──── Building jira CLI (scripts/jira/dist) ────"
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: (cd scripts/jira && $pm install && $pm run build)"
+    echo "DRY: (cd scripts/jira && $pm $get && $pm run build)"
     return 0
   fi
   local ok=1
   if [[ "$pm" == "npm" ]]; then
-    ( cd "$jira_dir" && npm install --silent && npm run build --silent ) || ok=0
+    ( cd "$jira_dir" && npm ci --silent && npm run build --silent ) || ok=0
   else
     ( cd "$jira_dir" && bun install && bun run build ) || ok=0
   fi
@@ -1420,7 +1420,7 @@ build_jira_cli() {
     echo "  jira CLI built. Invoke: node $HIMMEL_ROOT/scripts/jira/dist/index.js --help"
   else
     echo "  WARNING: jira CLI build failed — continuing (the preflight flagged this too)." >&2
-    echo "  Manual: (cd scripts/jira && $pm install && $pm run build)" >&2
+    echo "  Manual: (cd scripts/jira && $pm $get && $pm run build)" >&2
   fi
 }
 
