@@ -777,7 +777,7 @@ scripts/test-tmp-reap.sh	gnu-flag	12	These Linux fixture checks use process iden
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
-scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	The fixture checks that the loopback allowance is declined when another network interface exists. The Linux interface probe selects that case at scripts/testing/test-claude-mock-turn.sh:85.
+scripts/testing/test-claude-mock-turn.sh	gnu-flag	1	The fixture checks that the loopback allowance is declined when another network interface exists. When the Linux interface probe at scripts/testing/test-claude-mock-turn.sh:85 returns no interfaces, including when procfs is missing, the test skips that case at :89.
 scripts/tmp-reap.sh	gnu-flag	6	These checks use procfs for session and judge-holder identity and liveness. Apply requires readable procfs on Linux at scripts/tmp-reap.sh:61, Darwin checks session liveness with kill -0 at :167, and judge holders are unknown without procfs at :475.
 scripts/uninstall.sh	gnu-flag	2	The supervisor check reads Linux process arguments when readable at scripts/uninstall.sh:1933, otherwise it queries ps at :1936. It verifies the process arguments before signaling the PID.
 scripts/uninstall.sh	mktemp	1
