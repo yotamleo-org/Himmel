@@ -41,9 +41,6 @@ check "a run inside a run needs no second place" "$(HIMMEL_TURN_HELD=scan bash "
 
 check "the exit code is the command's own" "$(bash "$LIB/turns.sh" scan -- sh -c 'exit 7'; echo $?)" 7
 check "a scan runs at the lowest priority" "$(bash "$LIB/turns.sh" scan -- sh -c 'ps -o nice= -p $$' | tr -d ' ')" 19
-if command -v taskset >/dev/null && [ "$(nproc)" -ge 4 ]; then
-    check "a scan sees a quarter of the processors" "$(bash "$LIB/turns.sh" scan -- nproc)" "$(($(nproc) / 4))"
-fi
 check "an unknown kind runs nothing" "$(bash "$LIB/turns.sh" lunch -- echo ran 2>/dev/null; echo $?)" 2
 : > "$W/file"
 check "a folder that cannot be made runs nothing" "$(HIMMEL_TURNS_DIR="$W/file/x" bash "$LIB/turns.sh" scan -- echo ran 2>/dev/null; echo $?)" 2

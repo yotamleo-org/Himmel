@@ -34,7 +34,7 @@ BIN="$W/bin"; mkdir -p "$BIN"
 cat > "$BIN/snyk" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_DIR/calls.log"
-[ "$1" = whoami ] || nice >> "$STUB_DIR/nice.log"
+[ "$1" = whoami ] || ps -o nice= -p $$ | tr -d ' ' >> "$STUB_DIR/nice.log"
 case "$1" in
     whoami)
         [ "${STUB_AUTH:-1}" = 1 ] || { echo "Authentication failed" >&2; exit 2; }

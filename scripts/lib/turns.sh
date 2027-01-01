@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Large scans take turns on a computer: one at a time.
-# Run: turns.sh scan -- <command...>, at the lowest priority and on at most a quarter of the processors (Linux) | Source: turn_take scan, held on fd 7 until the process ends.
+# Run: turns.sh scan -- <command...>, at the lowest priority | Source: turn_take scan, held on fd 7 until the process ends.
 # The place is a kernel lock, so it is free again when its holder ends, also by a kill. Exit 2: usage or no place can be made; the command did not run.
 
 # shellcheck source=flock.sh
@@ -40,9 +40,5 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     turn_take "$kind" || exit 2
     renice -n 19 -p "$$" >/dev/null
     ! command -v ionice >/dev/null || ionice -c 3 -p "$$"
-    if command -v taskset >/dev/null; then
-        n="$(nproc)"
-        [ "$n" -lt 4 ] || taskset -cp "$((n - n / 4))-$((n - 1))" "$$" >/dev/null || echo "turns: the scan is not held to a quarter of the processors" >&2
-    fi
     exec "$@"
 fi
