@@ -84,7 +84,7 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 		r.Status = end.ExitStatus()
 	}
 	classify(&r, filepath.Base(script))
-	if r.Kind == Deny || r.Kind == Allow && !over {
+	if !over && (r.Kind == Allow || r.Kind == Deny && r.EndKind == "") {
 		return r
 	}
 	if stopped == "" {
@@ -93,6 +93,9 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 			return r
 		}
 		stopped = "ENOBUFS"
+	}
+	if r.Kind == Deny {
+		return r
 	}
 	r.Kind, r.Reason = Timeout, stopped+killErr
 	return r
