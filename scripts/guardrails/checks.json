@@ -46,7 +46,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "no"
       },
       "needs": [
@@ -264,7 +264,7 @@
       "agents": {
         "claude": "yes",
         "codex": "yes",
-        "antigravity": "no",
+        "antigravity": "yes",
         "grok": "with-full-access"
       },
       "needs": [
@@ -368,7 +368,7 @@
       "audience": "everybody",
       "agents": {
         "claude": "yes",
-        "codex": "no",
+        "codex": "yes",
         "antigravity": "no",
         "grok": "no"
       },
@@ -1197,6 +1197,8 @@
         "pr.yml:part",
         "pr.yml:arch-package",
         "pr.yml:program",
+        "pr.yml:model-run",
+        "pr.yml:models",
         "pr.yml:tests",
         "test-record.yml:record",
         "test-record.yml:missing"
