@@ -4,6 +4,7 @@
 # mutate: scripts/telegram/quota-gauge.ts::    if (lane !== "glm" && lane !== "codex" && lane !== "claude") continue;
 # mutate-with: if (typeof lane !== "string") continue;
 # not-shown: the install wizard on a screen; it asks one question per entry of the settings list read here
+# not-shown: an old .env file; scripts/setup/test-migrate-env.sh covers a name there that is not one of Himmel's
 # tools: bun
 set -u
 
