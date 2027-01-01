@@ -12,10 +12,13 @@ export type MessageKey =
   | "label.today"
   | "label.week"
   | "label.tokens"
+  | "label.lastTurn"
   | "label.sessionStarted"
   | "label.lastReply"
   | "label.advisor"
   | "label.compactions"
+  | "label.agents"
+  | "label.workflows"
   // Status
   | "status.limitReached"
   | "status.allTodosComplete"
@@ -41,4 +44,4 @@ export type MessageKey =
 
 export type Messages = Record<MessageKey, string>;
 
-export type Language = "en" | "zh" | "zh-Hans" | "zh-Hant" | "zh-TW";
+export type Language = "en" | "zh" | "zh-Hans" | "zh-Hant" | "zh-TW" | "pt-BR";

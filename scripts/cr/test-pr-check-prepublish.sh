@@ -38,7 +38,7 @@ cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 state=$(cd "$(dirname "$0")/../../.." && pwd)
 work=${PWD##*/}
 echo asked > "$state/$work.asked"
-while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; esac; shift; done
+while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; --main) echo "$2" > "$state/$work.main" ;; --at-github) cp "$2" "$state/$work.at-github" ;; esac; shift; done
 case "$work" in
     nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
@@ -155,6 +155,7 @@ wait
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
+[ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
 ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2: a finding' && ! told lint 'PASS one' && ! told lint 'PASS three' && ! told lint ALLOWED; say $? "a red lint is refused and its finding shown" lint
