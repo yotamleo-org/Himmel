@@ -2882,7 +2882,7 @@ for w in 'cd ~/.ssh && cat plain' 'cd ~/.ssh; cat plain' 'cd ~/.ssh && cat pla*'
 done
 for w in 'cd ~/.ssh && ls -l' 'cd ~/.ssh && cat plain.pub' 'cd ~/.ssh && cat known_hosts config' 'cd ~/.aws && cat page' 'cd ~/.himmel && cat page' 'cd docs && cat a.md' \
     'cd docs && cat *.md' 'cd docs && grep -rn x sub' 'cd docs/sub && cat plain' "bash -c 'cd docs && cat a.md'" 'cd ~/.ssh && cd - && cat docs/a.md' 'cd gone && cat plain' \
-    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'env -uChome/.ssh cat plain' 'sudo -u D home/.ssh cat plain' 'env -u -Chome/.ssh cat plain' 'env --unset -Chome/.ssh cat plain' \
+    'pushd docs && cat a.md && popd' 'env -C docs cat a.md' 'cd docs && cat ../docs/a.md' 'cd . && env -uChome/.ssh cat plain' 'cd . && sudo -u D home/.ssh cat plain' 'cd . && env -u -Chome/.ssh cat plain' 'cd . && env --unset -Chome/.ssh cat plain' \
     'cd . && cd . && cd . && cd . && cd . && cd . && cd . && cat docs/a.md'; do
     assert_rc "11262 allowed: $w" 0 "$(go_rc "$w")"
 done
