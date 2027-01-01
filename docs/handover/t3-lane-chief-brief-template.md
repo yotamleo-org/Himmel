@@ -63,7 +63,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
 - Approve review rounds. A spec and plan are signed by the signing helper once a cross-family critic passed
   that exact revision (per the standing rules on spec signing and critic rounds).
 - Your workers push their branch, run `/pr-check`, open their PR, and report `READY`. Ensure every T3 worker
-  records author provenance (`{{HIMMEL_DIR}}/scripts/cr/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
+  records author provenance (`{{HIMMEL_DIR}}/scripts/handover/set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher --worktree <wt>`),
   records local suite evidence (`{{HIMMEL_DIR}}/scripts/cr/impacted-suites.sh --check <mb>..<head> --from-file <file> --record --branch <branch> --head <head>`,
   running every changed suite locally), and fills in `## Proof` in the PR body of every code change before it asks for a judge. Refresh the local
   Jira mirror (`jira mirror`) when a ticket is missing before running `ready-check.sh`.

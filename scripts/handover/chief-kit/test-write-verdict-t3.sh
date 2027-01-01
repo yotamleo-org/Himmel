@@ -4,10 +4,10 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
+WRITE_VERDICT="$REPO/scripts/handover/write-verdict.sh"
 LAUNCH_RECORD="$REPO/scripts/handover/launch-record.sh"
 JUDGE_DIR="$REPO/scripts/judge-dir.sh"
-SET_FAMILY="$REPO/scripts/cr/set-impl-family.sh"
+SET_FAMILY="$REPO/scripts/handover/set-impl-family.sh"
 ROUTE_JS="$REPO/scripts/lanes/route.mjs"
 GO_GATE="$REPO/scripts/lib/go-gate.sh"
 
@@ -22,7 +22,7 @@ bad() { fail=$((fail + 1)); echo "  FAIL $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2], want [$3])${4:+ :: $4}"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
-export HOME="$TMP/home"
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/home/no-lane-policy.json"
 export HANDOVER_DIR="$TMP/handover"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_TMP_ROOT="$TMP/disktmp"

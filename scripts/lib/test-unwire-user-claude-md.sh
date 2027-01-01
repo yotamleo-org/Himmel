@@ -59,9 +59,13 @@ strip was-newline '\n\n%s\n' '\n'
 f="$td/fc-yes.md"; printf '\n%s\n' "$BLOCK" > "$f"
 run --file-created yes "$f"
 check "fc-yes: rc 0" "$rc" 0
-gone "fc-yes: deleted despite the leading blank line (ledger says install created it)" "$f"
-gone "fc-yes: no backup for a file install created" "$f.himmel-uninstall-backup"
-has  "fc-yes: says why it was removed" "install created it" "$out"
+check "fc-yes: a blank line above the block is the user's, as install writes none into a file it creates" "$(wc -c < "$f" | tr -d " ")" 1
+f="$td/fc-yes-only.md"; printf '%s\n' "$BLOCK" > "$f"
+run --file-created yes "$f"
+check "fc-yes-only: rc 0" "$rc" 0
+gone "fc-yes-only: deleted" "$f"
+gone "fc-yes-only: no backup for a file install created" "$f.himmel-uninstall-backup"
+has  "fc-yes-only: says why it was removed" "install created it" "$out"
 
 f="$td/fc-no.md"; printf '%s\n' "$BLOCK" > "$f"
 run --file-created no "$f"
@@ -80,6 +84,121 @@ check "fc-symlink-yes: target emptied" "$(wc -c < "$td/fc-dots/CLAUDE.md" | tr -
 
 run --file-created bogus "$td/fc-invalid-target.md"
 check "fc-invalid: rc 2" "$rc" 2
+
+roundtrip(){ local n="$1" created="$2" line_end="$3" f="$td/$1.md"
+  printf -- "$4" "$BLOCK" > "$f"; printf -- "$5" > "$td/$n.expect"
+  run --file-created "$created" --line-end-added "$line_end" "$f"
+  check "$n: rc 0" "$rc" 0; same "$n: exactly the user's bytes" "$f" "$td/$n.expect"; }
+roundtrip line-end          no  yes 'top\n%s\n'           'top'
+roundtrip line-end-blank    no  yes 'top\n\n%s\n'         'top\n'
+roundtrip line-end-after    no  yes 'top\n%s\nbottom\n'   'top\nbottom\n'
+roundtrip line-end-crlf     no  yes 'top\r\n%s\n'         'top\r\n'
+roundtrip line-end-after-cr no  after-cr 'top\r\n%s\n'   'top\r'
+roundtrip created-above     yes no  'top\n\n%s\n'         'top\n\n'
+roundtrip created-below     yes no  '\n%s\nbottom\n'      '\nbottom\n'
+run --line-end-added maybe "$td/line-end.md"; check "line-end-added: a value that is not yes or no: rc 2" "$rc" 2
+
+f="$td/only.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/only.before"
+run --only-block "$B
+another text
+$E" "$f"
+check "only-block: another block than the one checked: rc 1" "$rc" 1
+same "only-block: file left byte-identical" "$f" "$td/only.before"
+has "only-block: says why" "changed since it was checked" "$out"
+run --only-block "$BLOCK" "$f"
+check "only-block: the block that was checked goes: rc 0" "$rc" 0; check "only-block: stripped" "$(cat "$f")" top
+
+mkdir -p "$td/latebin"
+for late in appended created; do
+  f="$td/late-$late.md"; created=no; before='top\n\n'
+  if [ "$late" = created ]; then created=yes; before=''; fi
+  printf "$before"'%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-$late.expect"; echo "typed meanwhile" >> "$td/late-$late.expect"
+  printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "echo 'typed meanwhile' >> \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
+  out="$(PATH="$td/latebin:$PATH" bash "$uw" --file-created "$created" "$f" 2>&1)"; rc=$?
+  same "late-$late: a line written while the block is removed stays" "$f" "$td/late-$late.expect"
+  check "late-$late: rc 1" "$rc" 1
+  has "late-$late: says what happened" "was changed while" "$out"
+  rm -f "$td/latebin/tail"; run --file-created "$created" "$f"
+  check "late-$late: the next run removes the block: rc 0" "$rc" 0
+  check "late-$late: and keeps the line" "$(tail -n 1 "$f")" "typed meanwhile"
+done
+
+f="$td/late-nul.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"
+printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "printf '\\000' >> \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul: a NUL byte written meanwhile is noticed: rc 1" "$?" 1
+rm -f "$td/latebin/tail"
+f="$td/late-nul-to-one.md"; printf 'a\000b\n\n%s\n' "$BLOCK" > "$f"; tr '\000' '\001' < "$f" > "$td/nul-to-one.expect"
+printf '%s\n' '#!/bin/sh' "\"$(command -v tail)\" \"\$@\"; rc=\$?" "cat \"$td/nul-to-one.expect\" > \"$f\"" 'exit $rc' > "$td/latebin/tail"; chmod +x "$td/latebin/tail"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-nul-to-one: a NUL byte replaced by a 0x01 byte is noticed: rc 1" "$?" 1
+same "late-nul-to-one: the edit stays" "$f" "$td/nul-to-one.expect"
+rm -f "$td/latebin/tail"
+f="$td/block-nul.md"; printf 'top\n\n%s\n## Working principles\n- think\000 first\n%s\n' "$B" "$E" > "$f"; cp "$f" "$td/block-nul.before"
+run --only-block "$BLOCK" "$f"
+check "block-nul: a NUL byte inside the block makes it another block: rc 1" "$rc" 1
+same "block-nul: file left byte-identical" "$f" "$td/block-nul.before"
+for created in yes no; do
+  f="$td/late-mv-$created.md"; before='top\n\n'; [ "$created" = no ] || before=''
+  printf "$before"'%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-mv.expect"; echo "typed at the last moment" >> "$td/late-mv.expect"
+  printf 'older backup\n' > "$f.himmel-uninstall-backup"
+  printf '%s\n' '#!/bin/sh' "[ -e \"$f.done\" ] || { : > \"$f.done\"; echo 'typed at the last moment' >> \"$f\"; }" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; chmod +x "$td/latebin/mv"
+  PATH="$td/latebin:$PATH" bash "$uw" --file-created "$created" "$f" >/dev/null 2>&1; check "late-mv-$created: a line written right before the file moves: rc 1" "$?" 1
+  same "late-mv-$created: the file is back with the line" "$f" "$td/late-mv.expect"
+  check "late-mv-$created: an older backup is not replaced" "$(cat "$f.himmel-uninstall-backup")" "older backup"
+  check "late-mv-$created: nothing is left beside it" "$(find "$td" -name "late-mv-$created.md.himmel-removing*" -o -name "late-mv-$created.md.himmel-new*" | wc -l | tr -d " ")" 0
+done
+f="$td/late-new.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-new.before"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) echo 'saved anew' > \"$f\" ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-new: a file saved anew while the old one is set aside: rc 1" "$?" 1
+check "late-new: the new save stays" "$(cat "$f")" "saved anew"
+same "late-new: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-new.before"
+for how in before-the-move at-the-move link-to-a-folder; do
+  f="$td/late-dir-$how.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-dir.before"; mkdir -p "$td/late-dir-there"
+  case "$how" in before*) at='*himmel-uninstall-backup'; make="mkdir \"$f\"" ;; at*) at="*himmel-new*\" $f\""; make="mkdir \"$f\"" ;; *) at="*himmel-new*\" $f\""; make="ln -s \"$td/late-dir-there\" \"$f\"" ;; esac
+  if [ "$how" = before-the-move ]; then printf '%s\n' '#!/bin/sh' "\"$(command -v mv)\" \"\$@\" || exit 1" "case \"\$*\" in $at) $make ;; esac" > "$td/latebin/mv"
+  else printf '%s\n' '#!/bin/sh' "case \"\$*\" in $at) $make ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"; fi
+  PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-dir $how: a folder in the file's place is not reported as done: rc 1" "$?" 1
+  check "late-dir $how: nothing is put into it" "$(find "$f/" | wc -l | tr -d " ")" 1
+  same "late-dir $how: the version before it is the backup" "$f.himmel-uninstall-backup" "$td/late-dir.before"
+done
+f="$td/late-link.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; printf 'another file of the user\n' > "$td/late-link.other"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-new*) rm -f \"$f\"; ln -s \"$td/late-link.other\" \"$f\" ;; esac" "exec \"$(command -v cp)\" \"\$@\"" > "$td/latebin/cp"; chmod +x "$td/latebin/cp"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-link: a link put in the file's place meanwhile: rc 1" "$?" 1
+check "late-link: the file it points to is untouched" "$(cat "$td/late-link.other")" "another file of the user"
+check "late-link: the link stays, with nothing beside it" "$([ -L "$f" ] && find "$td" -name 'late-link.md*' | wc -l | tr -d " ")" 1
+rm -f "$td/latebin/cp"
+f="$td/late-bk-dir.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/late-bk-dir.before"
+printf '%s\n' '#!/bin/sh' "case \"\$*\" in *himmel-uninstall-backup) mkdir \"$f.himmel-uninstall-backup\" ;; esac" "exec \"$(command -v mv)\" \"\$@\"" > "$td/latebin/mv"
+PATH="$td/latebin:$PATH" bash "$uw" "$f" >/dev/null 2>&1; check "late-bk-dir: a folder in the backup's place: rc 1" "$?" 1
+same "late-bk-dir: the file is back" "$f" "$td/late-bk-dir.before"
+check "late-bk-dir: nothing is put into the folder" "$(find "$f.himmel-uninstall-backup" | wc -l | tr -d " ")" 1
+rm -f "$td/latebin/mv"
+f="$td/bk-locked.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/bk-locked.before"; printf 'locked backup\n' > "$f.himmel-uninstall-backup"; chmod 444 "$f.himmel-uninstall-backup"
+if [ -w "$f.himmel-uninstall-backup" ]; then echo "SKIP - bk-locked: a read-only file is still writable here (root)"
+else
+  run "$f"; check "bk-locked: a read-only backup is not replaced: rc 1" "$rc" 1
+  check "bk-locked: the backup stays" "$(cat "$f.himmel-uninstall-backup")" "locked backup"; same "bk-locked: file left byte-identical" "$f" "$td/bk-locked.before"
+fi
+mkdir -p "$td/shut"; f="$td/shut/CLAUDE.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; cp "$f" "$td/shut.before"; : > "$f.himmel-uninstall-backup"; chmod 555 "$td/shut"
+if [ -w "$td/shut" ]; then echo "SKIP - shut: a read-only folder is still writable here (root)"
+else
+  run "$f"; check "shut: a file in a read-only folder is stripped in place: rc 0" "$rc" 0
+  check "shut: stripped" "$(cat "$f")" top; same "shut: backup is the file as found" "$f.himmel-uninstall-backup" "$td/shut.before"
+fi
+chmod 755 "$td/shut"
+f="$td/attr.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"
+if python3 -c 'import os,sys; os.setxattr(sys.argv[1], "user.mine", b"1")' "$f" 2>/dev/null; then
+  run "$f"; check "attr: an extended attribute stays on the file" "$(python3 -c 'import os,sys; print(os.listxattr(sys.argv[1]))' "$f")" "['user.mine']"
+else echo "SKIP - attr: no extended attributes here"; fi
+f="$td/open-writer.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; chmod 640 "$f"
+exec 7>> "$f"; run "$f"; echo "typed into the open file" >&7; exec 7>&-
+check "open-writer: rc 0" "$rc" 0
+check "open-writer: a line from a program that still holds the old file is kept" "$(cat "$f" "$f.himmel-uninstall-backup" | grep -c 'typed into the open file')" 1
+check "open-writer: the file keeps its mode" "$(find "$f" -perm 640 | wc -l | tr -d " ")" 1
+f="$td/twin.md"; printf 'top\n\n%s\n' "$BLOCK" > "$f"; ln "$f" "$td/twin-2.md"; run "$f"
+check "twin: a file with a second name is stripped under both" "$(cat "$f" "$td/twin-2.md")" $'top\ntop'
+f="$td/stale-aside.md"; printf '%s\n' "$BLOCK" > "$f"
+bash -c 'echo "from a broken-off run" > "$2.himmel-removing.$$"; exec bash "$1" --file-created yes "$2"' _ "$uw" "$f" >/dev/null 2>&1
+check "stale-aside: a file set aside by an earlier run is not overwritten" "$(cat "$f".himmel-removing.* 2>/dev/null)" "from a broken-off run"
 
 strip before        'top\n\n%s\n'          'top\n'
 strip before-noblank 'top\n%s\n'           'top\n'

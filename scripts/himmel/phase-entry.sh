@@ -84,6 +84,10 @@ log_today() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
 }
 
+printf -v restore %q "${CLAUDE_PROJECT_DIR:-.}"
+restore="restore it (this drops your own changes to these two files): git -C $restore checkout HEAD -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+repair="Run it again. If it is refused again, the lines above say what failed; repair it in your own terminal. If Node is missing, install it. If the hook runner is broken, $restore"
+
 # https://docs.anthropic.com/en/docs/claude-code/hooks: a call is blocked only on exit 2
 today_ends() {
     local code=$1
@@ -94,15 +98,11 @@ today_ends() {
     if [ "$code" -gt 128 ]; then
         local signal
         signal=$(kill -l "$code" 2>/dev/null) || signal=unknown
-        printf 'himmel phase entry: today'\''s command was ended by signal %s (%s), the call is refused. Run it again; if it is refused again, restart the session\n' "$((code - 128))" "$signal" >&2
+        printf 'himmel phase entry: today'\''s command was ended by signal %s (%s), which is no answer, so the call is refused. %s\n' "$((code - 128))" "$signal" "$repair" >&2
         exit 2
     fi
-    printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
-    if [ "$status" = 42 ]; then
-        printf 'himmel phase entry: the program had reported a refusal before that, so the call is refused. Run it again\n' >&2
-        record_end "$code" 2
-    fi
-    record_end "$code" 0
+    printf 'himmel phase entry: today'\''s command ended with code %s, which is no answer, so the call is refused. %s\n' "$code" "$repair" >&2
+    record_end "$code" 2
 }
 record_end() {
     start 1 log_today "$1"
@@ -120,7 +120,7 @@ runner_whole() {
 
 today_runs() {
     local code
-    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; in your own terminal, $restore"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
@@ -144,12 +144,13 @@ live_line() {
 }
 
 log_fault() {
-    local dir="${HOME:-}/.himmel/log" log session='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
+    local dir="${HOME:-}/.himmel/log" log session='' port='' why='' more='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
     log="$dir/fallback.log"
     [[ $(cat <&3) =~ $pattern ]] && session=${BASH_REMATCH[1]}
     mkdir -p "$dir" || return 0
     case "$1" in pin|pin-changed|list-behind) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
-    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
+    [ ! -f "$work/report.why" ] || { { IFS= read -r port; IFS= read -r why; } < "$work/report.why"; more=" port=$port why=$why"; }
+    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" "$more" >> "$log"
 }
 
 [ -e "$bin" ] || today_runs
@@ -363,7 +364,7 @@ node_path() (
 ask() {
     local status reason
     trap : TERM
-    PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
+    HIMMEL_ENTRY_WHY=$work/report.why PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
     status=$?
     printf '%s' "$status" > "$work/status"
     case "$status" in
@@ -468,8 +469,8 @@ case "$rc" in
     2) emit "$work/out"; emit "$work/err" >&2; exit 2 ;;
     6)
         emit "$work/out" >&2; emit "$work/err" >&2
-        printf 'himmel phase entry: the check ended with code %s\n' "$status" >&2
-        record_end "$status" 0 ;;
+        printf 'himmel phase entry: the check ended with code %s, which is no answer, so the call is refused. %s\n' "$status" "$repair" >&2
+        record_end "$status" 2 ;;
     3) fall_back broken-answer "$status" ;;
     4) fall_back report "$status" ;;
     *) fall_back status "$status" ;;

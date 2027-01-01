@@ -99,6 +99,19 @@ esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || jq_rc=$?
 refuse_unread "$jq_rc"
 [ -z "$cmd" ] && exit 0
+has_special_blank() {
+    local LC_ALL=C
+    case "$1" in
+        *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
+    esac
+    return 1
+}
+if has_special_blank "$cmd"; then
+    case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
+    # shellcheck source=lib/guard-unwrap.sh
+    if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-docker-privesc: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
+    guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
+fi
 
 HOME_RESOLVED="${HOME:-}"
 HOME_RESOLVED="${HOME_RESOLVED//\\//}"
@@ -294,14 +307,20 @@ scan_cp() {
     return 1
 }
 
+is_anonymous_volume() {
+    case "$1" in *[\$\`:*?\[\{]*) return 1 ;; /*) return 0 ;; esac
+    return 1
+}
+
 scan_docker_words() {
-    local tok cmdtok="" sub="" expectsub=0 skipval=0 at=0
+    local tok cmdtok="" sub="" expectsub=0 skipval=0 compose=0 at=0
     for tok in "$@"; do
         at=$((at + 1))
         tok=$(strip_quotes "$tok")
         if [ "$expectsub" = "0" ]; then
             case "${tok##*/}" in
                 docker|podman) cmdtok="$tok"; expectsub=1 ;;
+                docker-compose|podman-compose) cmdtok="$tok"; expectsub=1 compose=1 ;;
             esac
             continue
         fi
@@ -309,6 +328,9 @@ scan_docker_words() {
         case "$tok" in
             -H|--host|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)
                 skipval=1 ;;
+            -f|--file|-p|--project-name|--project-directory|--profile|--env-file|--ansi|--parallel|--progress)
+                skipval=$compose ;;
+            compose) compose=1 ;;
             -*|container) ;;
             *) sub="$tok"; break ;;
         esac
@@ -330,7 +352,7 @@ scan_docker_words() {
         fi
         if [ -n "$pending" ]; then
             case "$pending" in
-                v)      check_v "$tok" && return 0 ;;
+                v)      { [ "$compose" = 1 ] && is_anonymous_volume "$tok"; } || { check_v "$tok" && return 0; } ;;
                 mount)  check_mount "$tok" && return 0 ;;
                 user)   is_root_user "$tok" && return 0 ;;
                 cap)    is_dangerous_cap "$tok" && return 0 ;;
@@ -342,8 +364,8 @@ scan_docker_words() {
         fi
         case "$tok" in
             -v|--volume)        pending=v ;;
-            -v*)                check_v "${tok#-v}" && return 0 ;;
-            --volume=*)         check_v "${tok#--volume=}" && return 0 ;;
+            -v*)                { [ "$compose" = 1 ] && is_anonymous_volume "${tok#-v}"; } || { check_v "${tok#-v}" && return 0; } ;;
+            --volume=*)         { [ "$compose" = 1 ] && is_anonymous_volume "${tok#--volume=}"; } || { check_v "${tok#--volume=}" && return 0; } ;;
             --mount)            pending=mount ;;
             --mount=*)          check_mount "${tok#--mount=}" && return 0 ;;
             --privileged)       return 0 ;;
@@ -360,6 +382,8 @@ scan_docker_words() {
             --device=*)         is_block_device "${tok#--device=}" && return 0 ;;
             --volumes-from|--volumes-from=*) return 0 ;;
             --rm|--detach|--interactive|--tty|--init|--read-only|--publish-all|--no-healthcheck|--oom-kill-disable|--sig-proxy|--quiet|--disable-content-trust|--*=*) ;;
+            -T|--no-TTY|--no-deps|--build|--service-ports|--use-aliases|--remove-orphans|--quiet-build|--quiet-pull)
+                                [ "$compose" = 1 ] || pending=skip ;;
             --*|-*[!ditPq]*)    pending=skip ;;
             -*) ;;
             *'$'*|*'`'*|*'<'*|*'>'*) stop=0 ;;
@@ -405,10 +429,11 @@ deny_priv() {
 IFS= read -r -d '' DP_JQ <<'DP_JQ_EOF' || true
 def b: (. // "") | sub("^.*[/\\\\]"; "");
 def w: if .t == "lit" then .v else (.raw // "") end;
-def isd: .t == "lit" and (.v | b | IN("docker", "podman"));
+def d: b | IN("docker", "podman", "docker-compose", "podman-compose");
+def isd: .t == "lit" and (.v | d);
 def words: map(w) | if any(test("[\u001f\n]")) then empty else join("\u001f") end;
 .[]
-| if (.prog | b | IN("docker", "podman")) then (.argv | words)
+| if (.prog | d) then (.argv | words)
   elif .opaque != null then
     .argv as $a
     | ([range(0; $a | length) | select($a[.] | isd)] | .[]) as $g

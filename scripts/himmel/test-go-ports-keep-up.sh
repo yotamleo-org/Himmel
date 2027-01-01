@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Promise: a ported check that the live list switches on never falls behind its bash file, a file that one reads, or the pinned shfmt; for the other ports the difference is reported.
+# Promise: a ported check that the live list or the pin file switches on never falls behind its bash file, a file that one reads, or the pinned shfmt; for the other ports the difference is reported.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
+compare() {
 node - "$root" <<'EOF'
 'use strict';
 const fs = require('node:fs');
@@ -10,10 +11,11 @@ const crypto = require('node:crypto');
 
 const root = process.argv[2];
 const { sourcedClosure } = require(path.join(root, 'scripts/hooks/hook-integrity.js'));
-const LIST = 'core/internal/guards/ported.sha256';
+const own = process.env.GO_PORTS_LIST;
+const LIST = own || 'core/internal/guards/ported.sha256';
 const STALE = 'this check is ported into the Go program; change the port and compare again, then renew this sum';
 const PIN = 'the pinned shfmt and the parser of the Go program differ; set both to one release and compare the ported checks again';
-const read = (rel) => fs.readFileSync(path.join(root, rel));
+const read = (rel) => fs.readFileSync(path.resolve(root, rel));
 const sum = (kind, ...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash(kind)).digest('hex');
 
 const red = new Map();
@@ -31,9 +33,13 @@ for (const line of read(LIST).toString().split('\n')) {
 }
 if (!ports.size) red.set(LIST, 'lists no check');
 
-// The names the live list switches on, with the members of a list it names.
+// The names the live list and the pin file switch on, with the members of a
+// list they name. A chain the pin file holds is asked of the program too.
 const live = new Set();
-for (const line of read('scripts/himmel/phase/live').toString().split('\n')) {
+// The value is one quoted string with one entry per line.
+const pinned = [...read('scripts/hooks/lib/phase-pin.sh').toString().matchAll(/^export PHASE_PIN_ENTRY='([^']*)'/gm)].map((m) => m[1]).join('\n');
+const asked = `${read('scripts/himmel/phase/live')}\n${pinned.split('\n').map((l) => `pin ${l}`).join('\n')}`;
+for (const line of asked.split('\n')) {
   const [event, name] = line.trim().split(/\s+/);
   if (!name || event.startsWith('#')) continue;
   live.add(`${name}.sh`);
@@ -73,7 +79,7 @@ for (const [rel, pattern] of [
 const { execFileSync } = require('node:child_process');
 const go = (...args) => execFileSync('go', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'go-ports-'));
-try {
+if (!own) try {
   const program = path.join(dir, 'himmel');
   go('-C', path.join(root, 'core'), 'build', '-p', '4', '-o', program, './cmd/himmel');
   const named = /^\s*mvdan\.cc\/sh\/v3 v(\S+)$/m.exec(read('core/go.mod').toString())?.[1];
@@ -93,3 +99,20 @@ for (const [name, why] of red) console.log(`FAIL ${name}: ${why}`);
 if (!red.size && !noted.size) console.log(`ok   ${files} files of ${ports.size} checks and shfmt ${shfmt} are those the Go program was compared with`);
 process.exit(red.size ? 1 : 0);
 EOF
+}
+
+compare
+rc=$?
+
+own="$(mktemp -t go-ports-list.XXXXXX)" || exit 1 # prim-ok: a single file, removed below
+trap 'rm -f "$own"' EXIT
+sed 's|^[0-9a-f]\{64\}\( [0-9a-f]\{40\} scripts/hooks/block-read-secrets\.sh\)$|0000000000000000000000000000000000000000000000000000000000000000\1|' \
+    "$root/core/internal/guards/ported.sha256" > "$own" || exit 1
+out="$(GO_PORTS_LIST="$own" compare)"
+if [ $? = 1 ] && grep -q '^FAIL block-read-secrets\.sh: scripts/hooks/block-read-secrets\.sh' <<<"$out"; then
+    echo "ok   a chain's port that is behind turns this red"
+else
+    echo "FAIL a chain's port that is behind did not turn this red"
+    rc=1
+fi
+exit "$rc"

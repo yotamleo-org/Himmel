@@ -93,7 +93,7 @@ def main():
     args = sys.argv[2:]
     if len(args) != 2 or args[0] not in ('--range', '--diff'):
         raise ValueError('usage: check-platform-dropped.sh --range <base> | --diff <file>')
-    patterns = [line.strip() for line in (here / '../handover/chief-kit/platform-dropped.re').read_text().splitlines()
+    patterns = [line.strip() for line in (here / '../handover/platform-dropped.re').read_text().splitlines()
                 if line.strip() and not line.startswith('#')]
     if len(patterns) != 1:
         raise ValueError('expected one shared detector pattern')

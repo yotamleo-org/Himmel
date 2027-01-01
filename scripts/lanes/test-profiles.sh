@@ -11,7 +11,7 @@ GEN="$ROOT/scripts/docs/gen-profiles-catalog.sh"
 TMP=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/home" "$TMP/cwd" || exit 1
-export HOME="$TMP/home"
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/home/no-lane-policy.json"
 export HIMMEL_TEST_FIXTURE=1
 export HIMMEL_PROFILE_SETTINGS_DIR="$TMP/launch-profiles"
 export HIMMEL_ROUTE_LEDGER="$TMP/ledger.jsonl"

@@ -607,7 +607,9 @@ write_payload() {
         package_rows 26.04 >"$tmp/payload/packages-26.04" &&
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
-        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" &&
+        cp "$HIMMEL_REPO/scripts/lib/prim.sh" "$tmp/payload/prim.sh" &&
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
         [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||

@@ -28,6 +28,9 @@ type IndexMember struct {
 	// LookForApproval asks for a look for a waiting approval before any check
 	// of the entry, and once more before this one.
 	LookForApproval bool `json:"look_for_approval,omitempty"`
+	// When limits the row, in an entry, to the calls it names; the look for an
+	// approval is made all the same.
+	When *When `json:"when,omitempty"`
 }
 
 func (m IndexMember) window() time.Duration {
@@ -110,6 +113,11 @@ func DecodeIndex(raw []byte) (*Index, error) {
 				return nil, fmt.Errorf("group %s mixes explicit and implicit order", g.ID)
 			case m.Order != nil && *m.Order <= last:
 				return nil, fmt.Errorf("group %s member %s: order is not strictly increasing", g.ID, m.Script)
+			}
+			if m.When != nil {
+				if err := m.When.valid(); err != nil {
+					return nil, fmt.Errorf("group %s member %s: %w", g.ID, m.Script, err)
+				}
 			}
 			if m.Order != nil {
 				last = *m.Order

@@ -17,7 +17,7 @@ esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 MODULE="$HERE/../lib/model-family.cjs"
-WRITER="$HERE/../cr/set-impl-family.sh"
+WRITER="$HERE/../handover/set-impl-family.sh"
 [ "$#" -eq 0 ] || { echo "impl-family-sweep: takes no arguments" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "impl-family-sweep: jq is required" >&2; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "impl-family-sweep: node is required" >&2; exit 2; }

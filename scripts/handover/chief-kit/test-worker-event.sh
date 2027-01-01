@@ -69,6 +69,12 @@ run "N2088 ${KP}-2 MERGED #2566 → abcdef01 WRAPPED: lock released"
 check "3b label-first rc" "$rc" 0
 contains "3b label-first args" "$calls" "--pr 2566"
 
+long="$(head -c 300000 /dev/zero | tr '\0' 'x' | fold -w 99)"
+run "WRAPPED N2078. Lock released.
+$long"
+check "3c a long message keeps its first line: rc" "$rc" 0
+contains "3c a long message is handled" "$out" "HANDLED wrap-merged N2078"
+
 for m in "READY 2553 0780b95dcad44fe293c7798066626cd52bb2dce N2088" "FINDING N2088 (token x): q" "PUSHED abc N2088"; do
     run "$m"
     check "4 rc [$m]" "$rc" 10
@@ -512,6 +518,10 @@ check "15b a sent GO is handled" "$out" "HANDLED auto-go N2088"
 check "15b auto-go runs live (no --dry-run) for the worker" "$calls" "autogo --doc $W/doc --fleet $W/fleet.json --worker N2088 2553 $H40"
 check "15b the chief doc carries the AUTO-GO bullet" "$(lastb)" "AUTO-GO #2553 0780b95d qid=q1 to N2088"
 
+{ sed '$d' "$W/autogo"; printf '%s\n' "head -c 300000 /dev/zero | tr '\\0' 'x' | fold -w 99"; } > "$W/autogo-long"
+chmod +x "$W/autogo-long"
+LE_AUTOGO="$W/autogo-long" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
+check "15 a long auto-go answer keeps its first line: rc" "$rc" 0
 LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 3 ready-go did not print READY-GO PASS" run "READY 2553 $H40 GREEN N2088"
 check "15c an auto-go escalation is passed on: rc" "$rc" 10
 check "15c an auto-go escalation is passed on" "$out" "ESCALATE auto-go 3 ready-go did not print READY-GO PASS"
@@ -1070,5 +1080,12 @@ if [ -n "${_TIMEOUT_BIN:-}" ]; then
 else
     echo "ok - 23 skipped: no GNU timeout on this host"
 fi
+
+K24="$W/kit-only/scripts/handover/chief-kit"; mkdir -p "$K24"
+cp "$SCRIPT" "$K24/worker-event.sh"; ln -s "$HERE/../../lib" "$W/kit-only/scripts/lib"
+printf 'WRAPPED N2078. Residual risk left for later.\n' > "$W/msg24"
+out="$(bash "$K24/worker-event.sh" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg24" 2>&1)"; rc=$?
+check "24 a copy without the residual helper stops: rc" "$rc" 1
+contains "24 and names the file" "$out" "worker-event: cannot load"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

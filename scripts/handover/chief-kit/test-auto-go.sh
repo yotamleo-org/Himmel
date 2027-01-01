@@ -30,8 +30,8 @@ unset HIMMEL_BUCKET_DIR
 
 fails=0; failrows=""
 check()   { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
-contains() { printf '%s' "$2" | grep -qF -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
-lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
+contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); failrows="$failrows$1 | "; }; }
+lacks()    { grep -qF -e "$3" <<< "$2"; case $? in
                 1) echo "ok - $1" ;;
                 0) echo "FAIL - $1: output contains [$3]"; fails=$((fails+1)); failrows="$failrows$1 | " ;;
                 *) echo "FAIL - $1: grep errored"; fails=$((fails+1)); failrows="$failrows$1 | " ;;
@@ -458,6 +458,10 @@ reset; STUB_VIEW_FAIL=1 STUB_GH_ERR="HTTP 403: API rate limit exceeded (https://
 contains "10828 a failed PR read: the 403 reason is kept" "$OUT" "HTTP 403: API rate limit exceeded (https://api.github.com/graphql"
 lacks    "10828 a failed PR read: no URL query is kept" "$OUT" "access_token"
 lacks    "10828 a failed PR read: no token is kept" "$OUT" "ghp_SECRET"
+app_tok="ghs""_$(printf 'a_b.c-%.0s' $(seq 1 20))eeee"
+reset; STUB_VIEW_FAIL=1 STUB_GH_ERR="HTTP 401: bad credentials for $app_tok" run --dry-run 77 "$SHA"
+contains "6573 a failed PR read: the 401 reason is kept" "$OUT" "HTTP 401: bad credentials for"
+lacks    "6573 a failed PR read: nothing of a long app token is kept" "$OUT" "eeee"
 reset; STUB_NWO_FAIL=1 STUB_GH_ERR="failed to run git: fatal: not a git repository" run --dry-run 77 "$SHA"
 esc      "10828 a failed repo-name read" 1
 contains "10828 a failed repo-name read: the ESCALATE line carries gh's error" "$OUT" "(gh: failed to run git: fatal: not a git repository)"
@@ -1439,7 +1443,7 @@ E1SCR="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_judge_scratch_root)" || { e
 E1EV="$(mktemp -d "$E1SCR/auto-go-e1.XXXXXX")" || { echo "FAIL: mktemp -d in $E1SCR failed" >&2; exit 1; }
 printf 'the E1 judge read the PR\n' > "$E1EV/evidence.md"
 sleep 1
-bash "$HERE/write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
+bash "$HERE/../write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
 rm -rf "$E1EV"
 check    "11785-E1 the real writer records the GO" "$E1RC" "0"
 check    "11785-E1 the writer keeps the marker" "$([ -e "$PDIR/77.$SHA.je77a" ] && echo kept || echo removed)" "kept"

@@ -161,7 +161,7 @@
       "components": [
         { "id": "session-handover", "name": "Session handover", "status": "shipped", "plugin": "handover@himmel", "detail": "<p><code>/handover</code> at the end of a session saves what you did and where you left off; a fresh session resumes from it.</p>" },
         { "id": "shifts-while-you-are-away-afk-shift", "name": "Shifts while you are away: <code>/afk-shift</code>", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Starts a shift that keeps working through the queue you leave it, within the usage the preflight allows, and stops when the queue is empty or the usage runs low.</p>" },
-        { "id": "morning-report", "name": "Morning report", "status": "shipped", "detail": "<p><code>/morning-report</code> sums up what merged, what failed and what waits on you since you left. A template (<code>MORNING_REPORT_TEMPLATE</code>, or <code>morning-report.tmpl</code> in your handover root) picks its sections and their order.</p>" },
+        { "id": "morning-report", "name": "Morning report", "status": "shipped", "detail": "<p>At the end of an <code>/afk-shift</code> run, one page sums up what was done and what waits on you. A template (<code>MORNING_REPORT_TEMPLATE</code>, or <code>morning-report.tmpl</code> in your handover root) picks its sections and their order.</p>" },
         { "id": "monitoring-set-up-for-you", "name": "Monitoring set up for you", "status": "roadmap", "detail": "<p>Dashboards for the fleet's health, installed and wired by the installer. Not built yet.</p>" },
         { "id": "a-morning-report-sent-where-you-choose", "name": "A morning report sent where you choose", "status": "roadmap", "detail": "<p>Choose where the report goes. Not built yet.</p>" }
       ],

@@ -179,7 +179,7 @@ repo_trust="$HERE/../../ci/ci-trust-paths.txt"
 hit=no
 while IFS= read -r pat; do
     case "$pat" in ''|'#'*) continue ;; esac
-    printf '%s\n' scripts/handover/chief-kit/delta-class.sh | grep -Eq -e "$pat" && hit=yes
+    grep -Eq -e "$pat" <<< scripts/handover/chief-kit/delta-class.sh && hit=yes
 done < "$repo_trust"
 check "1: delta-class.sh is itself under a ci-trust-paths pattern" "$hit" yes
 mkv GO 'finding: src/a.txt:3-4'
@@ -376,7 +376,7 @@ mkdir -p "$tmp/home/.config/himmel" "$tmp/root"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$tmp/home/.config/himmel/go-hmac.key"
 printf 'class: other\nclass-reason: fixture\nfinding: src/a.txt:3-4\n\n## Evidence checked\n\n- read the diff\n' > "$evd/ev.md"
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
-    HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q9 GO "$Jq" --pr 9 --repo o/other-repo --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
+    HOME="$tmp/home" bash "$HERE/../write-verdict.sh" Q9 GO "$Jq" --pr 9 --repo o/other-repo --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
     || { echo "FAIL: cannot write the adopter verdict"; fails=$((fails+1)); }
 printf 'more\n' >> docs/c.md; Nq=$(step docs9)
 qcls() { HANDOVER_DIR="$tmp/root" USER_SLUG=u bash "$SCRIPT" --qid Q9 --ledger "$ledger" --trust-file "$trustf" "$@" "$Jq" "$Nq"; }
@@ -384,14 +384,14 @@ check "9: --qid without --repo cannot see the adopter bucket -> trust" "$(qcls)"
 check "9: --qid with the adopter --repo finds the verdict -> none" "$(qcls --repo o/other-repo)" none
 check "9: --qid with another --repo -> trust" "$(qcls --repo o/third-repo)" trust
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
-    HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q9h GO "$Jq" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
+    HOME="$tmp/home" bash "$HERE/../write-verdict.sh" Q9h GO "$Jq" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
     || { echo "FAIL: cannot write the harness verdict"; fails=$((fails+1)); }
 hcls() { HANDOVER_DIR="$tmp/root" USER_SLUG=u bash "$SCRIPT" --qid Q9h --ledger "$ledger" --trust-file "$trustf" "$@" "$Jq" "$Nq"; }
 check "9: a harness-bucket verdict is found without --repo -> none" "$(hcls)" none
 check "9: an empty --repo never falls back to the harness bucket -> trust" "$(hcls --repo '')" trust
 
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
-    HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q11 GO "$Jq" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
+    HOME="$tmp/home" bash "$HERE/../write-verdict.sh" Q11 GO "$Jq" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" >/dev/null 2>&1 \
     || { echo "FAIL: cannot write the delta-noop fixture's real verdict"; fails=$((fails+1)); }
 real11=$(find "$tmp/root" -path '*/verdicts/Q11/judge.md' | head -n 1)
 dir11=$(dirname "$real11")
@@ -425,7 +425,7 @@ check "11e: a noop record with no delta-judged line fails closed -> trust" "$(dc
 printf 'last\n' >> docs/c.md; N11x=$(step docs11x)
 check "11f: the classifier alone calls the delta from a noop-recorded head none" "$(dcls "$Nq" "$N11x")" none
 err11=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
-    HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q11 GO "$N11x" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" --delta-noop "$Nq" 2>&1 >/dev/null)
+    HOME="$tmp/home" bash "$HERE/../write-verdict.sh" Q11 GO "$N11x" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" --delta-noop "$Nq" 2>&1 >/dev/null)
 rc11=$?
 check "11f: ...yet --delta-noop naming that no-op head is refused rc 2" "$rc11" 2
 check "11f: ...by the no-op check, not the classifier" "$(printf '%s\n' "$err11" | grep -c 'is itself a no-op record')" 1
@@ -449,7 +449,7 @@ mknoop "$Nz2" "$Nq" "delta-noop-$Nz2-b"
 check "11i: two no-op records for one head naming different targets -> trust" "$(dcls "$Nz2" "$NzF")" trust
 check "11i: ...and says why on stderr" "$(dcls "$Nz2" "$NzF" 2>&1 >/dev/null | grep -c 'name different judged heads')" 1
 err11j=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$tmp/root" USER_SLUG=u CLAUDE_CODE_SESSION_ID=sess-judge \
-    HOME="$tmp/home" bash "$HERE/write-verdict.sh" Q11 GO "$NzF" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" --delta-noop "$Nq" 2>&1 >/dev/null)
+    HOME="$tmp/home" bash "$HERE/../write-verdict.sh" Q11 GO "$NzF" --pr 9 --model test-model --effort high --evidence-file "$evd/ev.md" --delta-noop "$Nq" 2>&1 >/dev/null)
 check "11j: a judged head with a real record beside its no-op record is not refused as a no-op" "$(printf '%s\n' "$err11j" | grep -c 'is itself a no-op record')" 0
 
 prev11=$(git rev-parse HEAD)

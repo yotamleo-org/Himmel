@@ -61,7 +61,7 @@ STUB
 
 cat > "$WORK/bin/vmpython" <<'STUB'
 #!/usr/bin/env bash
-case "$2" in
+case "$3" in
     *restore_snapshot*) echo "restore ${*: -2}" >> "$T/calls" ;;
     *power_off*)
         [ -n "${STUB_NOFLUSH:-}" ] || find "$T/guest" -type f -exec cat {} + > "$T/vm/disk.vdi" ;;

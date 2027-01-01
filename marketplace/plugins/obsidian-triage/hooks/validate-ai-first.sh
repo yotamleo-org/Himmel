@@ -4,7 +4,7 @@
 # =============================================================================
 # Ported into obsidian-triage from eugeniughelbur/obsidian-second-brain
 # (hooks/validate-ai-first.sh, v0.18.1) when that plugin was removed from
-# himmel. The body below is unchanged from upstream.
+# himmel. The body below is upstream's, plus two lines that load lib/hook-jq.sh.
 #
 # MIT License
 #
@@ -29,6 +29,10 @@
 # SOFTWARE.
 #
 # Exit: 0 passed, skipped or warned (JSON on stdout, the write stays), 1 no file path in the payload.
+
+case "${BASH_SOURCE[0]}" in */*) hook_dir=${BASH_SOURCE[0]%/*} ;; *) hook_dir=. ;; esac
+if ! { [ -r "$hook_dir/lib/hook-jq.sh" ] && . "$hook_dir/lib/hook-jq.sh"; } 2>/dev/null; then echo "validate-ai-first.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 emit_ai_first_warning() {
   local msg="$1"
   printf '%s\n' "$msg" >&2
@@ -51,12 +55,12 @@ check_enabled() {
 osb_python() {
   local candidate
   for candidate in python3 python "py -3"; do
-    if $candidate -c "import sys" >/dev/null 2>&1; then
+    if $candidate -I -c "import sys" >/dev/null 2>&1; then
       printf '%s' "$candidate"
       return 0
     fi
   done
-  if uv run --no-project python -c "import sys" >/dev/null 2>&1; then
+  if uv run --no-project python -I -c "import sys" >/dev/null 2>&1; then
     printf '%s' "uv run --no-project python"
     return 0
   fi
@@ -214,7 +218,7 @@ if check_enabled 4 && ! printf '%s\n' "$BODY" | grep -qE "$PREAMBLE_RE" ; then
 fi
 
 if check_enabled 5 && [[ -n "$PYTHON" ]]; then
-  NON_ASCII_HITS=$($PYTHON - "$FILE" <<'PYEOF'
+  NON_ASCII_HITS=$($PYTHON -I - "$FILE" <<'PYEOF'
 import re
 import sys
 
@@ -293,7 +297,7 @@ PYEOF
 fi
 
 if check_enabled 6 && [[ -n "$PYTHON" ]]; then
-  SECRET_HITS=$($PYTHON - "$FILE" <<'PYEOF'
+  SECRET_HITS=$($PYTHON -I - "$FILE" <<'PYEOF'
 import re
 import sys
 
@@ -302,6 +306,7 @@ PATTERNS = [
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b"), "sk- API key"),
     (re.compile(r"\bghp_[A-Za-z0-9]{36}\b"), "GitHub personal token"),
+    (re.compile(r"\bghs_[A-Za-z0-9]{36}\b|ghs_[A-Za-z0-9_.-]{100,}"), "GitHub app token"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}\b"), "GitHub fine-grained token"),
     (re.compile(r"\bxox[bpars]-[A-Za-z0-9-]{10,}\b"), "Slack token"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "Google API key"),
@@ -329,7 +334,7 @@ PYEOF
 fi
 
 if check_enabled 7 && [[ -n "$PYTHON" ]]; then
-  TAG_HITS=$(AI_FIRST_FRONTMATTER="$FRONTMATTER" $PYTHON - <<'PYEOF'
+  TAG_HITS=$(AI_FIRST_FRONTMATTER="$FRONTMATTER" $PYTHON -I - <<'PYEOF'
 import os
 import re
 

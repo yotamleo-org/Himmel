@@ -1,3 +1,4 @@
 auto-approve-safe-bash.sh
 block-read-secrets.sh
 block-destructive-commands.sh
+block-whole-disk-search.sh

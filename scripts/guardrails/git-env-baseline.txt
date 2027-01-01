@@ -14,14 +14,11 @@ SHELL:scripts/cr/clear-review-marker.sh
 SHELL:scripts/cr/critic-first-pass.sh
 SHELL:scripts/cr/critic-panel.sh
 SHELL:scripts/cr/cr-pending-audit.sh
-SHELL:scripts/cr/cr-scores.sh
-SHELL:scripts/cr/cr-tune.sh
 SHELL:scripts/cr/docs-audit-panel.sh
 SHELL:scripts/cr/file-deferred-issues.sh
 SHELL:scripts/cr/handover-bridge.sh
 SHELL:scripts/cr/hermes-critic.sh
 SHELL:scripts/cr/impacted-suites.sh
-SHELL:scripts/cr/install-cr-gate.sh
 SHELL:scripts/cr/known-findings.sh
 SHELL:scripts/cr/ledger-append.sh
 SHELL:scripts/cr/orphan-check.sh
@@ -32,7 +29,6 @@ SHELL:scripts/handover/auto-commit.sh
 SHELL:scripts/handover/breadcrumb.sh
 SHELL:scripts/handover/chief-kit/ready-check.sh
 SHELL:scripts/handover/flush.sh
-SHELL:scripts/handover/generate-morning-briefing.sh
 SHELL:scripts/handover/hop.sh
 SHELL:scripts/handover/worker-resume-brief.sh
 SHELL:scripts/handover/worker-timeline.sh
@@ -99,7 +95,6 @@ SHELL:scripts/hooks/inject-where-are-we.sh
 SHELL:scripts/hooks/install-cr-pre-push-legacy.sh
 SHELL:scripts/hooks/install-main-ref-transaction.sh
 SHELL:scripts/hooks/jira-nudge-on-end.sh
-SHELL:scripts/hooks/memory-index-state-notice.sh
 SHELL:scripts/hooks/orchestrator-inline-guard.sh
 SHELL:scripts/hooks/record-hook-integrity.sh
 SHELL:scripts/hooks/record-primary-baseline.sh
@@ -107,8 +102,6 @@ SHELL:scripts/hooks/refresh-statusline-caches-periodic.sh
 SHELL:scripts/hooks/refresh-where-are-we-on-end.sh
 SHELL:scripts/hooks/telegram-notification.sh
 SHELL:scripts/hooks/telegram-session-end.sh
-SHELL:scripts/lanes/bench/scorecard/dead-parts.sh
-SHELL:scripts/lanes/bench/scorecard/merged-count.sh
 SHELL:scripts/lanes/worker-pr-open.sh
 SHELL:scripts/lanes/stop-worker.sh
 

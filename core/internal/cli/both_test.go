@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +26,7 @@ type bothRow struct {
 	denies bool
 	index  string
 	alone  bool
+	dir    string
 }
 
 const (
@@ -103,7 +105,7 @@ func (tr *trial) today(row bothRow, seen string) (answer, error) {
 		args = append(args, tr.script(name))
 	}
 	cmd := exec.Command("node", args...)
-	cmd.Dir = tr.dir
+	cmd.Dir = cmp.Or(row.dir, tr.dir)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + tr.home, "TMPDIR=" + tr.t.TempDir(), "CLAUDE_PROJECT_DIR=" + tr.dir, "SEEN=" + seen}, row.env...)
 	cmd.Stdin = strings.NewReader(row.input)
 	var out, errOut bytes.Buffer
@@ -184,6 +186,30 @@ func TestBothRunnersRefuse(t *testing.T) {
 	for name, body := range refusals {
 		scripts[name] = body
 		rows = append(rows, atEachPlace(name, true, "heard", "allows")...)
+	}
+	bothRunners(t, scripts, rows)
+}
+
+func TestBothRunnersRefuseAtEveryEnd(t *testing.T) {
+	const deny = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no, because"}}`
+	const marked = "printf '\\xef\\xbb\\xbf%s\\n' '" + deny + "'\n"
+	refusals := map[string]string{
+		"one":             says(deny, "exit 1\n"),
+		"one-warning":     says(deny, "echo a warning >&2\nexit 1\n"),
+		"one-repeated":    says(deny, "echo 'no, because of that' >&2\nexit 1\n"),
+		"one-silent":      says(`{"decision":"block"}`, "echo a warning >&2\nexit 1\n"),
+		"three":           says(`{"decision":"block","reason":"no"}`, "exit 3\n"),
+		"killed":          says(deny, "echo a warning >&2\nkill -9 $$\n"),
+		"marked":          marked,
+		"marked-warning":  "echo a warning >&2\n" + marked,
+		"marked-two":      marked + "echo a warning >&2\nexit 2\n",
+		"marked-two-bare": marked + "exit 2\n",
+	}
+	scripts := map[string]string{"heard": "printf 'heard'>&2\n", "quiet": "exit 0\n"}
+	var rows []bothRow
+	for name, body := range refusals {
+		scripts[name] = body
+		rows = append(rows, atEachPlace(name, true, "heard", "quiet")...)
 	}
 	bothRunners(t, scripts, rows)
 }
@@ -357,7 +383,7 @@ func alive(pid string) bool {
 }
 
 func TestBothRunnersLeaveAChild(t *testing.T) {
-	const mustRun = "guard-memory-capture"
+	const mustRun = "guard-outside-issue-create"
 	leaves := func(call string) string { return call + " &\necho $! >\"$SEEN.pid\"\n" }
 	tr := newTrial(t, map[string]string{
 		"apart":   leaves("sleep 300 >/dev/null 2>&1 </dev/null"),

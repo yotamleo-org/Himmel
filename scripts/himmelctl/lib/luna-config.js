@@ -124,7 +124,7 @@ const placeName = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.
 const placeNever = (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal');
 const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount };
 const PLACE_FIELDS = {
-  boat: { never: placeNever },
+  boat: { never: placeNever, snapshot: placeName },
   ssh: {
     ssh: (v) => placePlain(v) && !/\s/.test(v),
     port: (v) => placeCount(v) && v <= 65535,
@@ -140,7 +140,7 @@ const PLACE_FIELDS = {
     repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v) && !v.endsWith('.git'),
   },
 };
-const PLACE_REQUIRED = { ssh: ['ssh'], instabox: ['org', 'snapshot', 'repository', 'policyDir', 'atOnce', 'startsPerDay'] };
+const PLACE_REQUIRED = { ssh: ['ssh'], instabox: ['org', 'repository', 'policyDir', 'atOnce', 'startsPerDay'] };
 
 function validatePlaces(places) {
   if (places === undefined) return [];
@@ -799,7 +799,7 @@ function writeLocked(p, mutator, script) {
 
 function update(mutator, { reason = 'himmelctl luna-config', file = configPath() } = {}) {
   const p = file;
-  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
   try {
     configAudit().lock(p);
   } catch (err) {

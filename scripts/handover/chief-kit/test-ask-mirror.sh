@@ -4,8 +4,8 @@ set -uo pipefail
 unset T3CODE_THREAD_ID
 
 KIT="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$KIT/ask-mirror.sh"
 REPO="$(cd "$KIT/../../.." && pwd)"
+SCRIPT="$REPO/scripts/handover/ask-mirror.sh"
 # shellcheck source=../../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null
 
@@ -474,5 +474,11 @@ run chief-sid 'Needs you: T7 terminal chief.'
 check "T7 a terminal chief posts as before" "$(ncalls) $(grep -c 'terminal chief' "$ADDS")" "1 0"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
+mkdir -p "$TMP/fwd/chief-kit"
+cp "$KIT/ask-mirror.sh" "$TMP/fwd/chief-kit/"
+printf '#!/usr/bin/env bash\nprintf "%%s|" "$@"\ncat\nexit 42\n' > "$TMP/fwd/ask-mirror.sh"
+fwd_out="$(printf 'payload' | bash "$TMP/fwd/chief-kit/ask-mirror.sh" "a b" c)"; fwd_rc=$?
+check "the old path hands the arguments, the payload and the exit code on" "$fwd_rc:$fwd_out" "42:a b|c|payload"
+
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

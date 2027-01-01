@@ -37,14 +37,14 @@ done
 case "$split" in open|sealed|all) ;; *) die "--split open|sealed|all, not '$split'" ;; esac
 case "$tmo" in ''|*[!0-9]*|0|00*) die "--timeout needs a positive integer of seconds, not '$tmo'" ;; esac
 for v in "$max_usd" "$ceiling"; do
-    python3 -c 'import math,sys; v = float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$v" 2>/dev/null || die "a usd limit needs a finite positive number, not '$v'"
+    python3 -I -c 'import math,sys; v = float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$v" 2>/dev/null || die "a usd limit needs a finite positive number, not '$v'"
 done
 
 # shellcheck source=../../lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || exit 2
 # shellcheck source=../../lib/portable-timeout.sh
 . "$REPO/scripts/lib/portable-timeout.sh" || exit 2
-sha16() { python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'; }
+sha16() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'; }
 scratch="$(tmpdir)" || exit 2
 trap 'rm -rf "$scratch"' EXIT
 listing_args=(--json)
@@ -52,7 +52,7 @@ listing_args=(--json)
 node "$HERE/listing.mjs" "${SOURCES[@]}" "${listing_args[@]}" >"$scratch/listing.json" || die "listing.mjs failed"
 python3 "$HERE/score.py" lint --cases "$CASES" --listing "$scratch/listing.json" >/dev/null || die "the cases do not lint; run score.py lint"
 
-python3 -c 'import json,os,sys
+python3 -I -c 'import json,os,sys
 d, split, only = sys.argv[1], sys.argv[2], [x for x in sys.argv[3].split(",") if x]
 seen = []
 for half in ("open", "sealed"):
@@ -78,11 +78,11 @@ Reply with exactly one JSON line and nothing else: {"pick": "<exact listed name>
 
 EOF
 node "$HERE/listing.mjs" "${SOURCES[@]}" ${seed:+--seed-broken "$seed"} >>"$scratch/system.txt" || die "listing.mjs failed"
-lsha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$scratch/listing.json")"
+lsha="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$scratch/listing.json")"
 psha="$(sha16 <"$scratch/system.txt")" || die "cannot hash the system prompt"
 
 if [ "$dry" = 1 ]; then
-    python3 -c 'import json,sys
+    python3 -I -c 'import json,sys
 t = json.load(open(sys.argv[1]))["tokens"]
 print("routing dry run: model %s, listing %s (%d tokens: skill %d, agent %d, mcp %d; owned %d)" % (
     sys.argv[2], sys.argv[3], t["total"], t["skill"], t["agent"], t["mcp"], t["owned"]))
@@ -111,7 +111,7 @@ else
     exit 3
 fi
 cset="$(cat "$CASES/open.jsonl" "$CASES/sealed.jsonl" | sha16)" || die "cannot hash the case set"
-python3 -c 'import json,os,sys
+python3 -I -c 'import json,os,sys
 path = sys.argv[1]
 new = {"model": sys.argv[2], "effort": sys.argv[3], "listing_sha": sys.argv[4], "prompt_sha": sys.argv[5],
        "seed_broken": sys.argv[6], "case_set": sys.argv[7]}
@@ -125,7 +125,7 @@ case $? in
 esac
 cp "$scratch/listing.json" "$out/listing.json"
 
-spent() { python3 -c 'import json,sys,glob,os
+spent() { python3 -I -c 'import json,sys,glob,os
 s = 0.0
 for p in glob.glob(os.path.join(sys.argv[1], "*.json")):
     if os.path.basename(p) not in ("run-config.json", "listing.json", "results.json"):
@@ -142,7 +142,7 @@ errored=0
 while IFS=$'\t' read -r cid half req ctx; do
     [ -f "$out/$cid.json" ] && continue
     s="$(spent)" || { echo "run.sh: cannot sum the spend before $cid - stopped" >&2; exit 3; }
-    if python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) + float(sys.argv[2]) > float(sys.argv[3]) else 1)' "$s" "$max_usd" "$ceiling"; then
+    if python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) + float(sys.argv[2]) > float(sys.argv[3]) else 1)' "$s" "$max_usd" "$ceiling"; then
         echo "run.sh: spent \$$s, a \$$max_usd call would cross the ceiling \$$ceiling before $cid - stopped" >&2
         exit 3
     fi
@@ -157,7 +157,7 @@ while IFS=$'\t' read -r cid half req ctx; do
         --system-prompt "$sys_prompt" --tools "" --setting-sources project --strict-mcp-config \
         --disable-slash-commands --permission-mode dontAsk --no-session-persistence \
         --output-format json --max-budget-usd "$max_usd") </dev/null >"$out/$cid.tmp" 2>"$out/$cid.stderr"
-    verdict="$(python3 -c 'import json,sys
+    verdict="$(python3 -I -c 'import json,sys
 try:
     env = json.load(open(sys.argv[1]))
 except Exception:
@@ -168,7 +168,7 @@ print(("ok " if ok else "err ") + ("" if cost is None else str(cost)))' "$out/$c
     case "$verdict" in
         "ok "?*) mv "$out/$cid.tmp" "$out/$cid.json"; rm -f "$out/$cid.stderr"
                  if [ "$half" = open ]; then
-                     echo "run.sh: $cid $half -> $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("result","").strip()[:80])' "$out/$cid.json")"
+                     echo "run.sh: $cid $half -> $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("result","").strip()[:80])' "$out/$cid.json")"
                  else
                      echo "run.sh: $cid $half done"
                  fi ;;

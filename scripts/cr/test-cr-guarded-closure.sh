@@ -103,7 +103,7 @@ pin_mismatch() {
 
 NOT_RUN="scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
 scripts/cr/pr-check-prepublish.sh -> scripts/vm/boat/test-boat-run.sh x1
-scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
+scripts/handover/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
 scripts/lib/usage-preflight.sh -> scripts/lanes/codex-usage-probe.ts x2
@@ -211,6 +211,11 @@ done
 n_specs="$(printf '%s\n' "$pathspec_block" | grep -oE "':\\(top\\)[^']+'" | grep -c .)"
 n_guarded="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -c .)"
 check "$n_specs" "$n_guarded" "cr_pathspecs has exactly one :(top) include per cr_guarded entry"
+moved_missing=""
+for g in cr-scores.sh cr-tune.sh coderabbit-count.mjs standards-cadence.sh known-findings.sh known-findings.json critics.json perspectives/evidence-claim.md perspectives/outside-security.md install-cr-gate.sh set-impl-family.sh blast-scope.cjs critic-pair.cjs single-family.sh claude-floor.mjs; do
+  case " $cr_guarded " in *" scripts/handover/$g "*) ;; *) moved_missing="$moved_missing $g" ;; esac
+done
+check "$moved_missing" "" "every review program that moves from scripts/cr to scripts/handover is compared at its new place"
 js_missing=""
 js_beside=""
 for g in $cr_guarded; do
@@ -342,7 +347,7 @@ EOF
 keeper="$(grep -F 'scripts/qa/qa-model-replay.mjs' "$DIR/pr-check-offbox-keeper.sh")"
 # shellcheck disable=SC2016
 check "$(grep -cF 'node "$anchor/scripts/qa/qa-model-replay.mjs"' <<<"$keeper") $(grep -c . <<<"$keeper")" "1 1" "the keeper runs the model program only from the machine's copy of the anchor"
-for new in scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
+for new in scripts/cr/pr-check-offbox-checkout.sh scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
   for list in core trust; do
     file="$ROOT/scripts/ci/core-paths.txt"
     [ "$list" = core ] || file="$ROOT/scripts/ci/ci-trust-paths.txt"

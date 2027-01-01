@@ -50,14 +50,14 @@ echo change > a.txt
 git add a.txt || fail "setup: add"
 git commit -q -m change || fail "setup: commit"
 head="$(git rev-parse HEAD)"
-bash "$anchor/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$w/repo" >/dev/null || fail "setup: author family"
+bash "$anchor/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$w/repo" >/dev/null || fail "setup: author family"
 judge_route="$(node "$anchor/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id)" || fail "setup: route"
 # shellcheck disable=SC1091
 . "$anchor/scripts/lib/go-gate.sh" || fail "setup: go-gate.sh"
 origin="$(go_origin_slug "$w/repo" --qualified | tr '[:upper:]' '[:lower:]')" || fail "setup: origin"
 
 printf 'ruling\n' > "$jev/q1.md"
-env CLAUDE_CODE_SESSION_ID="$judge_session" bash "$anchor/scripts/handover/chief-kit/write-verdict.sh" q1 GO "$head" \
+env CLAUDE_CODE_SESSION_ID="$judge_session" bash "$anchor/scripts/handover/write-verdict.sh" q1 GO "$head" \
     --branch feat/cross --base main --evidence-file "$jev/q1.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$judge_route" >"$w/wv.out" 2>&1 ||
     fail "setup: write-verdict"
 record="$(sed -n '$p' "$w/wv.out")"

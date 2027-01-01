@@ -5,7 +5,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SWEEP="$HERE/impl-family-sweep.sh"
-WRITER="$HERE/../cr/set-impl-family.sh"
+WRITER="$HERE/../handover/set-impl-family.sh"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
 T="$(himmel_tmp_mkdir implfam-test)" || exit 1
@@ -100,6 +100,12 @@ if [ -d "$T/repoC/.git/cr-critic-scores.jsonl" ] && [ -z "$(ls -A "$T/repoC/.git
 
 T3_SEND_BIN="$T/missing" sweep
 check "a thread list that cannot be read exits 2" "$RC" "2"
+
+OLD_WRITER="$HERE/../cr/set-impl-family.sh"
+wt "$T/repoA" feat/old "$T/wtAold"
+OUT="$(HOME="$T/home" bash "$OLD_WRITER" --model claude-opus-5-5 --source t3:old --actor sweep --worktree "$T/wtAold" 2>&1)"; RC=$?
+check "the old place of the writer stamps the branch" "$RC|$OUT|$(rows "$T/repoA" | grep -F feat/old)" "0||feat/old anthropic claude-opus-5-5 sweep t3:old"
+check "the old place of the writer refuses an unknown option" "$(bash "$OLD_WRITER" --bogus x 2>&1; echo "rc=$?")" $'set-impl-family: unknown option --bogus\nrc=2'
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
