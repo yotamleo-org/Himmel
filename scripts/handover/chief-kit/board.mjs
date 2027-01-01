@@ -12,9 +12,10 @@
 // board file on disk carried before this write.
 //
 // Exit 3: tick.sh stalled past BOARD_TICK_TIMEOUT_MS (default 40 s) with no part finished; no board is written.
-// After a stalled tick with finished parts, every program the board starts ends within 2.5 times that limit (100 s) of the
-// board's start, its GitHub reads within 0.75 times (30 s) in all, and the failure rates are left out (their ledger can take
-// minutes to unpack), so that the state job's 120 s are enough to write it.
+// The worker lookups before the tick end within 1.25 times that limit (50 s) of the board's start. After a stalled tick with
+// finished parts, the reads end within 2.5 times it (100 s), the GitHub reads within 0.75 times (30 s) in all, and the
+// failure rates are left out (their ledger can take minutes to unpack). Only the account opt-out check (5 s) can come on
+// top, so that the state job's 120 s are enough to write the board.
 //
 // Worker set: --workers wins; else the chief's fleet manifest
 // (<chief doc stem>.fleet.json, via fleet-manifest.sh list); else the Live-state scan.
@@ -49,7 +50,8 @@ import { redact, goalOf } from './redact.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const startedAt = Date.now();
-let readsUntil = Infinity;
+const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(process.env.BOARD_TICK_TIMEOUT_MS) : 40000;
+let readsUntil = startedAt + Math.max(10000, 1.25 * tickTimeoutMs);
 const capped = (o) => (readsUntil === Infinity ? o
     : { ...o, timeout: Math.max(1, Math.floor(Math.min(o.timeout, readsUntil - Date.now()))), killSignal: 'SIGKILL' });
 const execFileSync = (cmd, cmdArgs, o) => execChild(cmd, cmdArgs, capped(o));
@@ -217,12 +219,12 @@ const tickEnv = { ...process.env };
 for (const k of ['DOC', 'TOKEN', 'WORKERS']) delete tickEnv[k];
 if (tickEnv.TICK_DEADLINE_SEC === undefined) tickEnv.TICK_DEADLINE_SEC = '30';
 tickEnv.TICK_FAST = '1';
-const tickTimeoutMs = Number(process.env.BOARD_TICK_TIMEOUT_MS) > 0 ? Number(process.env.BOARD_TICK_TIMEOUT_MS) : 40000;
 let tickLine = '';
 let fp = '';
 const queueLines = [];
 tickEnv.TICK_PROGRESS = '1';
 const parts = [];
+readsUntil = Infinity;
 const readTick = (out) => {
     for (const l of out.split('\n')) {
         const part = /^# tick-part (\d+) ([a-z]+)(?: (.*))?$/.exec(l);
