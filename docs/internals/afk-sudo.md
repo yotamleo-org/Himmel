@@ -198,7 +198,7 @@ broker's pending payload, not next to the record.
 - One file is read and hashed up to 2 GiB (`FILE_CAP`, 2147483648 bytes, a constant and no config
   key). A larger one is refused by its size before the first read, so a sparse file costs nothing,
   and the bytes are counted again while reading, so a file that grows past the limit meanwhile is
-  refused after at most one byte more. The limit is per file, not per request. It holds for every
+  refused once the helper has taken one byte more (the read buffer under it may have fetched up to one block further). The limit is per file, not per request. It holds for every
   file a run or grant request names, for argv[0] and for the installed op files. A named file over
   it answers `bad-file` at request and `changed` at exec or `grant-spend`; an argv[0] found in the
   fixed PATH answers `result=error` at request.
