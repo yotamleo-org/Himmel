@@ -1921,7 +1921,7 @@ print_machine_footprint() {
     echo "  bun runtime + global installs:         ${BUN_INSTALL:-$HOME/.bun}"
   fi
   echo "  claude-hud status-line config:         $claude_cfg/claude-hud.json -- config written; himmel-owned legacy plugins/claude-hud/config.json removed after migration"
-  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- transcript-cache/, context-cache/, config-cache/ and cache-economics purged when wiring changes; daily-cost.json preserved"
+  echo "  claude-hud regenerable cache:          $claude_cfg/plugins/claude-hud/ -- purged when wiring changes, except config.json, config.undo.json and the daily-cost.json history (also under data/)"
   echo "  workspace-trust entry (himmelctl only): ${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json} -- the himmelctl wizard writes it; this bare adopt.sh does not"
   echo "  plugin content cache + install ledger: $claude_cfg/plugins/cache/<marketplace>/…, $claude_cfg/plugins/installed_plugins.json"
   echo "  marketplace clones + global registry:  $claude_cfg/plugins/marketplaces/<name>/, $claude_cfg/plugins/known_marketplaces.json -- a --scope project marketplace add still writes both machine-wide"
