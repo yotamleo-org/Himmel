@@ -396,10 +396,11 @@ They are independent. A `starter` install profile with the `lean` plugin
 profile, recorded in a saved install-profile file, is the ordinary adopter
 setup, and is exactly what `--scope project` gives you.
 
-The plugin profile toggles from a terminal and needs the Claude Code command line:
-`node ~/himmel/scripts/himmelctl/bin.js profile lean` turns every
-on-demand plugin off, `profile full` turns them all on, and
-`profile enable <plugin>` or `profile disable <plugin>` toggles one. Which
+A starter install for one project turns on one plugin, `himmel-ops`. Add another to this project with
+`claude plugin install <name>@himmel --scope project`. The plugin profile is for plugins
+installed for your whole user, so after this guide it has nothing to change:
+`himmelctl profile lean` turns the on-demand ones off, `profile full` turns on those that are
+installed ([more or fewer plugins](profiles/README.md#more-or-fewer-plugins)). Which
 plugins are always on and which are on-demand is the `enabledPlugins` block of
 [`docs/setup/settings-template.json`](settings-template.json). A separate
 file, `scripts/lanes/plugin-profiles.json`, picks the plugins each dispatched
@@ -425,8 +426,8 @@ deal, and every guard has an off switch (see
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
-| **Plugin profile** | `lean` (what the install records) | The everyday plugin set | Nothing | Fewer skills loaded, less context spent per session |
-| | `full` (later, with `himmelctl profile full`) | Every marketplace plugin | Nothing | More context per session for surfaces you may never invoke |
+| **Plugin profile** | `lean` (what the install records) | `himmel-ops` in a starter project | Nothing | Fewer skills loaded, less context spent per session |
+| | `full` (`himmelctl profile full`) | Every plugin that is installed for your whole user | Plugins installed for your whole user | More context per session for surfaces you may never invoke |
 
 Item membership is **data, not prose**. Read
 [`scripts/install/manifest.json`](../../scripts/install/manifest.json) rather
@@ -552,7 +553,7 @@ worktree workflow.
 
 | Subsystem | What it is | Skip signal |
 |---|---|---|
-| Jira (`scripts/jira/`) | Local Jira CLI | Built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard |
+| Jira (`scripts/jira/`) | Local Jira CLI | From a git checkout it is built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard. A release download brings it built; without the `JIRA_*` values it does nothing |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |

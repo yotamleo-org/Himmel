@@ -14,16 +14,26 @@ ok() { printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n       %s\n' "$1" "$2"; }
 
 copied="$(grep -oE '^  (\.claude/commands|scripts/hooks)/[A-Za-z0-9_-]+\.(md|sh)$' "$ROOT/scripts/adopt.sh" | tr -d ' ')"
+starter="$(jq -r '.starterPlugins[]' "$ROOT/docs/setup/settings-template.json")"
 guards="$(jq -r '.. | objects | .command // empty' "$PLUGINS/himmel-guard/hooks/hooks.json")"
-if [ -z "$copied" ] || [ -z "$guards" ]; then echo "FAIL the lists of what an install brings could not be read" >&2; exit 1; fi
+if [ -z "$copied" ] || [ -z "$starter" ] || [ -z "$guards" ]; then echo "FAIL the lists of what an install brings could not be read" >&2; exit 1; fi
 
+on() {
+  grep -qxF "$1@himmel" <<<"$starter" || tr '\n' ' ' < "$2" | grep -E "\`$1@himmel\` plugin, which a starter install does not" >/dev/null
+}
 missing_commands() {
-  local name
+  local name plugin
   grep -oE '`/[a-z][a-z:-]*' "$1" | tr -d '`/' | sort -u | while IFS= read -r name; do
     case "$name" in
       hooks) ;;
-      *:*) [ -f "$PLUGINS/${name%%:*}/commands/${name#*:}.md" ] || echo "/$name" ;;
-      *) grep -qxF ".claude/commands/$name.md" <<<"$copied" || [ -f "$PLUGINS/himmel-ops/commands/$name.md" ] || [ -f "$PLUGINS/handover/commands/$name.md" ] || [ -f "$PLUGINS/handover/skills/$name/SKILL.md" ] || echo "/$name" ;;
+      *)
+        ! grep -qxF ".claude/commands/$name.md" <<<"$copied" || continue
+        for plugin in himmel-ops handover; do
+          case "$name" in *:*) [ "$plugin" = "${name%%:*}" ] || continue ;; esac
+          [ -f "$PLUGINS/$plugin/commands/${name#*:}.md" ] || [ -f "$PLUGINS/$plugin/skills/${name#*:}/SKILL.md" ] || continue
+          ! on "$plugin" "$1" || continue 2
+        done
+        echo "/$name" ;;
     esac
   done
 }
@@ -41,8 +51,8 @@ none "every check on the page comes with an install" "$(missing_checks "$PAGE")"
 
 fx="$(mktemp -d)" || exit 1
 trap 'rm -rf "$fx"' EXIT
-printf '`/made-up` `/himmel-ops:made-up` `/handover-resume` `/himmel-ops:himmel-doctor` `block-made-up` `block-read-secrets.sh` `block-destructive-commands.sh`\n' > "$fx/page.md"
+printf '`/handover:handover-setup` `/made-up` `/himmel-ops:made-up` `/handover-resume` `/himmel-ops:himmel-doctor` `block-made-up` `block-read-secrets.sh` `block-destructive-commands.sh`\n' > "$fx/page.md"
 got="$(missing_commands "$fx/page.md" | sort | tr '\n' ' ')$(missing_checks "$fx/page.md")"
-if [ "$got" = "/himmel-ops:made-up /made-up block-made-up" ]; then ok "control: made-up names are found, real ones pass"; else bad "control: made-up names are found, real ones pass" "got '$got'"; fi
+if [ "$got" = "/handover:handover-setup /himmel-ops:made-up /made-up block-made-up" ]; then ok "control: made-up names are found, real ones pass"; else bad "control: made-up names are found, real ones pass" "got '$got'"; fi
 
 [ "$fail" -eq 0 ]

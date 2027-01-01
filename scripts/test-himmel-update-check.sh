@@ -769,7 +769,7 @@ assert_eq "non-git --check newer: rc 0" "0" "$rc"
 assert_contains "non-git --check newer: names the installed version" "0\.3\.0" "$out"
 assert_contains "non-git --check newer: names the latest release" "v0\.4\.0" "$out"
 assert_contains "non-git --check newer: says it is not a git checkout" "not a git checkout" "$out"
-assert_contains "non-git --check newer: names the Arch route" "makepkg -si in packaging/aur" "$out"
+assert_contains "non-git --check newer: names the Arch route" "packaging/aur/PKGBUILD and run makepkg -si" "$out"
 assert_contains "non-git --check newer: names the tarball route" "tarball" "$out"
 assert_contains "non-git --check newer: asked only the fixed releases URL" "https://api.github.com/repos/yotamleo-org/Himmel/releases/latest" "$(cat "$NGLOG")"
 if grepq "$out" "up to date"; then assert_fail "non-git --check newer: must not say 'up to date'"; else assert_pass "non-git --check newer: does not say 'up to date'"; fi
@@ -806,7 +806,7 @@ for args in "" "--only pull"; do
     run_ng STUB_CURL_LOG="$NGLOG" STUB_CURL_TAG=v0.4.0 -- $args
     assert_eq "non-git update '$args': refuses (rc 1)" "1" "$rc"
     assert_contains "non-git update '$args': says it is not a git checkout" "not a git checkout" "$out"
-    assert_contains "non-git update '$args': names the Arch route" "makepkg -si in packaging/aur" "$out"
+    assert_contains "non-git update '$args': names the Arch route" "packaging/aur/PKGBUILD and run makepkg -si" "$out"
     assert_contains "non-git update '$args': names the tarball route" "tarball" "$out"
     assert_eq "non-git update '$args': refusal made no network call" "0" "$(wc -l < "$NGLOG" | tr -d ' ')"
     if grepq "$out" "git pull"; then assert_fail "non-git update '$args': must not run or advertise a git pull"; else assert_pass "non-git update '$args': no git pull"; fi

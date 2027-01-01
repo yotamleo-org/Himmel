@@ -271,7 +271,7 @@ out=$(run_nongit "$SD")
 assert_contains "non-git newer: names the installed version" "0\.3\.0" "$out"
 assert_contains "non-git newer: names the latest release tag" "v0\.4\.0" "$out"
 assert_contains "non-git newer: says it is not a git checkout" "not a git checkout" "$out"
-assert_contains "non-git newer: names the packaged route" "makepkg -si in packaging/aur" "$out"
+assert_contains "non-git newer: names the packaged route" "packaging/aur/PKGBUILD and run makepkg -si" "$out"
 assert_contains "non-git newer: wrapped as a system-reminder" "system-reminder" "$out"
 
 echo "Test 11: non-git, up to date / installed ahead / no release yet → silent"
