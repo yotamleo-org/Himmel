@@ -2203,7 +2203,7 @@ EOF
           fi
         fi
       fi
-    elif [ "$_cron_rc" -eq 1 ] && { [ ! -s "$_cron_err" ] || grep -qi 'no crontab' "$_cron_err"; }; then
+    elif [ "$_cron_rc" -eq 1 ] && [ -z "$_cron_out" ] && [[ "$(cat "$_cron_err")" =~ ^([^[:space:]]*crontab:\ )?no\ crontab\ for\ [^[:space:]]+$ ]]; then
       :
     else
       _query_failed=1

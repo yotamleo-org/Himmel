@@ -16,11 +16,12 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 
 P="$W/primary"
-mkdir -p "$P/scripts/eval/qmd-quality" "$P/scripts/luna"
+mkdir -p "$P/scripts/eval/qmd-quality" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/qmd-quality-cadence.sh" "$P/scripts/eval/qmd-quality/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$REAL_ROOT/scripts/lib/prim.sh" "$P/scripts/lib/"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 CAD="$P/scripts/eval/qmd-quality/qmd-quality-cadence.sh"
