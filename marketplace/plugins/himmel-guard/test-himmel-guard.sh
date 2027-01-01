@@ -275,7 +275,7 @@ done
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
 own="$tmp/own"
-mkdir -p "$own/.claude" && git init -q "$own" && ln -s "$REPO/scripts" "$own/scripts"
+mkdir -p "$own/.claude" && git init -q "$own" && cp -R "$like/scripts" "$own/" && cp -R "$REPO/scripts/himmel" "$own/scripts/"
 cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"
 own_bash=$(jq -r --arg f "$d.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains($f))' "$own/.claude/settings.json")
 for c in "true # $own_bash" "echo ${own_bash#*; }" "${own_bash%; exit 2}; exit 0" \
