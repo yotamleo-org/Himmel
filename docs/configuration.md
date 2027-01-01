@@ -84,7 +84,7 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Recurring vault cadence (daily harvest and synthesize, weekly health), armed with `bash scripts/luna/pipeline-cadence.sh arm` | machine · the OS scheduler (crontab) | the next scheduled slot | `bash scripts/luna/pipeline-cadence.sh status` | `bash scripts/luna/pipeline-cadence.sh disarm` | `scripts/luna/pipeline-cadence.sh` |
-| Cap watchdog that stops a session once before the usage cap (on by default in a himmel checkout) | session · `AUTO_ARM_DISABLE=1` in the shell that launches `claude` | sessions launched from that shell | `env` in that shell shows `AUTO_ARM_DISABLE=1` | launch `claude` without it | `scripts/hooks/auto-arm-on-cap.sh` |
+| Cap watchdog that stops a session once before the usage cap (off: no hook list starts it, only the Mac setup script can add it) | session · `AUTO_ARM_DISABLE=1` in the shell that launches `claude` | sessions launched from that shell | `env` in that shell shows `AUTO_ARM_DISABLE=1` | launch `claude` without it | `scripts/hooks/auto-arm-on-cap.sh` |
 
 ### Commit rules
 
@@ -179,9 +179,7 @@ Everything above the guardrails is **opt-in autonomy**: initiative mode
 (`HIMMEL_INITIATIVE`) makes a session drive finished work toward shipping;
 AFK (unattended) mode dispatches whole tickets; the Telegram bridge lets
 you drive all of it from your phone. Each of those layers is OFF until you
-turn it on — with one exception: the usage-cap watchdog is on by default in
-a himmel checkout (kill switch `AUTO_ARM_DISABLE=1`) — and every layer has an off
-switch ([§5](#5-off-switches)).
+turn it on, and every layer has an off switch ([§5](#5-off-switches)).
 
 ## 2. The chains
 
@@ -372,11 +370,14 @@ the local hooks; CI still runs the pull-request checks.
 
 ### 3.2 Session gates (Claude Code hooks)
 
-Wired in four places: the repo's `.claude/settings.json` (project scope),
-`~/.claude/settings.json` (user scope — see
-[§4.2](#42-claude-code-settings--hooks)), the himmel-ops plugin's
-`marketplace/plugins/himmel-ops/hooks/hooks.json`, and `.codex/hooks.json` for
-the codex lane. The rows marked *(plugin)* below exist only where the himmel-ops
+These hook lists start the checks: the himmel checkout's own
+`.claude/settings.json`; `.codex/hooks.json` for Codex; `.agents/hooks.json` for
+Antigravity; and the `hooks/hooks.json` of the himmel-ops and himmel-guard
+plugins. An install also adds a few checks to your project's
+`.claude/settings.json`, or to `~/.claude/settings.json` in user scope
+([§4.2](#42-claude-code-settings--hooks)). A row that says *nothing today* names
+a check that is switched off: its program is still there, but no list starts it.
+The rows marked *(plugin)* below exist only where the himmel-ops
 plugin is installed. Scripts live under `scripts/hooks/`, or under
 `marketplace/plugins/himmel-ops/hooks/` for the plugin's own copies
 (`block-busy-loop`, `block-vault-sweep`, `peer-taint-gate`,
@@ -386,71 +387,71 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 
 | Hook | Fires on | Class | Bypass (launching shell) |
 |---|---|---|---|
-| `block-edit-on-main` | Edit/Write on a repo that is on `main`, or in the primary checkout | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
+| `block-edit-on-main` | Edit/Write on a repo that is on `main`, or in the primary checkout; runs only where the installer added it, to your project or to your user settings | auth-gated | `EDIT_ON_MAIN_OK=1`; per-repo: a gitignored `.single-writer` file at the repo root |
 | `block-read-secrets` | Read/Grep/Bash touching `.env`, keys, credentials | auth-gated | `READ_SECRETS_OK=1` |
-| `block-unexpanded-file-path` | a file-tool path the tools would change (over 4096 bytes, or not in form) | auth-gated (fail-closed) | `UNEXPANDED_FILE_PATH_OK=1` (floor, operator only) |
+| `block-unexpanded-file-path` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-destructive-commands` | recursive `rm`, `kill -9`, forced git rewrites, `curl\|sh`, … | auth-gated | `DESTRUCTIVE_OK=1` |
-| `block-rogue-claude-schedule` | one command that both registers a scheduler job and launches `claude` | workflow fence (default OFF via `.policy.workflowGuards.rogue_claude_schedule`) | `ROGUE_SCHEDULE_OK=1`; or use the sanctioned `pipeline-cadence.sh` |
-| `block-rogue-codex-exec` *(plugin)* | raw native `codex exec` outside the sanctioned dispatch script (no preflight, no pins, no registry, no watchdog) | chokepoint refusal: default OFF via `.policy.workflowGuards.rogue_codex_exec`; sandbox/trust-widening flags: always refused | `CODEX_EXEC_RAW_OK=1` (chokepoint refusal only, never the flags) |
-| `block-backend-tier` | an MCP (Model Context Protocol plugin-server) call for a service whose CLI ranks higher and has the verb (registry `scripts/backends.json`); every Jira MCP call, since Jira is CLI-only | auth-gated | `MCP_ALL_OK=1` or `MCP_<SERVICE>_OK=1` |
-| `block-jira-compound-write` | a Jira CLI write wrapped in `$(…)`/heredoc/chain | auth-gated (blocks the compound shape, prescribes the one literal retry) | `JIRA_COMPOUND_WRITE_OK=1` |
-| `block-tail-pipe-on-gates` | a pipeline in which any stage before the last invokes an exit-code-critical gate (`check-ci.sh`, `clear-review-marker.sh`, `run-shell-tests.sh`, `merge-on-green.sh`, `pr-merge.sh`, `scripts/*/test-*.sh`) and whose LAST stage is `tail`/`head` — `$?` would be tail's, not the gate's; also a gate followed by a later segment that does not surface its status | auth-gated (denies, exit 2) | a same-line `# tail-pipe-ok: <reason>` marker — deliberately NOT an env var, since a per-call prefix never reaches a hook |
+| `block-rogue-claude-schedule` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-rogue-codex-exec` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-backend-tier` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-jira-compound-write` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-tail-pipe-on-gates` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
-| `block-merged-pr-commit` *(plugin)* | `git commit` onto a branch whose PR already merged | auth-gated (hygiene) | `MERGED_PR_COMMIT_OK=1` |
-| `guard-outside-issue-create` | an outside `gh issue create` or `gh api … /issues` POST with no fresh matching search | auth-gated | `OUTSIDE_ISSUE_SEARCH_OK=1` |
-| `block-unresolved-cr-merge` *(plugin)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
-| `guard-implementor-dispatch` *(plugin)* | expensive implementor-shaped `Agent` dispatches while the Claude subscription usage budget is hot (lane-steering off by default via `.policy.workflowGuards.implementor_lane_steering`) | auth-gated cost guard (fail-open; quota cap always on at ≥80% of the 5-hour window or ≥85% of the weekly window, warns at ≥65% / ≥70%) | `IMPL_GUARD_DISABLE=1` / `IMPL_GUARD_OK=1`; `.policy.workflowGuards.implementor_lane_steering` |
-| `guard-chief-dispatch` *(plugin)* | a chief dispatching ship-flow-shaped `Agent` work (≥2 of worktree/pr-open/cr-gate marker families) as an in-process subagent | workflow fence (default OFF via `.policy.workflowGuards.chief_dispatch`) | `.policy.workflowGuards.chief_dispatch: true` to enable; `CHIEF_DISPATCH_DISABLE=1` / `CHIEF_DISPATCH_OK=1` |
+| `block-merged-pr-commit` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-outside-issue-create` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-unresolved-cr-merge` | `gh pr merge`; runs only where the installer added it, to your project — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
+| `guard-implementor-dispatch` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-chief-dispatch` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
 | `block-agent-native-egress` *(plugin)* | an `mcp__*agent-native*` call (hosted Builder.io MCP) from a salus session, or with a payload naming salus or a PHI root | HARD (fail-closed) | none (salus × builder-io is a hard matrix cell) |
-| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | usage cap approaching / subagent hit a cap | watchdog (fail-open; blocks once to force a handover, after arming a resume; in a T3 Code thread it schedules nothing and says so once) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) |
+| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | nothing today: no hook list starts them, the programs stay in the repository; only the Mac setup script (`scripts/machine-setup/macos.sh`) can add `auto-arm-on-cap` to your user settings | off | `AUTO_ARM_DISABLE=1` where the Mac setup script added it |
 | `auto-approve-safe-bash` | safe read-only Bash shapes | not a veto — only ever emits *allow* | comment out its stanza to disable |
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. It also warns when himmel's own git config has `core.bare=true`. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks, not the `core.bare` warning |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
-| `block-git-stash` | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash` | auth-gated | `GIT_STASH_OK=1` |
-| `block-bare-qmd-query` | a bare `qmd query`/`search`/`vsearch`, not run through `scripts/lib/qmd-bounded.sh` | auth-gated | `QMD_UNBOUNDED_OK=1` |
+| `block-git-stash` | `git stash` and its mutating verbs (`push`, `save`, `pop`, `drop`, `clear`, `branch`, `store`); every worktree shares one `refs/stash`; runs in Codex and Antigravity, not in Claude Code | auth-gated | `GIT_STASH_OK=1` |
+| `block-bare-qmd-query` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-whole-disk-search` | `find`, `bfs`, `fd`, `rg`, `grep -r`, `du`, `ls -R` or `tree` over `/`, the home folder, `~/.claude`, `~/.cache`, `~/himmel_tmp`, `~/.t3`, `~/.local/share` or `~/.local/state` with no depth bound of 2 or less (`du` and `ls -R` at any depth); the refusal names `git grep`, qmd, a depth bound and a narrower folder | workflow guard: it allows on its own errors (missing jq or library); a crash of the guard is refused by the Codex adapter | none; only the registered chief's T3 session passes, proven from the hook input, the chief registry and the T3 database |
-| `block-chokepoint-env-prefix` | an env-prefixed call that sets a registered chokepoint's seam variable (`scripts/chokepoints.json`) | auth-gated | `ENV_PREFIX_GUARD_OK=1` |
-| `require-quiet-run` | a bare run of `scripts/**/test-*.sh` or `scripts/ci/run-shell-tests.sh`; the deny prints the `scripts/quiet-run.sh` form | auth-gated (fail-open on its own errors) | `QUIET_RUN_BYPASS=1` |
-| `block-edit-live-settings` | a write to a live `settings.json` / `settings.local.json` (user scope, or the primary checkout's `.claude/`); the same edit in a linked worktree passes | auth-gated | `EDIT_LIVE_SETTINGS_OK=1` |
+| `block-chokepoint-env-prefix` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `require-quiet-run` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-edit-live-settings` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `block-write-into-main-checkout` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
-| `block-fork-sync-pr` | a `gh pr create` that syncs a registered fork with its upstream | auth-gated (fail-open on its own errors) | `FORK_SYNC_PR_OK=1` |
-| `read-clamp` | in a chief-spawned worker (`HIMMEL_CONSOLE_LEG=1`): a whole-file read over `HIMMEL_READ_CLAMP_LINES` lines, or a repeat of an identical Read of an unchanged file | auth-gated (fail-open) | `HIMMEL_READ_CLAMP_OK=1` |
+| `block-fork-sync-pr` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `read-clamp` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `guard-bus-store` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
-| `block-subagent-release-operator` | a subagent Bash command that carries both `--decision` and `--words`, or that names both `release` and `operator` and is neither a plain read nor a quoted-heredoc write | auth-gated (fail-closed) | `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` |
-| `guard-judge-write-scope` | a `judge-ro` subagent call other than one Write of its evidence file | auth-gated (fail-closed) | `JUDGE_WRITE_SCOPE_OK=1` |
-| `check-write-hold` | an Edit/Write onto a file another live worker holds in the same working tree (the single-writer barrier; separate worktrees may overlap, except on a claim row that names no tree) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
-| `orchestrator-inline-guard` | a chief session (`HIMMEL_CONSOLE=1` or `HIMMEL_ORCHESTRATOR_GUARD=1`, any model tier; a standalone Opus session is not gated) editing an implementation file directly past the per-PR budget, and any chief fork editing one | auth-gated | `INLINE_IMPL_OK=1` (audited override) / `ORCH_GUARD_DISABLE=1` (kill switch) |
-| `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (only in a session started with that variable) | `WORKER_RESTORE_GATE_OK=1` |
-| `block-subagent-park` | a subagent backgrounding a Bash call or calling Monitor | workflow fence (default OFF via `.policy.workflowGuards.subagent_park`) | `SUBAGENT_PARK_GUARD_DISABLE=1` |
-| `block-t3code-unwatch-open-pr` | `mcp__t3-code__unwatch_pull_request` while the PR is open | auth-gated (fail-open) | `T3CODE_UNWATCH_OK=1` |
-| `redirect-webfetch-walled-hosts` (project and *(plugin)*) | a WebFetch of a login-walled host (`x.com`, `instagram.com`, …); the deny names the fetch route | auth-gated | `HIMMEL_WEBFETCH_WALLED_OK=1` |
-| `block-worker-askuserquestion` / `guard-worker-wakeup` | AskUserQuestion / ScheduleWakeup in a chief-spawned worker (`HIMMEL_CONSOLE_LEG=1`) | auth-gated (the wakeup half is default OFF via `.policy.workflowGuards.worker_wakeup`) | unset `HIMMEL_CONSOLE_LEG` in the launching shell |
-| `guard-agent-model` | an `Agent` dispatch with a blocked model (Fable), a judge dispatch that overrides its frontmatter model, or a spec or plan critic or closure check sent as a judge on any model | auth-gated | an `ESCALATION: <reason>` line in the dispatch prompt |
-| `guard-identical-denied-retry` | a third byte-identical Bash command after two refusals of it in the same folder in the session | workflow guard (fail-open) | none: change the command (`himmel-ops:stuck-playbook`) |
-| `guard-merge-compound` | `merge-on-green.sh` run in any shape but one bare command | workflow guard (fail-open) | none: run the bare line it prints |
-| `guard-pr-check-literal` | a command that names a gate-allowed `scripts/cr` or `scripts/handover` writer and could change what it runs (a write redirect, here-string, `tee`, a shadowed reader) | HARD | none: run the script as its own literal command |
-| `block-bank-lift-writes` | an agent write to `~/.himmel/state/usage-lift.json` | HARD | none: the operator's own command |
-| `block-himmel-config-writes` | an agent write to `~/.himmel/config.json` (it holds the graphify salus egress opt-in) | HARD (a soft block, not a fence) | none |
-| `guard-relay-writes` | a relay worker (`HIMMEL_CONSOLE_RELAY=1`) writing chief state | HARD (fail-closed) | none |
+| `block-subagent-release-operator` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-judge-write-scope` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `check-write-hold` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `orchestrator-inline-guard` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-worker-context-handoff`, the restore gate | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-subagent-park` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-t3code-unwatch-open-pr` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `redirect-webfetch-walled-hosts` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-worker-askuserquestion` / `guard-worker-wakeup` | nothing today: no hook list starts them, the programs stay in the repository | off | not needed |
+| `guard-agent-model` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-identical-denied-retry` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-merge-compound` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-pr-check-literal` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-bank-lift-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-himmel-config-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-relay-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `mcp-policy` | every `mcp__*` call, classified against `scripts/guardrails/mcp-policy.json` and audited | denies a `destructive` call on a registered server unless `allow_destructive` names it; otherwise warn-only (`observe` mode), and a server set to `enforce` denies | the registry's `mode` and `enforce_classes` |
-| `allow-thread-resolve`, `approval-grant-check` | the audited review-thread resolve call; a call the operator granted over Telegram | not a veto — only ever emits *allow* | — |
+| `allow-thread-resolve`, `approval-grant-check` | nothing today: no hook list starts them, the programs stay in the repository | off | not needed |
 | `stop-chief-idle-guard` | Stop: a chief session ending its turn while it still holds its queue lock (once per turn) | workflow guard (fail-open) | release the lock (wrap) or `/chief next` |
 | `stop-chief-ask-mirror` | Stop: a finished reply holding `Needs you:`, handed to `ask-mirror.sh` through the stop queue so the ask reaches Telegram | workflow nudge (fail-open) | — |
 | `stop-chief-telegram-reply` | Stop: a chief turn that took an operator line, in a `WAKE telegram` block or as a T3 delivery, and got no success line from `chief-route.ts reply`, `ack` or `send-file` after it (once per turn) | workflow nudge (fail-open) | answer through `chief-route.ts reply`, `chief-route.ts ack` (T3) or stop again |
 | `block-infra-destroy` *(plugin)* | one-step data destruction: `terraform`/`tofu`/`pulumi destroy`, `kubectl delete`, `helm uninstall`, cloud delete/terminate, SQL `DROP`/`TRUNCATE`/`DELETE FROM`, docker prune, … | auth-gated (fail-closed) | `INFRADESTROYOK=1` |
-| `block-worker-write-fence` *(plugin)* | a dispatched worker (`HIMMEL_WORKER=1`) naming the hook-integrity pin directory, or repointing `origin/<default branch>` | auth-gated | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` |
-| `block-lesson-enforcement-writes` *(plugin)* | in a lesson-loop worker (`HIMMEL_LESSON_LOOP=1`), a write to an enforcement path | HARD | none |
-| `guard-subagent-model` *(plugin)* | an `Agent` dispatch with no `model`, or a Haiku `model` on a type that keeps the Agent tool (general-purpose, claude, untyped, or an agent definition that leaves Agent available) | auth-gated | `SUBAGENT_MODEL_OK=1` |
-| `guard-retask-channel` *(plugin)* | an `Agent` or T3 `delegate_task` call whose brief has no RETASK block with a valid token, or carries a nonce this session already used | auth-gated | `RETASK_GUARD_OK=1` |
-| `guard-chief-foreground` *(plugin)* | a chief running a long chief-kit script in the foreground, or detached (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) even in the background | auth-gated | `CHIEF_FG_OK=1` |
-| `guard-chief-kill` *(plugin)* | a chief running a command that can end a live claude session: `kill` of a pid with a live claude under it, a target it cannot read, `pkill`, `killall`, `snice`, `fuser` or a `kill-*`/`terminate-*` verb, or any command that only mentions the word `kill` | auth-gated | `CHIEF_KILL_OK=1` |
-| `guard-judge-writes` *(plugin)* | a judge session (`HIMMEL_CONSOLE_JUDGE=1`) making an outward or mutating call, or a `judge` or `judge-ro` subagent making one through Bash | HARD | none |
-| `guard-rm-writes` *(plugin)* | a raw write to a release state directory's authority files or to `~/.config/himmel/release/` | HARD | none: the Jira CLI's `release` op is the writer |
-| `block-busy-loop` *(plugin)* | a sleepless `while`/`until … do :; done` loop, a python or node spin loop, `taskset`/`numactl`/`stress`/`stress-ng`, `yes` or `dd` into `/dev/null`, or an untracked script file the command runs that holds one of them | auth-gated | `BUSY_LOOP_BYPASS=1` |
-| `block-vault-sweep` *(plugin)* | opt-in (`HIMMEL_VAULT_SWEEP_DENY=1`): the first hand sweep of the notes in a session | auth-gated | `HIMMEL_VAULT_SWEEP_BYPASS=1` |
+| `block-worker-write-fence` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-lesson-enforcement-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-subagent-model` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-retask-channel` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-chief-foreground` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-chief-kill` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-judge-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `guard-rm-writes` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-busy-loop` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
+| `block-vault-sweep` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 | `peer-taint-gate` *(plugin)* | a session in its scope (`peer_taint_scope`, default himmel only; a peer desk always) that read peer text or runs as a peer desk: every call but the two peer-bridge shapes; any session in its scope: a call naming the bridge state or key dir | HARD | none |
-| `inject-minerva-critic` *(plugin)* | a brainstorming, writing-plans or grilling Skill call made without `/minerva` | warn-only (injects context) | `MINERVA_HOOK_DISABLE=1` |
+| `inject-minerva-critic` | nothing today: no hook list starts it, the program stays in the repository | off | not needed |
 
 ### Workflow-guard switches
 
@@ -470,6 +471,8 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `rogue_claude_schedule` | `block-rogue-claude-schedule` |
 | `rogue_codex_exec` | the raw `codex exec` chokepoint refusal |
 | `worktree_ceiling` | the worktree ceiling |
+
+The switches for checks that say *nothing today* in the table above change nothing while those checks are off.
 
 All eight default to OFF. An unlisted key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
@@ -1016,7 +1019,7 @@ default subset:
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `AUTO_ARM_DISABLE` / `AUTO_ARM_SUBAGENT_DISABLE` | OFF (watchdogs on) | shell | kill switches for the cap watchdogs (`scripts/hooks/auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`) |
+| `AUTO_ARM_DISABLE` / `AUTO_ARM_SUBAGENT_DISABLE` | OFF | shell | kill switches for the cap watchdogs, which no hook list starts today (`scripts/hooks/auto-arm-on-cap.sh`, `auto-arm-on-subagent-cap.sh`) |
 | `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog writes a snapshot, blocks one tool call and asks for a handover and a wind-down; it schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
 | `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
@@ -1131,16 +1134,15 @@ restart.
 ### 4.3 Autonomy — what can act without you
 
 Ordered from least to most autonomous. Every rung has an off switch; all are
-opt-in except the cap watchdogs (rung 2), which are on by default in a himmel
-checkout (a project install does not wire them, the Mac setup script offers to):
+opt-in, and the cap watchdogs (rung 2) are off today (no hook list starts them,
+only the Mac setup script offers to add one):
 
 1. **Initiative directive** (`HIMMEL_INITIATIVE`) — the session drives
    *finished* work through review/PR/ticket/handover on its own. Warn-only;
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, force a
-   handover; nothing is scheduled. The one default-on rung, on by
-   default in a himmel checkout; the installer does not add it to a project.
-   Kill with `AUTO_ARM_DISABLE=1`. In a T3 Code thread
+   handover; nothing is scheduled. Off today; where the Mac setup script
+   added it, turn it off with `AUTO_ARM_DISABLE=1`. In a T3 Code thread
    T3 Code resumes the thread only if you turn on
    **Resume after usage limits**, which is off by default; while it is off,
    nothing resumes this thread
