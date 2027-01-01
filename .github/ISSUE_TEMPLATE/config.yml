@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Documentation
-    url: https://github.com/yotamleo-org/Himmel/blob/main/README.md  # leak-allow: hostname this project's own README link
+    url: https://github.com/yotamleo-org/Himmel/blob/main/README.md  # leak-allow: hostname | env-literal-ok: this project's own README link
     about: Setup, architecture, and the internals docs — check here before filing.

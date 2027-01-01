@@ -60,7 +60,7 @@ args="$*"
 if   printf '%s' "$args" | grep -q 'rev-parse --show-toplevel'; then
     echo "/tmp/himmel-test"
 elif printf '%s' "$args" | grep -q 'remote get-url origin'; then
-    echo "https://github.com/yotamleo-org/himmel.git"
+    echo "https://github.com/yotamleo-org/himmel.git"  # env-literal-ok: the git stub answers with this project's own address
 elif printf '%s' "$args" | grep -q 'branch --show-current'; then
     echo "feat/luna-backfill"
 elif printf '%s' "$args" | grep -q 'diff --name-only HEAD'; then

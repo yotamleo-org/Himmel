@@ -24,5 +24,7 @@
 # fork registry and pin rows carry repo slugs by design; JSON cannot hold an env-literal-ok marker
 ^marketplace/\.claude-plugin/marketplace\.json$
 ^scripts/guardrails/himmel-adapters\.json$
+# a plugin manifest names its own homepage, this project's repo
+^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$
 # the Jira project resolver names the default project and builds the mirror path
 ^scripts/lib/jira-project\.sh$

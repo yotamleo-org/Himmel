@@ -9,7 +9,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 host=github.com
-new="https://$host/yotamleo-org/Himmel"
+new="https://$host/yotamleo-org/Himmel"  # env-literal-ok: the project's own address the plugins must name
 n=0
 for f in marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json \
     plugins/himmel-gh/.claude-plugin/plugin.json \
