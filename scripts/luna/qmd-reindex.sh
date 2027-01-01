@@ -404,8 +404,8 @@ record_sizes() {
     [ -e "$base.sizes" ] || : >"$base.sizes" || return 1
     rows=$(awk -v accept="$accept" '
         part == "old" { if (split($0, f, "\t") == 2) good[f[1]] = f[2]; next }
-        /^Documents/ { documents = 1 }
-        /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); next }
+        /^[^[:space:]]/ { listed = ($0 ~ /^Collections/); documents = ($0 ~ /^Documents/); next }
+        documents && $1 == "Total:" && $2 == "0" { empty = 1 }
         listed && $2 ~ /^\(qmd:/ { name = $1; next }
         listed && name != "" && $1 == "Files:" && $2 ~ /^[0-9]+$/ {
             now = $2 + 0
@@ -422,7 +422,7 @@ record_sizes() {
                 print "shrunk\t" name "\t" good[name] "\t0"
                 print "size\t" name "\t" good[name]
             }
-            exit !(seen || documents)
+            exit !(seen || empty)
         }' part=old "$base.sizes" part=new - <<<"$status") || return 1
     awk -F'\t' '$1 == "size" { print $2 "\t" $3 }' <<<"$rows" | atomic_write "$base.sizes" || return 1
     awk -F'\t' '$1 == "shrunk" { print $2 "\t" $3 "\t" $4 }' <<<"$rows" | atomic_write "$base.shrunk" || return 1
@@ -468,7 +468,7 @@ maintenance_refuse || exit 10
 
 if [ "$ACCEPT_SIZES" -eq 1 ]; then
     if ! record_sizes 1; then
-        echo "ERR qmd-reindex: the document counts could not be read or saved; nothing was accepted." >&2
+        echo "ERR qmd-reindex: the document counts could not be read or saved; run the same command again." >&2
         exit 6
     fi
     echo "qmd-reindex: the present document counts are now taken as normal"

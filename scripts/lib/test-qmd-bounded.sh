@@ -257,7 +257,10 @@ t8_note() { INDEX_PATH="$TMP/t8idx/index.sqlite" QMD_VOCAB_EXPAND=0 t8 search "$
 assert_eq "T8g a shrunken collection is named when it or everything is searched, and only then" "1 1 1 0" \
     "$(t8_note -c luna x) $(t8_note --collection=luna x) $(t8_note x) $(t8_note -c himmel x)"
 assert_eq "T8h an index named by its path gets a command for that index" "1" \
-    "$(QMD_VOCAB_EXPAND=0 t8 search --index "$TMP/t8idx/index.sqlite" x 2>&1 >/dev/null | grep -cF "INDEX_PATH='$TMP/t8idx/index.sqlite' bash scripts/luna/qmd-reindex.sh --accept-sizes")"
+    "$(QMD_VOCAB_EXPAND=0 t8 search --index "$TMP/t8idx/index.sqlite" x 2>&1 >/dev/null | grep -cF " QMD_INDEX_PATH=$TMP/t8idx/index.sqlite bash scripts/luna/qmd-reindex.sh --accept-sizes")"
+mkdir -p "$TMP/t8 it's" && cp "$TMP/t8idx/index.shrunk" "$TMP/t8 it's/index.shrunk"
+t8cmd=$(QMD_VOCAB_EXPAND=0 t8 search --index "$TMP/t8 it's/index.sqlite" x 2>&1 >/dev/null | sed -n 's/.*If the drop is intended: \(QMD_INDEX_PATH=.*\) bash scripts.*/\1/p')
+assert_eq "T8j an index path with a space and an apostrophe can be pasted" "$TMP/t8 it's/index.sqlite" "$(unset QMD_INDEX_PATH; eval "$t8cmd"; printf '%s' "${QMD_INDEX_PATH:-}")"
 mkdir -p "$TMP/t8local/.qmd"
 : >"$TMP/t8local/.qmd/index.yml"
 assert_eq "T8i a folder with its own index hears nothing about the shared one" "0" "$(cd "$TMP/t8local" && t8_note x)"

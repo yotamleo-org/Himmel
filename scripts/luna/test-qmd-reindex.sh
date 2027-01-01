@@ -170,8 +170,9 @@ case "${1:-}" in
         if [ -e "$STATE/fail-status" ]; then exit 1; fi
         files=5
         if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
-        printf 'Documents\n  Total:    %s files indexed\n\n' "$files"
-        if [ "$files" = none ]; then exit 0; fi
+        case "$files" in none) total=0 ;; odd) total=650 ;; *) total=$files ;; esac
+        printf 'Documents\n  Total:    %s files indexed\n\n' "$total"
+        if [ "$files" = none ] || [ "$files" = odd ]; then exit 0; fi
         printf 'Collections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files"
         ;;
     *)
@@ -1343,6 +1344,8 @@ sized 650
 assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
 sized none
 assert_contains "a collection that is gone is reported" '"notes" had 650 documents and has 0 now' "$out"
+sized odd --accept-sizes
+assert_rc "documents without a readable collection are never accepted" 6 "$rc"
 sized none
 assert_contains "it is still reported by the next run" '"notes" had 650 documents and has 0 now' "$out"
 sized none --accept-sizes

@@ -254,18 +254,18 @@ _qmd_shrunk_note() {
   file="${INDEX_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/index.sqlite}"
   case "$index" in
     '') ! _qmd_local_cfg >/dev/null || return 0 ;;
-    */*.sqlite) file="$index"; cmd="INDEX_PATH='$index' $cmd" ;;
+    */*.sqlite) file="$index"; cmd="QMD_INDEX_PATH=$(printf '%q' "$index") $cmd" ;;
     *) file="${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/$index.sqlite"; cmd="$cmd --index $index" ;;
   esac
   file="${file%.sqlite}.shrunk"
   [ -s "$file" ] || return 0
-  awk -F'\t' -v wanted="$wanted" -v cmd="$cmd" '
+  CMD="$cmd" awk -F'\t' -v wanted="$wanted" '
     wanted == " " || index(wanted, " " $1 " ") {
       out = out sep "\"" $1 "\" had " $2 " documents and has " $3 " now"
       sep = ", "
     }
     END {
-      if (out != "") print "qmd-bounded: the search collection " out "; no result there proves nothing, look into the files. If the drop is intended: " cmd
+      if (out != "") print "qmd-bounded: the search collection " out "; no result there proves nothing, look into the files. If the drop is intended: " ENVIRON["CMD"]
     }' "$file" >&2
 }
 
