@@ -201,6 +201,10 @@ SH
         rc=0; bash "$SCRIPT" "$tmp/d10.nonce" "FINDING ${shape/@/nonce} \`$nonce10\`" >/dev/null 2>&1 || rc=$?
         check "10: '${shape/@/nonce}' appends" "$rc" 0
     done
+    printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n\n## State\n\n- a\n- b\n' > "$tmp/d10.state"
+    rc=0; err="$(bash "$SCRIPT" "$tmp/d10.state" "FINDING Last token: \`$nonce10\`" 2>&1 >/dev/null)" || rc=$?
+    check "10: refused with a section after Results rc 7" "$rc" 7
+    contains "10: the refusal names the line under Results, not the end of the file" "$err" "d10.state line 6 "
     cmp -s "$d10" "$tmp/d10.before" && echo "ok - 10: refused doc unchanged" || { echo "FAIL - 10: refused doc unchanged"; fails=$((fails+1)); }
 else
     echo "ok - 10: skipped (gitleaks not installed)"
