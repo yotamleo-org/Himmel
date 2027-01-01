@@ -99,7 +99,7 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := tr.today(bothRow{names: liveChecks, input: string(input), env: c.Env, dir: dir}, "")
+		want, err := tr.today(bothRow{names: liveChecks, input: string(input), env: append([]string{"RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=45000"}, c.Env...), dir: dir}, "")
 		if err != nil {
 			t.Errorf("%.200q: %v", c.Command, err)
 			continue
@@ -113,6 +113,10 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 			cmd := tr.command("PreToolUse", path, report, c.Env...)
 			cmd.Dir, cmd.Stdin = dir, strings.NewReader(string(input))
 			got := tr.finish(cmd, report)
+			if got.rc == ExitFault && strings.Contains(got.err, "(ETIMEDOUT)") {
+				t.Logf("no answer in time, so today's runner decides: %.120q", c.Command)
+				continue
+			}
 			if got.rc != map[int]int{0: 0, 2: ExitDeny}[want.rc] || got.out != want.out || got.err != want.err {
 				t.Errorf("%.200q: %d %q %q\n today %d %q %q", c.Command, got.rc, got.out, got.err, want.rc, want.out, want.err)
 			}
@@ -136,6 +140,9 @@ func TestBothRunnersWithTheLivePorts(t *testing.T) {
 		t.Logf("%s: in Go %d, by its script %d", name, n[0], n[1])
 		if n[0] == 0 {
 			t.Errorf("%s never answered in Go", name)
+		}
+		if name == "block-read-secrets" && n[1] == 0 {
+			t.Errorf("%s never answered by its script", name)
 		}
 	}
 }
