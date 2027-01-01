@@ -3621,14 +3621,17 @@ POLICY
         check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
         check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
     done
-    rm "$F/after"
     echo gone >"$F/limited"
-    cp "$F/free" "$F/usage"
-    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
-    rc=$?
-    check "a refused start the usage no longer shows: Boat takes it" said "provider=boat machine=bx_fake"
-    check "a refused start the usage no longer shows: reason" said "instabox refused: its rate limit was reached"
-    rm "$F/limited"
+    for why in "shows a free start again" "cannot be read"; do
+        cp "$F/free" "$F/usage"
+        cp "$F/free" "$F/after"
+        [ "$why" != "cannot be read" ] || : >"$F/after"
+        (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+        rc=$?
+        check "a refused start, the usage $why: Boat takes it" said "provider=boat machine=bx_fake"
+        check "a refused start, the usage $why: reason" said "instabox refused: its rate limit was reached; it says to try again from 2027-01-02 00:00:00 UTC"
+    done
+    rm "$F/limited" "$F/after"
     cp "$F/free" "$F/usage"
     : >"$F/second"
     : >"$F/calls.log"

@@ -141,7 +141,7 @@ printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
     usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; else printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
-    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; exit 5; }; echo '{"id":"m_t1"}' ;;
+    create) echo acquire >> "$SUITE/calls"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; echo '{"error":{"code":"rate_limited","status":429,"retryAt":"2027-01-02T00:00:00Z"}}'; exit 5; }; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls" ;;
     exec)
         for a; do last="$a"; done
@@ -366,8 +366,8 @@ reset; PLACE=instabox; plan '.cost.costUSD = 100'; run
 reset badusage; PLACE=instabox; plan .; refused_before "14689 a usage answer that ended in an error is refused" no-sandbox-available
 reset limited; PLACE=instabox; plan "$full"; mv "$SUITE/usage" "$SUITE/after"; plan .; run
 [ "$RC" -ne 0 ] && grep -qxF "$starts" <<<"$OUT" && ! grep -q '^pool acquire' "$SUITE/calls" && pass "14689 a start InstaBox refuses is named too, and Boat is not asked" || bad "14689 refused start (rc=$RC; got: $(head3))"
-reset limited; PLACE=instabox; plan .; cp "$SUITE/usage" "$SUITE/after"; run
-[ "$RC" -ne 0 ] && grep -qxF "record-on-boat: InstaBox: its rate limit was reached" <<<"$OUT" && pass "14689 a refused start the usage no longer shows is named without a time" || bad "14689 refused start, limit passed (rc=$RC; got: $(head3))"
+reset limited; PLACE=instabox; plan .; : >"$SUITE/after"; run
+[ "$RC" -ne 0 ] && grep -qxF "record-on-boat: InstaBox: its rate limit was reached; it says to try again from 2027-01-02 00:00:00 UTC" <<<"$OUT" && pass "14689 a refused start is named with InstaBox's own time when the usage cannot be read" || bad "14689 refused start, no usage (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 mkdir -p "$FIX/scripts/lib"
