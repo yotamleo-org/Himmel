@@ -184,6 +184,10 @@ case_checks() {
     ask 'write Write'; denied "checks: Grok Build, the same by its other tool name is refused" 'does not name exactly one file'
     grok_call Write '{"path":"","contents":"x"}'
     ask Write; denied "checks: Grok Build, a write with an empty file name is refused" 'does not name exactly one file'
+    for given in '""' null; do
+      grok_call Write "{\"file_path\":$given,\"contents\":\"x\"}"
+      ask Write; denied "checks: Grok Build, a write whose file_path is $given is refused" 'does not name exactly one file'
+    done
     cp "$P/.claude/settings.json" "$X/settings.first"
     if install_it; then
       if cmp -s "$X/settings.first" "$P/.claude/settings.json"; then ok "checks: a second install changes nothing"; else bad "checks: a second install changed settings.json"; fi
@@ -221,14 +225,14 @@ case_older() {
     .hooks.PreToolUse = [
       {matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]},
       stanza("Bash"; "auto-approve-safe-bash"),
-      (stanza("Edit|Write|MultiEdit|NotebookEdit"; "block-edit-on-main") | .hooks += [{type: "command", command: "echo my edit"}]),
+      (stanza("Write|Edit|MultiEdit|NotebookEdit"; "block-edit-on-main") | .hooks += [{type: "command", command: "echo my edit"}]),
       stanza("Bash|PowerShell|Read|Grep"; "block-read-secrets")]' "$P/.claude/settings.json" > "$X/older.json" \
     || ! cp "$X/older.json" "$P/.claude/settings.json" || ! commit_all; then echo "fixture setup failed" >&2; exit 1; fi
   if install_it; then
     each_check_once older
     if [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(contains("scripts/hooks/lib/project-check.sh"))] | length' "$P/.claude/settings.json")" = 4 ]; then ok "older: the four entries are up to date"
     else bad "older: $(jq -c '[.hooks.PreToolUse[].hooks[].command]' "$P/.claude/settings.json")"; fi
-    if [ "$(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command == "echo my edit")) | [.matcher, (.hooks | length)]]' "$P/.claude/settings.json")" = '[["Edit|Write|MultiEdit|NotebookEdit",1]]' ]; then ok "older: the own entry beside ours keeps its tools"; else bad "older: the own entry: $(jq -c '.hooks.PreToolUse' "$P/.claude/settings.json")"; fi
+    if [ "$(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command == "echo my edit")) | [.matcher, (.hooks | length)]]' "$P/.claude/settings.json")" = '[["Write|Edit|MultiEdit|NotebookEdit",1]]' ]; then ok "older: the own entry beside ours keeps its tools"; else bad "older: the own entry: $(jq -c '.hooks.PreToolUse' "$P/.claude/settings.json")"; fi
     ask_grok older
     cp "$P/.claude/settings.json" "$X/settings.first"
     if install_it; then

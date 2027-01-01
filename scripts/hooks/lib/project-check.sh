@@ -13,7 +13,7 @@ form="$(printf '%s' "$call" | jq -r '
   if type == "object" and (.toolInputTruncated == true
       or (.tool_name | IN("Shell", "StrReplace", "Delete", "EditNotebook",
         "run_terminal_command", "read_file", "grep", "search_replace", "write"))
-      or ((.tool_name | IN("Read", "Write", "Edit", "MultiEdit")) and (.tool_input | type) == "object" and (.tool_input | has("path") or (has("file_path") | not))))
+      or ((.tool_name | IN("Read", "Write", "Edit", "MultiEdit")) and (.tool_input | type) == "object" and (.tool_input | has("path") or (.file_path // "") == "")))
   then "translate" else "claude" end' 2>/dev/null)"
 
 if [ "$form" != translate ]; then

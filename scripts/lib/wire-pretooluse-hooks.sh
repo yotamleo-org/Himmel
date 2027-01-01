@@ -127,7 +127,8 @@ wire_antigravity_spec() {
 WIRE_PRETOOLUSE_MERGE_JQ='
   def current($spec):
     def ours: (.command // "") | test($spec.pat);
-    if $spec.more and .matcher == $spec.stanza.matcher and any(.hooks[]; ours)
+    def tools: split("|") | sort;
+    if $spec.more and ((.matcher // "") | tools) == ($spec.stanza.matcher | tools) and any(.hooks[]; ours)
     then (select(any(.hooks[]; ours | not)) | .hooks |= map(select(ours | not))),
       (.hooks |= map(select(ours)) | .matcher += "|" + $spec.more)
     else . end;
