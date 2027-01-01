@@ -194,7 +194,7 @@ class Turn:
 def end_tree(child, known):
     """ends what the run started and is still there, also what moved to a group of its own"""
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        known = followed(known)
+        known = followed({**dict.fromkeys(group_left(child.pid)), **known})
         for pid in known:
             try:
                 os.kill(pid, sig)
@@ -204,7 +204,7 @@ def end_tree(child, known):
         while time.time() < until:
             child.poll()
             if not any(alive(p) for p in known):
-                return
+                break
             time.sleep(0.1)
 
 
@@ -279,7 +279,7 @@ def run(ticket, argv, since=None):
             signal.signal(s, signal.SIG_IGN)
         turn.idle.stop()
         if child:
-            end_tree(child, {**dict.fromkeys(group_left(child.pid)), **known})
+            end_tree(child, known)
         turn.leave(rc)
     return rc
 

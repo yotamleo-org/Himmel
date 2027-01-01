@@ -152,6 +152,9 @@ check "a program has detached itself and its parent is gone" "$(until_true test 
 kill "$boss"
 wait "$run"
 check "it ends with the run as well" "$(until_true gone "$(cat "$W/e2.child")")" yes
+# shellcheck disable=SC2016 # expanded by the child
+mr E -- bash -c 'bash -c '\''trap "sleep 300 & echo \$! > $1; exit" TERM; touch $1.on; while :; do sleep 0.1; done'\'' _ "$1" & while [ ! -e "$1.on" ]; do sleep 0.1; done' _ "$W/e3.child"
+check "what a program starts while it is being ended goes too" "$(until_true gone "$(cat "$W/e3.child" || echo $$)")" yes
 
 hold F f1
 check "a run is there" "$(until_true test -s "$W/f1.up")" yes
@@ -167,7 +170,7 @@ check "the exit code is the command's own" "$?" 7
 check "a run inside a run needs no second place" "$(mr G -- python3 -I "$HERE/mac-run.py" G -- echo inside)" inside
 mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
-check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 16
+check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 17
 
 load() { python3 -I -c '
 import os, runpy, sys
