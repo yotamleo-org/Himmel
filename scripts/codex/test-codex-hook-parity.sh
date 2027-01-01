@@ -287,7 +287,7 @@ assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field B
 page="$(node -e '
 const fs = require("fs");
 const wired = new Set();
-for (const b of JSON.parse(fs.readFileSync(".codex/hooks.json", "utf8")).hooks.PreToolUse)
+for (const b of JSON.parse(fs.readFileSync(process.argv[1], "utf8")).hooks.PreToolUse)
   for (const h of b.hooks)
     for (const s of h.command.match(/([\w.+-]+\.sh)\s*$/)[1].split("+")) wired.add(s.slice(0, -3));
 const text = fs.readFileSync("docs/setup/codex.md", "utf8");
@@ -296,7 +296,7 @@ const named = new Set(list.split(/[\s,]+/).map((w) => w.replace(/\x60/g, "").rep
 for (const s of wired) if (!named.has(s)) console.log("UNNAMED " + s);
 for (const s of named) if (!wired.has(s)) console.log("UNWIRED " + s);
 for (const s of new Set(text.match(/\bblock-[\w-]*\w|(?<=\u26d4\s*\x60?)\w[\w-]*/g))) if (!wired.has(s)) console.log("NEVER-SEEN " + s);
-' || echo "UNNAMED the comparison did not run")"
+' "$CODEX_FULL" || echo "UNNAMED the comparison did not run")"
 page_field() { printf '%s\n' "$page" | sed -n "s/^$1 //p" | tr '\n' '|'; }
 assert_empty "docs/setup/codex.md names every check before a tool call" "$(page_field UNNAMED)"
 assert_empty "docs/setup/codex.md names no check Codex does not start" "$(page_field UNWIRED)"
