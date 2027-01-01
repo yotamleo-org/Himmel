@@ -23,7 +23,7 @@ run_case() {
     local dir="$TMP_ROOT/$name"
     mkdir -p "$dir/scripts/parity" "$dir/scripts/lib" "$dir/scripts/himmel" "$dir/docs/internals" "$dir/src"
     cp "$REPO/scripts/parity/test-ws5-invariants.sh" "$REPO/scripts/parity/t12-no-bloat-lib.sh" "$dir/scripts/parity/"
-    cp "$REPO/scripts/himmel/go-phase.mjs" "$REPO/scripts/himmel/registry-effective.mjs" "$dir/scripts/himmel/"
+    cp "$REPO/scripts/himmel/go-phase.mjs" "$REPO/scripts/himmel/registry-effective.mjs" "$REPO/scripts/himmel/phase-share.mjs" "$REPO/scripts/himmel/phase-entry.sh" "$dir/scripts/himmel/"
     if [ -n "$before" ]; then
         mkdir -p "$dir/$(dirname "$hpath")"
         printf '%s\n' "$before" > "$dir/$hpath"
