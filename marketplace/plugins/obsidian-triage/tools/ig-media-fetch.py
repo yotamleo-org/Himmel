@@ -492,7 +492,7 @@ def download_media_scrapling(ig: dict, py: str):
     if not slot.ok:
         return None, f"throttled:{slot.reason}", None
     try:
-        proc = subprocess.run([py, helper, "--url", url, "--shortcode", ig["shortcode"]],
+        proc = subprocess.run([py, helper, "--url", url, f"--shortcode={ig['shortcode']}"],
                               capture_output=True, text=True, timeout=_t(DOWNLOAD_TIMEOUT))
     except subprocess.TimeoutExpired:
         ig_throttle.record(ok=False)
