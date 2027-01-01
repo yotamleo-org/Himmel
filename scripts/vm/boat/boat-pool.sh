@@ -969,7 +969,7 @@ seed_checkout() {
     local url
     [ "$BASE" != none ] && url="$(public_url "$2")" && may_send || return 1
     CLI_SECS=60 boat_cli exec "$1" --timeout 30 -- sh -c 'rm -rf "$1" && git init -q "$1" && cd "$1" &&
-        GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch -q --no-tags --depth=1 "$2" "$3" && git checkout -q --detach FETCH_HEAD' sh "$DEST" "$url" "$BASE" \
+        env -i PATH="$PATH" HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --depth=1 "$2" "$3" && git checkout -q --detach FETCH_HEAD' sh "$DEST" "$url" "$BASE" \
         </dev/null >/dev/null 2>&1 && log "fetched the base commit on $1"
 }
 sync_tree() {

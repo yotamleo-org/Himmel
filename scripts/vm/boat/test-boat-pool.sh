@@ -1463,10 +1463,18 @@ SH
     git -C "$WT" add -- link "sub dir" ./-dash ümlaut.txt && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm more
     git -C "$WT" remote add origin https://github.com/acme/widgets.git
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
-    printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/widgets.git\n' "$WT" >"$CASE/gitconfig"
+    printf '[http]\n\textraHeader = Authorization: made-up\n[credential]\n\thelper = made-up\n' >"$CASE/home/.gitconfig"
+    ln -s "$WT" "$CASE/public"
+    mkdir "$CASE/gitbin"
+    cat >"$CASE/gitbin/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
+exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+SH
+    chmod +x "$CASE/gitbin/git"
     wrap_boat <<SH
 #!/usr/bin/env bash
-GIT_CONFIG_GLOBAL="$CASE/gitconfig" exec "$CASE/bin/boat.real" "\$@"
+PATH="$CASE/gitbin:\$PATH" exec "$CASE/bin/boat.real" "\$@"
 SH
     echo changed >"$WT/a.txt"
     rm "$WT/b.txt"
@@ -1474,11 +1482,11 @@ SH
     check "a fresh sandbox: the run sees the worktree" printed changed
     check "a fresh sandbox: removed and secret files are not there" rc_is 0
     check "a fresh sandbox takes the base from the public repository" said "fetched the base commit"
-    check "a fresh sandbox: the base is fetched without a login" grep -qF "git -c credential.helper= fetch" "$F/calls.log"
+    check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
-    printf '[url "%s"]\n\tinsteadOf = https://github.com/acme/widgets.git\n' "$CASE/nowhere" >"$CASE/gitconfig"
+    rm "$CASE/public"
     : >"$F/pushed.log"
     run -- cat a.txt
     check "no public repository: the run passes on a full copy" printed changed
