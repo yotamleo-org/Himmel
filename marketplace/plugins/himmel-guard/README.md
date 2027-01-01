@@ -70,9 +70,9 @@ the install record can be used.
 
 The guards above do not replace Claude Code's own permission rules. To refuse
 these commands outright in every project, add them to `permissions.deny` in
-`~/.claude/settings.json`: The bare name `PowerShell` takes that tool away as a whole. It also holds
-against an installed mod that approves calls, which can override the plugin's
-own refusal:
+`~/.claude/settings.json`. The bare name `PowerShell` takes that tool away as a
+whole. It also holds against an installed mod that approves calls, which can
+override the plugin's own refusal:
 
 ```json
 "permissions": {
