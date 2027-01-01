@@ -77,7 +77,7 @@ run stay in `SKILL.md`.
    above — the gate reads the finding's `reason`, `--reason` only records why
    the ledger row changed.
    A `disproved` verdict on a finding whose text names a shell or platform
-   (dash, bash, zsh, busybox, macOS, ...) is refused with the generic
+   (dash, bash, zsh, busybox, macOS, git-bash, ...) is refused with the generic
    `--reason` alone: it needs your OWN measurement, written yourself, naming
    each such shell with a version — `--set 'reason=measured on <shell>
    <version>: <what it showed>'`. Run the check on the real binary; the
