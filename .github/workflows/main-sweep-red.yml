@@ -1,19 +1,5 @@
 name: Main Sweep Red
 
-# After each COMPLETED
-# main CI run (after a merge, a cron or a dispatch), open or refresh ONE `main-red` issue when a job failed,
-# and close it only after a later sweep ran and passed every job it recorded
-# (scripts/ci/main-sweep-red-issue.sh).
-#
-# A step inside ci.yml would need a `needs:` edge on every CI job. A new job
-# could silently drop out of the report. It would also add a `main-sweep`
-# job to every PR and nightly run. workflow_run sees the whole
-# run's conclusion and job list from outside, adds no required context to any
-# PR, and never gates a merge.
-#
-# Trust: workflow_run always runs the DEFAULT branch's copy of this file and the
-# checkout below is the default branch, not the swept commit -- no push-sha code
-# runs with issues: write.
 on:
   workflow_run:
     workflows: [CI]
@@ -33,9 +19,6 @@ permissions:
 
 jobs:
   main-sweep-red:
-    # Main's health: the run after a merge (`push`), the cron sweep (`schedule`;
-    # the script recognises the nightly and skips it) and a manual dispatch.
-    # PR runs never are.
     if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' || github.event_name == 'workflow_dispatch'
     concurrency:
       group: main-sweep-red

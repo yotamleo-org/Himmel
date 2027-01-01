@@ -1,40 +1,21 @@
 #!/usr/bin/env bash
 # scripts/cr/cr-thread-recorder.sh — record CodeRabbit's review threads in the CR ledger.
-# Usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo <owner/name>]
-#
-# WHY: CodeRabbit's findings arrive only as PR review threads (inline) or inside
-# the review body (outside the diff), and nothing wrote them down, so cr-scores
-# showed it at 0 findings while it reviewed nearly every PR. For each MERGED PR
-# this reads the review threads whose first comment is CodeRabbit's (GraphQL) and
-# appends one `finding` row per thread to the ledger, carrying pr + thread_id.
-# The rows go in through `ledger-append.sh finding --batch-file`, the only writer of
-# the ledger, never straight into the file:
-#   resolved after a later commit on the branch  -> verdict fixed
-#   resolved, no later commit, no non-bot reply  -> unaddressed; a "Follow-up: KEY" reply -> deferred; else disproved
-#   still open at merge                          -> verdict unaddressed
-# Outside-diff findings parsed from the review body (the check-ci reader) become
-# model coderabbit-outside rows, verdict unaddressed (the body carries no outcome;
-# a disposition a worker already recorded for that head+id wins).
-#
-# --since/--until list the merged PRs in a date range (GitHub search caps a list at
-# 1000, so a longer span is run in chunks; a warning says when the cap was hit).
-#
-# Idempotent: a thread is skipped when its thread_id is in the ledger, an outside
-# finding when its (head, id) is. A hand-written coderabbit row on the same branch
-# that matches a thread (same head+file+line, or the same file and a similar
-# title) counts as that thread and is neither duplicated nor rewritten.
-#
-# Rate limits: each GraphQL answer carries rateLimit{remaining,resetAt}. Under ghq_floor graphql (gh-quota.sh)
-# a token is parked until its reset and the next one is used; with none left the run sleeps to the earliest
-# reset, or exits 3 when that is beyond CR_RECORDER_MAX_WAIT (default 3900 s). A re-run resumes cleanly.
-#
-# Env: CR_LEDGER (ledger path), GH_CMD (gh seam), CR_RECORDER_REPO (owner/name),
-#      CR_RECORDER_GH_TOKENS (extra read-only GitHub tokens, comma/space separated,
-#      tried after the ambient gh auth; never printed), CR_RECORDER_MAX_WAIT,
-#      CR_RECORDER_LIST_CAP (search cap, default 1000, a test seam), CR_RECORDER_SLEEP_CMD (test seam, default sleep).
 # Exit: 0 done, 1 usage, 2 cannot run, 3 stopped early (budget, or a PR unreadable).
-#
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cr-thread-recorder.sh: record CodeRabbit's review findings of merged PRs in the CR ledger.
+Usage: cr-thread-recorder.sh <pr>... [--repo <owner/name>]
+       cr-thread-recorder.sh --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo <owner/name>]
+Findings already in the ledger are skipped, so a re-run resumes.
+Env: CR_LEDGER (ledger path), CR_RECORDER_REPO (owner/name),
+CR_RECORDER_GH_TOKENS (extra read-only GitHub tokens, comma or space separated, never printed),
+CR_RECORDER_MAX_WAIT (seconds to wait for a rate-limit reset, default 3900).
+Exit: 0 done, 1 usage, 2 cannot run, 3 stopped early (rate limit, or a PR unreadable).
+EOF
+  exit 0 ;;
+esac
 CR_PARITY_SINCE="2026-12-08"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh

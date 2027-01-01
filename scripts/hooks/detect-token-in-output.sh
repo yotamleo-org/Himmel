@@ -9,7 +9,7 @@ tok_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_p
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
-    local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
+    local t="$1" body left seen="" ch c i j b n sum="" k prev=-1 run=0
     case "$t" in
         github_pat_*) body="${t#github_pat_}" ;;
         AIzaSy*) body="${t#AIzaSy}" ;;
@@ -19,7 +19,8 @@ is_live_token() {
     n=${#body}
     case "$t" in github_pat_*|AIzaSy*|ya29.*) ;; *)
         if [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ]; then
-            for ((i = 0; i < 7; i++)); do body="${body//"${body:0:1}"/}"; [ -n "$body" ] || return 1; done
+            left=$body
+            for ((i = 0; i < 7; i++)); do left="${left//"${left:0:1}"/}"; [ -n "$left" ] || return 1; done
             return 0
         fi ;;
     esac

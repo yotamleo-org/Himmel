@@ -7,7 +7,7 @@
 # reads the config layer (<config dir>/himmel.conf) BEFORE any .env, so every
 # probe also gets HIMMEL_CONFIG_DIR pointing at an empty fixture dir: without it
 # the station's ~/.himmel/himmel.conf names the real root and the probes
-# (breadcrumb write, artifact-sync record) write fake data into it. Before any
+# (breadcrumb write) write fake data into it. Before any
 # probe runs, the suite resolves the root and aborts unless it is the fixture.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -79,10 +79,6 @@ has "auto-action: got past root resolution" "$out" "no resume handover"
 probe bash "$SCRIPTS/handover/breadcrumb.sh" write --ticket ACME-1 >/dev/null
 check "breadcrumb: write lands under the .env root" "$([ -f "$HO/breadcrumbs/$KP-1.json" ] && echo yes || echo no)" "yes"
 
-printf 'https://claude.ai/artifact/abc\n' > "$tmp/art.md"
-probe bash "$SCRIPTS/handover/artifact-sync.sh" record "https://claude.ai/artifact/abc" "$tmp/art.md" >/dev/null
-check "artifact-sync: registry under the .env root" "$([ -f "$HO/.artifacts/registry.jsonl" ] && echo yes || echo no)" "yes"
-
 : > "$tmp/review-rounds-empty.txt"
 out="$(printf '%s\tfeat/x\t1\tdone\tok\n' "$KP-1" | env -u HANDOVER_DIR HIMMEL_CONFIG_DIR="$tmp/conf" HIMMELCTL_CACHE_DIR="$tmp/cache" REVIEW_ROUNDS_TXT="$tmp/review-rounds-empty.txt" bash "$SCRIPTS/afk/morning-report.sh" --dry-run 2>&1)"
 has "morning-report: output path under the .env root" "$out" "$HO/overnight-report-"
@@ -92,8 +88,7 @@ out="$(probe bash "$SCRIPTS/where-are-we/statusline-segment.sh" --branch feat/ac
 has "statusline-segment: breadcrumb marker found via the .env root" "$out" "📋"
 
 for f in hermes/egress-gate.sh guardrails/graphify-fence.sh \
-         hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
-         hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh \
+         hooks/auto-arm-on-cap.sh hooks/chief-compact-reinject.sh hooks/stop-chief-idle-guard.sh \
          handover/chief-kit/tick.sh; do
     ld="$(grep -n 'load_dotenv HANDOVER_DIR' "$SCRIPTS/$f" | head -1 | cut -d: -f1)"
     hr="$(grep -nE '(^|[^_a-z])handover_root( |\)|"|$)' "$SCRIPTS/$f" | grep -v '^[0-9]*:[[:space:]]*#' | head -1 | cut -d: -f1)"
@@ -101,8 +96,7 @@ for f in hermes/egress-gate.sh guardrails/graphify-fence.sh \
 done
 
 if command -v node >/dev/null 2>&1; then
-    for f in hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
-             hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh; do
+    for f in hooks/auto-arm-on-cap.sh hooks/chief-compact-reinject.sh hooks/stop-chief-idle-guard.sh; do
         un="$(node -e 'const {sourcedClosure}=require(process.argv[1]);const r=sourcedClosure(process.argv[2],process.argv[3]);process.stdout.write(r.unresolved.join("\n"))' \
             "$SCRIPTS/hooks/hook-integrity.js" "$SCRIPTS/$f" "$(cd "$SCRIPTS/.." && pwd)" 2>&1)" || un="$un [node rc=$?]"
         check "$f: every source statement resolves under hook-integrity" "$un" ""

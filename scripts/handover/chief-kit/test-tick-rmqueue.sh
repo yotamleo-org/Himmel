@@ -15,6 +15,8 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 SUT="$HERE/tick.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-rmqueue-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
@@ -169,7 +171,7 @@ done
 sleep 1
 check '8731 V4: the next ticks print the same field without ,run and launch nothing (no age ever appears)' ' 0,0m,replay=1 0,0m,replay=1 0,0m,replay=1' "$printed"
 check '8731 V4: no launch inside the interval' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
-touch -d '11 minutes ago' "$W"/state/tick-rm-run-*
+portable_touch_ago 11 "$W"/state/tick-rm-run-*
 out="$(tick)"
 check '8731 V4: once the interval has passed the unchanged replay is retried: ,run again, the field otherwise unchanged' '0,0m,replay=1,run' "$(field rm-queue "$out")"
 check '8731 V4: the retry ran' '1' "$(ran)"
@@ -252,7 +254,7 @@ reset; stateu '[]' null null "$U_REPLAY"
 tick > /dev/null
 check '8731 U3: an interrupted ruling with an empty queue launches its one rm-run' '1' "$(ran)"
 rm -f "$W/rmrun-ran"
-touch -d '11 minutes ago' "$W"/state/tick-rm-run-*
+portable_touch_ago 11 "$W"/state/tick-rm-run-*
 stateu '[]' null '{"holder":"rm-run-1","epoch":4,"released":false,"owner_pid":4243,"owner_host":"h","owner_gone":false}' "$U_REPLAY"
 out="$(tick)"
 sleep 1

@@ -118,7 +118,7 @@ still a row; the Cost page (`scripts/config-ui/cost.ts`) drops it. With no
 `records.jsonl` at all, the page says the usage store has not been built yet and names
 `scripts/usage/usage-compute.sh`, rather than "no data yet".
 
-**Fable by login.** The Cost model's `fable` section (`buildFableByLogin` in `cost.ts`, read from the phase-cost store, not the telemetry store) has one line per (login, week). The week is the login's own reset: the first `seven_day_reset` in the verdict ledger at or after the row's day that is within 7 days of it. Its dollars are the rows whose every model is Fable; a row mixing Fable with another model is `mixed_*`, never priced as Fable. A run is counted once, as `spare` (its route id names a route-ledger `ask` or `step` row with a `spare` field), `routed` (a ledger row without one) or `unrouted`; `spare_usd` is the Fable dollars of the worker runs on a spare route (a helper's dollars are in `fable_usd` only: no record joins a helper's phase rows to its route row). `used_at_reset` is the last verdict-ledger reading of the login at or before its reset (`fable_used` when the row has it, else `seven_day`). The page reads the same verdict ledger the collector stamped from (`$CADENCE_USAGE_LEDGER`, else the home ledger), so a collector run with a custom `--verdict-ledger` needs that path in `CADENCE_USAGE_LEDGER` for the page too. The section's `reading` is always `null` from the readers (a page read never runs the preflight). The page does not draw the section yet.
+**Fable by login.** The Cost model's `fable` section (`buildFableByLogin` in `cost.ts`, read from the phase-cost store) has one line per (login, week). The week is the login's own reset: the first `seven_day_reset` in the verdict ledger at or after the row's day that is within 7 days of it. Its dollars are the rows whose every model is Fable; a row mixing Fable with another model is `mixed_*`, never priced as Fable. A run is counted once, as `spare` (its route id names a route-ledger `ask` or `step` row with a `spare` field), `routed` (a ledger row without one) or `unrouted`; `spare_usd` is the Fable dollars of the worker runs on a spare route (a helper's dollars are in `fable_usd` only: no record joins a helper's phase rows to its route row). `used_at_reset` is the last verdict-ledger reading of the login at or before its reset (`fable_used` when the row has it, else `seven_day`). The page reads the same verdict ledger the collector stamped from (`$CADENCE_USAGE_LEDGER`, else the home ledger), so a collector run with a custom `--verdict-ledger` needs that path in `CADENCE_USAGE_LEDGER` for the page too. The section's `reading` is always `null` from the readers (a page read never runs the preflight). The page draws the section.
 
 **What the Cost page's dollars are.** The headline shows recorded usage at list prices, not invoices.
 For the selected day (by default the latest day in either source), `daily.usd` adds the Claude
@@ -126,7 +126,7 @@ phase total to the T3 Code subtotal. The subtotal skips Claude sessions already 
 phase table. The breakdown groups dollars by billing plan, so Gemini on Antigravity appears
 under Antigravity. Native Codex and Antigravity usage outside T3 Code is excluded.
 The phase table and its shares still use only the collector's Claude transcripts (by default
-`$HOME/.claude/projects`). In telemetry mode only that table contributes to the headline.
+`$HOME/.claude/projects`).
 One more thing is not read, by design: a transcript deeper than
 `<slug>/<session>/subagents/` (the workflow agents under `subagents/workflows/`; on the first
 station 85 files, 0.06 % of the bytes). And a model with no price row is not priced: an older
@@ -205,8 +205,8 @@ trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <
 never `-k` or `-s KILL`. A SIGKILL skips the trap and leaves the lock with the run's pid
 in `<store>/.lock/pid`. After 300 s the next run refuses with
 `store locked: <path> (owner pid N, not running; remove it with rm -r if no run is active)`.
-The lock is never taken over automatically. A lock that `usage-read.sh` holds carries
-no pid, and the refusal says `owner unknown`.
+The lock is never taken over automatically. A lock that `usage-read.sh` holds also
+records its pid. A missing or empty pid record appears as `owner unknown`.
 
 **A store written before the windows** has one `phase-cost-state/emitted.json` and no
 checkpoint. Its first windowed run reads every session once and appends each phase row
