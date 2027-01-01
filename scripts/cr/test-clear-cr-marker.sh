@@ -4,6 +4,8 @@
 # chokepoint. The script has NO env seams for the ledger / check-ci / gh (gate
 # integrity: a caller-pointed ledger would forge the evidence the clear reads).
 set -uo pipefail
+CM_PART="${CM_PART:-a}"
+[ "${BASH_SOURCE[0]}" = "$0" ] && CM_PART=a
 _TK='ACME-'
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL HIMMEL_REPO
@@ -249,6 +251,7 @@ site_files() {
 }
 
 echo "== clear-review-marker.sh tests =="
+if [ "$CM_PART" = a ]; then
 
 # shellcheck disable=SC2016  # literal forbidden contract; do not expand $marker
 if grep -Eq '(^|[;&|])[[:space:]]*(if[[:space:]]+)?!?[[:space:]]*rm([[:space:]]|$)[^;&|]*(\$marker|\$\{marker\})' "$CODEX_SKILL"; then
@@ -926,6 +929,7 @@ run_clear "$tmp" 0 "off row whose reason carries a key=value → exit 0"
 if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'via=forged'; then fail "an off reason must not add a field to the CLEARED audit line"; else pass; fi
 rm -rf "$tmp"
 
+fi
 _cm_ts=2026-12-01T10:00:00+00:00
 _CM_CODE='# keep the lock order stable\necho hi\n'
 _cm_row() { printf '{"kind":"comments","ts":"2026-12-01T10:30:00Z","branch":"%s","head":"%s","status":"%s"%s%s}' "$1" "$2" "$3" "${4:+,\"count\":$4}" "${5:+,\"reason\":\"$5\"}"; }
@@ -935,6 +939,7 @@ cm_commit() {
         && git -C "$1" push -q origin feat/x >/dev/null 2>&1 \
         && sha=$(git -C "$1" rev-parse --verify HEAD)
 }
+if [ "$CM_PART" = a ]; then
 cm_start() {
     make_repo || exit 1
     cm_commit "$tmp" src/a.sh "$_CM_CODE" || fail "cm_commit src/a.sh"
@@ -1149,7 +1154,9 @@ if marker_exists "$tmp"; then fail "flag=0 (off): marker should be GONE"; else p
 rm -rf "$tmp"
 unset CR_REQUIRE_CROSS_MODEL
 
+fi
 write_impl_family() { mkdir -p "$1/.git/cr-impl-family/feat"; printf '%s\n' "$2" > "$1/.git/cr-impl-family/feat/x"; }
+if [ "$CM_PART" = a ]; then
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"; write_impl_family "$tmp" claude
@@ -3218,6 +3225,7 @@ if marker_exists "$tmp"; then pass; else fail "10d: marker must REMAIN"; fi
 if grep -q 'reason=certify-refused-unreadable' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "10d: audit line names certify-refused-unreadable"; fi
 rm -rf "$tmp"
 
+fi
 review_b() {
     local t="$1" p="$2" c="${3:-}" m
     git -C "$t" add -A >/dev/null 2>&1
@@ -3241,6 +3249,7 @@ review_b() {
     mkdir -p "$t/.git/cr-review-rounds/feat"
     printf '%s\n' "$sha" > "$t/.git/cr-review-rounds/feat/x.head"
 }
+if [ "$CM_PART" = b ]; then
 
 make_repo || exit 1
 review_b "$tmp" merge
@@ -3769,6 +3778,7 @@ for legacy_slot in codex coderabbit; do
     rm -rf "$tmp"
 done
 
+fi
 family_repo() {
     make_repo || return 1
     local lib="$SCRIPT_DIR/../lib" policy=""
@@ -3824,6 +3834,7 @@ clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr 
 clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.' ;;
     esac
 }
+if [ "$CM_PART" = b ]; then
 
 family_repo 2020-01-01 1 || exit 1
 write_ledger "$tmp" "$(family_slot codex gemini-4-carbon)"
@@ -4125,6 +4136,8 @@ family_stamp t3:x gpt-6.2-sol
 family_refuses "$tmp" "C16 cross-family responder from a non-slot row" "reason=no-cross-model author=openai"
 rm -rf "$tmp"
 
+fi
+if [ "$CM_PART" = c ]; then
 PAIR_KIT=$(fixture_mktemp_dir) || exit 1
 cat > "$PAIR_KIT/cfp.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -4662,6 +4675,8 @@ JS
     rm -rf "$tmp"
 done
 unset MG_BASE
+fi
+if [ "$CM_PART" = b ]; then
 
 CM_ANCHOR_SELF=1
 ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl"; }
@@ -5140,6 +5155,7 @@ single_clear "$tmp" 0 "14f declared single family + judge GO at the tip + artifa
 if marker_exists "$tmp"; then fail "14f: marker should be GONE"; else pass; fi
 rm -rf "$tmp"
 
+fi
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ]

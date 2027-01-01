@@ -344,7 +344,7 @@ fi
 echo ""
 echo "Everything beyond the core is opt-in (Jira, luna vault, Telegram) —"
 echo "the harness runs without any of them. You stay in control: every guard has an"
-echo "off-switch (see docs/getting-started.md and docs/internals/enforcement.md)."
+echo "off-switch (see docs/configuration.md and docs/internals/enforcement.md)."
 echo ""
 echo "Handover state: Mode A (default) lives in <repo>/handovers/, tracked in git."
 echo "  Mode B: export HANDOVER_DIR=/path/to/external/handovers in the launching"

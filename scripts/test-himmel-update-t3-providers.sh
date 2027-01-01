@@ -356,6 +356,56 @@ check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent
 check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
 check_eq  "and a new instance gets none" "" "$(win)"
 
+echo "a full update after a project install leaves T3's menu alone until somebody asks"
+cp "$src_scripts/lib/user-scope-install.sh" "$CLONE/scripts/lib/user-scope-install.sh" || exit 1
+cp "$src_scripts/t3/harness-links.sh" "$CLONE/scripts/t3/harness-links.sh" || exit 1
+unset HIMMEL_USER_SCOPE_INSTALL
+step() {
+    OUT="$(cd "$CLONE" && HIMMEL_UPDATE_LIB=1 bash -c '. scripts/himmel-update.sh; "$1"; printf "row %s\n" "$STATUS_t3_providers$STATUS_harness_links"' step "$1" 2>&1)" || true
+}
+rm -rf "$HOME/.t3"; seed "$T3S"
+before="$(cksum < "$T3S")"
+step sync_t3_providers
+check_has "says that it was left out" "row skipped" "$OUT"
+check_has "and names the command" "--only t3_providers" "$OUT"
+check_eq  "the settings file is byte for byte the same" "$before" "$(cksum < "$T3S")"
+step sync_harness_links
+check_has "the skill folders of other agents are left out too" "installed in projects only" "$OUT"
+for f in t3/harness-setup.sh t3/harness-homes.json t3/test-antigravity-design-manifest.sh lib/approved-user-scope.json; do
+    cp "$src_scripts/$f" "$CLONE/scripts/$f" || exit 1
+done
+real_home="$(cd -P "$HOME" && pwd -P)"
+mkdir -p "$HOME/.gemini/config" "$HOME/.codex" "$HOME/.cursor" "$HOME/.agents/skills/mine" && echo mine > "$HOME/.agents/skills/mine/SKILL.md" || exit 1
+step sync_harness_links
+check_has "a skill folder that Himmel never linked is left out" "installed in projects only" "$OUT"
+check_eq  "and no link is made" no "$([ -L "$HOME/.gemini/config/skills" ] && echo yes || echo no)"
+ln -s "$real_home/.agents/skills" "$HOME/.gemini/config/skills" || exit 1
+step sync_harness_links
+check_has "linked on request before: the next update looks after the links" "UNCHANGED antigravity" "$OUT"
+rm "$HOME/.gemini/config/skills" && rm -r "$HOME/.agents" "$HOME/.gemini" "$HOME/.codex" "$HOME/.cursor" || exit 1
+HIMMEL_USER_SCOPE_INSTALL=1 step sync_t3_providers
+check_has "a user-wide install: the entries are added" "row updated" "$OUT"
+seed "$T3S"
+sed "s|$TMP/profiles/|$HOME/.himmel/launch-profiles/0123456789ab/|" "$RESOLVER" > "$CLONE/scripts/lanes/profile-settings.sh" || exit 1
+run --only t3_providers
+check_has "asked for: the entries are added" "t3_providers *updated" "$OUT"
+step sync_t3_providers
+check_has "asked for before: the next update looks after them" "row up-to-date" "$OUT"
+asked_before() {
+    seed "$T3S"
+    jq --arg id "$1" --arg d "${1%%_*}" '.providerInstances[$id] = {driver: $d, enabled: true}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+    OUT="$(cd "$CLONE" && HIMMEL_UPDATE_LIB=1 bash -c '. scripts/himmel-update.sh; if _t3_left_alone "$1"; then echo left; else echo refreshed; fi' _ "$T3S" 2>&1)" || true
+    check_eq "$1 in the menu: $2" "$2" "$OUT"
+}
+cp "$src_scripts/codex/codex-profiles.json" "$CLONE/scripts/codex/codex-profiles.json" || exit 1
+cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" || exit 1
+asked_before antigravity_worker refreshed
+step sync_t3_providers
+check_eq  "and the next update does not leave the menu out" 0 "$(grep -c "installed in projects only" <<< "$OUT")"
+asked_before codex_design refreshed
+asked_before codex_second-account left
+asked_before grok_worker left
+
 echo "usage and unknown-item texts name t3_providers"
 run --help
 check_has "usage lists the item" "t3_providers" "$OUT"
