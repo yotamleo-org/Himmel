@@ -412,6 +412,25 @@ guard_drop_rtk() {
     GU_NO_RTK=$s
 }
 
+_GU_BLANKS=$'s/\xc2[\x85\xa0]/ /g;s/\xe1\x9a\x80/ /g;s/\xe2\x80[\x80-\x8a\xa8\xa9\xaf]/ /g;s/\xe2\x81\x9f/ /g;s/\xe3\x80\x80/ /g'
+guard_plain_blanks() {
+    local hook=$1 cmd=$2 plain child err
+    case "$cmd" in *[![:ascii:]]*) ;; *) return 0 ;; esac
+    if ! plain=$(printf '%s' "$cmd" | LC_ALL=C sed "$_GU_BLANKS"); then
+        echo "guard-unwrap: cannot read the blanks of this command - failing closed" >&2
+        return 2
+    fi
+    [ "$plain" != "$cmd" ] || return 0
+    if ! child=$({ printf '%s\n' "$3"; printf '%s' "$plain" | jq -Rs .; } | jq -cs '.[0] * {tool_input:{command:.[-1]}}' 2>/dev/null); then
+        echo "guard-unwrap: cannot build the call with plain blanks - failing closed" >&2
+        return 2
+    fi
+    ! err=$("${BASH:-bash}" "$hook" <<<"$child" 2>&1 >/dev/null) || return 0
+    [ -z "$err" ] || printf '%s\n' "$err" >&2
+    echo "    (denied with its special blanks read as ordinary spaces, as PowerShell reads them)" >&2
+    return 2
+}
+
 guard_unwrap() {
     local hook=$1 cmd=$2 depth=${GUARD_UNWRAP_DEPTH:-0} s k w e sep render='' seg child first
     local trigger=0 nl=$'\n' err rc cwd_env xrender='' xseg vs='' xkept=${GUARD_UNWRAP_XKEPT:-0} ci=0 noskip
