@@ -598,8 +598,7 @@ between: a mount over a folder in use hides the files of running sessions.
 
 After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
 emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
-its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
-how full the disk under it is.
+its size; the health check has a line of its own for it that says how full the disk under it is.
 
 `nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
 desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run

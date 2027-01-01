@@ -293,6 +293,7 @@ stop_waiter "$WPID"
 
 mkdir -p "$WORK/home/.himmel" "$WORK/pa"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}\n' > "$WORK/home/.himmel/config.json"
+printf '# PROJ-7: t\n' > "$WORK/pa/PROJ-7.md"
 PAD="$WORK/pa/chief.md"; printf '# chief\n\n## Results\n' > "$PAD"
 PAM="$WORK/pa/chief.fleet.json"; printf '{"schema":1,"workers":[]}\n' > "$PAM"
 printf "const a = process.argv.slice(2);\nif (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);\n" > "$WORK/pa-jira.js"

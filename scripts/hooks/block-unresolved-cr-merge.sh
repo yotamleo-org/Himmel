@@ -453,7 +453,7 @@ go_nwo=$go_canon
 
 holds_chief_kit() {
     local f
-    for f in chief-wait.sh ready-check.sh worker-token.sh; do
+    for f in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
         [ ! -e "$1/scripts/handover/chief-kit/$f" ] || return 0
     done
     return 1

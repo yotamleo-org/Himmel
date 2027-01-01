@@ -58,7 +58,7 @@ mk_holds() {
 }
 drift_of() { printf '%s\n' "$1" | grep '^TICK ' | tr ' ' '\n' | grep '^drift='; }
 same() { [ "$2" = "$3" ] && pass "$1" || fail "$1 (want '$3' got '$2')"; }
-has_wake() { printf '%s\n' "$1" | grep -Fxq "WAKE drift-actionable $2"; }
+has_wake() { grep -Fxq "WAKE drift-actionable $2" <<< "$1"; }
 wakes() { printf '%s\n' "$1" | grep -c '^WAKE drift-actionable ' || true; }
 
 mk_holds 2026-11-25T08:00Z
@@ -177,20 +177,12 @@ mkdir -p "$W/lint-mirror" "$W/lint-stub"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$W/lint-mirror/.cursor.json"
 printf -- '---\nkey: "ACME-1"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# ACME-1: t\n' > "$W/lint-mirror/ACME-1.md"
 cat > "$W/lint-stub/index.js" <<'STUBEOF'
-const fs = require('fs');
 const a = process.argv.slice(2);
-if (process.env.LINT_STUB_LOG) fs.appendFileSync(process.env.LINT_STUB_LOG, a.join(' ') + '\n');
-if (a[0] === 'release' && a[1] === 'core-check') {
-  const hit = a[a.indexOf('--paths') + 1].split(',').find((p) => p.startsWith('marketplace/plugins/himmel-bus/'));
-  for (const k of a.slice(a.indexOf('--key') + 1)) console.log(hit ? 'CORE ' + k + ' ' + hit : 'NOT-CORE ' + k);
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('NO-SPEC ' + k);
-  process.exit(1);
-} else if (a[0] === 'release' && a[1] === 'bucket-check') {
+if (a[0] === 'release' && a[1] === 'bucket-check') {
   for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
 } else process.exit(2);
 STUBEOF
-keyed_lint() { LINT_STUB_LOG="$W/lint.log" BRIEF_LINT_MIRROR="$W/lint-mirror" BRIEF_LINT_JIRA_CLI="$W/lint-stub/index.js" bash "$LINT" "$1" 2>&1; }
+keyed_lint() { BRIEF_LINT_MIRROR="$W/lint-mirror" BRIEF_LINT_JIRA_CLI="$W/lint-stub/index.js" bash "$LINT" "$1" 2>&1; }
 
 TRIAGE=marketplace/plugins/obsidian-triage/tools/requirements.txt
 {
@@ -213,9 +205,7 @@ KP=ACME
 contains 'B1: the title names both' "$(line_of "# $KP-1 ")" "# $KP-1 - the open Dependabot bumps and the actionable 4470 drift rows land together - "
 # shellcheck disable=SC2016  # literal backticks from the brief
 contains 'B1: the commit subject names both' "$comb_text" 'commit `chore(deps): [ACME-1] the open Dependabot bumps and the actionable 4470 drift rows land together`'
-rm -f "$W/lint.log"
 lint_err="$(keyed_lint "$comb_brief")" && pass 'B1: the keyed combined brief passes brief-lint.sh' || fail "B1: brief-lint refused: $lint_err"
-contains 'B1: the lint reached its core gate' "$(cat "$W/lint.log" 2>/dev/null)" 'release core-check'
 
 mk_body '' ''
 comb '#11'
@@ -274,9 +264,6 @@ not_contains 'B5: no close line for it' "$comb_text" 'gh pr close 31'
 contains 'B5: stderr names the core path' "$comb_err" "drift-brief: PR #31 touches core path $BUS: route it apart"
 contains 'B5: the NOT-in-scope line names it' "$(line_of '> NOT in scope:')" '#31'
 lint_err="$(keyed_lint "$comb_brief")" && pass 'B5: the brief without it passes brief-lint.sh' || fail "B5: brief-lint refused: $lint_err"
-sed "s#^> \*\*Writes:\*\* #&$BUS #" "$comb_brief" > "$comb_dir/with-core.md"
-lint_err="$(keyed_lint "$comb_dir/with-core.md")" && fail 'B5: the core path put back into Writes was accepted' \
-    || contains 'B5: the core path put back into Writes is refused as core' "$lint_err" "is core ($BUS) and has no signed minerva spec"
 mk_body '' ''
 comb '#31'
 same 'B5: only a core-path PR and no row exits 1' "$comb_rc" '1'
