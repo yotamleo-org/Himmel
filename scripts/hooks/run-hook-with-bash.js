@@ -1120,13 +1120,14 @@ function relayDeny(output, stdout, stderr) {
 function collectMemberOutput(result, basename, stdout, stderr, st, run) {
   const status = typeof result.status === 'number' ? result.status : 2;
   const output = parseJsonObject(stdout);
+  const answer = parseAnswer(stdout);
 
-  if (status === 2 || (status === 0 && isDeny(output))) {
-    const blockReason = jsonBlockReason(output);
+  if (status === 2 || isDeny(answer)) {
+    const blockReason = jsonBlockReason(answer);
     run.outcome = 'deny';
     run.reason = 'RULE';
     run.denyLine = denyLine(stderr.trim() ? stderr : typeof blockReason === 'string' ? blockReason : '');
-    return relayDeny(output, stdout, stderr);
+    return relayDeny(answer, stdout, stderr);
   }
   if (status === 0 && output) {
     st.emitters.push({ source: basename, output, raw: stdout });
