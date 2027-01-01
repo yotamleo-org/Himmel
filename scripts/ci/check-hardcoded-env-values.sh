@@ -94,7 +94,7 @@ carried_line() {
     known=$(git show "$base:$dir/VENDORED.md" 2>/dev/null) || return 1
     known=$(awk '$1 == "upstream_repo:" { print $2; exit }' <<< "$known")
     [ "$known" = "$upstream" ] || return 1
-    [ -n "$copies" ] || copies=$(mktemp -d "${TMPDIR:-/tmp}/carried.XXXXXX") || return 1
+    [ -n "$copies" ] || copies=$(mktemp -d) || return 1
     copy="$copies/${upstream#https://github.com/}"
     [ -d "$copy" ] || makers_git clone -q --bare --single-branch --filter=blob:none "$upstream" "$copy" || return 1
     makers_git -C "$copy" merge-base --is-ancestor "$pin" HEAD || return 1
