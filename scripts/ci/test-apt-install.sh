@@ -156,17 +156,18 @@ run_case c10 PATH="$TMP/bsdre:$PATH"
 [ "$rc" -eq 0 ] && grep -q alt.example <<<"$src" && ! grep -q 'http://primary' <<<"$out" \
   && ok "host parse works without GNU-only sed regex (BSD literal \\?)" || bad "BSD sed regex (rc=$rc src=$src out=$out)"
 
-mkdir -p "$TMP/c11/node_modules/.bin" "$TMP/c11/archives"
+mkdir -p "$TMP/c11/node_modules/.bin" "$TMP/c11/archives" "$TMP/c11/bin"
+printf '#!/bin/sh\nexec "$@"\n' > "$TMP/c11/bin/sudo"; chmod +x "$TMP/c11/bin/sudo"
 awk '/- name: Provision Chromium/ {f=1; next} f && /^      - / {exit}
   f && sub(/^        run: /, "") {if ($0 == "|") {r=1; next} print; exit}
   r {sub(/^          /, ""); print}' "$ROOT/.github/workflows/config-ui-e2e.yml" > "$TMP/c11/step.sh"
 cat > "$TMP/c11/node_modules/.bin/playwright" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  'install chromium') ;;
   'install --with-deps chromium') "$APT_GET" install -y --no-install-recommends fonts-unifont libnss3 ;;
   'install-deps --dry-run chromium')
     [ "${STUB_NONE_MISSING:-0}" = 0 ] || { echo 'All system dependencies are installed.'; exit 0; }
+    [ "${STUB_STALE:-0}" = 0 ] || grep -q '^update' "$STUB_LOG" || { echo "'apt-get install -s' exited with code 100" >&2; exit 1; }
     printf '%s\n' 'Missing system dependencies (2):' '  fonts-unifont' '  libnss3'
     exit 1 ;;
   *) exit 64 ;;
@@ -175,7 +176,7 @@ STUB
 chmod +x "$TMP/c11/node_modules/.bin/playwright"
 echo "deb http://primary.example/ubuntu noble main" > "$TMP/c11/ubuntu.sources"; : > "$TMP/c11/log"
 provision() {
-  out="$(cd "$TMP/c11" && env GITHUB_WORKSPACE="$ROOT" APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c11/archives" \
+  out="$(cd "$TMP/c11" && env PATH="$TMP/c11/bin:$TMP:$PATH" GITHUB_WORKSPACE="$ROOT" APT_GET="$TMP/apt-get" APT_SUDO= APT_ARCHIVES="$TMP/c11/archives" \
     APT_SOURCES_FILES="$TMP/c11/ubuntu.sources" APT_ALT_MIRROR=alt.example APT_T_PLAIN=1 APT_T_ALT=5 \
     STUB_LOG="$TMP/c11/log" STUB_SOURCES="$TMP/c11/ubuntu.sources" STUB_HANG=1 STUB_HANG_SECS=4 "$@" \
     bash -e step.sh 2>&1)"; rc=$?
@@ -184,9 +185,21 @@ provision STUB_NONE_MISSING=1
 [ -s "$TMP/c11/step.sh" ] && [ "$rc" -eq 0 ] && [ ! -s "$TMP/c11/log" ] \
   && ok "config-ui e2e: apt is not called when no browser package is missing" || bad "config-ui e2e nothing missing (rc=$rc out=$out)"
 : > "$TMP/c11/log"
+provision STUB_STALE=1 STUB_HANG=0 STUB_PRIMARY_OK=1
+[ "$rc" -eq 0 ] && [ "$(sed 's/ .*//' "$TMP/c11/log" | tr '\n' ' ')" = 'update install ' ] \
+  && ok "config-ui e2e: an old package index is refreshed before the packages are named" || bad "config-ui e2e old index (rc=$rc out=$out log=$(cat "$TMP/c11/log"))"
+: > "$TMP/c11/log"
 provision
 [ "$rc" -eq 0 ] && [ ! -e "$TMP/c11/log.survived" ] && [ "$(grep -c '^install .* fonts-unifont libnss3$' "$TMP/c11/log")" -eq 2 ] \
   && ok "config-ui e2e: a slow mirror is cut and the browser packages come from the other one" || bad "config-ui e2e provision (rc=$rc out=$out log=$(cat "$TMP/c11/log"))"
+
+limits="$(awk '/- name: Provision Chromium/ {f=1; next} f && /^      - / {exit}
+  f && /timeout-minutes:/ {cap=$2 * 60} f && /APT_T_PLAIN:/ {plain=$2} f && /APT_T_ALT:/ {alt=$2}
+  f && /timeout -k 10 [0-9]+ apt-get update/ {match($0, /-k 10 [0-9]+/); update=substr($0, RSTART + 6, RLENGTH - 6)}
+  END {print cap + 0, plain + 0, alt + 0, update + 0}' "$ROOT/.github/workflows/config-ui-e2e.yml")"
+read -r cap plain alt update <<< "$limits"
+[ "$plain" -gt 0 ] && [ "$alt" -gt 0 ] && [ "$update" -gt 0 ] && [ "$cap" -le 300 ] && [ $((update + plain + 2 * alt + 40)) -lt "$cap" ] \
+  && ok "config-ui e2e: every try ends within the step's own limit of 5 minutes" || bad "config-ui e2e limits (cap plain alt update: $limits)"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2
