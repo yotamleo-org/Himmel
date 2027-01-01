@@ -1,48 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/anchor-handoff.sh - hand a relative-entry gate writer off to the
-# anchor's copy (at any depth under the repo root). Sourced, never run, as the FIRST statement of each pre-approved
-# gate-writer entry script:
-#
-#   case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
-#   . "$_ah_d/anchor-handoff.sh"
-#
-# WHY: plugin-profiles.json / .claude/settings.json pre-approve the RELATIVE
-# literals of a set of gate-writer entry scripts — the nine original
-# scripts/cr/ writers (write-verdicts, clear-cr-marker, panel-first-pass,
-# docs-audit-panel, doc-freshness-advisory,
-# known-findings, ledger-append, and the later review-round,
-# orphan-check, impacted-suites, cr-scores), and also
-# scripts/handover/merge-on-green.sh and scripts/handover/chief-kit/go.sh.
-# From a worker's worktree that literal runs the BRANCH's copy, so a branch that
-# edits its own gate writer would run it unseen under the allow rule. Every
-# writer resolves the reviewed repo from cwd (git-common-dir / show-toplevel)
-# and uses its own directory only for helper libs, so running the anchor's
-# copy from the same cwd reviews the same branch with trusted code - the
-# pr-check-env.sh pattern, shared.
-#
-# Depth-agnostic: the sourcing script's own repo root is found
-# via `git rev-parse --show-toplevel` (not a hardcoded `../..` walk, which
-# only held for two-levels-deep scripts/cr/*.sh), and the anchor target is
-# that root-relative path re-applied under HIMMEL_REPO - so this same file,
-# still physically living at scripts/cr/anchor-handoff.sh, hands off a
-# scripts/cr/<writer>.sh (depth 2) exactly as it hands off a
-# scripts/handover/chief-kit/go.sh (depth 3). A tree this resolver cannot
-# place inside a git worktree (`git rev-parse` fails) refuses rather than
-# guess a root.
-#
-# Scope: only a RELATIVE entry hands off - the one shape an allow rule can
-# match. An absolute entry (suites, internal callers such as
-# another script calling ledger-append, the runbook's "<himmel_dir>/…" spelling)
-# never matched an allow rule, stays visible to the classifier, and runs as
-# invoked; handing those off would make a worktree's own suites test the
-# anchor's copy instead of the branch's.
-#
-# On the relative door it fails closed: HIMMEL_REPO unset/empty (read from
-# this process's own environment, never derived from cwd or a branch file), a
-# repo root this copy cannot resolve, or an anchor with no copy of the entry
-# script at the same root-relative path, exits 2 rather than letting the
-# branch's copy decide. One hop only: a hand-off that lands on a copy which is
-# still not the anchor refuses instead of looping.
+# anchor's copy (at any depth under the repo root).
 
 _ah_self="${BASH_SOURCE[1]:-$0}"
 case "$_ah_self" in

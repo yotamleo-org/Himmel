@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
 # scripts/ci/check-no-secrets.sh — assert no GitHub Actions secret interpolation
 # leaks into workflow files.
-#
-# Greps .github/workflows/ (or $1) for ${{ secrets.* }} patterns.
-# If any match is found, prints the offending lines and exits 1.
-# Six lines are allowed, each in one named file: the `allowed` list below (the scheduled Snyk
-# scan, the Socket dependency scan, and the nightly model checks and live Jira suite, which run
-# from main only). Every other match still fails.
-# If the scan directory does not exist, exits 0 (nothing to leak).
-#
-# Usage:
-#   check-no-secrets.sh [scan-dir]   # default: .github/workflows
-#
-# Exit codes:
-#   0 — no secret interpolation found (or scan dir absent)
-#   1 — at least one match found
+# Exit: 0 none found or no scan dir, 1 matches found, 2 help.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-no-secrets.sh: no workflow file interpolates a GitHub Actions secret, except the listed lines.
+Usage: check-no-secrets.sh [scan-dir]    (default: .github/workflows)
+The allowed lines, each tied to one file, are in the script's `allowed` list.
+Exit: 0 none found (also when the directory or a file cannot be read), 1 matches printed, 2 this help.
+EOF
+  exit 2 ;;
+esac
 
 scan="${1:-.github/workflows}"
 

@@ -122,8 +122,7 @@ never the project file. Outside a git repo there is no project file.
   one the process environment set, so `pr-check-env.sh` shows the project
   file's tightening the gate enforces.
   A project `ARMAUTOMERGE=0` governs only what
-  `merge-on-green.sh` reads through `load_policy`. It does not stop `headed-arm.sh`, which launches
-  with `ARMAUTOMERGE=1`, or an `ARMAUTOMERGE=1` passed to `merge-on-green.sh`
+  `merge-on-green.sh` reads through `load_policy`. It does not stop an `ARMAUTOMERGE=1` passed to `merge-on-green.sh`
   in its environment.
 - **Secret keys** are never read from the project file. A token written there
   is skipped and the resolver order below applies.

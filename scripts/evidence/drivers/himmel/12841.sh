@@ -5,6 +5,8 @@
 set -u
 
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
+# shellcheck source=../../../lib/portable-time.sh
+. "$repo/scripts/lib/portable-time.sh" || exit 1
 w="$(mktemp -d "${TMPDIR:?}/ev-12841.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
@@ -35,11 +37,11 @@ for spec in proj-a:60 proj-a:45 proj-a:100 proj-b:35 proj-b:200 proj-b:90 proj-a
     n=$((n + 1))
     mkdir -p "$src/$proj"
     awk -v n="$n" 'BEGIN { for (i = 0; i < 400; i++) printf "{\"turn\":%d,\"session\":%d,\"text\":\"synthetic line %d\"}\n", i, n, i }' > "$src/$proj/session-$n.jsonl"
-    touch -d "$days days ago" "$src/$proj/session-$n.jsonl"
+    portable_touch_ago "$((days * 1440))" "$src/$proj/session-$n.jsonl"
 done
 mkdir -p "$src/proj-a/memory"
 echo "a memory note" > "$src/proj-a/memory/note.md"
-touch -d "90 days ago" "$src/proj-a/memory/note.md"
+portable_touch_ago 129600 "$src/proj-a/memory/note.md"
 
 tree_sum() { (cd "$src" && find . -printf '%p %y %s %T@\n' | sort && find . -type f -exec sha256sum {} + | sort) | sha256sum | cut -c1-16; }
 before="$(tree_sum)"
