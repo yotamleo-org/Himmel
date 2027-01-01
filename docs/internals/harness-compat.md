@@ -48,7 +48,7 @@ for them records what the harness does, not a tier.
 
 | Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|
-| **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved, `*_OK` stripped) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
+| **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved; an off switch set at launch reaches its guard, as in every lane) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
 | **pre-commit / pre-push git gates** | ✅ | ✅ harness-independent (git runs them) | ✅ harness-independent (git runs them) | ✅ | ✅ |
 | **Plugins / marketplace** | native | ✅ marketplaces + `@himmel` plugins load (`config.toml`) | ⚠️ `.agents/` workspace customizations (no Claude marketplace) | ✅ marketplace exists (`.cursor-plugin/plugin.json`) — *corrects "no marketplace"* | ✅ `marketplace.json` registries (`copilot plugin marketplace add`) |
 | **Skills** | native | ✅ native skill loading | ✅ `.agents/skills/*/SKILL.md` + `.agents/skills.json` (`exclude` supported; the agents-skills table in `docs/internals/harness-compat.md` §4 lists what is excluded) | ✅ `SKILL.md`; reads `.cursor/skills` **+ `.claude/skills` + `.codex/skills`** | ✅ `SKILL.md`; reads `.github/skills` **+ `.claude/skills`** |
@@ -191,7 +191,7 @@ Three non-obvious things the runner depends on, in both directions:
   object store.
 
 Side effects are held off two ways. The feature flags are documented opt-outs
-only — `HIMMEL_INITIATIVE=` (empty), `HIMMEL_JIRA_NUDGE=0`,
+only — `HIMMEL_INITIATIVE=0` (an empty value is filled again from `himmel.conf`), `HIMMEL_JIRA_NUDGE=0`,
 `CLAUDE_END_SESSION_WIKI=0`, `AUTO_ARM_DISABLE=1`. On top of that the runner
 blanks every ambient credential a hook could reach out with, by prefix/suffix
 rule rather than a list (`TELEGRAM_*`, `JIRA_*`, `ATLASSIAN_*`, `OBSIDIAN_*`,
