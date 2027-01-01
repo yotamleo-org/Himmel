@@ -4841,8 +4841,8 @@ that cannot execute.
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
 and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
-A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
-a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
+A weekly budget override validated by `scripts/lib/usage-lift.sh` leaves weekly HARD at 100;
+a standing override raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
 original defaults. Invalid/unreadable lifts warn and retain defaults; absent
 lifts retain the existing policy and refusal message. WARN is unchanged.
@@ -7230,7 +7230,9 @@ Codex weekly budget:
 
 `scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
 no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
-defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). The weekly
+bucket counts as empty at 100 percent used, the five-hour bucket at 98
+(`GEMINI_QUOTA_FLOOR`, default 0.02 left). It
 accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
 a missing `status` counts as success. It fails closed: a bucket without a numeric
 `remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with
