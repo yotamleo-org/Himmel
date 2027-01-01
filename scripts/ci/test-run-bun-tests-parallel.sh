@@ -117,6 +117,12 @@ run fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$t
 [ "$(runs_of f3)" -eq 2 ] && [ "$(runs_of f1)" -eq 1 ] || { printf 'FAIL: a flake must retry only its own bucket\n'; exit 1; }
 { [ -s "$tmp/ledger.jsonl" ] && grep -q '<testsuites .*failures="1"' "$tmp/out.xml"; } || { printf 'FAIL: flake must write the ledger row and a merged JUnit that keeps the first failure\n'; exit 1; }
 printf 'PASS: a flaky bucket retries once alone, records FLAKE and keeps its first failure in the merged JUnit\n'
+rm -rf "$tmp/runs" "$tmp/out.xml"; mkdir -p "$tmp/runs" || exit 1
+rc=0
+(cd "$tmp" && BUN_PAR_FAIL_FILE=f2 bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q '^\[FAIL\] fx — failed both attempts' "$tmp/output" && [ "$(runs_of f3)" -eq 2 ] && grep -q '<testsuites .*failures="2"' "$tmp/out.xml"; } ||
+  { printf 'FAIL: a flake beside a bucket that fails twice must keep its first failure in the merged JUnit (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a flake beside a bucket that fails twice keeps its first failure\n'
 
 mkdir -p "$tmp/stubbin" || exit 1
 cat > "$tmp/stubbin/bun" <<'STUB'

@@ -61,7 +61,7 @@ rm -rf "$sb"
 fi
 
 echo "== F1b: a flake is recorded as a failure, and stops a run that stops at a failure =="
-sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake1b.XXXXXX") || { fail "F1b: mktemp failed"; sb=""; }
+sb=$(mktemp -d -t rst-flake1b.XXXXXX) || { fail "F1b: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
 run_flake "$sb" SUITE_STOP_ON_FAIL=1 SUITE_JOBS=1 SUITE_MANIFEST="$sb/manifest" HIMMEL_SUITE_LEDGER="$sb/runs"
