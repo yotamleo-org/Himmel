@@ -398,7 +398,7 @@ secret, only role names and account letters:
   fallback), and a critic call never takes the subscription fallback.
 - **Four states.** `absent` (no file): the default. `valid`: the map. `partial` (the file parses but an entry has an
   error): the live entries apply, each ignored role falls back to the default. `invalid` (not JSON, `version` is not 1
-  or `roles` is not an object): the whole file is ignored and every auto call refuses (`walk <kind>` exit 3, `invalid-role-map:<reason>`); fix or
+  or `roles` is not an object): the whole file is ignored and every auto call that reads it refuses (`walk <kind>` exit 3, `invalid-role-map:<reason>`); fix or
   remove the file. A broken map never touches `config.json`.
 - **Dropped letters.** An unknown role (`unknown-role:<name>`) is ignored. A `graphify` entry from an older file is
   skipped without an error, because Himmel dropped that role; the next save leaves it out. An unknown letter in a list
