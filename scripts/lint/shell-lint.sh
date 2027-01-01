@@ -122,7 +122,7 @@ PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(f
 
 STAGED=0
 CHANGED=""
-WITH_SOURCES=0
+WITH_SOURCES=""
 BASELINE=""
 WRITE_BASELINE=0
 BASE_TEXT=""
@@ -149,7 +149,7 @@ done
 if [ "$WRITE_BASELINE" -eq 1 ] && [ -z "$BASELINE" ]; then
     printf 'shell-lint: --write-baseline needs --baseline FILE\n' >&2; exit 2
 fi
-if [ "$WITH_SOURCES" -eq 1 ] && [ -z "$CHANGED" ]; then
+if [ -n "$WITH_SOURCES" ] && [ -z "$CHANGED" ]; then
     printf 'shell-lint: --with-sources needs --changed\n' >&2; exit 2
 fi
 if [ -n "$BASELINE" ] || [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
@@ -283,10 +283,10 @@ elif [ "$HAVE_SHELLCHECK" -ne 1 ]; then
         exit 2
     fi
     printf 'shell-lint: shellcheck not installed — running errexit checks only\n' >&2
-elif [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
+elif [ -z "$WITH_SOURCES" ] && [ "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1 ] && [ "$CHANGED" = 'HEAD^1..HEAD' ] && [ "$STAGED" -eq 0 ]; then
     HAVE_SHELLCHECK=2
 fi
-if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
+if [ -z "$FILES$STAGED_FILES$WITH_SOURCES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
     printf 'shell-lint: clean (0 file(s) checked)\n'
     exit "$GROWTH_FAIL"
 fi
@@ -295,6 +295,6 @@ export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_B
 export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
 export PRIM_LOCK
 export COPIED_PROGRAM
-python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" "$WITH_SOURCES" \
+python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" "${WITH_SOURCES:+$CHANGED}" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"
 exit "$GROWTH_FAIL"

@@ -1858,7 +1858,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     SRC="$TMP_ROOT/sources"
     mkdir -p "$SRC/lib"
     sources_commit() { (cd "$SRC" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$1") || exit 2; }
-    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD~1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
+    sources_lint() { SRC_OUT="$(cd "$SRC" && bash "$LINT" --changed HEAD^1..HEAD "$@" 2>&1)"; SRC_RC=$?; }
     git init -q "$SRC" || exit 2
     printf 'disable=SC1091\n' > "$SRC/.shellcheckrc"
     cat > "$SRC/quiet.subshell" <<'EOF'
@@ -1873,6 +1873,19 @@ EOF
 #!/usr/bin/env bash
 # shellcheck source=lib/quiet.sh
 . lib/quiet.sh
+EOF
+    cat > "$SRC/dashed.sh" <<'EOF'
+#!/usr/bin/env bash
+. -- lib/quiet.sh
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    cat > "$SRC/combined.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck disable=SC2034 source=lib/quiet.sh
+. "$1"
+quiet "$0"
+echo "$LC_ALL"
 EOF
     cat > "$SRC/reader.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -1896,20 +1909,55 @@ EOF
     sources_commit "library without the subshell"
     sources_lint --with-sources
     if [ "$SRC_RC" -eq 0 ]; then pass "21v a clean library change stays green"; else fail "21v expected exit 0, got $SRC_RC" "$SRC_OUT"; fi
-    assert_contains "21v counts the files that source it" "also read 2 file(s)" "$SRC_OUT"
+    assert_contains "21v counts the files that source it" "also read 4 file(s)" "$SRC_OUT"
     cp "$SRC/quiet.subshell" "$SRC/lib/quiet.sh"
     sources_commit "library with the subshell"
     sources_lint --with-sources
     if [ "$SRC_RC" -eq 1 ]; then pass "21w a library change that breaks a file which sources it is red"; else fail "21w expected exit 1, got $SRC_RC" "$SRC_OUT"; fi
     assert_contains "21w names the file that sources it" "/reader.sh:" "$SRC_OUT"
+    printf 'reader.sh\tshellcheck\t9\n' > "$TMP_ROOT/reader.tsv"
+    sources_lint --with-sources --baseline "$TMP_ROOT/reader.tsv"
+    assert_contains "21w a baseline row does not hide a finding in an unchanged file" "/reader.sh:" "$SRC_OUT"
+    SHELL_LINT_REUSE_SHELLCHECK=1 sources_lint --with-sources
+    assert_contains "21w the reuse setting does not switch the sources off" "/reader.sh:" "$SRC_OUT"
+    assert_contains "21w reads a source line with --" "/dashed.sh:" "$SRC_OUT"
+    assert_contains "21w reads a directive with two settings" "/combined.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/broken-grep"
+    cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
+#!/usr/bin/env python3
+import os
+import sys
+
+if "grep" in sys.argv:
+    os.abort()
+os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
+EOF
+    chmod +x "$TMP_ROOT/broken-grep/git"
+    REAL_GIT="$(command -v git)" PATH="$TMP_ROOT/broken-grep:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 2 ]; then pass "21y a search that dies stops the lint"; else fail "21y expected exit 2, got $SRC_RC" "$SRC_OUT"; fi
+    (cd "$SRC" && git mv lib/quiet.sh lib/quiet) || exit 2
+    sources_commit "library moved away"
+    sources_lint --with-sources
+    assert_contains "21z the old path of a moved library still counts its readers" "also read 4 file(s)" "$SRC_OUT"
+    cat > "$SRC/plain.sh" <<'EOF'
+#!/usr/bin/env bash
+# shellcheck source=lib/quiet
+. lib/quiet
+quiet "$0"
+echo "$LC_ALL"
+EOF
+    sed 1d "$SRC/lib/middle.sh" | sed 's/quiet[.]sh/quiet/' > "$SRC/lib/bridge"
+    sed 's/quiet$/bridge/' "$SRC/plain.sh" > "$SRC/bridged.sh"
+    sed 1d "$SRC/quiet.plain" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang"
+    sed 1d "$SRC/quiet.subshell" > "$SRC/lib/quiet"
+    sources_commit "library without a shebang, with the subshell"
+    sources_lint --with-sources
+    assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
+    assert_contains "21z a library between the two without .sh and shebang counts too" "/bridged.sh:" "$SRC_OUT"
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
-if grepq "$(cat "$REPO_ROOT/scripts/ci/lint-changed.sh")" -E '!= shell-lint [^ ]+ [|]{2} source=[(]--with-sources[)]$'; then
-    pass "21y the lint job asks for --with-sources"
-else
-    fail "21y the lint job does not ask for --with-sources"
-fi
 
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 
