@@ -2,7 +2,7 @@
 description: Local code review of a himmel branch (not CI). Use before opening or updating a PR.
 ---
 
-Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. On a change to Himmel itself, step 5 there says who looks again after a fix. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
+Run `/pr-check` with no arguments in the repository under review. Follow steps 4 and 5 of Himmel's `AGENTS.md` in the order below. Use no desk, no review marker, no verdict paper and no critic panel. If only one model family is available, use it for both roles and say `same model family` in the report.
 
 1. **Check the branch.** Confirm the repository and clean, committed HEAD with `git status` and `git rev-parse HEAD`. Refuse a detached HEAD or the default branch. Run this check and stop on failure. If origin/HEAD is missing or stale, confirm the remote default and refresh it with `git remote set-head origin --auto` first.
 
@@ -14,7 +14,7 @@ Run `/pr-check` with no arguments in the repository under review. Follow steps 4
 
 3. **Reader.** Start one read-only reader from another model family with the reader brief, worktree, full HEAD SHA and diff. Repair findings, commit the fixes, rerun affected checks and send the updated HEAD and diff back to the reader until it answers `none`.
 
-4. **Judge.** Only after the reader answers `none`, start one read-only judge from another model family with the judge brief, ticket, worktree, full HEAD SHA and proof. Repair findings and rerun affected checks. After any edit, commit and return to the reader before asking the judge again with updated proof. Continue until both answer `none` on the same HEAD.
+4. **Judge.** Only after the reader answers `none`, start one read-only judge from another model family with the judge brief, ticket, worktree, full HEAD SHA and proof. Repair findings and rerun affected checks. After any edit, commit and return to the reader before asking the judge again with updated proof. Continue until both answer `none` on the same HEAD. A change to Himmel itself is the exception: there step 5 of `AGENTS.md` alone says who looks again after a fix.
 
 5. **Record.** When both answered `none` on the same HEAD, run both lines in the reviewed worktree, with the full SHA and the exact model id that answered. The merge check of a project that installed Himmel reads them. Never record an answer nobody gave.
 
