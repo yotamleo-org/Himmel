@@ -1397,7 +1397,6 @@ scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	132
 scripts/handover/chief-kit/test-ready-check-live.sh	67
 scripts/handover/chief-kit/test-ready-check-fetch.sh	60
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
-scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
 scripts/handover/chief-kit/test-stop-worker-processes.sh	10
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	108

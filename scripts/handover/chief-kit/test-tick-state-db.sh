@@ -264,6 +264,7 @@ the tick runs `$TICK_ORPHAN_CMD --fleet $WORKERS_FROM --self $HIMMEL_CONSOLE_NAM
 tick_bound 30 s, only with --workers-from and only while TICK_DOCTOR_TTL_MIN is above 0. `?` after the count means the scan was incomplete (exit 3 or a timeout): the
 lines shown are what could be read. `untracked=!` means the scan refused (exit 2, a usage or config fault) and printed nothing. Absent when the scan is off or found nothing. chief-wait.sh wakes once
 per new line, clears its saved set when the field is absent and keeps it on `?` and on `!`.
+
 BLK1
     cat > "$SCR/tk8-blk2" <<'BLK2'
 untracked_summary=""
@@ -850,7 +851,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=0 -v r2=0 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -864,7 +865,7 @@ tk8_diff() {
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
             if (hit == 4 && left != r4) bad = 1
-            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
+            if (left > 0 && h !~ /faults|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }

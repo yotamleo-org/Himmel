@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor nor the station pulse reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py::ctline=completes_line(l), seriesline=series_lines(l)
-# mutate-with: ctline=die('a core script needs a signed plan'),
+# mutate: scripts/observability/station-state-pulse.sh::STEPS="node_health 
+# mutate-with: STEPS="unsigned_designs ticket_drift"
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
@@ -123,6 +123,23 @@ ASKED="$w/asked" HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=tester TIC
 grep -q "^LOCAL[^[:space:]]*[[:space:]]$B-31[[:space:]]" "$w/out" || fail "the work list does not offer a core script with no signed plan as work"
 if grep -Eq 'core-check|spec-check' "$w/asked"; then fail "the work list asks Jira for a signature"; fi
 echo "core script on the work list, no signed plan: offered"
+
+mkdir -p "$w/design" "$w/claude" "$w/pulse"
+printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=%s\n' "$B-41" > "$w/design/$B-41-N1-design.md"
+printf '#!/bin/sh\necho "NO-SPEC %s"\nexit 1\n' "$B-41" > "$w/unsigned"
+printf '#!/bin/sh\nexit 0\n' > "$w/noop"
+chmod +x "$w/unsigned" "$w/noop"
+HOME="$w/home" CLAUDE_DIR="$w/claude" HIMMEL_CONFIG_DIR="$w/home/none" HIMMEL_BUCKET_DIR="$w/design" HIMMEL_JIRA_MIRROR="$w/mirror" \
+    HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$w/unsigned" \
+    bash scripts/himmel-doctor.sh --root "$repo" --only C119,C120,C121 --json --no-color > "$w/out" 2>&1 || true
+grep -q '"id":"C121-' "$w/out" || fail "the doctor gives no answer"
+if grep -Eq 'C119-|C120-' "$w/out"; then fail "the doctor reports a design as unsigned"; fi
+echo "doctor, a design nobody signed: nothing to report"
+HOME="$w/home" PULSE_STATE_DIR="$w/pulse" PULSE_CRONTAB="$w/noop" PULSE_SYSTEMCTL="$w/noop" PULSE_UNIT_DIR="$w/pulse" \
+    bash scripts/observability/station-state-pulse.sh status > "$w/out" 2>&1 || fail "the station pulse does not list its steps"
+grep -q 'ticket_drift: ' "$w/out" || fail "the station pulse does not list its steps"
+if grep -q 'unsigned' "$w/out"; then fail "the station pulse still looks for unsigned designs"; fi
+echo "station pulse: no step looks for unsigned designs"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"

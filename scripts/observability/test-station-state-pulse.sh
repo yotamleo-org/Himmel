@@ -61,27 +61,12 @@ case "$3" in
     fetch) exit "${FETCH_RC:-0}" ;;
     rev-parse) cat "$PULSE_HEAD_FILE"; exit 0 ;;
     diff) cat "$PULSE_DIFF_FILE"; exit 0 ;;
-    remote) printf '%s\n' "${ORIGIN_URL:-}"; exit 0 ;;
 esac
 exit 0
 EOF
 chmod +x "$W/alert" "$W/git"
 export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_USAGE="$W/usage" PULSE_CHIEF_LOAD="$W/chiefload" PULSE_JIRA="$W/jira" PULSE_BOARD="$W/board" PULSE_BRANCHES="$W/branches" PULSE_ALERT="$W/alert" PULSE_GIT="$W/git"
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
-cat > "$W/doctor" <<'EOS'
-#!/usr/bin/env bash
-echo "doctor $*" >> "$PULSE_CALLS"
-cat "$DOCTOR_ROWS" 2>/dev/null
-exit "${DOCTOR_RC:-0}"
-EOS
-cat > "$W/send" <<'EOS'
-#!/usr/bin/env bash
-echo "send $*" >> "$PULSE_CALLS"
-cat > "$SEND_MSG"
-exit "${SEND_RC:-0}"
-EOS
-chmod +x "$W/doctor" "$W/send"
-export PULSE_DOCTOR="$W/doctor" PULSE_SEND="$W/send" DOCTOR_ROWS="$W/doctor.rows" SEND_MSG="$W/send.msg"
 echo aaa > "$W/head"; : > "$W/difflist"
 
 export HANDOVER_DIR="$W/bucket" HIMMEL_CONFIG_DIR="$W/conf"
@@ -947,111 +932,5 @@ check "37 GitHub is asked once" "$(grep -c '^gh pr list' "$REMOTE_LOG")" 1
 check "37 Jira is not asked and nothing is written" "$(grep -c '^WRITE' "$REMOTE_LOG")" 0
 "$W/rbin/gh" pr edit 7 >/dev/null 2>&1; "$W/rbin/jira" transition ACME-7 Done >/dev/null 2>&1
 check "37 control: the stand-ins refuse and record a write" "$(grep -c '^WRITE' "$REMOTE_LOG")" 2
-
-told="$PULSE_STATE_DIR/unsigned-told.json"
-cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.good"
-t3_chief() { printf '{"v":1,"chiefs":{"chief-a":{"state":"active","mode":"t3","threadId":"%s","doc":"%s"},"old":{"state":"retired","mode":"t3","threadId":"th-retired"}},"epochs":{}}\n' "$1" "$W/bucket/chief-a.md" > "$PULSE_STATE_DIR/cp/chief-target.json"; }
-row() { jq -cn --arg s "$1" --arg i "$2" --arg m "$3" '{sev:$s,id:$i,msg:$m,remedy:"",scope:"project"}'; }
-ready() { row WARN C119-unsigned-ready "n design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC): $1"; }
-built_ok() { row OK C120-build-unsigned "every open core ticket in phase:build has a sign record"; }
-rows() { { "$@"; built_ok; } > "$DOCTOR_ROWS"; }
-pulse() { : > "$PULSE_CALLS"; rm -f "$SEND_MSG"; run_pulse; msg="$(cat "$SEND_MSG" 2>/dev/null)"; sends="$(grep -c '^send ' "$PULSE_CALLS")"; }
-forget() { fresh; rm -f "$told"; unset DOCTOR_RC SEND_RC; t3_chief th-1; }
-
-forget; rows ready "key-1 (w-alpha)"; pulse
-check "32 a new unsigned design exits 0" "$rc" 0
-check "32 and sends one message" "$sends" 1
-contains "32 the doctor is asked for the two checks alone" "$calls" "doctor --only C119,C120 --json --no-color"
-contains "32 it goes to the chief's thread and refuses a settled one" "$calls" "--refuse-settled th-1 -"
-contains "32 under an idempotency key" "$calls" "send --idempotency-key "
-check "32 the count comes first" "$(printf '%s\n' "$msg" | head -n 1)" "Unsigned designs and builds you have not been told about: 1"
-contains "32 with the key and the document" "$msg" "key-1: w-alpha"
-contains "32 and the command that lists them again" "$msg" "scripts/himmel-doctor.sh --only C119,C120"
-contains "32 what was told is kept" "$(cat "$told" 2>/dev/null)" "key-1 (w-alpha)"
-contains "32 the step has its health record" "$(cat "$H/unsigned_designs.json" 2>/dev/null)" '"last_rc":0'
-pulse
-check "32 the second run sends none" "$sends" 0
-
-forget; rows ready "key-1 (w-alpha); key-2 (w-beta)"; pulse
-check "33 two new ones in one run make one message" "$sends" 1
-contains "33 naming the first" "$msg" "key-1: w-alpha"
-contains "33 and the second" "$msg" "key-2: w-beta"
-rows ready "key-1 (w-alpha); key-2 (w-beta); key-3 (w-gamma)"; pulse
-check "33 a third one later makes one message" "$sends" 1
-contains "33 that names the third" "$msg" "key-3: w-gamma"
-lacks "33 and only the third" "$msg" "key-1"
-
-rows ready "key-2 (w-beta); key-3 (w-gamma)"; pulse
-check "34 a signed design sends nothing" "$sends" 0
-lacks "34 and leaves the file" "$(cat "$told" 2>/dev/null)" "key-1"
-contains "34 the open ones stay in it" "$(cat "$told" 2>/dev/null)" "key-2 (w-beta)"
-rows ready "key-1 (w-alpha); key-2 (w-beta); key-3 (w-gamma)"; pulse
-contains "34 unsigned again, it is told again" "$msg" "key-1: w-alpha"
-
-{ row OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"; row WARN C120-build-unsigned "1 core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed: key-9 (phase:build, core)"; } > "$DOCTOR_ROWS"; pulse
-contains "35 an unsigned build is told too" "$msg" "key-9: in phase:build with no sign record"
-
-forget; rows ready "key-1 (w-alpha); +4 more"; pulse
-contains "36 the doctor's overflow is said" "$msg" "4 more the doctor does not name"
-pulse
-check "36 once" "$sends" 0
-rows ready "key-5 (w-eps); +4 more"; pulse
-rows ready "key-1 (w-alpha); +4 more"; pulse
-check "36 a design pushed past the cut and back is not told twice" "$sends" 0
-
-forget; rows ready "key-1 (w-alpha)"; pulse
-{ row INFO C119-unsigned-ready "1 worker document(s) could not be read -- not judged"; built_ok; } > "$DOCTOR_ROWS"; pulse
-check "37 an unreadable result is one message" "$sends" 1
-contains "37 said as unreadable" "$msg" "could not be read (C119-unsigned-ready)"
-contains "37 and keeps what was told" "$(cat "$told" 2>/dev/null)" "key-1 (w-alpha)"
-pulse
-check "37 said once" "$sends" 0
-built_ok > "$DOCTOR_ROWS"; pulse
-contains "37 a run with no C119 row is unreadable too" "$msg" "no C119-unsigned-ready row"
-rows ready "key-1 (w-alpha)"; pulse
-check "37 readable again, the told design is not repeated" "$sends" 0
-built_ok > "$DOCTOR_ROWS"; pulse
-check "37 and the same fault is said again after a readable run" "$sends" 1
-
-forget; : > "$DOCTOR_ROWS"; export DOCTOR_RC=124; pulse
-check "38 a failing doctor call fails the run" "$rc" 1
-contains "38 names the step" "$out" "unsigned_designs rc=124"
-contains "38 and tells the chief it could not be read" "$msg" "the doctor call failed rc=124"
-contains "38 and the run still ends in its alert" "$calls" "alert fail station-pulse"
-unset DOCTOR_RC
-
-forget; rows ready "key-1 (w-alpha)"; cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"; pulse
-check "39 with no active T3 chief nothing is sent" "$sends" 0
-check "39 and the run is clean" "$rc" 0
-contains "39 the step says why it was skipped" "$(cat "$H/unsigned_designs.json" 2>/dev/null)" "skipped:no-t3-chief"
-check "39 and nothing is marked as told" "$([ -e "$told" ] && echo yes || echo no)" no
-
-forget; export SEND_RC=1; pulse
-check "40 a failed send fails the run" "$rc" 1
-lacks "40 and is not marked as told" "$(cat "$told" 2>/dev/null)" "key-1"
-unset SEND_RC; pulse
-contains "40 it is sent again at the next run" "$msg" "key-1: w-alpha"
-t3_chief th-2; pulse
-check "41 a new chief thread gets the open one" "$sends" 1
-contains "41 on its own thread" "$calls" "th-2"
-pulse
-check "41 once" "$sends" 0
-
-forget; rows ready "key-1 (w-alpha)"
-printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-old","doc":"%s/a.md"},"b":{"state":"active","mode":"t3","threadId":"th-new","doc":"%s/b.md"}}}\n' "$W" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
-: > "$W/a.md"; : > "$W/b.md"; touch -t 202601010000 "$W/a.md"; pulse
-contains "42 of two active T3 chiefs the newest doc wins" "$calls" "th-new"
-: > "$W/a.md"; touch -t 202601010000 "$W/b.md"; pulse
-contains "42 the other gets it once when it becomes the newest" "$calls" "th-old"
-: > "$W/b.md"; touch -t 202601010000 "$W/a.md"; pulse
-check "42 and switching back repeats nothing" "$sends" 0
-printf '{"v":1,"chiefs":{"a":{"state":"active","mode":"t3","threadId":"th-own","doc":"%s/a.md","nwo":"acme/app","primary":true},"b":{"state":"active","mode":"t3","threadId":"th-other","doc":"%s/b.md","nwo":"acme/else","primary":true}}}\n' "$W" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
-rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; ORIGIN_URL=git@github.com:Acme/App.git pulse
-contains "42 the chief of this repository is told, though another chief has a newer doc" "$calls" "th-own"
-lacks "42 and the chief of another repository is not" "$calls" "th-other"
-rm -f "$PULSE_STATE_DIR/unsigned-told.json"; : > "$W/a.md"; touch -t 202601010000 "$W/a.md"; : > "$W/b.md"; pulse
-check "42 with no origin a chief of a named repository is told nothing" "$sends" 0
-
-cp "$W/ct.good" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
