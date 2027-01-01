@@ -257,58 +257,58 @@ W29=$(fx29_git rev-parse HEAD)
 ready_pass_ledger "$fx29" "$U29" "$W29"
 VPR=93
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
 check "9296-a: a Sonnet GO on a trust delta from the judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
 check "9296-b: the same trust delta on an Opus GO is written" "$(go29 "$W29")" "0:go"
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
 check "9296-c: a Sonnet GO on a docs-only delta (classifies none) is written" "$(go29 "$U29")" "0:go"
 rm -rf "$V29"
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
 check "9296-d: a Sonnet first judge with no prior judged head is refused (exit 10, no GO)" "$(go29 "$U29")" "10:none"
 rm -rf "$V29"
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
 check "9296-e: a Sonnet judge of a trust head with no prior judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
 fx29_git checkout -q w29
 printf 's\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm s2
 S2_29=$(fx29_git rev-parse HEAD)
 ready_pass_ledger "$fx29" "$S2_29"
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-f: a refused Sonnet verdict at P then a Sonnet GO on a docs-only descendant is still refused (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 VSIGN=0 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-g: an unsigned Opus verdict at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-h: a signed Opus verdict at P makes the docs-only Sonnet GO at its descendant written" "$(go29 "$S2_29")" "0:go"
 rm -rf "$V29"
 VPR=94 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VPR=93 VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-i: a signed Opus verdict at P for another PR is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 VPR=93
 VPR=$'93\nrepo: other/repo' VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VPR=93 VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-j: a signed Opus verdict at P for another repo is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 VPR=$'93\ndelta-scope: src/a.txt' VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VPR=93 VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-k: a signed Opus delta-scope: record at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 VPR="93"$'\n'"delta-from: $A29" VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
-VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VPR=93 VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-l: a signed Opus delta-from: record at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
-VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VPR=93 VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT J - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-6\neffort: high\n\nbody\n' "$W29" > "$V29/J/branch.md"
 vsign J "$V29/J/branch.md"
 check "9296-m: a signed Opus branch record (no pr:) at the head does not cover a Sonnet PR verdict (exit 10, no GO)" "$(go29 "$W29")" "10:none"
 rm -rf "$V29"
 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**NO-GO** for head \`$W29\`." "$KP"-1-judge-W
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-n: a signed Opus NO-GO at P is no prior judged head for a Sonnet GO at its descendant (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
 
@@ -333,7 +333,7 @@ refused29() {
 }
 weak29() { refused29 "$1" "$3" "$4" "$2" "10:none" "not from a strong-class"; }
 k29() { VEXTRA=$'finding: src/a.txt:3-4\n' VMODEL="$1" verdict "$ROOT29" K "**$2** for head \`$A29\`." "$KP"-1-judge-K; }
-j29() { VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$1\`." "$KP"-1-judge-J; }
+j29() { VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$1\`." "$KP"-1-judge-J; }
 rm -rf "$V29"
 VMODEL=claude-fable-5-2 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
 check "9296-o: a Fable first judge of a trust head is written (exit 0, GO)" "$(go29 "$W29")" "0:go"
@@ -496,7 +496,7 @@ printf 'd\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm d
 D29W=$(fx29_git rev-parse HEAD)
 ready_pass_ledger "$fx29" "$D29W"
 VMODEL=claude-opus-5-6 verdict "$ROOT29" K "**GO** for head \`$A29\`." "$KP"-1-judge-K
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" K "**GO** for head \`$C29W\`." "$KP"-1-judge-K2
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" K "**GO** for head \`$C29W\`." "$KP"-1-judge-K2
 j29 "$D29W"
 VEXTRA=$'delta: no-op\ndelta-judged: '"$C29W"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$GO_TMP/r11-src" K "**GO** for head \`$A29\`." swap
 swap29 "$V29/K/$KP-1-judge-K.md" "$GO_TMP/r11-src/$VSCOPE/verdicts/K/swap.md"
@@ -509,10 +509,10 @@ check "9296-r11: the swapped tree would classify none under --qid" \
   "$(cd "$fx29" && HANDOVER_DIR="$ROOT29" bash "$HERE/delta-class.sh" --qid K "$A29" "$D29W" 2>/dev/null)" "none"
 rm -rf "$V29"
 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." a-judge
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." b-judge
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." b-judge
 check "9296-x1: an Opus then a Sonnet head GO is written" "$(go29e J "$W29" x1)" "0:go"
 rm -rf "$V29"
-VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." a-judge
+VMODEL=claude-sonnet-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." a-judge
 VMODEL=claude-opus-5-6 verdict "$ROOT29" J "**GO** for head \`$W29\`." b-judge
 check "9296-x2: a Sonnet then an Opus head GO is written" "$(go29e J "$W29" x2)" "0:go"
 rm -rf "$V29"
