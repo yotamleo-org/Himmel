@@ -281,6 +281,10 @@
         {
           "kind": "hook",
           "path": "scripts/hooks/block-edit-on-main.sh"
+        },
+        {
+          "kind": "library",
+          "path": "scripts/guardrails/lib.sh"
         }
       ]
     },
@@ -1015,6 +1019,10 @@
           "kind": "git-hook",
           "path": ".pre-commit-config.yaml",
           "hook": "artifact-leakage"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-artifact-leakage.sh"
         }
       ]
     },
