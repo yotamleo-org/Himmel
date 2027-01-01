@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { noStateDb } from "../../state/tests/status-fixture.mjs";
 import { startServer } from "../server";
 import { startView } from "../public/status-start.js";
 import { sourceLine } from "../public/status.js";
@@ -33,8 +34,8 @@ function machine() {
 }
 function boot(m: ReturnType<typeof machine>, extra: Record<string, string> = {}) {
   const env = { PATH: process.env.PATH, HOME: m.home, CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(m.home, "conf"), HIMMELCTL_CACHE_DIR: join(m.home, "cache"),
-    HIMMEL_TMP_ROOT: m.root, HIMMEL_STATE_DB_DIR: join(m.root, "no-db"), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: join(m.home, "no-gh"), ...extra };
-  const s = startServer({ token: TOKEN, env, projectRoot: m.shop } as Parameters<typeof startServer>[0]);
+    ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: join(m.home, "no-gh"), ...extra };
+  const s = startServer({ onIdle: () => {}, token: TOKEN, env, projectRoot: m.shop } as Parameters<typeof startServer>[0]);
   undo.push(() => s.stop());
   const get = async <T>(query = "") => { const r = await fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN } }); expect(r.status).toBe(200); return await r.json() as T; };
   return { model: () => get<StatusModel>(), start: () => get<Start>("?part=start") };
