@@ -122,17 +122,17 @@ test('AL6 within a day a cause that comes back stays quiet, after a day it is to
 });
 
 const DOCTOR = (...lines) => ['himmel-doctor', '', ...lines, '', 'Summary: x'].join('\n');
-test('AL7 every finding of the doctor is its own row: a FAIL is told, a WARN stands on the page only, a gone one is over', () => {
+test('AL7 every check of the doctor is its own row: a FAIL is told, a WARN stands on the page only, a gone one is over', () => {
   const s = sandbox(), out = s.at('doctor.log');
   fs.writeFileSync(out, DOCTOR('FAIL C1-hooks: no hook', '  → bash fix.sh  # why', 'WARN C2-size: 3 big', 'FAIL C131-state-backup: 2 days old'));
-  assert.deepEqual(findingsOf(fs.readFileSync(out, 'utf8')).map((f) => [f.cause, f.level, f.todo]), [['C1-hooks: no hook', 'FAIL', 'bash fix.sh'], ['C2-size: n big', 'WARN', ''], ['C131-state-backup: n days old', 'FAIL', '']]);
+  assert.deepEqual(findingsOf(fs.readFileSync(out, 'utf8')).map((f) => [f.cause, f.level, f.todo]), [['C1-hooks', 'FAIL', 'bash fix.sh'], ['C2-size', 'WARN', ''], ['C131-state-backup', 'FAIL', '']]);
   assert.equal(s.sink('findings', 'himmel-doctor', out).status, 0);
   assert.equal(s.inbox().length, 1);
   assert.match(s.inbox()[0], /^himmel-doctor: C1-hooks: no hook\. Do: bash fix\.sh\./);
   assert.match(s.telegram()[0], /^himmel-doctor: C131-state-backup: 2 days old\./);
   fs.writeFileSync(out, DOCTOR('WARN C2-size: 4 big'));
   s.sink('findings', 'himmel-doctor', out);
-  assert.deepEqual(s.rows().map((r) => [r.body.cause, r.state, r.body.count]).sort(), [['C1-hooks: no hook', 'done', 1], ['C131-state-backup: n days old', 'done', 1], ['C2-size: n big', 'open', 2]]);
+  assert.deepEqual(s.rows().map((r) => [r.body.cause, r.state, r.body.count]).sort(), [['C1-hooks', 'done', 1], ['C131-state-backup', 'done', 1], ['C2-size', 'open', 2]]);
   assert.deepEqual([s.inbox().length, s.telegram().length], [1, 1]);
   assert.equal(sandbox({ enabled: false }).sink('findings', 'himmel-doctor', out).status, 3);
 });
@@ -147,7 +147,7 @@ test('AL8 the first row brings the old log along with its real numbers; what was
   fs.writeFileSync(path.join(sent, `open-job.${hash}`), '');
   s.sink('fail', 'new-job', 'it broke', '/x/n.log');
   const by = Object.fromEntries(s.rows().map((r) => [`${r.body.worker} ${r.body.cause}`, r]));
-  assert.deepEqual(Object.keys(by).sort(), ['himmel-doctor C1-hooks: no hook', 'himmel-doctor C2-size: n big', 'new-job it broke', 'old-job rc-1', 'open-job the feed failed (see the log)']);
+  assert.deepEqual(Object.keys(by).sort(), ['himmel-doctor C1-hooks', 'himmel-doctor C2-size', 'new-job it broke', 'old-job rc-1', 'open-job the feed failed (see the log)']);
   assert.deepEqual([by['old-job rc-1'].state, by['old-job rc-1'].body.count, by['old-job rc-1'].body.first, by['old-job rc-1'].body.text], ['done', 2, first, 'it ended with code 1']);
   assert.equal(by['open-job the feed failed (see the log)'].state, 'open');
   assert.equal(s.inbox().length, 1);
@@ -346,16 +346,16 @@ test('AL18 the security audit tells every new set of findings, also while an old
   assert.deepEqual([s.telegram().length, s.inbox().length, s.rows().map((r) => r.body.count)], [2, 0, [3]]);
 });
 
-test('AL16 two findings of one check are two rows, and a caller that asks hears that a telling failed', () => {
+test('AL16 two findings of one check are one row, and a caller that asks hears that a telling failed', () => {
   const s = sandbox(), out = s.at('doctor.log');
   fs.writeFileSync(out, DOCTOR('FAIL C74-config-missing: /1/.env is missing', 'FAIL C74-config-missing: /2/.env is missing', 'FAIL C118-sudo-chat: 3 members'));
   fs.writeFileSync(s.at('down'), '');
   const strict = () => spawnSync('bash', [SINK, 'findings', 'himmel-doctor', out], { env: { ...s.env, CADENCE_ALERT_EXIT_ON_SEND_FAIL: '1' } }).status;
   assert.equal(strict(), 1);
-  assert.deepEqual([s.rows().length, s.inbox().length], [3, 2]);
+  assert.deepEqual([s.rows().length, s.inbox().length], [2, 1]);
   fs.rmSync(s.at('down'));
   assert.equal(strict(), 0);
-  assert.deepEqual([s.telegram().length, s.inbox().length], [1, 2]);
+  assert.deepEqual([s.telegram().length, s.inbox().length], [1, 1]);
 });
 
 test('AL17 every failed backup job is told, and the one that is good again is over', () => {
@@ -366,4 +366,32 @@ test('AL17 every failed backup job is told, and the one that is good again is ov
   fs.writeFileSync(out, 'FAIL two: the backup job two failed\n');
   s.sink('findings', 'backup-failed', out);
   assert.deepEqual([s.telegram().length, ...s.rows().sort((x, y) => x.body.cause.localeCompare(y.body.cause)).map((r) => r.state)], [2, 'done', 'open']);
+});
+
+test('AL27 many findings of one check are one row with their number and the first three, and rows per finding from before are over', () => {
+  const s = sandbox(), out = s.at('doctor.log'), shipped = (n) => Array.from({ length: n }, (_, i) => `WARN C7-shipped: worktree /w/t${i} (branch fix/${i}) maps to a MERGED PR`);
+  s.sink('fail', 'himmel-doctor', 'C7-shipped: worktree /w/t0 (branch fix/0) maps to a MERGED PR', '/x.log');
+  fs.writeFileSync(out, DOCTOR(...shipped(420), 'WARN C2-size: 3 big'));
+  s.sink('findings', 'himmel-doctor', out);
+  const open = () => s.rows().filter((r) => r.state === 'open').map((r) => [r.body.cause, r.body.text, r.body.count]);
+  const [a, b, c] = [0, 1, 2].map((i) => `worktree /w/t${i} (branch fix/${i}) maps to a MERGED PR`);
+  assert.deepEqual(open(), [['C7-shipped', `C7-shipped: 420 findings: ${a}; ${b}; ${c}; and 417 more`, 1], ['C2-size', 'C2-size: 3 big', 1]]);
+  fs.writeFileSync(out, DOCTOR(...shipped(1)));
+  s.sink('findings', 'himmel-doctor', out);
+  assert.deepEqual(open(), [['C7-shipped', `C7-shipped: ${a}`, 2]]);
+  fs.writeFileSync(out, DOCTOR());
+  s.sink('findings', 'himmel-doctor', out);
+  assert.deepEqual(open(), []);
+});
+
+test('AL28 a new failure in a check that is open already is told, the one from before is not told again', () => {
+  const s = sandbox(), out = s.at('doctor.log'), run = (...lines) => { fs.writeFileSync(out, DOCTOR(...lines)); s.sink('findings', 'himmel-doctor', out); return s.inbox().length; };
+  const warn = 'WARN C74-config: /0/a is old', one = 'FAIL C74-config: /1/a is missing for 2 days', two = 'FAIL C74-config: /2/a is missing';
+  assert.equal(run(warn), 0);
+  assert.equal(run(warn, one), 1);
+  assert.match(s.inbox()[0], /^himmel-doctor: C74-config: 2 findings: \/1\/a is missing for 2 days; \/0\/a is old\./);
+  assert.equal(run(warn, one.replace('2 days', '3 days')), 1);
+  assert.equal(run(one, two), 2);
+  assert.equal(run(two), 2);
+  assert.equal(s.rows().length, 1);
 });

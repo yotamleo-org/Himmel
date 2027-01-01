@@ -13,7 +13,7 @@ const DOCTOR = 'himmel-doctor';
 
 /** What only the operator can do, or what can lose data. Everything else is the chief's, and so is a job with a `/`: what follows it is a free name, like a branch. */
 const FOR_YOU = /^(?:vault-stall|security-audit|snyk-scan|config-audit|state-ledger|disk-full|memory-full|[^/]*(?:backup|-login-)[^/]*)$/;
-const CHECKS_FOR_YOU = /^(?:C48-tmp-usage|C69-qmd-cli-key|C118-sudo-chat|C131-state-(?:backup|chain|db|export)): /;
+const CHECKS_FOR_YOU = /^(?:C48-tmp-usage|C69-qmd-cli-key|C118-sudo-chat|C131-state-(?:backup|chain|db|export))$/;
 /** An alert that cannot say why is not one the operator can act on. */
 const NO_CAUSE = /^unknown\b/;
 
@@ -27,31 +27,41 @@ export function causeOf(text, paths = false) {
   return cut([...new Set(words.split(/[;:,]\s+/).map(flat).filter(Boolean))].join('; ').replace(/<(x+)>/g, (m, x) => kept[x.length - 1] ?? m), 300);
 }
 
-/** A check can fail for several things at once, so the cause is the check and what it says, with the file it names. */
-const finding = (level, id, text) => ({ cause: cut(`${id}: ${causeOf(text, true)}`, 300), text: `${id}: ${flat(text)}`, level });
+const hash = (s, n) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
 
-/** The findings in the output of the doctor, each with the step it names. */
-export function findingsOf(log) {
-  const lines = log.split('\n');
-  return lines.flatMap((line, i) => {
-    const m = /^(FAIL|WARN) +([A-Za-z0-9_-]+): *(.*)$/.exec(line);
-    return m ? [{ ...finding(m[1], m[2], m[3]), todo: /^ *→ *(.*?)(?: +#.*)?$/.exec(lines[i + 1] ?? '')?.[1] ?? '' }] : [];
+/** All findings of one check are one alert: how many, and the first three, the failures first. `fails` tells a failure that is new from one that was there before. */
+function perCheck(found) {
+  const checks = new Map();
+  for (const f of found) checks.set(f.id, [...(checks.get(f.id) ?? []), f]);
+  return [...checks].map(([id, all]) => {
+    const failed = all.filter((f) => f.level === 'FAIL'), list = [...failed, ...all.filter((f) => f.level !== 'FAIL')], more = list.length - 3;
+    const text = list.length === 1 ? list[0].text : `${list.length} findings: ${list.slice(0, 3).map((f) => cut(f.text, 160)).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
+    return { cause: id, text: `${id}: ${flat(text)}`, level: list[0].level, todo: list[0].todo, fails: [...new Set(failed.map((f) => hash(causeOf(f.text, true), 8)))] };
   });
 }
 
-/** One alert as its causes: the doctor puts several findings into one. */
+/** The findings in the output of the doctor, by check, each with the step it names. */
+export function findingsOf(log) {
+  const lines = log.split('\n');
+  return perCheck(lines.flatMap((line, i) => {
+    const m = /^(FAIL|WARN) +([A-Za-z0-9_-]+): *(.*)$/.exec(line);
+    return m ? [{ level: m[1], id: m[2], text: m[3], todo: /^ *→ *(.*?)(?: +#.*)?$/.exec(lines[i + 1] ?? '')?.[1] ?? '' }] : [];
+  }));
+}
+
+/** One alert as its causes: the doctor puts several checks into one. */
 function partsOf(worker, reason) {
   const list = worker === DOCTOR && /^\d+ new findings?: (.*)$/.exec(reason)?.[1];
   const parts = list ? list.split(/; (?=(?:FAIL|WARN) )/).map((p) => /^(FAIL|WARN) ([A-Za-z0-9_-]+): *(.*)$/.exec(p)).filter(Boolean) : [];
-  return parts.length ? parts.map((m) => finding(m[1], m[2], m[3])) : [{ cause: causeOf(reason), text: reason }];
+  return parts.length ? perCheck(parts.map((m) => ({ level: m[1], id: m[2], text: m[3] }))) : [{ cause: causeOf(reason), text: reason }];
 }
 
 const whoOf = (worker, { cause, level }, why) => (!NO_CAUSE.test(why) && (FOR_YOU.test(worker) || (level === 'FAIL' && CHECKS_FOR_YOU.test(cause))) ? 'you' : 'chief');
 const sighting = (worker, part, more) => ({ worker, cause: part.cause, data: {
   text: cut(flat(part.text).replace(/^rc-(\d+)$/, 'it ended with code $1'), 600), why: cut(more.why, 400), todo: cut(part.todo ?? more.todo, 400), log: cut(more.log, 400),
-  who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level), off: part.level === 'OFF',
+  who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level), off: part.level === 'OFF', ...(part.fails ? { fails: part.fails } : {}),
 } });
-const withheld = (s) => ({ ...s, cause: 'withheld', data: { ...s.data, text: WITHHELD, why: '', todo: '' } });
+const withheld = (s) => ({ ...s, cause: 'withheld', data: { ...s.data, text: WITHHELD, why: '', todo: '', fails: [] } });
 const pathless = (s) => ({ ...s, data: { ...s.data, log: '' } });
 
 const keyOf = (r) => JSON.stringify([r.worker, r.cause]);
@@ -68,7 +78,8 @@ const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
 function seen(cur, { worker, cause, data }, at, rows, call, each) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
-  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}) };
+  const fresh = data.fails?.some((f) => !was.fails?.includes(f));
+  const next = { ...data, count: was.count + 1, last: at, over: '', ...(fresh ? { told: '' } : {}), ...(cur && cur.state !== 'open' ? { since: at } : {}) };
   if (each || due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };
 }
@@ -119,8 +130,8 @@ export function historyOf(text, notCleared, at) {
 
 function importHistory(R, db, { log, sent }, at) {
   if (!log || readRows(db).length || !fs.existsSync(log)) return;
-  const slug = (s) => s.replace(/[^A-Za-z0-9_-]/g, '_'), hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
-  const notCleared = (worker, reason) => !!sent && fs.existsSync(path.join(sent, `${slug(worker)}.${hash(reason)}`));
+  const slug = (s) => s.replace(/[^A-Za-z0-9_-]/g, '_');
+  const notCleared = (worker, reason) => !!sent && fs.existsSync(path.join(sent, `${slug(worker)}.${hash(reason, 16)}`));
   const plain = (s) => { const w = withheld(s); return { ...w, data: { ...w.data, cause: w.cause } }; };
   writeEach(R, db, historyOf(fs.readFileSync(log, 'utf8'), notCleared, at), (rows, some) => {
     const have = new Set(rows.map((r) => keyOf(r.body)));
