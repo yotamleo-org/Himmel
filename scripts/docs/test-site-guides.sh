@@ -77,6 +77,15 @@ unknown_keys() {
   printf '%s' "$out"
 }
 
+link_ok() {
+  local ref="${2%%#*}"
+  case "$ref" in
+    *.md) return 1 ;;
+    */) [ -f "$1/${ref%/}.md" ] || [ -f "$1/${ref}README.md" ] ;;
+    *) [ -e "$1/$ref" ] ;;
+  esac
+}
+
 BIN="$ROOT/scripts/himmelctl/bin.js"
 TRAIL="$ROOT/docs/adoption-trail.html"
 TRAIL_DATA="$ROOT/site/src/trail/levels.json"
@@ -195,9 +204,9 @@ check_page() {
   dead=""
   while IFS= read -r ref; do
     case "$ref" in http://*|https://*|'#'*|mailto:*|data:*) continue ;; esac
-    [ -e "$(dirname "$page")/${ref%%#*}" ] || dead="$dead $ref"
+    link_ok "$(dirname "$page")" "$ref" || dead="$dead $ref"
   done < <(printf '%s\n' "$text" | grep -o -E 'href="[^"]+"' | sed -E 's/^href="//; s/"$//' | sort -u)
-  if [ -z "$dead" ]; then ok "$rel relative links resolve"; else bad "$rel dead relative links" "$dead"; fi
+  if [ -z "$dead" ]; then ok "$rel relative links lead to a page of the website"; else bad "$rel links that lead to no page of the website" "$dead"; fi
 
   hit="$(printf '%s\n' "$text" | grep -o -E '\b(HIMMEL|LUNA|SALUS)-[0-9]+\b' | sort -u | tr '\n' ' ')"
   if [ -n "$hit" ]; then
@@ -322,6 +331,12 @@ if [ -f "$tmp/entry.md" ] && [ "$(first_h2 "$tmp/entry.md")" = "The 11 phases (+
   ok "control: a page opening on the phase list reads as the phase list, fenced H2 skipped"
 else
   bad "control: first_h2 misread the phase-list fixture" "want: The 11 phases (+ step 0: queue lock) / got: $(first_h2 "$tmp/entry.md" 2>/dev/null)"
+fi
+if link_ok "$ROOT/docs/guide" '../setup/install/#undo' && link_ok "$ROOT/docs/guide" '../' \
+    && ! link_ok "$ROOT/docs/guide" '../setup/install.md' && ! link_ok "$ROOT/docs/guide" '../setup/no-such-page/'; then
+  ok "control: a link to a raw file or to a missing page is refused"
+else
+  bad "control: a link to a raw file or to a missing page is refused"
 fi
 for want in "docs/handover/afk-mode.md|What an AFK shift does" \
             "docs/handover/running-a-chief.md|What the chief does" \
