@@ -2104,6 +2104,23 @@ LANEOFFROWSEOF
     fi
 fi
 
+if grep -qE '^[^	]+	(haiku|sonnet|opus|fable)	' <<< "$rows"; then
+    _named_rows=""
+    while IFS="	" read -r _nr_slug _nr_model _nr_rest; do
+        [ -n "$_nr_slug" ] || continue
+        if ! _nr_exact="$(bash "$SCRIPT_DIR/critic-model.sh" "$_nr_model")"; then
+            echo "panel-availability: $_nr_slug unavailable (not launched) reason=critic-skipped: the model list names no model for $_nr_model" >&2
+            _queue_avail "$_nr_slug" unavailable "" critic-skipped "the model list names no model for $_nr_model"
+            continue
+        fi
+        _named_rows="${_named_rows:+$_named_rows
+}$_nr_slug	$_nr_exact	$_nr_rest"
+    done << NAMEDROWSEOF
+$rows
+NAMEDROWSEOF
+    rows="$_named_rows"
+fi
+
 _avail_reason_class() {
     case "$1" in
         keep-one-skipped|tier-excluded|same-family-skipped|standby-skipped|not-accepted) echo skip ;;
@@ -2157,6 +2174,10 @@ if [ "$_FM" = 1 ]; then
         if [ "$tier" = standby ] && [ "$origin_nwo" != "-" ] && ! _fm_origin_ok "$origin_nwo"; then
             _fm_skip "$slug" standby-skipped origin
             _fm_origin_refused=1
+            continue
+        fi
+        if ! model="$(bash "$SCRIPT_DIR/critic-model.sh" "$model")"; then
+            _fm_skip "$slug" critic-skipped "the model list names no model for it"
             continue
         fi
         [ "$model" = "-" ] && model=""

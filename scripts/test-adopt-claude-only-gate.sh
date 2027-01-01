@@ -130,8 +130,8 @@ jq -e '[.panel[] | select(.slug == "codex")][0] | .mode == "best-effort" and .re
   || fail "C3: the seeded overlay does not relax the codex row"
 jq -e '[.panel[] | select(.slug == "claude")][0] | .mode == "hard"' "$overlay" >/dev/null \
   || fail "C3: the seeded overlay has no hard claude row"
-[ "$(jq -c '[.panel[] | select(.slug == "claude")][0] | [.model, .effort]' "$overlay")" = "$(jq -c --slurpfile list "$repo_root/scripts/models/supported-models.json" '[$list[0].family_defaults.opus, .claude_floor.effort]' "$repo_root/scripts/handover/critics.json")" ] \
-  || fail "C3: with no node on PATH the claude row is not the exact current Opus at the registry's claude_floor effort"
+[ "$(jq -c '[.panel[] | select(.slug == "claude")][0] | [.model, .effort]' "$overlay")" = "$(jq -c '.claude_floor | [.model, .effort]' "$repo_root/scripts/handover/critics.json")" ] \
+  || fail "C3: with no node on PATH the claude row is not the registry's claude_floor model and effort"
 echo "ok: C3 the seeded overlay relaxes codex and makes claude the hard reviewer"
 
 adopt_project codex-station "$work/codex-bin:$hermetic_path" || fail "N1: adopting the codex project failed"
