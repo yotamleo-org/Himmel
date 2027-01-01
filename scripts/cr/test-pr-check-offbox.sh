@@ -2298,6 +2298,38 @@ READY
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
+plugin_suite_job() {
+    local plugin=marketplace/plugins/obsidian-triage
+    mkdir -p "$WT/$plugin/tools" "$WT/$plugin/tests"
+    cp "$REPO/$plugin/tools/ensure-deps.sh" "$REPO/$plugin/tools/.gitignore" "$WT/$plugin/tools/" || exit 1
+    write "$plugin/tests/test-packages.sh" 'test -f marketplace/plugins/obsidian-triage/tools/node_modules/js-yaml/package.json'
+    jobs_are ok
+    printf 'shell\t%s\n' "$plugin/tests/test-packages.sh" >>"$CASE/jobs"
+    left_out_on
+}
+case_plugin_packages() {
+    real_places
+    program "$MB/tools/npm" '[ "$1" = install ] && echo "$PWD" >>"${0%/*}/installs" && mkdir -p node_modules/js-yaml && echo "{}" >node_modules/js-yaml/package.json'
+    plugin_suite_job
+    ask boat
+    check "plugin-packages: the run counts" ran_at boat
+    T=marketplace/plugins/obsidian-triage/tests check "plugin-packages: the plugin's suite finds its packages" says packages pass 0
+    check "plugin-packages: the other suite passes" says ok pass 0
+    check "plugin-packages: the machine is clean" clean_machine "$MB"
+    rm -f "$MB/tools/installs"
+    jobs_are ok
+    ask boat
+    check "plugin-packages: a run without a suite of the plugin counts" ran_at boat
+    check "plugin-packages: and installs nothing" test ! -e "$MB/tools/installs"
+}
+case_plugin_packages_fail() {
+    real_places
+    program "$MB/tools/npm" 'exit 1'
+    plugin_suite_job
+    ask boat
+    check "plugin-packages-fail: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of marketplace/plugins/obsidian-triage/tools)"
+    check "plugin-packages-fail: the machine is clean" clean_machine "$MB"
+}
 js_build_jobs() {
     local file=scripts/bitbucket/src/env.test.ts
     mkdir -p "$WT/${file%/*}"
@@ -2584,7 +2616,7 @@ branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit plugin-packages plugin-packages-fail boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
