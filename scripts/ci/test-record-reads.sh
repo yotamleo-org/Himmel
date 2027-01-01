@@ -251,7 +251,7 @@ today "$repo" "scripts/test-plant.sh" 1 "today's list has no test that the JS jo
     "scripts/test-plant.sh	chosen	MISSED	record,today"
 
 wf="$ROOT/.github/workflows/test-record.yml"
-if grep -qE '^ +shard: \[.*, daily\]$' "$wf" &&
+if grep -qE '^ +shard: .*"16", "daily"\]' "$wf" &&
     grep -qF "SUITE_TIER_MODE: \${{ matrix.shard == 'daily' && 'daily' || 'all' }}" "$wf"; then
     ok "the workflow records the daily tier"
 else
