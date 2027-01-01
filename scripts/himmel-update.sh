@@ -205,12 +205,7 @@ EOF
 
 update_hermes() {
     local mode="$1"
-    local root="${HERMES_HOME:-}"
-    if [ -z "$root" ]; then
-        if [ -n "${LOCALAPPDATA:-}" ]; then root="$LOCALAPPDATA/hermes"
-        else root="$HOME/.hermes"
-        fi
-    fi
+    local root="${HERMES_HOME:-$HOME/.hermes}"
     local src="$root/hermes-agent"
     [ -d "$src/.git" ] || { [ -d "$root/.git" ] && src="$root"; }
 

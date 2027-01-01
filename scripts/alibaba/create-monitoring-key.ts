@@ -33,7 +33,7 @@ const USER_NAME = "claude-monitoring";
 const POLICY = "AliyunCloudMonitorReadOnlyAccess";
 
 function repoRoot(): string {
-  return resolve(join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", ".."));
+  return resolve(join(dirname(new URL(import.meta.url).pathname), "..", ".."));
 }
 
 function mainCheckoutRoot(root: string): string | undefined {

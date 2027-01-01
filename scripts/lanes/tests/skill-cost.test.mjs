@@ -1,6 +1,6 @@
 // scripts/lanes/tests/skill-cost.test.mjs
 // hermetic coverage for the UNCAPPED skill-listing
-// measurement, especially Windows junctions (the common user-skill shape).
+// measurement.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

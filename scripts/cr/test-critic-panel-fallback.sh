@@ -511,7 +511,7 @@ if command -v timeout >/dev/null 2>&1; then
     STUB_BUDGET="$tmp/stub-budget.sh"
     cat > "$STUB_BUDGET" <<STUBEOF
 #!/usr/bin/env bash
-# primary fails fast; every fallback hangs. exec sleep: Git-Bash timeout
+# primary fails fast; every fallback hangs. exec sleep: timeout
 # does not reap grandchildren, exec keeps the sleep AS the timed process.
 model=""
 while [ \$# -gt 0 ]; do [ "\$1" = "--model" ] && model="\$2"; shift; done

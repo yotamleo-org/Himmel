@@ -121,7 +121,7 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
   expect(WAIT_MS).toBeLessThan(60_000);
 });
 
-(process.platform === "win32" ? test.skip : test)("the hard limit also ends a subprocess the reader is blocked on", async () => {
+test("the hard limit also ends a subprocess the reader is blocked on", async () => {
   const w = world({ HIMMEL_TOOL_HEALTH_WAIT_MS: "20000", HIMMEL_TOOL_HEALTH_LIMIT_MS: "2000" }), entry = join(w.root, "blocked.ts"), nap = `37.${process.pid}`;
   writeFileSync(entry, `import { spawnSync } from "node:child_process";\nprocess.on("message", () => spawnSync("sleep", ["${nap}"]));\n`);
   const runner = createToolHealthRunner(entry);
@@ -136,7 +136,7 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
   expect(napping()).toBe(false);
 }, 20_000);
 
-(process.platform === "win32" ? test.skip : test)("a slow read that failed is not reused: the next request reads again", async () => {
+test("a slow read that failed is not reused: the next request reads again", async () => {
   const w = world(), bin = join(w.root, "bin"), reads = join(w.root, "reads.log");
   mkdirSync(bin);
   writeFileSync(join(bin, "node"), `#!/bin/sh\necho read >> '${reads}'\nsleep 2.5\necho "archive gone" >&2\nexit 1\n`, { mode: 0o755 });

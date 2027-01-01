@@ -89,12 +89,10 @@ make_stub_claude() {
   printf '%s' "$f"
 }
 
-echo "[test-drift-fix-cadence] dropped Windows scheduler is refused before probing tools"
-for platform in windows msys cygwin win32 MINGW64_NT; do
-  out=$(DRIFTFIX_PLATFORM="$platform" bash "$CADENCE" status 2>&1); rc=$?
-  if [ "$rc" -eq 2 ]; then pass "$platform status is rc=2"; else fail "$platform status rc=$rc: $out"; fi
-  assert_has "$out" "unsupported platform" "$platform is rejected at the platform gate"
-done
+echo "[test-drift-fix-cadence] an unknown system is refused before probing tools"
+out=$(DRIFTFIX_PLATFORM=beos bash "$CADENCE" status 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "beos status is rc=2"; else fail "beos status rc=$rc: $out"; fi
+assert_has "$out" "unsupported platform" "beos is rejected at the platform gate"
 
 echo "[test-drift-fix-cadence] usage + arg validation"
 assert_rc 1 "no subcommand is rc=1" bash "$CADENCE"

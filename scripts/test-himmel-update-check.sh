@@ -22,7 +22,6 @@ mkdir -p "$HIMMELCTL_CACHE_DIR"
 echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
 unset HIMMEL_UPDATE_CHANNEL
 
-export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
@@ -390,7 +389,7 @@ assert_contains "dirty + no opt-in: refuses to pull" "refusing to pull into a di
 printf 'HIMMEL_UPDATE_AUTOSTASH=1\n' > "$CHECKOUT_DIR/.env"
 th7_home="$TMP/th7-home"; mkdir -p "$th7_home/.claude"
 rc=0
-out=$(env -u HIMMEL_UPDATE_AUTOSTASH USERPROFILE='' HOME="$th7_home" \
+out=$(env -u HIMMEL_UPDATE_AUTOSTASH HOME="$th7_home" \
       HERMES_HOME="$TMP/th7-no-hermes" CLAUDE_USER_SETTINGS="$th7_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th7-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -723,7 +722,7 @@ assert_eq "git-status-fails: stub is the git resolved on PATH" "$TH23_STUB/git" 
 head_before=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 th23_home="$TMP/th23-home"; mkdir -p "$th23_home/.claude"
 rc=0
-out=$(PATH="$TH23_STUB:$PATH" USERPROFILE='' HOME="$th23_home" \
+out=$(PATH="$TH23_STUB:$PATH" HOME="$th23_home" \
       HERMES_HOME="$TMP/th23-no-hermes" CLAUDE_USER_SETTINGS="$th23_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th23-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?

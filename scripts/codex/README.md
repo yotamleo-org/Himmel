@@ -258,14 +258,13 @@ TUI. Now:
   non-numeric value is REFUSED rather than degrading back to an unbounded
   wait);
 - on expiry the process **tree** is terminated via `scripts/lib/proc-tree.sh`
-  (group signal, verified, Windows `taskkill` fallback) - so codex's leaked
+  (group signal, verified) - so codex's leaked
   MCP fleet goes too, not just codex;
 - the dispatch exits **124** and prints
   `codex-exec: TIMEOUT after <N>s - killed tree ...` on stderr;
 - every dispatch writes flow-run-ledger start/end rows to
   `~/.himmel/flow-runs.jsonl` (`flow: "codex-exec"`), `outcome` one of
-  `complete` / `timeout` / `error` - the same feed
-  the former WSL dispatcher fed.
+  `complete` / `timeout` / `error`.
 
 Stdout presence tracking retains **at most one byte** in a private temporary
 file. The owned relay forwards that byte plus the rest of stdout
@@ -282,7 +281,7 @@ A raw `codex exec` outside this chokepoint gets none of it, which is why
 ### Job registry + MCP-fleet reap
 
 The codex-exec **CLI sandbox** (this dispatcher) leaks its own MCP-server
-fleet - plain `npx <mcp-server>` under `cmd.exe` wrappers - that
+fleet - plain `npx <mcp-server>` processes - that
 the app-server fingerprint cannot see: those processes
 carry no codex path marker of their own once the `codex` supervisor is
 gone, so they are structurally invisible to that app-server-only

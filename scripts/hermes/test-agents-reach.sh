@@ -25,7 +25,6 @@ src=""
 for candidate in \
     "${HERMES_AGENT_SOURCE:-UNSET}" \
     "${HERMES_HOME:-UNSET}/hermes-agent" \
-    "${LOCALAPPDATA:-UNSET}/hermes/hermes-agent" \
     "$HOME/.local/share/hermes/hermes-agent"
 do
     [ "$candidate" = "UNSET" ] && continue

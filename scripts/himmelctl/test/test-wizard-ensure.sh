@@ -91,7 +91,7 @@ targetA="$work/targetA"; mkdir -p "$targetA"
 cacheA="$work/cacheA"; mkdir -p "$cacheA"
 snapABefore=$(snapshot_dir "$work")
 set +e
-errA=$( cd "$targetA" && HIMMELCTL_REPO_ROOT="$(winpath "$repoA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheA")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+errA=$( cd "$targetA" && HIMMELCTL_REPO_ROOT="$repoA" HIMMELCTL_CACHE_DIR="$cacheA" HIMMEL_LUNA_CONFIG_PATH="$cacheA-luna-config.json" HOME="$work/home" \
   "$node_bin" "$wizard" ensure 2>&1 )
 rcA=$?
 set -e
@@ -126,7 +126,7 @@ cacheB="$work/cacheB"; mkdir -p "$cacheB"
 write_cache "$cacheB/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureB() {
-  ( cd "$targetB" && HIMMELCTL_REPO_ROOT="$(winpath "$repoBDG")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheB")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheB")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+  ( cd "$targetB" && HIMMELCTL_REPO_ROOT="$repoBDG" HIMMELCTL_CACHE_DIR="$cacheB" HIMMEL_LUNA_CONFIG_PATH="$cacheB-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" ensure </dev/null )
 }
 runEnsureB >/dev/null
@@ -172,7 +172,7 @@ logD="$work/ensure-log-d.txt"; : > "$logD"
 
 snapDBefore=$(snapshot_dir "$work")
 set +e
-outD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$repoD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$logD")" \
+outD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$repoD" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$work/home" ENSURE_LOG="$logD" \
   "$node_bin" "$wizard" ensure --dry-run </dev/null ); rcD=$?
 set -e
 [ "$rcD" -eq 0 ] || fail "case d: --dry-run should exit 0 (got rc=$rcD): $outD"
@@ -184,14 +184,14 @@ echo "ok: case d — --dry-run prints the ordered plan; spy log empty; zero muta
 
 logG="$work/ensure-log-g.txt"; : > "$logG"
 set +e
-outG1=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$repoD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$logG")" \
+outG1=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$repoD" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$work/home" ENSURE_LOG="$logG" \
   "$node_bin" "$wizard" ensure --dry-run </dev/null ); rcG1=$?
 set -e
 [ "$rcG1" -eq 0 ] || fail "case g: without --yes should still exit 0 non-interactively (got rc=$rcG1): $outG1"
 offerCount=$(echo "$outG1" | grep -c 'about to ' || true)
 [ "$offerCount" -eq 1 ] || fail "case g: the consolidated offer should print EXACTLY once (got $offerCount): $outG1"
 set +e
-outG2=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$repoD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$logG")" \
+outG2=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$repoD" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$work/home" ENSURE_LOG="$logG" \
   "$node_bin" "$wizard" ensure --dry-run --yes </dev/null ); rcG2=$?
 set -e
 [ "$rcG2" -eq 0 ] || fail "case g: --yes should exit 0 non-interactively (got rc=$rcG2): $outG2"
@@ -207,7 +207,7 @@ logJ="$work/ensure-log-j.txt"; : > "$logJ"
 
 snapJBefore=$(snapshot_dir "$work")
 set +e
-outJ=$( cd "$targetJ" && HIMMELCTL_REPO_ROOT="$(winpath "$repoD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$logJ")" \
+outJ=$( cd "$targetJ" && HIMMELCTL_REPO_ROOT="$repoD" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ-luna-config.json" HOME="$work/home" ENSURE_LOG="$logJ" \
     "$node_bin" "$wizard" ensure 2>&1 </dev/null ); rcJ=$?
 set -e
 [ "$rcJ" -eq 2 ] || fail "case j: a non-interactive ensure without --yes should exit 2 (got rc=$rcJ): $outJ"
@@ -225,7 +225,7 @@ logK="$work/ensure-log-k.txt"; : > "$logK"
 
 snapKBefore=$(snapshot_dir "$work")
 set +e
-outK=$( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheK")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheK")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$logK")" HIMMELCTL_INTERACTIVE=1 \
+outK=$( cd "$targetK" && HIMMELCTL_REPO_ROOT="$repoD" HIMMELCTL_CACHE_DIR="$cacheK" HIMMEL_LUNA_CONFIG_PATH="$cacheK-luna-config.json" HOME="$work/home" ENSURE_LOG="$logK" HIMMELCTL_INTERACTIVE=1 \
     "$node_bin" "$wizard" ensure <<<"n" 2>&1 ); rcK=$?
 set -e
 [ "$rcK" -eq 0 ] || fail "case k: an interactive decline should exit 0 (got rc=$rcK): $outK"
@@ -280,7 +280,7 @@ write_cache "$cacheC/install-profile.json" adopter project existing "$vaultC" in
 qmdRegLogC="$work/qmd-reg-log-c.txt"; : > "$qmdRegLogC"
 
 runEnsureC() {
-  ( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" QMD_REG_LOG_C="$(winpath "$qmdRegLogC")" \
+  ( cd "$targetC" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$work/home" QMD_REG_LOG_C="$qmdRegLogC" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 outC0=$(runEnsureC --yes)
@@ -296,7 +296,7 @@ grep -qxF 'himmel' "$qmdRegLogC" || fail "case c: qmd install should register th
 grep -qxF 'luna' "$qmdRegLogC" || fail "case c: qmd install should register the luna collection (spy log: $(cat "$qmdRegLogC"))"
 grep -qxF 'skills' "$qmdRegLogC" || fail "case c: qmd install should run ensure-skill-index.sh (spy log: $(cat "$qmdRegLogC"))"
 
-outC2=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outC2=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$work/home" \
     "$node_bin" "$wizard" status --json </dev/null )
 echo "$outC2" | jq -e '.items[] | select(.id=="luna-item") | .severity == "green"' >/dev/null \
   || fail "case c: post-reconcile status should read luna-item green (got: $outC2)"
@@ -308,7 +308,7 @@ vaultI="$work/vaultI"; mkdir -p "$vaultI"
 write_cache "$cacheI/install-profile.json" adopter project existing "$vaultI" inline "" lean
 
 runEnsureI() {
-  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheI" HIMMEL_LUNA_CONFIG_PATH="$cacheI-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 outI0=$(runEnsureI --yes)
@@ -330,7 +330,7 @@ write_cache "$cacheX/install-profile.json" adopter project none "" inline "" lea
 qmdRegLogX="$work/qmd-reg-log-x.txt"; : > "$qmdRegLogX"
 
 set +e
-outX=$( cd "$targetX" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheX")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheX")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" QMD_REG_LOG_C="$(winpath "$qmdRegLogX")" \
+outX=$( cd "$targetX" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheX" HIMMEL_LUNA_CONFIG_PATH="$cacheX-luna-config.json" HOME="$work/home" QMD_REG_LOG_C="$qmdRegLogX" \
     "$node_bin" "$wizard" ensure --profile luna --yes 2>&1 </dev/null ); rcX=$?
 set -e
 [ "$rcX" -ne 0 ] \
@@ -415,8 +415,8 @@ vaultE="$work/vaultE"; mkdir -p "$vaultE"
 write_cache "$cacheE/install-profile.json" adopter project existing "$vaultE" inline "" lean
 logE="$work/ensure-log-e.txt"; : > "$logE"
 
-outE=$( cd "$targetE" && HIMMELCTL_REPO_ROOT="$(winpath "$repoE")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
-    PATH="$hermeticPath" ENSURE_LOG="$(winpath "$logE")" \
+outE=$( cd "$targetE" && HIMMELCTL_REPO_ROOT="$repoE" HIMMELCTL_CACHE_DIR="$cacheE" HIMMEL_LUNA_CONFIG_PATH="$cacheE-luna-config.json" HOME="$work/home" \
+    PATH="$hermeticPath" ENSURE_LOG="$logE" \
     "$node_bin" "$wizard" ensure --yes </dev/null ) || true
 lineCountE=$(wc -l < "$logE" | tr -d ' ')
 [ "$lineCountE" -eq 6 ] || fail "case e: expected EXACTLY 6 primitive invocations (got $lineCountE); log: $(cat "$logE"); ensure output: $outE"
@@ -458,8 +458,8 @@ cacheF="$work/cacheF"; mkdir -p "$cacheF"
 write_cache "$cacheF/install-profile.json" adopter project none "" inline "" lean
 logF="$work/ensure-log-f.txt"; : > "$logF"
 
-outF=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repoF")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
-    ENSURE_LOG="$(winpath "$logF")" \
+outF=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$repoF" HIMMELCTL_CACHE_DIR="$cacheF" HIMMEL_LUNA_CONFIG_PATH="$cacheF-luna-config.json" HOME="$work/home" \
+    ENSURE_LOG="$logF" \
     "$node_bin" "$wizard" ensure --yes </dev/null ) || true
 lineCountF=$(wc -l < "$logF" | tr -d ' ')
 [ "$lineCountF" -eq 1 ] || fail "case f: 2 adopt-type reds should coalesce to EXACTLY 1 invocation (got $lineCountF); log: $(cat "$logF"); ensure output: $outF"
@@ -467,7 +467,7 @@ echo "ok: case f — 2 adopt-type red items coalesce to exactly 1 adopt.sh invoc
 
 cacheF2="$work/cacheF2"; mkdir -p "$cacheF2"
 printf '%s\n' '{"schemaVersion":2,"profile":"operator","devOverlay":true,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}' > "$cacheF2/install-profile.json"
-outF2=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repoF")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF2")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outF2=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$repoF" HIMMELCTL_CACHE_DIR="$cacheF2" HIMMEL_LUNA_CONFIG_PATH="$cacheF2-luna-config.json" HOME="$work/home" \
     "$node_bin" "$wizard" ensure --dry-run </dev/null ) || fail "case f2: ensure --dry-run failed: $outF2"
 grepq "$outF2" -E 'DRY:.*adopt\.sh.* --with-qmd --with-jira' || fail "case f2: ensure dropped the operator opt-ins: $outF2"
 echo "ok: case f2 — ensure re-adopts an operator install with --with-qmd --with-jira"
@@ -496,8 +496,8 @@ write_cache "$cacheH/install-profile.json" adopter project none "" inline "" lea
 logH="$work/ensure-log-h.txt"; : > "$logH"
 
 set +e
-outH=$( cd "$targetH" && HIMMELCTL_REPO_ROOT="$(winpath "$repoH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
-    ENSURE_LOG="$(winpath "$logH")" \
+outH=$( cd "$targetH" && HIMMELCTL_REPO_ROOT="$repoH" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$work/home" \
+    ENSURE_LOG="$logH" \
     "$node_bin" "$wizard" ensure --yes </dev/null ); rcH=$?
 set -e
 [ "$rcH" -eq 0 ] || fail "case h: hint-only reds must NOT fail-close ensure (got rc=$rcH): $outH"
@@ -530,7 +530,7 @@ cacheL="$work/cacheL"; mkdir -p "$cacheL"
 write_cache "$cacheL/install-profile.json" adopter project none "" inline "" lean
 
 set +e
-outL=$( cd "$targetL" && HIMMELCTL_REPO_ROOT="$(winpath "$repoL")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheL")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheL")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outL=$( cd "$targetL" && HIMMELCTL_REPO_ROOT="$repoL" HIMMELCTL_CACHE_DIR="$cacheL" HIMMEL_LUNA_CONFIG_PATH="$cacheL-luna-config.json" HOME="$work/home" \
     "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null ); rcL=$?
 set -e
 [ -f "$targetL/external.marker" ] || fail "case l setup: the stub should have created the marker before exiting 1 (fixture drift)"
@@ -567,7 +567,7 @@ cacheM="$work/cacheM"; mkdir -p "$cacheM"
 write_cache "$cacheM/install-profile.json" adopter project none "" inline "" lean
 scopeLogM="$work/scope-log-m.txt"; : > "$scopeLogM"
 
-outM=$( cd "$targetM" && HIMMELCTL_REPO_ROOT="$(winpath "$repoM")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheM")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheM")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" SCOPE_LOG="$(winpath "$scopeLogM")" \
+outM=$( cd "$targetM" && HIMMELCTL_REPO_ROOT="$repoM" HIMMELCTL_CACHE_DIR="$cacheM" HIMMEL_LUNA_CONFIG_PATH="$cacheM-luna-config.json" HOME="$work/home" SCOPE_LOG="$scopeLogM" \
     "$node_bin" "$wizard" ensure --yes </dev/null )
 grepq "$outM" -F 'already at the desired state' || fail "case m: a project-scope run should see NOTHING to converge (user-only-item is out of scope) (got: $outM)"
 [ ! -s "$scopeLogM" ] || fail "case m: user-only-item's unwire must NEVER be invoked from a project-scope run (spy log: $(cat "$scopeLogM"))"
@@ -603,7 +603,7 @@ cacheN="$work/cacheN"; mkdir -p "$cacheN"
 write_cache "$cacheN/install-profile.json" adopter project none "" inline "" lean
 
 set +e
-outN=$( cd "$targetN" && HIMMELCTL_REPO_ROOT="$(winpath "$repoN")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheN")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheN")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outN=$( cd "$targetN" && HIMMELCTL_REPO_ROOT="$repoN" HIMMELCTL_CACHE_DIR="$cacheN" HIMMEL_LUNA_CONFIG_PATH="$cacheN-luna-config.json" HOME="$work/home" \
     "$node_bin" "$wizard" ensure --yes </dev/null ); rcN=$?
 set -e
 [ "$rcN" -eq 0 ] || fail "case n: real-item should converge cleanly (got rc=$rcN): $outN"
@@ -636,7 +636,7 @@ homeO="$work/homeO"; mkdir -p "$homeO"
 write_cache "$cacheO/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureO() {
-  ( cd "$targetO" && HIMMELCTL_REPO_ROOT="$(winpath "$repoO")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheO")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheO")-luna-config.json" HOME="$homeO" USERPROFILE="$(winpath "$homeO")" \
+  ( cd "$targetO" && HIMMELCTL_REPO_ROOT="$repoO" HIMMELCTL_CACHE_DIR="$cacheO" HIMMEL_LUNA_CONFIG_PATH="$cacheO-luna-config.json" HOME="$homeO" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -645,8 +645,8 @@ set -e
 [ "$rcO_setup" -eq 0 ] || fail "case o setup: the initial bootstrap converge should exit 0 (got rc=$rcO_setup): $outO_setup"
 [ -f "$targetO/stale.marker" ] || fail "case o setup: stale.marker should exist after the initial bootstrap converge"
 
-STATE_LIB_PATH="$(winpath "$repo_root/scripts/himmelctl/lib/state.js")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$cacheO")" HOME="$homeO" USERPROFILE="$(winpath "$homeO")" "$node_bin" -e "
+STATE_LIB_PATH="$repo_root/scripts/himmelctl/lib/state.js" \
+  HIMMELCTL_CACHE_DIR="$cacheO" HOME="$homeO" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const s = state.load();
 const key = Object.keys(s.targets)[0];
@@ -706,7 +706,7 @@ homeP="$work/homeP"; mkdir -p "$homeP"
 write_cache "$cacheP/install-profile.json" adopter project none "" inline "" lean
 logP="$work/ensure-log-p.txt"; : > "$logP"
 set +e
-outP=$( cd "$targetP" && HIMMELCTL_REPO_ROOT="$(winpath "$repoPQR")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheP")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheP")-luna-config.json" HOME="$homeP" USERPROFILE="$(winpath "$homeP")" ENSURE_LOG="$(winpath "$logP")" \
+outP=$( cd "$targetP" && HIMMELCTL_REPO_ROOT="$repoPQR" HIMMELCTL_CACHE_DIR="$cacheP" HIMMEL_LUNA_CONFIG_PATH="$cacheP-luna-config.json" HOME="$homeP" ENSURE_LOG="$logP" \
     "$node_bin" "$wizard" ensure --items item-b --yes 2>&1 </dev/null ); rcP=$?
 set -e
 [ "$rcP" -eq 2 ] || fail "case p: --items item-b (prereq item-a excluded) should exit 2 (got rc=$rcP): $outP"
@@ -724,7 +724,7 @@ homeQ="$work/homeQ"; mkdir -p "$homeQ"
 write_cache "$cacheQ/install-profile.json" adopter project none "" inline "" lean
 logQ="$work/ensure-log-q.txt"; : > "$logQ"
 set +e
-outQ=$( cd "$targetQ" && HIMMELCTL_REPO_ROOT="$(winpath "$repoPQR")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheQ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheQ")-luna-config.json" HOME="$homeQ" USERPROFILE="$(winpath "$homeQ")" ENSURE_LOG="$(winpath "$logQ")" \
+outQ=$( cd "$targetQ" && HIMMELCTL_REPO_ROOT="$repoPQR" HIMMELCTL_CACHE_DIR="$cacheQ" HIMMEL_LUNA_CONFIG_PATH="$cacheQ-luna-config.json" HOME="$homeQ" ENSURE_LOG="$logQ" \
     "$node_bin" "$wizard" ensure --items item-a,item-b --yes </dev/null ); rcQ=$?
 set -e
 [ "$rcQ" -eq 0 ] || fail "case q: --items item-a,item-b (full closure) should converge both and exit 0 (got rc=$rcQ): $outQ"
@@ -743,7 +743,7 @@ homeR="$work/homeR"; mkdir -p "$homeR"
 write_cache "$cacheR/install-profile.json" adopter project none "" inline "" lean
 logR="$work/ensure-log-r.txt"; : > "$logR"
 runEnsureR() {
-  ( cd "$targetR" && HIMMELCTL_REPO_ROOT="$(winpath "$repoPQR")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheR")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheR")-luna-config.json" HOME="$homeR" USERPROFILE="$(winpath "$homeR")" ENSURE_LOG="$(winpath "$logR")" \
+  ( cd "$targetR" && HIMMELCTL_REPO_ROOT="$repoPQR" HIMMELCTL_CACHE_DIR="$cacheR" HIMMEL_LUNA_CONFIG_PATH="$cacheR-luna-config.json" HOME="$homeR" ENSURE_LOG="$logR" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -787,8 +787,8 @@ cacheS="$work/cacheS"; mkdir -p "$cacheS"
 write_cache "$cacheS/install-profile.json" adopter project none "" inline "" lean
 logS="$work/ensure-log-s.txt"; : > "$logS"
 
-outS=$( cd "$targetS" && HIMMELCTL_REPO_ROOT="$(winpath "$repoS")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheS")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheS")-luna-config.json" HOME="$work/homeS" USERPROFILE="$(winpath "$work/homeS")" \
-    ENSURE_LOG="$(winpath "$logS")" \
+outS=$( cd "$targetS" && HIMMELCTL_REPO_ROOT="$repoS" HIMMELCTL_CACHE_DIR="$cacheS" HIMMEL_LUNA_CONFIG_PATH="$cacheS-luna-config.json" HOME="$work/homeS" \
+    ENSURE_LOG="$logS" \
     "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null ) || true
 [ -s "$logS" ] || fail "case s: adopt.sh must be dispatched for a red pre-commit-hooks item under install:{type:\"adopt\"} (spy log is empty; ensure output: $outS)"
 grepq "$(cat "$logS")" 'adopt.sh-INVOKED' || fail "case s: spy log missing the adopt.sh-INVOKED marker (got: $(cat "$logS"))"
@@ -825,7 +825,7 @@ homeT="$work/homeT"; mkdir -p "$homeT"
 write_cache "$cacheT/install-profile.json" adopter project none "" inline "" lean
 
 set +e
-outT=$( cd "$targetT" && HIMMELCTL_REPO_ROOT="$(winpath "$repoT")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheT")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheT")-luna-config.json" HOME="$homeT" USERPROFILE="$(winpath "$homeT")" \
+outT=$( cd "$targetT" && HIMMELCTL_REPO_ROOT="$repoT" HIMMELCTL_CACHE_DIR="$cacheT" HIMMEL_LUNA_CONFIG_PATH="$cacheT-luna-config.json" HOME="$homeT" \
     "$node_bin" "$wizard" ensure --items dependent-item,hint-prereq --yes 2>&1 </dev/null ); rcT=$?
 set -e
 [ "$rcT" -eq 2 ] || fail "case t: --items dependent-item,hint-prereq (prereq included but hint-only) should exit 2 (got rc=$rcT): $outT"
@@ -835,7 +835,7 @@ grepq "$outT" -F 'hint-prereq' || fail "case t: the rejection should name hint-p
 echo "ok: case t — --items naming a hint-only prerequisite is REJECTED too (membership alone was never sufficient on the enabled side either), zero mutation"
 
 set +e
-outU=$( cd "$targetT" && HIMMELCTL_REPO_ROOT="$(winpath "$repoT")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheT")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheT")-luna-config.json" HOME="$homeT" USERPROFILE="$(winpath "$homeT")" \
+outU=$( cd "$targetT" && HIMMELCTL_REPO_ROOT="$repoT" HIMMELCTL_CACHE_DIR="$cacheT" HIMMEL_LUNA_CONFIG_PATH="$cacheT-luna-config.json" HOME="$homeT" \
     "$node_bin" "$wizard" ensure --items dependent-item --yes 2>&1 </dev/null ); rcU=$?
 set -e
 [ "$rcU" -eq 2 ] || fail "case u: --items dependent-item (hint-prereq excluded entirely) should exit 2 (got rc=$rcU): $outU"
@@ -873,7 +873,7 @@ homeV="$work/homeV"; mkdir -p "$homeV"
 write_cache "$cacheV/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureV() {
-  ( cd "$targetV" && HIMMELCTL_REPO_ROOT="$(winpath "$repoV")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheV")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheV")-luna-config.json" HOME="$homeV" USERPROFILE="$(winpath "$homeV")" \
+  ( cd "$targetV" && HIMMELCTL_REPO_ROOT="$repoV" HIMMELCTL_CACHE_DIR="$cacheV" HIMMEL_LUNA_CONFIG_PATH="$cacheV-luna-config.json" HOME="$homeV" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -882,8 +882,8 @@ set -e
 [ "$rcV_setup" -eq 0 ] || fail "case v setup: the initial bootstrap converge should exit 0 (got rc=$rcV_setup): $outV_setup"
 [ -f "$targetV/drift.marker" ] || fail "case v setup: drift.marker should exist after the initial bootstrap converge"
 
-STATE_LIB_PATH="$(winpath "$repo_root/scripts/himmelctl/lib/state.js")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$cacheV")" HOME="$homeV" USERPROFILE="$(winpath "$homeV")" "$node_bin" -e "
+STATE_LIB_PATH="$repo_root/scripts/himmelctl/lib/state.js" \
+  HIMMELCTL_CACHE_DIR="$cacheV" HOME="$homeV" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const s = state.load();
 const key = Object.keys(s.targets)[0];
@@ -944,7 +944,7 @@ cacheW="$work/cacheW"; mkdir -p "$cacheW"
 write_cache "$cacheW/install-profile.json" adopter project none "" inline "" lean
 
 set +e
-outW=$( cd "$targetW" && HIMMELCTL_REPO_ROOT="$(winpath "$repoW")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheW")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheW")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outW=$( cd "$targetW" && HIMMELCTL_REPO_ROOT="$repoW" HIMMELCTL_CACHE_DIR="$cacheW" HIMMEL_LUNA_CONFIG_PATH="$cacheW-luna-config.json" HOME="$work/home" \
     "$node_bin" "$wizard" ensure --yes </dev/null ); rcW=$?
 set -e
 [ "$rcW" -eq 0 ] || fail "case w: converging both adopt items should exit 0 (got rc=$rcW): $outW"
@@ -1000,7 +1000,7 @@ homeY="$work/homeY"; mkdir -p "$homeY"
 write_cache "$cacheY/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureY() {
-  ( cd "$targetY" && HIMMELCTL_REPO_ROOT="$(winpath "$repoY")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheY")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheY")-luna-config.json" HOME="$homeY" USERPROFILE="$(winpath "$homeY")" \
+  ( cd "$targetY" && HIMMELCTL_REPO_ROOT="$repoY" HIMMELCTL_CACHE_DIR="$cacheY" HIMMEL_LUNA_CONFIG_PATH="$cacheY-luna-config.json" HOME="$homeY" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -1050,7 +1050,7 @@ mkTargetZ() {
 runEnsureZ() {
   local n="$1"; shift
   set +e
-  outZ=$( cd "$work/target-z-$n" && HIMMELCTL_REPO_ROOT="$(winpath "$repoZ")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-z-$n")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/cache-z-$n")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$work/log-z-$n.txt")" \
+  outZ=$( cd "$work/target-z-$n" && HIMMELCTL_REPO_ROOT="$repoZ" HIMMELCTL_CACHE_DIR="$work/cache-z-$n" HIMMEL_LUNA_CONFIG_PATH="$work/cache-z-$n-luna-config.json" HOME="$work/home" ENSURE_LOG="$work/log-z-$n.txt" \
     "$node_bin" "$wizard" ensure "$@" 2>&1 </dev/null ); rcZ=$?
   set -e
 }
@@ -1101,7 +1101,7 @@ SH
 chmod +x "$gitErrBin/git"
 mkTargetZ giterr 0
 set +e
-outZ=$( cd "$work/target-z-giterr" && PATH="$gitErrBin:$PATH" HIMMELCTL_REPO_ROOT="$(winpath "$repoZ")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-z-giterr")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/cache-z-giterr")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$work/log-z-giterr.txt")" \
+outZ=$( cd "$work/target-z-giterr" && PATH="$gitErrBin:$PATH" HIMMELCTL_REPO_ROOT="$repoZ" HIMMELCTL_CACHE_DIR="$work/cache-z-giterr" HIMMEL_LUNA_CONFIG_PATH="$work/cache-z-giterr-luna-config.json" HOME="$work/home" ENSURE_LOG="$work/log-z-giterr.txt" \
   "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null ); rcZ=$?
 set -e
 [ "$rcZ" -eq 2 ] || fail "case z: a git failure while asking is-it-tracked should refuse, exit 2 (got rc=$rcZ): $outZ"
@@ -1119,7 +1119,7 @@ echo "ok: case z6 — a project outside any git repository is written as before"
 
 mkTargetZ nogitbin 1
 set +e
-outZ=$( cd "$work/target-z-nogitbin" && PATH="$hermeticPath" HIMMELCTL_REPO_ROOT="$(winpath "$repoZ")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-z-nogitbin")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/cache-z-nogitbin")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$work/log-z-nogitbin.txt")" \
+outZ=$( cd "$work/target-z-nogitbin" && PATH="$hermeticPath" HIMMELCTL_REPO_ROOT="$repoZ" HIMMELCTL_CACHE_DIR="$work/cache-z-nogitbin" HIMMEL_LUNA_CONFIG_PATH="$work/cache-z-nogitbin-luna-config.json" HOME="$work/home" ENSURE_LOG="$work/log-z-nogitbin.txt" \
   "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null ); rcZ=$?
 set -e
 [ "$rcZ" -eq 2 ] || fail "case z7: a settings file inside a git work tree must refuse when the git executable is missing, exit 2 (got rc=$rcZ): $outZ"
@@ -1131,7 +1131,7 @@ mkdir -p "$work/target-z-nogitbin2/.claude"; mkdir -p "$work/cache-z-nogitbin2"
 write_cache "$work/cache-z-nogitbin2/install-profile.json" adopter project none "" inline "" lean
 : > "$work/log-z-nogitbin2.txt"
 set +e
-outZ=$( cd "$work/target-z-nogitbin2" && PATH="$hermeticPath" HIMMELCTL_REPO_ROOT="$(winpath "$repoZ")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-z-nogitbin2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/cache-z-nogitbin2")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" ENSURE_LOG="$(winpath "$work/log-z-nogitbin2.txt")" \
+outZ=$( cd "$work/target-z-nogitbin2" && PATH="$hermeticPath" HIMMELCTL_REPO_ROOT="$repoZ" HIMMELCTL_CACHE_DIR="$work/cache-z-nogitbin2" HIMMEL_LUNA_CONFIG_PATH="$work/cache-z-nogitbin2-luna-config.json" HOME="$work/home" ENSURE_LOG="$work/log-z-nogitbin2.txt" \
   "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null ); rcZ=$?
 set -e
 [ "$rcZ" -eq 0 ] || fail "case z7b: no git executable and no work tree above the settings file is untracked and should be written (got rc=$rcZ): $outZ"

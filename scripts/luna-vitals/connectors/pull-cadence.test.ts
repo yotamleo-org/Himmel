@@ -12,7 +12,7 @@ const BASH = Bun.which('bash') ?? 'bash';
 const twoDaysAgo = () => new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
 
 async function run(rc: number, to: string | undefined, ownDir: boolean) {
-  const home = mkdtempSync(join(tmpdir(), 'pull-cadence-home-')).replace(/\\/g, '/');
+  const home = mkdtempSync(join(tmpdir(), 'pull-cadence-home-'));
   const env: Record<string, string | undefined> = {
     ...process.env,
     PULL_CMD: `exit ${rc}`,

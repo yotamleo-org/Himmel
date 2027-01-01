@@ -408,7 +408,7 @@ function grantFixture() {
   const grants = join(dir, 'route-grants.log');
   const ledger = join(dir, 'route-ledger.jsonl');
   const env = {
-    ...process.env, HOME: dir, USERPROFILE: dir, HIMMEL_TEST_FIXTURE: '1',
+    ...process.env, HOME: dir, HIMMEL_TEST_FIXTURE: '1',
     HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
     PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
   };

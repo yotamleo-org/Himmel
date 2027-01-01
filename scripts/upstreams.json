@@ -215,9 +215,9 @@
       "kind": "commit_head",
       "mode": "checkout",
       "tracked_repo": "NousResearch/hermes-agent",
-      "checkout_path": "${LOCALAPPDATA:-$HOME/.hermes}/hermes-agent",
+      "checkout_path": "$HOME/.hermes/hermes-agent",
       "tier": "B",
-      "note": "Editable pip checkout (the multi-provider gateway). Tier B / high-churn (18k+ open PRs): reads BEHIND by design; that IS the signal — consult the steal-list when a real bug hits. UNCHECKED if the checkout is absent on this machine (CI / fresh clone). NOTE: upstream FORCE-PUSHES main, so the local SHA regularly sits on commits that are reachable from no remote branch and the reported 'N commits ahead' is inflated — that is upstream rewriting history, NOT a local patch stack (himmel keeps nothing in this checkout; its tailoring is the himmel_agent PROFILE in the sibling profiles/ dir). update_hermes() in scripts/himmel-update.sh resyncs on a non-ff fetch when the tree is clean and no commit is ours; do NOT 'repair' this row by muting it.: checkout_path carries a ${LOCALAPPDATA:-$HOME/.hermes} fallback matching update_hermes()'s own default — a bare ${LOCALAPPDATA} previously left this row UNCHECKED on every Linux/macOS station, since LOCALAPPDATA is unset on Linux and macOS stations and check-plugin-drift.sh's expand() had no default-value syntax."
+      "note": "Editable pip checkout (the multi-provider gateway). Tier B / high-churn (18k+ open PRs): reads BEHIND by design; that IS the signal — consult the steal-list when a real bug hits. UNCHECKED if the checkout is absent on this machine (CI / fresh clone). NOTE: upstream FORCE-PUSHES main, so the local SHA regularly sits on commits that are reachable from no remote branch and the reported 'N commits ahead' is inflated — that is upstream rewriting history, NOT a local patch stack (himmel keeps nothing in this checkout; its tailoring is the himmel_agent PROFILE in the sibling profiles/ dir). update_hermes() in scripts/himmel-update.sh resyncs on a non-ff fetch when the tree is clean and no commit is ours; do NOT 'repair' this row by muting it."
     },
     {
       "name": "rtk",

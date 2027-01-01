@@ -64,7 +64,7 @@ chmod +x "$hsrc/.hermes/bin/hermes" || fail "cannot make the hermes stand-in"
 hermes_commit v2 || fail "cannot commit to hermes"
 hold="$(git -C "$hsrc" rev-parse HEAD)"
 
-guest=(HOME="$HOME" PATH="$w/bin" TMPDIR="$w" LANG=C USERPROFILE=''
+guest=(HOME="$HOME" PATH="$w/bin" TMPDIR="$w" LANG=C
     XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/config" XDG_CACHE_HOME="$HOME/cache"
     CLAUDE_CONFIG_DIR="$HOME/.claude" HERMES_HOME="$w/hermes" HIMMELCTL_CACHE_DIR="$HOME/himmelctl"
     HIMMEL_UPDATE_CLAUDE_BIN="$w/bin/claude" CLAUDE_BIN="$w/bin/claude" CODEX_BIN="$w/absent"

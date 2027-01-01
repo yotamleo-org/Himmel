@@ -22,11 +22,11 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-STATUS_REPORT_LIB="$(winpath "$status_report_lib")"
+STATUS_REPORT_LIB="$status_report_lib"
 export STATUS_REPORT_LIB
 
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
-STATE_LIB_PATH="$(winpath "$state_lib")"
+STATE_LIB_PATH="$state_lib"
 export STATE_LIB_PATH
 
 caseA_dir="$work/caseA-target"; mkdir -p "$caseA_dir"
@@ -58,10 +58,10 @@ cat > "$manifestA" <<'JSON'
   ]
 }
 JSON
-MANIFEST_A_PATH="$(winpath "$manifestA")"
+MANIFEST_A_PATH="$manifestA"
 export MANIFEST_A_PATH
 
-outA=$(cd "$caseA_dir" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheA")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheA")-luna-config.json" "$node_bin" -e "
+outA=$(cd "$caseA_dir" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA" HIMMEL_LUNA_CONFIG_PATH="$cacheA-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_A_PATH, 'utf8'));
 const answers = {
@@ -93,7 +93,7 @@ handover_root() {
   if [ -f "./MARKER" ]; then cat ./MARKER; else echo "no-marker"; fi
 }
 SH
-fixtureRepoB_w="$(winpath "$fixtureRepoB")"
+fixtureRepoB_w="$fixtureRepoB"
 
 manifestB="$work/manifestB.json"
 cat > "$manifestB" <<'JSON'
@@ -112,7 +112,7 @@ cat > "$manifestB" <<'JSON'
   ]
 }
 JSON
-MANIFEST_B_PATH="$(winpath "$manifestB")"
+MANIFEST_B_PATH="$manifestB"
 export MANIFEST_B_PATH
 
 targetDirX="$work/target-x"; mkdir -p "$targetDirX"
@@ -125,8 +125,8 @@ cacheB="$work/cacheB"; mkdir -p "$cacheB"
 
 run_case_b() {
   local targetDir="$1"
-  TARGET_PATH="$(winpath "$targetDir")" \
-    HOME="$homeB" USERPROFILE="$(winpath "$homeB")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheB")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheB")-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoB_w" "$node_bin" -e "
+  TARGET_PATH="$targetDir" \
+    HOME="$homeB" HIMMELCTL_CACHE_DIR="$cacheB" HIMMEL_LUNA_CONFIG_PATH="$cacheB-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoB_w" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_B_PATH, 'utf8'));
 const answers = {
@@ -172,10 +172,10 @@ cat > "$manifestC" <<'JSON'
   ]
 }
 JSON
-MANIFEST_C_PATH="$(winpath "$manifestC")"
+MANIFEST_C_PATH="$manifestC"
 export MANIFEST_C_PATH
 
-outC=$(cd "$caseC_dir" && HOME="$homeC" USERPROFILE="$(winpath "$homeC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" "$node_bin" -e "
+outC=$(cd "$caseC_dir" && HOME="$homeC" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_C_PATH, 'utf8'));
 // answers.scope is 'project', deliberately MISMATCHED with the explicit
@@ -218,10 +218,10 @@ cat > "$manifestD" <<'JSON'
   ]
 }
 JSON
-MANIFEST_D_PATH="$(winpath "$manifestD")"
+MANIFEST_D_PATH="$manifestD"
 export MANIFEST_D_PATH
 
-outD=$(cd "$caseD_dir" && HOME="$homeD" USERPROFILE="$(winpath "$homeD")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" "$node_bin" -e "
+outD=$(cd "$caseD_dir" && HOME="$homeD" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const stateLib = require(process.env.STATE_LIB_PATH);
 const path = require('path');
@@ -292,7 +292,7 @@ cat > "$manifestE" <<'JSON'
   ]
 }
 JSON
-MANIFEST_E_PATH="$(winpath "$manifestE")"
+MANIFEST_E_PATH="$manifestE"
 export MANIFEST_E_PATH
 
 answersE() {
@@ -310,10 +310,10 @@ fixtureRepoE1="$work/repoE1"; mkdir -p "$fixtureRepoE1/scripts/guardrails"
 cat > "$fixtureRepoE1/scripts/guardrails/lib.sh" <<'SH'
 is_himmel_dev_repo() { return 1; }
 SH
-fixtureRepoE1_w="$(winpath "$fixtureRepoE1")"
+fixtureRepoE1_w="$fixtureRepoE1"
 cacheE1="$work/cacheE1"; mkdir -p "$cacheE1"
 
-outE1=$(cd "$caseE_dir" && HOME="$homeE" USERPROFILE="$(winpath "$homeE")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE1")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE1")-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoE1_w" "$node_bin" -e "
+outE1=$(cd "$caseE_dir" && HOME="$homeE" HIMMELCTL_CACHE_DIR="$cacheE1" HIMMEL_LUNA_CONFIG_PATH="$cacheE1-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoE1_w" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_E_PATH, 'utf8'));
 $(answersE)
@@ -331,10 +331,10 @@ echo "$outE1" | jq -e '.summary.red == 0' >/dev/null \
 echo "ok: case e1 — doc-guard-map with a genuinely absent marker (resolver sourced fine) downgrades to n/a"
 
 fixtureRepoE2="$work/repoE2"; mkdir -p "$fixtureRepoE2/scripts/guardrails"
-fixtureRepoE2_w="$(winpath "$fixtureRepoE2")"
+fixtureRepoE2_w="$fixtureRepoE2"
 cacheE2="$work/cacheE2"; mkdir -p "$cacheE2"
 
-outE2=$(cd "$caseE_dir" && HOME="$homeE" USERPROFILE="$(winpath "$homeE")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE2")-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoE2_w" "$node_bin" -e "
+outE2=$(cd "$caseE_dir" && HOME="$homeE" HIMMELCTL_CACHE_DIR="$cacheE2" HIMMEL_LUNA_CONFIG_PATH="$cacheE2-luna-config.json" HIMMELCTL_REPO_ROOT="$fixtureRepoE2_w" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_E_PATH, 'utf8'));
 $(answersE)
@@ -368,14 +368,14 @@ cat > "$manifestF" <<'JSON'
   ]
 }
 JSON
-MANIFEST_F_PATH="$(winpath "$manifestF")"
+MANIFEST_F_PATH="$manifestF"
 export MANIFEST_F_PATH
 
 run_case_f() {
   local homeDir="$1" cacheDir="$2" cfgPath="$3" vaultMode="$4"
   mkdir -p "$homeDir" "$cacheDir"
   local caseFDir="$homeDir-target"; mkdir -p "$caseFDir"
-  ( cd "$caseFDir" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" "$node_bin" -e "
+  ( cd "$caseFDir" && HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir" HIMMEL_LUNA_CONFIG_PATH="$cfgPath" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_F_PATH, 'utf8'));
 // scope:'project' + vault.mode:'$vaultMode' derives profile 'core' (vault
@@ -438,12 +438,12 @@ cat > "$manifestG" <<'JSON'
   ]
 }
 JSON
-MANIFEST_G_PATH="$(winpath "$manifestG")"
+MANIFEST_G_PATH="$manifestG"
 export MANIFEST_G_PATH
 caseG_dir="$work/caseG-target"; mkdir -p "$caseG_dir"
 homeG="$work/homeG"; mkdir -p "$homeG"
 cacheG="$work/cacheG"; mkdir -p "$cacheG"
-outG=$(cd "$caseG_dir" && HOME="$homeG" USERPROFILE="$(winpath "$homeG")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheG")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheG")-luna-config.json" "$node_bin" -e "
+outG=$(cd "$caseG_dir" && HOME="$homeG" HIMMELCTL_CACHE_DIR="$cacheG" HIMMEL_LUNA_CONFIG_PATH="$cacheG-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_G_PATH, 'utf8'));
 const answers = {
@@ -500,7 +500,7 @@ cat > "$manifestH" <<'JSON'
   ]
 }
 JSON
-MANIFEST_H_PATH="$(winpath "$manifestH")"
+MANIFEST_H_PATH="$manifestH"
 export MANIFEST_H_PATH
 
 caseH_dir="$work/caseH-target"; mkdir -p "$caseH_dir"
@@ -508,9 +508,9 @@ homeH="$work/homeH"; mkdir -p "$homeH"
 cacheH="$work/cacheH"; mkdir -p "$cacheH"
 cfgH="$work/configH.json"
 printf '{not valid json' > "$cfgH"
-cfgH_w="$(winpath "$cfgH")"
+cfgH_w="$cfgH"
 
-outH=$(cd "$caseH_dir" && HOME="$homeH" USERPROFILE="$(winpath "$homeH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$cfgH_w" "$node_bin" -e "
+outH=$(cd "$caseH_dir" && HOME="$homeH" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cfgH_w" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_H_PATH, 'utf8'));
 const answers = {
@@ -554,7 +554,7 @@ cat > "$manifestI" <<'JSON'
   ]
 }
 JSON
-MANIFEST_I_PATH="$(winpath "$manifestI")"
+MANIFEST_I_PATH="$manifestI"
 export MANIFEST_I_PATH
 
 caseI_dir="$work/caseI-target"; mkdir -p "$caseI_dir"
@@ -572,7 +572,7 @@ JSON
 
 run_case_i() {
   local cfgPath="$1"; shift
-  ( cd "$caseI_dir" && HOME="$homeI" USERPROFILE="$(winpath "$homeI")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" "$@" "$node_bin" -e "
+  ( cd "$caseI_dir" && HOME="$homeI" HIMMELCTL_CACHE_DIR="$cacheI" HIMMEL_LUNA_CONFIG_PATH="$cfgPath" "$@" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_I_PATH, 'utf8'));
 const answers = {
@@ -595,14 +595,7 @@ echo "$outI1" | jq -e '.summary.red == 0 and .summary.na == 1' >/dev/null \
   || fail "case i1: bridge-persistence clean absence must not count toward summary.red (got: $(echo "$outI1" | jq -c '.summary'))"
 echo "ok: case i1 — bridge-persistence with bridge.enabled=false reads n/a (opt-in), never red"
 
-i2_stub="$work/i2-stub"; mkdir -p "$i2_stub"
-cat > "$i2_stub/pwsh" <<'STUB'
-#!/usr/bin/env bash
-exit 0
-STUB
-chmod +x "$i2_stub/pwsh"
-i2_path="$i2_stub:$(scrub_path "$PATH" powershell pwsh)"
-outI2=$(run_case_i "$cfgIenabled" env PATH="$i2_path")
+outI2=$(run_case_i "$cfgIenabled")
 echo "$outI2" | jq -e '.items[0].desired == true and .items[0].actual == "degraded" and .items[0].severity == "degraded"' >/dev/null \
   || fail "case i2: bridge-persistence with bridge.enabled=true and persistence missing must stay severity degraded, never downgraded to n/a (got: $outI2)"
 echo "$outI2" | jq -e '.items[0].detail | test("opt-in"; "i") | not' >/dev/null \
@@ -628,14 +621,14 @@ cat > "$manifestI3" <<'JSON'
   ]
 }
 JSON
-outI3a=$(run_case_i "$cfgIdisabled" env MANIFEST_I_PATH="$(winpath "$manifestI3")")
+outI3a=$(run_case_i "$cfgIdisabled" env MANIFEST_I_PATH="$manifestI3")
 echo "$outI3a" | jq -e '.items[0].desired == true and .items[0].actual == "present" and .items[0].severity == "n/a" and (.items[0].detail | test("opt-in"; "i"))' >/dev/null \
   || fail "case i3: distinct-tokens with no main bot token should read severity n/a with an opt-in hint, never green (got: $outI3a)"
 echo "$outI3a" | jq -e '.summary.na == 1 and .summary.green == 0' >/dev/null \
   || fail "case i3: the n/a distinct-tokens row must count toward summary.na, not summary.green (got: $(echo "$outI3a" | jq -c '.summary'))"
 mkdir -p "$caseI_dir/.claude/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=AAA111\n' > "$caseI_dir/.claude/channels/telegram/.env"
-outI3b=$(run_case_i "$cfgIdisabled" env MANIFEST_I_PATH="$(winpath "$manifestI3")")
+outI3b=$(run_case_i "$cfgIdisabled" env MANIFEST_I_PATH="$manifestI3")
 echo "$outI3b" | jq -e '.items[0].severity == "green"' >/dev/null \
   || fail "case i3: distinct-tokens with a main bot token should read green (got: $outI3b)"
 echo "ok: case i3 — distinct-tokens reads n/a with no main bot token and green once one exists"
@@ -673,13 +666,13 @@ cat > "$manifestJ" <<'JSON'
   ]
 }
 JSON
-MANIFEST_J_PATH="$(winpath "$manifestJ")"
+MANIFEST_J_PATH="$manifestJ"
 export MANIFEST_J_PATH
 caseJ_dir="$work/caseJ-target"; mkdir -p "$caseJ_dir"
 homeJ="$work/homeJ"; mkdir -p "$homeJ"
 cacheJ="$work/cacheJ"; mkdir -p "$cacheJ"
 
-outJ1=$(cd "$caseJ_dir" && HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" "$node_bin" -e "
+outJ1=$(cd "$caseJ_dir" && HOME="$homeJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_J_PATH, 'utf8'));
 const answers = {
@@ -699,7 +692,7 @@ echo "$outJ1" | jq -e '.summary.red == 0 and .summary.na == 3' >/dev/null \
   || fail "case j1: none-selected must not count toward summary.red (got: $(echo "$outJ1" | jq -c '.summary'))"
 echo "ok: case j1 — telegram-bridge/hermes-lanes/codex-cli all read n/a when their feature was never selected"
 
-outJ2=$(cd "$caseJ_dir" && HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" "$node_bin" -e "
+outJ2=$(cd "$caseJ_dir" && HOME="$homeJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_J_PATH, 'utf8'));
 const answers = {
@@ -720,7 +713,7 @@ echo "$outJ2" | jq -e '.items[] | select(.id=="codex-cli") | .severity == "n/a"'
   || fail "case j2: codex-cli (not selected) must still read n/a even when hermes/bridge are selected (got: $outJ2)"
 echo "ok: case j2 — a selected feature's genuinely-absent credential stays red; an unselected sibling stays n/a"
 
-outJ3=$(cd "$caseJ_dir" && HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" "$node_bin" -e "
+outJ3=$(cd "$caseJ_dir" && HOME="$homeJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_J_PATH, 'utf8'));
 const report = statusReport({ manifest, scope: 'project', targetPath: process.cwd() });
@@ -747,14 +740,14 @@ cat > "$manifestK" <<'JSON'
   ]
 }
 JSON
-MANIFEST_K_PATH="$(winpath "$manifestK")"
+MANIFEST_K_PATH="$manifestK"
 export MANIFEST_K_PATH
 
 caseK_dir="$work/caseK-target"; mkdir -p "$caseK_dir"
 homeK="$work/homeK"; mkdir -p "$homeK"
 cacheK="$work/cacheK"; mkdir -p "$cacheK"
 
-outK=$(cd "$caseK_dir" && HOME="$homeK" USERPROFILE="$(winpath "$homeK")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheK")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheK")-luna-config.json" "$node_bin" -e "
+outK=$(cd "$caseK_dir" && HOME="$homeK" HIMMELCTL_CACHE_DIR="$cacheK" HIMMEL_LUNA_CONFIG_PATH="$cacheK-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_K_PATH, 'utf8'));
 // answers.scope is 'user', deliberately MISMATCHED with the explicit
@@ -780,7 +773,7 @@ manifestM="$work/manifestM.json"
 jq '{schemaVersion, harness, items: [.items[] | select(.id | IN("jira-env-keys","bitbucket-cli-build","handover-wiring"))]}' \
   "$repo_root/scripts/install/manifest.json" > "$manifestM"
 [ "$(jq '.items | length' "$manifestM")" = 3 ] || fail "case m: fixture manifest must carry the 3 real items (got: $(cat "$manifestM"))"
-MANIFEST_M_PATH="$(winpath "$manifestM")"
+MANIFEST_M_PATH="$manifestM"
 export MANIFEST_M_PATH
 homeM="$work/homeM"; mkdir -p "$homeM"
 cacheM="$work/cacheM"; mkdir -p "$cacheM"
@@ -795,7 +788,7 @@ new_repoM() {
 }
 run_m() {
   local repo="$1" answers="$2"; shift 2
-  (cd "$targetM" && env -u HANDOVER_DIR -u FORGE -u JIRA_API_TOKEN -u JIRA_EMAIL -u JIRA_BASE_URL -u CREDENTIALS_DIRECTORY HIMMEL_SECRETS_KEYRING=off "$@" HOME="$homeM" USERPROFILE="$(winpath "$homeM")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheM")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheM")-luna-config.json" HIMMELCTL_REPO_ROOT="$(winpath "$repo")" M_ANSWERS="$answers" HIMMELCTL_PROBE_TIMEOUT_SECS=180 "$node_bin" -e "
+  (cd "$targetM" && env -u HANDOVER_DIR -u FORGE -u JIRA_API_TOKEN -u JIRA_EMAIL -u JIRA_BASE_URL -u CREDENTIALS_DIRECTORY HIMMEL_SECRETS_KEYRING=off "$@" HOME="$homeM" HIMMELCTL_CACHE_DIR="$cacheM" HIMMEL_LUNA_CONFIG_PATH="$cacheM-luna-config.json" HIMMELCTL_REPO_ROOT="$repo" M_ANSWERS="$answers" HIMMELCTL_PROBE_TIMEOUT_SECS=180 "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_M_PATH, 'utf8'));
 const answers = JSON.parse(process.env.M_ANSWERS) || undefined;
@@ -906,7 +899,7 @@ rmdir "$targetM/handovers"
 echo "ok: case m4 — handover-wiring downgrades ONLY for an inline profile whose repo-local dir is not created yet; misconfig stays red, an existing dir is green"
 
 homeL="$work/homeL"; mkdir -p "$homeL"
-outL=$(HOME="$homeL" USERPROFILE="$(winpath "$homeL")" "$node_bin" -e "
+outL=$(HOME="$homeL" "$node_bin" -e "
 const { expandHome } = require(process.env.STATUS_REPORT_LIB);
 const path = require('path');
 const home = process.env.HOME;
@@ -957,9 +950,9 @@ cat > "$manifestM" <<'JSON'
   ]
 }
 JSON
-MANIFEST_M_PATH="$(winpath "$manifestM")"
+MANIFEST_M_PATH="$manifestM"
 export MANIFEST_M_PATH
-outM=$(cd "$caseM_dir" && HOME="$homeM" USERPROFILE="$(winpath "$homeM")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheM")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheM")-luna-config.json" HIMMELCTL_REPO_ROOT="$(winpath "$repo_root")" DOCTORCAD_RUNNER_DIR="$(winpath "$emptyM")" "$node_bin" -e "
+outM=$(cd "$caseM_dir" && HOME="$homeM" HIMMELCTL_CACHE_DIR="$cacheM" HIMMEL_LUNA_CONFIG_PATH="$cacheM-luna-config.json" HIMMELCTL_REPO_ROOT="$repo_root" DOCTORCAD_RUNNER_DIR="$emptyM" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_M_PATH, 'utf8'));
 const answers = {
@@ -1002,9 +995,9 @@ cat > "$manifestM2" <<'JSON'
   ]
 }
 JSON
-MANIFEST_M_PATH="$(winpath "$manifestM2")"
+MANIFEST_M_PATH="$manifestM2"
 export MANIFEST_M_PATH
-outM2=$(cd "$caseM2_dir" && HOME="$homeM2" USERPROFILE="$(winpath "$homeM2")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheM2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheM2")-luna-config.json" HIMMELCTL_REPO_ROOT="$(winpath "$repo_root")" ROLLUP_RUNNER_DIR="$(winpath "$emptyM2")" "$node_bin" -e "
+outM2=$(cd "$caseM2_dir" && HOME="$homeM2" HIMMELCTL_CACHE_DIR="$cacheM2" HIMMEL_LUNA_CONFIG_PATH="$cacheM2-luna-config.json" HIMMELCTL_REPO_ROOT="$repo_root" ROLLUP_RUNNER_DIR="$emptyM2" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_M_PATH, 'utf8'));
 const answers = {
@@ -1049,10 +1042,10 @@ cat > "$manifestN" <<'JSON'
   ]
 }
 JSON
-MANIFEST_N_PATH="$(winpath "$manifestN")"
+MANIFEST_N_PATH="$manifestN"
 export MANIFEST_N_PATH
 caseN_t0=$(date +%s)
-outN=$(cd "$caseN_dir" && HOME="$homeN" USERPROFILE="$(winpath "$homeN")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheN")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheN")-luna-config.json" HIMMELCTL_REPO_ROOT="$(winpath "$repoN")" HIMMELCTL_STATUS_TOTAL_TIMEOUT_SECS=2 "$node_bin" -e "
+outN=$(cd "$caseN_dir" && HOME="$homeN" HIMMELCTL_CACHE_DIR="$cacheN" HIMMEL_LUNA_CONFIG_PATH="$cacheN-luna-config.json" HIMMELCTL_REPO_ROOT="$repoN" HIMMELCTL_STATUS_TOTAL_TIMEOUT_SECS=2 "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_N_PATH, 'utf8'));
 const answers = {
@@ -1089,10 +1082,10 @@ cat > "$manifestO" <<'JSON'
   ]
 }
 JSON
-MANIFEST_O_PATH="$(winpath "$manifestO")"
+MANIFEST_O_PATH="$manifestO"
 export MANIFEST_O_PATH
 caseO_dir="$work/caseO-target"; mkdir -p "$caseO_dir"
-outO=$(cd "$caseO_dir" && HOME="$work/homeH" USERPROFILE="$(winpath "$work/homeH")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cacheH")" "$node_bin" -e "
+outO=$(cd "$caseO_dir" && HOME="$work/homeH" HIMMELCTL_CACHE_DIR="$work/cacheH" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_O_PATH, 'utf8'));
 const answers = {
@@ -1124,7 +1117,7 @@ cat > "$manifestP" <<'JSON'
   ]
 }
 JSON
-MANIFEST_P_PATH="$(winpath "$manifestP")"
+MANIFEST_P_PATH="$manifestP"
 export MANIFEST_P_PATH
 cat > "$work/curlP" <<'STUB'
 #!/usr/bin/env bash
@@ -1138,9 +1131,9 @@ casep_dir="$work/caseP-target"; mkdir -p "$casep_dir"
 date +%s > "$work/qmd-starting-fresh"
 echo 1 > "$work/qmd-starting-stale"
 caseP_run() {
-  (cd "$casep_dir" && HOME="$work/homeP" USERPROFILE="$(winpath "$work/homeP")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cacheP")" \
-    HIMMEL_DOCTOR_QMD_CURL="$(winpath "$work/curlP")" HIMMEL_DOCTOR_QMD_URL="http://localhost:1/mcp" \
-    HIMMEL_DOCTOR_QMD_START_MARKER="$(winpath "$1")" "$node_bin" -e "
+  (cd "$casep_dir" && HOME="$work/homeP" HIMMELCTL_CACHE_DIR="$work/cacheP" \
+    HIMMEL_DOCTOR_QMD_CURL="$work/curlP" HIMMEL_DOCTOR_QMD_URL="http://localhost:1/mcp" \
+    HIMMEL_DOCTOR_QMD_START_MARKER="$1" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_P_PATH, 'utf8'));
 const answers = {
@@ -1173,13 +1166,13 @@ cat > "$manifestQ" <<'JSON'
   ]
 }
 JSON
-MANIFEST_Q_PATH="$(winpath "$manifestQ")"
+MANIFEST_Q_PATH="$manifestQ"
 export MANIFEST_Q_PATH
 caseQ_dir="$work/caseQ-target"; mkdir -p "$caseQ_dir"
 homeQ="$work/homeQ"; mkdir -p "$homeQ"
 cacheQ="$work/cacheQ"; mkdir -p "$cacheQ"
 caseQ_run() {
-  (cd "$caseQ_dir" && HOME="$homeQ" USERPROFILE="$(winpath "$homeQ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheQ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheQ")-luna-config.json" ANSWERS_Q="$1" "$node_bin" -e "
+  (cd "$caseQ_dir" && HOME="$homeQ" HIMMELCTL_CACHE_DIR="$cacheQ" HIMMEL_LUNA_CONFIG_PATH="$cacheQ-luna-config.json" ANSWERS_Q="$1" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_Q_PATH, 'utf8'));
 const answers = Object.assign({ role: 'adopter', scope: 'project', handover: { mode: 'inline', path: '' }, pluginSet: 'lean', alwaysOn: false }, JSON.parse(process.env.ANSWERS_Q));

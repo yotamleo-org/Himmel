@@ -17,7 +17,7 @@ function runBare(seed) {
   seed?.(home);
   return spawnSync(process.execPath, [cli, 'bare'], {
     encoding: 'utf8', cwd,
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+    env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
   });
 }
 
@@ -97,7 +97,7 @@ test('input 3a: an alternate CLAUDE_CONFIG_DIR whose installPath points into the
   put(join(home, '.claude-openrouter', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'a@m': [{ installPath: join(shared, 'cache', 'm', 'a', '1') }] } });
   put(join(home, '.claude-openrouter', 'plugins', 'known_marketplaces.json'), { m: { installLocation: join(shared, 'marketplaces', 'm') } });
   const r = spawnSync(process.execPath, [cli, 'bare', '--mcp-config'], {
-    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude-openrouter') },
+    encoding: 'utf8', cwd, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude-openrouter') },
   });
   assert.equal(r.status, 0, r.stderr);
 });

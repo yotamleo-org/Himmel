@@ -341,19 +341,13 @@ caseNow=$(git -C "$tmp/forcepush-case/hermes-agent" rev-parse HEAD)
 if [ "$caseNow" = "$caseHead" ]; then echo "ok: case-variant identity -> checkout NOT reset (work preserved)"; else echo "FAIL: case-variant identity -> our commit was discarded"; fail=1; fi
 
 out=$(
-  unset HERMES_HOME LOCALAPPDATA
+  unset HERMES_HOME
   HOME="$tmp/linux-default"
   export HOME
   update_hermes check 2>&1
 )
-check "no HERMES_HOME/LOCALAPPDATA: default root is \$HOME/.hermes" \
+check "no HERMES_HOME: default root is \$HOME/.hermes" \
   "skip: hermes not installed as a git checkout \\($tmp/linux-default/\\.hermes/hermes-agent\\)" "$out"
-if grepq "$out" "AppData"; then
-  echo "FAIL: default root resolution fell back to \$HOME/AppData/Local (regression)"; fail=1
-else
-  echo "ok: default root resolution never falls back to \$HOME/AppData/Local on Linux/macOS"
-fi
-
 GW1=hermes-gateway-grow_agent.service
 GW2=hermes-gateway-himmel_agent.service
 GW3=hermes-gateway.service
@@ -743,7 +737,7 @@ if [ -z "$out" ]; then echo "ok: pipeline platform-twin fixture → no STALE lin
 ver=$(CADENCE_RUNNER_PLATFORM_OS=windows cadence_runner_stamp "$tmp/cad-platform-twin")
 if [ "$ver" = "$CADENCE_RUNNER_FORMAT_VERSION" ]; then echo "ok: retired platform override cannot select the .bat twin"; else echo "FAIL: retired platform override changed the POSIX stamp to '$ver'"; fail=1; fi
 
-uh=$(USERPROFILE='' HOME="$tmp/fake-home" cadence_user_home)
+uh=$(HOME="$tmp/fake-home" cadence_user_home)
 if [ "$uh" = "$tmp/fake-home" ]; then echo "ok: cadence_user_home falls back to HOME"; else echo "FAIL: cadence_user_home got '$uh'"; fail=1; fi
 
 rr="$tmp/rearm-root"; mkdir -p "$rr/scripts/luna" "$rr/scripts/cleanup" "$rr/scripts/upstreams"

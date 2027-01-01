@@ -25,7 +25,7 @@ const NOW_TS = "2026-07-04T12:00:00Z";
 
 const BASH_RUNS = Bun.spawnSync([BASH_BIN, "-c", "exit 0"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 if (!BASH_RUNS) {
-  console.warn(`[quota-gauge.test] SKIP byte-identical bash<->TS case: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0" — not a Git-Bash-compatible shell on this machine.`);
+  console.warn(`[quota-gauge.test] SKIP byte-identical bash<->TS case: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0".`);
 }
 
 function rec(partial: Partial<QuotaGaugeRecord>): QuotaGaugeRecord {
@@ -52,7 +52,7 @@ test("ledgerPath honors HIMMEL_QUOTA_GAUGE_LEDGER override (T22)", () => {
   expect(ledgerPath({ HOME: "/h", HIMMEL_QUOTA_GAUGE_LEDGER: "/custom/x.jsonl" })).toBe("/custom/x.jsonl");
 });
 
-test("ledgerPath default is <HOME>/.himmel/quota-gauge.jsonl under a Windows-style HOME (T22)", () => {
+test("ledgerPath default is <HOME>/.himmel/quota-gauge.jsonl (T22)", () => {
   expect(ledgerPath({ HOME: "C:/Users/test" })).toBe(join("C:/Users/test", ".himmel", "quota-gauge.jsonl"));
 });
 

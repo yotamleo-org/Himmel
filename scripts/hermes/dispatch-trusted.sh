@@ -26,7 +26,7 @@
 # Environment:
 #   HERMES_INVOKE   Override the invoke.sh path (tests inject a stub).
 #
-# Bash 3.2 safe (macOS / Git Bash on Windows).
+# Bash 3.2 safe (macOS).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -127,7 +127,7 @@ EOF
 
 run_update() {
     local fh="$1" cl="$2"; shift 2
-    USERPROFILE='' HOME="$fh" HIMMEL_UPDATE_CLAUDE_BIN="$cl" HERMES_HOME="$TMP/no-hermes" \
+    HOME="$fh" HIMMEL_UPDATE_CLAUDE_BIN="$cl" HERMES_HOME="$TMP/no-hermes" \
         HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh/.claude/settings.json" \
         LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1
@@ -219,7 +219,7 @@ STUB
 } > "$UNAME_BIN/uname"
 chmod +x "$UNAME_BIN/uname"
 rc=0
-out=$(USERPROFILE='' HOME="$fh3" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-versions" PATH="$UNAME_BIN:$PATH" \
+out=$(HOME="$fh3" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-versions" PATH="$UNAME_BIN:$PATH" \
       HERMES_HOME="$TMP/hermes-home" HIMMEL_UPDATE_AUTOSTASH='' CLAUDE_USER_SETTINGS="$fh3/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --versions 2>&1) || rc=$?
 # shellcheck disable=SC2001  # indent every line; a ${//} rewrite reads worse

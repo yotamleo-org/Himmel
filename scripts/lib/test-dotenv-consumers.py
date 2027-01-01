@@ -28,7 +28,7 @@ class DotenvConsumers(unittest.TestCase):
         self.fixture = Path(self.tmp.name) / '.env'
         self.fixture.write_text(
             'ubuntu_vm_user=fixture-user\nubuntu_vm_pass=dummy-ubuntu\n'
-            'windows_vm_user=fixture-windows\nwindows_vm_pass=dummy-windows\n'
+            'ubuntu_vm_user=fixture-ubuntu\nubuntu_vm_pass=dummy-ubuntu\n'
             'TEST_ANTHROPIC_API_KEY=dummy-test\nUNRELATED_API_KEY=dummy-other\n'
         )
 
@@ -46,7 +46,7 @@ class DotenvConsumers(unittest.TestCase):
                 vm = module.VM('fixture')
             self.assertEqual(vm.user, 'fixture-user')
             self.assertEqual(vm.password, 'dummy-ubuntu')
-            self.assertNotIn('windows_vm_pass', os.environ)
+            self.assertNotIn('ubuntu_vm_pass', os.environ)
             self.assert_no_unlisted_keys()
 
     def test_consumer_keys_still_load_cloudinit(self):
@@ -55,7 +55,7 @@ class DotenvConsumers(unittest.TestCase):
             module._load_dotenv()
             self.assertEqual(os.environ['ubuntu_vm_user'], 'fixture-user')
             self.assertEqual(os.environ['ubuntu_vm_pass'], 'dummy-ubuntu')
-            self.assertNotIn('windows_vm_pass', os.environ)
+            self.assertNotIn('ubuntu_vm_pass', os.environ)
             self.assert_no_unlisted_keys()
 
     def test_consumer_keys_still_load_provisioners(self):

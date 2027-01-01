@@ -29,7 +29,7 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-export HOME="$work/home" USERPROFILE="$work/home"
+export HOME="$work/home"
 mkdir -p "$HOME"
 unset CLAUDE_CONFIG_DIR
 
@@ -54,12 +54,12 @@ snapshot_dir() {
   ( cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do $_SHA256_CMD -- "$f"; done )
 }
 
-probes_lib_w="$(winpath "$probes_lib")"
-helpers_lib_w="$(winpath "$helpers_lib")"
-manifest_w="$(winpath "$manifest_path")"
-repo_root_w="$(winpath "$repo_root")"
+probes_lib_w="$probes_lib"
+helpers_lib_w="$helpers_lib"
+manifest_w="$manifest_path"
+repo_root_w="$repo_root"
 
-no_such_bash_w="$(winpath "$work/no-such-bash/bash")"
+no_such_bash_w="$work/no-such-bash/bash"
 
 whichEnvTest="$work/which-env-test-bin"; mkdir -p "$whichEnvTest"
 : > "$whichEnvTest/probe-tool"
@@ -67,7 +67,7 @@ outWhichScrubbed=$("$node_bin" -e "
 const { which } = require('$helpers_lib_w');
 // PATH explicitly empty (the scrub); Path carries a REAL, resolvable dir:
 // the pre-fix code would fall through to it and find 'probe-tool'.
-const env = { PATH: '', Path: '$(winpath "$whichEnvTest")' };
+const env = { PATH: '', Path: '$whichEnvTest' };
 console.log(JSON.stringify(which('probe-tool', env)));
 ")
 echo "$outWhichScrubbed" | jq -e '. == null' >/dev/null \
@@ -76,7 +76,7 @@ echo "ok: which() honors key-presence — a deliberately scrubbed PATH:'' is NOT
 
 outWhichPathFallback=$("$node_bin" -e "
 const { which } = require('$helpers_lib_w');
-const env = { Path: '$(winpath "$whichEnvTest")' };
+const env = { Path: '$whichEnvTest' };
 console.log(JSON.stringify(which('probe-tool', env)));
 ")
 echo "$outWhichPathFallback" | jq -e '. != null' >/dev/null \
@@ -91,7 +91,7 @@ outA1=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'guardrail-scope');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$feA_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$feA_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outA1" | jq -e '.actual == "present"' >/dev/null || fail "file-exists targetPath-relative present (empty lib.sh syntax-checks clean): (got: $outA1)"
@@ -101,7 +101,7 @@ outA3=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'guardrail-scope');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$feA_broken")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$feA_broken', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outA3" | jq -e '.actual == "degraded"' >/dev/null \
@@ -110,7 +110,7 @@ outA2=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'guardrail-scope');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$feA_absent")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$feA_absent', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outA2" | jq -e '.actual == "absent"' >/dev/null || fail "file-exists targetPath-relative absent: (got: $outA2)"
@@ -126,7 +126,7 @@ outB1=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-cli-dist-build');
-const ctx = { repoRoot: '$(winpath "$feB_repo_absent")', targetPath: '$(winpath "$feB_target_with_file")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$feB_repo_absent', targetPath: '$feB_target_with_file', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outB1" | jq -e '.actual == "absent"' >/dev/null \
@@ -135,7 +135,7 @@ outB2=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-cli-dist-build');
-const ctx = { repoRoot: '$(winpath "$feB_repo_present")', targetPath: '$(winpath "$work/feB-nonexistent-target")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$feB_repo_present', targetPath: '$work/feB-nonexistent-target', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outB2" | jq -e '.actual == "present"' >/dev/null \
@@ -146,7 +146,7 @@ hooks_repo="$work/hooks-repo"; mkdir -p "$hooks_repo/.git/hooks"
 hooks_common="$work/hooks-common"; mkdir -p "$hooks_common/hooks" "$hooks_common/worktrees/dev"
 printf '../..\n' > "$hooks_common/worktrees/dev/commondir"
 hooks_linked="$work/hooks-linked"; mkdir -p "$hooks_linked"
-printf 'gitdir: %s\n' "$(winpath "$hooks_common/worktrees/dev")" > "$hooks_linked/.git"
+printf 'gitdir: %s\n' "$hooks_common/worktrees/dev" > "$hooks_linked/.git"
 
 probe_hooks() {
   local _target="$1"
@@ -154,7 +154,7 @@ probe_hooks() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pre-commit-hooks');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$_target")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$_target', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -233,7 +233,7 @@ outC1=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'luna-vault-scaffold');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$feC_present")', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$feC_present', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outC1" | jq -e '.actual == "present"' >/dev/null || fail "file-exists {vaultPath} present: (got: $outC1)"
@@ -241,7 +241,7 @@ outC2=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'luna-vault-scaffold');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$feC_absent")', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$feC_absent', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outC2" | jq -e '.actual == "absent"' >/dev/null || fail "file-exists {vaultPath} absent: (got: $outC2)"
@@ -249,17 +249,17 @@ echo "ok: file-exists {vaultPath} placeholder (luna-vault-scaffold) present/abse
 
 sk1_script="$work/sk1-hud-index.js"; printf '// fixture stub\n' > "$sk1_script"
 sk1_present="$work/sk1-present"; mkdir -p "$sk1_present/.claude"
-printf '{"statusLine":{"command":"node \\"%s\\""}}' "$(winpath "$sk1_script")" > "$sk1_present/.claude/settings.json"
+printf '{"statusLine":{"command":"node \\"%s\\""}}' "$sk1_script" > "$sk1_present/.claude/settings.json"
 sk1_absent="$work/sk1-absent"; mkdir -p "$sk1_absent/.claude"
 printf '{"statusLine":{}}' > "$sk1_absent/.claude/settings.json"
 sk1_missing="$work/sk1-missing"; mkdir -p "$sk1_missing/.claude"
-printf '{"statusLine":{"command":"node \\"%s/no-such-hud-index.js\\""}}' "$(winpath "$work")" > "$sk1_missing/.claude/settings.json"
+printf '{"statusLine":{"command":"node \\"%s/no-such-hud-index.js\\""}}' "$work" > "$sk1_missing/.claude/settings.json"
 
 outSK1p=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1p" | jq -e '.actual == "present"' >/dev/null || fail "settings-key dot-path + verifyScript, existing script: (got: $outSK1p)"
@@ -267,7 +267,7 @@ outSK1a=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1_absent")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1_absent', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1a" | jq -e '.actual == "absent"' >/dev/null || fail "settings-key dot-path absent: (got: $outSK1a)"
@@ -275,20 +275,20 @@ outSK1missing=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1_missing")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1_missing', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1missing" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "settings-key verifyScript: statusLine.command pointing at a missing script must NOT read green (got: $outSK1missing)"
 for sk1g_case in present missing; do
   sk1g="$work/sk1g-$sk1g_case"; mkdir -p "$sk1g/.claude"
-  if [ "$sk1g_case" = present ]; then sk1g_js="$(winpath "$sk1_script")"; else sk1g_js="$(winpath "$work")/no-such-hud-index.js"; fi
+  if [ "$sk1g_case" = present ]; then sk1g_js="$sk1_script"; else sk1g_js="$work/no-such-hud-index.js"; fi
   jq -n --arg js "$sk1g_js" '{statusLine:{command:("[ -f \"" + $js + "\" ] && exec node \"" + $js + "\" || true")}}' > "$sk1g/.claude/settings.json"
   outSK1g=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1g")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1g', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
   if [ "$sk1g_case" = present ]; then want_sk1g=present; else want_sk1g=degraded; fi
@@ -310,14 +310,14 @@ sk1d_cfg="$work/sk1d-config"; mkdir -p "$sk1d_cfg"
 printf '{"display":{"customLineCommand":"true"}}' > "$sk1d_cfg/claude-hud.json"
 while read -r sk1d_name sk1d_checkout sk1d_interp sk1d_js sk1d_want sk1d_detail; do
   sk1d="$work/sk1d-$sk1d_name"; mkdir -p "$sk1d/.claude"
-  jq -n --arg c "$sk1d_interp \"$(winpath "$work/$sk1d_js")\"" '{statusLine:{command:$c}}' > "$sk1d/.claude/settings.json"
+  jq -n --arg c "$sk1d_interp \"$work/$sk1d_js\"" '{statusLine:{command:$c}}' > "$sk1d/.claude/settings.json"
   outSK1d=$(env -i PATH="$PATH" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}}" \
-    HOME="$(winpath "$HOME")" USERPROFILE="$(winpath "$HOME")" \
-    CLAUDE_CONFIG_DIR="$(winpath "$sk1d_cfg")" "$node_bin" -e "
+    HOME="$HOME" \
+    CLAUDE_CONFIG_DIR="$sk1d_cfg" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$(winpath "$work/$sk1d_checkout")', targetPath: '$(winpath "$sk1d")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$work/$sk1d_checkout', targetPath: '$sk1d', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
   echo "$outSK1d" | jq -e --arg w "$sk1d_want" --arg d "$sk1d_detail" '.actual == $w and (.detail | contains($d))' >/dev/null \
@@ -345,14 +345,14 @@ sl_fixture() {
 }
 sl_probe() {
   local d="$sl_root/$1" cfg=""
-  [ "$3" = "1" ] && cfg="$(winpath "$d/cfg")"
+  [ "$3" = "1" ] && cfg="$d/cfg"
   "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = process.argv[1] ? { id: 'synthetic', probe: JSON.parse(process.argv[1]) } : manifest.items.find((i) => i.id === 'himmel-ops-plugin');
-const env = { HOME: '$(winpath "$d/home")', PATH: process.env.PATH };
+const env = { HOME: '$d/home', PATH: process.env.PATH };
 if ('$cfg') env.CLAUDE_CONFIG_DIR = '$cfg';
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$d/target")', scope: '$2', env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$d/target', scope: '$2', env };
 if ('${4:-0}' === '1') ctx.scopeFileOnly = true;
 console.log(JSON.stringify(runProbe(item, ctx)));
 " "${5:-}"
@@ -410,17 +410,17 @@ echo "ok: settings-key effective settings — CLAUDE_CONFIG_DIR user probe, loca
 
 sk1h_js="$repo_root/marketplace/plugins/claude-hud/dist/index.js"
 [ -f "$sk1h_js" ] || fail "fixture precondition: vendored claude-hud dist/index.js missing at $sk1h_js"
-sk1h_js_w="$(winpath "$sk1h_js")"
+sk1h_js_w="$sk1h_js"
 sk1h_settings_dir="$work/sk1h-settings"; mkdir -p "$sk1h_settings_dir/.claude"
 jq -n --arg js "$sk1h_js_w" '{statusLine:{command:("[ -f \"" + $js + "\" ] && exec node \"" + $js + "\" || true")}}' \
   > "$sk1h_settings_dir/.claude/settings.json"
 
 sk1h_cfgdir_absent="$work/sk1h-cfg-absent"; mkdir -p "$sk1h_cfgdir_absent"
-outSK1hAbsent=$(CLAUDE_CONFIG_DIR="$(winpath "$sk1h_cfgdir_absent")" "$node_bin" -e "
+outSK1hAbsent=$(CLAUDE_CONFIG_DIR="$sk1h_cfgdir_absent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1h_settings_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1h_settings_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1hAbsent" | jq -e '.actual == "degraded"' >/dev/null \
@@ -431,11 +431,11 @@ grep -q "hud config missing" <<< "$detailSK1hAbsent" \
 
 sk1h_cfgdir_nokey="$work/sk1h-cfg-nokey"; mkdir -p "$sk1h_cfgdir_nokey"
 printf '{"display":{"showPromptCache":true}}' > "$sk1h_cfgdir_nokey/claude-hud.json"
-outSK1hNoKey=$(CLAUDE_CONFIG_DIR="$(winpath "$sk1h_cfgdir_nokey")" "$node_bin" -e "
+outSK1hNoKey=$(CLAUDE_CONFIG_DIR="$sk1h_cfgdir_nokey" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1h_settings_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1h_settings_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1hNoKey" | jq -e '.actual == "degraded"' >/dev/null \
@@ -443,11 +443,11 @@ echo "$outSK1hNoKey" | jq -e '.actual == "degraded"' >/dev/null \
 
 sk1h_cfgdir_ok="$work/sk1h-cfg-ok"; mkdir -p "$sk1h_cfgdir_ok"
 printf '{"display":{"customLineCommand":"echo hi","showPromptCache":true}}' > "$sk1h_cfgdir_ok/claude-hud.json"
-outSK1hOk=$(CLAUDE_CONFIG_DIR="$(winpath "$sk1h_cfgdir_ok")" "$node_bin" -e "
+outSK1hOk=$(CLAUDE_CONFIG_DIR="$sk1h_cfgdir_ok" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1h_settings_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1h_settings_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1hOk" | jq -e '.actual == "present"' >/dev/null \
@@ -457,11 +457,11 @@ echo "ok: settings-key verifyHudConfig (wiring-statusline) — hud-wired + confi
 sk1h_cfgdir_malformed="$work/sk1h-cfg-malformed"; mkdir -p "$sk1h_cfgdir_malformed/plugins/claude-hud"
 printf '{not valid json' > "$sk1h_cfgdir_malformed/claude-hud.json"
 printf '{"display":{"customLineCommand":"echo legacy"}}' > "$sk1h_cfgdir_malformed/plugins/claude-hud/config.json"
-outSK1hMalformed=$(CLAUDE_CONFIG_DIR="$(winpath "$sk1h_cfgdir_malformed")" "$node_bin" -e "
+outSK1hMalformed=$(CLAUDE_CONFIG_DIR="$sk1h_cfgdir_malformed" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1h_settings_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1h_settings_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK1hMalformed" | jq -e '.actual == "degraded"' >/dev/null \
@@ -469,11 +469,11 @@ echo "$outSK1hMalformed" | jq -e '.actual == "degraded"' >/dev/null \
 echo "ok: settings-key verifyHudConfig — malformed new-path config degrades even when a valid legacy-path config exists"
 
 sk1h_probe() {
-  CLAUDE_CONFIG_DIR="$(winpath "$1")" "$node_bin" -e "
+  CLAUDE_CONFIG_DIR="$1" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-statusline');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sk1h_settings_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sk1h_settings_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -555,16 +555,16 @@ sk2_repo="$work/sk2-repo"; mkdir -p "$sk2_repo/docs/setup"
 printf '{"enabledPlugins":{"foo@bar":true,"off@bar":false}}' > "$sk2_repo/docs/setup/settings-template.json"
 sk2_home="$work/sk2-home"; mkdir -p "$sk2_home/.claude/plugins"
 sk2_foo_installpath="$work/sk2-cache/foo"; mkdir -p "$sk2_foo_installpath"
-sk2_foo_installpath_w="$(winpath "$sk2_foo_installpath")"
+sk2_foo_installpath_w="$sk2_foo_installpath"
 printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}]}}' "$sk2_foo_installpath_w" > "$sk2_home/.claude/plugins/installed_plugins.json"
-sk2_home_w="$(winpath "$sk2_home")"
+sk2_home_w="$sk2_home"
 
 sk2_home_stale="$work/sk2-home-stale"; mkdir -p "$sk2_home_stale/.claude/plugins"
-printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}]}}' "$(winpath "$work/sk2-cache/gone")" > "$sk2_home_stale/.claude/plugins/installed_plugins.json"
-sk2_home_stale_w="$(winpath "$sk2_home_stale")"
+printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}]}}' "$work/sk2-cache/gone" > "$sk2_home_stale/.claude/plugins/installed_plugins.json"
+sk2_home_stale_w="$sk2_home_stale"
 sk2_home_otherproject="$work/sk2-home-otherproject"; mkdir -p "$sk2_home_otherproject/.claude/plugins"
-printf '{"version":2,"plugins":{"foo@bar":[{"scope":"project","projectPath":"%s","installPath":"%s"}]}}' "$(winpath "$work/sk2-some-other-project")" "$sk2_foo_installpath_w" > "$sk2_home_otherproject/.claude/plugins/installed_plugins.json"
-sk2_home_otherproject_w="$(winpath "$sk2_home_otherproject")"
+printf '{"version":2,"plugins":{"foo@bar":[{"scope":"project","projectPath":"%s","installPath":"%s"}]}}' "$work/sk2-some-other-project" "$sk2_foo_installpath_w" > "$sk2_home_otherproject/.claude/plugins/installed_plugins.json"
+sk2_home_otherproject_w="$sk2_home_otherproject"
 
 sk2_present="$work/sk2-present"; mkdir -p "$sk2_present/.claude"
 printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk2_present/.claude/settings.json"
@@ -576,14 +576,14 @@ sk2_uninstalled="$work/sk2-uninstalled"; mkdir -p "$sk2_uninstalled/.claude"
 printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk2_uninstalled/.claude/settings.json"
 sk2_home_empty="$work/sk2-home-empty"; mkdir -p "$sk2_home_empty/.claude/plugins"
 printf '{"version":2,"plugins":{}}' > "$sk2_home_empty/.claude/plugins/installed_plugins.json"
-sk2_home_empty_w="$(winpath "$sk2_home_empty")"
+sk2_home_empty_w="$sk2_home_empty"
 
 outSK2p=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_present")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_present', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2p" | jq -e '.actual == "present"' >/dev/null || fail "settings-key simple key + verifyPluginSet, matching+installed: (got: $outSK2p)"
@@ -592,14 +592,14 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_absent")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_absent', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2a" | jq -e '.actual == "absent"' >/dev/null || fail "settings-key simple key absent (empty object): (got: $outSK2a)"
 sk2_home_layer="$work/sk2-home-layer"; mkdir -p "$sk2_home_layer/.claude/plugins"
 printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}],"other@x":[{"scope":"user","installPath":"%s"}]}}' "$sk2_foo_installpath_w" "$sk2_foo_installpath_w" > "$sk2_home_layer/.claude/plugins/installed_plugins.json"
 printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk2_home_layer/.claude/settings.json"
-sk2_home_layer_w="$(winpath "$sk2_home_layer")"
+sk2_home_layer_w="$sk2_home_layer"
 sk2_other="$work/sk2-other"; mkdir -p "$sk2_other/.claude"
 printf '{"enabledPlugins":{"other@x":true}}' > "$sk2_other/.claude/settings.json"
 sk2_off="$work/sk2-off"; mkdir -p "$sk2_off/.claude"
@@ -610,7 +610,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_layer_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$1")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$1', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -626,7 +626,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_mismatch")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_mismatch', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2mismatch" | jq -e '.actual == "degraded"' >/dev/null \
@@ -636,7 +636,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_empty_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_uninstalled")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_uninstalled', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2uninstalled" | jq -e '.actual == "degraded"' >/dev/null \
@@ -646,7 +646,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_stale_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_present")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_present', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2stale" | jq -e '.actual == "degraded"' >/dev/null \
@@ -656,7 +656,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_otherproject_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_present")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$sk2_present', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2otherproject" | jq -e '.actual == "degraded"' >/dev/null \
@@ -680,7 +680,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_drift_repo")', targetPath: '$(winpath "$sk2_case_target")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_drift_repo', targetPath: '$sk2_case_target', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
   if [ "$sk2_case" = drift ] || [ "$sk2_case" = dir ] || [ "$sk2_case" = typeonly ]; then
@@ -696,7 +696,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_otherproject_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_drift_repo")', targetPath: '$(winpath "$sk2_drift")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_drift_repo', targetPath: '$sk2_drift', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2dn" | jq -e '.actual == "degraded" and (.detail | contains("not installed") and contains("source drift") and contains("claude plugin marketplace remove obsidian-skills"))' >/dev/null \
@@ -704,7 +704,7 @@ echo "$outSK2dn" | jq -e '.actual == "degraded" and (.detail | contains("not ins
 sk2_home_layers="$work/sk2-home-layers"; mkdir -p "$sk2_home_layers/.claude/plugins"
 printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}],"other@x":[{"scope":"user","installPath":"%s"}]}}' "$sk2_foo_installpath_w" "$sk2_foo_installpath_w" > "$sk2_home_layers/.claude/plugins/installed_plugins.json"
 printf '{"enabledPlugins":{"foo@bar":true},"extraKnownMarketplaces":{"obsidian-skills":{"source":{"source":"github","repo":"someone-else/obsidian-skills"}}}}' > "$sk2_home_layers/.claude/settings.json"
-sk2_home_layers_w="$(winpath "$sk2_home_layers")"
+sk2_home_layers_w="$sk2_home_layers"
 sk2_layer_proj="$work/sk2-layer-proj"; mkdir -p "$sk2_layer_proj/.claude"
 printf '{"enabledPlugins":{"other@x":true}}' > "$sk2_layer_proj/.claude/settings.json"
 sk2_layer_projfix="$work/sk2-layer-projfix"; mkdir -p "$sk2_layer_projfix/.claude"
@@ -715,7 +715,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
 const env = Object.assign({}, process.env, { HOME: '$sk2_home_layers_w' });
-const ctx = { repoRoot: '$(winpath "$sk2_drift_repo")', targetPath: '$(winpath "$work/sk2-layer-$sk2_lcase")', scope: 'project', env };
+const ctx = { repoRoot: '$sk2_drift_repo', targetPath: '$work/sk2-layer-$sk2_lcase', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
   if [ "$sk2_lcase" = proj ]; then
@@ -730,13 +730,13 @@ echo "ok: settings-key simple non-dotted key + verifyPluginSet (claude-plugins-p
 
 sk4_target="$work/sk4-target"; mkdir -p "$sk4_target/.claude"
 printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk4_target/.claude/settings.json"
-sk4_target_w="$(winpath "$sk4_target")"
+sk4_target_w="$sk4_target"
 sk4_cache_foo="$work/sk4-cache/foo"; mkdir -p "$sk4_cache_foo"
-sk4_cache_foo_w="$(winpath "$sk4_cache_foo")"
+sk4_cache_foo_w="$sk4_cache_foo"
 sk4_cache_baz="$work/sk4-cache/baz"; mkdir -p "$sk4_cache_baz"
-sk4_cache_baz_w="$(winpath "$sk4_cache_baz")"
+sk4_cache_baz_w="$sk4_cache_baz"
 sk4_cache_regularfile="$work/sk4-cache/regularfile"; printf 'not a directory' > "$sk4_cache_regularfile"
-sk4_cache_regularfile_w="$(winpath "$sk4_cache_regularfile")"
+sk4_cache_regularfile_w="$sk4_cache_regularfile"
 
 write_sk4_ledger() {
   mkdir -p "$1/.claude/plugins"
@@ -756,8 +756,8 @@ run_sk4() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
-const env = Object.assign({}, process.env, { HOME: '$(winpath "$1")' });
-const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$2', scope: 'project', env };
+const env = Object.assign({}, process.env, { HOME: '$1' });
+const ctx = { repoRoot: '$sk2_repo', targetPath: '$2', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
   printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk4_target/.claude/settings.json"
@@ -777,7 +777,7 @@ echo "$outSK4b" | jq -e '.actual == "present"' >/dev/null \
   || fail "verifyPluginSet: projectPath spelled with backslashes must still match a forward-slash targetPath (got: $outSK4b)"
 
 sk4_home_c="$work/sk4-home-c"
-write_sk4_ledger "$sk4_home_c" "$(winpath "$work/sk4-some-other-project")" "$sk4_cache_foo_w"
+write_sk4_ledger "$sk4_home_c" "$work/sk4-some-other-project" "$sk4_cache_foo_w"
 outSK4c=$(run_sk4 "$sk4_home_c" "$sk4_target_w")
 echo "$outSK4c" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "verifyPluginSet control: a genuinely different project path must NOT satisfy this one (got: $outSK4c)"
@@ -802,26 +802,19 @@ outSK4f=$(run_sk4 "$sk4_home_f" "$sk4_target_w" '{"enabledPlugins":{"foo@bar":tr
 echo "$outSK4f" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "verifyPluginSet: an EXTRA plugin that is not installed must still degrade (got: $outSK4f)"
 
-case "$sk4_target_w" in
-  [A-Za-z]:*)
-    echo "skip: verifyPluginSet mixed-separator/trailing-backslash collision guards (g)+(h) — sk4_target_w ($sk4_target_w) is already drive-letter-shaped; these regressions target a POSIX literal-backslash-byte scenario that cannot occur on a native Windows path"
-    ;;
-  *)
-    sk4_target_collision=$("$node_bin" -e "const p=process.argv[1]; const i=p.lastIndexOf('/'); console.log(p.slice(0,i)+'\\\\'+p.slice(i+1));" "$sk4_target_w")
-    sk4_home_g="$work/sk4-home-g"
-    write_sk4_ledger "$sk4_home_g" "$sk4_target_collision" "$sk4_cache_foo_w"
-    outSK4g=$(run_sk4 "$sk4_home_g" "$sk4_target_w")
-    echo "$outSK4g" | jq -e '.actual == "degraded"' >/dev/null \
-      || fail "verifyPluginSet: a mixed-separator projectPath (has both '/' and a literal '\\') must NOT collapse onto the real target (got: $outSK4g)"
+sk4_target_collision=$("$node_bin" -e "const p=process.argv[1]; const i=p.lastIndexOf('/'); console.log(p.slice(0,i)+'\\\\'+p.slice(i+1));" "$sk4_target_w")
+sk4_home_g="$work/sk4-home-g"
+write_sk4_ledger "$sk4_home_g" "$sk4_target_collision" "$sk4_cache_foo_w"
+outSK4g=$(run_sk4 "$sk4_home_g" "$sk4_target_w")
+echo "$outSK4g" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "verifyPluginSet: a mixed-separator projectPath (has both '/' and a literal '\\') must NOT collapse onto the real target (got: $outSK4g)"
 
-    sk4_target_trailing_bs=$("$node_bin" -e "console.log(process.argv[1] + '\\\\')" "$sk4_target_w")
-    sk4_home_h="$work/sk4-home-h"
-    write_sk4_ledger "$sk4_home_h" "$sk4_target_trailing_bs" "$sk4_cache_foo_w"
-    outSK4h=$(run_sk4 "$sk4_home_h" "$sk4_target_w")
-    echo "$outSK4h" | jq -e '.actual == "degraded"' >/dev/null \
-      || fail "verifyPluginSet: a projectPath with a literal trailing backslash byte must NOT collapse onto the same target without it (got: $outSK4h)"
-    ;;
-esac
+sk4_target_trailing_bs=$("$node_bin" -e "console.log(process.argv[1] + '\\\\')" "$sk4_target_w")
+sk4_home_h="$work/sk4-home-h"
+write_sk4_ledger "$sk4_home_h" "$sk4_target_trailing_bs" "$sk4_cache_foo_w"
+outSK4h=$(run_sk4 "$sk4_home_h" "$sk4_target_w")
+echo "$outSK4h" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "verifyPluginSet: a projectPath with a literal trailing backslash byte must NOT collapse onto the same target without it (got: $outSK4h)"
 
 sk4_home_i="$work/sk4-home-i"
 write_sk4_ledger "$sk4_home_i" "" "$sk4_cache_foo_w"
@@ -856,7 +849,7 @@ outSK3p=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-env-keys');
-const ctx = { repoRoot: '$(winpath "$sk3_repo_present")', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$(winpath "$sk3_home")' } };
+const ctx = { repoRoot: '$sk3_repo_present', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$sk3_home' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK3p" | jq -e '.actual == "present"' >/dev/null || fail "settings-key .env all-keys present: (got: $outSK3p)"
@@ -864,7 +857,7 @@ outSK3a=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-env-keys');
-const ctx = { repoRoot: '$(winpath "$sk3_repo_missing")', targetPath: '$repo_root_w', scope: 'user', env: { ...process.env, HOME: '$(winpath "$sk3_home")' } };
+const ctx = { repoRoot: '$sk3_repo_missing', targetPath: '$repo_root_w', scope: 'user', env: { ...process.env, HOME: '$sk3_home' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK3a" | jq -e '.actual == "absent"' >/dev/null || fail "settings-key .env missing-one-key absent: (got: $outSK3a)"
@@ -895,7 +888,7 @@ sk3_conf_probe() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-env-keys');
-const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$(winpath "$2")' } };
+const ctx = { repoRoot: '$1', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$2' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -934,7 +927,7 @@ sk3_clean_flag() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'jira-env-keys');
-const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$(winpath "$sk3_home")' } };
+const ctx = { repoRoot: '$1', targetPath: '$repo_root_w', scope: 'project', env: { ...process.env, HOME: '$sk3_home' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -971,7 +964,7 @@ outSHp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sh_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (2/2): (got: $outSHp)"
@@ -983,7 +976,7 @@ outSHd=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_degraded")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sh_degraded', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/2): (got: $outSHd)"
@@ -993,7 +986,7 @@ outSHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_absent")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$sh_absent', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/2): (got: $outSHa)"
@@ -1006,7 +999,7 @@ sh_user_probe() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
-const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$(winpath "$2")', scope: 'user', env: { ...process.env, HOME: '$(winpath "$2")' } };
+const ctx = { repoRoot: '$1', targetPath: '$2', scope: 'user', env: { ...process.env, HOME: '$2' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -1043,7 +1036,7 @@ sh_uninstall_probe() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
-const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$(winpath "$1")', scope: 'user', env: { ...process.env, HOME: '$(winpath "$2")' }, scopeFileOnly: true, ignoreProjectLayer: true };
+const ctx = { repoRoot: '$1', targetPath: '$1', scope: 'user', env: { ...process.env, HOME: '$2' }, scopeFileOnly: true, ignoreProjectLayer: true };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -1151,7 +1144,7 @@ echo "ok: qmd-index present/degraded/absent"
 mcp_present_home="$work/mcp-present-home"; mkdir -p "$mcp_present_home"
 : > "$mcp_present_home/fixture-mcp-stub"
 chmod +x "$mcp_present_home/fixture-mcp-stub"
-printf '{"mcpServers":{"fixture":{"command":"%s"}}}' "$(winpath "$mcp_present_home/fixture-mcp-stub")" > "$mcp_present_home/.claude.json"
+printf '{"mcpServers":{"fixture":{"command":"%s"}}}' "$mcp_present_home/fixture-mcp-stub" > "$mcp_present_home/.claude.json"
 mcp_server_missing_home="$work/mcp-server-missing-home"; mkdir -p "$mcp_server_missing_home"
 printf '{"mcpServers":{"other":{"command":"other-mcp"}}}' > "$mcp_server_missing_home/.claude.json"
 mcp_file_missing_home="$work/mcp-file-missing-home"; mkdir -p "$mcp_file_missing_home"
@@ -1173,11 +1166,11 @@ const probeHome = (home) => runProbe(item, {
   env: Object.assign({}, process.env, { HOME: home }),
 });
 console.log(JSON.stringify([
-  probeHome('$(winpath "$mcp_present_home")'),
-  probeHome('$(winpath "$mcp_server_missing_home")'),
-  probeHome('$(winpath "$mcp_file_missing_home")'),
-  probeHome('$(winpath "$mcp_null_root_home")'),
-  probeHome('$(winpath "$mcp_malformed_json_home")'),
+  probeHome('$mcp_present_home'),
+  probeHome('$mcp_server_missing_home'),
+  probeHome('$mcp_file_missing_home'),
+  probeHome('$mcp_null_root_home'),
+  probeHome('$mcp_malformed_json_home'),
 ]));
 ")
 echo "$outMCP" | jq -e '.[0].actual == "present" and .[1].actual == "absent" and .[2].actual == "absent" and .[3].actual == "absent" and .[4].actual == "absent"' >/dev/null \
@@ -1197,15 +1190,15 @@ echo "ok: mcp-registered (fixture-mcp) present/server-missing/file-missing/null-
 mcp_project_target="$work/mcp-project-target"; mkdir -p "$mcp_project_target"
 : > "$mcp_project_target/demo-mcp-stub"
 chmod +x "$mcp_project_target/demo-mcp-stub"
-printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$(winpath "$mcp_project_target/demo-mcp-stub")" > "$mcp_project_target/.mcp.json"
+printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$mcp_project_target/demo-mcp-stub" > "$mcp_project_target/.mcp.json"
 mcp_scope_home="$work/mcp-scope-home"; mkdir -p "$mcp_scope_home"
 printf '{"mcpServers":{"fixture":{"command":"fixture-mcp"}}}' > "$mcp_scope_home/.claude.json"
 
 outScope=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const demoItem = { id: 'demo-mcp', probe: { type: 'mcp-registered', server: 'demo' } };
-const env = Object.assign({}, process.env, { HOME: '$(winpath "$mcp_scope_home")' });
-const projectHit = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_project_target")', scope: 'project', env });
+const env = Object.assign({}, process.env, { HOME: '$mcp_scope_home' });
+const projectHit = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$mcp_project_target', scope: 'project', env });
 const userMiss = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
 console.log(JSON.stringify({ projectHit, userMiss }));
 ")
@@ -1219,14 +1212,14 @@ mcp_od_home="$work/mcp-od-home"; mkdir -p "$mcp_od_home/.config/himmel"
 : > "$mcp_od_home/demo-mcp-stub"
 chmod +x "$mcp_od_home/demo-mcp-stub"
 printf '{"mcpServers":{}}' > "$mcp_od_home/.claude.json"
-printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$(winpath "$mcp_od_home/demo-mcp-stub")" > "$mcp_od_home/.config/himmel/mcp-on-demand.json"
+printf '{"mcpServers":{"demo":{"command":"%s"}}}' "$mcp_od_home/demo-mcp-stub" > "$mcp_od_home/.config/himmel/mcp-on-demand.json"
 outOD=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const demoItem = { id: 'demo-mcp', probe: { type: 'mcp-registered', server: 'demo' } };
-const env = Object.assign({}, process.env, { HOME: '$(winpath "$mcp_od_home")' });
+const env = Object.assign({}, process.env, { HOME: '$mcp_od_home' });
 delete env.HIMMEL_MCP_ONDEMAND_FILE;
 const userHit = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
-const projectMiss = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_od_home")', scope: 'project', env });
+const projectMiss = runProbe(demoItem, { repoRoot: '$repo_root_w', targetPath: '$mcp_od_home', scope: 'project', env });
 console.log(JSON.stringify({ userHit, projectMiss }));
 ")
 echo "$outOD" | jq -e '.userHit.actual == "present"' >/dev/null \
@@ -1239,7 +1232,7 @@ fixture_mcp_item='{ "id": "fixture-mcp", "probe": { "type": "mcp-registered", "s
 mcp_deep_home="$work/mcp-deep-home"; mkdir -p "$mcp_deep_home"
 : > "$mcp_deep_home/fixture-mcp-stub"
 chmod +x "$mcp_deep_home/fixture-mcp-stub"
-printf '{"mcpServers":{"fixture":{"command":"%s"}}}' "$(winpath "$mcp_deep_home/fixture-mcp-stub")" > "$mcp_deep_home/.claude.json"
+printf '{"mcpServers":{"fixture":{"command":"%s"}}}' "$mcp_deep_home/fixture-mcp-stub" > "$mcp_deep_home/.claude.json"
 mcp_deep_target_init="$work/mcp-deep-target-init"; mkdir -p "$mcp_deep_target_init/.fixture-marker"
 mcp_deep_target_noinit="$work/mcp-deep-target-noinit"; mkdir -p "$mcp_deep_target_noinit"
 
@@ -1257,8 +1250,8 @@ pathDeepAbsent=$(build_path "$deep_bin_absent" bash git jq -- fixture-bin)
 outDeepP=$(PATH="$pathDeepPresent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = $fixture_mcp_item;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_deep_target_init")', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcp_deep_home")' }) };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$mcp_deep_target_init', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$mcp_deep_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDeepP" | jq -e '.actual == "present"' >/dev/null \
@@ -1267,8 +1260,8 @@ echo "$outDeepP" | jq -e '.actual == "present"' >/dev/null \
 outDeepBinMissing=$(PATH="$pathDeepAbsent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = $fixture_mcp_item;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_deep_target_init")', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcp_deep_home")' }) };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$mcp_deep_target_init', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$mcp_deep_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDeepBinMissing" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1279,8 +1272,8 @@ echo "$outDeepBinMissing" | jq -e '.detail | contains("not resolvable on PATH")'
 outDeepNoInit=$(PATH="$pathDeepPresent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = $fixture_mcp_item;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_deep_target_noinit")', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcp_deep_home")' }) };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$mcp_deep_target_noinit', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$mcp_deep_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDeepNoInit" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1301,9 +1294,9 @@ outDeepCtxEnvPath=$(PATH="$pathScrubbedOfFixtureBin" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = $fixture_mcp_item;
 // ctx.env.PATH carries an EXTRA stub dir process.env.PATH does not.
-const ctxOnlyPath = '$(winpath "$deep_bin_ctxonly")' + require('path').delimiter + process.env.PATH;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_deep_target_init")', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcp_deep_home")', PATH: ctxOnlyPath }) };
+const ctxOnlyPath = '$deep_bin_ctxonly' + require('path').delimiter + process.env.PATH;
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$mcp_deep_target_init', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$mcp_deep_home', PATH: ctxOnlyPath }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDeepCtxEnvPath" | jq -e '.actual == "present"' >/dev/null \
@@ -1319,25 +1312,25 @@ JS
 mcpcmd_abs_home="$work/mcpcmd-abs-home"; mkdir -p "$mcpcmd_abs_home"
 : > "$mcpcmd_abs_home/entrypoint-stub"
 chmod +x "$mcpcmd_abs_home/entrypoint-stub"
-printf '{"mcpServers":{"srv":{"command":"%s"}}}' "$(winpath "$mcpcmd_abs_home/entrypoint-stub")" > "$mcpcmd_abs_home/.claude.json"
+printf '{"mcpServers":{"srv":{"command":"%s"}}}' "$mcpcmd_abs_home/entrypoint-stub" > "$mcpcmd_abs_home/.claude.json"
 outCmdAbs=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_abs_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_abs_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdAbs" | jq -e '.actual == "present"' >/dev/null \
   || fail "mcp-registered: an absolute registered command that exists should read present: (got: $outCmdAbs)"
 
 mcpcmd_abs_missing_home="$work/mcpcmd-abs-missing-home"; mkdir -p "$mcpcmd_abs_missing_home"
-missingAbsCmd="$(winpath "$mcpcmd_abs_missing_home")/does-not-exist-entrypoint"
+missingAbsCmd="$mcpcmd_abs_missing_home/does-not-exist-entrypoint"
 printf '{"mcpServers":{"srv":{"command":"%s"}}}' "$missingAbsCmd" > "$mcpcmd_abs_missing_home/.claude.json"
 outCmdAbsMissing=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_abs_missing_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_abs_missing_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdAbsMissing" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1351,7 +1344,7 @@ outCmdBare=$(PATH="$pathDeepPresent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_bare_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_bare_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdBare" | jq -e '.actual == "present"' >/dev/null \
@@ -1361,7 +1354,7 @@ outCmdBareMissing=$(PATH="$pathDeepAbsent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_bare_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_bare_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdBareMissing" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1373,7 +1366,7 @@ outCmdNull=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_null_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_null_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdNull" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1387,7 +1380,7 @@ outCmdNone=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 $(mcpCmdItem)
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$mcpcmd_no_command_home")' }) };
+  env: Object.assign({}, process.env, { HOME: '$mcpcmd_no_command_home' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCmdNone" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1400,7 +1393,7 @@ outHDp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const env = Object.assign({}, process.env, { HANDOVER_DIR: '$(winpath "$hd_present_dir")', HIMMELCTL_PROBE_TIMEOUT_SECS: '180' });
+const env = Object.assign({}, process.env, { HANDOVER_DIR: '$hd_present_dir', HIMMELCTL_PROBE_TIMEOUT_SECS: '180' });
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -1412,9 +1405,9 @@ outHDa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '180', HIMMEL_CONFIG_DIR: '$(winpath "$hd_conf_empty")' });
+const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '180', HIMMEL_CONFIG_DIR: '$hd_conf_empty' });
 delete env.HANDOVER_DIR;
-const ctx = { repoRoot: '$(winpath "$hd_absent_cwd")', targetPath: '$(winpath "$hd_absent_cwd")', scope: 'project', env };
+const ctx = { repoRoot: '$hd_absent_cwd', targetPath: '$hd_absent_cwd', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDa" | jq -e '.actual == "absent"' >/dev/null \
@@ -1427,10 +1420,10 @@ hd_probe() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '180', HIMMEL_CONFIG_DIR: '$(winpath "$hd_conf_empty")' });
+const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '180', HIMMEL_CONFIG_DIR: '$hd_conf_empty' });
 delete env.HANDOVER_DIR;
 if (process.env.HD_SET !== '__unset__') env.HANDOVER_DIR = process.env.HD_SET;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$1")', scope: 'project', env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$1', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -1570,7 +1563,7 @@ outHHp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_repo_present', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHHp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:has_hermes present: (got: $outHHp)"
@@ -1583,7 +1576,7 @@ outHHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_repo_absent")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_repo_absent', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHHa" | jq -e '.actual == "absent"' >/dev/null || fail "cmd:has_hermes absent: (got: $outHHa)"
@@ -1594,7 +1587,7 @@ outHHnr=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_no_resolver")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_no_resolver', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHHnr" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1607,7 +1600,7 @@ outHHse=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root_w', scope: 'user', env: { PATH: '', HIMMELCTL_BASH: '$no_such_bash_w' } };
+const ctx = { repoRoot: '$hh_repo_present', targetPath: '$repo_root_w', scope: 'user', env: { PATH: '', HIMMELCTL_BASH: '$no_such_bash_w' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHHse" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1624,7 +1617,7 @@ outHHnf=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_no_fn")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_no_fn', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHHnf" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1641,7 +1634,7 @@ outIDHp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$idh_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_present', targetPath: '$idh_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:is_himmel_dev present (marker present): (got: $outIDHp)"
@@ -1654,7 +1647,7 @@ outIDHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_absent")', targetPath: '$(winpath "$idh_absent")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_absent', targetPath: '$idh_absent', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHa" | jq -e '.actual == "absent"' >/dev/null || fail "cmd:is_himmel_dev absent (marker absent, the common case): (got: $outIDHa)"
@@ -1667,7 +1660,7 @@ outIDHe=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_error")', targetPath: '$(winpath "$idh_error")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_error', targetPath: '$idh_error', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHe" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:is_himmel_dev degraded (rc=2, cannot resolve repo root): (got: $outIDHe)"
@@ -1678,7 +1671,7 @@ outIDHnr=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_no_resolver")', targetPath: '$(winpath "$idh_no_resolver")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_no_resolver', targetPath: '$idh_no_resolver', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHnr" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1691,7 +1684,7 @@ outIDHse=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$idh_present")', scope: 'project', env: { PATH: '', HIMMELCTL_BASH: '$no_such_bash_w' } };
+const ctx = { repoRoot: '$idh_present', targetPath: '$idh_present', scope: 'project', env: { PATH: '', HIMMELCTL_BASH: '$no_such_bash_w' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHse" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1707,7 +1700,7 @@ outIDHnf=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_no_fn")', targetPath: '$(winpath "$idh_no_fn")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_no_fn', targetPath: '$idh_no_fn', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outIDHnf" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1722,7 +1715,7 @@ telegramHome() {
 }
 
 tg_no_config="$work/tg-no-config.json"
-tg_no_config_w="$(winpath "$tg_no_config")"
+tg_no_config_w="$tg_no_config"
 
 tb_no_token=$(telegramHome "tb-no-token")
 cat > "$tb_no_token/.claude/channels/telegram/access.json" <<'JSON'
@@ -1733,7 +1726,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_no_token")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_no_token' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBnoToken" | jq -e '.actual == "absent"' >/dev/null \
@@ -1749,7 +1742,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_token_only")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_token_only' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBtokenOnly" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1768,7 +1761,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_malformed")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_malformed' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBmalformed" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1787,7 +1780,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_empty_rules")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_empty_rules' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBemptyRules" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1808,7 +1801,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_valid")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_valid' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBvalid" | jq -e '.actual == "present"' >/dev/null \
@@ -1827,7 +1820,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_group_only")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_group_only' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBgroupOnly" | jq -e '.actual == "present"' >/dev/null \
@@ -1846,7 +1839,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_schema_bad_dmpolicy")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_schema_bad_dmpolicy' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBschemaDm" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1867,7 +1860,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_schema_bad_group")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_schema_bad_group' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBschemaGroup" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1888,7 +1881,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$tb_schema_ok")' }) };
+  env: Object.assign({}, process.env, { HOME: '$tb_schema_ok' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outTBschemaOk" | jq -e '.actual == "present"' >/dev/null \
@@ -1900,7 +1893,7 @@ outGMnoToken=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_no_token")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_no_token' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMnoToken" | jq -e '.actual == "absent"' >/dev/null \
@@ -1925,7 +1918,7 @@ outGMvalid=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMpresent" "$n
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_valid")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_valid' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMvalid" | jq -e '.actual == "present"' >/dev/null \
@@ -1943,7 +1936,7 @@ outGMrejected=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMpresent" 
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_rejected")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_rejected' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMrejected" | jq -e '.actual == "degraded"' >/dev/null \
@@ -1970,12 +1963,12 @@ outGMurlshape=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMurlshape"
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_urlshape")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_urlshape' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMurlshape" | jq -e '.actual == "present"' >/dev/null \
   || fail "cmd:telegram_getme: HIMMEL_PROBE_TELEGRAM_API handed to the child must be a file:// URL, not a native path (got: $outGMurlshape)"
-echo "ok: cmd:telegram_getme — HIMMEL_PROBE_TELEGRAM_API handed to the child is a file:// URL (pathToFileURL), not a native Windows path"
+echo "ok: cmd:telegram_getme — HIMMEL_PROBE_TELEGRAM_API handed to the child is a file:// URL (pathToFileURL), not a plain path"
 
 gm_no_bun_stub="$work/gm-no-bun-bin"; mkdir -p "$gm_no_bun_stub"
 pathGMabsent=$(build_path "$gm_no_bun_stub" bash git jq -- bun)
@@ -1985,7 +1978,7 @@ outGMnoBun=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMabsent" "$no
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_no_bun")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_no_bun' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMnoBun" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2011,7 +2004,7 @@ outGMstderrToken=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMstderr
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_stderr_token")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_stderr_token' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMstderrToken" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2036,7 +2029,7 @@ outGMstderrUrl=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMstderrUr
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_stderr_url")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_stderr_url' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMstderrUrl" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2063,7 +2056,7 @@ outGMruntimeNetwork=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMrun
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_runtime_network")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_runtime_network' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMruntimeNetwork" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2092,7 +2085,7 @@ outGMwiring=$(HIMMEL_LUNA_CONFIG_PATH="$tg_no_config_w" PATH="$pathGMwiring" "$n
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-getme', probe: { type: 'cmd:telegram_getme', envFile: '.claude/channels/telegram/.env', tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$gm_wiring")' }) };
+  env: Object.assign({}, process.env, { HOME: '$gm_wiring' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGMwiring" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2108,11 +2101,11 @@ wr_no_config="$work/wr-no-config.json"
 wr_emptypath="$work/wr-emptypath"; mkdir -p "$wr_emptypath"
 
 wr_absent="$work/wr-absent-dir"; mkdir -p "$wr_absent"
-outWRabsent=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRabsent=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_absent")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_absent', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRabsent" | jq -e '.actual == "absent"' >/dev/null \
@@ -2124,11 +2117,11 @@ echo "$outWRabsent" | jq -e '.detail | contains("not on PATH either") and contai
   || fail "cmd:whisper_ready: absent detail should say it is not on PATH and carry an install hint (got: $outWRabsent)"
 echo "ok: cmd:whisper_ready — absent detail carries the whisper-cpp install hint"
 
-outWRpinned=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRpinned=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_absent")', WHISPER_CLI: '$(winpath "$wr_absent")/pinned-whisper-cli', WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_absent', WHISPER_CLI: '$wr_absent/pinned-whisper-cli', WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRpinned" | jq -e '.actual == "absent" and (.detail | contains("pinned-whisper-cli") and (contains("not on PATH") | not))' >/dev/null \
@@ -2140,11 +2133,11 @@ printf 'stub-binary' > "$wr_pathbin/whisper-cli"; chmod +x "$wr_pathbin/whisper-
 wr_pathdir="$work/wr-pathdir"; mkdir -p "$wr_pathdir"
 printf 'stub-model' > "$wr_pathdir/ggml-small.bin"
 printf 'stub-binary' > "$wr_pathdir/whisper-cli"; chmod +x "$wr_pathdir/whisper-cli"
-outWRpath=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRpath=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_pathbin")', WHISPER_DIR: '$(winpath "$wr_pathdir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_pathbin', WHISPER_DIR: '$wr_pathdir', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRpath" | jq -e '.actual == "present" and (.detail | contains("wr-pathbin/whisper-cli"))' >/dev/null \
@@ -2153,11 +2146,11 @@ echo "ok: cmd:whisper_ready — a whisper-cli on PATH resolves before the WHISPE
 
 wr_pathnox="$work/wr-pathnox"; mkdir -p "$wr_pathnox"
 printf 'stub-binary' > "$wr_pathnox/whisper-cli"; chmod -x "$wr_pathnox/whisper-cli"
-outWRnox=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRnox=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_pathnox"):$(winpath "$wr_pathbin")', WHISPER_DIR: '$(winpath "$wr_pathdir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_pathnox:$wr_pathbin', WHISPER_DIR: '$wr_pathdir', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRnox" | jq -e '.actual == "present" and (.detail | contains("wr-pathbin/whisper-cli"))' >/dev/null \
@@ -2166,11 +2159,11 @@ echo "ok: cmd:whisper_ready — a non-executable whisper-cli on PATH is skipped 
 
 wr_degraded="$work/wr-degraded-dir"; mkdir -p "$wr_degraded"
 printf 'stub-binary' > "$wr_degraded/whisper-cli"; chmod +x "$wr_degraded/whisper-cli"
-outWRdegraded=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRdegraded=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_degraded")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_degraded', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRdegraded" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2182,11 +2175,11 @@ echo "ok: cmd:whisper_ready — binary present, model missing reads degraded"
 wr_present="$work/wr-present-dir"; mkdir -p "$wr_present"
 printf 'stub-binary' > "$wr_present/whisper-cli"; chmod +x "$wr_present/whisper-cli"
 printf 'stub-model' > "$wr_present/ggml-small.bin"
-outWRpresent=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRpresent=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_present")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_present', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRpresent" | jq -e '.actual == "present"' >/dev/null \
@@ -2194,11 +2187,11 @@ echo "$outWRpresent" | jq -e '.actual == "present"' >/dev/null \
 echo "ok: cmd:whisper_ready — binary + model both present reads present"
 
 wr_dir_binary="$work/wr-dir-binary-dir"; mkdir -p "$wr_dir_binary/whisper-cli"
-outWRdirBinary=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRdirBinary=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_dir_binary")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_dir_binary', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRdirBinary" | jq -e '.actual == "absent"' >/dev/null \
@@ -2209,11 +2202,11 @@ echo "ok: cmd:whisper_ready — a plain directory at the binary path reads absen
 
 wr_empty_binary="$work/wr-empty-binary-dir"; mkdir -p "$wr_empty_binary"
 : > "$wr_empty_binary/whisper-cli"; chmod +x "$wr_empty_binary/whisper-cli"
-outWRemptyBinary=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRemptyBinary=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_empty_binary")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_empty_binary', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRemptyBinary" | jq -e '.actual == "absent"' >/dev/null \
@@ -2225,11 +2218,11 @@ echo "ok: cmd:whisper_ready — a 0-byte binary (truncated download) reads absen
 wr_empty_model="$work/wr-empty-model-dir"; mkdir -p "$wr_empty_model"
 printf 'not-empty' > "$wr_empty_model/whisper-cli"; chmod +x "$wr_empty_model/whisper-cli"
 : > "$wr_empty_model/ggml-small.bin"
-outWRemptyModel=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_no_config")" "$node_bin" -e "
+outWRemptyModel=$(HIMMEL_LUNA_CONFIG_PATH="$wr_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$wr_empty_model")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$wr_empty_model', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outWRemptyModel" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2262,7 +2255,7 @@ outPIpresent=$(PATH="$pathPIpresent" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'python-interpreter', probe: { type: 'cmd:python_interpreter', cmd: 'python' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PYTHONHOME: '$(winpath "$pi_present_stub")' }) };
+  env: Object.assign({}, process.env, { PYTHONHOME: '$pi_present_stub' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPIpresent" | jq -e '.actual == "present"' >/dev/null \
@@ -2286,15 +2279,15 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPIstub" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "cmd:python_interpreter: a Windows-Store-alias-shaped stub should read degraded, not absent: (got: $outPIstub)"
-echo "ok: cmd:python_interpreter — a resolved-but-stub interpreter (Windows Store alias shape) reads degraded, never absent"
+  || fail "cmd:python_interpreter: a stub that only fails should read degraded, not absent: (got: $outPIstub)"
+echo "ok: cmd:python_interpreter — a resolved-but-stub interpreter reads degraded, never absent"
 
 dt_both_absent="$work/dt-both-absent"; mkdir -p "$dt_both_absent/.claude/channels/telegram"
 outDTbothAbsent=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
-const ctx = { repoRoot: '$(winpath "$dt_both_absent")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$dt_both_absent")' }) };
+const ctx = { repoRoot: '$dt_both_absent', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$dt_both_absent' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDTbothAbsent" | jq -e '.actual == "present"' >/dev/null \
@@ -2306,8 +2299,8 @@ printf 'TELEGRAM_BOT_TOKEN=AAA111\n' > "$dt_only_a/.claude/channels/telegram/.en
 outDTonlyA=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
-const ctx = { repoRoot: '$(winpath "$dt_only_a")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$dt_only_a")' }) };
+const ctx = { repoRoot: '$dt_only_a', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$dt_only_a' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDTonlyA" | jq -e '.actual == "present"' >/dev/null \
@@ -2320,8 +2313,8 @@ printf 'TELEGRAM_BOT_TOKEN=BBB222\n' > "$dt_distinct/.env"
 outDTdistinct=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
-const ctx = { repoRoot: '$(winpath "$dt_distinct")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$dt_distinct")' }) };
+const ctx = { repoRoot: '$dt_distinct', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$dt_distinct' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDTdistinct" | jq -e '.actual == "present"' >/dev/null \
@@ -2334,8 +2327,8 @@ printf 'TELEGRAM_BOT_TOKEN=SAMETOKEN999\n' > "$dt_collision/.env"
 outDTcollision=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'telegram-distinct-tokens', probe: { type: 'distinct-tokens', envFileA: '.claude/channels/telegram/.env', tokenKeyA: 'TELEGRAM_BOT_TOKEN', envFileB: '.env', tokenKeyB: 'TELEGRAM_BOT_TOKEN' } };
-const ctx = { repoRoot: '$(winpath "$dt_collision")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$dt_collision")' }) };
+const ctx = { repoRoot: '$dt_collision', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { HOME: '$dt_collision' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDTcollision" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2509,7 +2502,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { CODEX_BIN: '$(winpath "$codex_bin_stub")', CODEX_HOME: '$(winpath "$codex_home_present")' }) };
+  env: Object.assign({}, process.env, { CODEX_BIN: '$codex_bin_stub', CODEX_HOME: '$codex_home_present' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexP" | jq -e '.actual == "present"' >/dev/null || fail "cmd:codex_provisioned present (bin resolves + himmel-marketplace plugin cache exists): (got: $outCodexP)"
@@ -2520,7 +2513,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { CODEX_BIN: '$(winpath "$codex_bin_stub")', CODEX_HOME: '$(winpath "$codex_home_other_market")' }) };
+  env: Object.assign({}, process.env, { CODEX_BIN: '$codex_bin_stub', CODEX_HOME: '$codex_home_other_market' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexOM" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2534,7 +2527,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { CODEX_BIN: '$(winpath "$codex_bin_stub")', CODEX_HOME: '$(winpath "$codex_home_no_cache")' }) };
+  env: Object.assign({}, process.env, { CODEX_BIN: '$codex_bin_stub', CODEX_HOME: '$codex_home_no_cache' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexD" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:codex_provisioned degraded (bin resolves, no plugin cache — never provisioned): (got: $outCodexD)"
@@ -2558,7 +2551,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { CODEX_BIN: '$(winpath "$work")/nonexistent-codex' }) };
+  env: Object.assign({}, process.env, { CODEX_BIN: '$work/nonexistent-codex' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexAoverride" | jq -e '.actual == "absent"' >/dev/null || fail "cmd:codex_provisioned absent (CODEX_BIN set but unusable, no PATH fallback): (got: $outCodexAoverride)"
@@ -2572,7 +2565,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { CODEX_BIN: '$(winpath "$codex_ctxenv_bin")', HOME: '$(winpath "$codex_ctxenv_home")' } };
+  env: { CODEX_BIN: '$codex_ctxenv_bin', HOME: '$codex_ctxenv_home' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexCtxEnv" | jq -e '.actual == "present"' >/dev/null \
@@ -2586,7 +2579,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { CODEX_BIN: '$(winpath "$codex_ctxenv_bin")', HOME: '$(winpath "$codex_ctxenv_home2")', CODEX_HOME: '$(winpath "$codex_ctxenv_codexhome")' } };
+  env: { CODEX_BIN: '$codex_ctxenv_bin', HOME: '$codex_ctxenv_home2', CODEX_HOME: '$codex_ctxenv_codexhome' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexCtxEnv2" | jq -e '.actual == "present"' >/dev/null \
@@ -2598,7 +2591,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'codex-cli');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { CODEX_BIN: '$(winpath "$codex_ctxenv_bin")', HOME: '$(winpath "$codex_ctxenv_home2")', CODEX_HOME: '' } };
+  env: { CODEX_BIN: '$codex_ctxenv_bin', HOME: '$codex_ctxenv_home2', CODEX_HOME: '' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outCodexEmptyHome" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2616,7 +2609,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$(winpath "$pc_armed_dir")' }) };
+  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$pc_armed_dir' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPCp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:cadence_armed present (pipeline-cadence armed): (got: $outPCp)"
@@ -2627,7 +2620,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$(winpath "$pc_unarmed_dir")' }) };
+  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$pc_unarmed_dir' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPCa" | jq -e '.actual == "absent"' >/dev/null || fail "cmd:cadence_armed absent (pipeline-cadence not armed): (got: $outPCa)"
@@ -2638,8 +2631,8 @@ outPCnr=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
-const ctx = { repoRoot: '$(winpath "$pc_no_resolver")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$(winpath "$pc_unarmed_dir")' }) };
+const ctx = { repoRoot: '$pc_no_resolver', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$pc_unarmed_dir' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPCnr" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:cadence_armed degraded (resolver missing — probe wiring broken): (got: $outPCnr)"
@@ -2650,7 +2643,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { PATH: '', PIPELINE_BAT_DIR: '$(winpath "$pc_unarmed_dir")', HIMMELCTL_BASH: '$no_such_bash_w' } };
+  env: { PATH: '', PIPELINE_BAT_DIR: '$pc_unarmed_dir', HIMMELCTL_BASH: '$no_such_bash_w' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPCse" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:cadence_armed degraded (spawn error, bash unresolvable): (got: $outPCse)"
@@ -2664,8 +2657,8 @@ outPCnf=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
-const ctx = { repoRoot: '$(winpath "$pc_bad_fn")', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$(winpath "$pc_unarmed_dir")' }) };
+const ctx = { repoRoot: '$pc_bad_fn', targetPath: '$repo_root_w', scope: 'user',
+  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$pc_unarmed_dir' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPCnf" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:cadence_armed degraded (unexpected rc=5 from cadence_runner_stamp): (got: $outPCnf)"
@@ -2674,16 +2667,16 @@ echo "ok: cmd:cadence_armed (pipeline-cadence) present/absent/degraded (resolver
 
 pc_unreadable_dir="$work/pc-unreadable-dir"; mkdir -p "$pc_unreadable_dir"
 chmod 000 "$pc_unreadable_dir" 2>/dev/null || true
-if bash -c "[ -r \"$(winpath "$pc_unreadable_dir")\" ]" 2>/dev/null; then
+if bash -c "[ -r \"$pc_unreadable_dir\" ]" 2>/dev/null; then
   chmod 755 "$pc_unreadable_dir" 2>/dev/null || true
-  echo "ok: cmd:cadence_armed unreadable-dir case SKIPPED — chmod 000 is not enforced for the owning user on this platform (Windows/NTFS); POSIX CI exercises it"
+  echo "ok: cmd:cadence_armed unreadable-dir case SKIPPED — chmod 000 is not enforced for the owning user here"
 else
   outPCur=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'pipeline-cadence');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$(winpath "$pc_unreadable_dir")' }) };
+  env: Object.assign({}, process.env, { PIPELINE_BAT_DIR: '$pc_unreadable_dir' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
   chmod 755 "$pc_unreadable_dir" 2>/dev/null || true
@@ -2717,7 +2710,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_present")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_present' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCp" | jq -e '.actual == "present"' >/dev/null \
@@ -2731,7 +2724,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_absent")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_absent' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCa" | jq -e '.actual == "absent"' >/dev/null \
@@ -2749,7 +2742,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_wrong_origin")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_wrong_origin' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCw" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2767,7 +2760,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_spoof")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_spoof' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCs" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2786,7 +2779,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_no_origin")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_no_origin' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCn" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2802,7 +2795,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_at_root")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_at_root' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCr" | jq -e '.actual == "present"' >/dev/null \
@@ -2818,7 +2811,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_ssh_port")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_ssh_port' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCp2" | jq -e '.actual == "present"' >/dev/null \
@@ -2831,26 +2824,26 @@ cat > "$hc_real_gitdir/config" <<'CFG'
 [remote "origin"]
 	url = https://github.com/NousResearch/hermes-agent.git
 CFG
-printf 'gitdir: %s\n' "$(winpath "$hc_real_gitdir")" > "$hc_home_gitdir_file/hermes-agent/.git"
+printf 'gitdir: %s\n' "$hc_real_gitdir" > "$hc_home_gitdir_file/hermes-agent/.git"
 outHCg=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_gitdir_file")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_gitdir_file' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCg" | jq -e '.actual == "present"' >/dev/null \
   || fail "cmd:hermes_checkout present (.git is a gitlink FILE — worktree/submodule shape — following the gitdir: pointer): (got: $outHCg)"
 
 hc_home_gitdir_broken="$work/hc-home-gitdir-broken"; mkdir -p "$hc_home_gitdir_broken/hermes-agent"
-printf 'gitdir: %s\n' "$(winpath "$work")/does-not-exist" > "$hc_home_gitdir_broken/hermes-agent/.git"
+printf 'gitdir: %s\n' "$work/does-not-exist" > "$hc_home_gitdir_broken/hermes-agent/.git"
 outHCgb=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_gitdir_broken")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_gitdir_broken' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCgb" | jq -e '.actual == "degraded"' >/dev/null \
@@ -2868,13 +2861,13 @@ cat > "$hc_wt_main_git/config" <<'CFG'
 CFG
 printf '../..\n' > "$hc_wt_main_git/worktrees/hermes-agent/commondir"
 mkdir -p "$hc_home_worktree/hermes-agent"
-printf 'gitdir: %s\n' "$(winpath "$hc_wt_main_git/worktrees/hermes-agent")" > "$hc_home_worktree/hermes-agent/.git"
+printf 'gitdir: %s\n' "$hc_wt_main_git/worktrees/hermes-agent" > "$hc_home_worktree/hermes-agent/.git"
 outHCwt=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HERMES_HOME: '$(winpath "$hc_home_worktree")' }) };
+  env: Object.assign({}, process.env, { HERMES_HOME: '$hc_home_worktree' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHCwt" | jq -e '.actual == "present"' >/dev/null \
@@ -2894,36 +2887,17 @@ outHClx=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-checkout');
-const env = Object.assign({}, process.env, { HOME: '$(winpath "$hc_home_linux_default")' });
+const env = Object.assign({}, process.env, { HOME: '$hc_home_linux_default' });
 delete env.HERMES_HOME;
-delete env.LOCALAPPDATA;
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHClx" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cmd:hermes_checkout present (Linux/macOS default root \$HOME/.hermes, no HERMES_HOME/LOCALAPPDATA): (got: $outHClx)"
+  || fail "cmd:hermes_checkout present (Linux/macOS default root \$HOME/.hermes, no HERMES_HOME): (got: $outHClx)"
 echo "$outHClx" | jq -e '.detail | contains("NousResearch/hermes-agent")' >/dev/null \
   || fail "cmd:hermes_checkout Linux-default detail should name the verified origin (got: $outHClx)"
 
-hc_home_winpath_lad="$work/hc-home-winpath-lad"; mkdir -p "$hc_home_winpath_lad/hermes/hermes-agent/.git"
-cat > "$hc_home_winpath_lad/hermes/hermes-agent/.git/config" <<'CFG'
-[remote "origin"]
-	url = https://github.com/NousResearch/hermes-agent.git
-CFG
-outHCwlad=$("$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'hermes-checkout');
-const env = Object.assign({}, process.env, { LOCALAPPDATA: '$(winpath "$hc_home_winpath_lad")' });
-delete env.HERMES_HOME;
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outHCwlad" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cmd:hermes_checkout present (Windows LOCALAPPDATA/hermes/hermes-agent, no HERMES_HOME): (got: $outHCwlad)"
-echo "$outHCwlad" | jq -e '.detail | contains("NousResearch/hermes-agent")' >/dev/null \
-  || fail "cmd:hermes_checkout LOCALAPPDATA-default detail should name the verified origin (got: $outHCwlad)"
-echo "ok: cmd:hermes_checkout — default root resolution: no HERMES_HOME/LOCALAPPDATA reads \$HOME/.hermes (Linux/macOS), LOCALAPPDATA set still reads \$LOCALAPPDATA/hermes (Windows unchanged)"
+echo "ok: cmd:hermes_checkout — default root resolution: no HERMES_HOME reads \$HOME/.hermes"
 
 depsCheck=$(jq -r '.items[] | select(.id=="hermes-lanes") | .deps | join(",")' "$manifest_path")
 [ "$depsCheck" = "hermes-checkout" ] || fail "manifest: hermes-lanes.deps should be exactly [\"hermes-checkout\"] (got: $depsCheck)"
@@ -2932,45 +2906,7 @@ echo "ok: hermes-lanes correctly deps on hermes-checkout (distinct probes: check
 cc_bat="$work/cc-batdir"; mkdir -p "$cc_bat"
 cc_cfg_missing="$work/cc-config-missing.json"
 
-cc_wscript="$work/cc-wscript-fake.sh"
-printf '#!/bin/sh\nexit 0\n' > "$cc_wscript"
-chmod +x "$cc_wscript"
-cc_wsh_powershell="$work/cc-wsh-powershell-fake.sh"
-printf '#!/bin/sh\necho ABSENT\n' > "$cc_wsh_powershell"
-chmod +x "$cc_wsh_powershell"
-
-cc_sched_state="$work/cc-schtasks-state"; mkdir -p "$cc_sched_state/tasks"
-cc_schtasks="$work/cc-schtasks-fake.sh"
-cat > "$cc_schtasks" <<FAKE
-#!/usr/bin/env bash
-STATE="$cc_sched_state"
-FAKE
-cat >> "$cc_schtasks" <<'FAKE'
-tn=""; mode=""
-args=("$@")
-i=0
-while [ $i -lt ${#args[@]} ]; do
-    case "${args[$i]}" in
-        /query) mode="/query" ;;
-        /tn) i=$((i+1)); tn="${args[$i]}" ;;
-    esac
-    i=$((i+1))
-done
-if [ -e "$STATE/fail-query" ]; then
-    echo "ERROR: Access is denied." >&2
-    exit 1
-fi
-if [ "$mode" = "/query" ] && [ -n "$tn" ]; then
-    if [ -f "$STATE/tasks/$tn" ]; then
-        printf 'TaskName:      \\%s\nNext Run Time: 6/15/2026 3:00:00 AM\n' "$tn"
-        exit 0
-    fi
-    echo "ERROR: The system cannot find the file specified." >&2
-    exit 1
-fi
-exit 1
-FAKE
-chmod +x "$cc_schtasks"
+cc_sched_state="$work/cc-sched-state"; mkdir -p "$cc_sched_state/tasks"
 
 cc_crontab="$work/cc-crontab-fake.sh"
 cat > "$cc_crontab" <<FAKE
@@ -2998,12 +2934,9 @@ chmod +x "$cc_crontab"
 
 run_cc() {
   local cfgPath="$1"
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" \
-  PIPELINE_BAT_DIR="$(winpath "$cc_bat")" \
-  PIPELINE_SCHTASKS="$cc_schtasks" \
+  HIMMEL_LUNA_CONFIG_PATH="$cfgPath" \
+  PIPELINE_BAT_DIR="$cc_bat" \
   PIPELINE_CRONTAB="$cc_crontab" \
-  CADENCE_WSCRIPT_BIN="$cc_wscript" \
-  CADENCE_WSH_POWERSHELL="$cc_wsh_powershell" \
   "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
@@ -3031,15 +2964,15 @@ echo "$outCCleft" | jq -e '.detail | contains("unmanaged leftovers")' >/dev/null
 echo "ok: cadence-coherence — enabled:false with a scheduler task surviving reads degraded (unmanaged leftover), never cleanAbsence"
 rm -f "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
 
-: > "$cc_bat/pipeline-harvest.bat"
+: > "$cc_bat/pipeline-harvest.sh"
 outCCbug=$(run_cc "$work/cc-enabled.json")
 echo "$outCCbug" | jq -e '.actual == "absent" and (.cleanAbsence // false) == false' >/dev/null \
   || fail "cadence-coherence: enabled:true + a runner file present but NO scheduler task registered must read absent, never present (got: $outCCbug)"
 echo "ok: cadence-coherence — RED: a runner file's mere presence, with nothing actually registered in the scheduler, does not read green (the CR round-10 finding)"
 
-: > "$cc_bat/pipeline-fetch-health.bat"
-: > "$cc_bat/pipeline-synthesize.bat"
-: > "$cc_bat/pipeline-health.bat"
+: > "$cc_bat/pipeline-fetch-health.sh"
+: > "$cc_bat/pipeline-synthesize.sh"
+: > "$cc_bat/pipeline-health.sh"
 touch "$cc_sched_state/tasks/HIMMEL-Pipeline-FetchHealth" "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest" \
   "$cc_sched_state/tasks/HIMMEL-Pipeline-Synthesize" "$cc_sched_state/tasks/HIMMEL-Pipeline-Health"
 outCCok=$(run_cc "$work/cc-enabled.json")
@@ -3055,7 +2988,7 @@ echo "$outCCpartial" | jq -e '.detail | contains("3/4")' >/dev/null \
   || fail "cadence-coherence: partial-drift detail should name the fraction (got: $outCCpartial)"
 echo "ok: cadence-coherence — enabled:true with a partial schedule/task match reads degraded, naming the drift"
 rm -f "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
-rm -f "$cc_bat"/*.bat
+rm -f "$cc_bat"/*.sh
 
 outCCfail=$(run_cc "$work/cc-enabled.json")
 echo "$outCCfail" | jq -e '.actual == "absent" and (.cleanAbsence // false) == false' >/dev/null \
@@ -3076,8 +3009,8 @@ cc_logs="pipeline-fetch-health pipeline-harvest pipeline-synthesize pipeline-hea
 cc_arm_all() { for t in $cc_tasks; do : > "$cc_sched_state/tasks/$t"; done; }
 cc_disarm_all() { for t in $cc_tasks; do rm -f "$cc_sched_state/tasks/$t"; done; }
 cc_fresh_logs() { for l in $cc_logs; do echo '[exit rc=0]' > "$cc_bat/$l.log"; done; }
-cc_age_log() { "$node_bin" -e "const t=(Date.now()-$2*1000)/1000;require('fs').utimesSync('$(winpath "$cc_bat")/$1.log',t,t)"; }
-cc_clean() { cc_disarm_all; rm -f "$cc_bat"/*.log "$cc_bat"/*.bat; }
+cc_age_log() { "$node_bin" -e "const t=(Date.now()-$2*1000)/1000;require('fs').utimesSync('$cc_bat/$1.log',t,t)"; }
+cc_clean() { cc_disarm_all; rm -f "$cc_bat"/*.log "$cc_bat"/*.sh; }
 
 cc_arm_all; cc_fresh_logs
 outCCa=$(run_cc "$cc_cfg_missing")
@@ -3151,11 +3084,11 @@ phi_vault="$work/phi-vault"; mkdir -p "$phi_vault"
 phi_home="$work/phi-home"; mkdir -p "$phi_home/.config/claude-glm"
 phi_cfg="$work/phi-config.json"
 cat > "$phi_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"$(winpath "$phi_vault")","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
+{"version":1,"luna":{"vaultPath":"$phi_vault","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
 JSON
 
 run_phi() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_cfg")" HOME="$(winpath "$phi_home")" USERPROFILE="$(winpath "$phi_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_cfg" HOME="$phi_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3175,7 +3108,7 @@ echo "$outPHImarkerOnly" | jq -e '.actual == "degraded"' >/dev/null \
   || fail "phi-coherence: a .salus marker with no phi-roots entry should read degraded (partial): (got: $outPHImarkerOnly)"
 echo "ok: phi-coherence — a .salus marker with no phi-roots entry reads degraded (egress enforcement may not see it)"
 
-printf '%s\n' "$(winpath "$phi_vault")" > "$phi_home/.config/claude-glm/phi-roots"
+printf '%s\n' "$phi_vault" > "$phi_home/.config/claude-glm/phi-roots"
 outPHIboth=$(run_phi)
 echo "$outPHIboth" | jq -e '.actual == "present"' >/dev/null \
   || fail "phi-coherence: a .salus marker AND a matching phi-roots entry should read present (coherent): (got: $outPHIboth)"
@@ -3192,12 +3125,12 @@ phi_case_vault="$work/PHI-Case-Vault"; mkdir -p "$phi_case_vault"
 : > "$phi_case_vault/.salus"
 phi_case_cfg="$work/phi-case-config.json"
 cat > "$phi_case_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"$(winpath "$phi_case_vault")","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
+{"version":1,"luna":{"vaultPath":"$phi_case_vault","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
 JSON
-printf '%s\n' "$(winpath "$phi_case_vault" | tr '[:lower:]' '[:upper:]')" > "$phi_home/.config/claude-glm/phi-roots"
+printf '%s\n' "$(printf '%s' "$phi_case_vault" | tr '[:lower:]' '[:upper:]')" > "$phi_home/.config/claude-glm/phi-roots"
 
 run_phi_platform() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_case_cfg")" HOME="$(winpath "$phi_home")" USERPROFILE="$(winpath "$phi_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_case_cfg" HOME="$phi_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3221,7 +3154,7 @@ cat > "$phi_tilde_cfg" <<JSON
 JSON
 
 run_phi_tilde() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_tilde_cfg")" HOME="$(winpath "$phi_tilde_home")" USERPROFILE="$(winpath "$phi_tilde_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_tilde_cfg" HOME="$phi_tilde_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3241,13 +3174,13 @@ phi_tilde2_vault="$phi_tilde_home/Documents/luna2"; mkdir -p "$phi_tilde2_vault"
 : > "$phi_tilde2_vault/.salus"
 phi_tilde2_cfg="$work/phi-tilde2-config.json"
 cat > "$phi_tilde2_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"$(winpath "$phi_tilde2_vault")","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
+{"version":1,"luna":{"vaultPath":"$phi_tilde2_vault","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
 JSON
 # shellcheck disable=SC2088  # deliberate literal '~': the fixture proves the
 printf '%s\n' '~/Documents/luna2' > "$phi_tilde_home/.config/claude-glm/phi-roots"
 
 run_phi_tilde2() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_tilde2_cfg")" HOME="$(winpath "$phi_tilde_home")" USERPROFILE="$(winpath "$phi_tilde_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_tilde2_cfg" HOME="$phi_tilde_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3270,7 +3203,7 @@ cat > "$phi_tildebs_cfg" <<'JSON'
 JSON
 
 run_phi_tildebs() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_tildebs_cfg")" HOME="$(winpath "$phi_tildebs_home")" USERPROFILE="$(winpath "$phi_tildebs_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_tildebs_cfg" HOME="$phi_tildebs_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3290,13 +3223,13 @@ phi_tildebs2_vault="$phi_tildebs_home/Documents/luna2"; mkdir -p "$phi_tildebs2_
 : > "$phi_tildebs2_vault/.salus"
 phi_tildebs2_cfg="$work/phi-tildebs2-config.json"
 cat > "$phi_tildebs2_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"$(winpath "$phi_tildebs2_vault")","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
+{"version":1,"luna":{"vaultPath":"$phi_tildebs2_vault","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
 JSON
 # shellcheck disable=SC2088  # deliberate literal '~': the fixture proves the
 printf '%s\n' '~\Documents\luna2' > "$phi_tildebs_home/.config/claude-glm/phi-roots"
 
 run_phi_tildebs2() {
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$phi_tildebs2_cfg")" HOME="$(winpath "$phi_tildebs_home")" USERPROFILE="$(winpath "$phi_tildebs_home")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$phi_tildebs2_cfg" HOME="$phi_tildebs_home" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'phi-coherence');
@@ -3313,7 +3246,7 @@ rm -f "$phi_tildebs_home/.config/claude-glm/phi-roots"
 
 ea_bat="$work/ea-batdir"; mkdir -p "$ea_bat"
 
-outEAnone=$(PIPELINE_BAT_DIR="$(winpath "$ea_bat")" "$node_bin" -e "
+outEAnone=$(PIPELINE_BAT_DIR="$ea_bat" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'engine-allowlist');
@@ -3325,7 +3258,7 @@ echo "$outEAnone" | jq -e '.actual == "absent" and .cleanAbsence == true' >/dev/
 echo "ok: engine-allowlist — no luna cadence worker with a known engine requirement armed reads absent, cleanAbsence:true"
 
 : > "$ea_bat/pipeline-health.sh"
-outEAok=$(PIPELINE_BAT_DIR="$(winpath "$ea_bat")" "$node_bin" -e "
+outEAok=$(PIPELINE_BAT_DIR="$ea_bat" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'engine-allowlist');
@@ -3336,7 +3269,7 @@ echo "$outEAok" | jq -e '.actual == "present"' >/dev/null \
   || fail "engine-allowlist: health armed, its real required suffix present in the live allow-list, should read present (got: $outEAok)"
 echo "ok: engine-allowlist — an armed worker whose required engine(s) ARE present in the real cadence-approve-engines.sh allow-list reads present"
 
-outEAmissing=$(PIPELINE_BAT_DIR="$(winpath "$ea_bat")" "$node_bin" -e "
+outEAmissing=$(PIPELINE_BAT_DIR="$ea_bat" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = {
   id: 'engine-allowlist-fixture', probe: {
@@ -3353,15 +3286,15 @@ echo "$outEAmissing" | jq -e '.actual == "absent" and (.cleanAbsence // false) =
 echo "$outEAmissing" | jq -e '.detail | contains("health") and contains("no/such/engine-script-exists.py")' >/dev/null \
   || fail "engine-allowlist: missing-suffix detail should name the worker + the missing suffix (got: $outEAmissing)"
 echo "ok: engine-allowlist — an armed worker missing a required engine from the live allow-list reads absent (the silent-04:00-stall class), never cleanAbsence"
-rm -f "$ea_bat"/*.bat "$ea_bat"/*.sh
+rm -f "$ea_bat"/*.sh
 
 bh_dir="$work/bh-dir"; mkdir -p "$bh_dir/.claude/channels/telegram"
 
-outBHabs=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/bh-config-missing.json")" "$node_bin" -e "
+outBHabs=$(HIMMEL_LUNA_CONFIG_PATH="$work/bh-config-missing.json" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$bh_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$bh_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outBHabs" | jq -e '.actual == "absent" and .cleanAbsence == true' >/dev/null \
@@ -3382,11 +3315,11 @@ JSON
 
 run_bh_cfg() {
   local cfgPath="$1"
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" "$node_bin" -e "
+  HIMMEL_LUNA_CONFIG_PATH="$cfgPath" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$bh_cfg_dir")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$bh_cfg_dir', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -3420,7 +3353,7 @@ run_bh_other() {
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$bh_dir")', scope: 'project', platform: '$1', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$bh_dir', scope: 'project', platform: '$1', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -3503,12 +3436,12 @@ run_bh_posix() {
   local platformOverride="${2:-linux}"
   local pathVal
   pathVal="$bh_posix_stub:$(scrub_path "$PATH" systemctl pgrep lsof)"
-  PATH="$pathVal" BH_STUB_LOG="$(winpath "$bh_posix_log")" BH_STUB_STATE="$(winpath "$bh_posix_state")" \
+  PATH="$pathVal" BH_STUB_LOG="$bh_posix_log" BH_STUB_STATE="$bh_posix_state" \
     BH_PGREP_N="${BH_PGREP_N:-0}" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$(winpath "$repoRootOverride")', targetPath: '$(winpath "$bh_dir")', scope: 'project', platform: '$platformOverride', procRoot: '$(winpath "$bh_proc_root")', env: process.env };
+const ctx = { repoRoot: '$repoRootOverride', targetPath: '$bh_dir', scope: 'project', platform: '$platformOverride', procRoot: '$bh_proc_root', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -3789,11 +3722,11 @@ printf '9002\n' > "$bh_proc_root/9001/task/9001/children"
 printf '%s\0' bun poller.ts > "$bh_proc_root/9002/cmdline"
 ln -sf "$repo_root" "$bh_proc_root/9002/cwd"
 rm -f "$bh_posix_log" "$bh_posix_state/no-unit"; echo 9001 > "$bh_posix_state/mainpid"; echo active > "$bh_posix_state/activestate"
-outBHlinuxN=$(PATH="$bh_posix_stub_nopgrep:$(scrub_path "$PATH" systemctl pgrep)" BH_STUB_LOG="$(winpath "$bh_posix_log")" BH_STUB_STATE="$(winpath "$bh_posix_state")" "$node_bin" -e "
+outBHlinuxN=$(PATH="$bh_posix_stub_nopgrep:$(scrub_path "$PATH" systemctl pgrep)" BH_STUB_LOG="$bh_posix_log" BH_STUB_STATE="$bh_posix_state" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$(winpath "$repo_root_w")', targetPath: '$(winpath "$bh_dir")', scope: 'project', platform: 'linux', procRoot: '$(winpath "$bh_proc_root")', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$bh_dir', scope: 'project', platform: 'linux', procRoot: '$bh_proc_root', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 if bh_posix_log_has "show telegram-bridge.service"; then
@@ -4002,13 +3935,13 @@ run_bh_darwin() {
   local stubDir="${1:-$bh_darwin_stub}"
   local pathVal
   pathVal="$stubDir:$(scrub_path "$PATH" systemctl pgrep ps lsof)"
-  PATH="$pathVal" BH_STUB_LOG="$(winpath "$bh_darwin_log")" \
+  PATH="$pathVal" BH_STUB_LOG="$bh_darwin_log" \
     BH_PGREP_N="${BH_PGREP_N:-0}" BH_POLLER_RUNNING="${BH_POLLER_RUNNING:-0}" BH_LSOF_MODE="${BH_LSOF_MODE:-ok}" BH_LSOF_CWD="${BH_LSOF_CWD:-$repo_root}" \
     "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'bridge-health');
-const ctx = { repoRoot: '$(winpath "$repo_root_w")', targetPath: '$(winpath "$bh_dir")', scope: 'project', platform: 'darwin', procRoot: '$(winpath "$bh_darwin_proc_root")', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$bh_dir', scope: 'project', platform: 'darwin', procRoot: '$bh_darwin_proc_root', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -4114,7 +4047,7 @@ printf '{not valid json' > "$bp_cfg_malformed"
 
 run_bp() {
   local cfgPath="$1"; shift
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" "$node_bin" -e "$1"
+  HIMMEL_LUNA_CONFIG_PATH="$cfgPath" "$node_bin" -e "$1"
 }
 
 bp_item_js='const { runProbe } = require("'"$probes_lib_w"'");
@@ -4175,8 +4108,8 @@ run_bp_linux() {
   local unitDir="$1" cfgPath="$2"
   local pathVal
   pathVal="$bp_stub:$(scrub_path "$PATH" systemctl loginctl)"
-  HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$(winpath "$unitDir")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgPath")" \
-    PATH="$pathVal" BP_STUB_LOG="$(winpath "$bp_stub_log")" BP_STUB_STATE="$(winpath "$bp_stub_state")" "$node_bin" -e "
+  HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$unitDir" HIMMEL_LUNA_CONFIG_PATH="$cfgPath" \
+    PATH="$pathVal" BP_STUB_LOG="$bp_stub_log" BP_STUB_STATE="$bp_stub_state" "$node_bin" -e "
 $bp_item_js
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'linux', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -4284,16 +4217,16 @@ chmod +x "$bp_ctxenv_stub/loginctl"
 bp_ctxenv_unit_dir="$work/bp-ctxenv-unit-dir"; mkdir -p "$bp_ctxenv_unit_dir"
 : > "$bp_ctxenv_unit_dir/telegram-bridge.service"
 bp_ctxenv_log="$work/bp-ctxenv-stub.log"; rm -f "$bp_ctxenv_log"
-outBPctxEnvSpawn=$(HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$(winpath "$bp_ctxenv_unit_dir")" \
+outBPctxEnvSpawn=$(HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$bp_ctxenv_unit_dir" \
   PATH="$(scrub_path "$PATH" systemctl loginctl)" "$node_bin" -e "
 $bp_item_js
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'linux',
   env: {
-    PATH: '$(winpath "$bp_ctxenv_stub")',
+    PATH: '$bp_ctxenv_stub',
     USER: 'ctxenv-user',
-    HOME: '$(winpath "$work")',
-    HIMMEL_LUNA_CONFIG_PATH: '$(winpath "$bp_cfg_enabled")',
-    BP_STUB_LOG: '$(winpath "$bp_ctxenv_log")',
+    HOME: '$work',
+    HIMMEL_LUNA_CONFIG_PATH: '$bp_cfg_enabled',
+    BP_STUB_LOG: '$bp_ctxenv_log',
   } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4335,15 +4268,15 @@ cat > "$pb_home/.claude/channels/telegram/access.json" <<'JSON'
 JSON
 pb_cfg_envpath="$work/pb-config-envpath.json"
 cat > "$pb_cfg_envpath" <<JSON
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$(winpath "$pb_configured_env_dir/bridge.env")","whisper":{"cli":null,"model":"ggml-small.bin"}}}
+{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$pb_configured_env_dir/bridge.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
 JSON
 
-outPB9=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$pb_cfg_envpath")" "$node_bin" -e "
+outPB9=$(HIMMEL_LUNA_CONFIG_PATH="$pb_cfg_envpath" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$pb_home")', TELEGRAM_ENV: undefined }) };
+  env: Object.assign({}, process.env, { HOME: '$pb_home', TELEGRAM_ENV: undefined }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPB9" | jq -e '.actual == "absent" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
@@ -4354,12 +4287,12 @@ pb_override_env_dir="$work/pb-override-env"; mkdir -p "$pb_override_env_dir"
 cat > "$pb_override_env_dir/override.env" <<'ENV'
 TELEGRAM_BOT_TOKEN=env-override-token-marker
 ENV
-outPB10=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$pb_cfg_envpath")" "$node_bin" -e "
+outPB10=$(HIMMEL_LUNA_CONFIG_PATH="$pb_cfg_envpath" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$pb_home")', TELEGRAM_ENV: '$(winpath "$pb_override_env_dir/override.env")' }) };
+  env: Object.assign({}, process.env, { HOME: '$pb_home', TELEGRAM_ENV: '$pb_override_env_dir/override.env' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPB10" | jq -e '.actual == "present"' >/dev/null \
@@ -4377,11 +4310,11 @@ for m in ggml-small.bin typed.bin in-env-file.bin in-process-env.bin; do printf 
 printf 'stub-binary' > "$work/bu-typed-cli"; chmod +x "$work/bu-typed-cli"
 bu_cfg="$work/bu-config.json"
 cat > "$bu_cfg" <<JSON
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$(winpath "$work/bu-typed.env")","whisper":{"cli":"$(winpath "$work/bu-typed-cli")","model":"typed.bin"}}}
+{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$work/bu-typed.env","whisper":{"cli":"$work/bu-typed-cli","model":"typed.bin"}}}
 JSON
 run_bu() {
-  HOME="$(winpath "$bu_home")" PATH="$(winpath "$wr_emptypath")" WHISPER_DIR='' WHISPER_CLI='' TELEGRAM_ENV='' WHISPER_MODEL="$2" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$bu_cfg")" "$node_bin" -e "
+  HOME="$bu_home" PATH="$wr_emptypath" WHISPER_DIR='' WHISPER_CLI='' TELEGRAM_ENV='' WHISPER_MODEL="$2" \
+    HIMMEL_LUNA_CONFIG_PATH="$bu_cfg" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = $1;
@@ -4392,7 +4325,7 @@ bu_whisper_item="{ id: 'whisper-transcription', probe: { type: 'cmd:whisper_read
 out_bu=$(run_bu "$bu_whisper_item" '')
 echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("ggml-small.bin"))' >/dev/null \
   || fail "status names the model the bridge uses, not the one in config.json or the .env file (got: $out_bu)"
-out_bu=$(run_bu "$bu_whisper_item" "$(winpath "$bu_whisper/in-process-env.bin")")
+out_bu=$(run_bu "$bu_whisper_item" "$bu_whisper/in-process-env.bin")
 echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("in-process-env.bin"))' >/dev/null \
   || fail "status names the model set in the process environment (got: $out_bu)"
 out_bu=$(run_bu "manifest.items.find((i) => i.id === 'telegram-bridge')" '')
@@ -4404,12 +4337,12 @@ pb_tilde_env_dir="$pb_home/tilde-env-dir"; mkdir -p "$pb_tilde_env_dir"
 cat > "$pb_tilde_env_dir/tilde.env" <<'ENV'
 TELEGRAM_BOT_TOKEN=tilde-slash-override-token-marker
 ENV
-outPB10b=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$pb_cfg_envpath")" "$node_bin" -e "
+outPB10b=$(HIMMEL_LUNA_CONFIG_PATH="$pb_cfg_envpath" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'telegram-bridge');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { HOME: '$(winpath "$pb_home")', TELEGRAM_ENV: '~/tilde-env-dir/tilde.env' }) };
+  env: Object.assign({}, process.env, { HOME: '$pb_home', TELEGRAM_ENV: '~/tilde-env-dir/tilde.env' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPB10b" | jq -e '.actual == "present"' >/dev/null \
@@ -4420,29 +4353,29 @@ pb_no_config="$work/pb-no-config.json"
 pb_whisper_dir="$work/pb-whisper-dir"; mkdir -p "$pb_whisper_dir"
 printf 'stub-binary' > "$pb_whisper_dir/whisper-cli"; chmod +x "$pb_whisper_dir/whisper-cli"
 printf 'stub-model' > "$pb_whisper_dir/ggml-small.bin"
-outPBnoConfig=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$pb_no_config")" "$node_bin" -e "
+outPBnoConfig=$(HIMMEL_LUNA_CONFIG_PATH="$pb_no_config" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$pb_whisper_dir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$pb_whisper_dir', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPBnoConfig" | jq -e '.actual == "present"' >/dev/null \
   || fail "Part B regression: whisper_ready with NO config file at all should behave exactly as before this ticket (got: $outPBnoConfig)"
 echo "ok: Part B regression — cmd:whisper_ready with no config file at all resolves exactly as before this ticket"
 
-outPBwhisperMalformed=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$bp_cfg_malformed")" "$node_bin" -e "
+outPBwhisperMalformed=$(HIMMEL_LUNA_CONFIG_PATH="$bp_cfg_malformed" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$pb_whisper_dir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
+  env: Object.assign({}, process.env, { PATH: '$wr_emptypath', WHISPER_DIR: '$pb_whisper_dir', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outPBwhisperMalformed" | jq -e '.actual == "present"' >/dev/null \
   || fail "Part B: cmd:whisper_ready does not read config.json, so a malformed one changes nothing (got: $outPBwhisperMalformed)"
 echo "ok: Part B — cmd:whisper_ready does not depend on config.json"
 
-real_bash_w="$(winpath "$(command -v bash)")"
+real_bash_w="$(command -v bash)"
 
 sabotage_bash_dir="$work/sabotage-bash-bin"; mkdir -p "$sabotage_bash_dir"
 sabotage_bash="$sabotage_bash_dir/bash"
@@ -4453,7 +4386,7 @@ STUB
 chmod +x "$sabotage_bash"
 sabotage_path="$sabotage_bash_dir:$PATH"
 
-outHWreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" HANDOVER_DIR="$(winpath "$hd_present_dir")" "$node_bin" -e "
+outHWreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" HANDOVER_DIR="$hd_present_dir" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
@@ -4462,9 +4395,9 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHWreg" | jq -e '.actual == "present"' >/dev/null \
   || fail "regression: handover-wiring should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHWreg)"
-echo "ok: regression — handover-wiring reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+echo "ok: regression — handover-wiring reads present via HIMMELCTL_BASH even with a sabotage bash first on PATH"
 
-outHWnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" HANDOVER_DIR="$(winpath "$hd_present_dir")" "$node_bin" -e "
+outHWnc=$(HIMMELCTL_BASH="$sabotage_bash" HANDOVER_DIR="$hd_present_dir" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
@@ -4479,18 +4412,18 @@ outHLreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_repo_present', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHLreg" | jq -e '.actual == "present"' >/dev/null \
   || fail "regression: hermes-lanes should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outHLreg)"
-echo "ok: regression — hermes-lanes (cmd:has_hermes) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+echo "ok: regression — hermes-lanes (cmd:has_hermes) reads present via HIMMELCTL_BASH even with a sabotage bash first on PATH"
 
-outHLnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" "$node_bin" -e "
+outHLnc=$(HIMMELCTL_BASH="$sabotage_bash" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'hermes-lanes');
-const ctx = { repoRoot: '$(winpath "$hh_repo_present")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$hh_repo_present', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHLnc" | jq -e '.actual != "present"' >/dev/null \
@@ -4501,18 +4434,18 @@ outDGreg=$(PATH="$sabotage_path" HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$idh_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_present', targetPath: '$idh_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDGreg" | jq -e '.actual == "present"' >/dev/null \
   || fail "regression: doc-guard-map should read present via HIMMELCTL_BASH despite a sabotage 'bash' shadowing PATH (got: $outDGreg)"
-echo "ok: regression — doc-guard-map (cmd:is_himmel_dev) reads present via HIMMELCTL_BASH even with a WSL-launcher-shaped sabotage bash first on PATH"
+echo "ok: regression — doc-guard-map (cmd:is_himmel_dev) reads present via HIMMELCTL_BASH even with a sabotage bash first on PATH"
 
-outDGnc=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" "$node_bin" -e "
+outDGnc=$(HIMMELCTL_BASH="$sabotage_bash" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'doc-guard-map');
-const ctx = { repoRoot: '$(winpath "$idh_present")', targetPath: '$(winpath "$idh_present")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$idh_present', targetPath: '$idh_present', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDGnc" | jq -e '.actual != "present"' >/dev/null \
@@ -4531,7 +4464,7 @@ echo "$outBDhealthy" | jq -e --arg b "$real_bash_w" '.detail == $b' >/dev/null \
   || fail "toolchain bash present detail should be the resolved bash path (got: $outBDhealthy, expected: $real_bash_w)"
 echo "ok: toolchain bash (probeBashDep) reads present with the resolved bash path as detail when it can source scripts/guardrails/lib.sh"
 
-outBDstub=$(HIMMELCTL_BASH="$(winpath "$sabotage_bash")" "$node_bin" -e "
+outBDstub=$(HIMMELCTL_BASH="$sabotage_bash" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'bash', probe: { type: 'dep', cmd: 'bash' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env: process.env };
@@ -4559,7 +4492,7 @@ bd_no_proof="$work/bd-no-proof"; mkdir -p "$bd_no_proof"
 outBDnoproof=$(HIMMELCTL_BASH="$real_bash_w" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'bash', probe: { type: 'dep', cmd: 'bash' } };
-const ctx = { repoRoot: '$(winpath "$bd_no_proof")', targetPath: '$(winpath "$bd_no_proof")', scope: 'user', env: process.env };
+const ctx = { repoRoot: '$bd_no_proof', targetPath: '$bd_no_proof', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outBDnoproof" | jq -e '.actual == "present"' >/dev/null \
@@ -4572,14 +4505,14 @@ hd_slow_repo="$work/hd-slow-resolver"; mkdir -p "$hd_slow_repo/scripts/lib"
 hd_slow_root="$work/hd-slow-root"; mkdir -p "$hd_slow_root"
 cat > "$hd_slow_repo/scripts/lib/handover-path.sh" <<SLOWHD
 sleep 4
-handover_root() { printf '%s\n' '$(winpath "$hd_slow_root")'; }
+handover_root() { printf '%s\n' '$hd_slow_root'; }
 SLOWHD
 outHDover=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
 const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '2' });
-const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$hd_slow_repo")', scope: 'project', env };
+const ctx = { repoRoot: '$hd_slow_repo', targetPath: '$hd_slow_repo', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDover" | jq -e '.actual == "degraded"' >/dev/null \
@@ -4592,7 +4525,7 @@ outHDunder=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$hd_slow_repo")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$hd_slow_repo', targetPath: '$hd_slow_repo', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDunder" | jq -e '.actual == "present"' >/dev/null \
@@ -4606,7 +4539,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
 const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '0.0004' });
-const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$hd_slow_repo")', scope: 'project', env };
+const ctx = { repoRoot: '$hd_slow_repo', targetPath: '$hd_slow_repo', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDsubms" | jq -e '.actual == "present"' >/dev/null \
@@ -4618,7 +4551,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
 const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '1e308' });
-const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$hd_slow_repo")', scope: 'project', env };
+const ctx = { repoRoot: '$hd_slow_repo', targetPath: '$hd_slow_repo', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDhuge" | jq -e '.actual == "present"' >/dev/null \
@@ -4630,7 +4563,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
 const env = Object.assign({}, process.env, { HIMMELCTL_PROBE_TIMEOUT_SECS: '1.5' });
-const ctx = { repoRoot: '$(winpath "$hd_slow_repo")', targetPath: '$(winpath "$hd_slow_repo")', scope: 'project', env };
+const ctx = { repoRoot: '$hd_slow_repo', targetPath: '$hd_slow_repo', scope: 'project', env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDfrac" | jq -e '.actual == "degraded"' >/dev/null \
@@ -4647,7 +4580,7 @@ outHDslowNc=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const ctx = { repoRoot: '$(winpath "$hd_slow_fail_repo")', targetPath: '$(winpath "$hd_slow_fail_repo")', scope: 'project', env: process.env };
+const ctx = { repoRoot: '$hd_slow_fail_repo', targetPath: '$hd_slow_fail_repo', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outHDslowNc" | jq -e '.actual != "present"' >/dev/null \
@@ -4702,12 +4635,12 @@ purity_vault="$work/purity-vault"; mkdir -p "$purity_vault"
 purity_before=$(snapshot_dir "$purity_root")
 purity_vault_before=$(snapshot_dir "$purity_vault")
 
-sweepOut=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/purity-luna-config.json")" "$node_bin" -e "
+sweepOut=$(HIMMEL_LUNA_CONFIG_PATH="$work/purity-luna-config.json" "$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const repoRoot = '$(winpath "$purity_root")';
-const targetPath = '$(winpath "$purity_root")';
-const vaultPath = '$(winpath "$purity_vault")';
+const repoRoot = '$purity_root';
+const targetPath = '$purity_root';
+const vaultPath = '$purity_vault';
 const results = [];
 for (const item of manifest.items) {
   const scope = item.scopes.includes('project') ? 'project' : 'user';
@@ -4733,15 +4666,15 @@ dl_repo="$work/dl-resolver"; mkdir -p "$dl_repo/scripts/lib"
 dl_root="$work/dl-root"; mkdir -p "$dl_root"
 dl_marker="$work/dl-spawned"
 cat > "$dl_repo/scripts/lib/handover-path.sh" <<DLHD
-touch '$(winpath "$dl_marker")'
+touch '$dl_marker'
 sleep 6
-handover_root() { printf '%s\n' '$(winpath "$dl_root")'; }
+handover_root() { printf '%s\n' '$dl_root'; }
 DLHD
 outDLexp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const ctx = { repoRoot: '$(winpath "$dl_repo")', targetPath: '$(winpath "$dl_repo")', scope: 'project', env: process.env, deadline: Date.now() - 1 };
+const ctx = { repoRoot: '$dl_repo', targetPath: '$dl_repo', scope: 'project', env: process.env, deadline: Date.now() - 1 };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outDLexp" | jq -e '.actual == "degraded" and (.detail | contains("whole-run deadline"))' >/dev/null \
@@ -4754,7 +4687,7 @@ outDLclamp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'handover-wiring');
-const ctx = { repoRoot: '$(winpath "$dl_repo")', targetPath: '$(winpath "$dl_repo")', scope: 'project', env: process.env, deadline: Date.now() + 1500 };
+const ctx = { repoRoot: '$dl_repo', targetPath: '$dl_repo', scope: 'project', env: process.env, deadline: Date.now() + 1500 };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 dl_elapsed=$(( $(date +%s) - dl_t0 ))
@@ -4785,7 +4718,7 @@ const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'cadence-runs-$1');
 if (!item) { console.log(JSON.stringify({ actual: 'degraded', detail: 'no manifest item cadence-runs-$1' })); process.exit(0); }
-const ctx = { repoRoot: '$(winpath "$cr_root")', targetPath: '$(winpath "$cr_root")', scope: 'user', env: { ...process.env, HIMMEL_LUNA_CONFIG_PATH: '$(winpath "$cr_luna_cfg")' } };
+const ctx = { repoRoot: '$cr_root', targetPath: '$cr_root', scope: 'user', env: { ...process.env, HIMMEL_LUNA_CONFIG_PATH: '$cr_luna_cfg' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -4897,7 +4830,7 @@ sc_probe() {
 const { runProbe } = require('$probes_lib_w');
 const item = { id: 'statechart', probe: { type: 'cmd:statechart_ready' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { HOME: '$(winpath "$work")/nohome', XDG_DATA_HOME: '$(winpath "$1")' } };
+  env: { HOME: '$work/nohome', XDG_DATA_HOME: '$1' } };
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
@@ -4917,14 +4850,14 @@ echo "ok: cmd:statechart_ready — relative prerequisite paths read degraded"
 sc_xdg_bad="$sc_root/badjar"; mkdir -p "$sc_xdg_bad/himmel/statechart"
 sc_java="$sc_root/fake-java"; printf '#!/bin/sh\nexit 0\n' > "$sc_java"; chmod +x "$sc_java"
 sc_jar="$sc_root/tla2tools.jar"; printf 'not the pinned jar\n' > "$sc_jar"
-printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$(winpath "$sc_java")" "$(winpath "$sc_jar")" > "$sc_xdg_bad/himmel/statechart/env"
+printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$sc_java" "$sc_jar" > "$sc_xdg_bad/himmel/statechart/env"
 outSCbad=$(sc_probe "$sc_xdg_bad")
 echo "$outSCbad" | jq -e '.actual == "degraded" and (.detail | contains("not the pinned tla2tools 1.7.4"))' >/dev/null \
   || fail "cmd:statechart_ready: a jar that is not the pinned bytes must read degraded (got: $outSCbad)"
 echo "ok: cmd:statechart_ready — a non-pinned jar reads degraded, never present"
 
 sc_xdg_nojava="$sc_root/nojava"; mkdir -p "$sc_xdg_nojava/himmel/statechart"
-printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$(winpath "$sc_root/no-such-java")" "$(winpath "$sc_jar")" > "$sc_xdg_nojava/himmel/statechart/env"
+printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$sc_root/no-such-java" "$sc_jar" > "$sc_xdg_nojava/himmel/statechart/env"
 outSCnojava=$(sc_probe "$sc_xdg_nojava")
 echo "$outSCnojava" | jq -e '.actual == "degraded" and (.detail | contains("JAVA") and contains("unusable"))' >/dev/null \
   || fail "cmd:statechart_ready: a missing JAVA path must read degraded (got: $outSCnojava)"
@@ -4932,7 +4865,7 @@ echo "ok: cmd:statechart_ready — a missing JAVA path reads degraded"
 
 sc_empty_jar="$sc_root/empty.jar"; : > "$sc_empty_jar"
 sc_xdg_empty="$sc_root/emptyjar"; mkdir -p "$sc_xdg_empty/himmel/statechart"
-printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$(winpath "$sc_java")" "$(winpath "$sc_empty_jar")" > "$sc_xdg_empty/himmel/statechart/env"
+printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$sc_java" "$sc_empty_jar" > "$sc_xdg_empty/himmel/statechart/env"
 outSCempty=$(sc_probe "$sc_xdg_empty")
 echo "$outSCempty" | jq -e '.actual == "degraded" and (.detail | contains("0-byte"))' >/dev/null \
   || fail "cmd:statechart_ready: a 0-byte jar (truncated download) must read degraded (got: $outSCempty)"

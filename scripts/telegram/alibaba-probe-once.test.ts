@@ -40,8 +40,7 @@ test("MIN_PROBE_GAP_S is 60", () => {
 });
 
 test("markerPath: default alongside the ledger; HIMMEL_ALIBABA_PROBE_MARKER override wins", () => {
-  const norm = (p: string): string => p.replace(/\\/g, "/");
-  expect(norm(markerPath({ HOME: "/tmp/fake-home" }))).toBe("/tmp/fake-home/.himmel/alibaba-probe-lastrun");
+  expect(markerPath({ HOME: "/tmp/fake-home" })).toBe("/tmp/fake-home/.himmel/alibaba-probe-lastrun");
   const override = markerPath({ HOME: "/tmp/fake-home", HIMMEL_ALIBABA_PROBE_MARKER: "/tmp/marker" });
   expect(override).toBe("/tmp/marker");
 });

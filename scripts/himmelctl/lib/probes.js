@@ -311,16 +311,9 @@ function verifyHudConfig(command, ctx) {
   return null;
 }
 
-function isWindowsShapedPath(p) {
-  return typeof p === 'string' && (/^[a-zA-Z]:/.test(p) || (p.indexOf('\\') !== -1 && p.indexOf('/') === -1));
-}
-
 function normalizeProjectPath(p) {
   if (typeof p !== 'string') return p;
-  const windowsShaped = isWindowsShapedPath(p);
-  const slashed = windowsShaped ? p.replace(/\\/g, '/') : p;
-  const resolved = path.resolve(slashed);
-  return windowsShaped ? resolved.replace(/\/+$/, '') : resolved;
+  return path.resolve(p);
 }
 
 function isUsablePath(p) {
@@ -864,7 +857,7 @@ function spawnBashProbe(args, opts) {
   const bin = resolveProbeBash(options.env);
   if (!bin) {
     return {
-      error: new Error('no usable bash found — on Windows the PATH `bash` is the System32 WSL launcher, which cannot read repo paths; install Git Bash or set HIMMELCTL_BASH'),
+      error: new Error('no usable bash found — install bash or set HIMMELCTL_BASH'),
       status: null,
       signal: null,
       stdout: '',
@@ -1116,7 +1109,7 @@ function probeBashDep(ctx) {
   const env = ctx.env || process.env;
   const bash = resolveProbeBash(env);
   if (!bash) {
-    return { actual: 'absent', detail: 'no usable bash found — on Windows the PATH `bash` is the System32 WSL launcher, which cannot read repo paths; install Git Bash or set HIMMELCTL_BASH' };
+    return { actual: 'absent', detail: 'no usable bash found — install bash or set HIMMELCTL_BASH' };
   }
   const proofPath = path.resolve(ctx.repoRoot, 'scripts/guardrails/lib.sh');
   if (!fs.existsSync(proofPath)) return { actual: 'present', detail: `${bash} (presence only — ${proofPath} not in this checkout)` };
@@ -1125,7 +1118,7 @@ function probeBashDep(ctx) {
   if (r.timedOut) return { actual: 'degraded', detail: `bash probe timed out after ${probeTimeoutSecs(r)}s` };
   if (r.error) return { actual: 'absent', detail: `spawn error: ${r.error.message}` };
   if (r.status !== 0) {
-    return { actual: 'degraded', detail: `${bash} is on PATH but cannot source ${proofPath} (rc=${r.status}) — it cannot run repo scripts (a WSL bash handed a Windows-form path fails exactly this way)` };
+    return { actual: 'degraded', detail: `${bash} is on PATH but cannot source ${proofPath} (rc=${r.status}) — it cannot run repo scripts` };
   }
   return { actual: 'present', detail: bash };
 }
@@ -1287,7 +1280,7 @@ function resolveGitConfigDir(dotGitPath) {
 function probeCmdHermesCheckout(item, ctx) {
   const env = ctx.env || process.env;
   const home = env.HOME || os.homedir();
-  const root = env.HERMES_HOME || (env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'hermes') : path.join(home, '.hermes'));
+  const root = env.HERMES_HOME || path.join(home, '.hermes');
   let src = path.join(root, 'hermes-agent');
   if (!hasDotGitEntry(src) && hasDotGitEntry(root)) {
     src = root;
@@ -1499,13 +1492,13 @@ function probePythonInterpreter(item, ctx) {
     HIMMEL_PROBE_PY_SCRIPT: `import sys; print(${JSON.stringify(marker)})`,
   });
   const r = spawnBashProbe(['-c', '"$HIMMEL_PROBE_PY_CMD" -c "$HIMMEL_PROBE_PY_SCRIPT"'], { env: envForSpawn, encoding: 'utf8' });
-  if (r.timedOut) return { actual: 'degraded', detail: `'${cmd}' timed out after ${probeTimeoutSecs(r)}s — interpreter stub? (Windows Store alias, WSL shim)` };
+  if (r.timedOut) return { actual: 'degraded', detail: `'${cmd}' timed out after ${probeTimeoutSecs(r)}s — interpreter stub?` };
   if (r.error) return { actual: 'degraded', detail: `spawn error: ${r.error.message}` };
   if (r.status === 127) return { actual: 'absent', detail: `'${cmd}' not found on PATH` };
   if (r.status !== 0 || (r.stdout || '').trim() !== marker) {
     return {
       actual: 'degraded',
-      detail: `'${cmd}' resolved but did not run a real interpreter (rc=${r.status}, stdout=${JSON.stringify((r.stdout || '').trim())}) — likely a Windows Store alias or a broken stub`,
+      detail: `'${cmd}' resolved but did not run a real interpreter (rc=${r.status}, stdout=${JSON.stringify((r.stdout || '').trim())}) — likely a broken stub`,
     };
   }
   return { actual: 'present', detail: `${cmd} runs (PYTHONHOME=${('PYTHONHOME' in env) ? env.PYTHONHOME : '(unset)'})` };
@@ -1912,8 +1905,7 @@ function walkForSalusMarker(startDir) {
 
 function normalizeForPhiMatch(p) {
   const { expandHome } = require('./status-report.js');
-  const normalized = path.resolve(expandHome(p)).replace(/\\/g, '/');
-  return normalized;
+  return path.resolve(expandHome(p));
 }
 
 function vaultListedInPhiRoots(vaultPath, phiRootsPath) {
@@ -2010,7 +2002,7 @@ function worstSeverity(a, b) {
 }
 
 function normalizeForPollerAnchorMatch(p) {
-  return p.replace(/\\/g, '/').toLowerCase();
+  return p.toLowerCase();
 }
 
 const QUOTED_POLLER_TOKEN_RE = /["']([^"']*poller\.ts)["']/i;
@@ -2160,11 +2152,9 @@ function posixCandidateIsThisCheckout(cmdline, pid, thisCheckoutAnchor, checkout
   try { realCwd = fs.realpathSync(cwd); } catch (e) { }
   let realRoot = checkoutRoot;
   try { realRoot = fs.realpathSync(checkoutRoot); } catch (e) { }
-  const normCwd = realCwd.replace(/\\/g, '/');
-  const normRoot = realRoot.replace(/\\/g, '/');
-  if (normCwd === normRoot) return { counted: true };
-  if (normCwd.startsWith(`${normRoot}/`)) {
-    if (normCwd.slice(normRoot.length).startsWith('/.claude/worktrees/')) {
+  if (realCwd === realRoot) return { counted: true };
+  if (realCwd.startsWith(`${realRoot}/`)) {
+    if (realCwd.slice(realRoot.length).startsWith('/.claude/worktrees/')) {
       return { counted: false, excludedNote: `pid ${pid} bare-token cwd is a nested worktree checkout (${cwd})` };
     }
     return { counted: true };

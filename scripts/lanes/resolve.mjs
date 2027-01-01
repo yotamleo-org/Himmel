@@ -157,7 +157,7 @@ function mainCheckoutRoot(repoRoot) {
 }
 
 function pathHasFactory(env) {
-  const dirs = (env.PATH || env.Path || '').split(delimiter).filter(Boolean);
+  const dirs = (env.PATH || '').split(delimiter).filter(Boolean);
   return (cli) => dirs.some((d) => existsSync(join(d, cli)));
 }
 
@@ -167,8 +167,7 @@ function hermesInstalled(env) {
     catch { return false; }
   };
   if (env.HERMES_PY && isExe(env.HERMES_PY)) return true;
-  const local = env.LOCALAPPDATA || join(env.HOME || env.USERPROFILE || '', 'AppData', 'Local');
-  const root  = env.HERMES_HOME || join(local, 'hermes');
+  const root = env.HERMES_HOME || join(env.HOME || '', '.hermes');
   for (const src of [join(root, 'hermes-agent'), root]) {
     if (isExe(join(src, 'venv', 'bin', 'python'))) return true;
     const launcher = join(src, '.hermes', 'bin', 'hermes');

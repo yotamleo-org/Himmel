@@ -34,7 +34,7 @@ const V1_LANES = [
     registryId: 'hermes-oneshot',
     optIn: true,
     install: {
-      default: 'see docs/hermes-runbook.md § "Install hermes (upstream)" — the Linux / macOS / WSL2 branch',
+      default: 'see docs/hermes-runbook.md § "Install hermes (upstream)" — the Linux / macOS branch',
     },
     note: {
       default: 'then `bash scripts/hermes/install-himmel-profile.sh`. Do NOT auto-start the gateway — same-token platform pollers conflict across machines',

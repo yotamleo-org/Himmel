@@ -27,49 +27,32 @@ case "$*" in
     *) exit 2 ;;
 esac
 EOF
-cat > "$WORK/bin/powershell" <<'EOF' || exit 1
-#!/bin/sh
-printf 'powershell\n' >> "$CENSUS_ENUM_TRACE"
-printf '920002|1|920002|bash|2400|20261030120000|/usr/bin/bash %s/scripts/ci/test-wrong-enumerator.sh\n' "$CENSUS_TEST_ROOT"
-EOF
-chmod +x "$WORK/bin/ps" "$WORK/bin/powershell" || exit 1
-ln -s powershell "$WORK/bin/powershell.exe" || exit 1
-ln -s powershell "$WORK/bin/pwsh" || exit 1
-for tool in ps powershell powershell.exe pwsh; do
-    [ -x "$WORK/bin/$tool" ] && [ "$(PATH="$WORK/bin:$PATH" command -v "$tool")" = "$WORK/bin/$tool" ] || exit 1
-done
+chmod +x "$WORK/bin/ps" || exit 1
 out=$(
     unset ORPHAN_CENSUS_INPUT
     PATH="$WORK/bin:$PATH" CENSUS_ENUM_TRACE="$WORK/enumeration.trace" CENSUS_TEST_ROOT="$HIM_ROOT" bash "$CENSUS" --min-age 10 2>&1
 ); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -E '^ +920001 +1 +2400s +ORPHAN'; then
-    pass "ps enumerates with powershell on PATH"
+    pass "ps enumerates"
 else
-    fail "ps not used with powershell on PATH: rc=$rc $out"
+    fail "ps not used: rc=$rc $out"
 fi
-if grep -qx ps "$WORK/enumeration.trace" && ! grep -q powershell "$WORK/enumeration.trace"; then
-    pass "only ps was invoked"
-else
-    fail "PowerShell enumeration was invoked instead of ps"
-fi
+if grep -qx ps "$WORK/enumeration.trace"; then pass "ps was invoked"; else fail "ps was not invoked"; fi
 if [ "${1:-}" = --posix-defaults-only ]; then
     [ "$failures" -eq 0 ] || exit 1
     echo "ALL PASS (POSIX defaults)"
     exit 0
 fi
 
-# shellcheck disable=SC1003  # '\\' is tr's escape for one backslash, not a quote
-HIM_WIN=$(printf '%s' "$HIM_ROOT" | sed -E 's#^/([a-zA-Z])/#\1:/#' | tr '/' '\\')
-
 cat > "$WORK/procs.tmpl" <<'EOF'
 1|0|1|bash|360000|20260101000000|/sbin/init
-100|1|100|bash|3600|20260821030000|C:\Windows\System32\cmd.exe /c something
+100|1|100|bash|3600|20260821030000|/usr/bin/something --run
 101|100|101|bash|2400|20260821031000|/usr/bin/bash @ROOT@/scripts/handover/test-arm-resume.sh
 201|999|201|bash|2400|20260821031500|/usr/bin/bash @ROOT@/scripts/cr/test-critic-panel.sh
 202|998|202|bash|2400|20260821031600|/usr/bin/bash @ROOT@/scripts/probe-check-ci-escalate.sh
 203|997|203|bash|2400|20260821031700|/usr/bin/bash @ROOT@/scripts/check-ci.sh --watch 1779
 204|996|204|bash|120|20260821035800|/usr/bin/bash @ROOT@/scripts/ci/test-run-shell-tests.sh
-205|995|205|bash|2400|20260821031800|C:\Program Files\Some\updater.exe --quiet
+205|995|205|bash|2400|20260821031800|/opt/some/updater --quiet
 206|1|206|bash|2400|20260821031900|/usr/bin/bash @ROOT@/scripts/ci/test-suite-concurrency.sh
 EOF
 while IFS= read -r line; do
@@ -77,7 +60,6 @@ while IFS= read -r line; do
 done < "$WORK/procs.tmpl" > "$FIX"
 HIM_UPPER=$(printf '%s' "$HIM_ROOT" | tr '[:lower:]' '[:upper:]')
 {
-    printf '207|994|207|bash|2400|20260821032000|C:\\Windows\\bash.exe %s\\scripts\\cr\\test-cr-scores.sh\n' "$HIM_WIN"
     printf '208|993|208|bash|2400|20260821032100|/usr/bin/bash /c/elsewhere/not-himmel/scripts/cr/test-critic-panel.sh\n'
     printf '209|992|209|bash|2400|20260821032200|/usr/bin/bash /c/elsewhere/not-himmel/scripts/ci/test-x.sh --repo %s\n' "$HIM_ROOT"
     printf '210|991|210|bash|2400|20260821032300|/usr/bin/bash %s/scripts/cr/test-critic-panel.sh\n' "$HIM_UPPER"
@@ -120,11 +102,6 @@ if grepq "$out" -E '^ +206 +1 +2400s +ORPHAN'; then
 else
     fail "206 not ORPHAN — the live-ppid check swallowed the POSIX orphan: $out"
 fi
-if grepq "$out" -E '^ +207 '; then
-    fail "207 listed — a Windows command line is not a POSIX invocation: $out"
-else
-    pass "207 excluded — Windows paths are not normalised"
-fi
 if grepq "$out" -E '^ +208 '; then
     fail "208 listed — a same-layout FOREIGN repo was claimed as ours: $out"
 else
@@ -136,9 +113,9 @@ else
     pass "209 excluded — the root must PREFIX the script path, not just appear on the line"
 fi
 if grepq "$out" -E '^ +210 '; then
-    fail "210 listed — the checkout path was case-folded outside Windows: $out"
+    fail "210 listed — the checkout path was case-folded: $out"
 else
-    pass "210 excluded — case-sensitive root match off Windows"
+    pass "210 excluded — case-sensitive root match"
 fi
 if grepq "$out" -E '^ +211 '; then
     fail "211 listed — a foreign absolute script after the root was claimed: $out"
@@ -158,7 +135,7 @@ fi
 if grepq "$out" -E '^ +214 +[0-9]+ +[0-9]+s +ORPHAN'; then
     fail "214 is a watcher spelled in another case and landed in the reap list: $out"
 else
-    pass "214 never classified ORPHAN off Windows (case-sensitive claim)"
+    pass "214 never classified ORPHAN (case-sensitive claim)"
 fi
 if grepq "$out" -E '^ +215 '; then
     fail "215 listed — the root matched MID-PATH inside a foreign one: $out"

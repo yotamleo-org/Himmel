@@ -276,6 +276,16 @@ test('buildCtx installed.hermes accepts a PM-managed install (.hermes/bin/hermes
   assert.equal(buildCtx(repo, { HOME: home, HERMES_HOME: home }).installed.hermes, false,
     'a launcher whose runtime interpreter is gone, with no venv, is not installed (resolver would exit 1)');
 });
+test('buildCtx installed.hermes finds the default ~/.hermes when HERMES_HOME is not set', () => {
+  const repo = makeTmpDir('lanes-repo-');
+  const home = makeTmpDir('lanes-hermes-default-');
+  const bin = join(home, '.hermes', 'hermes-agent', '.hermes', 'bin');
+  mkdirSync(bin, { recursive: true });
+  const launcher = join(bin, 'hermes');
+  writeFileSync(launcher, `#!/bin/sh\necho '${JSON.stringify([process.execPath, 'run'])}'\n`);
+  chmodSync(launcher, 0o755);
+  assert.equal(buildCtx(repo, { HOME: home }).installed.hermes, true);
+});
 test('every "installed" probe names a tool buildCtx actually populates (lockstep guard)', () => {
   const ctxDir = makeTmpDir('lanes-ctx-');
   const populated = Object.keys(buildCtx(ctxDir, { HOME: ctxDir }).installed);
@@ -475,10 +485,8 @@ test('every real registry dormant impl lane shows DORMANT in /lanes text', () =>
   const resolvedPathDirs = new Set();
   const skippedPathProbes = [];
   const resolveCliDir = (cli) => {
-    const isWin = process.platform === 'win32';
-    const probe = isWin ? ['where', cli] : ['which', cli];
     try {
-      const first = execFileSync(probe[0], probe.slice(1), { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
+      const first = execFileSync('which', [cli], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
       return first ? dirname(first) : null;
     } catch {
       return null;

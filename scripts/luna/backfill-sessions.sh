@@ -43,13 +43,7 @@ HERMES_FINALIZE=false
 PROGRESS_EVERY="${BACKFILL_PROGRESS_EVERY:-50}"
 PROGRESS_SECS="${BACKFILL_PROGRESS_SECS:-10}"
 
-if [ -n "${HOME:-}" ]; then
-    _HOME="$HOME"
-elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-    _HOME="$(cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE")"
-else
-    _HOME="${USERPROFILE:-/tmp}"
-fi
+_HOME="${HOME:-/tmp}"
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 CODEX_SESSIONS_DIR="${CODEX_HOME:-$_HOME/.codex}/sessions"
@@ -331,11 +325,7 @@ _cleanup() {
 trap _cleanup EXIT
 
 _path_to_slug() {
-    local p="$1"
-    if command -v cygpath >/dev/null 2>&1; then
-        p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
-    fi
-    printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}'
+    printf '%s' "$1" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); print}'
 }
 
 _jsonl_in_dir() {
@@ -582,17 +572,6 @@ _slugify() {
         gsub(/-+$/, "", v)
         print v
     }'
-}
-
-_norm_path() {
-    case "$1" in
-        [A-Za-z]:\\*|\\\\*)
-            printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
-            ;;
-        *)
-            printf '%s' "$1"
-            ;;
-    esac
 }
 
 _get_min_duration() {
@@ -1229,7 +1208,7 @@ _early_resolve_cwd() {
     local cwd cwd_raw="$1" repo_config="" git_top="" cfg_arg vault_root
     EARLY_VAULT_ROOT=""
     EARLY_VAULT_HASH=""
-    cwd="$(_norm_path "$cwd_raw")"
+    cwd="$cwd_raw"
     _path_is_valid_abs "$cwd" || return 1
     _folder_is_allowed "$cwd" || return 1
     if _cwd_is_opted_out "$cwd"; then
@@ -1388,7 +1367,7 @@ EOF
                 scope_ok=0
                 break
             fi
-            p_norm="$(_norm_path "$p_raw")"
+            p_norm="$p_raw"
             if ! _folder_is_allowed "$p_norm"; then
                 scope_ok=0
                 break
@@ -1401,7 +1380,7 @@ EOF
             _bump_counter "$harness" scope 1
             return 0
         fi
-        cwd="$(_norm_path "$cwd_raw")"
+        cwd="$cwd_raw"
     else
         if [ "$harness" != "claude" ]; then
             rm -f "$snap" 2>/dev/null || true
@@ -1470,7 +1449,7 @@ _write_session() {
             _bump_counter "$harness" orphaned 1
             return 0
         fi
-        repo_name="$(printf '%s' "$cwd_raw" | awk -F'[/\\\\]' '{print $NF}')"
+        repo_name="$(printf '%s' "$cwd_raw" | awk -F/ '{print $NF}')"
         [ -z "$repo_name" ] && repo_name="orphaned"
         repo_config=""
         worktree_abs=""
@@ -1483,7 +1462,7 @@ _write_session() {
     local opted_out=0 opt_p_raw opt_p_norm
     while IFS= read -r opt_p_raw; do
         [ -n "$opt_p_raw" ] || continue
-        opt_p_norm="$(_norm_path "$opt_p_raw")"
+        opt_p_norm="$opt_p_raw"
         if _cwd_is_opted_out "$opt_p_norm"; then
             opted_out=1
             break

@@ -43,7 +43,7 @@
 # (The 2026-06-12 nemotron spike default died: no strict JSON obedience on the
 # NIM free tier; the 550b ultra took 105s+ on a trivial prompt.)
 #
-# Bash 3.2 safe (macOS / Git Bash on Windows).
+# Bash 3.2 safe (macOS).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

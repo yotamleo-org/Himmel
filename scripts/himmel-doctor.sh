@@ -2420,7 +2420,7 @@ check_c32() {
         local hooks_dir_raw
         hooks_dir_raw=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || hooks_dir_raw=""
         case "$hooks_dir_raw" in
-            /*|[A-Za-z]:[/\\]*) hooks_dir="$hooks_dir_raw" ;;
+            /*) hooks_dir="$hooks_dir_raw" ;;
             *) hooks_dir="" ;;
         esac
     fi

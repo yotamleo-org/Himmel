@@ -162,17 +162,9 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" = "bash" ]; then
         while [ "${SUITE_PATH#./}" != "$SUITE_PATH" ]; do
             SUITE_PATH="${SUITE_PATH#./}"
         done
-        REPO_TOPLEVEL_POSIX="$REPO_TOPLEVEL"
-        if command -v cygpath >/dev/null 2>&1; then
-            REPO_TOPLEVEL_POSIX=$(cygpath -u "$REPO_TOPLEVEL" 2>/dev/null) || REPO_TOPLEVEL_POSIX="$REPO_TOPLEVEL"
-            [ -n "$REPO_TOPLEVEL_POSIX" ] || REPO_TOPLEVEL_POSIX="$REPO_TOPLEVEL"
-        fi
         case "$SUITE_PATH" in
-            "$REPO_TOPLEVEL"/*|"$REPO_TOPLEVEL_POSIX"/*)
-                case "$SUITE_PATH" in
-                    "$REPO_TOPLEVEL"/*) SUITE_PATH="${SUITE_PATH#"$REPO_TOPLEVEL"/}" ;;
-                    *) SUITE_PATH="${SUITE_PATH#"$REPO_TOPLEVEL_POSIX"/}" ;;
-                esac
+            "$REPO_TOPLEVEL"/*)
+                SUITE_PATH="${SUITE_PATH#"$REPO_TOPLEVEL"/}"
                 TRACKED_MATCH=$(git -C "$REPO_TOPLEVEL" --literal-pathspecs ls-files -- "$SUITE_PATH" 2>/dev/null) || TRACKED_MATCH=""
                 ;;
             *)

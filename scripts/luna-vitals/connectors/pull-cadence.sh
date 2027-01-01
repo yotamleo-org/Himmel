@@ -15,14 +15,7 @@ case "${1:-}" in
     # shellcheck source=../../lib/crontab-locked-rmw.sh
     . "$_CADENCE_SCRIPT_DIR/../../lib/crontab-locked-rmw.sh"
 
-    resolve_user_home() {
-        if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-            cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE"
-        else
-            printf '%s' "${HOME:-${USERPROFILE:-/tmp}}"
-        fi
-    }
-    BAT_DIR="${PULLCADENCE_BAT_DIR:-$(resolve_user_home)/.claude/pull-cadence}"
+    BAT_DIR="${PULLCADENCE_BAT_DIR:-${HOME:-/tmp}/.claude/pull-cadence}"
 
     resolve_himmel_root() {
         local common_dir
@@ -30,7 +23,7 @@ case "${1:-}" in
         common_dir="$(git -C "$_CADENCE_SCRIPT_DIR" rev-parse --git-common-dir 2>/dev/null)" || return 1
         [ -n "$common_dir" ] || return 1
         case "$common_dir" in
-            /*|[A-Za-z]:[/\\]*) : ;;
+            /*) : ;;
             *) common_dir="$_CADENCE_SCRIPT_DIR/$common_dir" ;;
         esac
         (cd "$(dirname "$common_dir")" 2>/dev/null && pwd)

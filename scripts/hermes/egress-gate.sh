@@ -63,7 +63,7 @@
 #   HANDOVER_DIR / LUNA_VAULT_PATH / LUNA_VAULT   corpus roots (same as the fence)
 #   HIMMEL_HERMES_EGRESS_LEDGER                   ledger path override (tests)
 #
-# Bash 3.2 safe (macOS / Git Bash on Windows).
+# Bash 3.2 safe (macOS).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -99,7 +99,7 @@ _canon() {
     local p="$1" n d i=0
     while [ -L "$p" ] && [ "$i" -lt 40 ]; do
         n="$(readlink "$p")" || return 1
-        case "$n" in /*|[A-Za-z]:*) p="$n" ;; *) p="$(dirname "$p")/$n" ;; esac
+        case "$n" in /*) p="$n" ;; *) p="$(dirname "$p")/$n" ;; esac
         i=$((i + 1))
     done
     [ "$i" -lt 40 ] || return 1
@@ -178,7 +178,7 @@ if [ -n "$handover_root" ]; then
 fi
 
 [ -f "$pf" ] || refuse "'$prompt_file' (resolves to '$pf') is not a regular file — the gate admits exactly ONE regular file per dispatch (a directory, device or missing path is refused)"
-case "$prompt_file" in /*|[A-Za-z]:*) lex="$prompt_file" ;; *) lex="$PWD/$prompt_file" ;; esac
+case "$prompt_file" in /*) lex="$prompt_file" ;; *) lex="$PWD/$prompt_file" ;; esac
 if [ -n "$handover_root" ] && _under "$lex" "$hr_raw" && ! _under "$pf" "$handover_root"; then
     refuse "'$prompt_file' sits under the handover root but resolves to '$pf', outside the handover root — refusing a symlink/'..' escape rather than classifying it as un-gated"
 fi

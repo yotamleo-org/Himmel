@@ -35,7 +35,7 @@ test("classifyForSpawn shells through the cheap classifier and parses its verdic
   expect(calls[0].input).not.toContain("chat_id");
 });
 
-test("classifyForSpawn spawns a real non-WSL bash against an existing script", async () => {
+test("classifyForSpawn spawns a real bash against an existing script", async () => {
   const calls: any[] = [];
   await classifyForSpawn("hi", { invoke: async (args) => { calls.push(args); return "ack"; }, timeoutMs: 1000 });
 

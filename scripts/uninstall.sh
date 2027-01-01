@@ -582,7 +582,6 @@ suspicious_rm_path() {
   protected_path "$1" && return 0
   case "$1" in
     ""|"/"|"$HOME"|"$HOME/") return 0 ;;
-    [A-Za-z]:|[A-Za-z]:/|[A-Za-z]:\\) return 0 ;;
   esac
   if [ -d "$1" ]; then
     _resolved=$(cd -- "$1" 2>/dev/null && pwd -P) || _resolved=""
@@ -774,7 +773,7 @@ repo_has_framework_hooks() {
       hooks_resolved=1
       hooks_dir="$resolved_hooks_dir"
       case "$hooks_dir" in
-        ""|/*|[A-Za-z]:[/\\]*) ;;
+        ""|/*) ;;
         *) hooks_dir="$HOOKS_REPO_ROOT/$hooks_dir" ;;
       esac
     fi
@@ -817,7 +816,7 @@ resolve_native_hooks_dir() {
   if command -v git >/dev/null 2>&1 && resolved="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path hooks 2>/dev/null)"; then
     hooks_dir="$resolved"
     case "$hooks_dir" in
-      ""|/*|[A-Za-z]:[/\\]*) ;;
+      ""|/*) ;;
       *) hooks_dir="$HOOKS_REPO_ROOT/$hooks_dir" ;;
     esac
   fi
@@ -912,7 +911,7 @@ remove_native_gate_hooks() {
         payload_dir="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || payload_dir=""
         case "$payload_dir" in
           "") ;;
-          /*|[A-Za-z]:[/\\]*) payload_dir="$payload_dir/himmel-payload" ;;
+          /*) payload_dir="$payload_dir/himmel-payload" ;;
           *) payload_dir="$HOOKS_REPO_ROOT/$payload_dir/himmel-payload" ;;
         esac
       fi
@@ -991,7 +990,7 @@ remove_git_exclude() {
     return 1
   fi
   common="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || return 0
-  case "$common" in /*|[A-Za-z]:[/\\]*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
+  case "$common" in /*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
   f="$common/info/exclude"
   [ -e "$f" ] || return 0
   grep -qxF -e '# BEGIN HIMMEL:exclude' -e '# END HIMMEL:exclude' "$f" || grep_rc=$?
@@ -2700,8 +2699,8 @@ project_is_himmel_checkout() {
   [ -e "$identity_root/.git" ] || return 1
   project_common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 2
   identity_common=$(git -C "$identity_root" rev-parse --git-common-dir 2>/dev/null) || return 2
-  case "$project_common" in /*|[A-Za-z]:[/\\]*) ;; *) project_common="$dir/$project_common" ;; esac
-  case "$identity_common" in /*|[A-Za-z]:[/\\]*) ;; *) identity_common="$identity_root/$identity_common" ;; esac
+  case "$project_common" in /*) ;; *) project_common="$dir/$project_common" ;; esac
+  case "$identity_common" in /*) ;; *) identity_common="$identity_root/$identity_common" ;; esac
   [ "$project_common" -ef "$identity_common" ]
 }
 

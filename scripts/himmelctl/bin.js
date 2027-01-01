@@ -2065,7 +2065,7 @@ function applyAnchorStep(answers, dryRun) {
   if ((answers.scope || 'project') !== 'project' || behaviourConfigLib.readConfigVar('HIMMEL_REPO').value) return true;
   const here = repoRoot();
   const primary = fs.existsSync(path.join(here, '.git')) ? primaryCheckoutRoot(here) : here;
-  const root = behaviourConfigLib.confPathNormalize(fs.existsSync(path.join(primary, '.git')) ? primary : here);
+  const root = fs.existsSync(path.join(primary, '.git')) ? primary : here;
   if (!behaviourConfigLib.confPathOk(root)) {
     console.error(`himmelctl: WARN: HIMMEL_REPO not recorded: ${root} is not a path himmel.conf can hold; set it with: himmelctl config set himmel.repo <dir>`);
     return true;
@@ -2459,7 +2459,7 @@ function currentOsUser() {
   try {
     return os.userInfo().username;
   } catch (_e) {
-    return process.env.USER || process.env.USERNAME || '';
+    return process.env.USER || '';
   }
 }
 
@@ -2922,7 +2922,7 @@ function applyWorkspaceTrust() {
   if (!fs.existsSync(script)) {
     return { applied: false, dir: dir, reason: 'scripts/lib/ensure-workspace-trust.sh not found' };
   }
-  const trustCfg = process.env.WORKSPACE_TRUST_CONFIG || path.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), '.claude.json');
+  const trustCfg = process.env.WORKSPACE_TRUST_CONFIG || path.join(process.env.HOME || os.homedir(), '.claude.json');
   let preexisted = false;
   let preKnown = true;
   let parentCreated = true;
@@ -5983,7 +5983,7 @@ async function main() {
     return 0;
   }
   if (process.platform !== 'linux' && process.platform !== 'darwin') {
-    console.error('himmelctl: Windows is not supported; use Linux or macOS.');
+    console.error('himmelctl: this system is not supported; use Linux or macOS.');
     return 1;
   }
   if (argv.indexOf('--version') !== -1) {

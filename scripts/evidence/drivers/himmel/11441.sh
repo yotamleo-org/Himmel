@@ -40,7 +40,7 @@ printf '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}\n' > "
 plugins_row() {
     local rc=0
     printf '{"name":"alpha","version":"%s"}\n' "$1" > "$mp/plugins/alpha/.claude-plugin/plugin.json"
-    HOME="$work/home" USERPROFILE='' HERMES_HOME="$work/no-hermes" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" \
+    HOME="$work/home" HERMES_HOME="$work/no-hermes" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" \
         CLAUDE_BIN="$work/no-claude" CODEX_BIN="$work/no-codex" \
         HIMMEL_MARKETPLACE_JSON="$mp/.claude-plugin/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$work/installed.json" \
         bash "$clone/scripts/himmel-update.sh" --versions > "$work/versions" 2>&1 || rc=$?

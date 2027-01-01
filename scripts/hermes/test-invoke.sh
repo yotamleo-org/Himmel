@@ -113,7 +113,7 @@ echo "test: --profile found under ~/.hermes (the station's real layout) when HER
 home7d="$stub_dir/home7d"
 mkdir -p "$home7d/.hermes/profiles/himmel_agent"
 export STUB_CAPTURE="$stub_dir/cap7d"
-env -u HERMES_HOME -u LOCALAPPDATA HOME="$home7d" bash "$INVOKE" --profile himmel_agent "x" >/dev/null 2>"$stub_dir/cap7d.err" \
+env -u HERMES_HOME HOME="$home7d" bash "$INVOKE" --profile himmel_agent "x" >/dev/null 2>"$stub_dir/cap7d.err" \
     || fail "profile-home-unset: non-zero exit"
 grep -q "^profile:himmel_agent$" "$STUB_CAPTURE" \
     || fail "profile-home-unset: HERMES_ONESHOT_PROFILE not himmel_agent ($(cat "$stub_dir/cap7d.err"))"
@@ -123,7 +123,7 @@ echo "test: --profile still falls back to default when no home holds it (HERMES_
 home7e="$stub_dir/home7e"
 mkdir -p "$home7e/.hermes/profiles/other_profile"
 export STUB_CAPTURE="$stub_dir/cap7e"
-env -u HERMES_HOME -u LOCALAPPDATA HOME="$home7e" bash "$INVOKE" --profile himmel_agent "x" >/dev/null 2>"$stub_dir/cap7e.err" \
+env -u HERMES_HOME HOME="$home7e" bash "$INVOKE" --profile himmel_agent "x" >/dev/null 2>"$stub_dir/cap7e.err" \
     || fail "profile-home-unset-missing: non-zero exit (must fail-open)"
 grep -q "^profile:$" "$STUB_CAPTURE" || fail "profile-home-unset-missing: expected an empty profile env"
 grep -q "not found" "$stub_dir/cap7e.err" || fail "profile-home-unset-missing: expected the 'not found' warning"
@@ -132,13 +132,13 @@ echo "  ok" >&2
 echo "test: --resolve-profile prints the profile a launch would pass and runs nothing" >&2
 export STUB_CAPTURE="$stub_dir/cap7f"
 rm -f "$STUB_CAPTURE"
-got="$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$home7d" bash "$INVOKE" --profile himmel_agent --resolve-profile 2>/dev/null)" \
+got="$(env -u HERMES_HOME HOME="$home7d" bash "$INVOKE" --profile himmel_agent --resolve-profile 2>/dev/null)" \
     || fail "resolve-profile: non-zero exit for a present profile"
 [ "$got" = "himmel_agent" ] || fail "resolve-profile: expected himmel_agent, got '$got'"
-got="$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$home7e" bash "$INVOKE" --profile himmel_agent --resolve-profile 2>/dev/null)" \
+got="$(env -u HERMES_HOME HOME="$home7e" bash "$INVOKE" --profile himmel_agent --resolve-profile 2>/dev/null)" \
     || fail "resolve-profile: non-zero exit for a missing profile"
 [ "$got" = "default" ] || fail "resolve-profile: expected default for a missing profile, got '$got'"
-got="$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$home7e" bash "$INVOKE" --resolve-profile 2>/dev/null)" \
+got="$(env -u HERMES_HOME HOME="$home7e" bash "$INVOKE" --resolve-profile 2>/dev/null)" \
     || fail "resolve-profile: non-zero exit with no --profile"
 [ "$got" = "default" ] || fail "resolve-profile: expected default with no --profile, got '$got'"
 [ ! -f "$STUB_CAPTURE" ] || fail "resolve-profile: the interpreter was invoked"

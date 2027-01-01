@@ -369,10 +369,10 @@ assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "model_aliases:" "
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "alibaba-coding-plan" "(G) synced alias content matches root"
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "parity_guard.py" "(G) hook still wired after alias sync"
 
-echo "== scenario H: default root resolution with no HERMES_HOME/LOCALAPPDATA =="
+echo "== scenario H: default root resolution with no HERMES_HOME =="
 DEFAULT_ROOT_HOME="$TMP/default-root-home"
 mkdir -p "$DEFAULT_ROOT_HOME"
-out=$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$DEFAULT_ROOT_HOME" \
+out=$(env -u HERMES_HOME HOME="$DEFAULT_ROOT_HOME" \
   bash "$INSTALLER" 2>&1) && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -qF "hermes home not found at $DEFAULT_ROOT_HOME/.hermes" <<<"$out"; then
   pass "(H) default root resolves to \$HOME/.hermes when nothing overrides it"
