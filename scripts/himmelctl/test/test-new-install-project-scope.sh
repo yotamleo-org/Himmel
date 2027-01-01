@@ -37,6 +37,8 @@ for h in record wired broken armed hud; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 0 ] || fail "detect $h: want 0 (existing), got $rc"
 done
+rc=0; HOME="$work/wired" HIMMELCTL_CACHE_DIR="$work/new/.claude/himmel" CLAUDE_CONFIG_DIR="$work/new/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "a user-wide install seen from an agent with a settings folder of its own: want 0, got $rc"
 echo "ok: detection"
 
 mkdir -p "$work/adopter"

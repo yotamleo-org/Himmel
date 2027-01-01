@@ -237,7 +237,8 @@ config_state() {
 want_market="$(plugin_set_field marketplace)"
 want_plugins="$(plugin_set_field default)"
 project_only=0
-if [ -n "$want_market" ] && [ ! -d "$CODEX_HOME/plugins/cache/$want_market" ] && [ -f "$SCRIPT_DIR/../lib/user-scope-install.sh" ]; then
+plugin_dirs=("$CODEX_HOME/plugins/cache/${want_market:-none}"/*/)
+if [ -n "$want_market" ] && [ ! -d "${plugin_dirs[0]}" ] && [ -f "$SCRIPT_DIR/../lib/user-scope-install.sh" ]; then
   scope_rc=0
   bash "$SCRIPT_DIR/../lib/user-scope-install.sh" || scope_rc=$?
   [ "$scope_rc" -ne 1 ] || project_only=1

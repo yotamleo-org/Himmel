@@ -8,14 +8,14 @@ esac
 
 command -v jq >/dev/null 2>&1 || exit 0
 record="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json"
-settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 
 if [ -e "$record" ]; then
     scope=$(jq -r '.scope // ""' "$record" 2>/dev/null) || exit 0
     [ "$scope" != user ] || exit 0
 fi
 
-if [ -e "$settings" ]; then
+for settings in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$HOME/.claude/settings.json"; do
+    [ -e "$settings" ] || continue
     wired=$(jq -r '
         ((.env.HIMMEL_REPO // "") != "") or
         ([.hooks // {} | .. | .command? // empty
@@ -23,5 +23,5 @@ if [ -e "$settings" ]; then
         ((.statusLine.command? // "") | test("marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh"))
     ' "$settings" 2>/dev/null) || exit 0
     [ "$wired" != true ] || exit 0
-fi
+done
 exit 1

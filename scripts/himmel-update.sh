@@ -292,10 +292,16 @@ _project_install_only() {
 }
 
 _t3_left_alone() {
-    local file="$1"
+    local file="$1" roles="" registry
     [ -z "${only_item:-}" ] && _project_install_only || return 1
-    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" '[(.providerInstances // {}) | to_entries[]
-        | select(.key != "claudeAgent") | .value.config.launchArgs? | strings | select(contains($dir))] | length > 0' "$file" >/dev/null 2>&1
+    for registry in "$ROOT/scripts/codex/codex-profiles.json" "$ROOT/scripts/t3/antigravity-profiles.json"; do
+        [ ! -f "$registry" ] || roles="$roles $(jq -r '.profiles | keys | join(" ")' "$registry") "
+    done
+    ! jq -e --arg dir "$HOME/.himmel/launch-profiles/" --arg roles "$roles" '[(.providerInstances // {}) | to_entries[]
+        | select(.key != "claudeAgent")
+        | select((.value.config.launchArgs? | strings | contains($dir))
+            // (.key | test("^(codex|antigravity)_") and (sub("^[a-z]+_"; "") as $role | $roles | contains(" " + $role + " "))))]
+        | length > 0' "$file" >/dev/null 2>&1
 }
 
 update_codex() {
@@ -303,13 +309,15 @@ update_codex() {
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
+    local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v ours=0
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
         defaults=" $(tr -d '\r' < "$set_file" | sed -n 's/^default: *//p') "
     fi
     if [ -n "$market" ]; then
+        ! grep -Eq "^[[:space:]]*\[(marketplaces\.[\"']?${market}[\"']?|plugins\.[\"'][^\"']+@${market}[\"'])\]" "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || ours=1
         for dir in "$cache/$market"/*/; do
+            [ ! -d "$dir" ] || ours=1
             name="${dir%/}"; name="${name##*/}"
             case "$defaults" in *" $name "*) continue ;; esac
             have=""
@@ -338,7 +346,7 @@ update_codex() {
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
     fi
-    if [ -n "$market" ] && [ ! -d "$cache/$market" ] && _project_install_only; then
+    if [ -n "$market" ] && [ "$ours" -eq 0 ] && _project_install_only; then
         echo "    skip: Himmel is installed in projects only, so Codex's own settings stay as they are. To switch Himmel's plugins and search on in Codex for every project: bash scripts/codex/install-himmel-codex.sh"
         return 0
     fi

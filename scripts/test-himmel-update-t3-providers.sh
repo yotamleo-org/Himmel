@@ -374,11 +374,22 @@ check_has "the skill folders of other agents are left out too" "installed in pro
 HIMMEL_USER_SCOPE_INSTALL=1 step sync_t3_providers
 check_has "a user-wide install: the entries are added" "row updated" "$OUT"
 seed "$T3S"
+sed "s|$TMP/profiles/|$HOME/.himmel/launch-profiles/0123456789ab/|" "$RESOLVER" > "$CLONE/scripts/lanes/profile-settings.sh" || exit 1
 run --only t3_providers
 check_has "asked for: the entries are added" "t3_providers *updated" "$OUT"
-jq --arg a "--settings $HOME/.himmel/launch-profiles/0123456789ab/alpha.json" '.providerInstances.claudeAgent_alpha.config.launchArgs = $a' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
 step sync_t3_providers
-check_has "asked for before: the next update keeps them current" "row updated" "$OUT"
+check_has "asked for before: the next update looks after them" "row up-to-date" "$OUT"
+asked_before() {
+    seed "$T3S"
+    jq --arg id "$1" --arg d "${1%%_*}" '.providerInstances[$id] = {driver: $d, enabled: true}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+    OUT="$(cd "$CLONE" && HIMMEL_UPDATE_LIB=1 bash -c '. scripts/himmel-update.sh; if _t3_left_alone "$1"; then echo left; else echo refreshed; fi' _ "$T3S" 2>&1)" || true
+    check_eq "$1 in the menu: $2" "$2" "$OUT"
+}
+cp "$src_scripts/codex/codex-profiles.json" "$CLONE/scripts/codex/codex-profiles.json" || exit 1
+asked_before antigravity_worker refreshed
+asked_before codex_design refreshed
+asked_before codex_second-account left
+asked_before grok_worker left
 
 echo "usage and unknown-item texts name t3_providers"
 run --help
