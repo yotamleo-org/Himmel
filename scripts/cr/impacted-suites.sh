@@ -1247,6 +1247,16 @@ scripts/*test-*.sh scripts/lib/test-red-control-extraction-lint.sh
 scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 .claude/settings.json scripts/testing/test-unwired-hooks.sh
 .codex/hooks.json scripts/testing/test-unwired-hooks.sh
+.codex/hook-chains.conf scripts/codex/test-codex-hook-parity.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-adapter-e2e.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-plugin-security-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-sessionstart-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-stop-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-mcp-policy.sh
+.codex/hook-chains.conf scripts/hooks/test-session-end-timeout-budget.sh
+.codex/hook-chains.conf scripts/hooks/test-wired-hooks-integrity-resolution.sh
+.codex/hook-chains.conf scripts/t3/test-t3-guard-conformance.sh
+.codex/hook-chains.conf scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/antigravity/test-antigravity-hook-parity.sh
 .agents/skills.json scripts/antigravity/test-antigravity-hook-parity.sh

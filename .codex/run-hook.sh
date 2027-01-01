@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Codex project hooks export the checkout root and pass the chain name to the adapter.
+# Codex project hooks export the checkout root and pass the checks of a chain to the adapter.
 case "$0" in
   -*|*$'\n'*) HOOK_DIR="$(dirname "$0")" ;;
   */*) HOOK_DIR=${0%/*}; HOOK_DIR=${HOOK_DIR:-/} ;;
@@ -25,4 +25,100 @@ while :; do
     *) break ;;
   esac
 done
-exec bash "$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh" "${1:-}"
+hook=${1:-}
+adapter="$CLAUDE_PROJECT_DIR/.codex/codex-hook-adapter.sh"
+case "$hook" in chain:*) ;; *) exec bash "$adapter" "$hook" ;; esac
+
+moment=${hook#chain:}
+list="$CLAUDE_PROJECT_DIR/.codex/hook-chains.conf"
+row='^(before|after|session-start|stop|session-end) ([1-9][0-9]*) ([^ ]+): ([A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)*)$'
+why="cannot read .codex/hook-chains.conf"
+limits=(); patterns=(); chains=()
+if [ -f "$list" ] && [ -r "$list" ]; then
+  why="$moment is not in .codex/hook-chains.conf"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    if ! [[ $line =~ $row ]]; then
+      why="this line of .codex/hook-chains.conf cannot be read: ${line:0:200}"
+      break
+    fi
+    [ "${BASH_REMATCH[1]}" = "$moment" ] || continue
+    why=""
+    limits+=("${BASH_REMATCH[2]}"); patterns+=("${BASH_REMATCH[3]}"); chains+=("${BASH_REMATCH[4]// /+}")
+  done < "$list"
+fi
+[ -z "$why" ] || exec bash "$adapter" "chain: $why"
+
+input="$(cat)"
+stop_with() { bash "$adapter" "chain: $1" <<< "$input"; exit; }
+tool=""
+case " ${patterns[*]} " in *[!-.*\ ]*)
+  tool="$(jq -r '.tool_name | strings' 2>/dev/null <<< "$input")"
+  case "$tool" in *$'\n'*) tool="" ;; esac ;;
+esac
+applies() {
+  case "$1" in -|'.*') return 0 ;; esac
+  [ -n "$tool" ] || return 0
+  case "$1" in
+    *[!A-Za-z0-9_\|]*) [[ $tool =~ $1 ]] ;;
+    *) case "|$1|" in *"|$tool|"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
+within() {
+  if command -v timeout >/dev/null 2>&1; then timeout -k 2 "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    perl -e '
+      my $seconds = shift;
+      my $pid = fork;
+      exit 125 unless defined $pid;
+      if (!$pid) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV; exit 127 }
+      $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 2; kill "KILL", -$pid; exit 124 };
+      alarm $seconds;
+      waitpid $pid, 0;
+      exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+  else
+    echo "himmel: neither timeout nor perl is here, so no check can keep its time limit" >&2
+    return 127
+  fi
+}
+ask_chains() {
+  local i="$1"
+  shift
+  [ "$#" -eq 0 ] || exec 3< <(ask_chains "$@")
+  printf '%s' "$input" | within "${limits[i]}" bash "$adapter" "${chains[i]}" 3<&-
+  printf '\036%s\036' "$?"
+  [ "$#" -eq 0 ] || cat <&3
+}
+
+fitting=()
+for i in "${!chains[@]}"; do
+  applies "${patterns[i]}"
+  case $? in
+    0) fitting+=("$i") ;;
+    1) ;;
+    *) stop_with "the tool pattern ${patterns[i]} in .codex/hook-chains.conf cannot be read" ;;
+  esac
+done
+[ "${#fitting[@]}" -gt 0 ] || stop_with "no line of .codex/hook-chains.conf covers the tool ${tool:0:80}"
+
+answers="$(ask_chains "${fitting[@]}")"
+said=""; unfinished=""
+for i in "${fitting[@]}"; do
+  answer=${answers%%$'\036'*}; answers=${answers#*$'\036'}
+  code=${answers%%$'\036'*}; answers=${answers#*$'\036'}
+  if [ "$code" != 0 ]; then unfinished="${unfinished:+$unfinished, }${chains[i]} (limit ${limits[i]} s, end ${code:-none})"
+  elif [ -n "$answer" ]; then said="$said${answer%$'\n'}"$'\n'; fi
+done
+if [ "$moment" = before ]; then
+  if [ -n "$said" ]; then printf '%s\n' "${said%%$'\n'*}"; exit 0; fi
+  [ -z "$unfinished" ] || stop_with "no verdict from $unfinished; the call was not run. Try it once more, then tell the chief"
+  exit 0
+fi
+[ "${#fitting[@]}" -gt 1 ] || { printf '%s' "$said"; said=""; }
+case "$said" in
+  *$'\n'?*)
+    jq -cs '(map(.hookSpecificOutput.additionalContext // empty) | join("\n")) as $all
+      | .[0] | .hookSpecificOutput.additionalContext = $all' <<< "$said" || printf '%s' "$said" ;;
+  *) printf '%s' "$said" ;;
+esac
+[ -z "$unfinished" ] || { echo "himmel: did not finish: $unfinished" >&2; exit 1; }
