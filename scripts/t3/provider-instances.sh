@@ -20,6 +20,8 @@ MAINT=0
 CLOSE=0
 COMPOSE=""
 REASON=""
+REMOVE=""
+UNOWNED=0
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 usage() {
@@ -33,6 +35,9 @@ Usage:
   provider-instances.sh [--dry-run | --apply [--close-working-sessions]]
                         --compose <a,b> --reason <why>
                         --settings-file <path>
+  provider-instances.sh [--dry-run | --apply] --remove <id>
+                        --settings-file <path>
+  provider-instances.sh --unowned --settings-file <path>
   provider-instances.sh -h | --help
 
 Options:
@@ -67,6 +72,13 @@ Options:
                              (requires --reason; cannot combine with --only or
                              --maintainer-hooks).
   --reason <why>             Reason text for --compose.
+  --remove <id>              Take out this one entry, which no himmel profile
+                             owns. A built-in id is refused, and so is an entry
+                             with a profile's name or settings file. It is kept while open threads use it. Cannot combine
+                             with --only, --compose or --maintainer-hooks.
+  --unowned                  Print the ids of the Claude, Antigravity and Codex
+                             entries no himmel profile owns, one per line, and
+                             exit. Writes nothing.
   -h, --help                 Print this help and exit 0 (runs after the
                              chokepoint seam guard).
 
@@ -147,14 +159,24 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
+        --remove)
+            [ $# -ge 2 ] || die 2 "--remove needs an instance id"
+            case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --remove instance id '$2'" ;; esac
+            [ -z "$REMOVE" ] || die 2 "--remove takes one instance id"
+            REMOVE="$2"; shift 2 ;;
+        --unowned) UNOWNED=1; shift ;;
         -h|--help) usage; exit 0 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] [--remove <id> | --unowned] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
 [ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
     || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
+if [ -n "$REMOVE" ]; then
+    [ -z "$COMPOSE$ONLY" ] && [ "$MAINT$UNOWNED" = 00 ] || die 2 "--remove goes without --only, --compose, --unowned and --maintainer-hooks"
+    ONLY=" $REMOVE"
+fi
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -279,16 +301,33 @@ fi
 
 NOENTRY='{}'
 RETIRED='{}'
+OWNED='[]'
 for pair in "claudeAgent:${PLUGIN_PROFILES_REGISTRY:-$P/scripts/lanes/plugin-profiles.json}" \
     "antigravity:$P/scripts/t3/antigravity-profiles.json" \
     "codex:$P/scripts/codex/codex-profiles.json"; do
     [ -f "${pair#*:}" ] || continue
     NOENTRY="$(jq -c --arg d "${pair%%:*}" --argjson had "$NOENTRY" '$had + ([(.profiles // {}) | to_entries[] | select(.value == null or ((.value | type) == "object" and .value.t3Entry == false)) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
+    OWNED="$(jq -c --arg d "${pair%%:*}" --argjson had "$OWNED" '$had + [(.profiles // {}) | keys[] | $d + "_" + .]' "${pair#*:}")" \
+        || die 2 "cannot read ${pair#*:}"
     [ "${pair%%:*}" != codex ] || continue
     RETIRED="$(jq -c --arg d "${pair%%:*}" --argjson had "$RETIRED" '$had + ([(.profiles // {}) | to_entries[] | select((.value | type) == "object" and .value.t3Entry == false) | {key: ($d + "_" + .key), value: true}] | from_entries)' "${pair#*:}")" \
         || die 2 "cannot read ${pair#*:}"
 done
+if [ "$UNOWNED" = 1 ] || [ -n "$REMOVE" ]; then
+    NOT_OURS="$(jq -c --argjson owned "$OWNED" '[(.providerInstances // {}) | to_entries[]
+        | (.value | objects | .driver) as $d | select(["claudeAgent", "antigravity", "codex"] | index($d))
+        | [(.key | rtrimstr("_relay")), (.value.config | objects | .launchArgs | strings
+            | scan("--settings ([^ ]+)")[0] | split("/")[-1] | $d + "_" + rtrimstr(".json"))] as $names
+        | select($names | any(. == $d or startswith("claudeAgent_x-") or (. as $n | $owned | index($n) != null)) | not) | .key]' "$FILE")" || die 2 "jq failed"
+    if [ "$UNOWNED" = 1 ]; then
+        printf '%s' "$NOT_OURS" | jq -r '.[]'
+        exit 0
+    fi
+    jq -e --arg i "$REMOVE" '(.providerInstances // {}) | has($i)' "$FILE" >/dev/null || die 2 "--remove $REMOVE: no such entry; nothing written"
+    printf '%s' "$NOT_OURS" | jq -e --arg i "$REMOVE" 'index($i) != null' >/dev/null \
+        || die 2 "--remove $REMOVE: a himmel profile or T3 Code itself owns this entry; nothing written"
+fi
 no_entry() { printf '%s' "$NOENTRY" | jq -e --arg i "$1" 'has($i)' >/dev/null 2>&1; }
 
 TMP_BASE=""
@@ -882,6 +921,7 @@ CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKS
 FOUND="$(printf '%s' "$NEW" | jq -c --argjson no "$RETIRED" --arg only "$ONLY" --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson caps "$CLAUDE_ENV" "$DROP_JQ")" || die 2 "cannot tell which entries are retired"
 printf '%s' "$FOUND" | jq -r '.[] | select(.own | not) | "provider-instances: \(.id) is not an entry this program wrote; left alone"' >&2
 DROP="$(printf '%s' "$FOUND" | jq -c 'map(select(.own) | .id)')" || die 2 "jq failed"
+[ -z "$REMOVE" ] || DROP="$(jq -nc --arg i "$REMOVE" '[$i]')" || die 2 "jq failed"
 KEPT=0
 if [ "$DROP" != '[]' ]; then
     drop_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
@@ -903,6 +943,7 @@ fi
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
+        [ "$oid" != "$REMOVE" ] || continue
         printf '%s' "$NEW" | jq -e --arg id "$oid" '(.providerInstances // {}) | has($id)' >/dev/null 2>&1 \
             || echo "provider-instances: --only $oid: no such instance to add or edit" >&2
     done

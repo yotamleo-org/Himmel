@@ -2178,6 +2178,50 @@ expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claude
 expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
 
 
+UO="$T/unowned"; mkdir -p "$UO"
+uo_seed() {
+    jq -n '{keep:1,providerInstances:{
+        claudeAgent:{driver:"claudeAgent",enabled:true},
+        codex:{driver:"codex"},
+        grok:{driver:"grok",enabled:true},
+        "claudeAgent_worker-impl":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-impl.json"}},
+        "claudeAgent_worker-impl_relay":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-impl.json"}},
+        "claudeAgent_x-worker-impl-design":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/x-worker-impl-design.json"}},
+        "claudeAgent_my_chief":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/chief.json"}},
+        "codex_design":{driver:"codex",enabled:true,config:{shadowHomePath:"/x/shadow"}},
+        "codex_studio":{driver:"codex",enabled:true,displayName:"Codex (Studio)",config:{shadowHomePath:"/x/studio"}},
+        "claudeAgent_old":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/old.json"}}}}' > "$UO/settings.json"
+}
+uo_seed
+cp "$UO/settings.json" "$UO/seeded.json"
+expect_eq "Uo only the entries without a profile are listed" "$(bash "$GEN" --unowned --settings-file "$UO/settings.json" | tr '\n' ' ')" "codex_studio claudeAgent_old "
+expect_ok "Uo listing writes nothing" cmp -s "$UO/settings.json" "$UO/seeded.json"
+for id in claudeAgent codex claudeAgent_worker-impl claudeAgent_x-worker-impl-design claudeAgent_my_chief codex_design grok no_such_entry; do
+    bash "$GEN" --apply --remove "$id" --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
+    expect_eq "Uo --remove $id is refused: rc 2" "$rc" 2
+done
+expect_ok "Uo a refused removal writes nothing" cmp -s "$UO/settings.json" "$UO/seeded.json"
+bash "$GEN" --apply --remove codex_studio --only claudeAgent_old --settings-file "$UO/settings.json" >/dev/null 2>&1; rc=$?
+expect_eq "Uo --remove beside --only is refused: rc 2" "$rc" 2
+expect_ok "Uo without --apply the removal is only shown" bash "$GEN" --remove codex_studio --settings-file "$UO/settings.json"
+expect_ok "Uo without --apply nothing is written" cmp -s "$UO/settings.json" "$UO/seeded.json"
+expect_ok "Uo the unowned entry is removed" bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json"
+expect_eq "Uo nothing but that entry changed" "$(jq -S . "$UO/settings.json")" "$(jq -S 'del(.providerInstances.codex_studio)' "$UO/seeded.json")"
+
+uo_seed
+python3 -I - "$UO/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"codex_studio\"}', NULL, NULL)")
+con.commit()
+PY
+out="$(bash "$GEN" --apply --close-working-sessions --remove codex_studio --settings-file "$UO/settings.json" 2>&1)"; rc=$?
+expect_eq "Uo an open thread keeps the entry: rc 5" "$rc" 5
+expect_ok "Uo with an open thread nothing is written" cmp -s "$UO/settings.json" "$UO/seeded.json"
+expect_ok "Uo the open thread is named" grep -q 'codex_studio is kept.*still open (t-open)' <<<"$out"
+
 CM="$T/composed.json"; echo '{"providerInstances":{}}' > "$CM"
 CM_ID=claudeAgent_x-worker-impl-design-motion
 why="animate the status page under the build worker limits"

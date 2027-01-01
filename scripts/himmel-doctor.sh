@@ -5450,6 +5450,41 @@ check_c107_codex_profiles() {
     done
 }
 
+check_c154_t3_entries() {
+    local id=C154-t3-entries prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
+    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home state n=0
+    settings="$t3/userdata/settings.json"
+    [ -e "$settings" ] && [ -f "$prog" ] || return 0
+    if ! left="$(bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
+        emit WARN "$id" "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        return 0
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        n=$((n + 1))
+        emit INFO "$id" "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
+            "bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
+    done <<< "$left"
+    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.value.driver? == "codex" and .value.enabled != false)
+        | [.key, ([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first // "-")] | @tsv' "$settings" 2>/dev/null)"
+    while IFS=$'\t' read -r entry home; do
+        [ -n "$entry" ] || continue
+        state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
+        if [ "$home" = - ]; then
+            [ -n "$state" ] || continue
+            home="${CODEX_HOME:-$HOME/.codex}"
+        fi
+        case "$state" in
+            unauthenticated) [ ! "$home/auth.json" -nt "$t3/caches/$entry.json" ] || continue ;;
+            authenticated) continue ;;
+            *) [ ! -e "$home/auth.json" ] || continue ;;
+        esac
+        n=$((n + 1))
+        emit WARN "$id" "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
+    done <<< "$codex"
+    [ "$n" -gt 0 ] || emit OK "$id" "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
+}
+
 check_c140_profile_e2e() {
     local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
     [ -f "$prog" ] || return 0
@@ -6533,6 +6568,7 @@ run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
+run_check C154 check_c154_t3_entries
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
