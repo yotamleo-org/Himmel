@@ -32,10 +32,9 @@ pr-size.soft-files	20	files	scripts/ci/pr-size-bands.tsv	soft\t800\t20	protected
 pr-size.hard-lines	1500	lines	scripts/ci/pr-size-bands.tsv	hard\t1500\t40	protected
 pr-size.hard-files	40	files	scripts/ci/pr-size-bands.tsv	hard\t1500\t40	protected
 pr-size.coderabbit-files	300	files	scripts/ci/pr-size-bands.tsv	coderabbit\t-\t300	protected
-memory.line-chars	200	chars	scripts/hooks/guard-memory-capture.sh	MEMORY_LINE_MAX:-200	protected	also in scripts/hooks/memory-bash-line-check.sh and scripts/hooks/memory-index-state-notice.sh
-memory.pointer-lines	60	lines	scripts/hooks/guard-memory-capture.sh	MEMORY_LINE_CEIL:-60	protected	also in scripts/hooks/memory-bash-line-check.sh and scripts/hooks/memory-index-state-notice.sh
-memory.growth-bytes	400	bytes	scripts/hooks/guard-memory-capture.sh	MEMORY_GROWTH_MAX:-400	protected
-memory.topic-bytes	8192	bytes	scripts/hooks/guard-memory-capture.sh	MEMORY_TOPIC_MAX:-8192	protected
+memory.line-chars	200	chars	scripts/memory/audit-memory-capture.sh	MEMORY_LINE_MAX:-200	protected	also in scripts/hooks/memory-line-check.sh
+memory.pointer-lines	60	lines	scripts/memory/audit-memory-capture.sh	MEMORY_LINE_CEIL:-60	protected
+memory.topic-bytes	8192	bytes	scripts/memory/audit-memory-capture.sh	MEMORY_TOPIC_MAX:-8192	protected
 workflow.timeout-minutes	-	minutes	scripts/ci/test-ci-job-timeouts.sh	timeout-minutes	protected	per-job values held by the workflows this test reads
 impacted.fast-local-secs	15	seconds	scripts/cr/impacted-suites.sh	FAST_LOCAL_MAX_SECS=15	protected
 impacted.fast-local-suite-secs	60	seconds	scripts/cr/impacted-suites.sh	FL_SUITE_CAP=60	protected

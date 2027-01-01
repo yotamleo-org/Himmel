@@ -1,61 +1,22 @@
 #!/usr/bin/env bash
-# scripts/ci/shard-manifest-verify.sh
-#
-# The shell-unit aggregator's proof that the fixed shards ran exactly what the
-# base-sourced selection picked, at this head. Each shard's run-shell-tests.sh
-# writes manifest-shard<k>.txt (SUITE_MANIFEST): the impacted-selection.sh
-# header it acted on, a `shard k/n` line, then one line per suite it touched:
-#   ran <rc> <path>   the suite ran on this shard with that exit code
-#   skip <path>       filtered out (tier, platform, impacted, ...)
-#   unrun <path>      assigned to this shard but never started (budget)
-#   notfound <path>   selected, but the runner never discovered it
-#
-# Usage: shard-manifest-verify.sh --dir <d> --shards <n> --selection <file>
-#                                 --discovered <list> [--absent-ok "<k> ..."]
-#   <file> is impacted-selection.sh's output, computed by the aggregator itself.
-#   <list> is the aggregator's own `run-shell-tests.sh --list .` output at the
-#   same head, under the shards' tier and changed-since env but WITHOUT the
-#   impacted filter: `[RUN ] <path>` is a suite every standing filter lets run
-#   here, `[SKIP] <path> — <reason>` one a standing filter skips.
-#
-# Refuses (rc 1): a missing manifest; a manifest whose head, header or shard
-# line differs from what this job computed (a manifest from another sha, or a
-# shard that decided differently); any `unrun`; any `ran` with rc != 0 (except a
-# suite scripts/ci/suite-tiers.tsv quarantines, a NOTE in every mode: the runner
-# forgave it, it is uncovered and never counted as passed); a suite
-# ran more than once; a suite <list> names to RUN that no shard ran (in
-# impacted mode: a SELECTED one); and in impacted mode a suite ran that was not
-# selected, or a selected suite no shard ran that <list> does not account for.
-# So a shard's `skip` of a selected suite is a NOTE only when <list> skips it
-# too, and its `notfound` only when <list> does not name it at all (a deleted
-# suite, or one outside the scan roots) — a shard cannot drop a suite by
-# filtering it or by claiming it never saw it. Prints OK and exits 0 otherwise;
-# rc 2 on usage errors, including a missing, unreadable or empty <list>.
-#
-# SUITE_TIER_MODE=pr (env, the aggregator step's): the shards run the
-# suite-tiers.tsv floor beside an impacted selection, and <list> is that floor.
-# In impacted mode every suite <list> names to RUN may run and must run, as in
-# full mode, and a selected suite <list> skips only for its local tier must run.
-# In full mode a shard runs every tier, so a suite <list> skips only for its
-# local tier must run too (<list> is asked without a selection).
-# A pr-tier suite (scripts/ci/suite-tiers.tsv, SUITE_TIERS_TSV overrides the
-# path), or a suite with no row there, which reads as pr, that <list> skips only
-# for a missing tool (`capability: <tool> not on PATH`) is the same: the
-# aggregator runner lacks tools the shards install, so the shards run it and
-# must, as for any floor suite. An unreadable tiers file lists no pr suite and
-# says nothing about rows, so no capability skip is excused.
-#
-# SUITE_TIERS_TSV (env) overrides the suite-tiers.tsv next to this script; an
-# unreadable file quarantines nothing, so no failure is forgiven.
-#
 # --absent-ok "<k> ...": shards the plan job left out because they had no suite
-# Only THEIR missing manifests are excused (one that exists is
-# still verified). Nothing else is relaxed: the accounting below still demands
-# every selected suite ran exactly once, so a shard wrongly left out is red.
-#
-#
 # Platform guard: bash 3.2+ and POSIX awk; the aggregator runs on Linux.
+# Proves the shell-unit shards ran exactly what the selection picked, at this head.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+shard-manifest-verify.sh: prove the shards ran exactly what the selection picked, at this head.
+Usage: shard-manifest-verify.sh --dir <d> --shards <n> --selection <file> --discovered <list>
+                                [--absent-ok "<k> ..."]
+--selection   impacted-selection.sh output, computed by the aggregator itself
+--discovered  `run-shell-tests.sh --list .` at the same head, without the impacted filter
+--absent-ok   shards left out on purpose, whose missing manifests are excused
+Variables: SUITE_TIER_MODE, SUITE_TIERS_TSV (default: suite-tiers.tsv beside the script).
+Exit: 0 OK, 1 the manifests do not match, 2 usage or unreadable input.
+EOF
+  exit 2 ;;
+esac
 
 dir="" shards="" selection="" discovered="" absent_ok=""
 while [ "$#" -gt 0 ]; do

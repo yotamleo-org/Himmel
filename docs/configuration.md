@@ -398,7 +398,6 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `block-backend-tier` | an MCP (Model Context Protocol plugin-server) call for a service whose CLI ranks higher and has the verb (registry `scripts/backends.json`); every Jira MCP call, since Jira is CLI-only | auth-gated | `MCP_ALL_OK=1` or `MCP_<SERVICE>_OK=1` |
 | `block-jira-compound-write` | a Jira CLI write wrapped in `$(…)`/heredoc/chain | auth-gated (blocks the compound shape, prescribes the one literal retry) | `JIRA_COMPOUND_WRITE_OK=1` |
 | `block-tail-pipe-on-gates` | a pipeline in which any stage before the last invokes an exit-code-critical gate (`check-ci.sh`, `clear-review-marker.sh`, `run-shell-tests.sh`, `merge-on-green.sh`, `pr-merge.sh`, `scripts/*/test-*.sh`) and whose LAST stage is `tail`/`head` — `$?` would be tail's, not the gate's; also a gate followed by a later segment that does not surface its status | auth-gated (denies, exit 2) | a same-line `# tail-pipe-ok: <reason>` marker — deliberately NOT an env var, since a per-call prefix never reaches a hook |
-| `guard-memory-capture` | writes to the auto-memory store breaking its form rules | auth-gated | `MEMORY_CAPTURE_OK=1`; `MEMORY_TOPIC_MODE` (default `deny`) picks the topic-cap outcome, `warn` = an advisory instead of the deny |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-merged-pr-commit` *(plugin)* | `git commit` onto a branch whose PR already merged | auth-gated (hygiene) | `MERGED_PR_COMMIT_OK=1` |
 | `guard-outside-issue-create` | an outside `gh issue create` or `gh api … /issues` POST with no fresh matching search | auth-gated | `OUTSIDE_ISSUE_SEARCH_OK=1` |
@@ -424,7 +423,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-judge-write-scope` | a `judge-ro` subagent call other than one Write of its evidence file | auth-gated (fail-closed) | `JUDGE_WRITE_SCOPE_OK=1` |
 | `check-write-hold` | an Edit/Write onto a file another live worker holds in the same working tree (the single-writer barrier; separate worktrees may overlap, except on a claim row that names no tree) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
 | `orchestrator-inline-guard` | a chief session (`HIMMEL_CONSOLE=1` or `HIMMEL_ORCHESTRATOR_GUARD=1`, any model tier; a standalone Opus session is not gated) editing an implementation file directly past the per-PR budget, and any chief fork editing one | auth-gated | `INLINE_IMPL_OK=1` (audited override) / `ORCH_GUARD_DISABLE=1` (kill switch) |
-| `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (set by the launcher) | `WORKER_RESTORE_GATE_OK=1` |
+| `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (only in a session started with that variable) | `WORKER_RESTORE_GATE_OK=1` |
 | `block-subagent-park` | a subagent backgrounding a Bash call or calling Monitor | workflow fence (default OFF via `.policy.workflowGuards.subagent_park`) | `SUBAGENT_PARK_GUARD_DISABLE=1` |
 | `block-t3code-unwatch-open-pr` | `mcp__t3-code__unwatch_pull_request` while the PR is open | auth-gated (fail-open) | `T3CODE_UNWATCH_OK=1` |
 | `redirect-webfetch-walled-hosts` (project and *(plugin)*) | a WebFetch of a login-walled host (`x.com`, `instagram.com`, …); the deny names the fetch route | auth-gated | `HIMMEL_WEBFETCH_WALLED_OK=1` |
@@ -448,7 +447,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-retask-channel` *(plugin)* | an `Agent` or T3 `delegate_task` call whose brief has no RETASK block with a valid token, or carries a nonce this session already used | auth-gated | `RETASK_GUARD_OK=1` |
 | `guard-chief-foreground` *(plugin)* | a chief running a long chief-kit script in the foreground, or detached (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) even in the background | auth-gated | `CHIEF_FG_OK=1` |
 | `guard-chief-kill` *(plugin)* | a chief running a command that can end a live claude session: `kill` of a pid with a live claude under it, a target it cannot read, `pkill`, `killall`, `snice`, `fuser` or a `kill-*`/`terminate-*` verb, or any command that only mentions the word `kill` | auth-gated | `CHIEF_KILL_OK=1` |
-| `guard-judge-writes` *(plugin)* | a judge session (`HIMMEL_CONSOLE_JUDGE=1`) making an outward or mutating call | HARD | none: launch without `--judge` |
+| `guard-judge-writes` *(plugin)* | a judge session (`HIMMEL_CONSOLE_JUDGE=1`) making an outward or mutating call, or a `judge` or `judge-ro` subagent making one through Bash | HARD | none |
 | `guard-rm-writes` *(plugin)* | a raw write to a release state directory's authority files or to `~/.config/himmel/release/` | HARD | none: the Jira CLI's `release` op is the writer |
 | `block-busy-loop` *(plugin)* | a sleepless `while`/`until … do :; done` loop, a python or node spin loop, `taskset`/`numactl`/`stress`/`stress-ng`, `yes` or `dd` into `/dev/null`, or an untracked script file the command runs that holds one of them | auth-gated | `BUSY_LOOP_BYPASS=1` |
 | `block-vault-sweep` *(plugin)* | opt-in (`HIMMEL_VAULT_SWEEP_DENY=1`): the first hand sweep of the notes in a session | auth-gated | `HIMMEL_VAULT_SWEEP_BYPASS=1` |
@@ -751,7 +750,7 @@ sites are changed here.
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
-| Handover tools, graphify fence, Hermes egress, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop, worker-timeline and worker-relaunch additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
+| Handover tools, graphify fence, Hermes egress, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER` |

@@ -112,7 +112,7 @@ function validateGateAllow(errors, rules) {
   }
 }
 
-const SECRET_SHAPE_RE = /sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{12,}|Bearer\s+\S+/;
+const SECRET_SHAPE_RE = /sk-[A-Za-z0-9]{10,}|ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{12,}|Bearer\s+\S+/;
 const REPO_TOKEN = '${HIMMEL_REPO}';
 function credentialLiteralIssue(value) {
   for (const token of value.replaceAll(REPO_TOKEN, '').match(/\$\w*/g) ?? []) {

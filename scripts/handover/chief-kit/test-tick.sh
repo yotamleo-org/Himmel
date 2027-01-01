@@ -24,6 +24,8 @@ kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.k
 
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 leak_home="$(mktemp -d "${TMPDIR:-/tmp}/tick-leak-home.XXXXXX")" || exit 1
 mkdir -p "$leak_home/.himmel/state/holds"
 printf '2026-01-01T00:00:00Z\tdeny\tseed\t'"$KP"'-1\t'"$KP"'-2\n' > "$leak_home/.himmel/state/holds/events.log"
@@ -225,7 +227,7 @@ cachettl_cases() (
     contains 'the shared transcript index still lists both idle workers' "$out" ' cachettl=N61,N1'
     scans="$(wc -l < "$W/grepshim/count" | tr -d ' ')"
     [ "$scans" -le 1 ] && pass "two workers cost at most one transcript scan ($scans)" || fail "two workers cost $scans transcript scans, expected at most 1"
-    touch -d '25 hours ago' "$TICK_PROJECTS_DIR/p/cache.jsonl"
+    portable_touch_ago 1500 "$TICK_PROJECTS_DIR/p/cache.jsonl"
     out="$(bash "$SUT")"
     not_contains 'a matching transcript older than the search window is ignored' "$out" ' cachettl='
     rm -f "$TICK_PROJECTS_DIR/p/cache.jsonl" "$TICK_PROJECTS_DIR/p/other.jsonl" "$W/handover/${KP}-6532-N1-other.md"
@@ -332,7 +334,7 @@ STUB
     git -C "$repo" worktree add -qb feat/clean "$W/prune-clean" || exit 1
     git -C "$repo" worktree add -qb feat/dirty "$W/prune-dirty" || exit 1
     printf 'user work\n' >> "$W/prune-dirty/README"
-    touch -d '2 hours ago' "$repo/.git/worktrees/prune-clean/logs/HEAD" "$repo/.git/worktrees/prune-dirty/logs/HEAD"
+    portable_touch_ago 120 "$repo/.git/worktrees/prune-clean/logs/HEAD" "$repo/.git/worktrees/prune-dirty/logs/HEAD"
     git -C "$repo" remote set-url origin https://github.com/owner/repo.git
     prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
@@ -349,7 +351,7 @@ STUB
     git -C "$repo" worktree add -qb feat/later "$W/prune-later" || exit 1
     out="$(prune_tick)"
     [ -d "$W/prune-later" ] && pass 'a second tick inside the hour does not sweep again' || fail 'cadence swept twice inside an hour'
-    touch -d '61 minutes ago' "$stamp"
+    portable_touch_ago 61 "$stamp"
     exec 7>>"$stamp.lock"
     flock -n 7 || exit 1  # gnu-ok: chief kit is Linux-only
     out="$(prune_tick 7>&-)"
@@ -391,7 +393,7 @@ STUB
     export PRUNE_BUDGET="$W/prune-budget"
     export PRUNE_WRAPPER="$repo/scripts/worktree.sh"
     /bin/date +%s > "$PRUNE_CLOCK"
-    touch -d '61 minutes ago' "$stamp"
+    portable_touch_ago 61 "$stamp"
     rm -f "$state/tick-wt-orphans-$(printf '%s' "$repo" | cksum | cut -d' ' -f1)"
     out="$(prune_tick)"
     if [ -f "$PRUNE_BUDGET" ] && [ "$(cat "$PRUNE_BUDGET")" -eq 90 ]; then pass 'the census runs detached under its own 90 s cap, outside the tick budget'; else fail 'the census did not run detached under its own 90 s cap'; fi
@@ -419,7 +421,7 @@ exit 1
 STUB
     chmod +x "$bin/gh"
     git -C "$repo" worktree add -qb feat/big "$W/bound-big" || exit 1
-    touch -d '2 hours ago' "$repo/.git/worktrees/bound-big/logs/HEAD"
+    portable_touch_ago 120 "$repo/.git/worktrees/bound-big/logs/HEAD"
     sha="$(git -C "$repo" rev-parse feat/big)"
     common="$(cd "$repo/.git" && pwd -P)"
     snap="$state/tick-wt-prs-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
@@ -439,9 +441,9 @@ STUB
     bound_tick
     if [ ! -d "$W/bound-big" ]; then pass 'a sweep with a recorded PR list reaches its loop and reclaims a tree inside the bound'; else fail 'the sweep died before its prune loop and reclaimed nothing'; fi
     git -C "$repo" worktree add -qb feat/stale "$W/bound-stale" || exit 1
-    touch -d '2 hours ago' "$repo/.git/worktrees/bound-stale/logs/HEAD"
+    portable_touch_ago 120 "$repo/.git/worktrees/bound-stale/logs/HEAD"
     stamp="$state/tick-wt-prune-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
-    touch -d '2 hours ago' "$stamp" "$snap"
+    portable_touch_ago 120 "$stamp" "$snap"
     bound_tick || exit 1
     if [ -d "$W/bound-stale" ] && [ -e "$stamp" ] && [ "$(find "$stamp" -mmin -60 | wc -l)" -eq 0 ]; then pass 'a stale PR list defers the sweep and keeps the hourly stamp for the next tick'; else fail 'a stale PR list still ran a sweep'; fi
     [ "$fails" -eq 0 ]
@@ -1073,14 +1075,14 @@ case "$no_workers_out" in
 esac
 
 launch_log="$W/chief-work/chain/${KP}-9-N1-x.launch.log"
-: > "$launch_log"; touch -d '2 hours ago' "$launch_log"
+: > "$launch_log"; portable_touch_ago 120 "$launch_log"
 old_out="$(bash "$SUT")"
 contains 'fleet=<live>/<cap> comes from the bank-preflight census' "$old_out" 'fleet=1/8'
 contains 'live < cap and an old last dispatch is UNDERFILLED:<slack>' "$old_out" 'capacity=UNDERFILLED:7'
 : > "$launch_log"
 fresh_out="$(bash "$SUT")"
 contains 'a fresh dispatch reads capacity=ok' "$fresh_out" 'fleet=1/8 capacity=ok'
-touch -d '2 hours ago' "$launch_log"
+portable_touch_ago 120 "$launch_log"
 tuned_out="$(TICK_UNDERFILL_MIN=180 bash "$SUT")"
 contains 'TICK_UNDERFILL_MIN moves the threshold' "$tuned_out" 'capacity=ok'
 bad_min_out="$(TICK_UNDERFILL_MIN=abc bash "$SUT")"

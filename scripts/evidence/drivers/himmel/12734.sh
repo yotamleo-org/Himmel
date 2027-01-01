@@ -21,7 +21,7 @@ chmod +x "$w/bin/bun" "$w/bin/codex" || fail "no stubs"
 node="$(node -p process.execPath)" || fail "no node to hand in"
 ln -s "$node" "$w/bin/node" || fail "node was not linked"
 
-run() { env -i PATH="$w/bin:/usr/bin:/bin" HOME="$w/home" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" "$@" 2>&1; }
+run() { env -i PATH="$w/bin:/usr/bin:/bin" HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/home/no-lane-policy.json" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" "$@" 2>&1; }
 run node --version >/dev/null || fail "node does not start on the restricted PATH"
 
 ask() { (cd "$src" && run node scripts/lanes/route.mjs ask --kind implement --class "$1"); }

@@ -13,7 +13,8 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 . scripts/lib/prim.sh || fail "no scripts/lib/prim.sh"
 w="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/own" "$w/dir"
+mkdir -p "$w/own" "$w/dir" "$w/home"
+export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 echo keep > "$w/dir/f"
 echo keep > "$w/file"
 printf '%s\n' 'diff --git a/foo.sh b/foo.sh' '--- a/foo.sh' '+++ b/foo.sh' '@@ -1,1 +1,2 @@' ' line' '+more' |

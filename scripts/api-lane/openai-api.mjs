@@ -1,26 +1,5 @@
 #!/usr/bin/env node
 // one-shot OpenAI API launcher.
-// Sends one prompt (tool-free by default) to the OpenAI Responses API, billed to the OpenAI account named by
-// HIMMEL_OPENAI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic API lane
-// (scripts/lib/api-credit-state.mjs), kept on its own roster so the two never share an account.
-//
-// Usage: node openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json]
-//                            [--effort none|low|medium|high|xhigh|max (gpt-6.3-astra only)] [--append-system-prompt-file F] [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
-//        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
-//        GPT-6.2 and GPT-6.3 receive the system-prompt file as a developer message before the task.
-//        Earlier models receive it as `instructions`.
-// Env:   HIMMEL_API_LANE=on  HIMMEL_OPENAI_ACCOUNT=<A|B|C|D>   (auto is not supported)
-//        [HIMMEL_OPENAI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-openai/config.json
-//        [HIMMEL_OPENAI_BASE_URL=<url>] test seam, default https://api.openai.com/v1
-//        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the call is aborted at this age (default 3600)
-//        The key is read only from key-<account>.env beside the roster's ledger (one line, OPENAI_API_KEY=<key>,
-//        a regular file, mode 600, owned by the caller). OPENAI_API_KEY in the environment is never used.
-//        The key is never printed, logged, passed on a command line or written to a file.
-// The spend is bounded before the request: max_output_tokens is derived from the budget, the model's output
-//        price and an upper bound of the input size, so a call cannot cost more than --max-budget-usd.
-// Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
-//        2 a refusal before any request; 6 the account's key was rejected or its credit is out;
-//        124 the call timed out (cost unknown, the reservation is marked unknown).
 import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -363,6 +342,21 @@ async function main() {
   return 1;
 }
 
+if ((process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`openai-api.mjs: one prompt to the OpenAI Responses API, billed to an OpenAI API account.
+Usage: node openai-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json]
+         [--effort none|low|medium|high|xhigh|max (model dependent)] [--append-system-prompt-file F]
+         [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
+With no prompt after -p it is read from stdin.
+Env: HIMMEL_API_LANE=on, HIMMEL_OPENAI_ACCOUNT=<A|B|C|D>, HIMMEL_OPENAI_CREDIT_CONFIG,
+HIMMEL_API_CALL_TIMEOUT_S (default 3600). The key is read from key-<account>.env (mode 600)
+beside the roster's ledger, else from OPEN_AI_API_ACCOUNT_<account> in the environment or .env,
+never from OPENAI_API_KEY.
+Exit: 0 completed; 1 failed or incomplete; 2 refused before any request; 6 key rejected or
+out of credit; 124 timeout (cost unknown).
+`);
+  process.exit(2);
+}
 main().then(finish, async (e) => {
   if (e instanceof ToolRefusal || e instanceof Refusal || e instanceof ScanRefusal || e instanceof BudgetRefusal) {
     process.stderr.write(`openai-api: refused: ${e.message}\n`);

@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/flake-repo-id.sh — the suite-flake ledger's repo id, ONE definition
-# Sourced by scripts/ci/run-shell-tests.sh (the
-# writer) and scripts/observability/suite-flake-summary.sh (the reader); a copy
-# in either place is how the two drifted before. Sourcing defines functions only.
-
-# _flake_join <base> <rel> — <rel> resolved against the absolute <base>, `.` and
-# `..` collapsed lexically (no filesystem access, no globbing).
+# Sourced by scripts/ci/run-shell-tests.sh and scripts/observability/suite-flake-summary.sh.
 _flake_join() {
   local _rest="$1/$2" _seg _out=""
   while [ -n "$_rest" ]; do

@@ -180,7 +180,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	6
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	1
-marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh	1
 marketplace/plugins/obsidian-triage/tests/test-whisper-pin.sh	0
 marketplace/plugins/obsidian-triage/tests/test-x-media-enrich.sh	73
 marketplace/plugins/obsidian-triage/tests/test-x-media-hls-ffmpeg.sh	1
@@ -188,7 +187,6 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	5
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
-scripts/agents-md/test-pointers.sh	0
 scripts/api-lane/test-claude-api.sh	308
 scripts/ci/test-apt-install.sh	7
 scripts/ci/test-cancel-superseded-runs.sh	1
@@ -416,7 +414,6 @@ scripts/eval/test-session-retro.sh	1
 scripts/eval/test-stability-scorecard.sh	2
 scripts/eval/test-weekly-rollup.sh	4
 scripts/eval/test-worktree-latency-curve.sh	1
-scripts/git/test-classify-branches.sh	1
 scripts/git/test-delete-approved-branch.sh	0
 scripts/git/test-restore-to-head.sh	2
 scripts/guardrails/test-check-git-env-scrub.sh	52
@@ -768,19 +765,6 @@ scripts/install/test-observability-grafana-manifest.sh	1
 scripts/install/test-observability-stack-manifest.sh	4
 scripts/install/test-operator-profile-staleness.sh	0
 scripts/install/test-scan-duplicates.sh	2
-scripts/lanes/bench/scorecard/fixtures/dead-parts/basic-repo/test-caller.sh	0
-scripts/lanes/bench/scorecard/test-agg-burn.sh	5
-scripts/lanes/bench/scorecard/test-dead-parts.sh	6
-scripts/lanes/bench/scorecard/test-extra-metrics.sh	0
-scripts/lanes/bench/scorecard/test-fleet-scorecard.sh	2
-scripts/lanes/bench/scorecard/test-ledger-metrics.sh	0
-scripts/lanes/bench/scorecard/test-worker-over-by-day.sh	2
-scripts/lanes/bench/scorecard/test-worker-relaunch.sh	2
-scripts/lanes/bench/scorecard/test-merged-count.sh	1
-scripts/lanes/bench/scorecard/test-scorecard.sh	8
-scripts/lanes/bench/scorecard/test-tool-usage.sh	2
-scripts/lanes/srt-poc/test-push-wrapper.sh	0
-scripts/lanes/srt-poc/test-recorded-run.sh	1
 scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
@@ -859,7 +843,6 @@ scripts/lib/test-merge-block-alert.sh	2
 scripts/lib/test-mode-single-owner.sh	0
 scripts/lib/test-native-auth-pin.sh	14
 scripts/lib/test-observability-registry.sh	0
-scripts/lib/test-orphan-branches.sh	6
 scripts/lib/test-outside-contributors.sh	3
 scripts/lib/test-override-env.sh	1
 scripts/lib/test-pr-head-reviewed.sh	1
@@ -879,7 +862,6 @@ scripts/lib/test-red-control-lint.sh	10
 scripts/lib/test-red-control.sh	0
 scripts/lib/test-register-auto-arm-hook.sh	0
 scripts/lib/test-rename-aliases.sh	4
-scripts/lib/test-render-lease.sh	4
 scripts/lib/test-resolve-hermes-py.sh	5
 scripts/lib/test-resolve-node.sh	0
 scripts/lib/test-resolve-user-home.sh	0
@@ -909,7 +891,6 @@ scripts/lib/test-vault-resolve.sh	1
 scripts/lib/test-vbox-path.sh	1
 scripts/lib/test-vm-guest-excludes.sh	5
 scripts/lib/test-vm-mode.sh	10
-scripts/lib/test-watch-loop.sh	13
 scripts/lib/test-wire-handover-dir.sh	2
 scripts/lib/test-wire-himmel-repo.sh	2
 scripts/lib/test-wire-luna-vault.sh	5
@@ -919,12 +900,10 @@ scripts/lib/test-worktree-inuse.sh	2
 scripts/lint/test-check-history-comments.sh	4
 scripts/lint/test-check-mcp-sdk-v1.sh	1
 scripts/lint/test-check-platform-dropped.sh	4
-scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
 scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
-scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
 scripts/lint/test-skill-lint.sh	26
 scripts/lint/test-vendored-domain-modeling.sh	0
@@ -937,7 +916,6 @@ scripts/luna/test-qmd-cadence.sh	11
 scripts/luna/test-qmd-embed-model.sh	4
 scripts/luna/test-qmd-reindex.sh	44
 scripts/luna/test-qmd-staleness.sh	3
-scripts/luna/test-sweep.sh	0
 scripts/luna/test-synth-input-check.sh	6
 scripts/luna/test-vault-stall-alert.sh	0
 scripts/luna/test-vault-stall-cadence.sh	87
@@ -971,7 +949,6 @@ scripts/observability/test-dashboard-lint.sh	1
 scripts/observability/test-exit-codes.sh	0
 scripts/observability/test-install-grafana.sh	1
 scripts/observability/test-install-stack.sh	3
-scripts/observability/test-ledger-prune.sh	1
 scripts/observability/test-ledgers-registry.sh	0
 scripts/observability/test-promtool-validation.sh	0
 scripts/observability/test-suite-flake-summary.sh	1
@@ -1265,8 +1242,6 @@ scripts/hooks/test-afk-denied-to-request.sh	1
 scripts/hooks/test-peer-taint.sh	5
 scripts/lanes/test-launch-site-guard.sh	0
 scripts/ledger/test-ceilings-ledger.sh	5
-scripts/ledger/test-harvest-ceilings.sh	1
-scripts/ledger/test-marker-scan.sh	0
 scripts/lib/test-clear-stale-claude-marker.sh	0
 scripts/lib/test-gh-quota.sh	34
 scripts/lib/test-launch-guard-check.sh	7
@@ -1474,7 +1449,6 @@ scripts/lanes/test-lane-parity-check.sh	25
 scripts/lanes/test-profiles.sh	18
 scripts/lib/test-go-gate-branch.sh	33
 scripts/lib/test-lane-grants.sh	12
-scripts/lib/test-log-append-parity.sh	87
 scripts/lib/test-policy.sh	18
 scripts/lib/test-seed-worktree-local.sh	84
 scripts/lib/test-station-keys-from-conf.sh	82
@@ -1500,7 +1474,6 @@ scripts/t3/test-launch-preflight.sh	12
 scripts/t3/test-profile-launch-sweep.sh	10
 scripts/t3/test-thread-context-table.sh	12
 scripts/telegram/test-sender-routes.sh	18
-scripts/telemetry/test-telemetry-db.sh	185
 scripts/test-adopt-adopted-cmds.sh	236
 scripts/test-adopt-native-gates.sh	240
 scripts/test-adopt-qmd-jira.sh	62
@@ -1510,7 +1483,6 @@ scripts/test-himmel-doctor-t1.sh	14
 scripts/test-himmel-update-rebuild-stale.sh	17
 scripts/test-worktree-prune-unified.sh	63
 scripts/usage/test-fable-spare-replay.sh	102
-scripts/verify/test-cgroup-rehearse.sh	50
 scripts/verify/test-check26.sh	66
 scripts/verify/test-live-target.sh	10
 scripts/verify/test-llm-health-budget.sh	23
@@ -1527,6 +1499,5 @@ scripts/vm/boat/test-boat-run-6.sh	128
 scripts/vm/boat/test-boat-run.sh	183
 scripts/vm/microvm/test-poc-station.sh	17
 scripts/vm/test-builder-vm-loop.sh	42
-scripts/vm/test-t3-in-vm.sh	63
 scripts/vm/test-vm-lease.sh	83
 templates/luna-second-brain/scripts/test-push-guards.sh	14

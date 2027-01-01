@@ -4,6 +4,9 @@
 # mutate: scripts/lanes/routing-table.json::"opus": "claude-opus-5-6"
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-opus-5-6 (https://platform.claude.com/docs/en/about-claude/models/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
 set -u
+work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$work/no-lane-policy.json"
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

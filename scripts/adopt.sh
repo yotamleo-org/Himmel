@@ -1759,7 +1759,7 @@ do_luna() {
     echo "  $dest already exists — skipping copy (re-run the vault's own setup to update)"
   else
     run mkdir -p "$(dirname "$dest")"
-    run cp -r "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
+    run cp -R "$HIMMEL_ROOT/templates/luna-second-brain" "$dest"
   fi
   wire_luna_vault_path "$dest"
   wire_handover_dir_luna "$dest"

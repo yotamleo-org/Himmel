@@ -1,57 +1,5 @@
 #!/usr/bin/env bash
 # block-busy-loop.sh — PreToolUse hook (matcher "Bash").
-#
-# Denies a Bash call that loads this machine's CPU or memory, the way a session
-# recreates a slow CI host. The deny names the three routes that reproduce a
-# load-dependent failure instead: a deadline or timing seam in the test, a CI
-# run, a test VM. The shapes it refuses, and no others:
-#
-#   loop        a sleepless `while`/`until ...; do :; done` (or `do true;
-#               done`) shell loop, also inside a quoted `bash -c '...'` or a
-#               python or node string; the deny also names `sleep N` and a pid
-#               wait.
-#   lang-loop   a python loop on a constant true condition (`True` or `1`)
-#               whose body is only `pass` or `...`, a node `while (true) {}`
-#               or `for (;;) {}`.
-#   load-tool   taskset, numactl, stress or stress-ng at command position (the
-#               start, after ; & | ( ` { or a newline, behind do, then, else,
-#               elif, if, while, until, !, sudo, env, nice, nohup, exec,
-#               command, time, timeout N, a flag or VAR=x), also
-#               inside the quoted string of a `sh -c`/`bash -c`, or as a quoted
-#               element of an argv list (`["taskset", ...]`), or as a quoted
-#               name followed by a flag (`"stress-ng --cpu 4"`).
-#   null-sink   `yes` redirected to /dev/null; `dd` reading /dev/zero or
-#               /dev/random into /dev/null.
-#   script-file a token ending .sh .bash .py .js .mjs .cjs in run position (the
-#               command word, or the first operand of sh, bash, python, node,
-#               bun, deno, source or .) that names a regular text file of at most 1 MiB that git does not track,
-#               whose text holds one of the shapes above. A `cd <dir>` earlier
-#               in the command moves the base a relative token resolves from.
-#               At most 16 files are read. A symlink is read only when its one
-#               target is a regular file inside the cwd. A missing, unreadable,
-#               binary, oversized or tracked file is skipped.
-#
-# Delivered by the himmel-ops PLUGIN lane so it fires in every repo, not only
-# a himmel checkout. Its message names no repo script,
-# because an adopter repo has none. This file is the only copy of the rule.
-#
-# A `;` inside a quoted span is blanked before the loop match, so a loop head
-# such as `while [ "$x" != ";" ]` is still read as one head. The command
-# position match runs on the text with every quoted span emptied, so a tool
-# name inside a commit message or a grep pattern is not a command; a quoted
-# span in command position keeps its text, and the text of a `sh -c` string
-# is matched the same way.
-#
-# Hook I/O: the tool-call JSON on stdin. Exit 0 allows; exit 2 denies, and
-# stderr is shown to Claude. Each deny appends one JSONL row (ts, session_id,
-# decision, shape, detail, loop, body) to BUSY_LOOP_LOG (default
-# ~/.claude/busy-loop-guard/denials.jsonl), best-effort.
-#
-# Fail OPEN (exit 0) on anything it cannot evaluate (no jq, unparseable JSON,
-# a non-Bash tool): a workflow nudge, not a security fence.
-#
-# Bypass: BUSY_LOOP_BYPASS=1 in the shell that launched the agent (session-
-# sticky; a per-call prefix does not reach the hook). bash 3.2-safe.
 set -uo pipefail
 
 [ "${BUSY_LOOP_BYPASS:-0}" = "1" ] && exit 0

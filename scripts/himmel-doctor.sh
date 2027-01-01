@@ -2911,6 +2911,12 @@ _c45_boot_unit() {
         emit OK C45-qmd-boot-unit "qmd is switched off by the operator (qmd-daemon.off) -- no boot unit wanted"  # t13b-ok: report text only, starts nothing
         return 0
     fi
+    local old
+    old="$(cd "${QMD_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" 2>/dev/null && grep -lsx 'RemainAfterExit=yes' qmd-daemon.service qmd-daemon-*.service | tr '\n' ' ')"  # t13b-ok: reads unit files only, starts nothing
+    if [ -n "$old" ]; then
+        emit WARN C45-qmd-boot-unit "older login unit that does not restart qmd when it dies: ${old% }" "${fix/--install-boot-unit/--upgrade-boot-units}"
+        return 0
+    fi
     [ "${_C45_LIVE:-0}" = 1 ] || return 0
     [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
     command -v "$sc" >/dev/null 2>&1 || { emit INFO C45-qmd-boot-unit "no systemctl on PATH -- boot unit $unit not checked"; return 0; }
@@ -3908,7 +3914,7 @@ check_c41_mcp_argv_key() {
             | ($t | any(.[]; IN("key","apikey","token","secret","password","passwd","credential","credentials")))
               and (($t | last) | IN("file","path","env","name","dir","var","id") | not);
         def generic: test("^[A-Za-z0-9]{32,}$") and test("[0-9]") and test("[A-Za-z]");
-        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
+        def keyval: test("^(sk-[A-Za-z0-9_-]{20,}|fc-[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9_.-]{100,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(\\.[A-Za-z0-9_-]*)?)$") or generic;
         def urlcred: test("[?&][A-Za-z_-]*(key|token|secret|password|passwd|credential)[A-Za-z_-]*=[^&]+"; "i");
         def hits: . as $a
             | range(0; length) as $i
@@ -5450,6 +5456,54 @@ check_c107_codex_profiles() {
     done
 }
 
+check_c154_t3_entries() {
+    local prog="${HIMMEL_DOCTOR_T3_INSTANCES:-$REPO_ROOT/scripts/t3/provider-instances.sh}"
+    local t3="${T3CODE_HOME:-$HOME/.t3}" settings entry left codex home mode state n=0
+    settings="$t3/userdata/settings.json"
+    [ -e "$settings" ] && [ -f "$prog" ] || return 0
+    if ! left="$(env -u CODEX_HOME bash "$prog" --unowned --settings-file "$settings" 2>&1)"; then
+        emit WARN C154-t3-entries "cannot tell which T3 Code entries belong to a himmel profile: ${left%%$'\n'*}" "run it to see why: env -u CODEX_HOME bash $(printf '%q --unowned --settings-file %q' "$prog" "$settings")"
+        return 0
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        n=$((n + 1))
+        emit INFO C154-t3-entries "T3 Code entry $entry belongs to no himmel profile; keep it if you made it on purpose" \
+            "env -u CODEX_HOME bash $(printf '%q --apply --remove %q --settings-file %q' "$prog" "$entry" "$settings")"
+    done <<< "$left"
+    codex="$(jq -r '(.providerInstances // {}) | to_entries[] | select(.key != "codex" and .value.driver? == "codex" and .value.enabled != false)
+        | [.key, (([.value.config.shadowHomePath?, .value.config.homePath?] | map(strings | select(length > 0)) | first)
+            // ([.value.environment[]? | objects | select(.name == "CODEX_HOME") | .value // ""] | last | if . == "" then "hidden" else . end) // "-"), (.value.config.setupMode? // "-")] | @tsv' "$settings" 2>/dev/null)"
+    while IFS=$'\t' read -r entry home mode; do
+        [ -n "$entry" ] || continue
+        state="$(jq -r '.auth.status? // empty' "$t3/caches/$entry.json" 2>/dev/null)"
+        if [ "$mode" = managed ]; then
+            [ "$state" = unauthenticated ] || continue
+            n=$((n + 1))
+            emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "T3 Code keeps this account itself: sign in again in T3 Code under Settings, Providers, $entry"
+            continue
+        fi
+        case "$home" in
+            hidden)
+                [ "$state" = unauthenticated ] || continue
+                n=$((n + 1))
+                emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "its CODEX_HOME is a hidden value in T3 Code; put that path in place of FOLDER, then run: CODEX_HOME='FOLDER' codex login"
+                continue ;;
+            -) home="${CODEX_HOME:-$HOME/.codex}" ;;
+            \~) home="$HOME" ;;
+            \~/*) home="$HOME/${home#??}" ;;
+        esac
+        case "$state" in
+            unauthenticated) [ ! "$home/auth.json" -nt "$t3/caches/$entry.json" ] || continue ;;
+            authenticated) continue ;;
+            *) [ ! -e "$home/auth.json" ] || continue ;;
+        esac
+        n=$((n + 1))
+        emit WARN C154-t3-entries "T3 Code entry $entry is not signed in to Codex" "CODEX_HOME=$(printf '%q' "$home") codex login"
+    done <<< "$codex"
+    [ "$n" -gt 0 ] || emit OK C154-t3-entries "every T3 Code entry belongs to a himmel profile, and every Codex entry is signed in"
+}
+
 check_c140_profile_e2e() {
     local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
     [ -f "$prog" ] || return 0
@@ -6533,6 +6587,7 @@ run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
 run_check C153 statechart_check_models
+run_check C154 check_c154_t3_entries
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
