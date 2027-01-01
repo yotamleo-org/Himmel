@@ -179,13 +179,6 @@ git commit -m "feat: add a greeting #1"
 git push -u origin feat/try-himmel
 ```
 
-After the merge, from the project folder, this removes the folders of merged
-changes:
-
-```bash
-bash scripts/clean.sh
-```
-
 </details>
 
 ## 5. Go on
