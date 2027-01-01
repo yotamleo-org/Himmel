@@ -165,6 +165,10 @@ for name in cr-scores known-findings; do
     echo ': tampered' >>"$ANCHOR/scripts/handover/$name.sh"
     runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
     check "9. $name with a dirty scripts/handover/$name.sh refuses" 2 "$rc"
+    g -C "$ANCHOR" replace refs/heads/main refs/heads/main~1
+    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "$name"
+    check "9. $name with a dirty moved program and a replaced main commit refuses" 2 "$rc"
+    g -C "$ANCHOR" replace -d "$(g -C "$ANCHOR" rev-parse refs/heads/main)" >/dev/null
     g -C "$ANCHOR" checkout -q -- "scripts/handover/$name.sh"
 done
 
