@@ -20,7 +20,8 @@ const STATE_JS = join(import.meta.dir, "..", "himmelctl", "lib", "state.js");
 const GUARD = join(import.meta.dir, "..", "lib", "launch-guard-check.sh");
 
 const listed = new Map<string, { stamp: string; paths: string[] }>();
-function givenPaths(env: Env): string[] {
+/** The projects Himmel was set up for. */
+export function givenPaths(env: Env): string[] {
   const dir = env.HIMMELCTL_CACHE_DIR || join(home(env), ".claude", "himmel");
   let stamp = "-";
   try { const s = statSync(join(dir, "state.json")); stamp = `${s.mtimeMs}:${s.size}`; } catch { }
@@ -79,8 +80,7 @@ export type JiraProject = { key: string; dir: string };
 const PROJECT_KEY = /^[A-Z][A-Z0-9]*$/;
 export const mirrorRoot = (env: Env) => join(home(env), ".himmel", "state", "jira-mirror");
 
-export function boardProjects(env: Env, narrow?: string[]): JiraProject[] {
-  const want = (narrow ?? (env.HIMMEL_BOARD_PROJECTS ?? "").split(/[\s,]+/)).map((k) => k.trim().toUpperCase()).filter(Boolean);
+export function mirroredProjects(env: Env): JiraProject[] {
   let all: JiraProject[] = [];
   try {
     all = readdirSync(mirrorRoot(env), { withFileTypes: true }).filter((e) => e.isDirectory() && PROJECT_KEY.test(e.name)).map((e) => ({ key: e.name, dir: join(mirrorRoot(env), e.name) }));
@@ -90,7 +90,7 @@ export function boardProjects(env: Env, narrow?: string[]): JiraProject[] {
     all = [...all.filter((p) => p.key !== key), { key, dir: env.HIMMEL_JIRA_MIRROR }];
   }
   all.sort((a, b) => a.key.localeCompare(b.key));
-  return want.length ? all.filter((p) => want.includes(p.key)) : all;
+  return all;
 }
 
 const cacheFile = (env: Env, name: string, checkout?: string) => join(feedsDir(env), checkout ? `at-${createHash("sha1").update(checkout).digest("hex").slice(0, 12)}.json` : `${name}.json`);

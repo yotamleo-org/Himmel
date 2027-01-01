@@ -281,6 +281,8 @@ for h in block-edit-live-settings block-write-into-main-checkout guard-relay-wri
 done
 rc=0; guard_rc block-edit-live-settings "echo '{}' > ~/.claude/settings.json" || rc=$?
 check "9: control - a guard that refuses is seen" "$rc" 2
+HIMMEL_CONSOLE_RELAY=1 guard_rc guard-relay-writes "echo \$((a[b]))"
+check "9: control - the stdout deny channel is seen" "$(denied_out)" deny
 
 printf 'x\n' > "$outd/secret.md"
 rc=0; wv q12 NO-GO "$SHA_A" --evidence-file "$outd/secret.md" >/dev/null 2>&1 || rc=$?

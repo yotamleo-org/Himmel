@@ -9,6 +9,10 @@ The OS keyring (libsecret via `secret-tool`) is the store. A `.env` file is the
 fallback layer, and `HIMMEL_SECRETS_KEYRING=off` skips the keyring. A value is printed
 only by `himmel-secrets get` and handed to a child only by `himmel-secrets exec`.
 
+A variable in the environment wins over the keyring. A terminal opened before a secret was
+changed or moved can therefore still use the old value: the health check (`C75-secrets`) names
+each secret whose value in the environment differs from the one in the keyring, never a value.
+
 ## Slot names
 
 A slot name is letters, digits and `_` only. A name containing `/`, `\`, `..` or a NUL

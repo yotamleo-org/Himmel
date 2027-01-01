@@ -303,7 +303,12 @@ recfiles=("$STATE"/workers/*.json)
 shopt -u nullglob
 rec_all="" rec_live=""
 if [ "${#recfiles[@]}" -gt 0 ]; then
-    rec_tsv=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "${recfiles[@]}" 2>/dev/null) # swallow-ok: an unreadable record leaves its key out of the set; its PR or Jira status still adds it
+    if ! rec_tsv=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "${recfiles[@]}" 2>/dev/null); then
+        rec_tsv=""
+        for f in "${recfiles[@]}"; do
+            rec_tsv="$rec_tsv$(jq -r '[(.key // ""), (.state // "")] | @tsv' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record leaves its key out of the set; its PR or Jira status still adds it
+        done
+    fi
     rec_all=$(printf '%s\n' "$rec_tsv" | awk -F'\t' '$1 != "" { print $1 }' | sort -u)
     rec_live=$(printf '%s\n' "$rec_tsv" | awk -F'\t' '$1 != "" && $2 != "wrapped" { print $1 }' | sort -u)
 fi
