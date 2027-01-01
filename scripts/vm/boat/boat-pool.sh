@@ -1122,6 +1122,7 @@ note_use() {
     [ -n "$USED" ] || return 0
     read -r service machine ticket <<<"$USED"
     USED=""
+    [ "$service" = boat ] || { [ -e "$SCRATCH/began" ] && read -r USED_AT <"$SCRATCH/began"; } || return 0
     now
     [ -z "$PAYLOAD" ] || head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)
     branch=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null)
@@ -1595,8 +1596,7 @@ offer_instabox() {
     dest="/data/home/$machine"
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
-    now
-    USED="instabox $machine $ticket" USED_AT=$NOW
+    USED="instabox $machine $ticket"
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
