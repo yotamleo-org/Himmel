@@ -289,15 +289,16 @@ def remove(a, root, clone, seen, limit):
         if os.path.lexists(aside):
             raise Keep('%s is in the way' % aside)
         objects = os.path.realpath(os.path.join(clone, '.git/objects'))
-        os.rename(clone, aside)
         try:
+            os.rename(clone, aside)
             near = [os.path.join(root, n) for n in os.listdir(root)] + (sum(find_clones(os.path.join(root, rel.split('/')[0])), []) if '/' in rel else [])
             if objects in lenders(near):
                 raise Keep('another clone borrows its history')
             if newest(aside)[0] > limit or under(aside, open_files()):
                 raise Keep('it changed during the clean-up')
         except BaseException:
-            os.rename(aside, clone)
+            if not os.path.lexists(clone):
+                os.rename(aside, clone)
             raise
         shutil.rmtree(aside)
         o.write('%s\t%s\tremoved, %d MB\n' % (day, rel, size / 1e6))
