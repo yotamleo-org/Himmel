@@ -398,7 +398,7 @@ scripts/hooks/block-docker-privesc.sh	gnu-flag	1	pre-existing GNU-only shell usa
 scripts/hooks/block-edit-live-settings.sh	errexit	1
 scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined for expanded gnu-flag check
 scripts/hooks/block-edit-on-main.sh	errexit	1
-scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
+scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
 scripts/hooks/block-pr-check-args.sh	errexit	1
@@ -420,7 +420,7 @@ scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1
 scripts/hooks/check-guardrail-matrices.sh	errexit	1
-scripts/hooks/check-hookspath.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/check-hookspath.sh:119. Otherwise Python resolves the path, and without Python the check refuses at scripts/hooks/check-hookspath.sh:126.
+scripts/hooks/check-hookspath.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/check-hookspath.sh:119. Otherwise Python resolves the path, chosen at scripts/hooks/check-hookspath.sh:121, and without Python the check refuses at scripts/hooks/check-hookspath.sh:126.
 scripts/hooks/check-lanes-inventory.sh	errexit	1
 scripts/hooks/check-lockfile-integrity.sh	errexit	1
 scripts/hooks/check-npm-audit-signatures.sh	errexit	1
