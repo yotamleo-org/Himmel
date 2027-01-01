@@ -11,7 +11,7 @@ fails=""
 
 check() {
     local run="$1" path="$2" code="$3" want="$4" out rc
-    out=$(CLAUDECODE='' "$run" "$tree/$path" --help 2>/dev/null </dev/null)
+    out=$(CLAUDECODE='' "$run" "$tree/$path" --help 2>"${5:-/dev/null}" </dev/null)
     rc=$?
     case "$out" in
         *"$want"*) ;;
@@ -42,7 +42,7 @@ check bash $s/known-bugs-sync.sh 0 'while a focus refresh runs'
 check bash $s/orphan-scan.sh 0 'orphan finished <name> pr=<n> merged=<sha>'
 check bash $s/priority-prune.sh 0 '--from-chains STATE_JSON [--registry FILE]'
 check bash $s/queue-prune.sh 0 'specs/history/chief-live-state-<doc stem>.md'
-check bash $s/readiness.sh 2 ''
+check bash $s/readiness.sh 2 'usage: readiness.sh append' /dev/stdout
 check bash $s/stop-worker-processes.sh 0 'and every process it started'
 check bash $s/stuck-scan.sh 0 'STUCK_SCAN_PR_LIMIT'
 check bash $s/trust-owner-sample.sh 0 'chief-go   a chief doc says READY'
