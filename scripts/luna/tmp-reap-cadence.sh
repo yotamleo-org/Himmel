@@ -137,7 +137,7 @@ CRON_TAB=""
 cron_read() {
   local err rc=0
   err="$(scratch_file err)" || { echo "ERR tmp-reap-cadence: cannot make a scratch file to read the crontab" >&2; exit 3; }
-  CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err")" || rc=$?
+  CRON_TAB="$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 1 ] && grep -qi 'no crontab' "$err"; then
       CRON_TAB=""

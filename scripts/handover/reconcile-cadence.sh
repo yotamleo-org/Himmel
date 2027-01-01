@@ -74,7 +74,7 @@ CRON_TAB=""
 cron_read() {
     local err rc
     err=$(mktemp -t reconcile-cadence.err.XXXXXX) || die "mktemp failed"
-    CRON_TAB=$(LC_ALL=C "$CRONTAB_BIN" -l 2>"$err")
+    CRON_TAB=$(export LC_ALL=C; "$CRONTAB_BIN" -l 2>"$err")
     rc=$?
     if [ "$rc" -ne 0 ]; then
         if [ "$rc" -eq 1 ] && { [ ! -s "$err" ] || grep -qi 'no crontab' "$err"; }; then
