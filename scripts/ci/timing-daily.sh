@@ -21,6 +21,9 @@ esac
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNNER="${TIMING_DAILY_RUNNER:-$ROOT/scripts/ci/run-shell-tests.sh}"
 SCAN="${TIMING_DAILY_SCAN:-$ROOT/scripts}"
+# shellcheck source=../lib/run-log.sh
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/run-log.sh" || { echo "timing-daily: cannot load run-log.sh" >&2; exit 1; }
 
 no_run=0
 ci_hours=""
@@ -62,15 +65,14 @@ for f in ${alert_files[@]+"${alert_files[@]}"}; do
 done
 if [ -n "$ci_hours" ]; then
   since="$(date -u -d "$ci_hours hours ago" +%Y-%m-%dT%H:%M:%SZ)"
-  not_cancelled_or_skipped_ids='.[] | select(.conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
-  if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion --jq "$not_cancelled_or_skipped_ids")"; then
+  not_cancelled_or_skipped_ids='.[] | select(.event != "pull_request" and .conclusion != "cancelled" and .conclusion != "skipped") | .databaseId'
+  if ci_ids="$(gh run list --workflow ci.yml --branch main --status completed --created ">=$since" --limit 500 --json databaseId,conclusion,event --jq "$not_cancelled_or_skipped_ids")"; then
     for id in $ci_ids; do
-      if run_log="$(gh run view "$id" --log)"; then
-        add_alerts "$(printf '%s\n' "$run_log" | alert_lines)"
-      else
-        echo "timing-daily: gh run view $id failed; its log was not read" >&2
+      if ! run_log="$(run_log_read "$id" "shell-unit-shard (")"; then
+        echo "timing-daily: gh run view $id failed; its log was not read in full" >&2
         src_rc=1
       fi
+      add_alerts "$(printf '%s\n' "$run_log" | alert_lines)"
     done
   else
     echo "timing-daily: gh run list failed; the last ${ci_hours}h of main CI was not read" >&2

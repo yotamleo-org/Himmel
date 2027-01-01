@@ -899,8 +899,8 @@ cat >"$STUB/gh" <<EOF3
 case "\$*" in
   *"run list"*"ci.yml"*) echo '[{"databaseId":7,"conclusion":"failure","createdAt":"2026-10-07T01:00:00Z"}]' ;;
   *"run list"*) echo '[]' ;;
-  *"--json jobs"*) echo '{"jobs":[{"name":"shard","conclusion":"success"}]}' ;;
-  *--log*) printf 'shard\tRun\t2026-10-07T01:00:00Z [PASS] $tick (3s)\nshard\tRun\t2026-10-07T01:00:00Z [FAIL] $bank (rc=1)\n'; cat "$STUB/js.log" ;;
+  "api repos/{owner}/{repo}/actions/runs/7/jobs?per_page=30 --paginate --jq "*) echo '{"jobs":[{"id":71,"name":"shard","conclusion":"success"}]}' | jq -r "\$5" ;;
+  *"--job 71 --log"*) printf 'shard\tRun\t2026-10-07T01:00:00Z [PASS] $tick (3s)\nshard\tRun\t2026-10-07T01:00:00Z [FAIL] $bank (rc=1)\n'; cat "$STUB/js.log" ;;
 esac
 EOF3
 chmod +x "$STUB/gh"
@@ -920,7 +920,7 @@ cat >"$STUB/gh2" <<EOF4
 case "\$*" in
   *"run list"*"ci.yml"*) echo '[{"databaseId":8,"conclusion":"success","createdAt":"2026-10-07T02:00:00Z"}]' ;;
   *"run list"*) echo '[{"databaseId":7,"conclusion":"success","createdAt":"2026-10-07T01:00:00Z"}]' ;;
-  *"view 8"*) exit 1 ;;
+  *"/runs/8/jobs"*) exit 1 ;;
   *) exec "$STUB/gh" "\$@" ;;
 esac
 EOF4

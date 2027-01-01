@@ -134,9 +134,15 @@ if [ -z "$logs" ]; then
   ids=$(gh run list ${repo_args[@]+"${repo_args[@]}"} --workflow ci.yml --branch main --status success \
     --limit "$((runs + 50))" --json databaseId,event --jq '.[] | select(.event != "pull_request") | .databaseId' | sed -n "1,${runs}p") || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
   [ -z "$renew" ] || [ "$(grep -c . <<<"$ids")" -eq "$runs" ] || { echo "ledger-drift: fewer than $runs green main runs that are not pull requests" >&2; exit 2; }
+  # shellcheck source=../lib/run-log.sh
+  # shellcheck disable=SC1091
+  . "$here/../lib/run-log.sh" || { echo "ledger-drift: cannot load run-log.sh" >&2; exit 2; }
+  incomplete=0
   for id in $ids; do
-    gh run view ${repo_args[@]+"${repo_args[@]}"} "$id" --log > "$logs/run-$id.log" || { echo "ledger-drift: gh run view $id failed" >&2; exit 2; }
+    run_log_read "$id" 'shell-unit-shard (ubuntu-latest, ' "${GITHUB_REPOSITORY:-}" > "$logs/run-$id.log" ||
+      { echo "ledger-drift: gh run view $id failed; its log is incomplete" >&2; incomplete=1; }
   done
+  [ "$incomplete" -eq 0 ] || exit 2
 fi
 
 IFS= read -r -d '' timings <<'AWK'
