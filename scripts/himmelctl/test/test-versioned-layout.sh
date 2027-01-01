@@ -86,10 +86,10 @@ new_layout() {
 
 run_ctl() {
   local td="$1"; shift
-  (cd "$td/home" && HOME="$td/home" USERPROFILE="$(winpath "$td/home")" \
+  (cd "$td/home" && HOME="$td/home" \
     PATH="$stubbin:$PATH" \
     HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_CACHE_DIR="$(winpath "$td/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$td/cache/luna-config.json")" \
+    HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache/luna-config.json" \
     HIMMELCTL_BIN_DIR="$td/bin" \
     HIMMEL_PROVENANCE_DIR="$td/prov" \
     INSTALL_CALL_LOG="$td/install-calls.log" \
@@ -133,8 +133,8 @@ grepq "$out" -F "versioned tarball update of $td/share" || fail "caseB: dry-run 
 grepq "$out" -F 'himmel-update.sh' && fail "caseB: dry-run on a versioned install still routes to himmel-update.sh: $out"
 [ -s "$td/curl.log" ] && fail "caseB: dry-run touched the network: $(cat "$td/curl.log")"
 [ "$(readlink "$td/share/current")" = 0.3.0 ] || fail "caseB: dry-run moved current"
-clone_out=$(HOME="$td/home" USERPROFILE="$(winpath "$td/home")" HIMMELCTL_BASH="$bash_bin" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$td/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$td/cache/luna-config.json")" \
+clone_out=$(HOME="$td/home" HIMMELCTL_BASH="$bash_bin" \
+  HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache/luna-config.json" \
   HIMMELCTL_BIN_DIR="$td/bin" HIMMEL_PROVENANCE_DIR="$td/prov" \
   "$node_bin" "$repo_root/scripts/himmelctl/bin.js" update --dry-run 2>&1)
 grepq "$clone_out" -Fx "derived: $bash_bin $repo_root/scripts/himmel-update.sh" \

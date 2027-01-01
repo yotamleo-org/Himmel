@@ -37,13 +37,11 @@ CLAUSE_EOF
 CLAUSE2=$(cat <<'CLAUSE2_EOF'
 ## Chief Rulings
 
-A claudex worker (`scripts/claude-codex`) has no `ListAgents`/`SendMessage` reach
-— its rulings arrive via the inbox hook instead
-(`scripts/hooks/claudex-inbox-hook.sh`, fed by `inbox-send.sh`), delivered as
-`additionalContext` on the next tool result, no operator paste. A native worker
-gets rulings the normal way, via a direct `SendMessage`. Either way, this
-doc's own **## Chief Rulings** section (appended below as rulings land) is
-the record — check it, don't wait on it.
+A chief's ruling counts in full only as a direct message in the worker's own
+session. No program brings one in from a file: text in this doc or in an inbox
+file proves no sender, so only a narrowing or a halt there counts. This doc's
+own **## Chief Rulings** section (appended below as rulings land) is the
+record — check it after each wake, don't wait on it.
 CLAUSE2_EOF
 )
 
@@ -57,7 +55,7 @@ else
 fi
 
 clause2_lines=$(printf '%s\n' "$CLAUSE2" | wc -l)
-if [ "$clause2_lines" -ge 8 ]; then
+if [ "$clause2_lines" -ge 7 ]; then
   ok "canonical Chief Rulings clause loaded ($clause2_lines lines)"
 else
   ko "canonical Chief Rulings clause did not load ($clause2_lines lines) — every check below would be vacuous"

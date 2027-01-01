@@ -109,15 +109,15 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/adopt-calls.log"\nexit 
 cp "$wfix/scripts/adopt.sh" "$wfix/scripts/setup.sh"
 chmod +x "$wfix/scripts/adopt.sh" "$wfix/scripts/setup.sh"
 wcwd="$work/wiz-cwd"; mkdir -p "$wcwd"
-HIMMELCTL_BIN_DIR="$(winpath "$work/wiz-bin")"; export HIMMELCTL_BIN_DIR
+HIMMELCTL_BIN_DIR="$work/wiz-bin"; export HIMMELCTL_BIN_DIR
 export HIMMELCTL_BASH=bash
 wpath="$work/bin:$(scrub_path "$saved_path" graphify)"
 run_wiz() {
   local h="$1" inter="$2"; shift 2
   mkdir -p "$h"
-  ( cd "$wcwd" && PATH="$wpath" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE="$inter" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$wfix")" "$node_bin" "$wiz" install --dry-run "$@" 2>&1 )
+  ( cd "$wcwd" && PATH="$wpath" HOME="$h" HIMMELCTL_CACHE_DIR="$h.cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$h.cache/luna-config.json" HIMMELCTL_INTERACTIVE="$inter" \
+    HIMMELCTL_REPO_ROOT="$wfix" "$node_bin" "$wiz" install --dry-run "$@" 2>&1 )
 }
 profile_json() {
   printf '{"schemaVersion":2,"profile":"%s","devOverlay":%s,"scope":"%s","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false%s}\n' "$1" "$2" "$3" "$4" > "$5"
@@ -135,14 +135,14 @@ grepq "$out" -F -- '--with-guard-plugin' && fail "wizard interactive: an all-def
 echo "ok: the wizard shows himmel-guard (recommended), unticked"
 
 profile_json starter false project ',"guardPlugin":true' "$work/p-guard.json"
-out=$(run_wiz "$work/wh-pg" 0 --from-profile "$(winpath "$work/p-guard.json")" </dev/null) || fail "guardPlugin profile: exited non-zero: $out"
+out=$(run_wiz "$work/wh-pg" 0 --from-profile "$work/p-guard.json" </dev/null) || fail "guardPlugin profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-guard-plugin' || fail "guardPlugin profile: no --with-guard-plugin derived: $out"
 profile_json starter false user ',"guardPlugin":true' "$work/p-guard-user.json"
-out=$(run_wiz "$work/wh-pgu" 0 --from-profile "$(winpath "$work/p-guard-user.json")" </dev/null) || fail "guardPlugin user profile: exited non-zero: $out"
+out=$(run_wiz "$work/wh-pgu" 0 --from-profile "$work/p-guard-user.json" </dev/null) || fail "guardPlugin user profile: exited non-zero: $out"
 grepq "$out" -F -- '--with-guard-plugin' && fail "guardPlugin user profile: derived --with-guard-plugin at user scope: $out"
 profile_json starter false project ',"guardPlugin":"yes"' "$work/p-guard-bad.json"
 rc=0
-out=$(run_wiz "$work/wh-pgb" 0 --from-profile "$(winpath "$work/p-guard-bad.json")" </dev/null) || rc=$?
+out=$(run_wiz "$work/wh-pgb" 0 --from-profile "$work/p-guard-bad.json" </dev/null) || rc=$?
 [ "$rc" -eq 2 ] || fail "guardPlugin non-boolean: expected rc 2 (got $rc): $out"
 echo "ok: a ticked himmel-guard derives --with-guard-plugin, project scope only"
 
@@ -150,7 +150,7 @@ out=$(run_wiz "$work/wh-st" 0 </dev/null) || fail "new starter: exited non-zero:
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "new starter: local search not derived: $out"
 grepq "$out" -F -- '--with-jira' && fail "new starter derived --with-jira: $out"
 profile_json starter false project ',"qmd":false' "$work/p-noqmd.json"
-out=$(run_wiz "$work/wh-nq" 0 --from-profile "$(winpath "$work/p-noqmd.json")" </dev/null) || fail "starter said no: exited non-zero: $out"
+out=$(run_wiz "$work/wh-nq" 0 --from-profile "$work/p-noqmd.json" </dev/null) || fail "starter said no: exited non-zero: $out"
 grepq "$out" -F -- '--with-qmd' && fail "starter said no to local search: derived --with-qmd: $out"
 out=$(run_wiz "$work/wh-ws" 0 --without-search </dev/null) || fail "--without-search: exited non-zero: $out"
 grepq "$out" -F -- '--with-qmd' && fail "--without-search: derived --with-qmd: $out"
@@ -167,21 +167,21 @@ for s in project user; do
 done
 echo "ok: a new starter install sets up local search unless the user says no"
 profile_json operator true project '' "$work/p-op.json"
-out=$(run_wiz "$work/wh-op" 0 --from-profile "$(winpath "$work/p-op.json")" </dev/null) || fail "operator profile: exited non-zero: $out"
+out=$(run_wiz "$work/wh-op" 0 --from-profile "$work/p-op.json" </dev/null) || fail "operator profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-jira' || fail "operator profile: no --with-qmd --with-jira derived: $out"
 echo "ok: the operator profile derives --with-qmd --with-jira"
 
 profile_json luna false project '' "$work/p-luna.json"
-out=$(run_wiz "$work/wh-luna" 0 --from-profile "$(winpath "$work/p-luna.json")" </dev/null) || fail "luna profile: exited non-zero: $out"
+out=$(run_wiz "$work/wh-luna" 0 --from-profile "$work/p-luna.json" </dev/null) || fail "luna profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd' || fail "luna profile: no --with-qmd derived: $out"
 grepq "$out" -F -- '--with-jira' && fail "luna profile: derived --with-jira without tracker=jira: $out"
 profile_json starter false project ',"commitRules":{"tracker":"jira","ticketIdRequired":true}' "$work/p-jira.json"
-out=$(run_wiz "$work/wh-jira" 0 --from-profile "$(winpath "$work/p-jira.json")" </dev/null) || fail "tracker=jira profile: exited non-zero: $out"
+out=$(run_wiz "$work/wh-jira" 0 --from-profile "$work/p-jira.json" </dev/null) || fail "tracker=jira profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-jira' || fail "tracker=jira profile: no --with-jira derived: $out"
 grepq "$out" -F -- '--with-qmd' && fail "tracker=jira profile: derived --with-qmd: $out"
 echo "ok: luna derives --with-qmd and tracker=jira derives --with-jira"
 
-engine="$(winpath "$repo_root/scripts/himmelctl/lib/install-engine.js")"
+engine="$repo_root/scripts/himmelctl/lib/install-engine.js"
 eroot="$work/engine-root"; ehome="$work/engine-home"; mkdir -p "$eroot/scripts" "$ehome"
 adopt_args() {
   ANSWERS="$1" ITEM="${2:-adopt-a}" ENGINE="$engine" EROOT="$eroot" EHOME="$ehome" "$node_bin" -e '
@@ -230,13 +230,13 @@ cp "$repo_root/scripts/install/manifest.json" "$mroot/scripts/install/"
 cp -R "$repo_root/scripts/lib" "$mroot/scripts/lib"
 cp "$repo_root/docs/setup/settings-template.json" "$mroot/docs/setup/"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > "%s/args"\n' "$mroot" > "$mroot/scripts/adopt.sh"
-ANSWERS="$guard_on" MROOT="$(winpath "$mroot")" MIGRATE="$(winpath "$repo_root/scripts/himmelctl/lib/migrate-scopes.js")" "$node_bin" -e '
+ANSWERS="$guard_on" MROOT="$mroot" MIGRATE="$repo_root/scripts/himmelctl/lib/migrate-scopes.js" "$node_bin" -e '
   require(process.env.MIGRATE).run(["--adopt", "/t"], { root: process.env.MROOT, answers: () => JSON.parse(process.env.ANSWERS) })
     .then((rc) => process.exit(rc));' || fail "migrate-scopes --adopt: exited non-zero"
 grepq "$(cat "$mroot/args")" -F -- '--with-guard-plugin' || lost="$lost [migrate-scopes --adopt: $(cat "$mroot/args")]"
 
 wcwd="$work/wiz-main"; mkdir -p "$wcwd"; git -C "$wcwd" init -q -b main
-out=$(run_wiz "$work/wh-main" 0 --from-profile "$(winpath "$work/p-guard.json")" </dev/null) || fail "guard on main: wizard failed: $out"
+out=$(run_wiz "$work/wh-main" 0 --from-profile "$work/p-guard.json" </dev/null) || fail "guard on main: wizard failed: $out"
 cmd=$(grep -E -- '--commit-install' <<< "$out") || fail "guard on main: no --commit-install command: $out"
 grepq "$cmd" -F -- '--with-guard-plugin' || lost="$lost [commit on main: $cmd]"
 
