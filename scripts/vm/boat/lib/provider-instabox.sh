@@ -13,22 +13,9 @@ instabox_room() {
     local org="$1" config="$2" usage why
     usage=$(INSTA_CLI_SECS=60 instabox_cli usage --org "$org" --json </dev/null) || usage=""
     if why=$(instabox_used_up <<<"$usage"); then log "instabox refused: $why"; return 1; fi
-    if ! jq -e 'has("maxCredit")' <<<"$config" >/dev/null &&
-        jq -L "$HERE/../../evidence" -se 'include "instabox-usage"; .[0] | figures.allowance <= 2' <<<"$usage" >/dev/null 2>&1; then
-        log "instabox refused: the plan's allowance is used up, and bought credit is used only when maxCredit is set on the instabox entry in vm.places"
-        return 1
-    fi
-    jq -L "$HERE/../../evidence" -se 'include "instabox-usage";
-        length == 1 and (.[0] | figures as $f | .cost | $f.left > 2
-            and (.starts.extraStarts == "pay" and $f.credit > 2
-                or .overageUSD == 0 and (.starts.extraStarts != "pay" or .starts.nextStartUSD == 0)))' <<<"$usage" >/dev/null 2>&1 ||
-        { log "instabox refused: no money left on the plan, in bought credit or under the spend cap, or it cannot be read"; return 1; }
-    if jq -e 'has("maxCredit")' <<<"$config" >/dev/null; then
-        jq -L "$HERE/../../evidence" -se --argjson c "$config" 'include "instabox-usage";
-            .[0] | figures as $f | .cost | (.creditsUsedUSD | money) and (.starts.nextStartUSD | money)
-                and ([.creditsUsedUSD + $f.unrated, $f.past_plan] | max) + .starts.nextStartUSD + 2 < $c.maxCredit' <<<"$usage" >/dev/null 2>&1 ||
-            { log "instabox refused: the credit used reaches maxCredit, or cannot be read"; return 1; }
-    fi
+    why=$(jq -L "$HERE/../../evidence" -sr --argjson c "$config" 'include "instabox-usage";
+        if length == 1 then .[0] else null end | money_refused($c.maxCredit)' <<<"$usage" 2>/dev/null) || why="its usage answer cannot be read"
+    [ -z "$why" ] || { log "instabox refused: $why"; return 1; }
     jq -se --argjson c "$config" '
             def count: type == "number" and . >= 0 and . == floor;
             length == 1 and (.[0] | .org.id == $c.org
