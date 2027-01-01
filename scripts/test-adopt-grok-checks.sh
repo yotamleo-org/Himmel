@@ -165,7 +165,7 @@ case_checks() {
   new_case
   if install_it --commit-install; then
     says "checks: the closing text says what Grok Build has" '^Grok Build: checks are on in T3 Code threads with full access\. With less access T3 Code does not start them\.$'
-    says "checks: the closing text names the agents without checks" '^Antigravity, Copilot: the installer sets up no Himmel checks for them\.$'
+    says "checks: the closing text names the agent without checks" '^Copilot: the installer sets up no Himmel checks for it\.$'
     for name in project-check.sh project-check.js harness-tool-translate.js harness-tool-map.json; do
       if git -C "$P" cat-file -e "HEAD:scripts/hooks/lib/$name" 2>/dev/null; then ok "checks: the install commit holds $name"; else bad "checks: $name is not committed"; fi
     done

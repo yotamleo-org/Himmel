@@ -738,7 +738,7 @@ is_quoted_pattern_tok() {
 rs_ast_brace_option() {
     local pos lib
     if [ -z "${RS_BRACE_OPT:-}" ]; then
-        RS_BRACE_OPT=0
+        RS_BRACE_OPT=0 BASH_AST_SHFMT_INSTALL=''
         case "${BASH_SOURCE[0]}" in
             */*) lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh ;;
             *) lib=../lib/bash-ast.sh ;;
@@ -749,6 +749,7 @@ rs_ast_brace_option() {
                 test("^(--(reg|file($|=)|expression|source)|-([ef]|[^-].*[ef]))")) | not' >/dev/null 2>&1 || RS_BRACE_OPT=1
         else
             RS_BRACE_OPT=1
+            command -v shfmt >/dev/null 2>&1 || RS_BRACE_NOTE="shfmt not on PATH, so the braces in this command could not be read. $BASH_AST_SHFMT_INSTALL"
         fi
     fi
     [ "$RS_BRACE_OPT" = 1 ]
@@ -1858,7 +1859,7 @@ rs_ast_prove() {
     pos=$(bash_ast_positions "$src" 2>/dev/null) # swallow-ok: the rc is read next and every nonzero keeps the deny
     case $? in
         0) ;;
-        2) RS_AST_WHY='shfmt not on PATH (install it; a station install goes to a test VM first)'; return 1 ;;
+        2) RS_AST_WHY="shfmt not on PATH. $BASH_AST_SHFMT_INSTALL"; return 1 ;;
         *) RS_AST_WHY='the model could not read the command'; return 1 ;;
     esac
     RS_AST_WHY=$(printf '%s' "$pos" | jq -r --arg mode "$2" '
@@ -3501,7 +3502,7 @@ case "$tool" in
             normalized=$REPLY
         fi
         block=0
-        RS_BRACE_OPT=''
+        RS_BRACE_OPT='' RS_BRACE_NOTE=''
         RS_JQ_PROG_SAFE=1
         rs_jq_re='(^|[^A-Za-z0-9_.-])(xargs|parallel|find)($|[^A-Za-z0-9_.-])'
         if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ] || [[ $cmd =~ $rs_jq_re ]]; then RS_JQ_PROG_SAFE=0; fi
@@ -3549,6 +3550,7 @@ EOF
             echo "⛔ block-read-secrets: refusing $tool command that reads a secret file:" >&2
             echo "    $cmd" >&2
             if [ -n "$g4_note" ]; then echo "    ($g4_note)" >&2; fi
+            if [ -n "$RS_BRACE_NOTE" ]; then echo "    $RS_BRACE_NOTE" >&2; fi
             jira_hint "$cmd"
             bypass_hint
             if [ -n "$glued_tok" ]; then glued_hint "$glued_tok"; fi

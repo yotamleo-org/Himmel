@@ -596,7 +596,7 @@ ast_rc=0
 pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
 if [ "$ast_rc" -ne 0 ]; then
     if [ "$ast_rc" -eq 2 ]; then
-        echo "cadence-approve-engines: shfmt not on PATH, so this command that names a cadence engine or gh api cannot be read and is not auto-approved; it falls through to the normal permission flow. Install shfmt (a station install goes to a test VM first)." >&2
+        echo "cadence-approve-engines: shfmt not on PATH, so this command that names a cadence engine or gh api cannot be read and is not auto-approved; it falls through to the normal permission flow. $BASH_AST_SHFMT_INSTALL" >&2
     fi
     exit 0
 fi

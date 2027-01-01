@@ -20,8 +20,7 @@
 #
 # Scope (applies to the `core` profile):
 #   project  Copy the portable scripts into <target>, wire the PreToolUse hooks
-#            into <target>/.claude/settings.json and, when Codex is there, into
-#            <target>/.codex/hooks.json, place git gates, then install
+#            into <target>/.claude/settings.json, place git gates, then install
 #            plugins --scope project.
 #   user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
 #            place git gates, then install plugins --scope user (native Git
@@ -182,6 +181,7 @@ PORTABLE_FILES=(
   scripts/harnesses/claude.json
   scripts/harnesses/codex.json
   scripts/harnesses/antigravity.json
+  scripts/harnesses/antigravity-checks.sh
   scripts/harnesses/grok.json
   scripts/harnesses/cursor.json
   scripts/hooks/check-commit-msg.sh
@@ -330,6 +330,34 @@ place_codex_hooks() {
     || echo "  warning: provenance record failed for $hooks" >&2
 }
 
+ANTIGRAVITY_HOOKS=.agents/hooks.json
+ANTIGRAVITY_STATE=failed
+
+plan_antigravity() {
+  local f="$TARGET/$ANTIGRAVITY_HOOKS"
+  [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  if [[ -L "$TARGET/.agents" || -L "$f" ]] \
+    || { [[ -e "$f" ]] && ! jq -es 'length <= 1 and all(.[]; type == "object")' "$f" >/dev/null 2>&1; }; then
+    ANTIGRAVITY_STATE=unreadable
+  else
+    ANTIGRAVITY_STATE=ready
+    SHARED_FILES+=("$ANTIGRAVITY_HOOKS")
+    WRITTEN_FILES+=("$ANTIGRAVITY_HOOKS")
+  fi
+}
+
+place_antigravity_hooks() {
+  local hooks="$TARGET/$ANTIGRAVITY_HOOKS" f absent=0 made
+  for f in ${COPY_REFUSED[@]+"${COPY_REFUSED[@]}"}; do [[ "$f" != scripts/harnesses/antigravity* ]] || return 1; done
+  [[ -e "$hooks" ]] || absent=1
+  made=$(made_dirs_json "$hooks") || return 1
+  wire_antigravity_hooks "$hooks" "$DRY_RUN" || return 1
+  [[ $absent -eq 1 && $DRY_RUN -eq 0 ]] || return 0
+  prov_record create file "$hooks" --scope project --class code --row project-settings \
+    --writer adopt.sh --pre-absent --post-file "$hooks" --field "made_dirs=$made" \
+    || echo "  warning: provenance record failed for $hooks" >&2
+}
+
 claude_checks_placed() {
   [[ $DRY_RUN -eq 0 ]] || return 0
   jq -e '[.hooks.PreToolUse[]?.hooks[]?.command // empty | select(contains("/scripts/hooks/lib/project-check.sh"))] | length >= 3' \
@@ -353,6 +381,11 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
+  case "$ANTIGRAVITY_STATE" in
+    ready) echo "Antigravity: checks are in place." ;;
+    unreadable) echo "Antigravity: this install set up no checks, because $ANTIGRAVITY_HOOKS is a link or not a valid hook file. It was left as it is; fix it and run this install again." ;;
+    *) echo "Antigravity: this install set up no checks, because a step failed (see above). Run this install again." ;;
+  esac
   if ! claude_checks_placed; then
     echo "Grok Build: this install set up no checks, because a step failed (see above). Run this install again."
   elif [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
@@ -360,7 +393,7 @@ say_agent_checks() {
   else
     echo "Grok Build: checks are on in T3 Code threads with full access. With less access T3 Code does not start them."
   fi
-  echo "Antigravity, Copilot: the installer sets up no Himmel checks for them."
+  echo "Copilot: the installer sets up no Himmel checks for it."
 }
 
 seed_merge_trust_paths() {
@@ -1031,7 +1064,7 @@ commit_install() {
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
-  local -a paths=() codex=()
+  local -a paths=() codex=() antigravity=()
   if [[ "$CODEX_STATE" == ready ]]; then
     if git -C "$TARGET" check-ignore -q -- "$CODEX_HOOKS"; then
       for f in "${!PORTABLE_FILES[@]}"; do [[ "${PORTABLE_FILES[f]}" != .codex/* ]] || unset "PORTABLE_FILES[f]"; done
@@ -1040,11 +1073,18 @@ commit_install() {
       codex=("$CODEX_HOOKS")
     fi
   fi
+  if [[ "$ANTIGRAVITY_STATE" == ready ]]; then
+    if git -C "$TARGET" check-ignore -q -- "$ANTIGRAVITY_HOOKS"; then
+      echo "  Git ignores $ANTIGRAVITY_HOOKS in this project, so the Antigravity checks stay out of the install commit."
+    else
+      antigravity=("$ANTIGRAVITY_HOOKS")
+    fi
+  fi
   if [[ $DRY_RUN -eq 0 ]]; then
     find_others_edits
     for f in "${PORTABLE_FILES[@]}"; do [[ -e "$TARGET/$f" ]] || note_others_edit "$f"; done
   fi
-  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"}; do
+  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"} ${antigravity[@]+"${antigravity[@]}"}; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
@@ -2076,6 +2116,7 @@ do_core() {
   keep_history
   if [[ "$SCOPE" == "project" ]]; then
     plan_codex
+    plan_antigravity
     snapshot_user_edits
     remember_written
     trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
@@ -2099,6 +2140,7 @@ do_core() {
       writes .claude/settings.json wire_merge_gate "$merge_container_created"
     fi
     if [[ "$CODEX_STATE" == ready ]]; then writes "$CODEX_HOOKS" place_codex_hooks || CODEX_STATE=failed; fi
+    if [[ "$ANTIGRAVITY_STATE" == ready ]]; then writes "$ANTIGRAVITY_HOOKS" place_antigravity_hooks || ANTIGRAVITY_STATE=failed; fi
     local local_absent=0
     [[ -e "$TARGET/.claude/settings.local.json" || -L "$TARGET/.claude/settings.local.json" ]] || local_absent=1
     wire_local_trio

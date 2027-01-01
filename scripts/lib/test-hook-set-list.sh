@@ -39,9 +39,16 @@ check "unwire_chain_pat_matches_all" "$miss" ""
 
 codex=$(bash -c '. "$1"; wire_codex_specs' _ "$wire")
 check "codex_specs_equal_list" "$(jq -c '[.[].name]' <<<"$codex")" "$(jq -c '[.[].basename | rtrimstr(".sh")]' <<<"$trio")"
-codex_pat=$(bash -c '. "$1"; printf "%s" "$_UNWIRE_CODEX_PAT"' _ "$here/unwire-pretooluse-hooks.sh")
+codex_pat=$(bash -c '. "$1"; _unwire_list_pat codex' _ "$here/unwire-pretooluse-hooks.sh")
 check "unwire_codex_pat_matches_all" "$(jq --arg p "$codex_pat" 'length > 0 and all(.[]; .cmd | test($p))' <<<"$codex")" "true"
 check "unwire_codex_pat_spares_others" "$(jq -n --arg p "$codex_pat" --arg g "$gate" '[("bash .codex/run-hook.sh --sandbox " + ($g, "my-own") + ".sh") | test($p)] | any')" "false"
+
+antigravity=$(bash -c '. "$1"; wire_antigravity_spec' _ "$wire")
+check "antigravity_spec_equal_list" \
+  "$(jq -c '[.PreToolUse[].hooks[].command | scan("\u0027([^\u0027=]+)=([^\u0027=]+[.]sh)\u0027") | {basename: .[1], matcher: .[0]}]' <<<"$antigravity")" "$trio"
+check "antigravity_key_is_the_unwired_key" \
+  "$(bash -c '. "$1"; printf "%s" "$WIRE_ANTIGRAVITY_KEY"' _ "$wire")" \
+  "$(bash -c '. "$1"; printf "%s" "$_UNWIRE_ANTIGRAVITY_KEY"' _ "$here/unwire-pretooluse-hooks.sh")"
 
 check "history_full_clone" "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null)" "false"
 known=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | sort -u)

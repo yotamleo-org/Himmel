@@ -54,7 +54,6 @@ uninstall_it() {
   else bad "$1: rc $rc: $(tail -n 8 "$X/un.out")"; fi
 }
 
-# Runs every placed entry that Codex would run for the tool, by its own command text.
 ask() {
   local tool="$1" command="$2" cwd="$3" payload cmd n=0 rc
   : > "$X/answers"
@@ -96,7 +95,7 @@ case_checks() {
   if install_it --commit-install; then
     says "checks: the closing text says what Codex still needs" "$IN_PLACE"
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
-    says "checks: the closing text names the agents without checks" '^Antigravity, Copilot: the installer sets up no Himmel checks for them\.$'
+    says "checks: the closing text names the agent without checks" '^Copilot: the installer sets up no Himmel checks for it\.$'
 
     ask Bash 'cat .env' "$P"
     denied "checks: a shell command that reads a secrets file is denied"

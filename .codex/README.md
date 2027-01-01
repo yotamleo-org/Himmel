@@ -20,10 +20,10 @@ full compat matrix.
   Kept to the strict schema (only a top-level `hooks` key — Codex's parser uses
   `deny_unknown_fields`, so an extra key like `description`/`_comment` would make
   it skip the hooks).
-  Includes `block-docker-privesc.sh` + `block-merged-pr-commit.sh`:
-  these two SECURITY guards ship via the `himmel-ops` plugin `hooks.json` using
-  `$CLAUDE_PROJECT_DIR`, which Codex leaves unset for plugin hooks — so they
-  silently no-op under Codex unless mirrored here, where the wrapper
+  Includes `block-docker-privesc.sh`:
+  this SECURITY guard ships via the `himmel-ops` plugin `hooks.json` using
+  `$CLAUDE_PROJECT_DIR`, which Codex leaves unset for plugin hooks — so it
+  silently no-ops under Codex unless mirrored here, where the wrapper
   derives the repo root from its own location.
   Also wires the three advisory **SessionStart** hooks `inject-initiative.sh`,
   `inject-where-are-we.sh`, `inject-doc-freshness.sh` for the same
