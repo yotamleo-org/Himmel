@@ -41,7 +41,7 @@ LONG_WAIT_S = 900
 MIN_OUTSIDE_PERCENT = 20
 GRACE_S = 5
 SHELL_LINE = ("[[ -n $SSH_CONNECTION && -z $HIMMEL_MAC_RUN && ! $ZSH_EXECUTION_STRING =~ '(^|[ /;&|])tart ' && $ZSH_EXECUTION_STRING =~ "
-              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make|cargo)[^;|&]*(test|prove|suite|lint|mut)"
+              "'(^|[^a-z.])(bash|sh|zsh|node|bun|npm|go|make|cargo) [^;|&]*(test|prove|suite|lint|mut)"
               "|(^|[;&|[:cntrl:]]) *([A-Za-z0-9_]+=[^ ;|&[:cntrl:]]* +|(env|nice|timeout|gtimeout|caffeinate|exec)( +(-[a-z]+|[0-9]+[smh]?))* +)*"
               "([^ ;|&]*(test|prove|suite|lint|mut)[^ /;|&]*[.](sh|py|mjs)|([^ ;|&]*/)?pytest|([^ ;|&]*/)?python[0-9.]* -m (pytest|unittest))([ ;|&[:cntrl:]]|$)' ]] && "
               "exec /usr/bin/python3 -I %s --auto $ZSH_EXECUTION_STRING  # test runs take turns: mac-run.py")

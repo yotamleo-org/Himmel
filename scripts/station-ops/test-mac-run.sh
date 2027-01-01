@@ -265,6 +265,9 @@ P" "P|cat" "P&&true"; do
     check "and that time counts" "$(grep -cE 'TICKET-4", "waited_s": 50[0-9]' "$W/state/runs.jsonl")" 1
     check "reading a log does not" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/inner_tmp/TICKET-2/prove.sh")" "
 $(cat "$W/inner_tmp/TICKET-2/prove.sh")"
+    mkdir "$W/run.cOTMsh" && cp "$W/inner_tmp/TICKET-2/prove.sh" "$W/run.cOTMsh/"
+    check "nor does reading one in a folder whose name ends like a shell" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; cat $W/run.cOTMsh/prove.sh")" "
+$(cat "$W/inner_tmp/TICKET-2/prove.sh")"
     check "nor does a search in a test" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; env X=1 grep -c echo $W/inner_tmp/TICKET-2/prove.sh")" "
 1"
     check "nor does reading a test after a setting" "$(over_ssh "echo \"\$HIMMEL_MAC_RUN\"; n=0;cat $W/inner_tmp/TICKET-2/prove.sh")" "
