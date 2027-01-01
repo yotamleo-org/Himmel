@@ -318,7 +318,7 @@ check    "5: a router failure leaves no claim held" "$(find "$(dirname "$LEDGER"
 
 sreset; export DEPENDABOT_ROUTE_MJS="$HERE/../lanes/route.mjs"
 HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/no-lane-policy.json" sweep
-contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(jq -r .alias.sonnet "$HERE/../lanes/routing-table.json") --max-budget-usd 0.50 --effort medium"
+contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(node "$HERE/../lib/supported-models.cjs" resolve --model sonnet) --max-budget-usd 0.50 --effort medium"
 check    "5: the ledger names the site's row" "$(jq -r 'select(.event=="ask") | "\(.rule) \(.asked.kind)"' "$HIMMEL_ROUTE_LEDGER")" "O1 dependabot-judge"
 export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 

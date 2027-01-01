@@ -2457,7 +2457,7 @@ test('the vault enrichment script has a pending row that keeps its Haiku model a
 test('the enrichment script default Claude model is the one the pending row keeps', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
-  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+  assert.match(src, /"model": "haiku"/, 'the script default is no longer the routed Haiku');
 });
 
 test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import { join } from "node:path";
 import * as shared from "../lib/user-scope-filter.cjs";
 import { decide } from "../lanes/route.mjs";
 
+const { shortNames } = createRequire(import.meta.url)("../lib/supported-models.cjs");
 type Env = Record<string, string | undefined>;
 type State = "ok" | "absent" | "error";
 export type Verdict = "approved" | "unapproved" | "no-list";
@@ -50,6 +52,7 @@ function roleCatalog(repo: string) {
   if (!Array.isArray(table?.rows) || !Array.isArray(registry?.lanes) || !isObj(definitions)) return null;
   const id = (v: unknown, pattern = NAME) => typeof v === "string" && pattern.test(v) ? text(v) : "";
   try {
+    const alias = shortNames();
     const profiles = Object.entries(definitions).map(([name, p]) => ({
       name: id(name), inherited: p === null,
       probeOnly: p?.readiness === true,
@@ -60,7 +63,7 @@ function roleCatalog(repo: string) {
     })).filter((p) => p.name);
     const routes = [...table.rows, ...(table.site_rows ?? [])].flatMap((row: any) => row.refusal ? [] : row.kinds.map((kind: string) => {
       const isolatedRule = { ...row, when: undefined };
-      const result = decide({ ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
+      const result = decide({ alias, ...table, rows: [isolatedRule] }, { lanes: null, trust: "no" }, { kind }, registry);
       const instances = table.claude_instances?.[kind];
       return {
         rule: id(row.id), kind: id(kind), agent: id(result.agent_type), model: id(result.model, MODEL),

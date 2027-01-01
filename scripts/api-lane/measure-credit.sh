@@ -36,7 +36,7 @@ export HIMMEL_API_KIND=probe # gitleaks:allow (a run-kind label, not a key)
 (cd "$WORK" && ANTHROPIC_API_KEY="$KEY" HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT="$ACCOUNT" HIMMEL_API_KEY_ID="$KEY_ID" \
   HIMMEL_API_JOB_ID="measure-credit-$(date +%s)" HIMMEL_API_TOOLS="" \
   bash "$REPO/scripts/api-lane/claude-api.sh" -p "Reply with the single word: ok" \
-    --model claude-haiku-5-5 --permission-mode default --max-budget-usd 0.05 --output-format json >"$OUT")
+    --model haiku --permission-mode default --max-budget-usd 0.05 --output-format json >"$OUT")
 RC=$?
 unset KEY
 echo "launcher_rc=$RC"

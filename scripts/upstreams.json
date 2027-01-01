@@ -40,7 +40,7 @@
     "registries": [
       "scripts/lanes/lanes.json",
       "scripts/cr/critics.json",
-      "scripts/lanes/routing-table.json",
+      "scripts/models/supported-models.json",
       "scripts/lanes/lib/model-prices.tsv"
     ],
     "known_ids": [

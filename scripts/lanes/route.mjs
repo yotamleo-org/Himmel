@@ -19,7 +19,7 @@ import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
-const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const { listOrThrow, preferredGptModel, shortNames } = createRequire(import.meta.url)('../lib/supported-models.cjs');
 const { familyOf } = (() => {
   try { return createRequire(import.meta.url)('../lib/model-family.cjs'); } catch {
     const floor = [['anthropic', /claude|opus|sonnet|haiku|fable/], ['openai', /gpt|codex/], ['google', /gemini|gemma/]];
@@ -41,7 +41,7 @@ export const TABLE_PATH = join(HERE, 'routing-table.json');
 
 export function loadTable(path = TABLE_PATH) {
   const table = JSON.parse(readFileSync(path, 'utf8'));
-  return { ...table, ...modelData?.derivedRungs() };
+  return { alias: shortNames(), ...table, ...modelData?.derivedRungs() };
 }
 
 export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
@@ -144,12 +144,26 @@ function orderJudges(registry, kind, rows) {
   return rows.sort((a, b) => priority(a) - priority(b));
 }
 
+let listed;
+function latestFirst(rows) {
+  listed ??= listOrThrow().modelsById;
+  const place = new Map();
+  for (const { model, idx } of rows) {
+    const line = listed.get(model.id)?.line;
+    if (line) place.set(line, Math.min(idx, place.get(line) ?? idx));
+  }
+  return rows.map((row) => {
+    const entry = listed.get(row.model.id);
+    return entry?.status === 'current' ? { ...row, idx: place.get(entry.line) - 0.5 } : row;
+  });
+}
+
 export function rankedModels(registry, entry, cls, chainName, { effort = null, kind = null } = {}) {
   if (subscriptionJudge(kind, entry)) return [];
   const lanes = modelLanes(registry, entry, kind);
-  const raw = lanes.flatMap((lane) => (lane.models ?? []).map(m => judgeModel(m, kind))
+  const raw = lanes.flatMap((lane) => latestFirst((lane.models ?? []).map(m => judgeModel(m, kind))
     .filter((m) => Boolean(effortsForClass(m, cls)) && onChain(m, chainName) && kindAllowedForModel(m, kind))
-    .map((model, idx) => ({ lane, model, idx })));
+    .map((model, idx) => ({ lane, model, idx }))));
   const preferred = preferredGptModel();
   return orderJudges(registry, kind, raw.sort((a, b) => {
     const specA = Array.isArray(a.model.allowed_kinds) && present(kind) && a.model.allowed_kinds.includes(kind) ? 0 : 1;

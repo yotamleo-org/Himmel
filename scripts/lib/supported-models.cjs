@@ -7,7 +7,6 @@ const path = require('node:path');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const REPO_RELATIVE_PATH = 'scripts/models/supported-models.json';
 const DEFAULT_LIST_PATH = path.join(REPO_ROOT, 'scripts', 'models', 'supported-models.json');
-const DEFAULT_ALIASES_PATH = path.join(REPO_ROOT, 'scripts', 'lanes', 'routing-table.json');
 
 const TOP_KEYS = new Set(['version', 'updated', 'family_defaults', 'models', 'bands', 'lines', 'family_patterns']);
 const MODEL_KEYS = new Set(['id', 'family', 'line', 'version', 'status', 'lanes', 'provider_slugs', 'context_window', 'priced', 'rank']);
@@ -54,12 +53,6 @@ function resolveListPath(opts) {
   if (process.env.SUPPORTED_MODELS_FILE) return process.env.SUPPORTED_MODELS_FILE;
   if (opts && opts.root) return path.join(opts.root, 'scripts', 'models', 'supported-models.json');
   return DEFAULT_LIST_PATH;
-}
-
-function resolveAliasesPath(opts) {
-  if (opts && opts.aliasesFile) return { file: opts.aliasesFile, explicit: true };
-  if (opts && opts.root) return { file: path.join(opts.root, 'scripts', 'lanes', 'routing-table.json'), explicit: false };
-  return { file: DEFAULT_ALIASES_PATH, explicit: false };
 }
 
 function formatCaseC(given, targetPath, reason) {
@@ -219,31 +212,9 @@ function validateSchema(data) {
   return null;
 }
 
-function loadAliases(opts) {
-  const { file, explicit } = resolveAliasesPath(opts);
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (err) {
-    if (!explicit && err && err.code === 'ENOENT') {
-      return { ok: true, aliases: Object.create(null) };
-    }
-    return { ok: false, path: file, reason: 'cannot be read' };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ok: false, path: file, reason: 'is malformed' };
-  }
-  if (!isPlainObject(parsed)) return { ok: false, path: file, reason: 'is malformed' };
-  if (parsed.alias === undefined) return { ok: true, aliases: Object.create(null) };
-  if (!isPlainObject(parsed.alias)) return { ok: false, path: file, reason: 'is malformed' };
-  const aliases = Object.create(null);
-  for (const [k, v] of Object.entries(parsed.alias)) {
-    if (typeof v === 'string' && v) aliases[k.toLowerCase()] = v.toLowerCase();
-  }
-  return { ok: true, aliases };
+function claudeShortNames(data, modelsById) {
+  return Object.assign(Object.create(null), Object.fromEntries(Object.entries(data.family_defaults)
+    .filter(([, id]) => modelsById.get(id).line.startsWith('claude:'))));
 }
 
 function readPreferredGpt(env = process.env) {
@@ -299,15 +270,11 @@ function loadSupportedModels(opts) {
   if (schemaErr) {
     return { ok: false, exitCode: 2, path: listPath, reason: schemaErr };
   }
-  const aliasLoad = loadAliases(opts);
-  if (!aliasLoad.ok) {
-    return { ok: false, exitCode: 2, path: aliasLoad.path, reason: aliasLoad.reason };
-  }
   const modelsById = new Map();
   for (const entry of data.models) {
     modelsById.set(entry.id, entry);
   }
-  return { ok: true, path: listPath, data, modelsById, aliases: aliasLoad.aliases };
+  return { ok: true, path: listPath, data, modelsById, aliases: claudeShortNames(data, modelsById) };
 }
 
 function isAllowedOnLane(entry, lane) {
@@ -527,6 +494,16 @@ function nearest(rawModel, opts) {
   return { ok: true, id: near.id, family: near.family, exitCode: near.id ? 0 : 1 };
 }
 
+function listOrThrow(opts) {
+  const loaded = loadSupportedModels(opts);
+  if (!loaded.ok) throw new Error(`supported-models: ${loaded.path} ${loaded.reason}`);
+  return loaded;
+}
+
+function shortNames(opts) {
+  return { ...listOrThrow(opts).aliases };
+}
+
 function resolveModel(rawModel, opts) {
   return check(rawModel, opts);
 }
@@ -554,9 +531,9 @@ function parseCliArgs(argv) {
     } else if (arg === '--file') {
       if (i + 1 >= argv.length) return { error: 'missing value for --file' };
       opts.file = argv[++i];
-    } else if (arg === '--aliases') {
-      if (i + 1 >= argv.length) return { error: 'missing value for --aliases' };
-      opts.aliasesFile = argv[++i];
+    } else if (arg === '--provider') {
+      if (i + 1 >= argv.length) return { error: 'missing value for --provider' };
+      opts.provider = argv[++i];
     } else if (arg === '--current') {
       opts.current = true;
     } else {
@@ -568,7 +545,7 @@ function parseCliArgs(argv) {
 
 function usage() {
   process.stderr.write(
-    'usage: supported-models.cjs check --model <model> [--lane <lane>] | list [--current] [--lane <lane>] [--family <family>] | nearest --model <model> [--lane <lane>] | resolve --model <model> [--lane <lane>] | path\n',
+    'usage: supported-models.cjs check --model <model> [--lane <lane>] | list [--current] [--lane <lane>] [--family <family>] | nearest --model <model> [--lane <lane>] | resolve --model <model> [--lane <lane>] [--provider <provider>] | path\n',
   );
   process.exit(2);
 }
@@ -598,7 +575,12 @@ function runCli(argv) {
       process.stderr.write(`${res.message}\n`);
       process.exit(res.exitCode);
     }
-    if (res.id) process.stdout.write(`${res.id}\n`);
+    const name = res.entry && opts.provider ? res.entry.provider_slugs?.[opts.provider] : res.id;
+    if (res.id && !name) {
+      process.stderr.write(`supported-models: refused: ${res.id} has no ${opts.provider} name in ${REPO_RELATIVE_PATH}.\n`);
+      process.exit(3);
+    }
+    if (name) process.stdout.write(`${name}\n`);
     process.exit(0);
   }
   if (cmd === 'nearest') {
@@ -633,6 +615,8 @@ module.exports = {
   loadSupportedModels,
   validateSchema,
   preferredGptModel,
+  listOrThrow,
+  shortNames,
   check,
   list,
   nearest,

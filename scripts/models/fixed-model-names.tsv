@@ -1,0 +1,35 @@
+# Scripts that hold a model name as fixed text, and why. Everything else asks scripts/lib/supported-models.cjs.
+# path<TAB>names, as the scan in test-fixed-model-names.sh finds them<TAB>reason
+scripts/api-lane/gemini-api.mjs	gemini-4	the output cap belongs to this version
+scripts/api-lane/openai-api.mjs	gpt-6 gpt-6.3-astra	the effort levels each version accepts
+scripts/claude-openrouter	fable-5 fable-5.1 haiku-4.5 haiku-5.5 opus-4.1 opus-4.5 opus-4.6 opus-4.7 opus-4.8 opus-5 opus-5.5 opus-5.6 sonnet-4 sonnet-4.5 sonnet-4.6 sonnet-5 sonnet-5.5 sonnet-5.6	older models somebody may still name; defaults and newer models come from the model list
+scripts/codex/dispatch-codex-exec.sh	gpt-6.2-sol	used only when the model list cannot be read
+scripts/config-ui/review-gate.ts	gpt-6.1-sol	an example in an error message
+scripts/cr/critic-panel.sh	gpt-6.2-sol	the anchor critic; its published numbers were measured on this model
+scripts/cr/outside-security-audit.sh	gpt-6.2-sol	the auditor named in the report; it must match the anchor critic
+scripts/docs/render-readme-charts.py	gpt-6.2-sol	the label of a dated measurement
+scripts/eval/cr-ledger/cr_ledger_eval.py	gpt-6-sol gpt-6.1-sol	names in past review records
+scripts/eval/decision-158-answers.py	opus-5-5	a name in past review records
+scripts/eval/docs-review/run.sh	opus-5-6	an eval result compares only on the same model
+scripts/eval/judge-accuracy/judge_accuracy.py	opus-5-5 opus-5-6	the model each past verdict was made with
+scripts/eval/lane-quality/run.sh	haiku-4.5 haiku-5.5	the prices the eval's spend cap was set with
+scripts/eval/lib/disjoint-graders.sh	gemini-4-carbon gpt-6.3-astra opus-5-6	grades compare only when the graders stay the same
+scripts/eval/prose-ablation/measure/judge.py	opus-5-6	an eval result compares only on the same model
+scripts/eval/prose-ablation/measure/run_one.py	sonnet-5-6	an eval result compares only on the same model
+scripts/eval/prose-ablation/measure/run_rep.sh	sonnet-5-6	an eval result compares only on the same model
+scripts/eval/relay-cost/run.sh	haiku-5-5 sonnet-5-6	the two models this eval compares
+scripts/eval/retrieval-eval/answer-ab.py	haiku-5-5	an eval result compares only on the same model
+scripts/eval/retrieval-eval/pilot/judge.py	sonnet-5-6	an eval result compares only on the same model
+scripts/handover/chief-kit/drift-brief.py	sonnet-5-6	nothing starts this part any more
+scripts/handover/chief-kit/gen-briefs.py	opus-5-6 sonnet-5-6	nothing starts this script any more
+scripts/handover/chief-kit/gen-judge-brief.py	fable-5-2 haiku-5-5 opus-5-5 opus-5-6 sonnet-5-5 sonnet-5-6	nothing starts this script any more
+scripts/handover/chief-kit/judge-desk.sh	opus-5-6 sonnet-5-6	nothing starts this script any more
+scripts/lib/chief-context.sh	opus-4-6 sonnet-4-6	the two versions that take the [1m] suffix
+scripts/luna/enrich-chat-notes.py	gpt-5.6	the OpenAI choice is not the default and nobody has checked a newer one for it
+scripts/qmd/qmd-jina-gate.mjs	gemini-2.5-flash-lite	the search index was built with this set of models
+scripts/verify/llm-health-budget.mjs	haiku-5-5 haiku-5.5	the spend limit of the health check is set on this model's price
+scripts/verify/llm-health.mjs	gemini-2.5-flash-lite gpt-5.4-nano haiku-5-5 haiku-5.5	the spend limit of the health check is set on these models' prices
+scripts/verify/openrouter-slim-runner.sh	gemini-3.1-flash-lite gpt-4.1-mini haiku-5.5	one cheap model per provider; the spend limit is set on their prices
+scripts/vm/boat/lib/boat-model.sh	haiku-5.5	must be the model the test machine's check asks for
+scripts/vm/install-check/lib.sh	haiku-5.5	the test machines' spend limit is set on this model's price
+scripts/vm/vm-maintain.sh	gpt-6.2-sol	the default of a tool for test machines; --model changes it

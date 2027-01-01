@@ -134,14 +134,14 @@ else
 fi
 rm -rf "$SB"
 
-CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"
+LIST_MODEL="$(node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model opus)"
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
 write_note "$NOTE"; printf '{}\n' > "$TR"
 env -u CRYSTALLIZE_MODEL CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" bash "$CRYS" "$NOTE" "$TR"
 GOT_MODEL="$(awk '/^arg=/{if (prev=="arg=--model") print substr($0,5); prev=$0}' "$ARGVD" 2>/dev/null)"
-if [ -n "$CFG_MODEL" ] && [ "$GOT_MODEL" = "$CFG_MODEL" ]; then pass "model: with no model env the crystallizer passes the config's chosen model ($GOT_MODEL)"; else fail "model: no-env model was '${GOT_MODEL:-<none>}', config says '${CFG_MODEL:-<none>}'"; fi
+if [ -n "$LIST_MODEL" ] && [ "$GOT_MODEL" = "$LIST_MODEL" ]; then pass "model: with no model env the crystallizer passes the current Opus of the model list ($GOT_MODEL)"; else fail "model: no-env model was '${GOT_MODEL:-<none>}', the model list says '${LIST_MODEL:-<none>}'"; fi
 env CRYSTALLIZE_MODEL="env-switch-model" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_ARGV_DUMP="$ARGVD" CRYSTALLIZE_REFRESH=1 bash "$CRYS" "$NOTE" "$TR"
 if grep -qxF 'arg=env-switch-model' "$ARGVD" 2>/dev/null; then pass "model: CRYSTALLIZE_MODEL still overrides the default"; else fail "model: CRYSTALLIZE_MODEL no longer reaches the launcher"; fi

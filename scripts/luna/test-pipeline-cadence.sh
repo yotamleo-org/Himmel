@@ -603,7 +603,7 @@ out=$(STUB_EFFORT='two words' run_cron arm --vault "$VAULT" --dry-run --force 2>
 assert_contains "effort stays one argument in the generated runner" '--effort two\ words --permission-mode' "$out"
 
 echo "TEST: the real rows give the models the workers used before the rows, and no effort"
-alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }
+alias_id() { node "$SCRIPT_DIR/../lib/supported-models.cjs" resolve --model "$1"; }
 out=$(PIPELINE_ROUTE_MJS="$SCRIPT_DIR/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP_ROOT/no-lane-policy.json" run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
 assert_rc "harvest and synthesize run on Sonnet" 2 "$(grep -cF -- "--model $(alias_id sonnet) --permission-mode" <<< "$out" || true)"
 assert_rc "health runs on Haiku" 1 "$(grep -cF -- "--model $(alias_id haiku) --permission-mode" <<< "$out" || true)"

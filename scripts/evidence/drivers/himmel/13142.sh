@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the default Opus is claude-opus-5-6 in the model list and the router alias, Opus 5.5 stays selectable on OpenRouter, the price table prices Opus 5.6 at $4 in and $20 out, and the router table lint passes.
 # verify: feature
-# mutate: scripts/lanes/routing-table.json::"opus": "claude-opus-5-6"
+# mutate: scripts/models/supported-models.json::"opus": "claude-opus-5-6"
 # not-shown: a live Anthropic API or T3 Claude Code turn on claude-opus-5-6 (https://platform.claude.com/docs/en/about-claude/models/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
 set -u
 work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
@@ -12,7 +12,6 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/supported-models.cjs ] || fail "no model reader at this ref"
-[ -f scripts/lanes/routing-table.json ] || fail "no routing table at this ref"
 
 echo "1. the model list names claude-opus-5-6 the default Opus, and keeps Opus 5.5 selectable on OpenRouter"
 default="$(node scripts/lib/supported-models.cjs nearest --model opus 2>&1)"; rc=$?
@@ -26,7 +25,7 @@ echo "claude-opus-5-5 check rc=$rc out=${chk55:-ok}"
 [ "$rc" = 0 ] && [ -z "$chk55" ] || fail "claude-opus-5-5 is not selectable: $chk55"
 
 echo "2. the router alias follows"
-alias="$(jq -r '.alias.opus // "none"' scripts/lanes/routing-table.json)"
+alias="$(node --input-type=module -e 'import { loadTable } from "./scripts/lanes/route.mjs"; console.log(loadTable().alias.opus)')"
 printf 'Router alias for Opus is "%s".\n' "$alias"
 [ "$alias" = "claude-opus-5-6" ] || fail "alias.opus is $alias, not claude-opus-5-6"
 

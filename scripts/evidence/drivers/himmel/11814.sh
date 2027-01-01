@@ -13,7 +13,7 @@ repo=$PWD
 w="$(mktemp -d "${TMPDIR:?}/ev11814.XXXXXX")" || { echo "setup: mktemp failed"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/root/scripts/lanes/lib" "$w/root/scripts/cr" "$w/root/scripts/models" "$w/lint/docs" || { echo "setup: mkdir failed"; exit 2; }
-for f in scripts/lanes/lanes.json scripts/cr/critics.json scripts/lanes/routing-table.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
+for f in scripts/lanes/lanes.json scripts/cr/critics.json scripts/models/supported-models.json scripts/lanes/lib/model-prices.tsv scripts/models/wording-sites.json; do
   cp "$f" "$w/root/$f" || { echo "setup: copy of $f failed"; exit 2; }
 done
 cat > "$w/bin/curl" <<'SH'
