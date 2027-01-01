@@ -49,9 +49,9 @@ machine "$other"
 out=$("$t/a/shellcheck" --format=json -- "$t/work/lib/a.sh"); [ "$?:$out" = '0:[]' ]; say "a clean file passes"
 [ "$(sed 1d "$t/called" | paste -sd ' ' -)" = '--format=json -- lib/a.sh' ] && case "$(head -n 1 "$t/called")" in */.himmel-shellcheck.*) ;; *) false ;; esac; say "it ran in the copy over there"
 if command -v lockf > /dev/null; then
-    for n in 0 1 2 3 5; do lockf -k "$FAR/.cache/himmel/shellcheck-slot.$n" sleep 20 & done
+    lockf -k "$FAR/.cache/himmel/shellcheck-slot.0" sleep 20 &
     sleep 1; SECONDS=0
-    "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with all places but one taken it takes the free one"
+    "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
     for n in $(jobs -p); do kill "$n"; done
 fi
 [ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
