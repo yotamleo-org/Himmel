@@ -462,6 +462,16 @@ fi
 exec bash "$work/bin/claude" "\$@"
 STUB
 chmod +x "$work/late-url/claude"
+tz="$work/trial-off"; new_trial "$tz" off
+cat > "$work/late-off/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = plugin ] && [ ! -e "$work/edited-off" ]; then
+  : > "$work/edited-off"
+  "$real_jq" '.enabledPlugins["codex@openai-codex"] = false' "$tz/.claude/settings.json" > "$work/off.json" && cp "$work/off.json" "$tz/.claude/settings.json"
+fi
+exec bash "$work/bin/claude" "\$@"
+STUB
+chmod +x "$work/late-off/claude"
 to="$work/trial-own-key"; new_trial "$to" own
 cat > "$work/late-own/jq" <<STUB
 #!/usr/bin/env bash
@@ -488,7 +498,7 @@ esac
 exec "$real_jq" "\$@"
 STUB
 chmod +x "$work/late-strip/jq"
-for late in hooks:"$ts" key:"$tk" url:"$tu" own:"$to" strip:"$tp2"; do
+for late in hooks:"$ts" key:"$tk" url:"$tu" off:"$tz" own:"$to" strip:"$tp2"; do
   dir=${late#*:}; late=${late%%:*}
   out_ts=$(PATH="$work/late-$late:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$dir" --commit-install 2>&1) || fail "the install failed ($late): $out_ts"
   [ -e "$work/edited-$late" ] || fail "fixture: the edit to the settings did not happen ($late): $out_ts"

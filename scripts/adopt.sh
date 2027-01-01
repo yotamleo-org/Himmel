@@ -767,14 +767,13 @@ only_plugins_added() {
   [[ $WITH_GUARD_PLUGIN -eq 1 ]] && also=himmel-guard@himmel
   # shellcheck disable=SC2016
   jq -e -n --argjson starter "$starter" --arg also "$also" --slurpfile old <(printf '%s' "$1") --slurpfile new <(settings_now) --slurpfile himmel "$HIMMEL_ROOT/docs/setup/settings-template.json" '
-    def rest: if (.enabledPlugins | type) == "object" then
-        .enabledPlugins |= with_entries(select(.key as $name | $himmel[0].enabledPlugins | has($name) | not))
-        | if .enabledPlugins == {} then del(.enabledPlugins) else . end
-      else . end;
-    ($old[0] | rest) == ($new[0] | rest)
-    and all($himmel[0].enabledPlugins | keys[] | select($old[0].enabledPlugins[.] != $new[0].enabledPlugins[.]); . as $name
-      | $new[0].enabledPlugins[$name] == ($name == $also or ($himmel[0].enabledPlugins[$name] == true
-          and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null)))))' >/dev/null 2>&1
+    def plugins: .[0].enabledPlugins // {};
+    ($old[0] | del(.enabledPlugins)) == ($new[0] | del(.enabledPlugins))
+    and all(($old | plugins) + ($new | plugins) | keys[]; . as $name
+      | ($old | plugins)[$name] == ($new | plugins)[$name]
+        or (($new | plugins)[$name] == true
+          and ($name == $also or (($himmel | plugins)[$name] == true
+            and (($starter | not) or ($himmel[0].starterPlugins | index($name) != null))))))' >/dev/null 2>&1
 }
 wrote() {
   [[ "$STEP_FILE" == "$1" ]] || return 0
