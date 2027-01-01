@@ -108,7 +108,7 @@ else
         entry="$(bash "$ROOT/scripts/lib/vm-places.sh" entry instabox </dev/null)" || entry="{}"
         max="$(jq .maxCredit <<<"$entry")"
         ! name="$(jq -er .org <<<"$entry")" || org=(--org "$name")
-        usage="$(instabox usage "${org[@]}" --json </dev/null)" || usage=""
+        usage="$(instabox usage ${org[@]+"${org[@]}"} --json </dev/null)" || usage=""
         ! used_up "$usage" || refuse "no-sandbox-available"
         why="$(jq -L "$HERE" -sr --argjson max "${max:-null}" 'include "instabox-usage";
             if length == 1 then .[0] else null end | money_refused($max)' <<<"$usage")" || why="its usage answer cannot be read"
@@ -118,9 +118,9 @@ else
                 and ((has("extraDayCapUSD") | not)
                     or all(.extraDayUSD, .extraDayCapUSD; type == "number") and .extraDayUSD <= .extraDayCapUSD))' <<<"$usage" >/dev/null ||
             { say "InstaBox: the next start is not free, overage is unpaid, or it cannot be read"; refuse "no-sandbox-available"; }
-        { created="$(instabox create --name "$pool" "${org[@]}" --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log")" && id="$(jq -er .id <<<"$created")"; } || {
+        { created="$(instabox create --name "$pool" ${org[@]+"${org[@]}"} --template "$INSTABOX_TEMPLATE" --delete-after "$(((LIFE + 300) / 60))m" --no-vault --secrets none --fail-fast --ready-timeout 5m --meta runner=himmel-record --json </dev/null 2>"$out/create.log")" && id="$(jq -er .id <<<"$created")"; } || {
             say "no sandbox id came back. If one was made, it is named $pool; to delete it: instabox rm $pool --yes"
-            ! grep -q '^instabox: error rate_limited' "$out/create.log" || { usage="$(instabox usage "${org[@]}" --json </dev/null 2>>"$out/create.log")" && used_up "$usage"; } || used_up "$created"
+            ! grep -q '^instabox: error rate_limited' "$out/create.log" || { usage="$(instabox usage ${org[@]+"${org[@]}"} --json </dev/null 2>>"$out/create.log")" && used_up "$usage"; } || used_up "$created"
             refuse "no-sandbox-available"
         }
         printf '%s\n' "$id"

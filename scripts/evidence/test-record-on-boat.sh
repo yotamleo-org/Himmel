@@ -143,7 +143,7 @@ cat > "$SUITE/bin/instabox" <<'SH'
 printf '%s\n' "$*" >> "$SUITE/insta"
 verb="$1"; shift
 case "$verb" in
-    usage) if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; ! grep -q '"error"' "$SUITE/usage" || exit 5; else printf '{"cost":{"allowanceUSD":20,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
+    usage) ! flock -n "$HOME/.himmel/vm/boat-pool/instabox.lock" true || echo usage >> "$SUITE/unlocked"; if [ -f "$SUITE/usage" ]; then cat "$SUITE/usage"; [ "$(cat "$SUITE/mode")" != badusage ] || exit 1; ! grep -q '"error"' "$SUITE/usage" || exit 5; else printf '{"cost":{"allowanceUSD":20,"costUSD":5,"creditsUSD":9,"overageUSD":0,"starts":{"enforced":true,"extraStarts":"%s","nextStartUSD":0,"extraMonthUSD":0}}}\n' "$(cat "$SUITE/extra")"; fi ;;
     create) echo acquire >> "$SUITE/calls"; ! flock -n "$HOME/.himmel/vm/boat-pool/instabox.lock" true || echo create >> "$SUITE/unlocked"; [ "$(cat "$SUITE/mode")" != nocreate ] || exit 6; [ "$(cat "$SUITE/mode")" != limited ] || { mv "$SUITE/after" "$SUITE/usage"; echo 'instabox: error rate_limited: starts per day limit reached' >&2; echo '{"error":{"code":"rate_limited","message":"starts per day limit reached: all 2,500 starts","status":429,"retryAt":"2027-01-02T00:00:00Z"}}'; exit 5; }; echo '{"id":"m_t1"}' ;;
     push) echo push >> "$SUITE/calls"; flock -n "$HOME/.himmel/vm/boat-pool/instabox.lock" true || echo push >> "$SUITE/held" ;;
     exec)
@@ -336,7 +336,7 @@ reset; SLUG="fixture-org/$(printf 'r%.0s' $(seq 4100))" refused_before "14032 S5
 
 reset; PLACE=instabox; run
 if [ "$RC" -eq 0 ] && [ "$(steps)" = "scan acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && grep -q 'EVIDENCE-RECORDED-ON-INSTABOX' <<<"$OUT"; then pass "14032 I all right on InstaBox"; else bad "14032 I (rc=$RC; steps: $(steps); got: $(head3))"; fi
-[ ! -e "$SUITE/unlocked" ] && [ ! -e "$SUITE/held" ] && pass "14728 the start holds the pool's start lock, the recording does not" || bad "14728 start lock"
+[ ! -e "$SUITE/unlocked" ] && [ ! -e "$SUITE/held" ] && pass "14728 the check and the start hold the pool's start lock, the recording does not" || bad "14728 start lock"
 grep -q '^usage --org demo ' "$SUITE/insta" && grep -q '^create .*--org demo ' "$SUITE/insta" && pass "14728 the workspace of the entry is asked and used" || bad "14728 workspace ($(head -2 "$SUITE/insta"))"
 grep -q '^create .*--no-vault --secrets none' "$SUITE/insta" && pass "14032 I the machine gets no vault and no secret" || bad "14032 I create flags"
 grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubblewrap ffmpeg' "$SUITE/setup" && grep -q -- '--place instabox' "$SUITE/command" \

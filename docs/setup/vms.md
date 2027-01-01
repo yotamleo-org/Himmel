@@ -226,7 +226,7 @@ reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool uses only what the plan includes and stops there. A monthly spend cap at InstaBox
 is only the most a month's use may go past the plan; it is no leave to spend bought
 credit. A recording (`scripts/evidence/record-on-boat.sh`) follows the same rule and
-never takes a start with a price. The upload check
+refuses a start with a price. The upload check
 leaves Boat out (`--no-boat`) when Boat's plan has 60 hours or fewer left or they
 cannot be read; with InstaBox in the list the run then goes there.
 
@@ -240,7 +240,8 @@ allowance, and with `maxCredit` the credits too, above the reserve, and no overa
 and `maxCredit` set, prepaid credit above the reserve is enough by itself. What InstaBox says may still be used before the
 spend cap stops machines must be above the reserve too. It counts the whole
 workspace. Two computers that start at the same moment can both pass that count,
-and with extra starts on the service may then charge for the second start.
+and with extra starts on the service may then charge for the second start; that
+holds for a recording too.
 When the included starts of a minute, an hour or a day are used up, the pool says which and when
 new ones come, and the run goes on to Boat where that is listed. It does the same when InstaBox itself refuses the start
 for its rate limit and its list of machines shows none of that name. If the usage then
