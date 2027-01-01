@@ -63,7 +63,8 @@ Checks:
                 or make this the first command of the script:
                 `[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C`.
                 It reads one line at a time: a function or builtin called in
-                `$( )`, a `( )` group and `local LC_ALL=` are not seen.
+                `$( )`, a `( )` group and `local LC_ALL=` are not seen, and
+                the inner lines of a quoted text over several lines are.
   [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
   [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
   [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
@@ -120,7 +121,7 @@ GNU_SHEBANG_BASH_PAT='^#![[:space:]]*(/usr/bin/env[[:space:]]+(-S[[:space:]]+)?)
 
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 
-LANG_FORK='^\$\([[:space:]]*([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*([<>]|\|\||&&|;)[^()|]*(\)|\|\||$)'
+LANG_FORK='^\$\([[:space:]]*([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*(\|\||&&|;|[<>][^()|]*(\)|$))'
 
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'

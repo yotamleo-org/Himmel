@@ -555,12 +555,14 @@ start() {
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 }
 o=$(LC_ALL=C grep a\;#b "$1" 2>&1)
+p=$(LC_ALL=C ls "$1" 2>&1 && printf '%s\n' x | cat)
+q=$(LC_ALL=C ls "$1"; printf '%s\n' x | cat)
 EOF
 OUT14B="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_BAD" 2>&1)"; EC14B=$?
-if [ "$EC14B" -eq 1 ] && [ "$(grep -oE '\[lang-fork\] line [0-9]+' <<< "$OUT14B" | tr -dc '0-9\n' | tr '\n' ' ')" = '3 4 5 6 7 8 9 10 11 16 20 21 25 26 30 ' ]; then
+if [ "$EC14B" -eq 1 ] && [ "$(grep -oE '\[lang-fork\] line [0-9]+' <<< "$OUT14B" | tr -dc '0-9\n' | tr '\n' ' ')" = '3 4 5 6 7 8 9 10 11 16 20 21 25 26 30 31 32 ' ]; then
     pass "lang-fork flags each form that can crash"
 else
-    fail "lang-fork should flag lines 3 to 11, 16, 20, 21, 25, 26 and 30 (rc=$EC14B)" "$OUT14B"
+    fail "lang-fork should flag lines 3 to 11, 16, 20, 21, 25, 26 and 30 to 32 (rc=$EC14B)" "$OUT14B"
 fi
 LF_OK="$TMP_ROOT/lf_ok.sh"
 cat > "$LF_OK" <<'EOF'
@@ -576,6 +578,7 @@ f=$(LC_ALL=C tr -d x < "$1" | wc -c)
 # g=$(LC_ALL=C ls 2>&1)
 g=$(LC_ALL=C grep "a>b" "$1")
 h="$(LC_ALL=C grep "$(sed -n 1p "$1" 2>/dev/null)" "$2")"
+j=$(LC_ALL=C sort "$1" 2>&1 | head -1)
 printf '%s\n' "$a$b$c$d$e$f$g$h" # not g=$(LC_ALL=C ls 2>&1)
 printf '%s\n' "\$(LC_ALL=C ls 2>&1)"
 i=$(LC_ALL=C grep "a\">b" "$1");# not i=$(LC_ALL=C ls 2>&1)
@@ -593,7 +596,7 @@ EOF
     sed 1d "$LF_BAD"
 } > "$LF_START"
 OUT14D="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$LF_START" "$LF_BAD" 2>&1)"
-if [ "$(grep -c '\[lang-fork\]' <<< "$OUT14D")" -eq 15 ]; then pass "lang-fork skips only the script that starts with a language"; else fail "lang-fork should flag one of the two files" "$OUT14D"; fi
+if [ "$(grep -c '\[lang-fork\]' <<< "$OUT14D")" -eq 17 ]; then pass "lang-fork skips only the script that starts with a language"; else fail "lang-fork should flag one of the two files" "$OUT14D"; fi
 if grepq "$OUT14C" -F '[lang-fork]'; then fail "lang-fork should leave the safe forms alone" "$OUT14C"; else pass "lang-fork leaves the safe forms alone"; fi
 
 printf '\nCase 15: gnu-flag detection + BSD-fallback + gnu-ok exemption\n'
