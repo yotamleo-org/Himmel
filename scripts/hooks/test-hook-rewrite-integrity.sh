@@ -1456,7 +1456,7 @@ fs.closeSync = (fd) => {
 };
 const got = mod.acquireRecordLock(recordPath);
 const owner = fs.existsSync(ownerFile) ? fs.readFileSync(ownerFile, 'utf8') : '';
-const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : 'nobody';
+const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : fs.existsSync(lockDir) ? 'an empty folder' : 'nobody';
 console.log(`met=${met} got=${got !== null} holder=${holder}`);
 DRV30B
 while IFS='|' read -r mode30 want30 label30; do
