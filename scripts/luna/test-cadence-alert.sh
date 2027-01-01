@@ -159,6 +159,16 @@ else
     echo "SKIP R1-R3: the recovery rows need jq"
 fi
 
+if command -v node >/dev/null 2>&1; then
+    mkdir -p "$TMP/nodb/.himmel/state/cadence-alert-sent"
+    : >"$TMP/nodb/.himmel/state/cadence-alert-sent/worker-a.0123456789abcdef"
+    nodb_err=$(HOME="$TMP/nodb" env -u CADENCE_ALERT_FILE -u CADENCE_ALERT_DEDUPE_DIR -u CADENCE_ALERT_STREAK_DIR -u HIMMEL_STATE_DB_DIR bash "$SINK" clear worker-a 2>&1)
+    nodb_left=$(find "$TMP/nodb/.himmel/state/cadence-alert-sent" -type f 2>/dev/null | wc -l | tr -d ' ')
+    assert_has "R6 clear under a throwaway HOME with no state db leaves no marker and no stderr" "left=0 err=|" "left=$nodb_left err=$nodb_err|"
+else
+    echo "SKIP R6: needs node"
+fi
+
 W="$TMP/walk"; mkdir -p "$W"
 cat >"$W/sender.sh" <<EOF
 #!/usr/bin/env bash

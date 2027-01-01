@@ -51,7 +51,7 @@ KEYS = {"schema", "critic_kind", "round", "artifact", "companion", "source_head"
         "previous_verdicts", "previous_findings", "dispositions", "unresolved_rulings"}
 STATES = ("fixed", "accepted", "deferred")
 MARKER = "scripts/lib/initiative-workers.sh"
-DELEGATE = "scripts/handover/chief-kit/critic-findings.py"
+DELEGATE = "scripts/handover/critic-findings.py"
 
 receipt = {"schema": 1, "kind": "critic-readiness", "state": "refused", "critic_kind": None, "round": None,
            "manifest_sha256": None, "source_head": None, "artifact": None, "companion": None, "estimate": None,

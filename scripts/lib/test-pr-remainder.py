@@ -107,7 +107,7 @@ class Remainders(unittest.TestCase):
         return subprocess.run(args, input=body.encode('utf-8'), capture_output=True, check=True).stdout.decode('utf-8')
 
     def staging(self):
-        spec = importlib.util.spec_from_file_location('proof_staging', HERE.parent / 'handover/chief-kit/proof_staging.py')
+        spec = importlib.util.spec_from_file_location('proof_staging', HERE.parent / 'handover/proof_staging.py')
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod

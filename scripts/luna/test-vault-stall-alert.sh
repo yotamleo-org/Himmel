@@ -65,6 +65,8 @@ assert_eq "V8 no kind given: cadence:vault-stall" "3|cadence:vault-stall" "$(kin
 assert_eq "V9 a kind outside the cadence family is not taken: cadence:vault-stall" "3|cadence:vault-stall" "$(kind_of worker-silent)"
 assert_eq "V9b the failure-review sender's own kind reaches the seam" "3|failure-review" "$(kind_of failure-review)"
 assert_eq "V9c the cache-health sender's own kind reaches the seam" "3|cache-health" "$(kind_of cache-health)"
+assert_eq "V9d a review nobody gave keeps its own kind" "3|critic-no-review" "$(kind_of critic-no-review)"
+assert_eq "V9e a failure the doctor found keeps its own kind" "3|doctor-fail" "$(kind_of doctor-fail)"
 
 stall() {
     printf 'vault-autosync STALL: commit refused (hook: gitleaks, file: %s) for %s min in /vault - pending changes are not being committed.' "$1" "$2"

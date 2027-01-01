@@ -34,8 +34,8 @@ out="$(gen "$T/plain.md" "$T/plain.html")"; rc=$?
 page="$(cat "$T/plain.html" 2>/dev/null)"
 has "the page carries the spec-source marker with the md's absolute path" "<meta name=\"spec-source\" content=\"$T/plain.md\">" "$page"
 msha="$(sha256sum "$T/plain.md" | cut -d' ' -f1)"; psha="$(sha256sum "$T/plain.html" | cut -d' ' -f1)"
-printf '%s\n' "$out" | grep -Fqx "sha256 $msha $T/plain.md" && pass "the generator prints the sha256 line of the md it read" || fail "the generator prints the sha256 line of the md it read" "$out"
-printf '%s\n' "$out" | grep -Fqx "sha256 $psha $T/plain.html" && pass "the generator prints the sha256 line of the page it wrote" || fail "the generator prints the sha256 line of the page it wrote" "$out"
+grep -Fqx "sha256 $msha $T/plain.md" <<<"$out" && pass "the generator prints the sha256 line of the md it read" || fail "the generator prints the sha256 line of the md it read" "$out"
+grep -Fqx "sha256 $psha $T/plain.html" <<<"$out" && pass "the generator prints the sha256 line of the page it wrote" || fail "the generator prints the sha256 line of the page it wrote" "$out"
 lacks "the page does not say Not for signature" "ot for signature" "$page"
 
 echo "== draft status =="
@@ -66,7 +66,7 @@ printf -- '---\r\ntickets: ACME-7\r\n---\r\n\r\n# Crlf spec\r\n\r\nBody.\r\n%s' 
 out="$(gen "$T/crlf.md" "$T/crlf.html")"; rc=$?
 [ "$rc" -eq 0 ] && pass "a CRLF md generates" || fail "a CRLF md generates" "$out"
 has "a CRLF md still gets its metadata bar" "ACME-7" "$(cat "$T/crlf.html" 2>/dev/null)"
-printf '%s\n' "$out" | grep -Fqx "sha256 $(sha256sum "$T/crlf.md" | cut -d' ' -f1) $T/crlf.md" && pass "the printed sha256 is of the CRLF bytes as read" || fail "the printed sha256 is of the CRLF bytes as read" "$out"
+grep -Fqx "sha256 $(sha256sum "$T/crlf.md" | cut -d' ' -f1) $T/crlf.md" <<<"$out" && pass "the printed sha256 is of the CRLF bytes as read" || fail "the printed sha256 is of the CRLF bytes as read" "$out"
 printf '# Tables\n\n| not a table\nthe next line must stay\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n%s' "$DSECT" > "$T/table.md"
 gen "$T/table.md" "$T/table.html" >/dev/null
 page="$(cat "$T/table.html" 2>/dev/null)"
@@ -104,7 +104,7 @@ got="$(read_marker "$T/odd.html")"
 has "the reader gets the odd path back unchanged" "has no spec critic file ($T/a\"b&c'd<e>f.md.critic-spec-r<n>.md)" "$got"
 
 echo "== critic seals =="
-SEAL="$REPO_ROOT/scripts/handover/chief-kit/critic-seal.sh"
+SEAL="$REPO_ROOT/scripts/handover/critic-seal.sh"
 SR="$T/seal/specs"; S="$SR/designs"; mkdir -p "$S" "$T/elsewhere"
 out="$(bun "$ROUTE" round-seed --all "$SR" 2>&1)" && pass "the temp specs root is seeded" || fail "the temp specs root is seeded" "$out"
 printf -- '---\ntickets: GGS-77\n---\n# Sealed spec\n\nBody.\n%s' "$DSECT" > "$S/GGS-77-s.md"

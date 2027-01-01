@@ -116,7 +116,7 @@ test('not JSON, version 2 and roles:[] are invalid: no roles and an invalid-role
     const r = f.cli(['accounts', 'graphify']);
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
-    assert.match(r.stderr, new RegExp(`role map invalid \\(${error}\\); the map is ignored, so auto routing stays limited to the graph pass\\. Fix or remove roles\\.json$`, 'm'));
+    assert.match(r.stderr, new RegExp(`role map invalid \\(${error}\\); the map is ignored and every auto call is refused\\. Fix or remove roles\\.json$`, 'm'));
   }
 });
 
@@ -321,26 +321,6 @@ test('R3: damage that does not widen walks as on main', () => {
   const h = fixture(doc({ graphify: ['A'], jduge: ['B'] }));
   withAccounts(h, ['A', 'B', 'C']);
   assert.equal(walk(h).stdout, 'A\n');
-});
-
-const SEMANTIC_UPDATE = join(HERE, '..', 'graphify', 'semantic-update.sh');
-const FILTER = '*[!$_upper,]*|';
-const NO_CORPUS = /--corpus-root .* is not a directory/;
-const orderRun = (script, order) => spawnSync('bash', [script, '--name', 'x', '--corpus-root', join(T, 'no-such-corpus'), '--corpus-class', 'c', '--account-order', order],
-  { env: { PATH: process.env.PATH, HOME: T }, encoding: 'utf8' });
-
-test('the account-order filter refuses a character outside [A-Z,] and fails once the filter is mutated away', () => {
-  const source = readFileSync(SEMANTIC_UPDATE, 'utf8');
-  assert.ok(source.includes(FILTER), 'the filter text moved: update this row');
-  const mutated = join(T, 'semantic-update-mutated.sh');
-  writeFileSync(mutated, source.replace(FILTER, ''));
-  for (const bad of ['a', 'A,b', 'A;B', 'A B', 'A1']) {
-    const real = orderRun(SEMANTIC_UPDATE, bad);
-    assert.equal(real.status, 1, bad);
-    assert.match(real.stderr, /--account-order takes one capital letter per entry/, bad);
-    assert.match(orderRun(mutated, bad).stderr, NO_CORPUS, `mutated filter did not reach the corpus check for ${bad}`);
-  }
-  assert.match(orderRun(SEMANTIC_UPDATE, 'C,A').stderr, NO_CORPUS);
 });
 
 test('walk takes one well-formed kind: none, two, or a malformed one is a usage error', () => {

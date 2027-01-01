@@ -7,8 +7,6 @@
     "cr-tune",
     "drift-fix",
     "fork-resync",
-    "graph-publish",
-    "graph-refresh",
     "guard-fp-eval",
     "handover-resume",
     "luna-backfill",
