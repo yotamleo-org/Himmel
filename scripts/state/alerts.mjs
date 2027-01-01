@@ -31,11 +31,11 @@ export function causeOf(text, paths = false) {
 
 const hash = (s, n) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
 
-/** How many findings a check has and the first three: failures that are new come first, then the other failures. */
-function textOf(id, list, before) {
-  const rank = (f) => (f.level !== 'FAIL' ? 2 : before.has(f.hash) ? 1 : 0), sorted = [...list].sort((a, b) => rank(a) - rank(b)), more = list.length - 3;
+/** How many findings a check has and the first three, with the step of the first: failures in `first` come first, then the other failures. */
+function wordsOf(id, list, first = new Set()) {
+  const rank = (f) => (f.level !== 'FAIL' ? 2 : first.has(f.hash) ? 0 : 1), sorted = [...list].sort((a, b) => rank(a) - rank(b)), more = list.length - 3;
   const text = list.length === 1 ? list[0].text : `${list.length} findings: ${sorted.slice(0, 3).map((f) => cutWords(f.text, 160)).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
-  return `${id}: ${flat(text)}`;
+  return { text: `${id}: ${flat(text)}`, todo: sorted[0].todo };
 }
 
 /** All findings of one check are one alert. `fails` are its failures, to tell a new one from one that was there before. */
@@ -43,8 +43,8 @@ function perCheck(found) {
   const checks = new Map();
   for (const f of found) checks.set(f.id, [...(checks.get(f.id) ?? []), { ...f, hash: hash(causeOf(f.text, true), 8) }]);
   return [...checks].map(([id, list]) => {
-    const failed = list.filter((f) => f.level === 'FAIL'), top = failed[0] ?? list[0];
-    return { cause: id, text: textOf(id, list, new Set()), level: top.level, todo: top.todo, fails: [...new Set(failed.map((f) => f.hash))], list };
+    const failed = list.filter((f) => f.level === 'FAIL');
+    return { cause: id, ...wordsOf(id, list), level: failed.length ? 'FAIL' : 'WARN', fails: [...new Set(failed.map((f) => f.hash))], list };
   });
 }
 
@@ -84,14 +84,20 @@ const besideOf = (rows, { worker, cause }) => (worker.includes('/') ? rows.filte
 const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b.told || (b.told < b.since && !within(b.told, at, DAY)))
   && !beside.some((r) => within(r.body.told, at, DAY) || within(r.body.claim, at, CLAIM_MS));
 
+/** The failures of the last run, and those that went away within a day, each with the time of the first run without it. */
+function failsBefore(was, at) {
+  const gone = Object.entries(was.gone ?? {}).filter(([, t]) => within(t, at, DAY));
+  return { gone, known: new Set([...(was.fails ?? []), ...gone.map(([f]) => f)]) };
+}
+
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
 function seen(cur, { worker, cause, data, list }, at, rows, call, each) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
-  const inLastRunOrDay = new Map(Object.entries(was.fails ?? {}).filter(([, t]) => t === was.last || within(t, at, DAY)));
-  const fresh = data.fails?.some((f) => !inLastRunOrDay.has(f));
-  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}),
-    ...(data.fails ? { fails: Object.fromEntries([...inLastRunOrDay, ...data.fails.map((f) => [f, at])]) } : {}),
-    ...(fresh ? { told: '', ...(list ? { text: cutWords(textOf(cause, list, inLastRunOrDay), 600) } : {}) } : {}) };
+  const { gone, known } = failsBefore(was, at), now = data.fails ?? [], fresh = now.filter((f) => !known.has(f)), untold = [...(was.told ? [] : was.untold ?? []), ...fresh];
+  const words = list && untold.length ? wordsOf(cause, list, new Set(untold)) : null, sameSpell = worker === DOCTOR && within(was.over, at, DAY);
+  const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' && !sameSpell ? { since: at } : {}),
+    ...(data.fails ? { untold, gone: Object.fromEntries([...(was.fails ?? []).map((f) => [f, at]), ...gone].filter(([f]) => !now.includes(f))) } : {}),
+    ...(fresh.length ? { told: '' } : {}), ...(words ? { text: cutWords(words.text, 600), todo: cut(words.todo ?? data.todo, 400) } : {}) };
   if (each || due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };
 }
@@ -134,7 +140,7 @@ export function historyOf(text, notCleared, at) {
     for (const part of partsOf(worker, reason)) {
       const s = sighting(worker, part, { log }), was = causes.get(keyOf(s));
       const open = notCleared(worker, reason) && Date.parse(at) - Date.parse(ts) < IMPORT_OPEN_MS;
-      causes.set(keyOf(s), { ...s, done: !open, data: { worker, cause: s.cause, ...s.data, ...(s.data.fails ? { fails: Object.fromEntries(s.data.fails.map((f) => [f, ts])) } : {}), count: (was?.data.count ?? 0) + 1, first: was?.data.first ?? ts, since: was?.data.first ?? ts, last: ts, told: open ? ts : '', over: open ? '' : ts } });
+      causes.set(keyOf(s), { ...s, done: !open, data: { worker, cause: s.cause, ...s.data, count: (was?.data.count ?? 0) + 1, first: was?.data.first ?? ts, since: was?.data.first ?? ts, last: ts, told: open ? ts : '', over: open ? '' : ts } });
     }
   }
   return [...causes.values()];

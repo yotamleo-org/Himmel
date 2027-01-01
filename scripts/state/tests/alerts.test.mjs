@@ -420,17 +420,42 @@ test('AL29 a key in one finding stays out, also where the finding is cut, and it
 });
 
 test('AL30 a failure that is away for less than a day is not told again, after more than a day it is', () => {
-  const s = sandbox(), out = s.at('doctor.log'), warn = 'WARN C74-config: /0/a is old', fail = 'FAIL C74-config: /1/a is missing';
-  const run = (time, ...lines) => {
-    fs.writeFileSync(out, DOCTOR(...lines));
-    const told = s.direct(time, 'findings', 'himmel-doctor', out);
-    for (const line of told) s.direct(time, 'told', line.split('\t')[1]);
-    return told.length;
+  const warn = 'WARN C74-config: /0/a is old', fail = 'FAIL C74-config: /1/a is missing';
+  for (const rest of [[warn], []]) {
+    const s = sandbox(), out = s.at('doctor.log'), d = (day, time) => `2026-01-0${day}T${time}:00.000Z`;
+    const run = (time, ...lines) => {
+      fs.writeFileSync(out, DOCTOR(...lines));
+      const told = s.direct(time, 'findings', 'himmel-doctor', out);
+      for (const line of told) s.direct(time, 'told', line.split('\t')[1]);
+      return told.length;
+    };
+    assert.equal(run(d(1, '05:00'), ...rest, fail), 1);
+    assert.equal(run(d(2, '04:58'), ...rest, fail), 0);
+    assert.equal(run(d(3, '05:02'), ...rest, fail), 0, 'the next day, a little later');
+    assert.equal(run(d(4, '05:04'), ...rest), 0);
+    assert.equal(run(d(4, '06:00'), ...rest, fail), 0, 'missing in one run, an hour ago');
+    assert.equal(run(d(5, '05:00'), ...rest), 0);
+    assert.equal(run(d(5, '20:00'), ...rest), 0);
+    assert.equal(run(d(6, '04:00'), ...rest, fail), 0, 'missing for 23 hours');
+    assert.equal(run(d(7, '05:00'), ...rest), 0);
+    assert.equal(run(d(8, '04:00'), ...rest), 0);
+    assert.equal(run(d(8, '06:00'), ...rest, fail), 1, 'missing for 25 hours');
+  }
+});
+
+test('AL31 a new failure whose message reached nobody still comes first in the next one, with its own step', () => {
+  const s = sandbox({ inbox: false }), out = s.at('doctor.log');
+  const run = (...ns) => {
+    fs.writeFileSync(out, DOCTOR(...ns.flatMap((n) => [`FAIL C74-config: /${n}/a is missing`, `  → bash fix-${n}.sh`])));
+    s.sink('findings', 'himmel-doctor', out);
+    return s.telegram();
   };
-  assert.equal(run('2026-01-01T05:00:00.000Z', warn, fail), 1);
-  assert.equal(run('2026-01-02T05:02:00.000Z', warn, fail), 0, 'the next day, a little later');
-  assert.equal(run('2026-01-02T10:00:00.000Z', warn), 0);
-  assert.equal(run('2026-01-02T15:00:00.000Z', warn, fail), 0);
-  assert.equal(run('2026-01-03T05:00:00.000Z', warn), 0);
-  assert.equal(run('2026-01-05T05:00:00.000Z', warn, fail), 1);
+  assert.match(run(1, 2, 3)[0], /: 3 findings: \/1\/a is missing; .*Do: bash fix-1\.sh\./);
+  fs.writeFileSync(s.at('down'), '');
+  assert.equal(run(1, 2, 3, 4).length, 1);
+  fs.rmSync(s.at('down'));
+  const told = run(1, 2, 3, 4);
+  assert.equal(told.length, 2);
+  assert.match(told[1], /: 4 findings: \/4\/a is missing; .*Do: bash fix-4\.sh\./);
+  assert.equal(run(1, 2, 3, 4).length, 2);
 });
