@@ -2381,6 +2381,67 @@ assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc
 assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
 
+TMP11982=$(mktemp -d "${TMPDIR:-$HOME}/rs-inplace.XXXXXX") || exit 1
+mkfifo "$TMP11982/.env"
+assert_rc "11982 R1" 2 "$(run_case "$(j_bash 'sed -f -i .env')")"
+assert_rc "11982 R2" 2 "$(run_case "$(j_bash "awk -F -i inplace '{print}' .env")")"
+assert_rc "11982 R3" 2 "$(run_case "$(j_bash 'sed p "--" -i .env')")"
+assert_rc "11982 R4" 0 "$(run_case "$(j_bash "awk \"-i\" inplace '{print}' .env")")"
+assert_rc "11982 R5" 2 "$(run_case "$(j_bash "sed -e 'p -i x' .env")")"
+assert_rc "11982 R6" 2 "$(run_case "$(j_bash "set -- -f ''; jq \"\$@\".env")")"
+assert_rc "11982 R7" 2 "$(run_case "$(j_bash "Y=' -f'; jq '.env'\$Y")")"
+assert_rc "11982 R8" 2 "$(run_case "$(j_bash "awk -i inplace 1 $TMP11982/.env")")"
+assert_rc "11982 R9" 2 "$(run_case "$(j_bash "jq '.env'\$Y")")"
+assert_rc "11982 R10" 2 "$(run_case "$(j_bash "Y=\$(cat opts); jq '.env'\$Y")")"
+assert_rc "11982 R11" 2 "$(run_case "$(j_bash 'sed p .env # -i')")"
+assert_rc "11982 R12" 2 "$(run_case "$(j_bash 'sed p .env & true -i')")"
+assert_rc "11982 R13" 2 "$(run_case "$(j_bash $'sed p .env\ntrue -i')")"
+assert_rc "11982 R14" 2 "$(run_case "$(j_bash 'sed --debug -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 R15" 2 "$(run_case "$(j_bash "awk -i inplace -v inplace::enable=0 1 .env")")"
+assert_rc "11982 R16" 2 "$(run_case "$(j_bash "awk --in-place 1 $TMP11982/.env")")"
+assert_rc "11982 R17" 2 "$(run_case "$(j_bash "awk -i inplace -E prog.awk .env")")"
+assert_rc "11982 R18" 2 "$(run_case "$(j_bash "awk -i inplace -sf prog.awk .env")")"
+assert_rc "11982 R19" 2 "$(run_case "$(j_bash "awk -i inplace -i lib 1 .env")")"
+assert_rc "11982 R20" 2 "$(run_case "$(j_bash "awk -i inplace -ilib 1 .env")")"
+assert_rc "11982 R21" 2 "$(run_case "$(j_bash "awk -i inplace --exec prog.awk .env")")"
+assert_rc "11982 R22" 2 "$(run_case "$(j_bash "awk -f prog.awk -i inplace .env")")"
+assert_rc "11982 R23" 2 "$(run_case "$(j_bash "awk -i inplace '{while ((getline x) > 0) print x}' .env")")"
+assert_rc "11982 R24" 2 "$(run_case "$(j_bash "cd $TMP11982 && awk -i inplace 1 .env")")"
+assert_rc "11982 R25" 2 "$(run_case "$(j_bash "env -C $TMP11982 awk -i inplace 1 .env")")"
+assert_rc "11982 R26" 2 "$(run_case "$(j_bash "cd $TMP11982 && gawk --include=inplace 1 .env")")"
+assert_rc "11982 R27" 2 "$(run_case "$(j_bash "sed -ni 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 R28" 2 "$(run_case "$(j_bash "sed --in-place= -n 's/a/b/' .env")")"
+assert_rc "11982 R29" 2 "$(run_case "$(j_bash "sed --quiet -Ei 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed -n -i as on main" 0 "$(run_case "$(j_bash "sed -n -i 's/a/b/p' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed -i with a comment that names an option" 0 "$(run_case "$(j_bash "sed -i 's/a/b/' .env # --debug")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed -i on a non-secret file" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ README.md')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl awk -i inplace on a non-secret file" 0 "$(run_case "$(j_bash 'awk -i inplace 1 README.md')")"
+assert_rc "11982 ctl awk on a non-secret file after cd" 0 "$(run_case "$(j_bash 'cd docs && awk -i inplace 1 README.md')")"
+assert_rc "11982 ctl awk -F after inplace" 0 "$(run_case "$(j_bash "awk -i inplace -F : 1 .env")")"
+assert_rc "11982 ctl awk -s after inplace" 0 "$(run_case "$(j_bash "awk -i inplace -s 1 .env")")"
+assert_rc "11982 ctl awk --include=inplace" 0 "$(run_case "$(j_bash "awk --include=inplace 1 .env")")"
+assert_rc "11982 ctl sed script naming an option" 0 "$(run_case "$(j_bash "sed -i 's/--dry-run//g' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl awk --lint" 0 "$(run_case "$(j_bash "awk --lint -i inplace 1 .env")")"
+assert_rc "11982 ctl sed -i" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed --in-place" 0 "$(run_case "$(j_bash 'sed --in-place s/a/b/ .env')")"
+assert_rc "11982 ctl sed -e then -i" 0 "$(run_case "$(j_bash "sed -E -e 's/a b/c/' -i .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl awk -i inplace" 0 "$(run_case "$(j_bash "awk -v x=1 -i inplace '{print}' .env")")"
+assert_rc "11982 ctl grep -i" 2 "$(run_case "$(j_bash 'grep -i a .env')")"
+assert_rc "11982 P1" 2 "$(run_case "$(j_bash "sed -i.bak 'w /dev/stdout' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P2" 2 "$(run_case "$(j_bash "sed -i 's/a/b/w /dev/stderr' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P3" 2 "$(run_case "$(j_bash "sed -i -e 's/a/b/' -e 'e cat .env' notes.txt .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P4" 2 "$(run_case "$(j_bash "awk -i inplace '{print > \"/dev/stderr\"}' .env")")"
+assert_rc "11982 P5" 2 "$(run_case "$(j_bash "sed 's/a/b/' -i .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 P6" 2 "$(run_case "$(j_bash "awk -i inplace 'END{print}' .env")")"
+assert_rc "11982 P7" 2 "$(run_case "$(j_bash "awk -i inplace '{a[NR]=\$0} END{for(i in a) print a[i]}' .env")")"
+assert_rc "11982 ctl delete a line" 0 "$(run_case "$(j_bash "sed -i '/^KEY=/d' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl BSD empty suffix" 0 "$(run_case "$(j_bash "sed -i '' 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl two edits" 0 "$(run_case "$(j_bash "sed -i -E 's|a|b|g;s/c/d/' .env 2>/dev/null")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl quoted value" 0 "$(run_case "$(j_bash "sed -i \"s/^KEY=.*/KEY=v/\" .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl append" 0 "$(run_case "$(j_bash "sed -i '1a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 script with a dollar address (documented over-refusal)" 2 "$(run_case "$(j_bash "sed -i '\$a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
+rm -rf "$TMP11982"
+
 JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
 assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/bucket/workers-GT-wave-1.json")")"
 assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"

@@ -16,3 +16,4 @@ console.log(`organization_id=${row.organization_id}`);
 console.log(`cycle_id=${row.cycle_id}`);
 console.log(`key_id=${row.key_id ?? ''}`);
 console.log(`state_dir=${dirname(row.ledger_path)}`);
+console.log(`enforce_budget=${row.enforce_budget}`);

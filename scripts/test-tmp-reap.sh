@@ -9,6 +9,8 @@ TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
 export TMP_REAP_SCOPE_REAPER
 # shellcheck source=/dev/null
 . "$HERE/lib/portable-timeout.sh"
+# shellcheck source=lib/portable-time.sh
+. "$HERE/lib/portable-time.sh" || exit 1
 SCRIPT="$HERE/tmp-reap.sh"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
@@ -430,7 +432,7 @@ absent "12. the named PR's idle judge dir is reaped" "$ROOT/claude-$(id -u)/j900
 mkdir -p "$ROOT/claude-$(id -u)/j9003"; : > "$ROOT/claude-$(id -u)/j9003/f"
 out="$(reap --apply --judge 9003)"; rc=$?
 exists "12. a just-touched judge dir (maybe still running) is kept even when named" "$ROOT/claude-$(id -u)/j9003"
-mkdir -p "$ROOT/claude-$(id -u)/j9004"; : > "$ROOT/claude-$(id -u)/j9004/f"; touch -d '2 hours ago' "$ROOT/claude-$(id -u)/j9004"
+mkdir -p "$ROOT/claude-$(id -u)/j9004"; : > "$ROOT/claude-$(id -u)/j9004/f"; portable_touch_ago 120 "$ROOT/claude-$(id -u)/j9004"
 out="$(reap --apply --judge 9004)"; rc=$?
 exists "12. a judge dir under the 6 h floor is kept in scoped mode too" "$ROOT/claude-$(id -u)/j9004"
 exists "12. another worker's old judge dir untouched" "$ROOT/claude-$(id -u)/j9002"
@@ -912,7 +914,7 @@ fresh_disk
 FAMS_D="arm-resume-cache.a himmel-inject-initiative-a cgroup-gate-a cgroup-check-1b-a cgroup-print-a cgroup-precheck-a reply-chat-a warden-a bridge-persist-a prim.a t4-recheck-a"
 for n in $FAMS_D; do mkdir -p "$ROOT/$n"; printf 'x\n' > "$ROOT/$n/f"; old "$ROOT/$n/f" "$ROOT/$n"; done
 for n in gh-read.old gh-read.held gh-read.glued gh-read.env gh-read.90m tmp.keep; do printf 'x\n' > "$ROOT/$n"; old "$ROOT/$n"; done
-printf 'x\n' > "$ROOT/gh-read.new"; touch -d '90 minutes ago' "$ROOT/gh-read.90m"
+printf 'x\n' > "$ROOT/gh-read.new"; portable_touch_ago 90 "$ROOT/gh-read.90m"
 mkdir -p "$ROOT/warden-busy"; printf 'x\n' > "$ROOT/warden-busy/f"; old "$ROOT/warden-busy"
 mkdir -p "$ROOT/warden-cwd"; old "$ROOT/warden-cwd"
 printf 'x\n' > "$T/outside"; ln -s "$T/outside" "$ROOT/gh-read.link"; touch -h -t "$OLD" "$ROOT/gh-read.link"
@@ -950,7 +952,7 @@ printf 'x\n' > "$ROOT/gh-read.sp victim"; old "$ROOT/gh-read.sp victim"
 exists "24. a name with a space never reaches into the cwd" "$T/cwdv/victim"
 absent "24. ... and the spaced file itself is reaped" "$ROOT/gh-read.sp victim"
 
-fresh_disk; mkdir -p "$DK/session.stuck"; touch -d '3 hours ago' "$DK/session.stuck"
+fresh_disk; mkdir -p "$DK/session.stuck"; portable_touch_ago 180 "$DK/session.stuck"
 mkdir -p "$T/rmdir-bin"; printf '#!/bin/sh\nexit 1\n' > "$T/rmdir-bin/rmdir"; chmod +x "$T/rmdir-bin/rmdir"
 out="$(PATH="$T/rmdir-bin:$PATH" dreap --apply)"; rc=$?
 check "25. a failed rmdir of an empty session dir exits non-zero" "$rc" 1
@@ -961,10 +963,10 @@ fresh_disk session.used
 mkdir -p "$DK/session.empty" "$DK/session.young" "$DK/session.held" "$DK/session.t3-codex" "$DK/session.t3-claudeAgent/stale"
 printf 'x\n' > "$DK/session.t3-claudeAgent/stale/f"
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
-touch -d '90 minutes ago' "$DK/session.young"
-touch -d '3 hours ago' "$DK/session.empty"
+portable_touch_ago 90 "$DK/session.young"
+portable_touch_ago 180 "$DK/session.empty"
 envproc "$DK/session.held" TMPDIR="$DK/session.held"
-mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '3 hours ago' "$DK/session.recent/f" "$DK/session.recent"
+mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; portable_touch_ago 180 "$DK/session.recent/f" "$DK/session.recent"
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
@@ -1005,7 +1007,7 @@ kill "$HOLD26" 2>/dev/null
 echo "== 27. kept trees of the suite list and the fast step, and copied logs =="
 fresh_disk impacted-suites.old impacted-suites.new impacted-suites.held fast-local/aaaa/old fast-local/aaaa/held tree-logs/old tree-logs/new
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
-touch -d '3 hours ago' "$DK/impacted-suites.new/f" "$DK/tree-logs/new/f"
+portable_touch_ago 180 "$DK/impacted-suites.new/f" "$DK/tree-logs/new/f"
 ( exec 3< "$DK/impacted-suites.held/f" 4< "$DK/fast-local/aaaa/held/f"; exec sleep 3600 ) &
 HOLD27=$!; D_PIDS="$D_PIDS $HOLD27"
 i=0; while [ "$i" -lt 50 ] && [ "$(readlink "/proc/$HOLD27/fd/4" 2>/dev/null)" != "$DK/fast-local/aaaa/held/f" ]; do sleep 0.1; i=$((i+1)); done

@@ -340,23 +340,25 @@ export function list({ type = null, states = null, host = null, ownerless = fals
 
 const UNRECORDED = { built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
 
-export function waiting() {
-  const R = D.resolveRoot();
+export function waiting(R = D.resolveRoot()) {
   const rows = readState(R, false).rows.filter((r) => r.type === 'branch' && ['underway', 'built', 'approved', 'pr'].includes(r.state));
   const steps = new Map();
   const db = D.openReader(R.dbPath);
   try {
     for (const e of db.prepare("SELECT id, subject, ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
       const b = JSON.parse(e.body);
-      steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
+      if (!steps.has(b.number)) steps.set(b.number, []);
+      steps.get(b.number).push({ id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts });
     }
   } finally { db.close(); }
+  const byHead = (list) => list.reduce((m, s) => { if (!m.has(s.head)) m.set(s.head, []); m.get(s.head).push(s); return m; }, new Map());
+  const earlyAt = byHead(steps.get(0) ?? []), mergedAt = byHead([...steps].flatMap(([n, list]) => (n ? list.filter((s) => !wordsOf(s.step).next) : [])));
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
     const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
     const own = pr ? steps.get(pr) ?? [] : [];
-    const landed = !pr && [...steps].some(([n, list]) => n && list.some((s) => mine(s) && s.head === r.body.head && !wordsOf(s.step).next));
-    const early = (steps.get(0) ?? []).filter(mine);
+    const landed = !pr && (mergedAt.get(r.body.head) ?? []).some(mine);
+    const early = (earlyAt.get(r.body.head) ?? []).filter(mine);
     const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
     if (landed || here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
@@ -369,7 +371,7 @@ export function waiting() {
     const next = due(r);
     if (!next) return [];
     const [desk, wait, since] = next;
-    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, holder: r.body.holder ?? '', since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host, pr: r.body.pr ?? '' }];
   }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
 }
 
