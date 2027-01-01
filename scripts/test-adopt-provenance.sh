@@ -43,7 +43,7 @@ after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$s2892")
 c2892=$(jq -r '.hooks.PreToolUse[1].hooks[0].command' "$s2892")
 # shellcheck disable=SC2016  # literal $CLAUDE_PROJECT_DIR (the project-scope prefix), not an expansion
 case "$c2892" in
-  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else bash "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; fi; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
+  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else echo "himmel: $CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh is missing, so the call was refused. Run the himmel install for this project again." >&2; exit 2; fi; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
   *) fail "(c): the himmel-owned command was not repointed at this install's prefix (got: $c2892)" ;;
 esac
 

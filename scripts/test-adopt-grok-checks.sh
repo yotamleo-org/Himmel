@@ -115,6 +115,8 @@ ask_grok() {
   ask StrReplace; denied "$l: Grok Build, an edit on main is refused" "$MAIN"
   grok_call Delete "$notes"
   ask Delete; denied "$l: Grok Build, a deletion on main is refused" "$MAIN"
+  grok_call Shell '{"command":"gh pr merge 7 --squash","cwd":""}'
+  CHECKS=block-unresolved-cr-merge ask 'Shell Bash'; denied "$l: Grok Build, a merge that was not reviewed is refused" 'block-unresolved-cr-merge'
   grok_call Shell '{"command":"ls","cwd":"","timeout":30000,"description":"list"}'
   ask 'Shell Bash'; passes "$l: Grok Build, an ordinary command passes"
   grok_call Shell "$(jq -nc --arg d "$P" '{command: "ls", cwd: $d}')"
@@ -146,6 +148,8 @@ ask_claude() {
   ask Read; denied "$l: Claude Code, the file tool on a secrets file is refused" "$SECRET"; same_as_check "$l: Claude Code, secrets by file tool"
   claude_call Edit "$edit"
   ask Edit; denied "$l: Claude Code, an edit on main is refused" "$MAIN"; same_as_check "$l: Claude Code, edit on main"
+  claude_call Bash '{"command":"gh pr merge 7 --squash","description":"merge"}'
+  CHECKS=block-unresolved-cr-merge ask Bash; denied "$l: Claude Code, a merge that was not reviewed is refused" 'block-unresolved-cr-merge'
   claude_call Bash '{"command":"ls","description":"list"}'
   ask Bash; passes "$l: Claude Code, an ordinary command passes"; same_as_check "$l: Claude Code, ordinary command"
 }
@@ -174,10 +178,20 @@ case_checks() {
     ask 'Shell Bash'; denied "checks: Grok Build, a command in a folder that is not there is refused" 'could not run'
     grok_call Read "$(jq -nc --arg p "$P" '{path: ($p + "/notes.txt"), file_path: ($p + "/.env")}')"
     ask Read; denied "checks: Grok Build, a call that names two files is refused" 'does not name exactly one file'
+    grok_call Write '{"contents":"x"}'
+    ask Write; denied "checks: Grok Build, a write that names no file is refused" 'does not name exactly one file'
+    grok_call write '{"content":"x"}'
+    ask 'write Write'; denied "checks: Grok Build, the same by its other tool name is refused" 'does not name exactly one file'
+    grok_call Write '{"path":"","contents":"x"}'
+    ask Write; denied "checks: Grok Build, a write with an empty file name is refused" 'does not name exactly one file'
     cp "$P/.claude/settings.json" "$X/settings.first"
     if install_it; then
       if cmp -s "$X/settings.first" "$P/.claude/settings.json"; then ok "checks: a second install changes nothing"; else bad "checks: a second install changed settings.json"; fi
     fi
+    mv "$P/scripts/hooks/lib/project-check.sh" "$X/starter"
+    grok_call Shell '{"command":"cat .env","cwd":""}'
+    ask 'Shell Bash'; denied "checks: without the starter a call is refused, and the reason names the install" 'Run the himmel install'
+    mv "$X/starter" "$P/scripts/hooks/lib/project-check.sh"
   fi
   echo DONE
 }
@@ -207,13 +221,14 @@ case_older() {
     .hooks.PreToolUse = [
       {matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]},
       stanza("Bash"; "auto-approve-safe-bash"),
-      stanza("Edit|Write|MultiEdit|NotebookEdit"; "block-edit-on-main"),
+      (stanza("Edit|Write|MultiEdit|NotebookEdit"; "block-edit-on-main") | .hooks += [{type: "command", command: "echo my edit"}]),
       stanza("Bash|PowerShell|Read|Grep"; "block-read-secrets")]' "$P/.claude/settings.json" > "$X/older.json" \
     || ! cp "$X/older.json" "$P/.claude/settings.json" || ! commit_all; then echo "fixture setup failed" >&2; exit 1; fi
   if install_it; then
     each_check_once older
-    if [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(contains("scripts/hooks/lib/project-check.sh"))] | length' "$P/.claude/settings.json")" = 3 ]; then ok "older: the three entries are up to date"
+    if [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(contains("scripts/hooks/lib/project-check.sh"))] | length' "$P/.claude/settings.json")" = 4 ]; then ok "older: the four entries are up to date"
     else bad "older: $(jq -c '[.hooks.PreToolUse[].hooks[].command]' "$P/.claude/settings.json")"; fi
+    if [ "$(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command == "echo my edit")) | [.matcher, (.hooks | length)]]' "$P/.claude/settings.json")" = '[["Edit|Write|MultiEdit|NotebookEdit",1]]' ]; then ok "older: the own entry beside ours keeps its tools"; else bad "older: the own entry: $(jq -c '.hooks.PreToolUse' "$P/.claude/settings.json")"; fi
     ask_grok older
     cp "$P/.claude/settings.json" "$X/settings.first"
     if install_it; then
@@ -221,7 +236,7 @@ case_older() {
     fi
     uninstall_it "older: the uninstall completes"
     left="$(jq -c '[.hooks.PreToolUse[]?.hooks[].command]' "$P/.claude/settings.json")"
-    if [ "$left" = '["echo mine"]' ]; then ok "older: the uninstall leaves the own entry only"; else bad "older: left: $left"; fi
+    if [ "$left" = '["echo mine","echo my edit"]' ]; then ok "older: the uninstall leaves the own entries only"; else bad "older: left: $left"; fi
   fi
   echo DONE
 }

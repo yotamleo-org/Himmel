@@ -39,11 +39,11 @@ function nameFile(text) {
   if (!call || !FILE_TOOLS.has(call.tool_name)) return text;
   const name = FILE_TOOLS.get(call.tool_name);
   const given = FILE_KEYS.filter((key) => key in call.tool_input);
-  if (name === call.tool_name && given.every((key) => key === 'file_path')) return text;
   const file = call.tool_input[given[0]];
   if (typeof file !== 'string' || file === '' || given.some((key) => call.tool_input[key] !== file)) {
     refuse(`${call.tool_name} does not name exactly one file, so the call was refused`);
   }
+  if (name === call.tool_name && given.length === 1 && given[0] === 'file_path') return text;
   const rest = Object.fromEntries(Object.entries(call.tool_input).filter(([key]) => !FILE_KEYS.includes(key)));
   return JSON.stringify({ ...call, tool_name: name, tool_input: { file_path: file, ...rest } });
 }

@@ -157,7 +157,7 @@ bash "$wire" "$s8g" '$CLAUDE_PROJECT_DIR' >/dev/null
 # shellcheck disable=SC2016  # the literal, UNEXPANDED $CLAUDE_PROJECT_DIR is the assertion
 check "project scope: unexpanded \$CLAUDE_PROJECT_DIR kept verbatim" \
   "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$s8g")" \
-  "$(hookcmd_expect '$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh' | sed 's#then bash \("[^"]*"\);#then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" \1; else bash \1; fi;#')"
+  "$(hookcmd_expect '$CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh' | sed 's#then bash \("[^"]*"\);#then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" \1; else echo "himmel: $CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh is missing, so the call was refused. Run the himmel install for this project again." >\&2; exit 2; fi;#')"
 s8g2="$td/s8g2.json"
 # shellcheck disable=SC2016  # the literal, UNEXPANDED $CLAUDE_PROJECT_DIR is the assertion
 ( . "$wire"; wire_sessionstart_hook "$s8g2" '$CLAUDE_PROJECT_DIR' "inject-initiative.sh" 0 >/dev/null )

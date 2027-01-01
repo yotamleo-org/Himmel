@@ -17,11 +17,13 @@ WIRE_HOOK_CMD_JQ='
     | "if [ -f \"" + $p + "\" ]; then bash \"" + $p
       + "\"; else echo \"himmel: hook script missing (" + $p
       + ") -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi";
+  def started($check):
+    "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" as $starter
+    | "if [ -f \"" + $starter + "\" ]; then bash \"" + $starter + "\" " + $check
+      + "; else echo \"himmel: " + $starter + " is missing, so the call was refused. Run the himmel install for this project again.\" >&2; exit 2; fi";
   def projectcmd($rel):
-    "\"$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh\"" as $starter
-    | hookcmd("$CLAUDE_PROJECT_DIR"; $rel)
-    | sub("then bash (?<check>\"[^\"]+\");";
-        "then if [ -f " + $starter + " ]; then bash " + $starter + " " + .check + "; else bash " + .check + "; fi;");
+    hookcmd("$CLAUDE_PROJECT_DIR"; $rel)
+    | sub("then bash (?<check>\"[^\"]+\");"; "then " + started(.check) + ";");
 '
 
 WIRE_HOOK_SET_JSON='[
@@ -36,8 +38,8 @@ WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
 WIRE_CHAIN_SPECS_JQ='
   def ownpat($e): "scripts/hooks/(" + (([$e.name] + $e.aliases) | join("|")) + ")[.]sh";
   def gatecmd($s):
-    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then bash \"$CLAUDE_PROJECT_DIR/" + $s
-    + "\"; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
+    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then " + started("\"$CLAUDE_PROJECT_DIR/" + $s + "\"")
+    + "; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
   ($pfx == "$CLAUDE_PROJECT_DIR") as $project
   | [ $set[] as $e
     | (if $e.name == $gate then gatecmd($e.script)
@@ -124,8 +126,11 @@ wire_antigravity_spec() {
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
 WIRE_PRETOOLUSE_MERGE_JQ='
   def current($spec):
-    if $spec.more and .matcher == $spec.stanza.matcher and all(.hooks[]; (.command // "") | test($spec.pat))
-    then .matcher += "|" + $spec.more else . end;
+    def ours: (.command // "") | test($spec.pat);
+    if $spec.more and .matcher == $spec.stanza.matcher and any(.hooks[]; ours)
+    then (select(any(.hooks[]; ours | not)) | .hooks |= map(select(ours | not))),
+      (.hooks |= map(select(ours)) | .matcher += "|" + $spec.more)
+    else . end;
   def wire($spec):
     (reduce .[] as $st ({seen: [], out: []};
        ($st.matcher) as $m
