@@ -196,7 +196,7 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
+    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes"]
     C --> V["proof + end-to-end check"]
     V --> R["reader (other model family) + judge<br/>side by side, read-only"]
     R -->|findings| B

@@ -953,11 +953,11 @@ linter's own name — shellcheck parses it as a directive and raises SC1073
 
 ## Verify shellcheck with a bare invocation, never `-S warning`
 
-The pre-commit gate runs `shellcheck` at its **default** severity (which
+The lint on GitHub and the check before an upload run `shellcheck` at its **default** severity (which
 includes `info`), with no `-S`/`--severity` flag — see the shellcheck hook in
 `.pre-commit-config.yaml`. Verifying a script locally with `shellcheck -S
 warning <file>` raises the severity floor above what the real gate enforces,
-so it can report `rc=0` clean on a file the actual commit gate then rejects
+so it can report `rc=0` clean on a file the lint then rejects
 (e.g. SC2317/SC2329, which report at `info`). Verify with a bare `shellcheck
 <file>` to match the gate exactly.
 

@@ -800,7 +800,7 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           node-version: '26.15.1'
-      # Run the SAME pre-commit shellcheck hook the local gate runs
+      # Run the shellcheck hook of .pre-commit-config.yaml
       # (pinned shellcheck-py version, default severity, .shellcheckrc, and the
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
       # reach main. The old `shellcheck --severity=warning` over a hand-kept

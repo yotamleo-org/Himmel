@@ -256,7 +256,7 @@ runs it; the check before the upload does not.
 
 The working-tree caveat above is sharper at **pre-push** time, because the
 pusher's working tree and the pushed content are routinely different trees.
-pre-commit's pre-push hooks (shellcheck, gitleaks, the attestation gates) lint
+pre-commit's pre-push hooks (gitleaks, the attestation gates) lint
 the tree at the pusher's cwd, never the commits on the wire — so pushing a
 worktree branch from the primary checkout, which sits on `main` by design for
 the whole lane workflow, lints **main's** copy of every file the branch touched.

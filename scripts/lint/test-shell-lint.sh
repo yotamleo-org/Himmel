@@ -2167,6 +2167,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2191,14 +2192,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi

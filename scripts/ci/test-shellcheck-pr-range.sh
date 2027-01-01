@@ -461,8 +461,8 @@ unset GITHUB_EVENT_NAME
 
 cfg=$ROOT/.pre-commit-config.yaml
 sc_hook=$(awk '/^  - repo:/ { on = /shellcheck-py/ } on' "$cfg")
-grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && ! grep -q 'stages:' <<< "$sc_hook" \
-  && ok "push_has_no_shellcheck_hook: the pre-commit shellcheck hook runs at commit only, never over a push range" || bad "push_has_no_shellcheck_hook: a push would lint every file in its range, main's merged files included"
+grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && grep -Fxq '        stages: [manual]' <<< "$sc_hook" \
+  && ok "no_shellcheck_at_commit_or_push: the shellcheck hook runs only when it is asked for" || bad "no_shellcheck_at_commit_or_push: a commit or a push would start ShellCheck on this computer"
 
 mkdir -p "$T/gshim"
 RGIT=$(command -v git)
@@ -482,10 +482,10 @@ mkdir -p "$T/bin"
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
 # stub: pre-commit run shellcheck [--show-diff-on-failure] [--all-files | --files f...]
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then
   echo "STUB serial"; exit 0
 fi
-shift 3
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 echo "STUB shard: $#"
@@ -667,8 +667,8 @@ cmp -s "$T/shards.txt" "$T/tracked.txt" \
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in *zzrlib/shared.sh*)
@@ -695,7 +695,7 @@ sweep4; rc=$?
   && ok "closure_shared: the finding's wiki line is printed once" || bad "closure_shared: wiki line not deduplicated: $(grep -c 'wiki/SC2034' "$T/sweep.out") copies"
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
 kill -9 "$(ps -o ppid= -p $PPID)"
 STUB
 chmod +x "$T/bin/pre-commit"
@@ -704,7 +704,7 @@ sweep; rc=$?
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
 echo "STUB shard"
 exit 0
 STUB
@@ -735,8 +735,8 @@ rm -f "$T/shim/cat"
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in *bad*) exit 1 ;; esac
@@ -906,8 +906,8 @@ BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/h
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 echo "STUB shard: $#"

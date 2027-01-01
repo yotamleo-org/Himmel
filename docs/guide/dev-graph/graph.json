@@ -703,7 +703,7 @@
       "lane": "gates",
       "phase": "build",
       "label": "Pre-push gates",
-      "summary": "gitleaks, shellcheck, artifact-leakage, leak-classes, at the commit",
+      "summary": "gitleaks, artifact-leakage, leak-classes, at the commit",
       "sources": [
         {
           "file": ".pre-commit-config.yaml",
