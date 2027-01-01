@@ -185,7 +185,7 @@ _qmd_fork_ref() { printf '%s\n' "abcdef1234567890"; }
 EOF
 make_luna_fixture "0.4.47" "0.4.30"
 commit_scaffold
-touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -d '2020-01-01 00:00:00' "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
+touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js" 2>/dev/null || { : > "$CHECKOUT_DIR/scripts/jira/dist/index.js"; touch -t 202001010000 "$CHECKOUT_DIR/scripts/jira/dist/index.js"; }
 seed2="$TMP/himmel-seed"; git clone --quiet "$UPSTREAM_BARE" "$seed2" 2>/dev/null
 git -C "$seed2" config user.email t@t.t; git -C "$seed2" config user.name T
 printf 'new\n' > "$seed2/new.txt"; git -C "$seed2" add new.txt; git -C "$seed2" commit --quiet -m "upstream advance"

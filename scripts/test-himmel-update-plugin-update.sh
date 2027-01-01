@@ -21,8 +21,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 backdate() {
     local file="$1" epoch="$2" ts
-    touch -d "@$epoch" "$file" 2>/dev/null && return 0
-    ts="$(date -r "$epoch" +%Y%m%d%H%M.%S 2>/dev/null)" && touch -t "$ts" "$file" 2>/dev/null && return 0
+    ts="$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S 2>/dev/null)" && TZ=UTC0 touch -t "$ts" "$file" 2>/dev/null && return 0
     echo "backdate: cannot set mtime on this platform" >&2
     exit 1
 }
