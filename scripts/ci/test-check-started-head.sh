@@ -16,11 +16,11 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[
 mkdir -p "$tmp/bin" "$tmp/p"
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/sh
-base=${2#*compare/}
-base=${base%...main}
+head=${2#*compare/}
+head=${head%...main}
 [ -n "$ANSWERS" ] || exit 1
-if git merge-base --is-ancestor "$base" main; then echo ahead; else echo diverged; fi
-git diff --name-only "$base...main" > "$0.files"
+git merge-base "$head" main
+git diff --name-only "$head...main" > "$0.files"
 echo "${MANY:-$(grep -c . "$0.files")}"
 cat "$0.files"
 GH
@@ -46,8 +46,16 @@ g switch -q main
 mkdir -p "$tmp/p/scripts/ci"
 add scripts/ci/scan
 g switch -q robot
+old=$(git -C "$tmp/p" rev-parse 'HEAD^1')
 check "main has newer checks than the branch: refused" "$(ask)" "1"
 check "main has newer checks than the branch: the reason names the file" "$(grep -c 'scripts/ci/scan$' "$tmp/said")" "1"
+
+g switch -q -c undo main
+g rm -q two
+g commit -q -m undo
+join "$old"
+check "it holds a newer main than its first parent, and could take that back unread: refused" "$(ask)" "1"
+check "it holds a newer main than its first parent: the reason says where it left main" "$(grep -c "left main at $(g rev-parse main)" "$tmp/said")" "1"
 
 g switch -q -c plain main
 add hidden
