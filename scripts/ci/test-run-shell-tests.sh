@@ -165,7 +165,8 @@ excerpt=$(awk '
   }
   header && NR == header+100 && /^    1 FAILURES$/ { print; summary=NR }
   summary && NR == summary+1 && /^-+$/ { print; closed=NR }
-  closed && NR == closed+1 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
+  closed && NR == closed+1 && /^\[START\] .*\/test-pass\.sh$/ { print "[START] test-pass.sh"; next }
+  closed && NR == closed+2 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
 ' <<<"$out2")
 if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of long log" &&
    [[ "$(cat "$(dirname "$RUNNER")/README.md")" == *"$excerpt"* ]]; then
