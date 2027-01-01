@@ -4810,6 +4810,12 @@ function redact_bot(s,   rest, out, m, n) {
     return out rest
 }
 function redact(s,   rest, out, m) {
+    rest = s; s = ""
+    while (match(rest, "ghs_[A-Za-z0-9_.-]+")) {
+        s = s substr(rest, 1, RSTART - 1) (RLENGTH >= 104 ? "[redacted]" : substr(rest, RSTART, RLENGTH))
+        rest = substr(rest, RSTART + RLENGTH)
+    }
+    s = s rest
     gsub("(ghp|gho|ghs|ghu)_[A-Za-z0-9]+", "[redacted]", s)
     gsub("github_pat_[A-Za-z0-9_]+", "[redacted]", s)
     gsub("glpat-[A-Za-z0-9_-]+", "[redacted]", s)

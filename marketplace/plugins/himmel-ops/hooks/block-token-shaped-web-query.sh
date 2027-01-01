@@ -5,7 +5,7 @@ set -uo pipefail
 [ "${WEB_TOKEN_QUERY_OK:-0}" = "1" ] && exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-token-shaped-web-query.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-default_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
+default_re='(ghs_[0-9A-Za-z_.-]{99,}[0-9A-Za-z_-]|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
 extra_re=""
 detector="${CLAUDE_PROJECT_DIR:-.}/scripts/hooks/detect-token-in-output.sh"
 if [ -r "$detector" ]; then

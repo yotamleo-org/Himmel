@@ -23,6 +23,19 @@ mkdir -p "$T/.codex" "$T/scripts/hooks" || exit 1
 cp "$WRAPPER" "$ADAPTER" "$T/.codex/" || exit 1
 TC="$(cd "$T" && pwd)" || exit 1
 
+SCHEMAS="$HOOKS/fixtures/codex-hook-schemas"
+SCHEMA_CHECK="$HOOKS/../himmel/testlib-schema-lite.mjs"
+
+refusal_text() {
+  local schema="$SCHEMAS/pre-tool-use.command.output.schema.json"
+  [ "$1" != PermissionRequest ] || schema="$SCHEMAS/permission-request.command.output.schema.json"
+  printf '%s' "$2" > "$T/answer.json"
+  node "$SCHEMA_CHECK" "$schema" "$T/answer.json" >/dev/null 2>&1 || return 1
+  jq -er --arg ev "$1" '.hookSpecificOutput | select(.hookEventName == $ev)
+    | if $ev == "PermissionRequest" then select(.decision.behavior == "deny") | .decision.message
+      else select(.permissionDecision == "deny") | .permissionDecisionReason end' "$T/answer.json"
+}
+
 cat > "$T/scripts/hooks/dummy.sh" <<'EOF'
 read -r line || true
 echo "PROJDIR=[$CLAUDE_PROJECT_DIR]"
@@ -108,10 +121,8 @@ exit 2
 EOF
 bout="$(printf '{"hook_event_name":"PermissionRequest"}\n' | bash "$T/.codex/run-hook.sh" blocker.sh)"; brc=$?
 if [ "$brc" -eq 0 ]; then ok "block -> wrapper exits 0 (decision is in stdout JSON)"; else bad "block -> wrapper exits 0 (got $brc)"; fi
-case "$bout" in
-  *'"permissionDecision":"deny"'*) ok "block -> emits permissionDecision deny";;
-  *) bad "block -> emits permissionDecision deny ($bout)";;
-esac
+if refusal_text PermissionRequest "$bout" >/dev/null; then ok "block -> a refusal in Codex's form for a permission request"
+else bad "block -> a refusal in Codex's form for a permission request ($bout)"; fi
 case "$bout" in
   *"blocking-reason-xyz"*) ok "block -> guardrail stderr becomes the deny reason";;
   *) bad "block -> guardrail stderr becomes the deny reason ($bout)";;
@@ -326,8 +337,7 @@ for row in 'cfail.sh|exit 1|ends with an error' 'ckilled.sh|exit 137|is killed' 
   IFS='|' read -r member code what <<< "$row"
   for ev in PreToolUse PermissionRequest; do
     CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member"
-    if [ "$crc" -eq 0 ] && grepq "$cout" -F -e '"permissionDecision":"deny"' && grepq "$cout" -F -e "\"hookEventName\":\"$ev\"" &&
-       grepq "$cout" -F -e "no verdict from $member ($code); the call was not run."; then
+    if [ "$crc" -eq 0 ] && text="$(refusal_text "$ev" "$cout")" && grepq "$text" -F -e "no verdict from $member ($code); the call was not run."; then
       ok "no verdict, Codex: a single check that $what refuses a $ev and is named"
     else bad "no verdict, Codex: a single check that $what refuses a $ev and is named (rc=$crc, out=$cout)"; fi
   done
@@ -362,6 +372,144 @@ for member in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
   if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "a failed $member lets the call run"
   else bad "a failed $member lets the call run (rc=$crc, log='$clog', out=$cout)"; fi
 done
+
+PERM_EV='{"hook_event_name":"PermissionRequest"}'
+FIXED='blocked fail-closed (jq could not format the reason)'
+real_jq="$(command -v jq)"
+mkdir -p "$T/fmtjq"
+cat > "$T/fmtjq/jq" <<EOF
+#!/bin/sh
+case "\$*" in *permissionDecisionReason*|*behavior*) exit 5 ;; esac
+exec "$real_jq" "\$@"
+EOF
+chmod +x "$T/fmtjq/jq"
+
+old_form='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","permissionDecision":"deny","permissionDecisionReason":"x"}}'
+printf '%s' "$old_form" > "$T/old-form.json"
+if ! node "$SCHEMA_CHECK" "$SCHEMAS/permission-request.command.output.schema.json" "$T/old-form.json" >/dev/null 2>&1 &&
+   refusal_text PreToolUse "${old_form/PermissionRequest/PreToolUse}" >/dev/null; then
+  ok "control: Codex's schema takes the form of a tool call only for a tool call"
+else bad "control: Codex's schema takes the form of a tool call only for a tool call"; fi
+
+while IFS='|' read -r member want; do
+  for how in works fails-everywhere fails-at-the-text; do
+    case "$how" in
+      works) path="$PATH"; expect="$want" ;;
+      fails-everywhere) path="$T/badjq:$PATH"; expect="$FIXED" ;;
+      *) path="$T/fmtjq:$PATH"; expect="$FIXED" ;;
+    esac
+    CHAIN_STDIN="$PERM_EV" PATH="$path" run_chain "$member" --permission-request
+    text="$(refusal_text PermissionRequest "$cout")" || text=""
+    case "$text" in
+      "$expect"*) ok "permission request, $member, jq $how: a refusal in Codex's form" ;;
+      *) bad "permission request, $member, jq $how: a refusal in Codex's form (rc=$crc, out=$cout)" ;;
+    esac
+  done
+done <<'EOF'
+cdeny.sh|chain-deny-reason-xyz
+cfail.sh|no verdict from cfail.sh (exit 1)
+EOF
+
+CHAIN_STDIN="$PERM_EV" PATH="$T/fmtjq:$PATH" run_chain cdeny.sh
+if [ "$(refusal_text PermissionRequest "$cout")" = "$FIXED" ]; then ok "permission request, the start names no event, jq fails at the text: the payload's event decides"
+else bad "permission request, the start names no event, jq fails at the text: the payload's event decides (out=$cout)"; fi
+
+for payload in '' 'not json'; do
+  cout="$(printf '%s' "$payload" | bash "$T/.codex/run-hook.sh" --permission-request --sandbox cdeny.sh 2>/dev/null)"
+  if [ "$(refusal_text PermissionRequest "$cout")" = chain-deny-reason-xyz ]; then ok "permission request, payload '$payload': a refusal in Codex's form"
+  else bad "permission request, payload '$payload': a refusal in Codex's form (out=$cout)"; fi
+done
+
+for row in '|missing script name' 'c1.sh++c2.sh|malformed guardrail chain' 'nonexistent-guardrail.sh|not found at'; do
+  IFS='|' read -r chain what <<< "$row"
+  for start in --permission-request --sandbox; do
+    CHAIN_STDIN="$PERM_EV" run_chain "$chain" "$start"
+    if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$what"; then ok "permission request, $start, before a check runs, $what: a refusal in Codex's form"
+    else bad "permission request, $start, before a check runs, $what: a refusal in Codex's form (rc=$crc, out=$cout)"; fi
+  done
+  CHAIN_STDIN="$PRE_EV" run_chain "$chain" --sandbox
+  if text="$(refusal_text PreToolUse "$cout")" && grepq "$text" -F -e "$what"; then ok "tool call, before a check runs, $what: the refusal keeps its form"
+  else bad "tool call, before a check runs, $what: the refusal keeps its form (rc=$crc, out=$cout)"; fi
+done
+cout="$(printf '%s' "$PERM_EV" | env -u CLAUDE_PROJECT_DIR HIMMEL_CODEX_HOOK_EVENT=PermissionRequest bash "$T/.codex/codex-hook-adapter.sh" c1.sh 2>/dev/null)"
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e 'CLAUDE_PROJECT_DIR unset'; then ok "permission request, before a check runs, no project folder: a refusal in Codex's form"
+else bad "permission request, before a check runs, no project folder: a refusal in Codex's form (out=$cout)"; fi
+
+mk_member cpermdeny.sh 'printf %s "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\": \"deny\",\"message\":\"perm-reason-xyz\"}}}"' 'exit 0'
+mk_member cpermallow.sh 'printf %s "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}"' 'exit 0'
+CHAIN_STDIN="$PERM_EV" run_chain 'c1.sh+cpermdeny.sh+c3.sh' --permission-request
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e 'perm-reason-xyz' && [ "$clog" = "c1.sh cpermdeny.sh " ]; then
+  ok "permission request: a check that answers behavior deny refuses, and the later checks do not run"
+else bad "permission request: a check that answers behavior deny refuses (log='$clog', out=$cout)"; fi
+mk_member cpermlines.sh 'printf "%s\n" "{\"hookSpecificOutput\": {\"decision\": {" "\"behavior\":" "\"deny\"," "\"message\": \"perm-lines-xyz\"}}}"' 'exit 0'
+mk_member cpermescape.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"\\u0064eny\",\"message\":\"perm-escape-xyz\"}}}"' 'exit 0'
+for row in 'cpermlines.sh|perm-lines-xyz|over several lines' 'cpermescape.sh|perm-escape-xyz|with an escaped letter'; do
+  IFS='|' read -r member want how <<< "$row"
+  CHAIN_STDIN="$PERM_EV" run_chain "$member" --permission-request
+  if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e "$want"; then ok "permission request: a check that answers behavior deny $how refuses"
+  else bad "permission request: a check that answers behavior deny $how refuses (out=$cout)"; fi
+done
+mk_member cpermnoise.sh 'printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"allow\"}}}"; echo "log: {\"decision\":{\"behavior\":\"deny\"}}" >&2' 'exit 0'
+mk_member cpermlog.sh 'echo "log: \"behavior\": \"deny\"" >&2' 'exit 0'
+mk_member cpermtrace.sh 'echo "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\"}}}" >&2' 'exit 0'
+for member in cpermnoise.sh cpermlog.sh cpermtrace.sh; do
+  CHAIN_STDIN="$PERM_EV" run_chain "$member+c2.sh" --permission-request
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member c2.sh " ]; then ok "permission request: a remark on the error output of $member is no refusal"
+  else bad "permission request: a remark on the error output of $member is no refusal (log='$clog', out=$cout)"; fi
+done
+mk_member cpermboth.sh 'echo perm-stdout-xyz; echo perm-stderr-xyz >&2' 'exit 2'
+CHAIN_STDIN="$PERM_EV" run_chain cpermboth.sh --permission-request
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-stdout-xyz && grepq "$text" -F -e perm-stderr-xyz; then ok "permission request: a refusal carries what the check wrote to both outputs"
+else bad "permission request: a refusal carries what the check wrote to both outputs (out=$cout)"; fi
+mk_member cpermglued.sh 'printf "a warning"; printf "%s\n" "{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":\"perm-glued-xyz\"}}}"' 'exit 0'
+CHAIN_STDIN="$PERM_EV" run_chain cpermglued.sh --permission-request
+if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-glued-xyz; then ok "permission request: a refusal right behind a warning on the same line counts"
+else bad "permission request: a refusal right behind a warning on the same line counts (out=$cout)"; fi
+mk_member cpermoldline.sh 'echo "{\"decision\":\"block\",\"reason\":\"perm-old-xyz\"}" >&2; printf "a status"' 'exit 0'
+mk_member cpermoldlines.sh 'printf "%s\n" "{" "\"decision\":" "\"block\", \"reason\": \"perm-old-xyz\"}" >&2; echo "{}"' 'exit 0'
+for member in cpermoldline.sh cpermoldlines.sh; do
+  CHAIN_STDIN="$PERM_EV" run_chain "$member+c2.sh" --permission-request
+  if text="$(refusal_text PermissionRequest "$cout")" && grepq "$text" -F -e perm-old-xyz && [ "$clog" = "$member " ]; then ok "permission request, control: the old form of a refusal on the error output of $member still refuses"
+  else bad "permission request, control: the old form of a refusal on the error output of $member still refuses (log='$clog', out=$cout)"; fi
+done
+CHAIN_STDIN="$PERM_EV" run_chain 'cpermallow.sh+c2.sh' --permission-request
+if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cpermallow.sh c2.sh " ]; then ok "permission request: a check that allows leaves the question to Codex"
+else bad "permission request: a check that allows leaves the question to Codex (log='$clog', out=$cout)"; fi
+
+for payload in '' 'not json' "$PRE_EV x" "$PERM_EV x"; do
+  cout="$(printf '%s' "$payload" | bash "$T/.codex/run-hook.sh" --sandbox cdeny.sh 2>/dev/null)"
+  if [ "$(refusal_text PreToolUse "$cout")" = chain-deny-reason-xyz ]; then ok "tool call, payload '$payload': a check that refuses still refuses the call"
+  else bad "tool call, payload '$payload': a check that refuses still refuses the call (out=$cout)"; fi
+done
+cout="$(printf '' | bash "$T/.codex/run-hook.sh" --sandbox --lifecycle cdeny.sh 2>/dev/null)"
+if grepq "$cout" -F -e '"additionalContext":"chain-deny-reason-xyz"' && ! grepq "$cout" -F -e permissionDecision; then ok "--lifecycle, empty payload: still a remark, no refusal"
+else bad "--lifecycle, empty payload: still a remark, no refusal (out=$cout)"; fi
+
+deny_call() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}' "$1"; }
+CHAIN_STDIN="$PRE_EV" run_chain cdeny.sh
+if [ "$cout" = "$(deny_call chain-deny-reason-xyz)" ]; then ok "tool call: the refusal is the same byte for byte"
+else bad "tool call: the refusal is the same byte for byte (out=$cout)"; fi
+quoted='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo \"hook_event_name\":\"PermissionRequest\""}}'
+CHAIN_STDIN="$quoted" HIMMEL_CODEX_HOOK_EVENT=PermissionRequest PATH="$T/badjq:$PATH" run_chain cdeny.sh
+if [ "$cout" = "$(deny_call "$FIXED")" ]; then ok "tool call, jq fails: neither the command's text nor an inherited variable changes the form"
+else bad "tool call, jq fails: neither the command's text nor an inherited variable changes the form (out=$cout)"; fi
+CHAIN_STDIN="$PRE_EV" run_chain 'cpermdeny.sh+c2.sh'
+if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cpermdeny.sh c2.sh " ]; then ok "tool call: the words of a permission answer refuse nothing"
+else bad "tool call: the words of a permission answer refuse nothing (log='$clog', out=$cout)"; fi
+
+for member in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  for chain in "$member+c2.sh" "c2.sh+$member"; do
+    CHAIN_STDIN="$PRE_EV" run_chain "$chain"
+    if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "${chain/+/ } " ]; then ok "a failed $member lets the call run in the chain $chain too"
+    else bad "a failed $member lets the call run in the chain $chain too (rc=$crc, log='$clog', out=$cout)"; fi
+  done
+  CHAIN_STDIN="$PRE_EV" run_chain "$member+cfail.sh"
+  text="$(refusal_text PreToolUse "$cout")" || text=""
+  case "$text" in
+    "no verdict from cfail.sh (exit 1); "*) ok "beside a failed $member another failed check still refuses, and only that one is named" ;;
+    *) bad "beside a failed $member another failed check still refuses, and only that one is named (out=$cout)" ;;
+  esac
+done
 CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain 'cfail.sh+c2.sh'
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cfail.sh c2.sh " ]; then ok "a check that fails after a call refuses nothing"
 else bad "a check that fails after a call refuses nothing (rc=$crc, log='$clog', out=$cout)"; fi
@@ -375,9 +523,7 @@ mk_member cwarnlines.sh 'echo "a warning first" >&2' 'printf "%s\n" "{" "  \"dec
 mk_member csplit.sh 'printf "%s\n" "{" "\"decision\"" ":" "\"block\"," "\"reason\": \"split-reason-xyz\"" "}"'
 mk_member cescape.sh 'printf "%s\n" "{\"decision\":\"\\u0062lock\",\"reason\":\"escaped-reason-xyz\"}"'
 
-deny_reason() {
-  printf '%s' "$cout" | jq -r --arg ev "$1" '.hookSpecificOutput | select(.permissionDecision == "deny" and .hookEventName == $ev) | .permissionDecisionReason' 2>/dev/null
-}
+deny_reason() { refusal_text "$1" "$cout"; }
 for ev in PreToolUse PermissionRequest; do
   for row in 'csilent.sh|csilent.sh|alone' 'c1.sh+csilent.sh|csilent.sh|behind a check that passes' 'cblank.sh|cblank.sh|with blanks only'; do
     IFS='|' read -r chain member what <<< "$row"
