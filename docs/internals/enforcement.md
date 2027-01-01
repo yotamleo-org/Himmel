@@ -3002,8 +3002,12 @@ folder, the settings that choose T3's record or program
 `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`) are ignored. After a `pass-on`, and
 after a `register --primary --mode t3` for this checkout's repository, the script
 also sets the thread the line wakes (`row.sh chief`) and the Telegram names
-(`chief-route.ts t3-register`, `t3-unregister` for the outgoing chief's). A
-failed step is a warning that names the command; the entry stays written.
+(`chief-route.ts t3-register`, `t3-unregister` for the outgoing chief's). When
+the list is the one under the home folder, every `pass-on` and every
+`register --mode t3` with a `--doc` also puts that document on record for the
+thread (`thread-doc.sh set`), so that the chief is told its path after a
+compaction. A failed step is a warning that names the command; the entry
+stays written.
 
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 
