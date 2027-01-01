@@ -1,16 +1,10 @@
 # `scripts/codex/` — provision himmel under the Codex CLI
 
-User-global install for the **Codex** side of himmel, the twin of the hermes
-profile installer. The split:
-
-| Side | Installer | Manages |
-|------|-----------|---------|
-| hermes (CR/model orchestrator) | `scripts/hermes/install-himmel-profile.sh` | the `himmel_agent` hermes profile |
-| **codex CLI (harness/plugins)** | `scripts/codex/install-himmel-codex.sh` | himmel plugin enablement in `~/.codex/config.toml` |
-
-`~/.codex/config.toml` is user-global and not repo-tracked, so — like the hermes
-profile and like the Claude `~/.claude/settings.json` wiring in `setup.sh` — it
-needs an installer rather than a hand edit. This is that installer.
+User-global install for the **Codex** side of himmel:
+`scripts/codex/install-himmel-codex.sh` manages himmel plugin enablement in
+`~/.codex/config.toml`. That file is user-global and not repo-tracked, so, like
+the Claude `~/.claude/settings.json` wiring in `setup.sh`, it needs an installer
+rather than a hand edit. This is that installer.
 
 ## Roles in T3 Code
 
@@ -338,7 +332,7 @@ and vm skills are a planned follow-up (`stuck-playbook` has one). See `docs/inte
 
 ## Scope
 
-This installer is run-on-demand (like the hermes profile installer), separate
+This installer is run-on-demand, separate
 from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
 `/himmel-ops:himmel-update` flow is a planned follow-up ("user-scope guardrail wiring for Codex").
 

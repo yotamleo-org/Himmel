@@ -155,8 +155,7 @@ Station heal (needs `--doc`): three consecutive samples whose tick line reads
 time in `<inbox>.wait.station-heal`, output in `~/.himmel/state/station-sync.out`).
 It runs the step for `plugins`, `jira_cli` and `qmd_fork`, re-checks with
 `--versions`, rewrites the station state, and a failed step writes one owed row
-for that day. Any other behind component stays reported; hermes stays
-reported until its 3-day age rule lands. Result lines: `SKIP heal not-behind`, `sync-running`, `backoff`,
+for that day. Any other behind component stays reported. Result lines: `SKIP heal not-behind`, `sync-running`, `backoff`,
 `no-stamp`, `nothing-healable <components>`.
 
 On startup or document replacement, the stream collector selects only the

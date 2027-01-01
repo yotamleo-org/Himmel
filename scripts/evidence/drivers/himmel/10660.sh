@@ -14,7 +14,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH"
 tmp="$(mktemp -d "${TMPDIR:?}/cap-hooks-10660.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 
-unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
+unset ANTHROPIC_BASE_URL CODEX_ADAPTER CODEX_THREAD_ID AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 export HOME="$tmp/user" HIMMEL_QUOTA_GAUGE_LEDGER="$tmp/quota-gauge.jsonl"
 export AUTO_ARM_BIN="$tmp/launcher.sh" LAUNCHES="$tmp/launches" HANDOVER_DIR="$tmp/notes-root" CLAUDE_PROJECT_DIR=""
 mkdir -p "$HOME" "$HANDOVER_DIR" || fail "fixture folders"

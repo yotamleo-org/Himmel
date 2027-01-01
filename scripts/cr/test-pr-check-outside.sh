@@ -16,7 +16,7 @@ has() { case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (missing '$2'; got: $1)" ;
 lacks() { case "$1" in *"$2"*) fail "$3 (unexpected '$2'; got: $1)" ;; *) pass "$3" ;; esac; }
 
 A="$tmp/anchor"
-mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/guardrails" "$A/scripts/handover/chief-kit"
+mkdir -p "$A/scripts/cr" "$A/scripts/handover/perspectives" "$A/scripts/lib" "$A/scripts/guardrails" "$A/scripts/handover/chief-kit"
 for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh ledger-append.sh ledger-amend-auth.js \
          known-findings.sh known-findings.json critic-pre-existing-tag.py panel-first-pass.sh; do
     cp "$HERE/$f" "$A/scripts/cr/$f"
@@ -25,8 +25,8 @@ for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh 
     cp "$HERE/../lib/$f" "$A/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$A/scripts/guardrails/lib.sh"
-printf '# fixture outside-security perspective\n' > "$A/scripts/cr/perspectives/outside-security.md"
-psha="$(sha256sum < "$A/scripts/cr/perspectives/outside-security.md" | cut -d' ' -f1)"
+printf '# fixture outside-security perspective\n' > "$A/scripts/handover/perspectives/outside-security.md"
+psha="$(sha256sum < "$A/scripts/handover/perspectives/outside-security.md" | cut -d' ' -f1)"
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/ran"

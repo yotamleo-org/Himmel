@@ -29,17 +29,6 @@ const V1_LANES = [
       default: 'then `bash scripts/codex/install-himmel-codex.sh`; auth lives in ~/.codex/auth.json',
     },
   },
-  {
-    id: 'hermes',
-    registryId: 'hermes-oneshot',
-    optIn: true,
-    install: {
-      default: 'see docs/hermes-runbook.md § "Install hermes (upstream)" — the Linux / macOS / WSL2 branch',
-    },
-    note: {
-      default: 'then `bash scripts/hermes/install-himmel-profile.sh`. Do NOT auto-start the gateway — same-token platform pollers conflict across machines',
-    },
-  },
 ];
 
 const ALL_LANE_IDS = V1_LANES.map((l) => l.id);
@@ -47,12 +36,13 @@ const PROFILE_LANE_REGISTRY_IDS = V1_LANES.map((l) => l.registryId);
 const DEFAULT_LANE_IDS = V1_LANES.filter((l) => !l.optIn).map((l) => l.id);
 const OPT_IN_LANE_IDS = V1_LANES.filter((l) => l.optIn).map((l) => l.id);
 const SELECTABLE_LANE_IDS = DEFAULT_LANE_IDS;
+const RETIRED_LANE_IDS = ['hermes'];
 
 function laneCrossModelDisclosureLines() {
   return [
-    'note: codex and hermes add cross-model review to /pr-check — Claude tiers',
-    '  remain the only v1 implementation lanes (select codex/hermes below, or use',
-    '  --with-codex / --with-hermes non-interactively). Without one, the /pr-check',
+    'note: codex adds cross-model review to /pr-check — Claude tiers',
+    '  remain the only v1 implementation lanes (select codex below, or use',
+    '  --with-codex non-interactively). Without it, the /pr-check',
     '  review panel runs Claude-only, and CR_REQUIRE_CROSS_MODEL cannot be satisfied',
     '  (see docs/configuration.md).',
   ];
@@ -60,7 +50,6 @@ function laneCrossModelDisclosureLines() {
 
 const LANE_HELP = {
   codex: 'a second-model review on each PR; uses your Codex plan, so run `codex login` first (skip if you don\'t have it)',
-  hermes: 'critic panel on a gateway (alpha); needs the hermes tool and a provider key',
 };
 
 const DORMANT_LANE_HINTS = {
@@ -97,12 +86,13 @@ function parseLaneList(csv, opts) {
   }
   const out = [];
   for (const p of parts) {
+    if (RETIRED_LANE_IDS.indexOf(p) !== -1) continue;
     if (known.indexOf(p) === -1) {
       const dormant = DORMANT_LANE_HINTS[p];
       if (dormant) {
         return {
           ok: false,
-          error: `lane '${p}' is dormant in v1: opt in with ${dormant.optInEnv}=1 (scripts/lanes/lanes.json), not via himmelctl — Claude tiers are the only v1 implementation lanes; codex/hermes are the only CR lanes`,
+          error: `lane '${p}' is dormant in v1: opt in with ${dormant.optInEnv}=1 (scripts/lanes/lanes.json), not via himmelctl — Claude tiers are the only v1 implementation lanes; codex is the only CR lane`,
         };
       }
       const optIn = !allowOptIn && OPT_IN_LANE_IDS.indexOf(p) !== -1;
@@ -119,7 +109,6 @@ function parseLaneList(csv, opts) {
 function applyOptIns(baseLanes, opts) {
   const out = baseLanes.slice();
   if (opts && opts.withCodex && out.indexOf('codex') === -1) out.push('codex');
-  if (opts && opts.withHermes && out.indexOf('hermes') === -1) out.push('hermes');
   return out;
 }
 
@@ -273,8 +262,7 @@ function probeDetail(probe, ok, platform) {
     case 'path': return ok ? `${probe.cli} found on PATH` : `${probe.cli} not on PATH`;
     case 'installed': {
       if (ok) return `${probe.tool} installation detected`;
-      const where = '$HERMES_PY, or a venv under $HERMES_HOME';
-      return `no ${probe.tool} installation found (checked ${where})`;
+      return `no ${probe.tool} installation found`;
     }
     case 'env': return ok ? `${probe.name} is set` : `${probe.name} is not set`;
     case 'crprofile': return ok ? `CR_PROFILE carries '${probe.token}'` : `CR_PROFILE lacks '${probe.token}'`;
@@ -490,7 +478,7 @@ function resolveCadenceDispositions(answers) {
   return {};
 }
 
-const FEATURE_IDS = ['core', 'vault', 'cadence', 'bridge', 'whisper', 'lane:codex', 'lane:hermes'];
+const FEATURE_IDS = ['core', 'vault', 'cadence', 'bridge', 'whisper', 'lane:codex'];
 
 function resolveActiveFeatures(answers) {
   if (!answers || typeof answers !== 'object') return null;
@@ -504,7 +492,6 @@ function resolveActiveFeatures(answers) {
   }
   const lanes = Array.isArray(answers.lanes) ? answers.lanes : [];
   if (lanes.indexOf('codex') !== -1) active.add('lane:codex');
-  if (lanes.indexOf('hermes') !== -1) active.add('lane:hermes');
   return active;
 }
 
@@ -910,7 +897,7 @@ function buildSummary(answers, laneRows, opts) {
     ? `cross-model CR floor — satisfied (${readyLane.id} opted in and present): the review panel is not Claude-only`
     : firstOptedInLane
       ? `cross-model CR floor — NOT satisfied yet: ${firstOptedInLane.id} opted in but not available (${firstOptedInLane.detail}) — install/configure it (see the lane row above); see docs/configuration.md CR_REQUIRE_CROSS_MODEL`
-      : 'cross-model CR floor — NOT satisfied: no codex/hermes opt-in, so the /pr-check review panel runs Claude-only (opt in via the lanes question, --with-codex, or --with-hermes; see docs/configuration.md CR_REQUIRE_CROSS_MODEL)');
+      : 'cross-model CR floor — NOT satisfied: no codex opt-in, so the /pr-check review panel runs Claude-only (opt in via the lanes question or --with-codex; see docs/configuration.md CR_REQUIRE_CROSS_MODEL)');
 
   if (answers.alwaysOn) {
     manual.push({ what: 'always-on / unattended setup', how: 'no OS hardening checklist is published; configure scheduler, cadences, and AFK mode per docs/setup/new-machine.md#4c-scheduler-backend, docs/cadences.md, and docs/handover/afk-mode.md', note: '' });
@@ -1199,6 +1186,7 @@ function summaryLines(summary) {
 module.exports = {
   V1_LANES,
   ALL_LANE_IDS,
+  RETIRED_LANE_IDS,
   DEFAULT_LANE_IDS,
   OPT_IN_LANE_IDS,
   SELECTABLE_LANE_IDS,

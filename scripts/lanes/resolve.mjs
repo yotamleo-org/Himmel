@@ -1,7 +1,7 @@
 // scripts/lanes/resolve.mjs
 // Resolve the machine-available delegation lanes from lanes.json.
 // Pure resolveLanes (tested) + buildCtx (real machine, untested by design) + CLI.
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, delimiter, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,9 +53,17 @@ export function resolveLanes(registry, ctx) {
     .map((row) => row.lane);
 }
 
+const RETIRED_LANE_IDS = ['hermes-oneshot', 'hermes-critics'];
+
+function liveOverlayLanes(base, local) {
+  const baseIds = new Set((base?.lanes ?? []).map((l) => l?.id));
+  return (Array.isArray(local?.lanes) ? local.lanes : [])
+    .filter((l) => !RETIRED_LANE_IDS.includes(l?.id) || baseIds.has(l.id));
+}
+
 export function unknownOverlayKeys(base, local) {
   const baseLanes = (base && Array.isArray(base.lanes)) ? base.lanes : [];
-  const localLanes = (local && Array.isArray(local.lanes)) ? local.lanes : [];
+  const localLanes = liveOverlayLanes(base, local);
   const known = new Set(['id']);
   for (const lane of baseLanes) {
     if (!lane || typeof lane !== 'object' || Array.isArray(lane)) continue;
@@ -74,7 +82,7 @@ const RANKING_KEYS = ['model_class', 'class_efforts', 'chains', 'evidence', 'all
 
 export function mergeLocalOverlay(base, local) {
   const baseLanes = (base && base.lanes) || [];
-  const localLanes = (local && local.lanes) || [];
+  const localLanes = liveOverlayLanes(base, local);
   const byId = new Map(baseLanes.map((l) => [l.id, l]));
   for (const rawPatch of localLanes) {
     if (!rawPatch || !rawPatch.id) continue;
@@ -107,7 +115,9 @@ export function mergeLocalOverlay(base, local) {
   }
   const out = { ...base, lanes: merged };
   for (const key of ['profileAllowlist', 'profileAllowlistScope', 'defaultImplLane']) {
-    if (local && Object.prototype.hasOwnProperty.call(local, key)) out[key] = local[key];
+    if (!local || !Object.prototype.hasOwnProperty.call(local, key)) continue;
+    if (key === 'defaultImplLane' && RETIRED_LANE_IDS.includes(local[key]) && !baseIds.has(local[key])) continue;
+    out[key] = local[key];
   }
   return out;
 }
@@ -161,27 +171,6 @@ function pathHasFactory(env) {
   return (cli) => dirs.some((d) => existsSync(join(d, cli)));
 }
 
-function hermesInstalled(env) {
-  const isExe = (p) => {
-    try { if (!statSync(p).isFile()) return false; accessSync(p, constants.X_OK); return true; }
-    catch { return false; }
-  };
-  if (env.HERMES_PY && isExe(env.HERMES_PY)) return true;
-  const local = env.LOCALAPPDATA || join(env.HOME || env.USERPROFILE || '', 'AppData', 'Local');
-  const root  = env.HERMES_HOME || join(local, 'hermes');
-  for (const src of [join(root, 'hermes-agent'), root]) {
-    if (isExe(join(src, 'venv', 'bin', 'python'))) return true;
-    const launcher = join(src, '.hermes', 'bin', 'hermes');
-    if (isExe(launcher)) {
-      try {
-        const argv = JSON.parse(execFileSync(launcher, ['--print-runtime-command'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')[0]);
-        if (Array.isArray(argv) && typeof argv[0] === 'string' && isExe(argv[0])) return true;
-      } catch {}
-    }
-  }
-  return false;
-}
-
 const CONF_KEYS = (() => {
   try {
     return new Set(createRequire(import.meta.url)('../himmelctl/lib/config-keys.json').keys
@@ -203,7 +192,7 @@ export function buildCtx(repoRoot, procEnv) {
   const set = Object.fromEntries(Object.entries(procEnv).filter(([, v]) => v !== ''));
   const env = { ...dotenv, ...conf, ...set };
   const pathHas = pathHasFactory(env);
-  return { env, pathHas, installed: { hermes: hermesInstalled(env) } };
+  return { env, pathHas, installed: {} };
 }
 
 export function loadRegistry() {

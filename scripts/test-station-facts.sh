@@ -241,7 +241,7 @@ PY
     mkdir -p scripts/guardrails scripts/lib
     cp "$here/himmel-update.sh" scripts/
     cp "$here/guardrails/lib.sh" scripts/guardrails/
-    cp "$here"/lib/{cadence-format,resolve-hermes-py,load-dotenv,resolve-bun,claude-version,update-channel,plugin-cache-drift}.sh scripts/lib/
+    cp "$here"/lib/{cadence-format,load-dotenv,resolve-bun,claude-version,update-channel,plugin-cache-drift}.sh scripts/lib/
     cat > scripts/lib/station-facts-block.sh <<'STUB'
 echo "$1" >> "$HOME/calls"
 STUB

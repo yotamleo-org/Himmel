@@ -16,7 +16,7 @@ step 3 has something to validate against; if the policy changes, change both)
 |---|---|---|
 | `judgement` — taste calls, IRREVERSIBLE or destructive operations | Fable | escalation target; needs an `authority` the router can open |
 | `reasoning` — multi-step reasoning, orchestration | Opus | default parent |
-| `implementation` — well-specified implementation | Sonnet (default) or a caller-named claude-tier lane (e.g. Opus for a harder task) | impl routes to native Claude subagents only, by operator ruling; an impl-class lane (hermes-oneshot, codex-exec, openrouter-claude) is ALWAYS refused as a /fanout destination, dormant or not — it isn't dispatchable via the `Agent` tool's `model` param. Mark `mechanical: true` (a specified edit list, rename sweep, fixture regeneration — the brief names the exact check; a batch of file-scoped items sharing one gate is `mechanical: true`) and, with no `lane`, it routes to Haiku instead (a scoped brief runs at a fraction of Sonnet's context and cost); never mark behavioral code mechanical |
+| `implementation` — well-specified implementation | Sonnet (default) or a caller-named claude-tier lane (e.g. Opus for a harder task) | impl routes to native Claude subagents only, by operator ruling; an impl-class lane (codex-exec, openrouter-claude) is ALWAYS refused as a /fanout destination, dormant or not — it isn't dispatchable via the `Agent` tool's `model` param. Mark `mechanical: true` (a specified edit list, rename sweep, fixture regeneration — the brief names the exact check; a batch of file-scoped items sharing one gate is `mechanical: true`) and, with no `lane`, it routes to Haiku instead (a scoped brief runs at a fraction of Sonnet's context and cost); never mark behavioral code mechanical |
 | `research` — scoped, read-only | Sonnet | |
 | `bulk` — bulk mechanical | Haiku | **never spawns further** |
 
@@ -70,7 +70,7 @@ exists to prevent.
    - **Context / why / done-looks-like** — the child starts blank. State the
      whole arc the item actually wants (implement → run it → inspect → fix what
      fails), not just the first deliverable: an implicit "done" gets a first
-     pass handed back with work still on the table, and on the codex/hermes
+     pass handed back with work still on the table, and on the codex
      lanes that is the documented Astra failure mode
      (`docs/internals/retask-channel.md` §3).
    - **The RETASK block**, fresh nonce per dispatch (verbatim template:
@@ -85,12 +85,6 @@ exists to prevent.
      full rewrite), append the guide's note: leave reasoning space to reason
      and output space to write, so the child doesn't draft the deliverable
      twice.
-   - **The provider pin on any codex/hermes dispatch** — a codex-family model
-     needs `--provider openai-codex` passed alongside whatever `--model` the
-     plan selected; the pin is on the provider, never on a particular model id
-     (`scripts/cr/hermes-critic.sh` keys it off the model's family). Omitting it
-     fails as `No LLM provider configured` from a live lane, not as an
-     unknown-model error (`docs/internals/retask-channel.md` §3).
 
 6. Report what was dispatched where, and what's still running.
 
