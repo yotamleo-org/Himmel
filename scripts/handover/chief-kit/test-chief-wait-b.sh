@@ -10,12 +10,14 @@
 # idle cases).
 #
 # Linux-only: this suite uses GNU
-# timeout and touch -d, so run-shell-tests.sh skips it off-Linux.
+# timeout, so run-shell-tests.sh skips it off-Linux.
 #
 # Run: bash scripts/handover/chief-kit/test-chief-wait-b.sh
 set -u
 KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh" || exit 1
 export WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
@@ -371,7 +373,7 @@ wait_hb "$I" || fail "(u5542-2) no baseline heartbeat"
 unowned_line "#2575:121m"
 wait_quiet "$WPID"
 check "(u5542-2) the same PR, older, does not wake again inside the re-wake window" "running" "$rc"
-touch -d '2 hours ago' "$I.wait.unowned"
+portable_touch_ago 120 "$I.wait.unowned"
 wait_exit "$WPID"
 check "(u5542-2) the same PR wakes again after the re-wake window" "0" "$rc"
 check "(u5542-2) the re-wake names the PR" "WAKE unowned-prs #2575:121m" "$(head -n1 "$WORK/y2.out")"
@@ -445,7 +447,7 @@ start "$I" "$WORK/w7811d.out" --workers "N1.md"
 wait_hb "$I" || fail "(7811-4) no baseline heartbeat"
 wait_quiet "$WPID"
 check "(7811-4) the same set is quiet before the re-wake window ends" "running" "$rc"
-touch -d '2 hours ago' "$I.wait.unwatched"
+portable_touch_ago 120 "$I.wait.unwatched"
 wait_exit "$WPID"
 check "(7811-4) the same set wakes again after the re-wake window" "0" "$rc"
 check "(7811-4) the re-wake names the labels" "WAKE unwatched N302+N303+N304" "$(head -n1 "$WORK/w7811d.out")"
@@ -623,7 +625,7 @@ sw_session() {
 }
 sw_doc() {
     printf '%s\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE x\n- 09:30 %s x\n' "$3" "$4" > "$WORK/$1/$2.md"
-    touch -d "${5:-10 minutes ago}" "$WORK/$1/$2.md"
+    portable_touch_ago "${5:-10}" "$WORK/$1/$2.md"
 }
 SWPROC="$WORK/sw-proc"
 export CHIEF_WAIT_SWEEP_MIN=5 CHIEF_WAIT_SWEEP_MAX=4
@@ -634,7 +636,7 @@ sw_doc cs1 AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED
 sw_doc cs1 W1 '# ACME-1 — a worker not in the manifest — worker W1' WRAPPED
 sw_doc cs1 H1 '# ACME-2 — a wrapped worker whose lock is held — worker H1' WRAPPED
 sw_doc cs1 L1 '# ACME-3 — a working worker — worker L1' LIVE
-sw_doc cs1 Y1 '# ACME-4 — a worker that wrapped a moment ago — worker Y1' WRAPPED now
+sw_doc cs1 Y1 '# ACME-4 — a worker that wrapped a moment ago — worker Y1' WRAPPED 0
 echo 3 > "$STUB/rc.H1"
 rm -rf "$SWPROC"; sw_session 101 AT; sw_session 102 AR; sw_session 103 W1-r2; sw_session 104 H1; sw_session 105 L1; sw_session 106 Y1
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \

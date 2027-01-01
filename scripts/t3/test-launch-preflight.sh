@@ -317,9 +317,12 @@ switch (process.env.BANK_STUB || 'reroute') {
   case 'refusal': say(1, { ok: false, route: { refusal: 'no row' } });
   case 'codex': say(0, { ok: true, route: { lane: 'codex-t3', model: 'gpt-6.2-sol', bank: 'open' } });
   case 'junk': say(0, 'not json\n');
+  case 'twice': say(0, `${JSON.stringify({ ok: true, route: { lane: 'codex-t3', model: 'gpt-6.2-sol', bank: 'open' } })}\n${JSON.stringify({ ok: true, route: opus })}\n`);
   case 'rc1': say(1, { ok: false, route: opus, differences: [{ field: 'kind' }] });
   case 'okfalse': say(0, { ok: false, route: opus });
   case 'nomodel': say(0, { ok: true, route: { lane: 'opus', bank: 'open' } });
+  case 'agy_gemini': say(0, { ok: true, route: { lane: 'antigravity-t3', model: 'gemini-4-carbon', bank: 'open' } });
+  case 'agy_third_party': say(0, { ok: true, route: { lane: 'antigravity-t3', model: 'claude-opus-5-5', bank: 'open' } });
   default: process.exit(64);
 }
 STUB
@@ -360,7 +363,7 @@ case "$out" in *"BANK defer"*) echo "FAIL - a reroute is not a defer"; fails=$((
 BANK_STUB=unknown bank_run --instance codex_x --model gpt-6.2-sol --effort high
 has "a route whose bank is unknown is still a reroute target" "PREFLIGHT BANK reroute lane=opus" "$out"
 
-for mode in spent refusal codex junk rc1 okfalse nomodel; do
+for mode in spent refusal codex junk twice rc1 okfalse nomodel; do
     BANK_STUB=$mode bank_run "${CODEX_FLAGS[@]}"
     check "a low bank defers on $mode" "$rc" 1
     has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=100 threshold=100" "$out"
@@ -489,6 +492,12 @@ has "a spent pool reroutes to the table's lane" "PREFLIGHT BANK reroute lane=opu
 USAGE_STUB=SKIPPED-BANK BANK_STUB=reroute agy_run --model gemini-3.5-pro --effort high --instance antigravity_design_x
 has "a design instance asks for the design lane" "PREFLIGHT BANK" "$out"
 check "the usage stub got the design lane" "$(cat "$T/usage.log")" "antigravity-t3-design|gemini-3.5-pro|ABC-1"
+USAGE_STUB=SKIPPED-BANK BANK_STUB=agy_gemini agy_run --model gemini-4-neon --effort high --instance antigravity_design_x
+check "a spent Gemini pool does not reroute to another lane on the same Gemini pool" "$rc" 1
+has "same-pool candidate defers" "PREFLIGHT BANK defer lane=antigravity-t3-design model=gemini-4-neon" "$out"
+USAGE_STUB=SKIPPED-BANK BANK_STUB=agy_third_party agy_run --model gemini-4-neon --effort high --instance antigravity_x
+check "a spent Gemini pool can reroute to the separate third-party pool" "$rc" 1
+has "different-pool candidate reroutes" "PREFLIGHT BANK reroute lane=antigravity-t3 model=claude-opus-5-5" "$out"
 USAGE_STUB=PROCEED agy_run "${AGY_FLAGS[@]}"
 check "an open Antigravity pool passes" "$rc" 0
 check "an open Antigravity pool prints no BANK line" "$(bank_lines)" 0

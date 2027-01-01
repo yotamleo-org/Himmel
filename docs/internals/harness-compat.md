@@ -238,14 +238,19 @@ hand-written `bash $CLAUDE_PROJECT_DIR/scripts/hooks/…` resolves to
 `.codex/hooks.json` routes `command` through `.codex/run-hook.sh --sandbox`,
 which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
-for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
+for exit 2 before a tool call, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
 **A guardrail that gives no verdict refuses the call too:** before a tool call
 or a permission request, any exit code other than 0 and 2 becomes the same deny
 JSON, after the rest of the chain has run. The reason names the guardrail ("no
 verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
 that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
-`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+`guard-worker-context-handoff.sh` only watch or steer and are excepted, alone and
+in a chain.
+**A permission request is refused in a form of its own:** `decision:
+{behavior: "deny", message}` under `hookSpecificOutput`, as Codex's schema has it
+(copies: `scripts/hooks/fixtures/codex-hook-schemas/`). `run-hook.sh` takes
+`--permission-request` for it. No hook list has an entry for permission requests.
 **An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
@@ -256,9 +261,7 @@ never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
 or a permission request. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
-the two excepted ones an exit 2 counts only with a reason. No entry of
-`.codex/hooks.json` answers a permission request; Codex expects another JSON
-form there.
+the two excepted ones an exit 2 counts only with a reason.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
@@ -1078,8 +1081,7 @@ prose. "The content isn't lacked, just rough around the edges."
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
 Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
-positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+positive cheap-lane provenance markers; the other is a `role=worker` line with `lane=codex` in the launch logs, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
 `scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
