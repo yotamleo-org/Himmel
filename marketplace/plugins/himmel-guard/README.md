@@ -18,6 +18,15 @@ folders inside the git project you work in, when git tracks nothing in them:
 - caches such as `node_modules`, `.next`, `.cache`, `__pycache__` and `.pytest_cache`
 - `dist`, `build`, `target`, `coverage` and `htmlcov`, when they also hold no file
   that git neither tracks nor ignores
+- `venv` and `.venv`, when they hold a `pyvenv.cfg`
+
+A lock file such as `package-lock.json` may stand in the same line, tracked or
+not: `rm -f` may remove it anyway, and the next install writes it again.
+
+Two `find` lines pass too, from the folder you are in:
+`find . -name __pycache__ -type d -exec rm -rf {} +` and
+`find . -name '*.pyc' -delete`. They pass only when git tracks none of these
+files, no other repository lies below, and Python can make every file again.
 
 The path must be written out. A link, a repository or worktree inside the folder,
 a variable, `..` or a wider glob is refused as before.

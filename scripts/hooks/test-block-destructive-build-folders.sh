@@ -54,6 +54,44 @@ q="$tmp/.cache/project"
 mkdir -p "$q"
 new_project "$q" || { echo "FAIL no project below a cache folder"; exit 1; }
 mkdir "$q/drafts" "$q/node_modules"
+
+env_project() {
+    mkdir -p "$1/shop/__pycache__" || return 1
+    echo code > "$1/shop/cart.py"
+    echo '{}' > "$1/package-lock.json"
+    new_project "$1" || return 1
+    mkdir -p "$1/venv/bin" "$1/.venv" "$1/node_modules"
+    echo 'home = /usr/bin' > "$1/venv/pyvenv.cfg"
+    echo 'home = /usr/bin' > "$1/.venv/pyvenv.cfg"
+    echo bytes > "$1/shop/__pycache__/cart.cpython-313.pyc"
+    echo bytes > "$1/shop/cart.pyc"
+}
+py="$tmp/my shop"
+env_project "$py" || { echo "FAIL no Python project"; exit 1; }
+mkdir -p "$py/work/venv" "$py/kept/venv" "$py/locks/yarn.lock"
+echo mine > "$py/work/venv/plan.md"
+echo 'home = /usr/bin' > "$py/kept/venv/pyvenv.cfg"
+g -C "$py" add kept
+g -C "$py" commit -qm kept || { echo "FAIL no tracked environment"; exit 1; }
+ln -s "$tmp/other-project" "$py/locks/pnpm-lock.yaml"
+echo 'home = /usr/bin' > "$tmp/other-project/pyvenv.cfg"
+ln -s "$tmp/other-project" "$py/locks/.venv"
+py_bad() {
+    local d="$tmp/$1"
+    env_project "$d" || { echo "FAIL no Python project $1"; exit 1; }
+    shift
+    (cd "$d" && "$@") || { echo "FAIL no fixture $d"; exit 1; }
+}
+py_bad own-text sh -c 'echo mine > shop/__pycache__/notes.txt'
+py_bad link-in-cache ln -s ../../package-lock.json shop/__pycache__/cart.pyc
+py_bad no-source rm shop/cart.py
+py_bad branch-name git branch shop/cart.pyc
+py_bad branch-folder git branch __pycache__/x
+py_bad inner git init -q shop/vendor
+py_bad bare git init -q --bare store
+py_bad tracked sh -c 'git add -f shop/cart.pyc shop/__pycache__'
+wipe_cache='find . -name __pycache__ -type d -exec rm -rf {} +'
+wipe_files="find . -name '*.pyc' -delete"
 printf '%s\n' "mount --bind \"\$1\" \"\$2\" && exec bash \"\$3\"" > "$tmp/mounted"
 
 cases=0 failed=0
@@ -96,6 +134,29 @@ for hook in "$@"; do
     may 'rm -rf node_modules && timeout 300 npm ci'
     may 'rm -rf node_modules dist && echo "done"'
     may "rm -rf node_modules && bash -c 'npm ci'"
+
+    for c in 'rm -rf venv && python3 -m venv venv' 'rm -rf .venv' 'rm -rf venv/' 'rm -rf venv/bin' \
+        'rm -rf node_modules package-lock.json && npm install' 'rm -f package-lock.json' \
+        "$wipe_cache" 'find . -type d -name __pycache__ -exec rm -rf {} +' 'find . -type d -name "__pycache__" -exec rm -r {} \;' \
+        "find . -name '__pycache__' -type d -prune -exec rm -rf '{}' + && pytest" \
+        "$wipe_files" 'find . -type f -name "*.py[co]" -delete' "$wipe_files && $wipe_cache"; do
+        may "$c" "$py"
+    done
+    may "$wipe_cache" "$py/shop"
+    for c in 'rm -rf work/venv' 'rm -rf work/venv/plan.md' 'rm -rf kept/venv' 'rm -rf locks/.venv' 'rm -rf locks/yarn.lock' \
+        'rm -rf locks/pnpm-lock.yaml' 'rm -rf package-lock.json shop' 'rm -rf package.json' 'rm -rf package-lock.json/' 'rm -rf .git/yarn.lock' \
+        'rm -rf env' 'rm -rf ../my shop/venv' "$wipe_files && rm -rf shop" "$wipe_cache; rm -rf shop" \
+        'find . -name *.pyc -delete' "find . -name '*.py' -delete" "find . -name '*.py*' -delete" "find . -delete -name '*.pyc'" \
+        "find . -name '*.pyc' -o -delete" "find .. -name '*.pyc' -delete" "find / -name '*.pyc' -delete" "find -L . -name '*.pyc' -delete" \
+        "find . .. -name '*.pyc' -delete" "find shop -name '*.pyc' -delete" \
+        'find . -name __pycache__ -exec rm -rf {} +' 'find . -name shop -type d -exec rm -rf {} +' 'find . -name __pycache__ -type d -exec rm -rf . +' \
+        'find . -name __pycache__ -type d -exec rm -rf {} shop +' 'find -L . -name __pycache__ -type d -exec rm -rf {} +'; do
+        no "$c" "$py"
+    done
+    for c in own-text link-in-cache inner bare branch-folder tracked; do no "$wipe_cache" "$tmp/$c"; done
+    for c in no-source branch-name inner bare tracked; do no "$wipe_files" "$tmp/$c"; done
+    no "$wipe_cache" "$tmp/loose"
+    no "$wipe_files" "$tmp/loose"
 
     for c in 'rm -rf ~' 'rm -rf /' 'rm -rf /*' 'rm -rf .' 'rm -rf ./' 'rm -rf ./*' 'rm -rf *' 'rm -rf ..' 'rm -rf .git' \
         'rm -rf ../other-project' 'rm -rf out/' 'rm -rf out/*' 'rm -rf notes' 'rm -rf packages/web/src' \
