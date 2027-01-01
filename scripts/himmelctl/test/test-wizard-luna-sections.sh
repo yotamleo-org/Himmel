@@ -1671,7 +1671,7 @@ phiRootsPV1="$glmPV1/phi-roots"
 phiRootsBodyPV1=$(cat "$phiRootsPV1")
 grepq "$phiRootsBodyPV1" -F "$phiVaultPV1" \
   || fail "PV2: phi-roots should contain the declared vault path (got: $phiRootsBodyPV1)"
-[ "$(python -c "print(open(r'$phiRootsPV1','rb').read().count(b'\r'))")" -eq 0 ] \
+[ "$(python3 -c "print(open(r'$phiRootsPV1','rb').read().count(b'\r'))")" -eq 0 ] \
   || fail "PV2: phi-roots must be written LF-only, zero CR bytes (got: $phiRootsBodyPV1)"
 salusMarkerPV1="$work/personal-vault-pv1/.salus"
 [ -f "$salusMarkerPV1" ] \
@@ -1722,7 +1722,7 @@ grepq "$phiRootsBodyPV3" -F "$priorEntryPV3" \
   || fail "PV3 [merge rule]: a pre-existing entry from an operator/another tool must be preserved, never truncated (got: $phiRootsBodyPV3)"
 grepq "$phiRootsBodyPV3" -F "$vaultPV3" \
   || fail "PV3: the newly declared path should be appended alongside the preserved entry (got: $phiRootsBodyPV3)"
-[ "$(python -c "print(open(r'$glmPV3/phi-roots','rb').read().count(b'\r'))")" -eq 0 ] \
+[ "$(python3 -c "print(open(r'$glmPV3/phi-roots','rb').read().count(b'\r'))")" -eq 0 ] \
   || fail "PV3: the rewritten phi-roots must be LF-only even though the pre-existing file was CRLF-saved (got: $phiRootsBodyPV3)"
 glmPV3Listing=$(ls -a "$glmPV3")
 [ "$(printf '%s\n' "$glmPV3Listing" | grep -c '^phi-roots$')" -eq 1 ] \
@@ -2125,7 +2125,7 @@ glmPV15="$work/glm-pv15"; mkdir -p "$glmPV15"
 priorRootPV15="$work/vault-pv15-prior"
 printf '%s\n' "$priorRootPV15" > "$glmPV15/phi-roots"
 chmod 600 "$glmPV15/phi-roots"
-modeBeforePV15=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV15/phi-roots")
+modeBeforePV15=$(python3 -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV15/phi-roots")
 
 fixtureRepoPV15="$work/fixture-repo-pv15"; mkdir -p "$fixtureRepoPV15/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV15/scripts/adopt.sh"
@@ -2153,7 +2153,7 @@ set -e
 [ "$rcPV15" -eq 0 ] || fail "PV15: apply should succeed (got rc=$rcPV15): $outPV15"
 grepq "$(cat "$glmPV15/phi-roots")" -F "$vaultPV15" \
   || fail "PV15: the newly declared root should be appended (got: $(cat "$glmPV15/phi-roots"))"
-modeAfterPV15=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV15/phi-roots")
+modeAfterPV15=$(python3 -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV15/phi-roots")
 [ "$modeBeforePV15" = "$modeAfterPV15" ] \
   || fail "PV15: phi-roots' mode must survive the atomic replace (before=$modeBeforePV15 after=$modeAfterPV15)"
 echo "ok: PV15 an existing phi-roots' permissions survive the atomic tmp+rename replace when a new root is appended (see NOTE above: non-discriminating on this host)"
@@ -2333,7 +2333,7 @@ echo "ok: PV20 a stored entry with a trailing space does not falsely suppress a 
 glmPV21="$work/glm-pv21"; mkdir -p "$glmPV21"
 vaultPV21="$work/vault-pv21"
 printf '%s\n' "$vaultPV21" > "$glmPV21/phi-roots"
-mtimeBeforePV21=$(python -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)" "$glmPV21/phi-roots")
+mtimeBeforePV21=$(python3 -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)" "$glmPV21/phi-roots")
 
 fixtureRepoPV21="$work/fixture-repo-pv21"; mkdir -p "$fixtureRepoPV21/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV21/scripts/adopt.sh"
@@ -2360,7 +2360,7 @@ set -e
 [ "$rcPV21" -eq 0 ] || fail "PV21: apply should succeed (got rc=$rcPV21): $outPV21"
 grepq "$outPV21" -F 'already present' \
   || fail "PV21: a no-op replay should report already present (got: $outPV21)"
-mtimeAfterPV21=$(python -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)" "$glmPV21/phi-roots")
+mtimeAfterPV21=$(python3 -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)" "$glmPV21/phi-roots")
 [ "$mtimeBeforePV21" = "$mtimeAfterPV21" ] \
   || fail "PV21: a no-op replay (root already present) must not rewrite phi-roots at all (mtime_ns before=$mtimeBeforePV21 after=$mtimeAfterPV21)"
 echo "ok: PV21 a replay that adds nothing (root already present) does not rewrite phi-roots — mtime is unchanged"
@@ -2391,7 +2391,7 @@ outPV22=$(PATH="$pathPV1" HOME="$homePV1" CLAUDE_GLM_CONFIG_DIR="$glmPV22" HIMME
   "$node_bin" "$wizard" install --from-profile "$profilePV22" </dev/null 2>&1); rcPV22=$?
 set -e
 [ "$rcPV22" -eq 0 ] || fail "PV22: apply should succeed (got rc=$rcPV22): $outPV22"
-modePV22=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV22/phi-roots")
+modePV22=$(python3 -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$glmPV22/phi-roots")
 [ "$modePV22" = "0o600" ] \
   || echo "note: PV22: first-time phi-roots mode is $modePV22, not 0o600 -- non-discriminating on this host per the NOTE above, not a failure"
 echo "ok: PV22 a first-time phi-roots is created owner-only where this host's chmod semantics can show it (see NOTE above)"

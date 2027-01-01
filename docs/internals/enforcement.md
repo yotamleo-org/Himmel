@@ -427,8 +427,7 @@ See [`docs/luna/pr-lane-guard.md`](../luna/pr-lane-guard.md) for the consumer se
 Covers both prompt-stage events: `UserPromptSubmit` (fires on submit, sees the
 raw typed text) and `UserPromptExpansion` (fires when a slash command expands,
 can block the expansion, and matches on `command_name`). **Neither event is
-wired in either lane today** — the one script written against either ships
-unwired, deliberately, because `.claude/settings.json` is operator-only.
+wired in either lane today**, and no script in the repository uses one.
 
 **Neither `.claude/settings.json` nor `.codex/hooks.json` has a
 `UserPromptSubmit` key** — no hook fires on prompt submit in either lane.
@@ -438,68 +437,6 @@ leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
 Codex prompt to reach a guaranteed `exit 0`. (`inject-initiative.sh` is a real
 Claude-lane hook, but it fires on `SessionStart`, not `UserPromptSubmit` — see
 below.)
-
-### `block-pr-check-args.sh` — `/pr-check` no-argument fence, SHIPPED UNWIRED
-
-The one script in the repo written against a prompt-stage event. It refuses
-`/pr-check` carrying any argument, so a stale `/pr-check <repo-path>` cannot
-review the CURRENT repo — and clear ITS marker — instead of the one meant.
-It fires on **`UserPromptExpansion`**, not `UserPromptSubmit`: that event
-carries `command_args` as a first-class field, so the hook reads the argument
-the harness already split out rather than parsing raw prompt text.
-
-**CLAUDE LANE ONLY.** `UserPromptExpansion` is a Claude Code harness event.
-`.codex/hooks.json` supports only `PreToolUse`, `PostToolUse`, `SessionStart`,
-`SessionEnd` and `Stop` — there is **no prompt-stage event in the Codex lane at
-all**, so this hook has nothing to attach to there and `/pr-check <path>` stays
-silently ignored under Codex even after the Claude side is wired. The Codex
-twin says so in its own words rather than inheriting the Claude runbook's
-"refused" wording. Closing that half needs a Codex-side event that does not
-exist today, or a different mechanism; it is tracked as unfinished, not done.
-
-**It is INERT until an operator wires it** — `.claude/settings.json` is not
-agent-writable, and as of this writing neither lane has a
-`UserPromptExpansion` key either, so an unwired checkout still silently
-ignores arguments:
-
-```json
-"UserPromptExpansion": [
-  { "matcher": "pr-check",
-    "hooks": [ { "type": "command",
-                 "command": "bash \"$HIMMEL_REPO/scripts/hooks/block-pr-check-args.sh\"" } ] }
-]
-```
-
-**Anchored on `HIMMEL_REPO`, deliberately not `CLAUDE_PROJECT_DIR`.** The rest
-of the hook stack is wired through `$CLAUDE_PROJECT_DIR` because those hooks
-guard work happening *in himmel*. This one does not: `/pr-check`'s supported
-foreign-repo lane is a session whose cwd IS the repo under
-review, so there `CLAUDE_PROJECT_DIR` resolves to the REVIEWED repo — and
-wiring a security hook through it would either execute a crafted repo's own
-`scripts/hooks/block-pr-check-args.sh` as a hook, or point at a path that does
-not exist so the guard silently never fires. `HIMMEL_REPO` arrives from outside
-any repo (adopt/setup writes it into settings.json `env`) and a reviewed repo
-cannot forge it. Same reasoning as `/pr-check`'s `<himmel_dir>`
-resolution: a guard must not be located by the thing it guards against.
-
-Fails **closed** (security fence, not a workflow nudge): missing `jq`, invalid
-JSON, or any unexpected rc exits 2. Wired with its matcher it only ever runs
-for `/pr-check`, so that bounds the blast radius to that one command. Bypass:
-`PR_CHECK_ARGS_OK=1` in the launching shell.
-
-**Why a hook and not runbook prose:** two in-prompt fixes were tried and
-both were rejected on review. Anything that lets the runbook OBSERVE the
-argument has already brought the untrusted value inside the boundary it is
-defending — so the refusal has to happen before the prompt is assembled.
-
-**Event-schema note for the next hook author (verified against `claude.exe`
-2.1.251, which disagrees with the published docs on two points that each
-produce a hook that silently never fires):** the payload fields are
-`command_args` and `prompt` — there is no `command_input` and no
-`expanded_prompt`; blocking is top-level `{"decision":"block"}` or exit 2,
-because `hookSpecificOutput.permissionDecision: "deny"` is **PreToolUse-only**;
-and the matcher compares against the bare `command_name` (`pr-check`, no
-leading slash).
 
 ## Claude PreToolUse Hooks
 

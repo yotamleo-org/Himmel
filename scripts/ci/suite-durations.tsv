@@ -654,7 +654,6 @@ scripts/hooks/test-block-git-stash.sh	16
 scripts/hooks/test-block-graphify-egress.sh	25
 scripts/hooks/test-block-himmel-config-writes.sh	132
 scripts/hooks/test-block-infra-destroy.sh	6
-scripts/hooks/test-block-pr-check-args.sh	1
 scripts/hooks/test-block-read-secrets.sh	172
 scripts/hooks/test-block-rogue-codex-exec.sh	37
 scripts/hooks/test-block-unresolved-cr-merge.sh	574

@@ -152,12 +152,6 @@
       "        node|node.exe|*/node|*/node.exe) ;;"
     ]
   },
-  "scripts/hooks/block-pr-check-args.sh": {
-    "reason": "comment that is still true (history or detector scope)",
-    "lines": [
-      "# (claude.exe 2.1.251 — the published hook docs disagree with the binary on two"
-    ]
-  },
   "scripts/hooks/block-read-secrets.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [

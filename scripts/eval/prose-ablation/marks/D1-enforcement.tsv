@@ -11,8 +11,6 @@ docs/internals/enforcement.md	Installation: `.git/hooks/` is untracked, so the t
 docs/internals/enforcement.md	C32 verifies the resolved hook is present-with-marker, execu	about sibling worktrees.	10	701	678a255261d8	scripts/himmel-doctor.sh C32
 docs/internals/enforcement.md	Escape: `MAIN_REF_TRANSACTION_OK=1` as an ordinary PER-COMMA	Spec: `scripts/hooks/test-check-main-ref-transaction.sh`.	17	966	b0c1d056c5eb	scripts/hooks/check-main-ref-transaction.sh; .single-writer
 docs/internals/enforcement.md	## Prompt-stage Hooks (wired in NEITHER lane)	below.)	16	960	f62f2bac368f	.claude/settings.json; .codex/hooks.json
-docs/internals/enforcement.md	### `block-pr-check-args.sh` — `/pr-check` no-argument fence	```	30	1580	e825eb56c236	scripts/hooks/block-pr-check-args.sh
-docs/internals/enforcement.md	**Event-schema note for the next hook author (verified again	leading slash).	8	528	efc790fa072e	scripts/hooks/block-pr-check-args.sh
 docs/internals/enforcement.md	## Claude PreToolUse Hooks	[`egress-matrix.md`](egress-matrix.md).	48	3127	53dc8d410b3b	.claude/settings.json PreToolUse; marketplace himmel-ops hooks.json
 docs/internals/enforcement.md	Alternative: comment the hook stanza in `.claude/settings.js	it, comment its stanza.)	3	166	f89d596c21c9	.claude/settings.json
 docs/internals/enforcement.md	### `orchestrator-inline-guard.sh` — inline implementation b	  `deny-fork`, `override`, `allow-no-branch`, `allow-default	27	2053	937212cc9739	scripts/hooks/orchestrator-inline-guard.sh

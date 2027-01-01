@@ -425,14 +425,6 @@
       "remedy": "PLATFORMS_TESTED_OK=1 git push ...   # a per-call prefix reaches the pre-push hook"
     },
     {
-      "name": "PR_CHECK_ARGS_OK",
-      "hooks": [
-        "scripts/hooks/block-pr-check-args.sh"
-      ],
-      "bypasses": "Skips the \"block pr check args\" guard (scripts/hooks/block-pr-check-args.sh).",
-      "remedy": "PR_CHECK_ARGS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "PUSH_FOREIGN_REF_OK",
       "hooks": [
         "scripts/hooks/check-cr-before-push.sh"

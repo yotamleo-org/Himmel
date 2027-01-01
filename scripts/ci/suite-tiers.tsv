@@ -597,7 +597,6 @@ scripts/hooks/test-block-git-stash.sh	pr	guard
 scripts/hooks/test-block-graphify-egress.sh	pr	guard
 scripts/hooks/test-block-himmel-config-writes.sh	pr	guard
 scripts/hooks/test-block-infra-destroy.sh	pr	guard
-scripts/hooks/test-block-pr-check-args.sh	pr	guard
 scripts/hooks/test-block-read-secrets.sh	pr	guard
 scripts/hooks/test-block-rogue-codex-exec.sh	pr	guard
 scripts/hooks/test-block-unresolved-cr-merge.sh	pr	guard

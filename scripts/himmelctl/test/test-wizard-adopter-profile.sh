@@ -296,7 +296,7 @@ cat > "$profD2" <<'JSON'
   "alwaysOn": false
 }
 JSON
-pD2=$(build_path "$sD2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
+pD2=$(build_path "$sD2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
 make_git_stub "$sD2" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pD2" HOME="$hD2" HIMMELCTL_CACHE_DIR="$hD2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \

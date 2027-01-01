@@ -43,23 +43,11 @@ repo and run a bare `/pr-check`; step 0 below resolves the himmel scripts from t
 `HIMMEL_REPO` anchor, never from a file the reviewed repo supplies. Both
 defects are then structurally absent — no substituted path, no `cd`.
 
-## Step 0: the argument guard does not cover Codex
+## Step 0: an argument is ignored
 
-**The argument guard does not cover Codex — do not read the Claude
-runbook's "refused" wording as applying here.** That guard is
-`scripts/hooks/block-pr-check-args.sh`, a **`UserPromptExpansion`** hook, and
-that is a Claude Code harness event wired through `.claude/settings.json`.
-`.codex/hooks.json` supports only `PreToolUse`, `PostToolUse`, `SessionStart`,
-`SessionEnd` and `Stop` — **there is no prompt-stage event in the Codex lane at
-all**, so there is nothing for that hook to attach to here. Closing this lane's
-half needs either a Codex-side prompt-stage event that does not exist today, or
-a different mechanism entirely; it is deliberately not claimed as done.
-
-Why the gap is not closed with prose in this file: an earlier fix tried twice
-in-prompt (a fence reading the harness's argument variable, then a prose
-sentinel carrying the same value) and both were rejected on review, because
-anything that lets the runbook OBSERVE the argument has already brought the
-untrusted value inside the boundary it is defending. This paragraph cannot even
-NAME that variable — check (vi) of `scripts/cr/test-pr-check-pair.sh` forbids
-the token anywhere in either twin, prose included, because the harness
-substitutes it before the runbook is read.
+Nothing refuses an argument: `/pr-check <path>` reviews the CURRENT repo. Read
+the `repo=` and `branch=` that step 0 prints and confirm they are the repo you
+meant. No line of this file can name the variable that holds the argument:
+check (vi) of `scripts/cr/test-pr-check-pair.sh` forbids the token anywhere in
+either twin, prose included, because the harness substitutes it before the
+runbook is read.

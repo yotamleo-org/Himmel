@@ -379,7 +379,6 @@ scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
-scripts/hooks/block-pr-check-args.sh	errexit	1
 scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
 scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines match the name of a process environment file in text and return the answer; the callers decide what happens. They open nothing in procfs.
 scripts/hooks/block-rogue-claude-schedule.sh	errexit	1
