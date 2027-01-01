@@ -190,11 +190,11 @@ test("a secret row keeps save and remove in one actions box so every input ends 
   expect(forms.filter((f) => f.includes("remove")).length).toBe(1);
 });
 
-test("the Secrets tile says Telegram is not set and whether a login exists; the Review tile names who must pass", () => {
+test("the Secrets tile says in plain grey that Telegram is not connected, and whether a login exists; the Review tile names who must pass", () => {
   const html = cfg(null);
-  expect(html).toContain("Telegram not set");
+  expect(html).toContain('<span class="m">Telegram not connected</span>');
   expect(html).toContain("0 of 7 set · login set");
-  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not set");
+  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not connected");
   expect(html).toContain("Claude must pass");
 });
 

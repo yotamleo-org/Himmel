@@ -192,10 +192,10 @@ function tileValue(id, { setup, state, remote }) {
 function tileChip(id, { state, setup, remote }) {
   if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
-    const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
-    if (t && t.status !== "set") return `<span class="m diff">Telegram not set</span>`;
     const m = state.apiRoles && state.apiRoles.data && state.apiRoles.data.roleMap;
-    return m && (m.state === "partial" || m.state === "invalid") ? `<span class="m diff">check</span>` : "";
+    if (m && (m.state === "partial" || m.state === "invalid")) return `<span class="m diff">check</span>`;
+    const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
+    return t && t.status !== "set" ? `<span class="m">Telegram not connected</span>` : "";
   }
   const d = id === "review" && state.reviewGate && state.reviewGate.data;
   if (!d) return "";
