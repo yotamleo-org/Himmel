@@ -209,16 +209,11 @@ Finish [part 1](#part-1) first: the Approve button comes from your main bot.
    - `"classes"`, the last line: list the commands you allow. Each one is the full path of the
      program and its exact words, and nothing else can be asked for.
 
-   A harmless first command on Linux:
+   A harmless first command, on Linux and on a Mac, which changes nothing and only prints the
+   number of the admin user:
 
    ```text
-   "classes": {"reload-services": {"argv": ["/usr/bin/systemctl", "daemon-reload"]}}
-   ```
-
-   A harmless first command on a Mac:
-
-   ```text
-   "classes": {"flush-dns": {"argv": ["/usr/bin/dscacheutil", "-flushcache"]}}
+   "classes": {"who-am-i": {"argv": ["/usr/bin/id", "-u"]}}
    ```
 
 5. Check it:
@@ -233,21 +228,18 @@ Finish [part 1](#part-1) first: the Approve button comes from your main bot.
   3  Sudo bot  ok  switched on; not checked here: the notice bot's token, which only root can read
 ```
 
-Now ask for the command once yourself, with your phone in your hand. On Linux:
+Now ask for the command once yourself, with your phone in your hand:
 
 ```bash
-bash scripts/lib/afk-sudo-request --session guide --ticket none -- systemctl daemon-reload
+bash scripts/lib/afk-sudo-request --session guide --ticket none -- id -u
 ```
 
-On a Mac:
-
-```bash
-bash scripts/lib/afk-sudo-request --session guide --ticket none -- dscacheutil -flushcache
-```
-
-The sudo bot sends you the command and four characters (the nonce). Your main bot sends an
-**Approve** button. Press it, then reply to the message that appears with the four characters, a
-space and the 6-digit code from your authenticator app. You have two minutes. The Terminal then says that the request ran, with `exit 0`.
+The sudo bot sends you the exact command, the id of the request (eight characters) and a nonce
+(four characters). Your main bot sends an **Approve** button. Before you press it, **read the
+command in the sudo bot's message**, and check that both bots name the same id. Only the sudo bot's
+message counts: if it is missing, or the command is not the one you expect, do not approve. Then
+press the button and reply to the message that appears with the four characters, a space and the
+6-digit code from your authenticator app. You have two minutes. The Terminal then says that the request ran, with `exit 0`.
 
 If it says `no-notice-bot`, the token is missing: do step 2 again. If it says `off-allowlist`, the
 command is not written in `"classes"` exactly as you asked for it. If it says `notice-failed`, press

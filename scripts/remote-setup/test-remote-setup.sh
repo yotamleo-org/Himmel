@@ -519,6 +519,7 @@ case_status_guide_links_open_a_section_of_the_guide() {
         page=${link%%#*}
         anchor=${link#"$page"}
         check "$link is not an internal page" lacks "$link" "docs/internals/"
+        check "$link is a page of the docs site" file_has "$REPO/site/allowlist.txt" "${page#docs/}"
         check "$link names a section that is on the page" file_has "$REPO/$page" "<a id=\"${anchor#\#}\"></a>"
     done < <(jq -r '.parts[].guide' "$T/out")
 }
