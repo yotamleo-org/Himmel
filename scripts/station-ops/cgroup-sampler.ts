@@ -50,9 +50,11 @@ const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), "
 const eventsFile = (env: Env) => env.HIMMEL_CGROUP_EVENTS_LEDGER || join(home(env), ".himmel", "cgroup-events.jsonl");
 const unitFile = (env: Env) => join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-cgroup-sampler.service");
 
+const wardenFile = (env: Env, name: string) => join(env.HIMMEL_CGROUP_STATE_DIR || join(home(env), ".himmel", "state"), "cgroup-warden", name);
+
 function readClasses(env: Env): Record<string, Class> {
   try {
-    return JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "classes.json"), "utf8"));
+    return JSON.parse(readFileSync(wardenFile(env, "classes.json"), "utf8"));
   } catch {
     return {};
   }
@@ -60,7 +62,7 @@ function readClasses(env: Env): Record<string, Class> {
 
 function readOwners(env: Env): Owners {
   try {
-    const all = Object.entries(JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "owners.json"), "utf8")));
+    const all = Object.entries(JSON.parse(readFileSync(wardenFile(env, "owners.json"), "utf8")));
     return Object.fromEntries(all.filter((e): e is [string, Owners[string]] => Array.isArray(e[1]) && e[1].every((t) => typeof t?.id === "string" && typeof t.title === "string")));
   } catch {
     return {};
@@ -238,6 +240,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     return typeof a === "number" && b !== null && b >= a ? b - a : null;
   };
   const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
+  const load1 = Number.parseFloat(p.readText("/proc/loadavg") ?? "");
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
@@ -250,7 +253,7 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     psi_total_delta_us,
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
-    load1: Number.parseFloat(p.readText("/proc/loadavg") ?? "") || null,
+    load1: Number.isNaN(load1) ? null : load1,
     desktop_cpu_wait_us: desktopWaits(p, fixed.map((x) => x.unit).filter((u) => CHROME_UNIT.test(u))),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,

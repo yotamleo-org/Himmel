@@ -1,5 +1,5 @@
 import { expect, test, afterAll } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -396,13 +396,30 @@ linux("14719: without a stand-in the sampler itself starts the sender with the o
   const b = busy(123.4);
   const bin = scratch("fake-bin-");
   const seen = join(bin, "seen");
-  writeFileSync(join(bin, "systemd-run"), `#!/bin/sh\nfor a; do last=$a; done\nprintf '%s' "$last" > "${seen}.part" && mv "${seen}.part" "${seen}"\n`);
+  writeFileSync(join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${seen}.part" && mv "${seen}.part" "${seen}"\n`);
   chmodSync(join(bin, "systemd-run"), 0o755);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try { b.pass(1, { tellChief: undefined }); } finally { process.env.PATH = path; }
   for (let i = 0; i < 100 && !existsSync(seen); i++) await Bun.sleep(20);
-  expect(readFileSync(seen, "utf8")).toStartWith("This computer is overloaded: load 123 on 32 threads.");
+  const words = readFileSync(seen, "utf8").split("\n");
+  const command = words.slice(words.indexOf("--") + 1);
+  expect(command[0]).toBe("bash");
+  expect(existsSync(command[1])).toBe(true);
+  expect(command[1]).toEndWith("/scripts/audits/chief-alert.sh");
+  expect(command[2]).toStartWith("This computer is overloaded: load 123 on 32 threads.");
+});
+
+linux("14719: a load of zero is recorded as zero, and the warden's other state folder names the agent too", () => {
+  const b = busy(123.4);
+  const from = join(b.h.dir, ".himmel", "state", "cgroup-warden");
+  const other = scratch("other-state-");
+  mkdirSync(join(other, "cgroup-warden"));
+  for (const name of ["classes.json", "owners.json"]) renameSync(join(from, name), join(other, "cgroup-warden", name));
+  b.pass(1, { env: { ...b.h.env, HIMMEL_CGROUP_STATE_DIR: other } });
+  expect(b.told[0]).toContain('"e21-worktrees" (thread-w)');
+  const idle = busy(0);
+  expect(idle.pass().load1).toBe(0);
 });
 
 linux("14719: when memory is short the chief is told which agent holds most", () => {
