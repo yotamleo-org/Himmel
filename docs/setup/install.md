@@ -482,11 +482,23 @@ and neither ever fires.
 **3. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
 refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
-repo you edit in place. Drop a `.single-writer` file at that repo's root
-(`touch .single-writer`) and edits there are allowed. It is local and
-gitignored, so clones of the same repo stay protected; this is a per-checkout
-opt-out, not a repo policy. It lifts the edit-tool hook only and does not
-change the git hooks: a commit on `main` or `master` is still refused, so
+repo you edit in place. A `.single-writer` file at that repo's root allows edits
+there. Git must ignore the file: once it is committed, the guard is off in every
+clone. Run this at the repo's root. The first line makes this clone and its linked
+worktrees ignore the file if nothing does yet; the second creates it only if Git
+really ignores it:
+
+```bash
+git check-ignore -q .single-writer || printf '\n.single-writer\n' >> "$(git rev-parse --git-path info/exclude)"
+git check-ignore -q .single-writer && touch .single-writer
+```
+
+If `git ls-files .single-writer` prints the name, Git already tracks the file: run
+`git rm --cached .single-writer` first, and commit the removal if the file was
+committed.
+
+This is a per-checkout opt-out, not a repo policy. It lifts the edit-tool hook
+only and does not change the git hooks: a commit on `main` or `master` is still refused, so
 commit on a branch and fast-forward as in
 [Persist](#persist-commit-it-before-you-branch).
 
@@ -587,7 +599,7 @@ Make the scripts executable, then wire the three hooks into your repo's
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/auto-approve-safe-bash.sh" }] },
       { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" }] },
-      { "matcher": "Bash|PowerShell|Read|Grep",
+      { "matcher": "Bash|Read|Grep",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh" }] }
     ]
   }

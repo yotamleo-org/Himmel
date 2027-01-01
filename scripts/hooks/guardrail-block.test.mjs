@@ -39,7 +39,7 @@ test('bash fixture uses an executable suffix only on Windows', () => {
 const GUARDS = [
   ['auto-approve-safe-bash.sh', 'Bash'],
   ['block-edit-on-main.sh', 'Edit|Write|MultiEdit|NotebookEdit'],
-  ['block-read-secrets.sh', 'Bash|PowerShell|Read|Grep'],
+  ['block-read-secrets.sh', 'Bash|Read|Grep'],
 ];
 const WRAPPER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
 
@@ -283,7 +283,7 @@ test('status --json reports the ACTUAL configured matcher, not the expected one,
   assert.equal(byBasename['block-edit-on-main.sh'].expectedMatcher, 'Edit|Write|MultiEdit|NotebookEdit');
   assert.equal(byBasename['block-edit-on-main.sh'].matcherMatches, false);
   assert.equal(byBasename['block-read-secrets.sh'].matcher, 'Bash');
-  assert.equal(byBasename['block-read-secrets.sh'].expectedMatcher, 'Bash|PowerShell|Read|Grep');
+  assert.equal(byBasename['block-read-secrets.sh'].expectedMatcher, 'Bash|Read|Grep');
   assert.equal(byBasename['block-read-secrets.sh'].matcherMatches, false);
   for (const hook of out.hooks) {
     assert.equal(hook.present, true);
