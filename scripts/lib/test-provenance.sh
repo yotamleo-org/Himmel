@@ -226,12 +226,6 @@ unset HIMMEL_PROVENANCE_IID _PROV_OWNS
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record create file "$w"'/a\b' --post-json '"x"'; check "POSIX backslash filename → rc 0" "$?" "0"
 check "POSIX backslash filename is recorded as given" "$(last | jq -r .path)" "$w"'/a\b'
-mkdir -p "$tmp/mingw"; printf "#!/bin/sh\n[ \"\$1\" = -s ] || exit 1\necho MINGW64_NT-10.0\n" > "$tmp/mingw/uname"; chmod +x "$tmp/mingw/uname"
-check "a MINGW uname is not reported as win32" "$(PATH="$tmp/mingw:$PATH" _prov_platform)" "mingw64_nt-10.0"
-rm -rf "$HIMMEL_PROVENANCE_DIR"
-( PATH="$tmp/mingw:$PATH"; prov_record create file "$w"'/a\b' --post-json '"x"' ); check "backslash filename under a MINGW uname → rc 0" "$?" "0"
-check "a backslash filename is recorded as given under a MINGW uname" "$(last | jq -r .path)" "$w"'/a\b'
-
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 mkdir -p "$tmp/badsha"; printf '#!/bin/sh\nexit 1\n' > "$tmp/badsha/sha256sum"; chmod +x "$tmp/badsha/sha256sum"
 ( PATH="$tmp/badsha:$PATH"; prov_record create file "$w/a.txt" --post-file "$w/a.txt" 2>/dev/null ); check "failing sha256sum on a file → rc 1" "$?" "1"

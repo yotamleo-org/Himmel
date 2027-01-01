@@ -44,7 +44,7 @@
 # forced release to the queue-level .locks/queue/takeovers.log.
 #
 # LOCK LOCATION: a DIRECTORY (mkdir is atomic -- no TOCTOU race between
-# "check" and "create", works on NTFS/Git-Bash without relying on O_EXCL)
+# "check" and "create", no reliance on O_EXCL)
 # at:
 #   <handover-root>/.locks/queue/<queue-slug>.lock/
 # containing owner.json (current holder), `owner` (the mkdir-CAS arbiter),
@@ -349,10 +349,9 @@ _ql_json_field_str() {
 }
 
 _ql_slug_for_root() {
-    local p="${1//\\//}" root="${2:-}"
+    local p="$1" root="${2:-}"
     p="${p%.md}"
     if [ -n "$root" ]; then
-        root="${root//\\//}"
         case "$p" in
             "$root"/*) p="${p#"$root"/}" ;;
         esac
@@ -412,7 +411,7 @@ _ql_candidate_roots() {
         | while IFS= read -r repo; do
             _hp_json_unescape "$repo"
             [ "$_HP_UNESC_OK" -eq 1 ] || continue
-            repo="${_HP_UNESC//\\//}"
+            repo="$_HP_UNESC"
             case "$repo" in *$'\n'*) continue ;; esac
             [ -n "$repo" ] || continue
             [ -d "$repo/handovers" ] || continue
@@ -472,8 +471,8 @@ EOF
 
 _QL_DOC=""
 _ql_canon_doc() {
-    local d="${1//\\//}" abs=0 hits n dir base
-    case "$d" in /*|[A-Za-z]:/*) abs=1 ;; esac
+    local d="$1" abs=0 hits n dir base
+    case "$d" in /*) abs=1 ;; esac
     if [ "$abs" -eq 0 ]; then
         if [ -f "$d" ]; then
             d="$PWD/$d"; abs=1
@@ -544,7 +543,7 @@ _ql_enter() {
 }
 
 _ql_doc_matches() {
-    local h="${1//\\//}" d="${2//\\//}"
+    local h="$1" d="$2"
     h="${h%.md}"; d="${d%.md}"
     [ -n "$h" ] && [ -n "$d" ] || return 1
     [ "$h" = "$d" ] && return 0
@@ -565,7 +564,6 @@ _ql_scan_namesakes() {
             case "$name" in "$s"|*__"$s") ;; *) continue ;; esac
             if [ -f "$lk/owner.json" ]; then
                 h=$(_ql_json_field "$lk/owner.json" handover)
-                h="${h//\\//}"
                 [ -n "$h" ] && [ -f "$h" ] && continue
             fi
             printf '%s\n' "$lk"
@@ -583,7 +581,7 @@ _ql_scan_locks() {
             [ -f "$lk/owner.json" ] || continue
             h=$(_ql_json_field "$lk/owner.json" handover)
             _ql_doc_matches "$h" "$doc" || continue
-            if [ "${h//\\//}" = "$doc" ]; then
+            if [ "$h" = "$doc" ]; then
                 exact="$exact$lk"$'\n'
             else
                 loose="$loose$lk"$'\n'
@@ -602,7 +600,7 @@ _ql_find_owned() {
         [ -n "$lk" ] || continue
         _ql_owner_matches "$lk" "$token" || continue
         h=$(_ql_json_field "$lk/owner.json" handover)
-        if [ "${h//\\//}" = "$doc" ]; then
+        if [ "$h" = "$doc" ]; then
             exact="$lk"; ne=$((ne + 1))
         else
             loose="$lk"; nl=$((nl + 1))
@@ -807,7 +805,7 @@ _ql_token_dir_ensure() {
 }
 
 _ql_token_digest() {
-    local p="${1//\\//}" scope
+    local p="$1" scope
     scope=$(_ql_session_scope) || return 1
     _ql_digest_of "$scope|$p"
 }

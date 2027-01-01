@@ -124,10 +124,10 @@ class _FakeClient:
         self.closed = True
 
 
-def _windows_guest_registry():
+def _other_guest_registry():
     reg = json.loads(vmsdk._REGISTRY.read_text())
-    reg["winguest"] = {"os": "windows", "ssh_port": 2223,
-                       "user_env": "windows_vm_user", "pass_env": "windows_vm_pass"}
+    reg["otherguest"] = {"os": "fedora", "ssh_port": 2223,
+                         "user_env": "other_vm_user", "pass_env": "other_vm_pass"}
     return mock.patch.object(vmsdk, "_load_registry", return_value=reg)
 
 
@@ -273,15 +273,6 @@ class TestLifecycleExec(unittest.TestCase):
             rc, out = vm.run("echo hi")
         self.assertEqual(rc, 0)
         self.assertIn("hi", out)
-
-    def test_run_sudo_on_windows_raises(self):
-        with mock.patch.dict(os.environ,
-                             {"windows_vm_user": "demo", "windows_vm_pass": "pw"}, clear=False):
-            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                with _windows_guest_registry():
-                    vm = vmsdk.VM("winguest")
-        with self.assertRaises(vmsdk.VMError):
-            vm.run("whoami", sudo=True)
 
     def test_down_invalidates_client(self):
         vm = self._vm()
@@ -547,7 +538,7 @@ class TestClone(unittest.TestCase):
     def setUp(self):
         envp = mock.patch.dict(os.environ,
             {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p",
-             "windows_vm_user": "u", "windows_vm_pass": "p",
+             "other_vm_user": "u", "other_vm_pass": "p",
              "himmel_github_token_vm": "TKN"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
@@ -683,13 +674,13 @@ class TestClone(unittest.TestCase):
             with self.assertRaises(vmsdk.VMError):
                 vm.clone_himmel()
 
-    def test_clone_windows_refuses_rather_than_put_the_token_on_a_command_line(self):
-        with _windows_guest_registry():
-            vm = self._vm("winguest")
+    def test_clone_other_guest_refuses_rather_than_put_the_token_on_a_command_line(self):
+        with _other_guest_registry():
+            vm = self._vm("otherguest")
         with mock.patch.object(vm, "run", return_value=(0, "")) as run:
             with self.assertRaises(vmsdk.VMError) as cm:
                 vm.clone_himmel(ref="main", depth=1)
-        self.assertIn("windows", str(cm.exception).lower())
+        self.assertIn("fedora", str(cm.exception))
         run.assert_not_called()
 
 
@@ -1000,12 +991,12 @@ class TestProvisionE2E(unittest.TestCase):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
                 return vmsdk.VM("ubuntu_new")
 
-    def _windows(self):
+    def _other(self):
         with mock.patch.dict(os.environ,
-                             {"windows_vm_user": "demo", "windows_vm_pass": "pw"}, clear=False):
+                             {"other_vm_user": "demo", "other_vm_pass": "pw"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                with _windows_guest_registry():
-                    return vmsdk.VM("winguest")
+                with _other_guest_registry():
+                    return vmsdk.VM("otherguest")
 
     def test_provision_ubuntu_shells_setup_script(self):
         vm = self._ubuntu()
@@ -1024,8 +1015,8 @@ class TestProvisionE2E(unittest.TestCase):
             with self.assertRaises(vmsdk.VMError):
                 vm.provision()
 
-    def test_provision_windows_guest_refused_without_shelling_out(self):
-        vm = self._windows()
+    def test_provision_other_guest_refused_without_shelling_out(self):
+        vm = self._other()
         with mock.patch.object(vmsdk.subprocess, "run") as sr:
             with self.assertRaises(vmsdk.VMError) as cm:
                 vm.provision()
@@ -1043,15 +1034,13 @@ class TestProvisionE2E(unittest.TestCase):
         self.assertIn("test-install-symmetry-vm.sh", " ".join(argv))
         self.assertIn("himmel@localhost", argv)
         self.assertIn("2222", [str(a) for a in argv])
-        for a in argv[1:]:
-            self.assertNotIn("\\", str(a))
         self.assertEqual(sr.call_args.kwargs.get("cwd"),
                          str(Path(vmsdk.__file__).resolve().parents[2]))
         self.assertEqual(sr.call_args.kwargs["env"]["HIMMEL_VM_E2E_VM"], vm.name)
         self.assertEqual(sr.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
-    def test_run_e2e_windows_not_implemented(self):
-        vm = self._windows()
+    def test_run_e2e_other_guest_not_implemented(self):
+        vm = self._other()
         with self.assertRaises(NotImplementedError):
             vm.run_e2e()
 
@@ -1313,12 +1302,12 @@ class TestCLI(unittest.TestCase):
                     rc = vmsdk.main(["ubuntu_new", "e2e"])
         self.assertEqual(rc, 3)
 
-    def test_e2e_windows_not_implemented_exit_4(self):
+    def test_e2e_other_guest_not_implemented_exit_4(self):
         with mock.patch.dict(os.environ,
-                             {"windows_vm_user": "d", "windows_vm_pass": "p"}, clear=False):
+                             {"other_vm_user": "d", "other_vm_pass": "p"}, clear=False):
             with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                with _windows_guest_registry():
-                    rc = vmsdk.main(["winguest", "e2e"])
+                with _other_guest_registry():
+                    rc = vmsdk.main(["otherguest", "e2e"])
         self.assertEqual(rc, 4)
 
     def test_baseline_prints_indicator(self):
@@ -1392,21 +1381,21 @@ class TestSyncRepo(unittest.TestCase):
 
     def test_command_contains_dest_mkdir_and_tar_extract(self):
         vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
+        argv = self._captured_argv(vm, "/srv/x/himmel")
         joined = " ".join(str(a) for a in argv)
         self.assertIn("mkdir -p ~/github/himmel", joined)
         self.assertIn("tar xzf - -C ~/github/himmel", joined)
 
     def test_command_contains_key_flag_and_batchmode(self):
         vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
+        argv = self._captured_argv(vm, "/srv/x/himmel")
         joined = " ".join(str(a) for a in argv)
         self.assertIn("-i ", joined)
         self.assertIn("BatchMode=yes", joined)
 
     def test_command_contains_default_excludes(self):
         vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
+        argv = self._captured_argv(vm, "/srv/x/himmel")
         joined = " ".join(str(a) for a in argv)
         self.assertIn("--exclude=.git", joined)
         self.assertIn("--exclude=node_modules", joined)
@@ -1415,22 +1404,14 @@ class TestSyncRepo(unittest.TestCase):
     def test_command_excludes_dotenv_secrets(self):
         """`.env` (VM creds + GitHub PAT) must never be tar'd to the guest."""
         vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
+        argv = self._captured_argv(vm, "/srv/x/himmel")
         joined = " ".join(str(a) for a in argv)
         self.assertIn("--exclude=.env", joined)
         self.assertIn("--exclude=.env.*", joined)
 
-    def test_no_backslashes_in_command_for_windows_path(self):
-        """Forward-slash conversion must cover both key and local_root."""
-        vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
-        pipe_str = str(argv[-1])
-        self.assertNotIn("\\", pipe_str,
-                         msg=f"backslash found in pipe string: {pipe_str!r}")
-
     def test_custom_dest_is_used(self):
         vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel", dest="~/myrepo")
+        argv = self._captured_argv(vm, "/srv/x/himmel", dest="~/myrepo")
         joined = " ".join(str(a) for a in argv)
         self.assertIn("mkdir -p ~/myrepo", joined)
         self.assertIn("tar xzf - -C ~/myrepo", joined)
@@ -1441,14 +1422,14 @@ class TestSyncRepo(unittest.TestCase):
             return mock.Mock(returncode=255, stderr=b"publickey denied")
         with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run):
             with self.assertRaises(EnvironmentError):
-                vm.sync_repo(r"C:\Users\x\himmel")
+                vm.sync_repo("/srv/x/himmel")
 
     def test_returns_dest_on_success(self):
         vm = self._vm()
         with mock.patch.object(vmsdk.subprocess, "run",
                                return_value=mock.Mock(returncode=0, stderr="")), \
              mock.patch.object(vm, "run", return_value=(0, "")):
-            result = vm.sync_repo(r"C:\Users\x\himmel")
+            result = vm.sync_repo("/srv/x/himmel")
         self.assertEqual(result, "~/github/himmel")
 
 
@@ -1479,7 +1460,7 @@ class TestKnownHostsReset(unittest.TestCase):
             return mock.Mock(returncode=0, stderr="")
         with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(vm, "run", return_value=(0, "")):
-            vm.sync_repo(r"C:\Users\x\himmel")
+            vm.sync_repo("/srv/x/himmel")
         return str(calls[0][-1])
 
     def _restore(self, vm, current="clean"):
@@ -1586,7 +1567,7 @@ class TestSecretBoundary(unittest.TestCase):
             return mock.Mock(returncode=0, stderr="")
         with mock.patch.object(vmsdk.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(vm, "run", return_value=(0, "")):
-            vm.sync_repo(r"C:\Users\x\himmel", **kw)
+            vm.sync_repo("/srv/x/himmel", **kw)
         return str(calls[0][-1])
 
     def test_default_excludes_carry_the_whole_secret_set(self):
@@ -1610,7 +1591,7 @@ class TestSecretBoundary(unittest.TestCase):
              mock.patch.object(vm, "run",
                                return_value=(0, "/home/u/github/himmel/.env\n")):
             with self.assertRaises(EnvironmentError) as cm:
-                vm.sync_repo(r"C:\Users\x\himmel", excludes=(".git",))
+                vm.sync_repo("/srv/x/himmel", excludes=(".git",))
         self.assertIn("REFUSING", str(cm.exception))
 
     def test_caller_supplied_excludes_cannot_drop_the_secret_set(self):
@@ -1923,7 +1904,7 @@ class TestSecretBoundary(unittest.TestCase):
         with mock.patch.object(vmsdk.subprocess, "run") as run, \
              mock.patch.object(vm, "run", return_value=(0, "")):
             with self.assertRaises(EnvironmentError) as cm:
-                vm.sync_repo(r"C:\Users\x\himmel", dest="~/x;rm -rf y")
+                vm.sync_repo("/srv/x/himmel", dest="~/x;rm -rf y")
         run.assert_not_called()
         self.assertIn("guest-path characters", str(cm.exception))
 
@@ -2563,7 +2544,7 @@ class TestGuestExec(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
         self.log = Path(self.tmp) / "guest-exec.log"
         env = mock.patch.dict(os.environ, {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p",
-                                           "windows_vm_user": "w", "windows_vm_pass": "p",
+                                           "other_vm_user": "w", "other_vm_pass": "p",
                                            "HIMMEL_GUEST_EXEC_LOG": str(self.log)}, clear=False)
         env.start()
         self.addCleanup(env.stop)
@@ -2601,9 +2582,9 @@ class TestGuestExec(unittest.TestCase):
             vm.guest_exec("true")
         self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
 
-    def test_windows_guest_refused(self):
-        with _windows_guest_registry():
-            vm = self._vm("winguest")
+    def test_other_guest_refused(self):
+        with _other_guest_registry():
+            vm = self._vm("otherguest")
         with mock.patch.object(vm, "run") as r:
             with self.assertRaises(vmsdk.VMError):
                 vm.guest_exec("whoami")
@@ -2662,8 +2643,8 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.vbox, "_info", return_value=self._showvminfo(self._real_forward())), \
              mock.patch.object(vm, "run", return_value=(3, "")):
             vm.guest_exec("python3 -m venv ~/v")
-        with _windows_guest_registry():
-            refused = self._vm("winguest")
+        with _other_guest_registry():
+            refused = self._vm("otherguest")
         with self.assertRaises(vmsdk.VMError):
             refused.guest_exec("pip install x")
         lines = self.log.read_text().splitlines()
@@ -2671,7 +2652,7 @@ class TestGuestExec(unittest.TestCase):
         self.assertIn("ubuntu_new", lines[0])
         self.assertIn("python3 -m venv ~/v", lines[0])
         self.assertIn("rc=3", lines[0])
-        self.assertIn("winguest", lines[1])
+        self.assertIn("otherguest", lines[1])
         self.assertIn("refused", lines[1])
 
     def test_multiline_command_stays_one_log_line(self):
@@ -2812,7 +2793,7 @@ class TestLiveTestMarker(unittest.TestCase):
         self.log = Path(self.tmp) / "guest-exec.log"
         self.verb_log = Path(self.tmp) / "verb.log"
         env = mock.patch.dict(os.environ, {"ubuntu_vm_user": "u", "ubuntu_vm_pass": "p",
-                                           "windows_vm_user": "w", "windows_vm_pass": "p",
+                                           "other_vm_user": "w", "other_vm_pass": "p",
                                            "HIMMEL_GUEST_EXEC_LOG": str(self.log), "LTV_LOG": str(self.verb_log)}, clear=False)
         env.start()
         self.addCleanup(env.stop)
@@ -2877,12 +2858,6 @@ class TestLiveTestMarker(unittest.TestCase):
         sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_MARKED))
         self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; pwd")
         self.assertEqual(self.verb_log.read_text().splitlines(), ["live-test --json"])
-
-    def test_a_windows_guest_command_is_sent_unchanged(self):
-        with _windows_guest_registry():
-            vm = self._vm("winguest")
-        sent, _ = self._sent(vm, "whoami", LTV_FILE=str(_LT_MARKED))
-        self.assertEqual(sent, "whoami")
 
     def test_guest_exec_sends_the_marked_command_and_logs_it_as_sent(self):
         vm = self._vm()

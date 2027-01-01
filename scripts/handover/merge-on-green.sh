@@ -90,7 +90,7 @@
 # on the PR's head branch — plain `git worktree remove`, never
 # --force; a dirty, locked, tip-moved or own-cwd tree is reported and kept, and
 # an IN-USE tree (a live process holding it) is now detected up
-# front and skipped rather than let git's non-atomic-on-Windows remove gut it —
+# front and skipped rather than let git's remove gut it —
 # a remove that still fails part-way through is reported as `gutted`, never as
 # "kept". The outcome rides the MERGED audit line as
 # `prune=<outcome> branch=<outcome>` and NEVER changes the exit code.

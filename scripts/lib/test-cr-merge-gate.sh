@@ -711,7 +711,7 @@ led "$CRIT_OK"
 mkdir -p "$TMP/nopath"
 nd=$(command -v node)
 off_rc=0
-PATH="$TMP/nopath" RESOLVE_NODE_PROBE_DIRS="${nd%/*}" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$TMP/nopath" \
+PATH="$TMP/nopath" RESOLVE_NODE_PROBE_DIRS="${nd%/*}" RESOLVE_NODE_NVM_ROOT="$TMP/nopath" \
     CRITICS_JSON="$TMP/critics.json" critics_config_resolve >"$TMP/out-node-off-path" 2>&1 || off_rc=$?
 if [ "$off_rc" = 0 ]; then pass=$((pass+1)); echo "ok   node-off-path-resolves"
 else fail=$((fail+1)); echo "FAIL node-off-path-resolves (rc=$off_rc)"; sed 's/^/  out: /' "$TMP/out-node-off-path"; fi

@@ -29,15 +29,14 @@ assert_eq() {
 echo "[test-cadence-format] only POSIX runners contribute to the stamp"
 _stamp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/cadence-posix.XXXXXX") || exit 1
 printf '#!/bin/sh\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_stamp_tmp/pipeline-harvest.sh"
-printf 'rem %s 1\r\n' "$CADENCE_FORMAT_MARKER" > "$_stamp_tmp/pipeline-harvest.bat"
-for _platform in linux darwin windows; do
-  assert_eq "$_platform uses the POSIX runner stamp, never the retired format" \
+for _platform in linux darwin; do
+  assert_eq "$_platform uses the runner stamp" \
     "$(CADENCE_RUNNER_PLATFORM_OS="$_platform" cadence_runner_stamp "$_stamp_tmp")" "17"
 done
 rm -f "$_stamp_tmp/pipeline-harvest.sh"
 _stamp_rc=0
-CADENCE_RUNNER_PLATFORM_OS=windows cadence_runner_stamp "$_stamp_tmp" >/dev/null || _stamp_rc=$?
-assert_eq "retired-format-only directory is not armed" "$_stamp_rc" "1"
+cadence_runner_stamp "$_stamp_tmp" >/dev/null || _stamp_rc=$?
+assert_eq "a directory without a runner is not armed" "$_stamp_rc" "1"
 rm -rf "$_stamp_tmp"
 
 echo "[test-cadence-format] runner format stamp"

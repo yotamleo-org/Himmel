@@ -812,19 +812,6 @@ fi
 bash "$LIB" release "$HO30" "session-t30" >/dev/null 2>&1
 rm -f "$ARMS_REGISTRY"
 
-HO23='C:\fake\ACME-882\next-session-23.md'
-HO23_ESC=$(printf '%s' "$HO23" | sed -e 's/\\/\\\\/g')
-printf '{"host":"%s","handover":"%s","fire-at":"202601010000","task-name":"HIMMEL-Resume-t23-bslash"}\n' \
-    "$THIS_HOST" "$HO23_ESC" > "$ARMS_REGISTRY"
-bash "$LIB" acquire "$HO23" "session-t23" >/dev/null 2>&1
-rc=$?
-if [ "$rc" -eq 0 ] && ! grep -q 'HIMMEL-Resume-t23-bslash' "$ARMS_REGISTRY"; then
-    pass "T23: backslash path matches its escaped record and is consumed"
-else
-    fail "T23: backslash-path record not consumed (rc=$rc reg=$(cat "$ARMS_REGISTRY" 2>/dev/null))"
-fi
-QUEUE_LOCK_FORCE_RELEASE=1 bash "$LIB" release "$HO23" >/dev/null 2>&1
-
 HO31="$HANDOVER_DIR/ACME-856-test/next-session-31.md"
 HO31_ALT="$HANDOVER_DIR/ACME-856-test/../ACME-856-test/next-session-31.md"
 HO31_SIB="$HANDOVER_DIR/ACME-856-test/next-session-31b.md"

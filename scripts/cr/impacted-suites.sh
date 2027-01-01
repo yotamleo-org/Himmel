@@ -1615,8 +1615,8 @@ read_comments_apart=0
 grep_narrowed() {
     local pf="$1" lf="$2" out="$3" what="$4" p narrow="$work/narrow.d" src="$work/narrow.src" gflags
     shift 4
-    case "$pf" in /* | [A-Za-z]:[\\/]*) ;; *) pf="$PWD/$pf" ;; esac
-    case "$lf" in /* | [A-Za-z]:[\\/]*) ;; *) lf="$PWD/$lf" ;; esac
+    case "$pf" in /*) ;; *) pf="$PWD/$pf" ;; esac
+    case "$lf" in /*) ;; *) lf="$PWD/$lf" ;; esac
     : > "$out" || io_fail "creating the ${what} hit list"
     if [ "$read_comments_apart" -eq 1 ]; then
         : > "$out.comment" || io_fail "creating the ${what} comment hit list"
