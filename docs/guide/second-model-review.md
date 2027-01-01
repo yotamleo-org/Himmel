@@ -87,7 +87,10 @@ A finding has a severity: Critical, Important or Suggestion. Critical and
 Important findings block; a Suggestion is a note. A reviewer that cannot run
 blocks or is a note depending on its mode.
 
-**Before the pull request opens** (`/pr-check`, in a himmel checkout):
+In Himmel's own repository the reader and then the judge start once the checks
+on the pull request are green ([AGENTS.md](../../AGENTS.md)).
+
+**With the critic panel, before the pull request opens:**
 
 - A push leaves a review-owed marker on the branch, and `gh pr create` is refused while it is there. <!-- source: scripts/hooks/check-cr-before-push.sh, scripts/hooks/check-cr-marker-on-pr-create.sh -->
 - The marker clears only when a critic actually responded at the branch tip; zero responders is a missing review, not a clean one. <!-- source: scripts/cr/clear-review-marker.sh -->

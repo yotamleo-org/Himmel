@@ -18,7 +18,7 @@ This page has two routes. Take the one that matches where you work.
 | You work in | Take | What your repo has |
 |---|---|---|
 | your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. No review-owed marker, no attestation trailers, and few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
-| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, cross-model review before opening a PR, and PR CI. |
+| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, PR CI, and cross-model review once its checks are green. |
 
 The steps of a change, and what decides each, are drawn out in
 [How a change ships](guide/how-a-change-ships.html).
@@ -162,8 +162,8 @@ well-formed docs change.
 
 > **Code changes start with a failing test.** For a bug fix or a feature,
 > write the test that shows the problem first and watch it fail, then make
-> the change and watch it pass. The checks in step 6 run every suite that
-> references a file you touched (`scripts/cr/impacted-suites.sh`), so a
+> the change and watch it pass. The checks in step 6 run the tests that
+> belong to the files you touched (`scripts/ci/pick-tests.sh`), so a
 > change that breaks a neighbour shows up before the review.
 
 ### Bypassing the main guard

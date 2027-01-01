@@ -12,7 +12,7 @@ with the `lean` plugin set, see [setup/install.md](setup/install.md)).
 |---|---|---|
 | Start a branch in its own worktree | `/worktree` | Checkout. Adopted repo: `bash scripts/worktree.sh new <branch>` |
 | Remove worktrees whose PR merged | `/clean` | Checkout. Adopted repo: `bash scripts/clean.sh` |
-| Review a branch before opening its PR | `/pr-check` | Checkout. Adopted repo: the `himmel-ops:pr-check` skill |
+| Review the finished version of a branch | `/pr-check` | Checkout. Adopted repo: the `himmel-ops:pr-check` skill |
 | Wait for CI and review threads on a PR | `/check-ci` | Checkout. Adopted repo: `bash scripts/check-ci.sh <pr>` |
 | See how each reviewer is scoring, and tune them | `/cr-scores`, `/cr-tune`, `/cr-learnings-refresh` | Adopted repo (copied in by the install) and checkout |
 | Say where cross-session notes live | `/handover-setup` | Plugin `handover`, in the `lean` set |

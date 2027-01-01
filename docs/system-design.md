@@ -137,16 +137,16 @@ flowchart TD
     D["2 · Start<br/>one worker gets the ticket, a brief<br/>and a fresh worktree on its own branch"]
     B["3 · Build<br/>the change, together with a test<br/>that fails before it and passes after it"]
     S["4 · Show<br/>the worker shows that it really works,<br/>for example a recording from before and after"]
-    R["5 · Review<br/>a reader of another model family reads the change,<br/>a judge checks the ticket and the proof"]
-    P["6 · Pull request<br/>pushed, opened,<br/>automatic merge turned on"]
-    G["7 · GitHub<br/>secret, leak and security scans, lint,<br/>the tests the change touches"]
+    P["5 · Pull request<br/>pushed and opened"]
+    G["6 · GitHub<br/>secret, leak and security scans, lint,<br/>the tests the change touches"]
+    R["7 · Review<br/>a reader of another model family reads the change,<br/>then a judge checks the ticket and the proof"]
     M["8 · Merge<br/>GitHub squashes it into main"]
 
-    F --> D --> B --> S --> R
-    R -->|"findings"| B
-    R -->|"none"| P --> G
+    F --> D --> B --> S --> P --> G
     G -->|"red"| B
-    G -->|"green"| M
+    G -->|"green"| R
+    R -->|"findings"| B
+    R -->|"none"| M
 ```
 
 1. **File.** The work starts as a ticket. Every commit and every pull request
@@ -158,21 +158,21 @@ flowchart TD
 4. **Show.** It then shows that the change works from end to end, where it
    makes sense with a recording from before and after. Without this the change
    does not go on.
-5. **Review.** The worker starts a reader and a judge. Both only read. Each
-   answers with a short list of findings or with "none". The worker repairs,
-   checks again, and the one who found the problem looks at the repair.
-6. **Pull request.** The worker pushes, opens the pull request and turns on
-   automatic merge.
-7. **GitHub.** The required checks run on a clean machine. A red check goes back
+5. **Pull request.** The worker pushes and opens the pull request.
+6. **GitHub.** The required checks run on a clean machine. A red check goes back
    to the worker.
-8. **Merge.** When the required checks are green and every review comment is
-   resolved, GitHub merges. A change from outside or from a robot account also
+7. **Review.** Once the checks are green, the worker starts a reader and then a
+   judge. Both only read. Each answers with a short list of findings or with
+   "none". The worker repairs, checks again, and the one who found the problem
+   looks at the repair.
+8. **Merge.** The worker turns on automatic merge. When the required checks are
+   green and every review comment is resolved, GitHub merges. A change from outside or from a robot account also
    waits for the operator's approval. The full test run on main follows after
    a number of merges and once a night.
 
 Two properties follow. The one who wrote a change is never the one who reviews
-it. And review happens before the pull request exists, so most faults are found
-before the slower checks run.
+it. And review happens on the finished version, so nobody reads a change that
+the checks still send back.
 
 ---
 
@@ -265,7 +265,7 @@ Every check with its off switch is in
 | Decision | Why | What it costs |
 |---|---|---|
 | **A check only for what cannot be undone.** Deleted data, leaked secrets and private notes are refused by a program. Other rules fit on one page. | A written rule fades in a long session and fails silently; a refusal is visible. But every check costs time in every session. | Some mistakes are found later, in review or by the tests, instead of at once. And the checks fire on you too. |
-| **Review by another model family, before the pull request.** | A reviewer that shares the author's model shares its blind spots. | A second subscription gives the best result. With one model family the review still runs, and the report says so. |
+| **Review by another model family, before the merge.** | A reviewer that shares the author's model shares its blind spots. | A second subscription gives the best result. With one model family the review still runs, and the report says so. |
 | **GitHub decides the merge in Himmel's own repository.** | The result comes from a clean machine, and no session can grant itself a merge. | A merge waits for the queue and the runners. |
 | **Handover is plain markdown, one file per worker.** State and instructions never split across two documents. | A resuming session cannot read half the picture, and a human can read, correct and diff the memory. | Writing state takes discipline. A worker that records nothing leaves nothing to resume from. |
 | **A lock, not a convention, for one writer per queue.** The lock is a directory with a release token. | Prose coordination between two unattended sessions failed in practice: duplicate dispatch and duplicate shipping. | A stale lock needs a deliberate release, and a session that dies holding one has to be recognised as dead. |

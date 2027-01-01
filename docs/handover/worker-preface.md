@@ -111,7 +111,7 @@ Restore, sandbox, replay and "running low on memory" (`/proc/pressure/memory`, `
 
 ## Shipping
 
-Steps 3 to 6 of "One change, from start to end" in the root `AGENTS.md`, and "What you hand in" there. Your
+Steps 3 to 7 of "One change, from start to end" in the root `AGENTS.md`, and "What you hand in" there. Your
 reader and your judge are your own sub-agents (`worker-sections/subagents.md`). A red check on your pull request
 is yours to repair (`worker-sections/ci-red.md`).
 

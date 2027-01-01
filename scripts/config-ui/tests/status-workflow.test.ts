@@ -103,7 +103,7 @@ test("the one chart draws today's 10 main-line states and 6 side ways, and nothi
   const root = draw();
   const ids = svgNodes(root).map((e) => e.dataset.id);
   expect(ids).toEqual([
-    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
+    "backlog", "ready", "build", "upload", "checks", "review", "passed", "queue", "merged", "full-ci",
     "hold", "finding", "conflict", "red-check", "operator", "red-main",
   ]);
   expect(root.all().filter((e) => e.tag === "svg")).toHaveLength(1);
@@ -117,7 +117,7 @@ test("there is no second row of tabs: the seven short steps stand on the chart, 
   expect(svgNodes(root)).toHaveLength(16);
   expect(root.all().filter((e) => e.tag === "button").map((e) => e.textContent.trim()).filter((t) => /^(Whole chain|Main line|By short step|How built)$/.test(t))).toEqual([]);
   const chart = root.all().find((e) => e.tag === "svg")!;
-  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "built", "review", "checks", "go", "done"]);
+  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "review", "checks", "built", "go", "done"]);
   expect(root.byClass("w21-st")).toHaveLength(7);
   const detail = root.byClass("w21-spop")[0].textContent;
   expect(detail).toContain("Who does it: Worker");
