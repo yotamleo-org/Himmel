@@ -181,12 +181,13 @@ server_pid() {
     read -r first second _ <<EOF
 $args
 EOF
-    case "${first##*/}" in
+    first="${first##*/}"
+    case "${first%.exe}" in
       qmd) ;;
       bun|node) case "${second##*/}" in qmd|qmd.js) ;; *) continue ;; esac ;;
       *) continue ;;
     esac
-    case " $args " in *" mcp "*" --http "*) ;; *) continue ;; esac
+    case " $args " in *" mcp "*"--http "*) ;; *) continue ;; esac
     args_name_index "$args" || continue
     [ "$(args_port "$args" || echo "$shared_port")" = "$1" ] || continue
     echo "$pid"
