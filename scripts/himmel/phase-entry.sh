@@ -291,7 +291,7 @@ pinned_ok() {
     held=$(record_sum "$dir/$session.json")
     [ -n "$held" ] || return 7
     [ "$held" = "$blob" ] || { renew_sum "$pin" "$session" && [ "$(record_sum "$dir/$session.json")" = "$blob" ]; } || return 7
-    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
+    ! IFS= read -r -d '' kept 2>/dev/null < "$work/pin" || return 7
     case "$kept" in *$'\n') ;; *) return 7 ;; esac
     want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}

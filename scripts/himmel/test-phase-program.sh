@@ -53,7 +53,10 @@ esac
 say_on() { OSTYPE=$1 HOSTTYPE=$2 bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?"; }
 line_of() { printf 'export PHASE_PIN_PROGRAM_%s=%s' "$1" "$2"; }
 pin_of() { printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$1" "${@:2}" > "$PIN"; }
-wrapper="export PHASE_PIN_WRAPPER=$zeros"
+bare="export PHASE_PIN_WRAPPER=$zeros"
+entry_of() { printf "export PHASE_PIN_ENTRY='%s'" "$1"; }
+chain_entry="$(entry_of "shell-chain $zeros $zeros")"
+wrapper="$bare"$'\n'"$chain_entry"
 another_form="phase program: the pin file of this checkout has another form; nothing changed
 rc=1"
 pin_of "$zeros" "$(line_of "$mine" "$digest")" "$wrapper"
@@ -74,6 +77,14 @@ check "no general program line: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")"
 pin_of "$digest" "$wrapper"
 printf '%s' "$(cat "$PIN")" > "$PIN.cut" && mv "$PIN.cut" "$PIN"
 check "no end of line at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+for fault in "" "$(entry_of "shell-chain $zeros")" "$(entry_of "shell-chain $zeros $zeros $zeros")" "$(entry_of "shell-chain $zeros ${zeros%0}g")" \
+    "$(entry_of "shell/chain $zeros $zeros")" "${chain_entry%?}" "$chain_entry"$'\n'"$chain_entry" "$chain_entry"$'\n'"$(entry_of "a-check $zeros $zeros")"; do
+    printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$digest" "$bare" ${fault:+"$fault"} > "$PIN"
+    check "an entry line the starter does not take (${fault:-none}): on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
+done
+pin_of "$digest" "$wrapper"
+printf '\0' >> "$PIN"
+check "a zero byte at the end: on is refused" "$(say_on "$OSTYPE" "$HOSTTYPE")" "$another_form"
 check "a pin file of another form: nothing placed" "$(place_state)" "absent"
 write_pin "$zeros"
 
