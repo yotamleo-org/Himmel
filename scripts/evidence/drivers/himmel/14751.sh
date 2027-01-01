@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a change to a core script with no signed plan starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh::            key_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
-# mutate-with: key_out="PASS none"
+# mutate: scripts/handover/chief-kit/ready-check.sh::echo "[${key_out%% *}] 23. ticket key: ${key_out#* }"
+# mutate-with: echo "[PASS] 23. ticket key: none"
 # not-shown: GitHub and Jira, which stubs answer, and the brief writer and the work list, which still ask until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
