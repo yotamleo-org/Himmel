@@ -6,7 +6,8 @@ When the installer asks, its first question is the install profile. The command
 in the install guide, `install --scope project`, asks no profile question and takes
 `starter`. An install profile only fills in default answers. A first install on a computer asks only the
 main questions and takes the default for the rest, listing them at the end;
-`install --ask-all` asks every question that applies to your answers. Nothing is final: you can run the
+`install --ask-all` asks every question that applies to your answers; where the
+installer has run before, it does so without the flag. Nothing is final: you can run the
 installer again, switch scope, or undo the whole install.
 
 The install profile is one of three separate choices. The second is the
@@ -32,7 +33,7 @@ and for the practice climb on the
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
 - **Scheduled jobs:** none picked. The installer lists the jobs your other
-  answers allow, unticked, only with `--ask-all`.
+  answers allow, unticked; a first install does so only with `--ask-all`.
 - **Telegram bridge:** `off`. It is not asked without a vault.
 
 ### `luna`
@@ -44,8 +45,8 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   You can point at a vault you already have instead.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. The installer also offers, only with
-  `--ask-all`, the three jobs that need a vault: the notes pipeline, the search index and the
+- **Scheduled jobs:** none picked. The installer also offers (on a first
+  install only with `--ask-all`) the three jobs that need a vault: the notes pipeline, the search index and the
   watch on the vault's automatic commits. You tick the ones you want.
 - **Telegram bridge:** `off`. With a vault, `--ask-all` asks about it.
 

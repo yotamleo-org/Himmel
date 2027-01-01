@@ -111,8 +111,8 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
 ## Update
 
 1. Run one of these; they are the same engine. `himmelctl update` takes no
-   `--check`, and its `--dry-run` prints the command and the launcher files it would
-   write, not what an update would change: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
+   `--check`, and its `--dry-run` prints the command and the launcher and uninstaller
+   files it would write, not what an update would change: preview with `bash ~/himmel/scripts/himmel-update.sh --check`.
    Inside Claude Code:
 
    ```
@@ -264,7 +264,7 @@ itself.
   (`~/Library/LaunchAgents/com.himmel.telegram-bridge.plist`), only when the
   install record does not list it or you changed the file since. Otherwise it is
   stopped and removed, or your own earlier file is put back. For a kept one, run `himmelctl bridge disable` before you
-  uninstall, or the bridge is started again.
+  uninstall, or it may start the bridge again.
 
 Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
 when you decommission the bot.
@@ -749,8 +749,8 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 ### Release channels
 
 A new `himmelctl install` records `channel: pre`, so a new install follows release
-tags. Only an install with no channel recorded runs `git pull --ff-only` on
-whatever branch is checked out.
+tags. Only an install with no channel recorded, and no `HIMMEL_UPDATE_CHANNEL`
+set, runs `git pull --ff-only` on whatever branch is checked out.
 
 On a release channel the pull step follows a tagged release instead of your
 branch tip:
