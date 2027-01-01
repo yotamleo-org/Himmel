@@ -77,7 +77,7 @@ for site in "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC" "$GO_SCRIPT"; do
     if grep -qE "HIMMEL_CONSOLE_LEG.*tr -d '\[:space:\]'.*\bin\$|case .*HIMMEL_CONSOLE_LEG" "$site"; then
         fail "$site still hand-rolls a HIMMEL_CONSOLE_LEG case statement instead of calling chief_worker"
     fi
-    if ! grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f' | grep -q 'chief_worker'; then
+    if ! grep -q 'chief_worker' < <(grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f'); then
         fail "$site never calls chief_worker -- predicate not wired in"
     fi
 done
@@ -590,11 +590,11 @@ for a in https ssh sshurl; do
 done
 for tgt in owner/Himmel owner/himmel OWNER/HIMMEL; do
     rc=0; got=$(GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" "$3"' _ "$GO_GATE_SRC" "$FG/https" "$tgt") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'harness repo itself'; } || fail "10b: the harness repo [$tgt] must refuse as itself (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'harness repo itself' <<< "$got"; } || fail "10b: the harness repo [$tgt] must refuse as itself (rc=$rc, out=[$got])"
 done
 for a in junk none; do
     rc=0; got=$(GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" yotamleo-org/qmd' _ "$GO_GATE_SRC" "$FG/$a") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'origin remote'; } || fail "10c: anchor origin [$a] must refuse fail-closed (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'origin remote' <<< "$got"; } || fail "10c: anchor origin [$a] must refuse fail-closed (rc=$rc, out=[$got])"
 done
 fg_entry() {
     printf '%s' "$1" > "$FG/allow.json"
@@ -609,7 +609,7 @@ fg_entry "[$(fg_obj '')]"
 { [ "$rc" = 0 ] && [ "$got" = himmel/pin ]; } || fail "10c2b: a row without pin_branch keeps himmel_branch (rc=$rc, out=[$got])"
 for pv in '"-x"' 42 null false '""' '"pin-x\n"' '"pin-x\u0000y"'; do
     fg_entry "[$(fg_obj ",\"pin_branch\":$pv")]"
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'pin_branch'; } || fail "10c2c: pin_branch [$pv] must refuse naming pin_branch, never fall back (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'pin_branch' <<< "$got"; } || fail "10c2c: pin_branch [$pv] must refuse naming pin_branch, never fall back (rc=$rc, out=[$got])"
 done
 fg_entry "[$(fg_obj ''),$(fg_obj '')]"
 [ "$rc" = 2 ] || fail "10c2d: two matching rows must refuse (rc=$rc, out=[$got])"
@@ -621,7 +621,7 @@ fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin","merge_allowed
 [ "$rc" = 2 ] || fail "10c2g: merge_allowed false with pin_branch must refuse (rc=$rc, out=[$got])"
 fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin\n","merge_allowed":true}]'
 [ "$rc" = 2 ] || fail "10c2h: a himmel_branch with a trailing newline must refuse (rc=$rc, out=[$got])"
-if locale -a 2>/dev/null | grep -qi '^de_DE\.utf-\?8$'; then
+if grep -qi '^de_DE\.utf-\?8$' < <(locale -a 2>/dev/null); then
     rc=0; LC_ALL=de_DE.utf8 GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" OWNER/HIMMEL' _ "$GO_GATE_SRC" "$FG/https" >/dev/null || rc=$?
     [ "$rc" = 2 ] || fail "10d: an uppercase nwo must compare equal to the lowercase origin under de_DE (rc=$rc)"
 fi
@@ -634,7 +634,7 @@ rc=0; out=$(fr '[{"state":"SUCCESS"}]') || rc=$?
 [ "$rc" = 0 ] || fail "10f: a SUCCESS status context must be ready (rc=$rc, out=[$out])"
 for chk in '[]' 'null' '[{"status":"IN_PROGRESS"}]' '[{"status":"QUEUED"}]' '[{"state":"PENDING"}]' '[{"state":"EXPECTED"}]' '[{}]' '[{"status":null}]' '{"a":1}' '["SUCCESS"]' '[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS"}]'; do
     rc=0; out=$(fr "$chk") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$out" | grep -qi 'check'; } || fail "10f: checks [$chk] must refuse naming the checks (rc=$rc, out=[$out])"
+    { [ "$rc" = 2 ] && grep -qi 'check' <<< "$out"; } || fail "10f: checks [$chk] must refuse naming the checks (rc=$rc, out=[$out])"
 done
 printf '{"mergeStateStatus":"CLEAN"}\n' > "$FG_PRVIEW"
 rc=0; out=$(GH="$FG/bin/gh" bash -c '. "$1"; go_fork_ready o/r 5' _ "$GO_GATE_SRC") || rc=$?
@@ -1731,7 +1731,7 @@ resign() {
 mkH() {
     local rid; newrid; rid=$RID
     ask_row "$rid" standard re-judge finding "$2" "${4:-$J}" "$3"
-    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-5 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-6 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
     HV=$(vpath "$1" h)
 }
 RJ=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$J" --no-lanes --record | jq -er .route_id)

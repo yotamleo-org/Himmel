@@ -1637,6 +1637,11 @@ check "3b: a fallback pass exits 0" "$rc" 0
 check "3b: a key the search does not return is read by its own get" "$(grep -c "^get $KP-902" "$STUB_LOG")" 1
 contains "3b: and the status that get returned is used, so the pass is clean" "$(dlast)" "sdrift=0:"
 
+reset "Done"
+owned "$KP-901"; printf '{"key":' > "$(rec_of "$KP-100")"
+sweep
+check "3b: a broken worker record hides no other record from the sweep" "$(grep -c "^list .*$KP-901" "$STUB_LOG")" 1
+
 reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111; checks 7 pass
 rm -rf "$tmp/snap"
 bash "$SWEEP" --snapshot-out "$tmp/snap" >/dev/null 2>&1

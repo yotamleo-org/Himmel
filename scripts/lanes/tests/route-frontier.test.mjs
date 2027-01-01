@@ -89,9 +89,9 @@ test('a point with effort null or top scores at the model lane default, not the 
 test('the seed carries the independent Vals Code Migration points, and they score', () => {
   const got = SEED.points.filter((p) => p.benchmark === 'vals-code-migration-1.1' && !p.vendor_sourced).map((p) => [p.model, p.score, p.effort]);
   assert.deepEqual(got, [['gemini-4-argon', 70.8, 'top'], ['claude-sonnet-5-5', 86.9, 'top'], ['claude-opus-5-5', 81.0, 'top']]);
-  const noFable = STATUS.replace('fable funded', 'fable spent');
-  const best = pick(H12, snapshot('adopter-repo', noFable));
-  assert.deepEqual([best.model, best.q], ['claude-sonnet-5-5', 1]);
+  const valsOnly = { ...H12, frontier: { ...H12.frontier, benchmarks: { 'vals-code-migration-1.1': 1 } } };
+  const best = pick(valsOnly, snapshot('himmel-code', STATUS.replace(/^(fable|codex-t3) funded/gm, '$1 spent')));
+  assert.deepEqual([best.lane, best.model, best.q], ['antigravity-t3', 'claude-sonnet-5-5', 1]);
 });
 
 test('a point naming an effort the lane lacks yields no candidate', () => {
@@ -116,7 +116,7 @@ test('an independent top-effort point beats the vendor no-effort point on the sa
   const row = { ...H12, frontier: { ...H12.frontier, q_floor: 0, benchmarks: { [benchmark]: 1 } } };
   const vendor = point({ model: 'claude-opus-5-6', effort: null, benchmark, score: 80.5 });
   const independent = point({ model: 'claude-opus-5-6', effort: 'top', benchmark, score: 81, vendor_sourced: false });
-  const rival = point({ model: 'claude-sonnet-5-5', effort: null, benchmark, score: 100, cost_per_task_usd: 100 });
+  const rival = point({ model: 'claude-sonnet-5-6', effort: null, benchmark, score: 100, cost_per_task_usd: 100 });
   for (const points of [[vendor, independent, rival], [independent, vendor, rival]]) {
     const got = pick(row, snapshot('adopter-repo'), { frontier: doc(points) });
     assert.deepEqual([got.model, got.effort, got.q], ['claude-opus-5-6', 'medium', 0.81]);
