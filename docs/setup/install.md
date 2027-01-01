@@ -427,7 +427,7 @@ deal, and every guard has an off switch (see
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
 | **Plugin profile** | `lean` (what the install records) | `himmel-ops` in a starter project | Nothing | Fewer skills loaded, less context spent per session |
-| | `full` (`himmelctl profile full`) | Every plugin that is installed for your whole user | Plugins installed for your whole user | More context per session for surfaces you may never invoke |
+| | `full` (`himmelctl profile full`) | Every on-demand plugin that is installed for your whole user | Such a plugin, installed for your whole user | More context per session for surfaces you may never invoke |
 
 Item membership is **data, not prose**. Read
 [`scripts/install/manifest.json`](../../scripts/install/manifest.json) rather
